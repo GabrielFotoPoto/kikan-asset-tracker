@@ -128,6 +128,10 @@ def holdings(user_id: int, session: Session = Depends(get_session), scope: Scope
 @router.post("/depart/{user_id}")
 def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     user = visible_user(session, scope, user_id)
+    # Verrou sur le salarie : une cloture de depart simultanee est vue avant de le repasser en depart.
+    session.exec(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)).first()
+    if user.statut == EmployeeStatus.sorti:
+        raise HTTPException(409, "Ce salarie est deja sorti : son depart ne peut pas etre redeclare")
     user.statut = EmployeeStatus.en_depart
     user.date_sortie = data.date_sortie
     user.maj_le = datetime.utcnow()
