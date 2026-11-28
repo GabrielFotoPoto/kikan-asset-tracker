@@ -530,6 +530,28 @@ show("name en doublon avec nom-ANNEE deja pris : apercu propose nom-ANNEE-2", pr
 s, r = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_dup3}], "salaries": []})
 a_dup3 = j("GET", "/assets/%d" % r["resultats"][0]["id"])[1]
 show("name en doublon : applique nom-ANNEE-2 (meme ID que l'apercu)", a_dup3["identifiant_interne"] == prop_dup3 == "ZZ-PC-NOM-%d-2" % annee, a_dup3)
+
+# Trois occurrences du meme nom dans un seul lot /appliquer -> nom, nom-ANNEE, nom-ANNEE-2
+pc_lot1 = G.item("Computer", "ZZ-PC-LOT", "ZZGLSNLOT1", 0, "ZZDell", "ZZLat")
+pc_lot2 = G.item("Computer", "ZZ-PC-LOT", "ZZGLSNLOT2", 0, "ZZDell", "ZZLat")
+pc_lot3 = G.item("Computer", "ZZ-PC-LOT", "ZZGLSNLOT3", 0, "ZZDell", "ZZLat")
+s, r_lot = j("POST", "/glpi/import/appliquer", {
+    "actifs": [{"externe_id": "Computer:%d" % i} for i in (pc_lot1, pc_lot2, pc_lot3)],
+    "salaries": [],
+})
+ids_lot = [j("GET", "/assets/%d" % x["id"])[1]["identifiant_interne"] for x in r_lot["resultats"]]
+show("trois occurrences dans un seul lot : nom, nom-ANNEE, nom-ANNEE-2",
+     ids_lot == ["ZZ-PC-LOT", "ZZ-PC-LOT-%d" % annee, "ZZ-PC-LOT-%d-2" % annee], ids_lot)
+
+# Nom deja suffixe par l'annee dans GLPI alors que ce nom est deja pris dans Kikan
+pc_suf = G.item("Computer", "ZZ-PC-NOM-%d" % annee, "ZZGLSNSUF1", 0, "ZZDell", "ZZLat")
+s, prop_suf = j("POST", "/glpi/import/apercu")
+by_suf = {a["externe_id"]: a for a in prop_suf["actifs"]}
+id_prop_suf = by_suf["Computer:%d" % pc_suf]["id_interne_propose"]
+s, r_suf = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_suf}], "salaries": []})
+a_suf = j("GET", "/assets/%d" % r_suf["resultats"][0]["id"])[1]
+show("nom deja suffixe par l'annee deja pris : suffixe supplementaire sans collision",
+     id_prop_suf == a_suf["identifiant_interne"] == "ZZ-PC-NOM-%d-%d" % (annee, annee), (id_prop_suf, a_suf))
 j("PUT", "/glpi/config", CONF)
 
 print("== Suppression : le lien GLPI disparait avec le materiel ==")
