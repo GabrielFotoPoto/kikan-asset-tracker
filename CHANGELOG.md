@@ -16,6 +16,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **Non vérifié en conditions réelles** : import contre un vrai serveur GLPI.
 
 ### Documentation
+- **Paramètres RGPD et recommandations de sauvegardes hors serveur (`docs/RGPD.md`, `docs/modeles/registre-traitements-rgpd.md`, `docs/SAUVEGARDE.md`, `#168`, `#170`)** :
+  - `docs/SAUVEGARDE.md` (`#168`) : reformule la section en recommandations adaptées à chaque infrastructure (sans choix imposé par le projet) et met en avant les mises en garde NAS même bâtiment (incendie/vol) et alignement S3 Object Lock sur la conservation.
+  - `docs/RGPD.md` et `docs/modeles/registre-traitements-rgpd.md` (`#170`) : remplace le tableau par *Paramètres à définir par chaque organisation* (valeurs par défaut, emplacement des réglages page *RGPD* / `.env`, décision du responsable de traitement et de son DPO), consigne la position du DPO du projet (2026-11-28 : toutes les durées doivent être paramétrables) et met à jour les mentions du modèle de registre.
 - **Procédure de contrôle d'import GLPI (`docs/GLPI.md`, `tests/glpi_check.py`, `#169`)** : ajoute la procédure pas à pas pour un vrai GLPI (sauvegarde préalable, simulation *Lire GLPI*, import progressif, contrôle interface et requêtes SQL des doublons `nom-ANNÉE` / `nom-ANNÉE-2` / doubles suffixes, actions correctives) et complète `tests/glpi_check.py` (3 occurrences dans un même lot et nom déjà suffixé par l'année).
   - **Vérifié** : `tests/glpi_check.py` avec le faux GLPI intégré sur `kiktest` et en CI GitHub.
   - **Non vérifié en conditions réelles** : import contre un vrai serveur GLPI.
