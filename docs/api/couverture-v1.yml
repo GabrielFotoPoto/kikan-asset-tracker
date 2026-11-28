@@ -1,0 +1,584 @@
+# Kikan - couverture de l'API d'integration /v1 par rapport aux routes internes de l'application.
+#
+# Objectif (2026-11-28) : un LLM doit pouvoir piloter l'entierete de Kikan par /v1, sans connexion MCP (economie de tokens).
+# Le compte a_couvrir mesure donc le chemin vers une API complete : seul ce qu'une machine ne doit jamais faire, ou qui n'a pas
+# de sens par API, est exclu. Un LLM pourra tout piloter, mais jamais signer a la place d'un salarie ni s'attribuer des droits :
+# les routes a risque eleve (note "Risque eleve") exigeront un droit dedie et une confirmation humaine prouvee cote serveur (0c).
+# Routes qui produisent un secret (mot de passe provisoire) : seulement pour un jeton "brique locale" lie aux IP du serveur d'IA,
+# regle appliquee cote serveur ; un jeton "externe" est refuse ; le secret n'est remis qu'a l'humain sur la carte (0c).
+#
+# Une entree par route interne ("METHODE /chemin", exactement comme FastAPI la declare), avec UN SEUL statut :
+#   v1: "METHODE /v1/..."            equivalent /v1 existant (le test verifie que la cible existe) ;
+#   exclusion: {categorie, motif}     route qui ne sera jamais exposee en /v1, categorie fermee :
+#                                     authentification   connexion, session web, SSO, son propre mot de passe (une brique a un jeton) ;
+#                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces
+#                                                        (attestation humaine, valeur de preuve) ;
+#                                     portail-salarie    libre-service du salarie connecte ;
+#                                     technique          sonde de sante ;
+#                                     acces-machine      creation d'un jeton d'API : une IA ne fabrique jamais de nouvel acces machine ;
+#   a_couvrir: {lot}                  dette declaree, a couvrir dans le lot indique, qui doit figurer dans "lots" ci-dessous.
+# Une cle "note" facultative precise un equivalent partiel, un choix de classement ou le risque de la route.
+#
+# Controle : tests/api_couverture_check.py (tests/run_all.sh). Il echoue si une route n'est pas declaree, si une entree vise
+# une route disparue, si une cible v1 n'existe pas, si un lot n'est pas declare, ou si le nombre d'entrees a_couvrir depasse
+# seuil_a_couvrir.
+# Regle : seuil_a_couvrir ne doit jamais augmenter ; quand un lot couvre des routes, on baisse le seuil dans la meme PR.
+#
+# Ne figurent pas ici : les routes /v1 elles-memes, et les routes de documentation generees par FastAPI (/docs, /redoc,
+# /openapi.json, /docs/oauth2-redirect), absentes en production.
+
+version: 1
+seuil_a_couvrir: 167
+
+# Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
+lots:
+  "0b-1": "Referentiels en lecture (services, types, categories de besoin, natures, entites) et mode strict."
+  "0d-1": "Salaries et arrivee : lecture unitaire, correction explicite, parcours d'arrivee."
+  "0d-2": "Besoins RH."
+  "0d-3": "Sortie : declaration, materiel detenu, parcours, cloture."
+  "0d-4": "Remise et restitution hors signature : remises, document, non-restitution."
+  "0d-5": "Acces applicatifs et report d'echeance."
+  "1a-referentiels-et-parametrage": "Referentiels et catalogues en ecriture, couts, parametres des tickets, modele PDF, habillage, chartes."
+  "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
+  "1c-tickets-securite": "Dossier et qualification des tickets de securite."
+  "1d-lectures-statistiques-et-recherche": "Lectures complementaires (fiche materiel, retours en stock, renouvellements, piece jointe), statistiques, previsions, rapports, recherche."
+  "1e-comptes-jetons-et-entites": "Comptes, roles, comptes du portail, jetons d'API, entites et perimetres."
+  "1f-rgpd-audit-et-revues": "Journal d'audit, RGPD (conservation, purges, quarantaine), revues d'acces."
+  "1g-import-et-connecteurs": "Import CSV, GLPI, annuaire LDAP, reglages de la connexion Microsoft 365."
+  "1h-exploitation": "Stockage des documents, e-mails, sauvegardes, etat du certificat, mise a jour."
+
+routes:
+  # ---- Salaries (users.py, arrivee.py, user_apps.py, portail.py) ----
+  "GET /users":
+    v1: "GET /v1/users"
+  "POST /users":
+    v1: "PUT /v1/users/{id_externe}"
+    note: "Création idempotente par id_externe."
+  "GET /users/{user_id}":
+    a_couvrir: {lot: "0d-1"}
+  "PUT /users/{user_id}":
+    a_couvrir: {lot: "0d-1"}
+    note: "PUT /v1/users/{id_externe} ne fait que compléter les champs vides : la correction explicite viendra avec PATCH (0d-1)."
+  "GET /users/catalogue/services":
+    a_couvrir: {lot: "0b-1"}
+  "POST /users/suppression-lot":
+    a_couvrir: {lot: "1b-suppressions-et-reforme"}
+    note: "Risque élevé (suppression en lot) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "DELETE /users/{user_id}":
+    a_couvrir: {lot: "1b-suppressions-et-reforme"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /arrivee/{user_id}":
+    a_couvrir: {lot: "0d-1"}
+  "GET /users/{user_id}/applications":
+    a_couvrir: {lot: "0d-5"}
+  "POST /users/{user_id}/applications":
+    a_couvrir: {lot: "0d-5"}
+  "DELETE /user-applications/{ua_id}":
+    a_couvrir: {lot: "0d-5"}
+    note: "Risque élevé (retrait d'un accès applicatif) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /users/comptes-demandeurs-lot":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+  "POST /users/{user_id}/compte-demandeur":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (création de compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+  "GET /mon-espace/materiel":
+    exclusion:
+      categorie: portail-salarie
+      motif: "Libre-service du salarié connecté : son propre matériel, vu depuis son espace ; sans objet pour une brique."
+
+  # ---- Materiel (assets.py, renouvellements.py) ----
+  "GET /assets":
+    v1: "GET /v1/assets"
+  "POST /assets":
+    v1: "PUT /v1/assets/{id_externe}"
+    note: "Création idempotente par id_externe ; le matériel arrive en stock."
+  "GET /assets/{asset_id}":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "PUT /assets/{asset_id}":
+    v1: "PUT /v1/assets/{id_externe}"
+    note: "Équivalent partiel : mise à jour d'un matériel lié, sans changement de statut ni écrasement d'une modification manuelle."
+  "DELETE /assets/{asset_id}":
+    a_couvrir: {lot: "1b-suppressions-et-reforme"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /assets/suppression-lot":
+    a_couvrir: {lot: "1b-suppressions-et-reforme"}
+    note: "Risque élevé (suppression en lot) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /assets/reforme-lot":
+    a_couvrir: {lot: "1b-suppressions-et-reforme"}
+    note: "Risque élevé (réforme en lot, changement de statut) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /assets/retours-stock":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "GET /assets/catalogue/types":
+    a_couvrir: {lot: "0b-1"}
+  "GET /assets/catalogue/marques":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /assets/catalogue/modeles":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /renouvellements":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "POST /renouvellements/{asset_id}/reporter":
+    a_couvrir: {lot: "0d-5"}
+
+  # ---- Remises, restitutions et echanges (assignments.py, lifecycle.py, parcours.py) ----
+  "GET /assignments":
+    a_couvrir: {lot: "0d-4"}
+  "POST /assignments":
+    a_couvrir: {lot: "0d-4"}
+  "GET /assignments/{assignment_id}":
+    a_couvrir: {lot: "0d-4"}
+  "GET /assignments/{assignment_id}/document":
+    a_couvrir: {lot: "0d-4"}
+  "GET /assignments/detenteur/{asset_id}":
+    a_couvrir: {lot: "0d-4"}
+  "GET /assignments/{assignment_id}/recap":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Récapitulatif affiché au salarié sur la tablette juste avant sa signature ; la remise elle-même se lit par GET /assignments/{assignment_id} (0d-4)."
+  "POST /assignments/{assignment_id}/sign":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Signature manuscrite du salarié, témoin = compte connecté : valeur de preuve, geste humain non délégable."
+  "GET /assignments/echange/recap":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Récapitulatif d'échange affiché au salarié sur la tablette avant sa signature."
+  "POST /assignments/echange":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Échange signé par le salarié, témoin = compte connecté : valeur de preuve, geste humain non délégable."
+  "GET /lifecycle/recap/{user_id}":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Récapitulatif affiché au salarié sur la tablette avant la signature de sa restitution."
+  "POST /lifecycle/restituer":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Restitution signée par le salarié, témoin = compte connecté : valeur de preuve, geste humain non délégable."
+  "POST /lifecycle/non-restitue":
+    a_couvrir: {lot: "0d-4"}
+  "POST /lifecycle/depart/{user_id}":
+    a_couvrir: {lot: "0d-3"}
+  "POST /lifecycle/depart/{user_id}/cloturer":
+    a_couvrir: {lot: "0d-3"}
+  "GET /lifecycle/holdings/{user_id}":
+    a_couvrir: {lot: "0d-3"}
+  "GET /parcours/depart/{user_id}":
+    a_couvrir: {lot: "0d-3"}
+
+  # ---- Besoins (besoins.py) ----
+  "GET /besoins":
+    a_couvrir: {lot: "0d-2"}
+  "POST /besoins":
+    a_couvrir: {lot: "0d-2"}
+  "PUT /besoins/{besoin_id}":
+    a_couvrir: {lot: "0d-2"}
+  "POST /besoins/{besoin_id}/statut":
+    a_couvrir: {lot: "0d-2"}
+  "GET /besoins/ouverts/{user_id}":
+    a_couvrir: {lot: "0d-2"}
+  "GET /besoins/categories":
+    a_couvrir: {lot: "0b-1"}
+  "GET /besoins/choix":
+    a_couvrir: {lot: "0b-1"}
+
+  # ---- Applications (applications.py) ----
+  "GET /applications":
+    a_couvrir: {lot: "0d-5"}
+    note: "Catalogue lu pour attribuer un accès applicatif."
+  "GET /applications/{application_id}":
+    a_couvrir: {lot: "0d-5"}
+  "POST /applications":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /applications/{application_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /applications/{application_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+
+  # ---- Tickets (tickets.py) ----
+  "GET /tickets":
+    v1: "GET /v1/tickets"
+  "POST /tickets":
+    v1: "PUT /v1/tickets/{id_externe}"
+    note: "Création idempotente par id_externe."
+  "GET /tickets/{ticket_id}":
+    v1: "GET /v1/tickets/{reference}"
+  "PUT /tickets/{ticket_id}":
+    v1: "PUT /v1/tickets/{id_externe}"
+    note: "Nature, criticité et matériel d'un ticket lié."
+  "POST /tickets/{ticket_id}/statut":
+    v1: "POST /v1/tickets/{reference}/statut"
+  "POST /tickets/{ticket_id}/commentaires":
+    v1: "POST /v1/tickets/{reference}/commentaires"
+  "POST /tickets/{ticket_id}/pieces-jointes":
+    v1: "POST /v1/tickets/{reference}/pieces-jointes"
+  "GET /tickets/{ticket_id}/pieces-jointes/{pj_id}":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    note: "/v1 liste les pièces jointes mais ne permet pas encore de les télécharger."
+  "DELETE /tickets/{ticket_id}/pieces-jointes/{pj_id}":
+    a_couvrir: {lot: "1b-suppressions-et-reforme"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /tickets/natures":
+    v1: "GET /v1/tickets/natures"
+  "POST /tickets/natures":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /tickets/natures/{nature_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /tickets/compteurs":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "GET /tickets/materiel-salarie/{user_id}":
+    a_couvrir: {lot: "0d-3"}
+    note: "Même donnée que GET /v1/users/{id_externe}/materiel-detenu prévu en 0d-3."
+  "GET /tickets/{ticket_id}/securite":
+    a_couvrir: {lot: "1c-tickets-securite"}
+    note: "Risque élevé (dossier d'un ticket de sécurité) : exigera un droit dédié, distinct de la lecture des tickets."
+  "PUT /tickets/{ticket_id}/securite":
+    a_couvrir: {lot: "1c-tickets-securite"}
+    note: "Risque élevé (ticket de sécurité) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /tickets/{ticket_id}/securite/niveau":
+    a_couvrir: {lot: "1c-tickets-securite"}
+    note: "Risque élevé (qualification d'un ticket de sécurité) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/tickets":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/tickets":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+
+  # ---- Lecture transverse (stats.py, previsions.py, reports.py, search.py) : lecture seule ----
+  "GET /stats":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "GET /stats/tickets":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "GET /previsions":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "GET /reports/holdings":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+  "GET /search":
+    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+
+  # ---- Referentiels et parametrage (parametres.py, dont les routes generees par _register) ----
+  "GET /parametres/types":
+    a_couvrir: {lot: "0b-1"}
+  "POST /parametres/types":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/types/{item_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /parametres/types/{item_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/services":
+    a_couvrir: {lot: "0b-1"}
+  "POST /parametres/services":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/services/{item_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /parametres/services/{item_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/categories-besoin":
+    a_couvrir: {lot: "0b-1"}
+  "POST /parametres/categories-besoin":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/categories-besoin/{item_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /parametres/categories-besoin/{item_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "PUT /parametres/categories-besoin/{item_id}/gammes":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /parametres/couts":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/couts":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /parametres/couts/{cout_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/etat":
+    a_couvrir: {lot: "1h-exploitation"}
+  "PUT /parametres/icone":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /parametres/icone":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/marques":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "POST /parametres/marques/fusion":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (fusion irréversible du catalogue) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/modeles":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "POST /parametres/modeles/fusion":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (fusion irréversible du catalogue) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /parametres/pdf":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/pdf":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /parametres/pdf/apercu":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /parametres/pdf/logo":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "POST /parametres/pdf/logo":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "DELETE /parametres/pdf/logo":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+
+  # ---- Chartes (policies.py) ----
+  "GET /policies":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "POST /policies":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "POST /policies/{policy_id}/archiver":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /policies/{policy_id}/fichier":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /policies/{policy_id}/source":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /policies/applicable":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Charte applicable affichée au salarié pendant la signature ; la gestion des chartes est à couvrir (1a)."
+  "GET /policies/{policy_id}/page/{page}":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Page de charte rendue en image pour la tablette pendant la signature du salarié."
+
+  # ---- Authentification, comptes et SSO (auth.py, sso.py) ----
+  "POST /auth/login":
+    exclusion:
+      categorie: authentification
+      motif: "Connexion d'un compte humain par mot de passe ; une brique s'authentifie par jeton."
+  "POST /auth/logout":
+    exclusion:
+      categorie: authentification
+      motif: "Fin de la session web d'un compte humain ; un jeton n'a pas de session."
+  "GET /auth/me":
+    exclusion:
+      categorie: authentification
+      motif: "Compte humain de la session web ; l'équivalent pour un jeton est GET /v1/me."
+  "POST /auth/change-password":
+    exclusion:
+      categorie: authentification
+      motif: "Changement de son propre mot de passe : un mot de passe ne transite jamais par une brique."
+  "POST /auth/forgot":
+    exclusion:
+      categorie: authentification
+      motif: "Demande de réinitialisation de son propre mot de passe depuis la page de connexion."
+  "POST /auth/reset":
+    exclusion:
+      categorie: authentification
+      motif: "Réinitialisation de son propre mot de passe par le lien reçu par e-mail."
+  "GET /auth/reset/config":
+    exclusion:
+      categorie: authentification
+      motif: "Disponibilité du mot de passe oublié, lue par la page de connexion."
+  "GET /auth/sso/config":
+    exclusion:
+      categorie: authentification
+      motif: "Configuration publique de la connexion Microsoft 365, lue par la page de connexion."
+  "GET /auth/sso/login":
+    exclusion:
+      categorie: authentification
+      motif: "Début de la connexion Microsoft 365 dans le navigateur (redirection)."
+  "GET /auth/sso/callback":
+    exclusion:
+      categorie: authentification
+      motif: "Retour du fournisseur d'identité Microsoft 365 dans le navigateur."
+  "POST /auth/sso/exchange":
+    exclusion:
+      categorie: authentification
+      motif: "Échange du code de connexion Microsoft 365 contre une session web."
+  "GET /auth/accounts":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+  "POST /auth/accounts":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+  "PUT /auth/accounts/{account_id}":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (modification du rôle ou du périmètre d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /auth/accounts/{account_id}/reset-password":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (réinitialisation du mot de passe d'un compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+  "POST /auth/accounts/{account_id}/lier-sso":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /auth/accounts/{account_id}/delier-sso":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /auth/sso/admin/etat":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "PUT /auth/sso/admin/reglages":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    note: "Risque élevé (réglages de connexion et correspondance des rôles) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /auth/sso/admin/activer":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    note: "Risque élevé (activation de la connexion Microsoft 365) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /auth/sso/admin/desactiver":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    note: "Risque élevé (désactivation de la connexion Microsoft 365) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /auth/sso/admin/tester-config":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /auth/sso/admin/test-start":
+    exclusion:
+      categorie: authentification
+      motif: "Test de connexion Microsoft 365 : renvoie une adresse à ouvrir dans le navigateur de l'administrateur et pose un cookie de parcours ; sans objet pour une brique (le test de configuration, lui, est à couvrir)."
+
+  # ---- Administration (entites, integrations, rgpd, revues, audit, import, connecteurs, stockage, e-mails, sauvegarde) ----
+  "GET /entites":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+  "POST /entites":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+  "GET /entites/{entite_id}":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+  "PUT /entites/{entite_id}":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (déplacement d'une entité, qui change les périmètres) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "DELETE /entites/{entite_id}":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /integrations/tokens":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (jetons) : exigera un droit dédié ; un jeton ne lira jamais que des métadonnées, jamais un secret."
+  "POST /integrations/tokens":
+    exclusion:
+      categorie: acces-machine
+      motif: "Création d'un jeton d'API : une IA ne fabrique jamais de nouvel accès machine, dans aucun cas (même brique locale, même avec confirmation). Un jeton se crée uniquement par un humain dans l'interface (Paramétrage, Intégrations). Tranché par l'utilisateur le 2026-11-28."
+  "POST /integrations/tokens/{token_id}/revoquer":
+    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    note: "Risque élevé (révocation d'un jeton) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Action défensive (couper un accès machine), donc couverte, contrairement à la création d'un jeton qui est exclue."
+  "GET /audit":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /rgpd/etat":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /rgpd/retention":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "PUT /rgpd/retention":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (durées de conservation, qui déclenchent des purges) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /rgpd/purge-preview":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "POST /rgpd/purge":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /rgpd/purge-audit":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (purge du journal d'audit) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /rgpd/purge-tickets":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /rgpd/purge-stats-tickets":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /rgpd/documents":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "POST /rgpd/ged/confirmer":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (confirmation d'un effacement) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "POST /rgpd/quarantaine/restaurer":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "POST /rgpd/quarantaine/supprimer":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (suppression définitive) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /revues":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "POST /revues":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /revues/{revue_id}":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /revues/{revue_id}/lignes":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "POST /revues/{revue_id}/decisions":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Décision de revue d'accès (maintenir ou retirer un accès) : c'est une attestation humaine du réviseur (ISO 27001, A.5.18), non délégable à une IA. Tranché par l'utilisateur le 2026-11-28."
+  "POST /revues/{revue_id}/cloturer":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (clôture d'une revue d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /revues/{revue_id}/rapport":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /revues/acces":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /revues/anomalies":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement et clôture avec confirmation 0c, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies ; seule la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
+  "GET /revues/retraits":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "POST /revues/retraits/confirmer":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (retrait de droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /import/specs":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "GET /import/modeles/{kind}":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /import/{kind}":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    note: "Une brique dispose déjà des routes /v1/*/_batch ; couvrir l'import CSV permet au LLM de déposer le fichier d'un humain tel quel."
+  "GET /import/lots":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "GET /import/lots/{lot_id}/annulation":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /import/lots/{lot_id}/annuler":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    note: "Risque élevé (annulation d'un import, qui supprime les données importées) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+  "GET /glpi/config":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "PUT /glpi/config":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /glpi/tester":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /glpi/import/apercu":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /glpi/import/appliquer":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /glpi/export/apercu":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /glpi/export/appliquer":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "GET /glpi/historique":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "GET /admin/ldap":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "PUT /admin/ldap":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "POST /admin/ldap/test":
+    a_couvrir: {lot: "1g-import-et-connecteurs"}
+  "GET /storage/status":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /storage/test":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /storage/sync":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /storage/migrer":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /storage/pieces-jointes/test":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /storage/pieces-jointes/sync":
+    a_couvrir: {lot: "1h-exploitation"}
+  "GET /mail/config":
+    a_couvrir: {lot: "1h-exploitation"}
+  "PUT /mail/config":
+    a_couvrir: {lot: "1h-exploitation"}
+  "GET /mail/apercu":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /mail/test":
+    a_couvrir: {lot: "1h-exploitation"}
+  "POST /mail/executer":
+    a_couvrir: {lot: "1h-exploitation"}
+  "GET /backup/status":
+    a_couvrir: {lot: "1h-exploitation"}
+  "GET /branding":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /branding/icone":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "GET /apropos/mise-a-jour":
+    a_couvrir: {lot: "1h-exploitation"}
+  "GET /apropos":
+    a_couvrir: {lot: "1h-exploitation"}
+    note: "Version, licence et liens de la page À propos : couverte pour qu'un LLM puisse lire la version de Kikan (lecture seule, sans donnée personnelle). Tranché par l'utilisateur le 2026-11-28."
+
+  # ---- Technique (main.py) ----
+  "GET /health":
+    exclusion:
+      categorie: technique
+      motif: "Sonde de disponibilité, publique et sans donnée."

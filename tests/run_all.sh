@@ -39,7 +39,8 @@ done
 
 NORMAL_SUITES=(security_check functional_smoke signature_check policy_check import_check crud_check parametres_check accounts_check
                acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check mail_check api_check storage_check verrous_check index_check purge_check import_annulation_check
-               session_cookie_check revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check renouvellements_check audit_pagination_check assets_suppression_lot_check users_suppression_lot_check tickets_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check ldap_check)
+               session_cookie_check revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check renouvellements_check audit_pagination_check assets_suppression_lot_check users_suppression_lot_check tickets_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check ldap_check
+               api_couverture_check)
 SUMMARY=()
 FAILED=0
 
@@ -87,6 +88,9 @@ dc up -d --build db converter api >/dev/null 2>&1 || { echo "Demarrage de la pil
 # budgets du passage precedent faussent les suites lancees a la suite.
 dc up -d --force-recreate api >/dev/null 2>&1 || true
 wait_api || { dc logs --tail 60 api; exit 1; }
+# api_couverture_check lit docs/api/couverture-v1.yml depuis le conteneur API (le script y passe par l'entree standard). Le systeme de
+# fichiers du conteneur est en lecture seule (docker cp refuse) : on ecrit le fichier dans son /tmp prive (tmpfs).
+docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml || echo "Copie du fichier de couverture /v1 impossible" >&2
 
 if [ ${#ONLY[@]} -gt 0 ]; then
   for s in "${ONLY[@]}"; do suite "$s"; done
