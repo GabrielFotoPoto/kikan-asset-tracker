@@ -28,7 +28,7 @@ from .. import integration
 from ..catalogs import canonical_type
 from ..db import get_session
 from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, AssignmentAsset, EcheanceReport, Entite
-from ..scope import Scope, scope_dep
+from ..scope import Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
 
 router = APIRouter(
@@ -118,7 +118,8 @@ def _check_asset(session: Session, data: AssetBase, own_id: int | None) -> None:
 
 
 @router.post("", response_model=Asset, status_code=201)
-def create_asset(data: AssetBase, session: Session = Depends(get_session)):
+def create_asset(data: AssetBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    require_in_scope(scope, data.entite_id)
     if data.statut in (AssetStatus.affecte, AssetStatus.rendu, AssetStatus.non_restitue):
         raise HTTPException(409, "Le statut affecte, rendu ou non restitue s'obtient par les parcours dedies")
     _check_asset(session, data, None)
@@ -131,22 +132,27 @@ def create_asset(data: AssetBase, session: Session = Depends(get_session)):
     return obj
 
 
-@router.get("/{asset_id}", response_model=Asset)
-def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def _visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
+    """Hors perimetre, un actif est introuvable (meme 404 qu'un actif inexistant)."""
     obj = session.get(Asset, asset_id)
     if not obj or not scope.allows(obj.entite_id):
         raise HTTPException(404, "Actif introuvable")
     return obj
 
 
+@router.get("/{asset_id}", response_model=Asset)
+def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    return _visible_asset(session, scope, asset_id)
+
+
 @router.put("/{asset_id}", response_model=Asset)
 def update_asset(
     asset_id: int, data: AssetBase,
     session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+    scope: Scope = Depends(scope_dep),
 ):
-    obj = session.get(Asset, asset_id)
-    if not obj:
-        raise HTTPException(404, "Actif introuvable")
+    obj = _visible_asset(session, scope, asset_id)
+    require_in_scope(scope, data.entite_id)  # ni sortir un actif du perimetre, ni y en introduire un hors perimetre
     _check_asset(session, data, obj.id)
     data.type = canonical_type(session, data.type)
     _canonical_names(session, data)
@@ -279,10 +285,8 @@ def delete_assets_batch(
 
 
 @router.delete("/{asset_id}", status_code=204)
-def delete_asset(asset_id: int, session: Session = Depends(get_session)):
-    obj = session.get(Asset, asset_id)
-    if not obj:
-        raise HTTPException(404, "Actif introuvable")
+def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    obj = _visible_asset(session, scope, asset_id)
     refuse_delete(
         "cet actif",
         {"affectation(s)": count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)},
