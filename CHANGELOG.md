@@ -6,6 +6,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 ## [Non publié]
 
 ### Documentation
+- **Points RGPD à valider avec le DPO (`docs/RGPD.md`, `docs/modeles/registre-traitements-rgpd.md`, `#170`)** : ajout d'un tableau de décisions ouvertes pour le DPO (conservation du journal d'audit, AIPD et critères, durée des sauvegardes, bases légales par traitement T-01 à T-05), avec proposition par défaut, argument, impact technique dans Kikan (réglage existant ou à coder) et case de décision laissée vide ; ajout de la fiche **T-05** (tickets d'assistance, portail salarié et documentation des violations art. 33.5) au modèle de registre des traitements.
 - **Sauvegardes hors serveur (`docs/SAUVEGARDE.md`, `#168`)** : ajout d'un comparatif classé de trois options de copie hors serveur (partage SMB / NAS interne, stockage objet S3, disque externe en rotation), de la conservation par défaut proposée (30 jours + 1 par mois sur 12 mois, rappel RGPD) et du périmètre à coder selon l'option retenue.
 
 ### Tests
