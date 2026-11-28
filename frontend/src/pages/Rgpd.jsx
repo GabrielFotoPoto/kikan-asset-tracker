@@ -20,6 +20,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
+import { formaterDate } from "../format.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 
@@ -34,6 +35,7 @@ export default function Rgpd() {
   const [reg, setReg] = useState({
     mois: 12, delai_grace_jours: 30,
     retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60,
+    retention_audit_mois: 0,
   });
   const [etat, setEtat] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -59,8 +61,28 @@ export default function Rgpd() {
       retention_tickets_clos_mois: Number(reg.retention_tickets_clos_mois ?? 24),
       retention_violations_mois: Number(reg.retention_violations_mois ?? 60),
       retention_stats_tickets_mois: Number(reg.retention_stats_tickets_mois ?? 60),
+      retention_audit_mois: Number(reg.retention_audit_mois ?? 0),
     }),
     () => "Reglages enregistres.");
+  const doPurgeAudit = async () => {
+    if (!preview || !preview.retention_audit_mois || !preview.audit_count) return;
+    const ok = await confirm({
+      title: `Purger ${preview.audit_count} entree(s) du journal d'audit ?`,
+      message: (
+        <>
+          Les entrees anterieures au {formaterDate(preview.audit_date_limite)} seront supprimees definitivement (la date limite est recalculee au moment de la purge).{" "}
+          <strong>Action irreversible.</strong> Les PDF scelles des remises ne sont pas concernes.
+        </>
+      ),
+      confirmLabel: "Purger le journal d'audit", danger: true, requireText: "PURGER",
+    });
+    if (!ok) return;
+    run(async () => {
+      const r = await api.post("/rgpd/purge-audit", {});
+      setPreview(null);
+      return r;
+    }, (r) => `${r.supprimees} entree(s) du journal d'audit supprimee(s) (anterieures au ${formaterDate(r.date_limite)}).`);
+  };
   const doPurgeTickets = async () => {
     if (!preview || !preview.tickets_clos_count) return;
     const ok = await confirm({
@@ -166,18 +188,21 @@ export default function Rgpd() {
             <input type="number" min="12" max="120" value={reg.retention_violations_mois ?? 60} onChange={(e) => setReg({ ...reg, retention_violations_mois: e.target.value })} style={num} /> mois</label>
           <label style={row}>Statistiques anonymes (tickets)
             <input type="number" min="12" max="120" value={reg.retention_stats_tickets_mois ?? 60} onChange={(e) => setReg({ ...reg, retention_stats_tickets_mois: e.target.value })} style={num} /> mois</label>
+          <label style={row}>Conservation du journal d'audit
+            <input type="number" min="0" max="120" value={reg.retention_audit_mois ?? 0} onChange={(e) => setReg({ ...reg, retention_audit_mois: e.target.value })} style={num} /> mois (0 = illimitee, sinon 6 a 120)</label>
           <button onClick={save}>Enregistrer</button>
         </div>
-        <p className="muted">Le delai de grace s'applique aux PDF purges a partir de maintenant. Le rappel par e-mail se regle dans Parametrage, E-mails.</p>
+        <p className="muted">Modifier la duree ne supprime rien : la purge se lance uniquement par le bouton. Le delai de grace s'applique aux PDF purges a partir de maintenant. Le rappel par e-mail se regle dans Parametrage, E-mails.</p>
       </div>
 
-      {etat && (etat.candidats > 0 || echus > 0 || etat.ged_echus > 0 || etat.a_deplacer > 0 || etat.tickets_clos > 0 || etat.tickets_stats > 0) && (
+      {etat && (etat.candidats > 0 || echus > 0 || etat.ged_echus > 0 || etat.a_deplacer > 0 || etat.tickets_clos > 0 || etat.tickets_stats > 0 || etat.audit > 0) && (
         <div className="card">
           <h3>A traiter</h3>
           <ul>
             {etat.candidats > 0 && <li>{etat.candidats} salarie(s) a purger.</li>}
             {etat.tickets_clos > 0 && <li>{etat.tickets_clos} ticket(s) clos a anonymiser.</li>}
             {etat.tickets_stats > 0 && <li>{etat.tickets_stats} ticket(s) anonymise(s) echu(s) a supprimer.</li>}
+            {etat.audit > 0 && <li>{etat.audit} entree(s) du journal d'audit a purger.</li>}
             {echus > 0 && <li>{echus} document(s) en quarantaine dont le delai de grace est ecoule.</li>}
             {etat.ged_echus > 0 && <li>{etat.ged_echus} document(s) a faire supprimer par l'equipe de la GED.</li>}
             {etat.a_deplacer > 0 && <li>{etat.a_deplacer} document(s) pas encore ranges en quarantaine (partage indisponible).</li>}
@@ -192,6 +217,7 @@ export default function Rgpd() {
           {preview && preview.count > 0 && <button onClick={doPurge}>Purger ({preview.count})</button>}
           {preview && preview.tickets_clos_count > 0 && <button className="ghost" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})</button>}
           {preview && preview.tickets_stats_count > 0 && <button className="ghost" onClick={doPurgeStatsTickets}>Supprimer stats tickets echues ({preview.tickets_stats_count})</button>}
+          {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <button className="ghost" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})</button>}
           {attente.length > 0 && <button className="ghost" onClick={retry}>Reessayer le rangement ({attente.length})</button>}
         </div>
         {preview && (
@@ -230,6 +256,20 @@ export default function Rgpd() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {preview && (
+          <div style={{ marginTop: 14 }}>
+            <h4>Journal d'audit</h4>
+            {preview.retention_audit_mois === 0 ? (
+              <p className="muted">Conservation illimitee (0) : aucune entree a purger.</p>
+            ) : preview.audit_count === 0 ? (
+              <p className="muted">Aucune entree anterieure au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).</p>
+            ) : (
+              <p className="muted">
+                {preview.audit_count} entree(s) anterieure(s) au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).
+              </p>
+            )}
           </div>
         )}
       </div>

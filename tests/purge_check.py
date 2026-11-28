@@ -118,22 +118,29 @@ def audit_rows():
 
 print("== Reglages (jamais codes en dur) ==")
 s, r = j("GET", "/rgpd/retention")
-show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats",
+show("valeurs par defaut : 12 mois, 30 jours de grace, 24 mois tickets clos, 60 mois violations, 60 mois stats, 0 mois audit",
      s == 200 and r == {"mois": 12, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24,
-                        "retention_violations_mois": 60, "retention_stats_tickets_mois": 60}, r)
+                        "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
+                        "retention_audit_mois": 0}, r)
 for body, name in (({"mois": -1}, "duree negative"), ({"mois": 241}, "duree trop longue"),
                    ({"mois": 12, "delai_grace_jours": 366}, "delai de grace trop long"), ({"mois": 12, "delai_grace_jours": -1}, "delai negatif"),
-                   ({"mois": 12, "retention_tickets_clos_mois": 36, "retention_stats_tickets_mois": 24}, "stats inferieur a tickets clos")):
+                   ({"mois": 12, "retention_tickets_clos_mois": 36, "retention_stats_tickets_mois": 24}, "stats inferieur a tickets clos"),
+                   ({"mois": 12, "retention_audit_mois": -1}, "audit negatif"),
+                   ({"mois": 12, "retention_audit_mois": 1}, "audit 1 mois (< 6)"),
+                   ({"mois": 12, "retention_audit_mois": 5}, "audit 5 mois (< 6)"),
+                   ({"mois": 12, "retention_audit_mois": 121}, "audit 121 mois (> 120)")):
     s, _ = j("PUT", "/rgpd/retention", body)
     show(f"{name} refusee (422)", s == 422, f"HTTP {s}")
 s, r = j("PUT", "/rgpd/retention", {"mois": 18, "delai_grace_jours": 7})
 show("duree et delai de grace modifiables",
      s == 200 and r == {"mois": 18, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
-                        "retention_violations_mois": 60, "retention_stats_tickets_mois": 60}, r)
+                        "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
+                        "retention_audit_mois": 0}, r)
 s, r = j("PUT", "/rgpd/retention", {"mois": 36})
 show("le delai de grace est conserve si on ne l'envoie pas",
      r == {"mois": 36, "delai_grace_jours": 7, "retention_tickets_clos_mois": 24,
-           "retention_violations_mois": 60, "retention_stats_tickets_mois": 60}, r)
+           "retention_violations_mois": 60, "retention_stats_tickets_mois": 60,
+           "retention_audit_mois": 0}, r)
 show("les changements de reglage sont journalises", any(x.get("action") == "rgpd_retention" for x in audit_rows()))
 
 print("== Previsualisation et purge selective ==")
@@ -292,5 +299,121 @@ with Session(engine) as ss:
          not ss.exec(select(ExternalLink).where(ExternalLink.objet == "user", ExternalLink.kikan_id == ul["id"])).all())
     show("lien externe du materiel conserve (le materiel n'est pas personnel)",
          len(ss.exec(select(ExternalLink).where(ExternalLink.objet == "asset", ExternalLink.kikan_id == al["id"])).all()) == 1)
+
+print("== Conservation et purge manuelle du journal d'audit ==")
+from datetime import datetime  # noqa: E402
+from app import purge as purge_mod  # noqa: E402
+from app.auth import hash_password  # noqa: E402
+from app.models import Account, AuditLog, Role, utcnow  # noqa: E402
+
+# 1. Droits d'acces : anonyme (401), rh / lecture / demandeur (403)
+s_anon, _ = call("POST", "/rgpd/purge-audit", {})
+show("anonyme : POST /rgpd/purge-audit -> 401", s_anon == 401, f"HTTP {s_anon}")
+s_anon_r, _ = call("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12})
+show("anonyme : PUT /rgpd/retention -> 401", s_anon_r == 401, f"HTTP {s_anon_r}")
+
+tmp_pw = "ZzPgAuditTest!2026"
+tmp_users = [("zzpg_rh", Role.rh), ("zzpg_lect", Role.lecture)]
+tmp_ids = []
+dem_user_id = None
+old_id = None
+recent_id = None
+try:
+    with Session(engine) as ss:
+        for uname, role in tmp_users:
+            acc = Account(username=uname, role=role, actif=True, hashed_password=hash_password(tmp_pw), must_change_password=False)
+            ss.add(acc)
+        ss.commit()
+        for uname, _ in tmp_users:
+            acc = ss.exec(select(Account).where(Account.username == uname)).first()
+            if acc:
+                tmp_ids.append(acc.id)
+    s_du, u_dem = j("POST", "/users", {"nom": "ZZPG", "prenom": "DemandeurAudit", "matricule": "ZZPG-DEM-AUD", "statut": "actif"})
+    dem_user_id = u_dem["id"] if s_du in (200, 201) else None
+    s_dp, p_dem = j("POST", f"/users/{dem_user_id}/compte-demandeur", {"mode": "mot_de_passe"})
+    if s_dp == 201 and p_dem.get("account_id"):
+        tmp_ids.append(p_dem["account_id"])
+    role_creds = [(uname, tmp_pw, role.value) for uname, role in tmp_users]
+    if s_dp == 201:
+        role_creds.append((p_dem["username"], p_dem["mot_de_passe_provisoire"], "demandeur"))
+    else:
+        show("demandeur : provisionnement de test", False, f"HTTP {s_dp}")
+    for uname, pw, rlabel in role_creds:
+        sl, bl = call("POST", "/auth/login", {"username": uname, "password": pw})
+        tok_r = json.loads(bl)["access_token"] if sl == 200 else None
+        show(f"{rlabel} : connexion de test", sl == 200 and bool(tok_r), f"HTTP {sl}")
+        st_pa, _ = call("POST", "/rgpd/purge-audit", {}, tok_r)
+        show(f"{rlabel} : POST /rgpd/purge-audit -> 403", st_pa == 403, f"HTTP {st_pa}")
+        st_rt, _ = call("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12}, tok_r)
+        show(f"{rlabel} : PUT /rgpd/retention -> 403", st_rt == 403, f"HTTP {st_rt}")
+
+    # 2. 0 = illimitee par defaut -> apercu null et POST /rgpd/purge-audit -> 409
+    s, pv0 = j("GET", "/rgpd/purge-preview")
+    show("apercu avec conservation audit 0 : audit_count=0 et audit_date_limite=None",
+         s == 200 and pv0.get("retention_audit_mois") == 0 and pv0.get("audit_count") == 0 and pv0.get("audit_date_limite") is None, pv0)
+    s409, _ = j("POST", "/rgpd/purge-audit", {})
+    show("purge audit refusee (409) quand retention_audit_mois = 0", s409 == 409, f"HTTP {s409}")
+
+    # 3. Bornes valides : 6, 120, 0
+    for val in (6, 120, 0):
+        sv, rv = j("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": val})
+        show(f"retention_audit_mois={val} acceptee (200)", sv == 200 and rv.get("retention_audit_mois") == val, rv)
+
+    # 4. Apercu + purge selective (ancienne supprimee, recente conservee, audit_purge tracee)
+    now_u = utcnow()
+    old_date = purge_mod.add_months(now_u.date(), -10)
+    old_ts = datetime(old_date.year, old_date.month, old_date.day, 12, 0, 0)
+    recent_ts = now_u - timedelta(days=1)
+    with Session(engine) as ss:
+        row_old = AuditLog(ts=old_ts, actor="zzpg_actor", action="zzpg_old_entry", detail="ZZPG-OLD")
+        row_rec = AuditLog(ts=recent_ts, actor="zzpg_actor", action="zzpg_recent_entry", detail="ZZPG-RECENT")
+        ss.add(row_old)
+        ss.add(row_rec)
+        ss.commit()
+        ss.refresh(row_old)
+        ss.refresh(row_rec)
+        old_id, recent_id = row_old.id, row_rec.id
+
+    s, _ = j("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 6})
+    show("reglage retention_audit_mois=6 enregistre", s == 200, f"HTTP {s}")
+    expected_limit = purge_mod.add_months(utcnow().date(), -6).isoformat()
+    s, pv6 = j("GET", "/rgpd/purge-preview")
+    show("apercu audit avec 6 mois : audit_count >= 1 et date limite UTC",
+         s == 200 and pv6.get("retention_audit_mois") == 6 and pv6.get("audit_count", 0) >= 1 and pv6.get("audit_date_limite") == expected_limit,
+         (pv6.get("audit_count"), pv6.get("audit_date_limite"), expected_limit))
+
+    s, res_pa = j("POST", "/rgpd/purge-audit", {})
+    show("POST /rgpd/purge-audit supprime les entrees anciennes",
+         s == 200 and res_pa.get("supprimees", 0) >= 1 and res_pa.get("date_limite") == expected_limit and res_pa.get("retention_audit_mois") == 6,
+         res_pa)
+    with Session(engine) as ss:
+        show("entree ancienne supprimee en base", ss.get(AuditLog, old_id) is None)
+        show("entree recente conservee en base", ss.get(AuditLog, recent_id) is not None)
+        ap_rows = ss.exec(select(AuditLog).where(AuditLog.action == "audit_purge").order_by(AuditLog.id.desc())).all()
+        show("entree audit_purge presente dans la meme transaction, sans donnee personnelle",
+             bool(ap_rows) and expected_limit in (ap_rows[0].detail or "") and "ZZPG" not in (ap_rows[0].detail or ""),
+             ap_rows[0].detail if ap_rows else None)
+finally:
+    j("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0})
+    from app.models import User as UserModel  # noqa: E402
+    with Session(engine) as ss:
+        for aid in tmp_ids:
+            acc = ss.get(Account, aid)
+            if acc:
+                ss.delete(acc)
+        if dem_user_id:
+            acc_d = ss.exec(select(Account).where(Account.user_id == dem_user_id)).first()
+            if acc_d:
+                ss.delete(acc_d)
+            ss.flush()
+            ud = ss.get(UserModel, dem_user_id)
+            if ud:
+                ss.delete(ud)
+        for lid in (old_id, recent_id):
+            if lid:
+                row = ss.get(AuditLog, lid)
+                if row:
+                    ss.delete(row)
+        ss.commit()
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

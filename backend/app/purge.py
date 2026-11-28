@@ -27,9 +27,10 @@ seulement des nombres et l'empreinte SHA-256 des PDF supprimes.
 """
 import calendar
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
 from . import appsettings, tickets as tickets_svc
@@ -39,17 +40,21 @@ from .filestore import (
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, parse_reference, sortir_de_quarantaine,
 )
 from .models import (
-    Assignment, AssignmentAsset, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, PurgeDocument, RevueLigne, Signature, User, UserApplication,
+    Assignment, AssignmentAsset, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
 )
 
 log = logging.getLogger("kikan.purge")
 
 RETENTION_KEY = "retention_apres_sortie_mois"
 GRACE_KEY = "purge_delai_grace_jours"
+AUDIT_RETENTION_KEY = "retention_audit_mois"
 RETENTION_DEFAUT = 12      # valeurs proposees a l'installation ; modifiables dans la page RGPD
 GRACE_DEFAUT = 30
+AUDIT_RETENTION_DEFAUT = 0  # 0 = illimitee par defaut (ne change rien aux installations existantes)
 RETENTION_MAX = 240
 GRACE_MAX = 365
+AUDIT_RETENTION_MIN = 6
+AUDIT_RETENTION_MAX = 120
 
 
 def _int(session: Session, key: str, default: int) -> int:
@@ -63,6 +68,51 @@ def retention_mois(session: Session) -> int:
 
 def delai_grace(session: Session) -> int:
     return _int(session, GRACE_KEY, GRACE_DEFAUT)
+
+
+def retention_audit_mois(session: Session) -> int:
+    return _int(session, AUDIT_RETENTION_KEY, AUDIT_RETENTION_DEFAUT)
+
+
+def audit_date_limite(session: Session, now_utc: datetime | None = None) -> datetime | None:
+    """Date limite UTC (00:00:00 naive) avant laquelle les entrees d'audit sont purgeables, ou None si illimitee."""
+    mois = retention_audit_mois(session)
+    if mois <= 0:
+        return None
+    ref = now_utc or utcnow()
+    limite = add_months(ref.date(), -mois)
+    return datetime(limite.year, limite.month, limite.day)
+
+
+def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> tuple[int, date | None]:
+    """Nombre d'entrees du journal d'audit anterieures a la date limite UTC, et cette date (None si illimitee)."""
+    cutoff = audit_date_limite(session, now_utc)
+    if cutoff is None:
+        return 0, None
+    count = session.exec(select(func.count()).select_from(AuditLog).where(AuditLog.ts < cutoff)).one()
+    return int(count or 0), cutoff.date()
+
+
+def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
+    """Supprime definitivement les entrees du journal d'audit anterieures a la date limite UTC.
+
+    La date limite est recalculee cote serveur au moment de la purge ; suppression et journalisation
+    de `audit_purge` (sans donnee personnelle) s'executent dans la meme transaction.
+    """
+    mois = retention_audit_mois(session)
+    if mois <= 0:
+        raise HTTPException(409, "La conservation du journal d'audit est illimitee (0) : aucune purge possible")
+    cutoff = audit_date_limite(session, now_utc)
+    limite_iso = cutoff.date().isoformat()
+    res = session.exec(delete(AuditLog).where(AuditLog.ts < cutoff))
+    supprimees = int(res.rowcount or 0)
+    session.add(AuditLog(
+        actor=actor,
+        action="audit_purge",
+        detail=f"{supprimees} entree(s) anterieure(s) au {limite_iso} (conservation {mois} mois)",
+    ))
+    session.commit()
+    return {"supprimees": supprimees, "date_limite": limite_iso, "retention_audit_mois": mois}
 
 
 def add_months(d: date, months: int) -> date:
@@ -217,7 +267,9 @@ def etat(session: Session, today: date | None = None) -> dict:
     def n(statut, echus=False):
         return sum(1 for d in docs if d.statut == statut and (not echus or d.echeance <= today))
 
+    audit_count, _ = candidats_audit_count(session)
     return {"candidats": len(candidats(session, today)), "a_deplacer": n("a_deplacer"), "quarantaine": n("quarantaine"),
             "quarantaine_echus": n("quarantaine", True), "ged": n("ged_a_supprimer"), "ged_echus": n("ged_a_supprimer", True),
             "tickets_clos": len(tickets_svc.candidats_tickets_clos(session, today)),
-            "tickets_stats": len(tickets_svc.candidats_stats_tickets(session, today))}
+            "tickets_stats": len(tickets_svc.candidats_stats_tickets(session, today)),
+            "audit": audit_count}
