@@ -32,6 +32,14 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **Non vérifié en conditions réelles** : restauration sur le vrai serveur de production.
 
 ### Sécurité
+- **Périmètre et statut du salarié sur la remise, la signature, l'échange et le départ (`backend/app/routers/assignments.py`, `backend/app/routers/lifecycle.py`, `tests/perimetre_salarie_check.py`)** :
+  - `POST /lifecycle/depart/{id}` refuse un salarié déjà sorti (`409`) : il n'est plus repassé « en départ ». Redéclarer le départ d'un salarié en cours de départ (correction de date) reste possible.
+  - `POST /assignments` contrôle le périmètre du salarié (`404` identique à un salarié inexistant) et refuse une remise à un salarié sorti (`409`) ; le salarié est verrouillé, comme pour l'échange.
+  - `POST /assignments/{id}/sign` et `POST /assignments/echange` contrôlent le périmètre (`404` identique à une ressource inexistante) avec les helpers existants `visible_assignment` et `visible_user`.
+  - Ces routes sont réservées à l'informatique, dont la portée est toujours globale : les contrôles de périmètre y sont une défense en profondeur ; le refus des salariés sortis change, lui, le comportement observable.
+  - Aucune nouvelle donnée personnelle collectée, affichée ni conservée.
+  - **Vérifié** : `perimetre_salarie_check` (20 tests : refus hors périmètre identique à l'inexistant, refus des salariés sortis, cas nominaux) et suite complète `tests/run_all.sh` sur une pile de test séparée (49 suites, 2506 tests, 0 échec) ; `hygiene_check` rejoué dans un conteneur Linux (22 tests, 0 échec).
+  - **Non vérifié en conditions réelles** : préproduction et production.
 - **Masquage des erreurs inattendues du stockage (`backend/app/filestore.py`)** : corrige les 3 alertes CodeQL `py/stack-trace-exposure` sur `backend/app/routers/storage_admin.py` ; les `StorageError` conservent leur message métier lisible sans secret, tandis que toute autre exception est journalisée côté serveur (`log.exception`) et remplacée dans les réponses API par un message générique.
   - **Vérifié** : `security_check` (incluant le test d'erreur inattendue `RuntimeError` et `StorageError` sur `/storage/test`, `/storage/sync` et `/storage/pieces-jointes/test`), `documents_check` SharePoint et DocuWare sur `kiktest`, et CI GitHub (dont CodeQL).
   - **Non vérifié en conditions réelles** : moteurs SMB, SharePoint et DocuWare réels.

@@ -93,13 +93,21 @@ def _assets_of(session: Session, assignment_id: int) -> list[Asset]:
     return [session.get(Asset, link.asset_id) for link in links]
 
 
+def _destinataire_remise(session: Session, scope: Scope, user_id: int) -> User:
+    """Salarie qui recoit le materiel : dans la portee (404 sinon) et pas encore sorti (409).
+    Verrouille comme pour l'echange : une cloture de depart simultanee est vue avant la remise."""
+    user = visible_user(session, scope, user_id)
+    session.exec(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)).first()
+    if user.statut == EmployeeStatus.sorti:
+        raise HTTPException(409, "Ce salarie est sorti : aucun materiel ne peut lui etre remis")
+    return user
+
+
 @router.post("", response_model=Assignment, status_code=201)
 def create_assignment(data: AssignmentCreate, session: Session = Depends(get_session),
                       account: Account = Depends(get_current_account),
                       scope: Scope = Depends(scope_dep)):
-    user = session.get(User, data.user_id)
-    if not user:
-        raise HTTPException(404, "Utilisateur introuvable")
+    user = _destinataire_remise(session, scope, data.user_id)
     for bid in dict.fromkeys(data.besoin_ids):  # verifie les besoins avant de creer quoi que ce soit
         b = session.get(Besoin, bid)
         if not b or b.user_id != user.id:
@@ -245,9 +253,7 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
             scope: Scope = Depends(scope_dep)):
     """Renouvellement : le nouveau materiel est remis et l'ancien restitue dans une seule operation, un seul document signe
     et scelle, un seul numero. Tout ou rien : rien ne change tant que la signature n'est pas enregistree."""
-    user = session.get(User, data.user_id)
-    if not user:
-        raise HTTPException(404, "Utilisateur introuvable")
+    user = visible_user(session, scope, data.user_id)
     if user.statut != EmployeeStatus.actif:
         raise HTTPException(409, "L'echange concerne un salarie en poste (statut actif)")
 
@@ -480,11 +486,11 @@ def sign_assignment(
     request: Request,
     session: Session = Depends(get_session),
     account: Account = Depends(get_current_account),
+    scope: Scope = Depends(scope_dep),
 ):
+    assignment = visible_assignment(session, scope, assignment_id)
     # Verrou sur l'affectation : une seconde validation simultanee attend la fin de la premiere, puis recoit 409.
-    assignment = session.exec(select(Assignment).where(Assignment.id == assignment_id).with_for_update()).first()
-    if not assignment:
-        raise HTTPException(404, "Affectation introuvable")
+    session.exec(select(Assignment).where(Assignment.id == assignment_id).with_for_update()).first()
     if _already_signed(session, assignment_id):
         raise HTTPException(409, "Cette remise est deja signee")
     try:
