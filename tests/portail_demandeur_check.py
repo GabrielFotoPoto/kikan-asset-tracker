@@ -71,7 +71,87 @@ def login(u, p):
     return st, d
 
 
+# Garde-fou : sous ce nombre, l'inventaire ne voit plus les routes de l'application (ex. changement de FastAPI) et
+# le controle "tout est 403 pour un demandeur" passerait a vide, comme avant ce correctif (0 route vue).
+INVENTAIRE_MINIMUM = 150
+
+# Documentation de FastAPI : exposee seulement en developpement (la pile de test), absente en production.
+DOCUMENTATION_FASTAPI = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+# Routes publiques (sans compte, donc pas de refus 403 a attendre), avec leur motif. Chacune doit exister et ne pas
+# dependre de get_current_account (verifie par verifier_routes_publiques) : l'exemption ne peut pas masquer une route protegee.
+ROUTES_PUBLIQUES = {
+    "/health": "sonde de sante du conteneur",
+    "/auth/login": "connexion",
+    "/auth/forgot": "demande de lien de reinitialisation (reponse uniforme)",
+    "/auth/reset": "reinitialisation par lien a usage unique",
+    "/auth/reset/config": "page de connexion : affiche ou non le lien Mot de passe oublie (renvoie un booleen)",
+    "/auth/sso/config": "page de connexion : etat de la connexion Microsoft 365",
+    "/auth/sso/login": "page de connexion : demarrage de la connexion Microsoft 365 (redirection)",
+    "/auth/sso/callback": "retour de Microsoft apres authentification",
+    "/auth/sso/exchange": "echange du code a usage unique obtenu au retour de Microsoft",
+    "/branding/icone": "icone de l'application, affichee avant connexion",
+}
+NON_PUBLIC_EXEMPT = DOCUMENTATION_FASTAPI | set(ROUTES_PUBLIQUES)
+
+
+def verifier_routes_publiques(application):
+    """Chemins exemptes absents de l'application ou proteges par un compte (liste vide = exemptions saines)."""
+    from fastapi.routing import iter_route_contexts
+    contextes = {c.path: c.route for c in iter_route_contexts(application.routes)}
+    anomalies = []
+    for path in sorted(ROUTES_PUBLIQUES):
+        route = contextes.get(path)
+        if route is None:
+            anomalies.append(f"{path} : route absente")
+            continue
+        names, stack = [], list(route.dependant.dependencies)
+        while stack:
+            d = stack.pop()
+            names.append(getattr(d.call, "__name__", ""))
+            stack.extend(d.dependencies)
+        if "get_current_account" in names:
+            anomalies.append(f"{path} : protegee par un compte, ne doit pas etre exemptee")
+    return anomalies
+
+
+def routes_a_inventorier(application):
+    """Couples (methode, chemin) a appeler avec un jeton demandeur : tout sauf la liste blanche, le public et /v1.
+
+    Depuis FastAPI 0.163, app.routes ne contient plus que les routes de premier niveau et des routeurs inclus emballes :
+    iter_route_contexts les deplie (meme methode que tests/api_couverture_check.py).
+    """
+    from fastapi.routing import iter_route_contexts
+    routes = []
+    for contexte in iter_route_contexts(application.routes):
+        path = contexte.path
+        methods = set(contexte.methods or ()) - {"HEAD", "OPTIONS"}
+        if not path or not methods or path in ALLOWED_FOR_DEMANDEUR or path in NON_PUBLIC_EXEMPT:
+            continue
+        if path.startswith("/v1"):
+            continue
+        routes.append(("GET" if "GET" in methods else sorted(methods)[0], path))
+    return routes
+
+
+def autotest_inventaire():
+    """Les routes d'un routeur inclus sont bien inventoriees ; liste blanche, routes publiques et /v1 ecartees."""
+    from fastapi import APIRouter, FastAPI
+    fictive = FastAPI()
+    routeur = APIRouter(prefix="/fictif")
+    routeur.add_api_route("/lecture", lambda: None, methods=["GET"])
+    routeur.add_api_route("/ecriture/{x}", lambda x: None, methods=["POST", "DELETE"])
+    fictive.include_router(routeur)
+    fictive.add_api_route("/auth/me", lambda: None, methods=["GET"])
+    fictive.add_api_route("/health", lambda: None, methods=["GET"])
+    fictive.add_api_route("/v1/fictif", lambda: None, methods=["GET"])
+    obtenues = sorted(routes_a_inventorier(fictive))
+    attendues = [("DELETE", "/fictif/ecriture/{x}"), ("GET", "/fictif/lecture")]
+    show("Inventaire : routes des routeurs inclus relevees, liste blanche, public et /v1 ecartes",
+         obtenues == attendues, str(obtenues))
+
+
 def main():
+    autotest_inventaire()
     st, d_it = login(ADMIN_USER, ADMIN_PASS)
     assert st == 200, f"Login IT echoue: {st} {d_it}"
     tok_it = d_it["access_token"]
@@ -189,28 +269,17 @@ def main():
     show("Reponse demandeur sur ticket en_attente repasse en_cours", tb_check["statut"] == "en_cours")
 
     # 6. Inventaire COMPLET de toutes les routes de l'application avec jeton demandeur
-    non_public_exempt = {
-        "/health", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
-        "/auth/login", "/auth/forgot", "/auth/reset", "/auth/sso/config",
-        "/auth/sso/start", "/auth/sso/callback", "/auth/sso/exchange",
-        "/branding/icone",
-    }
+    anomalies = verifier_routes_publiques(app)
+    show("Routes publiques exemptees : toutes existent et aucune n'exige de compte", not anomalies, str(anomalies))
+    inventaire = routes_a_inventorier(app)
+    show(f"Inventaire : au moins {INVENTAIRE_MINIMUM} routes vues ({len(inventaire)})", len(inventaire) >= INVENTAIRE_MINIMUM)
     leaks = []
-    tested_routes = 0
-    for r in app.routes:
-        path = getattr(r, "path", None)
-        methods = getattr(r, "methods", None) or set()
-        if not path or path in ALLOWED_FOR_DEMANDEUR or path in non_public_exempt:
-            continue
-        if path.startswith("/v1"):
-            continue
-        method = "GET" if "GET" in methods else sorted(methods - {"HEAD", "OPTIONS"})[0]
+    for method, path in inventaire:
         concrete = re.sub(r"\{[^}]+\}", "1", path)
         st_r, _ = call(method, concrete, {} if method in ("POST", "PUT", "PATCH") else None, tok_a)
-        tested_routes += 1
         if st_r != 403:
             leaks.append((method, path, st_r))
-    show(f"Inventaire complet routes hors liste blanche ({tested_routes} routes) -> toutes 403", len(leaks) == 0, str(leaks[:5]))
+    show(f"Inventaire complet routes hors liste blanche ({len(inventaire)} routes) -> toutes 403", len(leaks) == 0, str(leaks[:5]))
 
     # Page A propos accessible en lecture au demandeur, mais /apropos/mise-a-jour reste 403
     st_ap, ap_data = call("GET", "/apropos", token=tok_a)
