@@ -158,6 +158,7 @@ def _parse_trusted_proxies() -> list[ipaddress.IPv4Network | ipaddress.IPv6Netwo
     if raw.strip().lower() == "none":
         return []
     nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    ignored = 0
     for part in raw.split(","):
         p = part.strip()
         if not p:
@@ -165,7 +166,9 @@ def _parse_trusted_proxies() -> list[ipaddress.IPv4Network | ipaddress.IPv6Netwo
         try:
             nets.append(ipaddress.ip_network(p, strict=False))
         except ValueError:
-            log.warning("KIKAN_TRUSTED_PROXIES entree ignoree: %s", p)
+            ignored += 1
+    if ignored:
+        log.warning("KIKAN_TRUSTED_PROXIES : %d entree(s) invalide(s) ignoree(s)", ignored)
     return nets
 
 
