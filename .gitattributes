@@ -1,2 +1,4 @@
 * text=auto
 *.sh text eol=lf
+# Fichiers generes et compares a l octet par les tests (contrat /v1) : toujours en LF, quel que soit le poste.
+docs/api/openapi-v1.json text eol=lf
