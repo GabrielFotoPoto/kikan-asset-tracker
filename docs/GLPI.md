@@ -82,6 +82,37 @@ Pour le matériel et les salariés, des filtres aident à trier une longue liste
 
 Cochez ce que vous voulez, choisissez au besoin l'entité Kikan, puis **Importer la sélection**.
 
+## Procédure de contrôle sur un vrai GLPI (doublons `nom-ANNÉE`)
+
+À dérouler avant la mise en production ou lors d'une reprise d'import sur un vrai GLPI (aucune donnée n'est écrasée par l'import, mais le contrôle évite d'accumuler des suffixes inattendus).
+
+1. **Sauvegarde préalable** : réaliser une sauvegarde complète avant tout import (`docker compose --profile backup run --rm backup backup` ou `pg_dump -Fc` vérifié par `pg_restore -l`, voir [SAUVEGARDE.md](SAUVEGARDE.md)).
+2. **Simulation (*Lire GLPI*)** :
+   - Vérifier dans *Paramétrage > Intégrations > GLPI* que la correspondance des champs est bien sur le mode voulu (*Nom (nom du PC)* par défaut).
+   - Cliquer sur **Lire GLPI** (lecture seule, rien n'est écrit) et contrôler la colonne **ID interne proposé** : repérer les suffixes `nom-ANNÉE`, `nom-ANNÉE-2` ou un éventuel double suffixe (`nom-ANNÉE-ANNÉE` si le nom GLPI contient déjà l'année).
+   - Filtrer aussi par état *Sans numéro de série* et *Homonyme dans Kikan* pour décider des cas particuliers avant d'appliquer.
+3. **Import progressif (*Importer la sélection*)** :
+   - Importer d'abord un petit lot représentatif (par exemple 5 à 10 postes, dont un doublon de nom connu) pour confirmer le comportement, puis importer le reste du périmètre.
+4. **Contrôle après import** :
+   - **Dans l'interface** : page *Matériel*, filtrer sur `-2026` (l'année en cours) pour passer en revue tous les identifiants suffixés.
+   - **Par requête SQL en lecture seule** (depuis le serveur, sans modifier la base) :
+     ```sql
+     -- Postes ayant recu un suffixe nom-ANNEE ou nom-ANNEE-N
+     SELECT id, identifiant_interne, numero_serie, marque, modele, statut
+     FROM assets
+     WHERE identifiant_interne ~ '-[0-9]{4}(-[0-9]+)?$'
+     ORDER BY identifiant_interne;
+
+     -- Cas particulier : double suffixe (nom deja suffixe dans GLPI)
+     SELECT id, identifiant_interne, numero_serie
+     FROM assets
+     WHERE identifiant_interne ~ '-[0-9]{4}-[0-9]{4}';
+     ```
+5. **Actions correctives selon le cas** :
+   - **Même poste physique en double** (numéro de série manquant ou différent entre Kikan et GLPI) : corriger le numéro de série sur la fiche légitime dans Kikan, supprimer le doublon s'il n'a aucun historique d'affectation, puis relancer *Lire GLPI* pour lier la fiche existante.
+   - **Deux postes distincts de même nom dans GLPI** (remplacement de poste sans renommage, ancien matériel encore présent) : conserver `nom-ANNÉE` / `nom-ANNÉE-2`, ou renommer l'identifiant interne dans Kikan (le lien GLPI reste attaché à l'identifiant technique GLPI).
+   - **Double suffixe** (`nom-2026-2026`) : renommer simplement l'identifiant interne dans Kikan (ex. `nom-2026-2`) pour la lisibilité.
+
 ## Exporter vers GLPI
 
 *Préparer l'export* liste les salariés (hors sortis) avec leur matériel affecté et leur état dans GLPI. Les salariés à traiter sont
