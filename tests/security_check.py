@@ -478,6 +478,76 @@ for _label, _bad_url in (
         _sp_ok = "adresse de telechargement invalide" in _sp_msg
     show(f"SharePoint Location 302 refuse ({_label})", _sp_ok, _sp_msg)
 
+print("== 17. Masquage des erreurs inattendues du stockage (CodeQL stack-trace-exposure) ==")
+from app import filestore as _fs_mod  # noqa: E402
+from app.routers import storage_admin as _storage_admin  # noqa: E402
+
+_GENERIC_MSG = "Erreur inattendue du stockage : consultez le journal du serveur"
+_SECRET_ERR = "ZZ_CHEMIN_INTERNE_SECRET"
+
+
+class _FakeExecResult:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class _FakeSyncSession:
+    def __init__(self, sigs):
+        self._sigs = sigs
+        self._calls = 0
+
+    def exec(self, _stmt):
+        self._calls += 1
+        return _FakeExecResult(self._sigs if self._calls == 1 else [])
+
+    def rollback(self):
+        pass
+
+
+class _FailingBackend:
+    def __init__(self, exc):
+        self._exc = exc
+
+    def write(self, *a, **k):
+        raise self._exc
+
+    def read(self, *a, **k):
+        raise self._exc
+
+
+_prev_get_backend = _fs_mod.get_backend
+_prev_active = _fs_mod.ACTIVE
+try:
+    _fs_mod.ACTIVE = "webdav"
+    _fs_mod.get_backend = lambda *a, **k: _FailingBackend(RuntimeError(_SECRET_ERR))
+    _r_test = _storage_admin.test_connection()
+    _r_pj = _storage_admin.test_attachments_connection()
+    _fake_sig = SimpleNamespace(id=999999, ged_reference="local:2026/zz_test_err.pdf", empreinte_doc=None)
+    _r_sync = _storage_admin.sync(_FakeSyncSession([_fake_sig]))
+    show("storage/test masque une erreur inattendue (RuntimeError)",
+         _r_test["ok"] is False and _r_test["detail"] == _GENERIC_MSG and _SECRET_ERR not in json.dumps(_r_test), str(_r_test))
+    show("storage/pieces-jointes/test masque une erreur inattendue (RuntimeError)",
+         _r_pj["ok"] is False and _r_pj["detail"] == _GENERIC_MSG and _SECRET_ERR not in json.dumps(_r_pj), str(_r_pj))
+    show("storage/sync masque une erreur inattendue (RuntimeError)",
+         _r_sync["failed"] == 1 and _r_sync["errors"][0]["detail"] == _GENERIC_MSG and _SECRET_ERR not in json.dumps(_r_sync), str(_r_sync))
+
+    _fs_mod.get_backend = lambda *a, **k: _FailingBackend(_StorageError("Message metier lisible"))
+    _r_test_ok = _storage_admin.test_connection()
+    _r_pj_ok = _storage_admin.test_attachments_connection()
+    _r_sync_ok = _storage_admin.sync(_FakeSyncSession([_fake_sig]))
+    show("storage/test conserve le message lisible d'une StorageError",
+         _r_test_ok["ok"] is False and _r_test_ok["detail"] == "Message metier lisible", str(_r_test_ok))
+    show("storage/pieces-jointes/test conserve le message lisible d'une StorageError",
+         _r_pj_ok["ok"] is False and _r_pj_ok["detail"] == "Message metier lisible", str(_r_pj_ok))
+    show("storage/sync conserve le message lisible d'une StorageError",
+         _r_sync_ok["failed"] == 1 and _r_sync_ok["errors"][0]["detail"] == "Message metier lisible", str(_r_sync_ok))
+finally:
+    _fs_mod.get_backend = _prev_get_backend
+    _fs_mod.ACTIVE = _prev_active
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)
