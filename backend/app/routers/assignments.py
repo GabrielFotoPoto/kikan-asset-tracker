@@ -212,18 +212,20 @@ def _fiche(a: Asset) -> dict:
 
 
 @router.get("/detenteur/{asset_id}", dependencies=[Depends(require_roles("informatique"))])
-def detenteur(asset_id: int, session: Session = Depends(get_session)):
-    """Salarie qui detient actuellement ce materiel (pour lancer un renouvellement depuis la page Materiel)."""
+def detenteur(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Salarie qui detient actuellement ce materiel (pour lancer un renouvellement depuis la page Materiel).
+    Un materiel ou un detenteur hors portee recoit la meme reponse qu'un materiel inexistant : son existence n'est pas revelee."""
     row = session.exec(
-        select(Assignment.user_id)
+        select(User, Asset.entite_id)
+        .join(Assignment, Assignment.user_id == User.id)
         .join(AssignmentAsset, AssignmentAsset.assignment_id == Assignment.id)
         .join(Asset, Asset.id == AssignmentAsset.asset_id)
         .where(AssignmentAsset.asset_id == asset_id, Assignment.statut == "en_cours", Asset.statut == AssetStatus.affecte,
                AssignmentAsset.date_retour.is_(None))
     ).first()
-    if row is None:
+    if row is None or not scope.allows(row[1]) or not scope.allows(row[0].entite_id):
         raise HTTPException(404, "Ce materiel n'est detenu par aucun salarie")
-    user = session.get(User, row)
+    user = row[0]
     return {"user_id": user.id, "salarie": f"{user.prenom} {user.nom}".strip()}
 
 
