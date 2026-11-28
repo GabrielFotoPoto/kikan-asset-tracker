@@ -139,6 +139,14 @@ Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contie
   est distincte de la version de l'application et suit le versionnement sémantique : version **majeure** pour une rupture (champ
   retiré, type changé, route retirée), **mineure** pour un ajout compatible, **corrective** pour la documentation seule.
   La constante est `API_V1_VERSION` dans `backend/app/routers/api_v1.py`.
+- **Garde en CI** (tâche « Contrat API v1 », `scripts/contrat_api_v1.py`) : **oasdiff** compare le fichier de la demande de fusion à
+  celui de la branche cible. Une rupture sans montée de la version majeure, ou un ajout (route, paramètre, champ) sans montée de la
+  version mineure, fait échouer la CI. Le changement de la seule documentation (titre, description) n'exige rien. Pour la rejouer
+  en local : `git show origin/main:docs/api/openapi-v1.json > /tmp/base.json`, puis
+  `python scripts/contrat_api_v1.py /tmp/base.json docs/api/openapi-v1.json` (Docker requis) ; `--auto-test` vérifie la garde
+  elle-même sur des copies fabriquées. oasdiff (licence Apache-2.0, source officielle `github.com/oasdiff/oasdiff`) tourne dans
+  son image Docker officielle `tufin/oasdiff`, figée par empreinte dans le script, sans accès réseau ; Dependabot ne la met pas à
+  jour : changer la version et l'empreinte à la main, après un délai de précaution de 7 jours.
 - **Mettre à jour le fichier** après toute modification d'une route `/v1`, puis le commiter avec le code :
   ```bash
   docker exec -i kikan-api python - < scripts/export_openapi_v1.py > docs/api/openapi-v1.json
