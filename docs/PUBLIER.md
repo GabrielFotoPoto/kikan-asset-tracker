@@ -9,7 +9,7 @@
 | Hygiène du dépôt | pas de tiret long, tests en ASCII, en-têtes de licence, aucun secret ni fichier sensible versionné, code Python compilable, YAML et JSON valides (`tests/hygiene_check.py`) |
 | Audit des dépendances | `pip-audit` (Python) et `npm audit` (front, niveau élevé) |
 | Compilation du front | `npm ci` puis `npm run build`, puis les tests de la logique des listes (`node --test src/*.test.js`, tri et pagination) |
-| Suites de tests | la pile complète (base, convertisseur, API) puis **toutes les suites** : sécurité, fonctionnel, signatures, chartes, import, comptes, cloisonnement, e-mails, API, couverture de l'API `/v1` (toute route déclarée dans `docs/api/couverture-v1.yml`), GLPI (faux GLPI), SharePoint et DocuWare (faux services), SSO (faux fournisseur) (`tests/run_all.sh`) |
+| Suites de tests | la pile complète (base, convertisseur, API) puis **toutes les suites** : sécurité, fonctionnel, signatures, chartes, import, comptes, cloisonnement, e-mails, API, couverture de l'API `/v1` (toute route déclarée dans `docs/api/couverture-v1.yml`), contrat OpenAPI `/v1` à jour (`docs/api/openapi-v1.json`, `tests/openapi_v1_check.py`) et documentation de l'API masquée en mode production, GLPI (faux GLPI), SharePoint et DocuWare (faux services), SSO (faux fournisseur) (`tests/run_all.sh`) |
 | Sauvegarde et restauration | restauration dans une instance vierge, mauvaise clé, archive altérée, partage Samba (`tests/backup_check.py`) |
 | Images Docker | construction des quatre images (api, web, convertisseur, sauvegarde) et analyse Trivy (information, ne bloque pas) |
 | Sécurité des workflows | `actionlint` et `zizmor` sur `.github/` (injection, permissions, actions vulnérables) |
@@ -63,7 +63,7 @@ Ne fusionnez que ce qui est au vert ; lisez les notes de version des mises à jo
    ```
 4. Le workflow `.github/workflows/release.yml` construit et publie sur le **GitHub Container Registry** quatre images (`amd64` et `arm64`),
    `ghcr.io/gabrielfotopoto/kikan-api`, `kikan-web`, `kikan-converter` et `kikan-backup`, étiquetées `X.Y.Z`, `X.Y` et `latest` (`latest` seulement pour une version finale, pas pour une préversion `-rc`), puis crée la
-   **version GitHub** (notes générées, `docker-compose.yml`, `docker-compose.ghcr.yml` et `.env.example` en pièces jointes).
+   **version GitHub** (notes générées, `docker-compose.yml`, `docker-compose.ghcr.yml`, `.env.example` et le contrat de l'API `/v1` `openapi-v1.json` en pièces jointes).
 5. Au premier envoi, ouvrir chaque paquet dans *Packages* et le rendre **public** si vous voulez que d'autres puissent le télécharger sans
    identifiants (les paquets créés par un workflow sont privés par défaut).
 

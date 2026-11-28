@@ -3,6 +3,9 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
+Ce document explique les règles. **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
+le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
+
 ## Principes
 
 - **Jetons** : créés par l'informatique dans *Paramétrage, onglet Intégrations*. Chaque jeton a un **nom**, un **système
@@ -51,7 +54,7 @@ Authorization: Bearer kik_...
 
 | Méthode et chemin | Droit | Rôle |
 |---|---|---|
-| `GET /v1/me` | tout jeton | Nom, système, droits, expiration et périmètre du jeton |
+| `GET /v1/me` | tout jeton | Nom, système, droits, expiration et périmètre du jeton, version du contrat (`api_version`) |
 | `GET /v1/assets?limit=100&offset=0` | `assets_lecture` | Matériel du périmètre (500 par page au plus) |
 | `PUT /v1/assets/{id_externe}` | `assets_ecriture` | Crée, lie ou met à jour un matériel |
 | `POST /v1/assets/_batch` | `assets_ecriture` | Idem, jusqu'à 100 matériels |
@@ -124,9 +127,30 @@ Réponse d'un lot :
                {"id_externe": "INV-1002", "resultat": "cree", "id": null}]}
 ```
 
-## Documentation interactive
+## Contrat OpenAPI (détail des champs)
 
-En développement, l'API expose sa documentation OpenAPI (`/docs`). Elle est **désactivée en production** ; ce fichier fait alors foi.
+Le fichier [`docs/api/openapi-v1.json`](api/openapi-v1.json) est le **contrat de référence** de `/v1` : chaque route avec ses
+paramètres, le corps attendu, les **champs de chaque réponse** (modèles de sortie), le **droit exigé** (extension `x-kikan-droit`)
+et les erreurs documentées (`401`, `403`, dont le refus d'écriture sur un ticket de sécurité, `404`, `409`, `413`, `422`, `429`).
+Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contient ni serveur, ni exemple, ni adresse, et il est
+**joint à chaque version GitHub**.
+
+- **Version du contrat** : `info.version` du fichier (aujourd'hui `1.0.0`), aussi renvoyée par `GET /v1/me` (`api_version`). Elle
+  est distincte de la version de l'application et suit le versionnement sémantique : version **majeure** pour une rupture (champ
+  retiré, type changé, route retirée), **mineure** pour un ajout compatible, **corrective** pour la documentation seule.
+  La constante est `API_V1_VERSION` dans `backend/app/routers/api_v1.py`.
+- **Mettre à jour le fichier** après toute modification d'une route `/v1`, puis le commiter avec le code :
+  ```bash
+  docker exec -i kikan-api python - < scripts/export_openapi_v1.py > docs/api/openapi-v1.json
+  ```
+  `tests/openapi_v1_check.py` (lancé par `tests/run_all.sh`) échoue si le fichier commité diffère de l'export
+  (« relancez l'export »), si une route `/v1` n'est pas décrite, si une opération n'a pas de modèle de sortie, si le droit déclaré
+  ne correspond pas au droit exigé par le code, si le `403` des tickets de sécurité n'est pas documenté, ou si le document contient
+  un exemple, une URL, une adresse e-mail ou IP. Il compare aussi les champs réels de `GET /v1/me` et `GET /v1/tickets/natures`
+  au contrat.
+- **Documentation interactive** : en développement, l'API expose `/docs`, `/redoc` et `/openapi.json`. En **production**, ces trois
+  adresses répondent `404` (vérifié par `tests/openapi_v1_check.py`, rejoué en mode production par `tests/run_all.sh`) : le
+  fichier commité fait alors foi.
 
 ## Couverture des routes de l'application
 

@@ -1,0 +1,6 @@
+# Pile de test en mode production (tests/run_all.sh, section "Mode production") : verifie que la documentation de l'API
+# (/openapi.json, /docs, /redoc) est masquee hors developpement. Seul KIKAN_ENV change ; la cle de session vient du .env de test.
+services:
+  api:
+    environment:
+      KIKAN_ENV: production

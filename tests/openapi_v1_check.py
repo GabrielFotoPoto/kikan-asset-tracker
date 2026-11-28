@@ -1,0 +1,210 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Contrat OpenAPI de l'API /v1 (lot 0a-2) : docs/api/openapi-v1.json a jour, complet et sans donnee sensible.
+
+Lance par tests/run_all.sh dans le conteneur API, deux fois :
+- en developpement (configuration normale) : le fichier commite (copie par run_all.sh dans le /tmp prive du conteneur)
+  est identique a l'export, sinon "relancez l'export" ; le document decrit les 15 operations /v1 avec leurs reponses,
+  leur droit et leurs erreurs ; il ne contient ni serveur, ni exemple, ni URL, ni adresse e-mail, ni adresse IP ;
+  la reponse reelle de GET /v1/me porte la version du contrat ;
+- en production (KIKAN_ENV=production, tests/production.override.yml) : /openapi.json, /docs et /redoc repondent 404,
+  l'API /v1 reste en service.
+"""
+import inspect
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, "/app")
+
+B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
+ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
+EXPORT = "docker exec -i kikan-api python - < scripts/export_openapi_v1.py > docs/api/openapi-v1.json"
+# /tmp : tmpfs prive du conteneur API de test, seul emplacement inscriptible (systeme de fichiers en lecture seule).
+FICHIERS_CANDIDATS = (os.environ.get("KIKAN_OPENAPI_V1", ""), "/tmp/kikan-openapi-v1.json",  # nosec B108
+                      "docs/api/openapi-v1.json")
+ECRITURES_TICKET_REFUSEES_SI_SECURITE = (("post", "/v1/tickets/{reference}/statut"),
+                                         ("post", "/v1/tickets/{reference}/commentaires"),
+                                         ("post", "/v1/tickets/{reference}/pieces-jointes"))
+URL = re.compile(r"https?://|localhost|\b(?:\d{1,3}\.){3}\d{1,3}\b", re.IGNORECASE)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+CLES_EXEMPLE = {"example", "examples", "servers"}
+
+fails = 0
+
+
+def show(name, ok, detail=""):
+    global fails
+    if not ok:
+        fails += 1
+    print(("PASS " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""))
+
+
+def call(method, path, payload=None, token=None):
+    h = {"Content-Type": "application/json", "X-Kikan-Request": "1"}
+    if token:
+        h["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(B + path, data=json.dumps(payload).encode() if payload is not None else None,
+                                 method=method, headers=h)
+    try:
+        # B310 : adresse fixe de la pile de test locale (http), jamais une URL fournie par l'utilisateur.
+        with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def anomalies_de_contenu(noeud, chemin="$"):
+    """Cles d'exemple ou de serveur, URL, adresses e-mail ou IP trouvees dans le document (liste vide = sain)."""
+    trouvees = []
+    if isinstance(noeud, dict):
+        for cle, valeur in noeud.items():
+            if cle in CLES_EXEMPLE:
+                trouvees.append(f"{chemin}.{cle} : cle interdite")
+            trouvees += anomalies_de_contenu(cle, f"{chemin}[cle]") + anomalies_de_contenu(valeur, f"{chemin}.{cle}")
+    elif isinstance(noeud, list):
+        for i, valeur in enumerate(noeud):
+            trouvees += anomalies_de_contenu(valeur, f"{chemin}[{i}]")
+    elif isinstance(noeud, str) and (URL.search(noeud) or EMAIL.search(noeud)):
+        trouvees.append(f"{chemin} : {noeud[:60]}")
+    return trouvees
+
+
+def verifier_production():
+    print("== Production : documentation de l'API masquee ==")
+    for chemin in ("/openapi.json", "/docs", "/redoc"):
+        statut, _ = call("GET", chemin)
+        show(f"production : GET {chemin} -> 404", statut == 404, statut)
+    statut, _ = call("GET", "/health")
+    show("production : l'API repond (GET /health -> 200)", statut == 200, statut)
+    statut, _ = call("GET", "/v1/me")
+    show("production : /v1 reste en service (GET /v1/me sans jeton -> 401)", statut == 401, statut)
+
+
+def verifier_scanner():
+    print("== Detection des donnees interdites (cas fabriques) ==")
+    for nom, doc in (("URL interne", {"info": {"description": "voir https://kikan.interne"}}),
+                     ("adresse IP", {"x": ["serveur 10.0.0.12"]}),
+                     ("adresse e-mail", {"x": {"y": "contact jean.martin@societe.fr"}}),
+                     ("exemple", {"schema": {"example": "valeur"}}),
+                     ("serveur", {"servers": []})):
+        show(f"detection : {nom}", bool(anomalies_de_contenu(doc)))
+    show("detection : document neutre accepte", not anomalies_de_contenu({"info": {"description": "Jeton kik_..."}}))
+
+
+def operations_de(doc):
+    return {(methode, chemin): op for chemin, ops in doc["paths"].items() for methode, op in ops.items()}
+
+
+def verifier_document(doc, texte_commite, texte_exporte):
+    from fastapi.routing import iter_route_contexts
+
+    from app.apitoken import DROITS
+    from app.main import app
+    from app.routers.api_v1 import API_V1_VERSION
+
+    print("== Fichier commite (docs/api/openapi-v1.json) ==")
+    if texte_commite == texte_exporte:
+        show("fichier commite identique a l'export", True)
+    else:
+        lignes_c, lignes_e = texte_commite.splitlines(), texte_exporte.splitlines()
+        n = next((i for i, (c, e) in enumerate(zip(lignes_c, lignes_e)) if c != e), min(len(lignes_c), len(lignes_e)))
+        show("fichier commite identique a l'export", False,
+             f"relancez l'export : {EXPORT} ; premiere difference ligne {n + 1}")
+
+    print("== Contenu du contrat ==")
+    show("version du contrat = API_V1_VERSION (MAJEUR.MINEUR.CORRECTIF)",
+         doc["info"]["version"] == API_V1_VERSION and bool(re.fullmatch(r"\d+\.\d+\.\d+", API_V1_VERSION)),
+         doc["info"]["version"])
+    show("seuls les chemins /v1 sont decrits", all(c.startswith("/v1/") for c in doc["paths"]), sorted(doc["paths"]))
+    routes_v1 = {}
+    for contexte in iter_route_contexts(app.routes):
+        if contexte.path.startswith("/v1/"):
+            for methode in set(contexte.methods or ()) - {"HEAD", "OPTIONS"}:
+                routes_v1[(methode.lower(), contexte.path)] = contexte.endpoint
+    operations = operations_de(doc)
+    show(f"chaque route /v1 de l'application est decrite ({len(routes_v1)} routes, {len(operations)} operations)",
+         set(routes_v1) == set(operations) and len(operations) >= 15, sorted(set(routes_v1) ^ set(operations)))
+    sans_sortie, sans_erreurs, droits_faux = [], [], []
+    for (methode, chemin), op in sorted(operations.items()):
+        succes = [r for code, r in op["responses"].items() if code.startswith("2")]
+        if not succes or not all(r.get("content", {}).get("application/json", {}).get("schema") for r in succes):
+            sans_sortie.append(f"{methode} {chemin}")
+        if not {"401", "429"} <= set(op["responses"]):
+            sans_erreurs.append(f"{methode} {chemin}")
+        source = inspect.getsource(routes_v1[(methode, chemin)]) if (methode, chemin) in routes_v1 else ""
+        exige = re.search(r'auth\.need\("(\w+)"\)', source)
+        declare = op.get("x-kikan-droit")
+        if (exige.group(1) if exige else None) != declare or (declare is not None and declare not in DROITS):
+            droits_faux.append(f"{methode} {chemin} : declare {declare}, exige {exige.group(1) if exige else None}")
+    show("chaque operation decrit sa reponse (modele de sortie)", not sans_sortie, sans_sortie)
+    show("chaque operation documente 401 et 429", not sans_erreurs, sans_erreurs)
+    show("x-kikan-droit = droit exige par le code (auth.need), pour chaque operation", not droits_faux, droits_faux)
+    manquants = [f"{m} {c}" for m, c in ECRITURES_TICKET_REFUSEES_SI_SECURITE
+                 if "securite" not in operations.get((m, c), {}).get("responses", {}).get("403", {}).get("description", "")]
+    show("403 des ecritures sur un ticket de securite documente (statut, commentaires, pieces jointes)", not manquants, manquants)
+    anomalies = anomalies_de_contenu(doc)
+    show("ni serveur, ni exemple, ni URL, ni adresse e-mail ou IP dans le document", not anomalies, anomalies[:5])
+    return API_V1_VERSION
+
+
+def verifier_reponse_reelle(doc, version):
+    print("== Reponse reelle de GET /v1/me ==")
+    statut, corps = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    adm = json.loads(corps)["access_token"] if statut == 200 else None
+    statut, corps = call("POST", "/integrations/tokens", {"nom": "ZZOA contrat", "source": "zzoa", "droits": ["tickets_lecture"],
+                                                          "portee_globale": True, "jours": 1}, adm)
+    jeton = json.loads(corps).get("jeton") if statut in (200, 201) else None
+    show("jeton de test cree", bool(jeton), statut)
+    statut, corps = call("GET", "/v1/me", token=jeton)
+    me = json.loads(corps) if statut == 200 else {}
+    show("GET /v1/me renvoie api_version = version du contrat", me.get("api_version") == version, me.get("api_version"))
+    attendues = set(doc["components"]["schemas"]["MeOut"]["properties"])
+    show("champs reels de GET /v1/me = champs du contrat", set(me) == attendues, sorted(set(me) ^ attendues))
+    statut, corps = call("GET", "/v1/tickets/natures", token=jeton)
+    natures = json.loads(corps) if statut == 200 else []
+    attendues = set(doc["components"]["schemas"]["NatureOut"]["properties"])
+    show("champs reels de GET /v1/tickets/natures = champs du contrat",
+         bool(natures) and all(set(n) == attendues for n in natures), statut)
+    statut, corps = call("GET", "/openapi.json")
+    show("developpement : /openapi.json servi (200), masque seulement en production", statut == 200, statut)
+
+
+if (os.environ.get("KIKAN_ENV") or "production").strip().lower() == "production":
+    verifier_production()
+else:
+    verifier_scanner()
+    from app.openapi_v1 import texte_v1
+
+    fichier = next((Path(p) for p in FICHIERS_CANDIDATS if p and Path(p).is_file()), None)
+    show("fichier docs/api/openapi-v1.json trouve", fichier is not None, f"cherche dans {[p for p in FICHIERS_CANDIDATS if p]}")
+    if fichier is not None:
+        texte_commite = fichier.read_text(encoding="utf-8")
+        texte_exporte = texte_v1()
+        document = json.loads(texte_exporte)
+        version_contrat = verifier_document(document, texte_commite, texte_exporte)
+        verifier_reponse_reelle(document, version_contrat)
+
+print("")
+print("ECHECS: %d" % fails)
+sys.exit(1 if fails else 0)

@@ -40,7 +40,7 @@ done
 NORMAL_SUITES=(security_check functional_smoke signature_check policy_check import_check crud_check parametres_check accounts_check
                acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check mail_check api_check storage_check verrous_check index_check purge_check import_annulation_check
                session_cookie_check revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check renouvellements_check audit_pagination_check assets_suppression_lot_check users_suppression_lot_check tickets_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check ldap_check
-               api_couverture_check)
+               api_couverture_check openapi_v1_check)
 SUMMARY=()
 FAILED=0
 
@@ -91,6 +91,8 @@ wait_api || { dc logs --tail 60 api; exit 1; }
 # api_couverture_check lit docs/api/couverture-v1.yml depuis le conteneur API (le script y passe par l'entree standard). Le systeme de
 # fichiers du conteneur est en lecture seule (docker cp refuse) : on ecrit le fichier dans son /tmp prive (tmpfs).
 docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml || echo "Copie du fichier de couverture /v1 impossible" >&2
+# openapi_v1_check compare docs/api/openapi-v1.json a l'export du code : meme passage par le /tmp du conteneur.
+docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json || echo "Copie du contrat OpenAPI /v1 impossible" >&2
 
 if [ ${#ONLY[@]} -gt 0 ]; then
   for s in "${ONLY[@]}"; do suite "$s"; done
@@ -122,6 +124,10 @@ else
   echo "== Mot de passe oublie (adresse publique d'essai) =="
   up_api -f docker-compose.yml -f tests/reset-test.override.yml
   suite reset_check
+
+  echo "== Mode production (documentation de l'API masquee) =="
+  up_api -f docker-compose.yml -f tests/production.override.yml
+  suite openapi_v1_check "openapi_v1_check (production)"
 
   echo "== Retour a la configuration normale =="
   up_api -f docker-compose.yml

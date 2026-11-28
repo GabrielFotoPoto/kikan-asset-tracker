@@ -103,3 +103,4 @@ jobs:
             docker-compose.yml
             docker-compose.ghcr.yml
             .env.example
+            docs/api/openapi-v1.json
