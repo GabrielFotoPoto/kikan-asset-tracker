@@ -89,7 +89,7 @@ Cochez ce que vous voulez, choisissez au besoin l'entité Kikan, puis **Importer
 1. **Sauvegarde préalable** : réaliser une sauvegarde complète avant tout import (`docker compose --profile backup run --rm backup backup` ou `pg_dump -Fc` vérifié par `pg_restore -l`, voir [SAUVEGARDE.md](SAUVEGARDE.md)).
 2. **Simulation (*Lire GLPI*)** :
    - Vérifier dans *Paramétrage > Intégrations > GLPI* que la correspondance des champs est bien sur le mode voulu (*Nom (nom du PC)* par défaut).
-   - Cliquer sur **Lire GLPI** (lecture seule, rien n'est écrit) et contrôler la colonne **ID interne proposé** : repérer les suffixes `nom-ANNÉE`, `nom-ANNÉE-2` ou un éventuel double suffixe (`nom-ANNÉE-ANNÉE` si le nom GLPI contient déjà l'année).
+   - Cliquer sur **Lire GLPI** (lecture seule, rien n'est écrit) et contrôler la colonne **ID interne proposé** : repérer les suffixes `nom-ANNÉE` et `nom-ANNÉE-2` (si le nom GLPI se termine déjà par `-ANNÉE` pour l'année en cours, Kikan propose directement `nom-ANNÉE-2`, `-3`, etc., sans double suffixe).
    - Filtrer aussi par état *Sans numéro de série* et *Homonyme dans Kikan* pour décider des cas particuliers avant d'appliquer.
 3. **Import progressif (*Importer la sélection*)** :
    - Importer d'abord un petit lot représentatif (par exemple 5 à 10 postes, dont un doublon de nom connu) pour confirmer le comportement, puis importer le reste du périmètre.
@@ -103,7 +103,7 @@ Cochez ce que vous voulez, choisissez au besoin l'entité Kikan, puis **Importer
      WHERE identifiant_interne ~ '-[0-9]{4}(-[0-9]+)?$'
      ORDER BY identifiant_interne;
 
-     -- Cas particulier : double suffixe (nom deja suffixe dans GLPI)
+     -- Controle des imports anterieurs a cette version : reperer d'eventuels doubles suffixes
      SELECT id, identifiant_interne, numero_serie
      FROM assets
      WHERE identifiant_interne ~ '-[0-9]{4}-[0-9]{4}';
@@ -111,7 +111,7 @@ Cochez ce que vous voulez, choisissez au besoin l'entité Kikan, puis **Importer
 5. **Actions correctives selon le cas** :
    - **Même poste physique en double** (numéro de série manquant ou différent entre Kikan et GLPI) : corriger le numéro de série sur la fiche légitime dans Kikan, supprimer le doublon s'il n'a aucun historique d'affectation, puis relancer *Lire GLPI* pour lier la fiche existante.
    - **Deux postes distincts de même nom dans GLPI** (remplacement de poste sans renommage, ancien matériel encore présent) : conserver `nom-ANNÉE` / `nom-ANNÉE-2`, ou renommer l'identifiant interne dans Kikan (le lien GLPI reste attaché à l'identifiant technique GLPI).
-   - **Double suffixe** (`nom-2026-2026`) : renommer simplement l'identifiant interne dans Kikan (ex. `nom-2026-2`) pour la lisibilité.
+   - **Nom déjà suffixé par l'année en cours dans GLPI** : Kikan évite désormais le double suffixe et attribue directement `-2`, `-3`, etc. (ex. `PC-2026` -> `PC-2026-2`). Les noms finissant par une autre année conservent le suffixe de l'année en cours (ex. `PC-2025` -> `PC-2025-2026`). Pour d'anciens imports ayant produit un double suffixe, renommer l'identifiant interne dans Kikan si souhaité.
 
 ## Exporter vers GLPI
 
