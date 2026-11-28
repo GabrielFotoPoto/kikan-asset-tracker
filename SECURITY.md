@@ -59,7 +59,7 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
 | Revue des droits d'accès | Lecture dans le périmètre du compte (404 hors périmètre) ; décisions réservées aux comptes RH (dans leur périmètre) et informatique ; lancement, clôture et rapport réservés à l'informatique. Clôture seulement si tout est décidé ; rapport PDF **scellé** et vérifié par empreinte à chaque lecture, ne désignant les personnes que par leur matricule ; journal sans nom ni commentaire ; rappels par e-mail en nombres seulement. |
 | Purge RGPD | Déclenchée par un bouton réservé à l'informatique, jamais automatiquement ; durée de conservation et délai de grace réglables ; PDF du partage placés en quarantaine puis supprimés après le délai, avec remise en place possible ; SharePoint et DocuWare : Kikan ne supprime rien, il liste ; journal sans nom ni matricule (nombres et empreintes SHA-256) ; les liens du salarié vers les systèmes externes (GLPI...) sont supprimés avec lui, ceux du matériel sont conservés. |
 | Annulation d'import | Réservée à l'informatique ; tout ou rien ; refusée si un élément créé par l'import est déjà utilisé (salarié avec matériel, actif remis, remise signée...), avec la liste de ce qui bloque ; journalisée. |
-| Production | `KIKAN_ENV=production` (valeur par défaut) masque la documentation interactive (`/docs`) et impose le cookie de session `Secure`. |
+| Production | `KIKAN_ENV=production` (valeur par défaut) masque la documentation interactive (`/docs`, `/redoc`, `/openapi.json` : `404`, vérifié par `tests/openapi_v1_check.py` sur une API de test relancée en production) et impose le cookie de session `Secure`. Le contrat publié de l'API `/v1` (`docs/api/openapi-v1.json`) ne contient ni serveur, ni exemple, ni adresse, ni donnée personnelle (contrôlé par le même test). |
 | Dépendances | Versions figées et auditées avec `pip-audit` et `npm audit` (aucune vulnérabilité connue à la date de la dernière vérification). |
 
 ## Déploiement en production : liste de contrôle
@@ -157,6 +157,11 @@ docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api p
 # Couverture de l'API /v1 : toute route de l'application a un équivalent /v1, une exclusion justifiée ou un lot (docs/API.md)
 docker exec -i kikan-api sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml
 docker exec -i kikan-api python - < tests/api_couverture_check.py
+
+# Contrat OpenAPI /v1 : fichier commite identique a l'export, droits et erreurs documentes, ni exemple ni URL ni donnee personnelle ;
+# relance avec KIKAN_ENV=production (tests/production.override.yml) : /openapi.json, /docs et /redoc repondent 404
+docker exec -i kikan-api sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json
+docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/openapi_v1_check.py
 
 # Connecteur GLPI : faux GLPI intégré (voir docs/GLPI.md pour la version contre un vrai GLPI)
 docker compose -f docker-compose.yml -f tests/glpi-test.override.yml up -d api

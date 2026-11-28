@@ -32,9 +32,147 @@ from .. import attachments as att_svc, integration, tickets as tickets_svc
 from ..apitoken import MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
-from ..models import Asset, EmployeeStatus, Entite, ExternalLink, Ticket, TicketComment, TicketNature, User
+from ..models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, Ticket, TicketComment, TicketNature, User
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
+
+# Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
+# (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
+# La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
+API_V1_VERSION = "1.0.0"
+
+
+# --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
+
+class Erreur(BaseModel):
+    detail: str = Field(description="Message d'erreur en francais, sans donnee personnelle")
+
+
+def _erreurs(codes: dict[int, str] | None = None) -> dict:
+    """Reponses d'erreur documentees : 401 et 429 pour toute route /v1, plus les codes propres a la route."""
+    descriptions = {401: "Jeton d'API absent, invalide, revoque ou expire",
+                    429: "Trop de requetes pour ce jeton : reessayez dans une minute", **(codes or {})}
+    return {code: {"model": Erreur, "description": texte} for code, texte in sorted(descriptions.items())}
+
+
+DROIT_INSUFFISANT = "Droit insuffisant pour ce jeton"
+INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+TICKET_SECURITE = ("Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : "
+                   "ecriture reservee a l'interface informatique")
+
+
+def _droit(droit: str) -> dict:
+    """Droit du jeton exige par la route, lisible par machine dans le contrat (x-kikan-droit)."""
+    return {"x-kikan-droit": droit}
+
+
+class MeOut(BaseModel):
+    nom: str
+    source: str = Field(description="Systeme d'origine du jeton : cle des identifiants externes")
+    droits: list[str]
+    expire_le: date
+    perimetre: Literal["global"] | list[str] = Field(description="\"global\" ou liste des codes d'entite autorises")
+    api_version: str = Field(description="Version du contrat /v1 (semver)")
+
+
+class AssetOut(BaseModel):
+    id: int
+    id_externe: str | None = Field(description="Identifiant externe pour la source du jeton, null si non lie")
+    type: str | None
+    marque: str | None
+    modele: str | None
+    numero_serie: str | None
+    identifiant_interne: str | None
+    statut: str = Field(description="Valeurs : " + ", ".join(s.value for s in AssetStatus))
+    entite_code: str | None
+
+
+class UserOut(BaseModel):
+    id: int
+    id_externe: str | None = Field(description="Identifiant externe pour la source du jeton, null si non lie")
+    matricule: str | None
+    nom: str
+    prenom: str
+    email: str | None
+    service: str | None
+    statut: str = Field(description="Valeurs : " + ", ".join(s.value for s in EmployeeStatus))
+    entite_code: str | None
+
+
+class ResultatElement(BaseModel):
+    id_externe: str | None
+    resultat: Literal["cree", "modifie", "inchange", "lie", "conflit", "refuse"]
+    id: int | None = Field(description="Identifiant Kikan, null en simulation ou si refuse")
+    message: str | None = Field(default=None, description="Present seulement si utile (motif de refus ou de conflit)")
+    champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores")
+
+
+class LotOut(BaseModel):
+    simulation: bool
+    resume: dict[str, int] = Field(description="Nombre d'elements par resultat")
+    resultats: list[ResultatElement]
+
+
+class NatureOut(BaseModel):
+    code: str
+    libelle: str
+    signale_securite: bool
+
+
+class CommentaireOut(BaseModel):
+    id: int
+    interne: bool
+    contenu: str
+    cree_le: datetime
+
+
+class TicketOut(BaseModel):
+    id: int
+    reference: str
+    id_externe: str | None
+    entite_code: str | None
+    nature_code: str
+    criticite: str = Field(description="Valeurs : " + ", ".join(tickets_svc.CRITICITES))
+    statut: str = Field(description="Valeurs : " + ", ".join(tickets_svc.STATUTS))
+    canal: str = Field(description="Valeurs : " + ", ".join(tickets_svc.CANAUX))
+    demandeur_verifie: bool
+    niveau_securite: str = Field(description="Valeurs : " + ", ".join(tickets_svc.NIVEAUX_SECURITE))
+    texte_masque: bool = Field(description="Vrai pour un ticket de securite : titre, description et commentaires masques")
+    titre: str | None
+    description: str | None
+    cree_le: datetime
+    resolu_le: datetime | None
+    ferme_le: datetime | None
+    maj_le: datetime
+    maj_publique_le: datetime | None
+
+
+class TicketDetailOut(TicketOut):
+    commentaires: list[CommentaireOut] = Field(description="Vide pour un ticket de securite ; internes seulement avec tickets_interne")
+
+
+class TicketEcritureOut(BaseModel):
+    simulation: bool
+    resultat: Literal["cree", "modifie", "inchange"]
+    id: int | None
+    reference: str | None = Field(description="Null pour une creation simulee")
+    id_externe: str
+    canal: str
+    demandeur_verifie: bool
+
+
+class CommentaireCreeOut(BaseModel):
+    id: int
+    interne: bool
+    cree_le: datetime
+
+
+class PieceJointeOut(BaseModel):
+    id: int
+    nom: str
+    mime_type: str
+    taille: int = Field(description="Taille en octets")
+    cree_le: datetime
 
 
 class AssetIn(BaseModel):
@@ -103,14 +241,16 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     return {"simulation": dry_run, "resume": summary, "resultats": results}
 
 
-@router.get("/me")
+@router.get("/me", response_model=MeOut, summary="Identite, droits et perimetre du jeton", responses=_erreurs())
 def me(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     codes = sorted(e.code for e in session.exec(select(Entite)).all() if auth.scope.allows(e.id))
     return {"nom": auth.token.nom, "source": auth.token.source, "droits": auth.token.droits.split(","),
-            "expire_le": auth.token.expire_le, "perimetre": "global" if auth.scope.globale else codes}
+            "expire_le": auth.token.expire_le, "perimetre": "global" if auth.scope.globale else codes,
+            "api_version": API_V1_VERSION}
 
 
-@router.get("/assets")
+@router.get("/assets", response_model=list[AssetOut], summary="Lister le materiel du perimetre (pagine)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_lecture"))
 def list_assets(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                 auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("assets_lecture")
@@ -124,7 +264,8 @@ def list_assets(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge
              "entite_code": ents.get(a.entite_id)} for a in assets]
 
 
-@router.get("/users")
+@router.get("/users", response_model=list[UserOut], summary="Lister les salaries du perimetre (pagine)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_lecture"))
 def list_users(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("users_lecture")
@@ -137,13 +278,17 @@ def list_users(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=
              "email": u.email, "service": u.service, "statut": u.statut.value, "entite_code": ents.get(u.entite_id)} for u in users]
 
 
-@router.post("/assets/_batch")
+@router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,
+             summary="Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)",
+             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_ecriture"))
 def put_assets(data: AssetBatch, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
     return _run(session, auth, "asset", [i.model_dump() for i in data.items], dry_run)
 
 
-@router.put("/assets/{id_externe}")
+@router.put("/assets/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
+            summary="Creer ou mettre a jour un materiel (idempotent par id_externe)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_ecriture"))
 def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
@@ -152,13 +297,17 @@ def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiA
     return _run(session, auth, "asset", [item], dry_run)["resultats"][0]
 
 
-@router.post("/users/_batch")
+@router.post("/users/_batch", response_model=LotOut, response_model_exclude_unset=True,
+             summary="Creer ou mettre a jour des salaries par lot (100 au plus, idempotent par id_externe)",
+             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_ecriture"))
 def put_users(data: UserBatch, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("users_ecriture")
     return _run(session, auth, "user", [i.model_dump() for i in data.items], dry_run)
 
 
-@router.put("/users/{id_externe}")
+@router.put("/users/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
+            summary="Creer ou mettre a jour un salarie (idempotent par id_externe)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_ecriture"))
 def put_user(id_externe: str, data: UserPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
              session: Session = Depends(get_session)):
     auth.need("users_ecriture")
@@ -301,7 +450,8 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
     return None
 
 
-@router.get("/tickets/natures")
+@router.get("/tickets/natures", response_model=list[NatureOut], summary="Natures de ticket actives",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("tickets_lecture"))
 def list_ticket_natures(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("tickets_lecture")
     rows = session.exec(
@@ -310,7 +460,8 @@ def list_ticket_natures(auth: ApiAuth = Depends(api_auth), session: Session = De
     return [{"code": n.code, "libelle": n.libelle, "signale_securite": n.signale_securite} for n in rows]
 
 
-@router.get("/tickets")
+@router.get("/tickets", response_model=list[TicketOut], summary="Lister les tickets du perimetre (pagine, filtres)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("tickets_lecture"))
 def list_tickets(
     statut: str | None = None,
     nature: str | None = None,
@@ -346,7 +497,8 @@ def list_tickets(
     return [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id)) for t in rows]
 
 
-@router.get("/tickets/{reference}")
+@router.get("/tickets/{reference}", response_model=TicketDetailOut, summary="Lire un ticket et ses commentaires",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("tickets_lecture"))
 def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("tickets_lecture")
     ticket = _ticket_by_ref(session, auth, reference)
@@ -360,7 +512,13 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
     return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments)
 
 
-@router.put("/tickets/{id_externe}")
+@router.put("/tickets/{id_externe}", response_model=TicketEcritureOut,
+            summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
+            description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
+                        "resultat inchange.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
+                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer"}),
+            openapi_extra=_droit("tickets_ecriture"))
 def put_ticket_v1(
     id_externe: str,
     data: TicketPut,
@@ -507,7 +665,8 @@ def _refuser_si_securite(ticket: Ticket) -> None:
         raise HTTPException(403, "Ticket securite reserve a l'interface informatique")
 
 
-@router.post("/tickets/{reference}/statut")
+@router.post("/tickets/{reference}/statut", response_model=TicketOut, summary="Changer le statut d'un ticket",
+             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Transition de statut interdite"}), openapi_extra=_droit("tickets_ecriture"))
 def change_ticket_statut_v1(
     reference: str,
     data: TicketStatutIn,
@@ -533,7 +692,9 @@ def change_ticket_statut_v1(
     return _ticket_v1_dict(updated, ents=ents, id_externe=link.externe_id if link else None)
 
 
-@router.post("/tickets/{reference}/commentaires", status_code=201)
+@router.post("/tickets/{reference}/commentaires", status_code=201, response_model=CommentaireCreeOut,
+             summary="Ajouter un commentaire (interne : droit tickets_interne en plus)",
+             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule"}), openapi_extra=_droit("tickets_ecriture"))
 def add_ticket_comment_v1(
     reference: str,
     data: TicketCommentIn,
@@ -571,7 +732,9 @@ def add_ticket_comment_v1(
     return {"id": comment.id, "interne": comment.interne, "cree_le": comment.cree_le}
 
 
-@router.get("/tickets/{reference}/pieces-jointes")
+@router.get("/tickets/{reference}/pieces-jointes", response_model=list[PieceJointeOut],
+            summary="Lister les pieces jointes d'un ticket (liste vide pour un ticket de securite)",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("tickets_lecture"))
 def list_ticket_attachments_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("tickets_lecture")
     ticket = _ticket_by_ref(session, auth, reference)
@@ -584,7 +747,11 @@ def list_ticket_attachments_v1(reference: str, auth: ApiAuth = Depends(api_auth)
     ]
 
 
-@router.post("/tickets/{reference}/pieces-jointes", status_code=201)
+@router.post("/tickets/{reference}/pieces-jointes", status_code=201, response_model=PieceJointeOut,
+             summary="Joindre un fichier a un ticket",
+             responses=_erreurs({403: TICKET_SECURITE, 404: INTROUVABLE, 409: "Ticket ferme ou annule",
+                                 413: "Fichier trop volumineux"}),
+             openapi_extra=_droit("tickets_ecriture"))
 def upload_ticket_attachment_v1(
     reference: str,
     file: UploadFile = File(...),
