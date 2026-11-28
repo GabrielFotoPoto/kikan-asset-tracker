@@ -20,6 +20,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
+import { formaterDate } from "../format.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 
@@ -69,7 +70,7 @@ export default function Rgpd() {
       title: `Purger ${preview.audit_count} entree(s) du journal d'audit ?`,
       message: (
         <>
-          Les entrees anterieures au {preview.audit_date_limite} seront supprimees definitivement (la date limite est recalculee au moment de la purge).{" "}
+          Les entrees anterieures au {formaterDate(preview.audit_date_limite)} seront supprimees definitivement (la date limite est recalculee au moment de la purge).{" "}
           <strong>Action irreversible.</strong> Les PDF scelles des remises ne sont pas concernes.
         </>
       ),
@@ -80,7 +81,7 @@ export default function Rgpd() {
       const r = await api.post("/rgpd/purge-audit", {});
       setPreview(null);
       return r;
-    }, (r) => `${r.supprimees} entree(s) du journal d'audit supprimee(s) (anterieures au ${r.date_limite}).`);
+    }, (r) => `${r.supprimees} entree(s) du journal d'audit supprimee(s) (anterieures au ${formaterDate(r.date_limite)}).`);
   };
   const doPurgeTickets = async () => {
     if (!preview || !preview.tickets_clos_count) return;
@@ -263,10 +264,10 @@ export default function Rgpd() {
             {preview.retention_audit_mois === 0 ? (
               <p className="muted">Conservation illimitee (0) : aucune entree a purger.</p>
             ) : preview.audit_count === 0 ? (
-              <p className="muted">Aucune entree anterieure au {preview.audit_date_limite} (conservation : {preview.retention_audit_mois} mois).</p>
+              <p className="muted">Aucune entree anterieure au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).</p>
             ) : (
               <p className="muted">
-                {preview.audit_count} entree(s) anterieure(s) au {preview.audit_date_limite} (conservation : {preview.retention_audit_mois} mois).
+                {preview.audit_count} entree(s) anterieure(s) au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).
               </p>
             )}
           </div>
