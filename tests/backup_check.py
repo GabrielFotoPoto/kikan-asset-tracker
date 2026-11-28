@@ -121,6 +121,7 @@ seed = json.loads(re.search(r"SEED:(\{.*\})", out).group(1)) if "SEED:" in out e
 show("remise signee creee (PDF scelle dans le stockage local)", seed.get("status") == 201 and str(seed.get("reference", "")).startswith("local:"), out[-200:])
 KEY = seed["reference"].split(":", 1)[1]
 SHA = seed["empreinte"]
+ASG_ID = seed["assignment"]
 COUNTS = {t: psql(f"{PFX}-db", f"select count(*) from {t}") for t in ("accounts", "users", "assets", "assignments", "signatures")}
 MIG = psql(f"{PFX}-db", "select version_num from alembic_version")
 show("etat de reference releve", all(v is not None for v in COUNTS.values()) and MIG, (COUNTS, MIG))
@@ -171,6 +172,48 @@ show("le fichier .env de la sauvegarde est restitue a part, sans remplacer le vo
      rc == 0 and envsha.split()[0] == hashlib.sha256((ROOT / ".env").read_bytes()).hexdigest(), envsha[:80])
 rc, o = sh(["docker", "run", "--rm", "-v", "kikan_dr_certs:/c:ro", "alpine", "sh", "-c", "ls -ln /c | head -5; ls /c | wc -l"])
 show("les cles de scellement sont restaurees (propriete de l'utilisateur de l'API)", rc == 0 and "10001" in o, o[:150])
+
+print("== Demarrage de l'API sur la pile restauree et lecture du PDF signe ==")
+sh(["docker", "rm", "-f", "kikan-dr-api"])
+rc_img, api_img = sh(["docker", "inspect", "--format", "{{.Config.Image}}", f"{PFX}-api"])
+api_img = api_img.strip()
+rc, out = sh([
+    "docker", "run", "-d", "--name", "kikan-dr-api", "--network", f"{PFX}_default",
+    "-e", "DATABASE_URL=postgresql+psycopg2://kikan:drpass@kikan-dr-db:5432/kikan",
+    "-e", "KIKAN_ENV=development",
+    "-e", "KIKAN_STORAGE_BACKEND=local",
+    "-e", "KIKAN_CERT_DIR=/certs",
+    "-e", "KIKAN_ARCHIVE_DIR=/archive",
+    "-e", "KIKAN_UPDATE_CHECK=false",
+    "-v", "kikan_dr_archive:/archive",
+    "-v", "kikan_dr_certs:/certs",
+    api_img,
+])
+dr_api_ready = False
+if rc == 0:
+    for _ in range(30):
+        if sh(["docker", "exec", "kikan-dr-api", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"])[0] == 0:
+            dr_api_ready = True
+            break
+        time.sleep(1)
+show("API demarree sur l'instance restauree (/health OK)", dr_api_ready, out[-200:] if not dr_api_ready else "")
+dr_probe = (
+    "import hashlib, json, os, urllib.request as u;"
+    "B='http://localhost:8000';"
+    "tok=json.loads(u.urlopen(u.Request(B+'/auth/login',data=json.dumps({'username':'admin','password':os.environ['P']}).encode(),headers={'Content-Type':'application/json'})).read())['access_token'];"
+    "H={'Authorization':'Bearer '+tok};"
+    "get=lambda p: json.loads(u.urlopen(u.Request(B+p,headers=H)).read());"
+    "pdf=u.urlopen(u.Request(B+f'/assignments/{os.environ[\"A\"]}/document',headers=H)).read();"
+    "print(json.dumps({'users':len(get('/users?limit=1000')),'assets':len(get('/assets?limit=1000')),'assignments':len(get('/assignments?limit=1000')),'pdf_magic':pdf.startswith(b'%PDF-'),'pdf_sha':hashlib.sha256(pdf).hexdigest()}))"
+)
+rc_p, out_p = sh(["docker", "exec", "-e", f"P={ADMIN_PW}", "-e", f"A={ASG_ID}", "kikan-dr-api", "python", "-c", dr_probe]) if dr_api_ready else (1, "")
+probe = json.loads(out_p.strip().splitlines()[-1]) if rc_p == 0 and out_p.strip() else {}
+show("API restauree : comptages salaries, materiels et remises identiques",
+     probe.get("users") == int(COUNTS["users"]) and probe.get("assets") == int(COUNTS["assets"]) and probe.get("assignments") == int(COUNTS["assignments"]),
+     (probe, COUNTS))
+show("API restauree : document signe telechargeable, PDF valide et empreinte identique",
+     probe.get("pdf_magic") is True and probe.get("pdf_sha") == SHA, probe)
+sh(["docker", "rm", "-f", "kikan-dr-api"])
 
 print("== Garde-fous de la restauration ==")
 rc, out = dr_restore(["restore", f"/backups/{arch.name}", "--identity", "/keys/identity.txt"], TMP / "backups", TMP / "keys", TMP / "out")
@@ -260,7 +303,7 @@ rc, shaout = sh(["docker", "run", "--rm", "-v", "kikan_dr_archive:/a:ro", "alpin
 show("le PDF restaure depuis le partage est identique", rc == 0 and shaout.split()[0] == SHA)
 
 print("== Nettoyage ==")
-sh(["docker", "rm", "-f", "kikan-dr-db"])
+sh(["docker", "rm", "-f", "kikan-dr-api", "kikan-dr-db"])
 for v in ("kikan_dr_archive", "kikan_dr_certs", "kikan_dr_webcerts", "kikan_dr_work"):
     sh(["docker", "volume", "rm", "-f", v])
 sh(["docker", "compose", "-f", "tests/storage-test-servers.yml", "down", "-v"])
