@@ -60,6 +60,17 @@ class StorageError(Exception):
     """Erreur de stockage (message sans secret, affichable)."""
 
 
+_GENERIC_STORAGE_ERROR = "Erreur inattendue du stockage : consultez le journal du serveur"
+
+
+def _motif_erreur(exc: Exception) -> str:
+    """Message affichable pour une erreur de stockage : clair pour StorageError, generique sinon."""
+    if isinstance(exc, StorageError):
+        return str(exc)
+    log.exception("stockage : erreur inattendue (%s)", type(exc).__name__)
+    return _GENERIC_STORAGE_ERROR
+
+
 def safe_key(key: str) -> str:
     """Cle relative sure : pas de '..', pas de chemin absolu, caracteres restreints."""
     if not _KEY_RE.match(key or "") or any(part in (".", "..") for part in key.split("/")):
@@ -392,8 +403,8 @@ def describe_active() -> dict:
     """Reglages non secrets du moteur actif (site, bibliotheque, armoire...), pour la page Stockage."""
     try:
         backend = get_backend(active_name(), profile="default")
-    except StorageError as exc:
-        return {"erreur": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        return {"erreur": _motif_erreur(exc)}
     return backend.describe() if hasattr(backend, "describe") else {}
 
 
@@ -416,8 +427,8 @@ def describe_attachments() -> dict:
     """Reglages non secrets du moteur actif pour les pieces jointes."""
     try:
         backend = get_backend(attachments_active_name(), profile="attachments")
-    except StorageError as exc:
-        return {"erreur": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        return {"erreur": _motif_erreur(exc)}
     return backend.describe() if hasattr(backend, "describe") else {}
 
 
@@ -542,8 +553,8 @@ def check_attachments() -> dict:
         backend.delete(stored)
         return {"backend": name, "ok": ok, "latency_ms": int((time.time() - started) * 1000),
                 "detail": "ecriture, lecture et suppression reussies" if ok else "contenu relu different"}
-    except StorageError as exc:
-        return {"backend": ATTACHMENTS_BACKEND_RAW, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        return {"backend": ATTACHMENTS_BACKEND_RAW, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
 
 def sync_pending_attachments(session) -> dict:
@@ -574,7 +585,7 @@ def sync_pending_attachments(session) -> dict:
         except Exception as exc:  # noqa: BLE001
             session.rollback()
             result["failed"] += 1
-            result["errors"].append({"attachment_id": att.id, "detail": str(exc)[:200]})
+            result["errors"].append({"attachment_id": att.id, "detail": _motif_erreur(exc)[:200]})
     return result
 
 
@@ -717,8 +728,8 @@ def check_active() -> dict:
         backend.delete(stored)
         return {"backend": name, "ok": ok, "latency_ms": int((time.time() - started) * 1000),
                 "detail": "ecriture, lecture et suppression reussies" if ok else "contenu relu different"}
-    except StorageError as exc:
-        return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
 
 def migrate_to_active(session, dry_run: bool = True) -> dict:
@@ -755,7 +766,7 @@ def migrate_to_active(session, dry_run: bool = True) -> dict:
         except Exception as exc:  # noqa: BLE001
             session.rollback()
             result["echecs"] += 1
-            result["erreurs"].append({"signature_id": sig.id, "detail": str(exc)[:200]})
+            result["erreurs"].append({"signature_id": sig.id, "detail": _motif_erreur(exc)[:200]})
     return result
 
 
@@ -785,7 +796,7 @@ def sync_pending(session) -> dict:
         except Exception as exc:  # noqa: BLE001
             session.rollback()
             result["failed"] += 1
-            result["errors"].append({"signature_id": sig.id, "detail": str(exc)[:200]})
+            result["errors"].append({"signature_id": sig.id, "detail": _motif_erreur(exc)[:200]})
     pj = sync_pending_attachments(session)
     result["pending"] += pj["pending"]
     result["synced"] += pj["synced"]

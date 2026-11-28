@@ -5,6 +5,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Sécurité
+- **Masquage des erreurs inattendues du stockage (`backend/app/filestore.py`)** : corrige les 3 alertes CodeQL `py/stack-trace-exposure` sur `backend/app/routers/storage_admin.py` ; les `StorageError` conservent leur message métier lisible sans secret, tandis que toute autre exception est journalisée côté serveur (`log.exception`) et remplacée dans les réponses API par un message générique.
+  - **Vérifié** : `security_check` (incluant le test d'erreur inattendue `RuntimeError` et `StorageError` sur `/storage/test`, `/storage/sync` et `/storage/pieces-jointes/test`), `documents_check` SharePoint et DocuWare sur `kiktest`, et CI GitHub (dont CodeQL).
+  - **Non vérifié en conditions réelles** : moteurs SMB, SharePoint et DocuWare réels.
+
 ## [0.9.3] - 2026-11-28
 
 Version corrective consolidant la pré-version `0.9.3-rc.1` (PR `#216` à `#220`). **Aucune nouvelle migration de base de données** (la base reste en `0030`).
