@@ -18,10 +18,10 @@
 """Sauvegarde et restauration (E7), de bout en bout : sauvegarde reelle, restauration dans une instance VIERGE (reprise apres
 sinistre), verification des empreintes, cas d'echec, retention et partage reseau Samba.
 
-A lancer DEPUIS LA MACHINE HOTE, a la racine du projet, pile de DEVELOPPEMENT demarree (la sauvegarde ne modifie rien ; la
+A lancer DEPUIS LA MACHINE HOTE, a la racine du projet, pile de test demarree (la sauvegarde ne modifie rien ; la
 restauration se fait dans des conteneurs et volumes jetables kikan-dr-*) :
 
-  python tests/backup_check.py
+  KIKAN_PREFIX=kiktest COMPOSE_PROJECT_NAME=kiktest python tests/backup_check.py
 
 Cree des donnees ZZBK (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue. ASCII uniquement.
 """
@@ -37,7 +37,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PFX = os.environ.get("KIKAN_PREFIX", "kikan")  # nom de la pile testee (tests/run_all.sh : kiktest ; CI : kikan)
+PFX = (os.environ.get("KIKAN_PREFIX") or "").strip()
+if not PFX:
+    sys.exit("KIKAN_PREFIX obligatoire (ex. kiktest) : ce test cree et supprime des donnees")
 TMP = ROOT / ".tmp-backup-test"
 fails = 0
 
