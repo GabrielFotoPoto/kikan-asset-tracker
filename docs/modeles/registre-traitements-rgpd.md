@@ -21,7 +21,7 @@
 | **Mode d'hébergement** | Interne (*On-premise*, conteneurs Docker : `web`, `api`, `db`, `converter`), non exposé sur Internet |
 | **Version de Kikan décrite** | 0.8.0 |
 | **Date de mise à jour du registre** | `[JJ mois AAAA]` |
-| **Analyse d'impact (AIPD)** | `[À décider par le DPO : non jugée nécessaire car traitement d'outils de travail sans donnée sensible, sans surveillance systématique ni profilage ; à justifier ou à réaliser]` |
+| **Analyse d'impact (AIPD)** | `[À définir par votre organisation et son DPO : non jugée nécessaire par défaut car traitement d'outils de travail sans donnée sensible, sans surveillance systématique ni profilage ; à justifier ou à réaliser selon votre contexte]` |
 
 ---
 
@@ -129,7 +129,7 @@
 - **Finalités** :
   - Gérer les comptes nominatifs des opérateurs de l'application (équipes Informatique, RH, Lecture seule). *Note : les salariés équipés ne disposent pas de compte de connexion à Kikan.*
   - Authentifier les opérateurs via **SSO Microsoft 365 (Entra ID)** (OpenID Connect + PKCE) ou par mot de passe local (comptes de secours *break-glass*).
-  - Tracer les connexions, échecs d'authentification, refus d'accès (401/403) et actions d'écriture dans un journal d'audit (`audit_log`) en ajout seul (*append-only*).
+  - Tracer les connexions, échecs d'authentification, refus d'accès (401/403) et actions d'écriture dans un journal d'audit (`audit_log`) dont la durée de conservation est paramétrable dans la page *RGPD* (`retention_audit_mois`, `0` = illimitée par défaut, sinon `6` à `120` mois, purge manuelle confirmée).
 - **Base légale** :
   - **Intérêt légitime** (Art. 6.1.f RGPD) et **sécurité du traitement** (Art. 32 RGPD) : imputabilité des actions d'administration et détection des tentatives d'intrusion.
 
@@ -151,7 +151,7 @@
   - Recueillir et traiter les demandes d'assistance informatique des salariés via le portail salarié (rôle `demandeur`) ou via l'API d'intégration `/v1`.
   - Suivre les échanges (commentaires publics, notes internes IT), pièces jointes, statuts et indicateurs de support (MTTA / MTTR).
   - Qualifier les incidents de sécurité (`signale` / `incident`) et tenir la documentation interne des violations de données personnelles (analyse de cause racine, actions correctives, suivi de notification à la CNIL sous 72 h par le responsable de traitement).
-- **Base légale proposée** `[À valider par le DPO]` :
+- **Base légale proposée** `[À définir par votre organisation et son DPO - durées réglables dans la page RGPD : retention_tickets_clos_mois, retention_violations_mois, retention_stats_tickets_mois]` :
   - **Intérêt légitime** (Art. 6.1.f RGPD) pour le support informatique interne et le maintien en condition opérationnelle des outils de travail.
   - **Obligation légale** (Art. 6.1.c et Art. 33.5 RGPD) pour la documentation interne de toute violation de données personnelles et le suivi de notification à l'autorité de contrôle (Art. 33.1).
 
@@ -192,10 +192,10 @@ Kikan intègre un moteur dédié de purge RGPD (page `/rgpd`, module `backend/ap
 | **Documents PDF scellés (remise, échange, restitution)** - *Stockage local, SMB ou WebDAV* | Durée de conservation du salarié sorti + **délai de grâce en quarantaine** (`purge_delai_grace_jours`, **30 jours par défaut**, réglable de 0 à 365 jours) | Lors de la purge du salarié, ses PDF sont déplacés dans le dossier de quarantaine `A_PURGER/` (pour permettre une restauration en cas d'erreur sur la date de sortie). Une fois le délai de grâce écoulé, l'action *Supprimer définitivement les documents échus* efface les fichiers PDF et ne conserve que leur empreinte SHA-256 anonyme dans le journal |
 | **Documents PDF scellés** - *SharePoint Online ou DocuWare* | Durée de conservation du salarié sorti | Kikan ne supprime pas directement dans la GED externe : il génère la liste des références échues (`ged_a_supprimer`) à transmettre à l'administrateur de la GED, puis enregistre la confirmation de suppression |
 | **Rapports PDF scellés de revue des accès (`/revues`)** | Durée de conservation probatoire ISO 27001 `[ex. 3 à 5 ans selon politique interne]` | Les lignes individuelles en base (`revue_lignes`) sont supprimées lors de la purge RGPD du salarié ; le rapport PDF scellé de campagne ne contient que des matricules (sans nom ni prénom) |
-| **Journal d'audit (`audit_log`)** : compte opérateur, action, adresse IP, horodatage | `[À décider par le DPO : durée à fixer, par exemple 1 à 3 ans]`. *État actuel de Kikan : le journal est en ajout seul, sans purge automatique ni fonction de suppression ; il est conservé tant qu'il n'est pas purgé par l'administrateur de la base. Il ne contient aucune donnée de salarié.* | Aucune purge dans l'application : à traiter par l'administrateur de la base selon la durée décidée, ou à documenter comme conservé sans limite avec sa justification (preuve et sécurité, ISO 27001 A.8.15) |
+| **Journal d'audit (`audit_log`)** : compte opérateur, action, adresse IP, horodatage | `[À définir par votre organisation et son DPO - réglage retention_audit_mois dans la page RGPD : 0 = illimitée par défaut, sinon 6 à 120 mois]`. *Il ne contient aucun nom de salarié : les demandeurs y apparaissent sous un pseudonyme (`dem-<id>`), ce qui reste une donnée personnelle pseudonymisée ; il contient aussi les identifiants des comptes opérateurs et des adresses IP.* | Purge manuelle réservée au rôle `informatique` (`POST /rgpd/purge-audit`, après prévisualisation dans `GET /rgpd/purge-preview` et confirmation) ; trace l'opération (`audit_purge`, compteur et date limite UTC, sans donnée personnelle) dans la même transaction. Si réglé à `0`, conservation sans limite à justifier (preuve et sécurité, ISO 27001 A.8.15). |
 | **Comptes opérateurs Kikan (`accounts`)** | Tant que l'opérateur est habilité | Désactivation immédiate (`actif = false`, révocation instantanée des sessions via `token_epoch`) au départ ou changement de fonction de l'opérateur |
 | **Jetons révoqués (`revoked_tokens`) et liens de réinitialisation (`password_reset_tokens`)** | Durée de vie du jeton (30 min pour la réinitialisation ; 4 h par défaut pour la session) | Purge automatique des jetons expirés |
-| **Sauvegardes chiffrées (`age`)** | **30 jours** (sauvegardes quotidiennes) + **12 mois** (1ère sauvegarde de chaque mois) | Rotation automatique par le service de sauvegarde. *Note : en cas de restauration d'une sauvegarde antérieure à une purge, relancer la purge sur la page `/rgpd`. Les sauvegardes contiennent encore les données purgées jusqu'à leur expiration.* `[À confirmer : durée réellement appliquée sur votre serveur]` |
+| **Sauvegardes chiffrées (`age`)** | **30 jours** (sauvegardes quotidiennes) + **12 mois** (1ère sauvegarde de chaque mois) par défaut `[À définir par votre organisation et son DPO - réglages KIKAN_BACKUP_KEEP_DAYS et KIKAN_BACKUP_KEEP_MONTHS dans .env]` | Rotation automatique par le service de sauvegarde. *Note : en cas de restauration d'une sauvegarde antérieure à une purge, relancer la purge sur la page `/rgpd`. Les sauvegardes contiennent encore les données purgées jusqu'à leur expiration.* |
 
 > **Point à trancher (version 0.8.0)** : la purge sélectionne les salariés `sorti` dont `date_sortie` plus la durée de conservation est échue ; sans `date_sortie`, le salarié n'est jamais proposé à la purge. Ni la déclaration de départ, ni le constat de non-restitution, ni la clôture de départ n'imposent cette date. L'organisation doit soit rendre la saisie de `date_sortie` obligatoire dans sa procédure RH, soit contrôler régulièrement les salariés `sorti` sans date.
 
