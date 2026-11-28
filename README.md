@@ -706,7 +706,9 @@ Ce projet a été développé avec l'assistance d'**intelligences artificielles*
 examine puis reprend ou écarte (par exemple l'issue n° 70).
 
 - **Tests** : `bash tests/run_all.sh` rejoue toutes les suites dans une **pile de test séparée** (projet `kiktest`, jamais votre instance) ; `python tests/hygiene_check.py` vérifie les
-  règles du dépôt. **GitHub Actions** les rejoue à chaque envoi et à chaque demande de fusion, avec l'audit des dépendances, la
+  règles du dépôt. Toute route ajoutée à l'application doit être déclarée dans [docs/api/couverture-v1.yml](docs/api/couverture-v1.yml)
+  (équivalent `/v1`, exclusion justifiée ou lot de couverture), sinon `tests/api_couverture_check.py` échoue : voir
+  [docs/API.md](docs/API.md#couverture-des-routes-de-lapplication). **GitHub Actions** les rejoue à chaque envoi et à chaque demande de fusion, avec l'audit des dépendances, la
   sauvegarde de bout en bout, la construction des images, **CodeQL**, la revue des dépendances et l'analyse de sécurité des workflows ; **Dependabot** propose les mises à jour chaque semaine.
 - **Versions et images Docker prêtes à l'emploi** : une étiquette `vX.Y.Z` publie quatre images sur le GitHub Container Registry
   (`kikan-api`, `kikan-web`, `kikan-converter`, `kikan-backup`) et crée la version GitHub ; installation sans compilation avec

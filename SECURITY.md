@@ -154,6 +154,10 @@ docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api p
 # API d'import par jetons : droits, périmètre, idempotence, conflits, simulation, débit
 docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/api_check.py
 
+# Couverture de l'API /v1 : toute route de l'application a un équivalent /v1, une exclusion justifiée ou un lot (docs/API.md)
+docker exec -i kikan-api sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml
+docker exec -i kikan-api python - < tests/api_couverture_check.py
+
 # Connecteur GLPI : faux GLPI intégré (voir docs/GLPI.md pour la version contre un vrai GLPI)
 docker compose -f docker-compose.yml -f tests/glpi-test.override.yml up -d api
 docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/glpi_check.py

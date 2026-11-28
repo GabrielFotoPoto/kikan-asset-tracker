@@ -127,3 +127,101 @@ Réponse d'un lot :
 ## Documentation interactive
 
 En développement, l'API expose sa documentation OpenAPI (`/docs`). Elle est **désactivée en production** ; ce fichier fait alors foi.
+
+## Couverture des routes de l'application
+
+**Objectif.** Un assistant (LLM) doit pouvoir piloter **l'entièreté de Kikan** par `/v1`, sans connexion MCP : un appel HTTP
+décrit par l'OpenAPI coûte moins de tokens que des schémas d'outils MCP chargés à chaque conversation. L'API vise donc une
+couverture totale, administration comprise. Deux limites ne bougent pas : un LLM ne **signe jamais** à la place d'un salarié et ne
+**s'attribue jamais de droits** ; toute écriture à effet de bord d'une brique passera par une confirmation humaine prouvée côté
+serveur (sous-lot 0c : l'écriture n'a lieu qu'après le clic d'un humain connecté sur une carte rendue par Kikan).
+
+Le fichier [`docs/api/couverture-v1.yml`](api/couverture-v1.yml) dit, pour **chaque route de l'application** (celles de l'interface),
+si une brique peut faire la même chose par `/v1`. Il mesure le chemin vers une API complète et sert de garde-fou : une route
+ajoutée à l'application sans y être déclarée fait échouer les tests.
+
+Chaque entrée a pour clé `METHODE /chemin`, exactement comme FastAPI la déclare, et **un seul** statut :
+
+| Statut | Forme | Sens |
+|---|---|---|
+| `v1` | `v1: "PUT /v1/users/{id_externe}"` | Un équivalent `/v1` existe ; le test vérifie que cette cible existe bien. |
+| `exclusion` | `exclusion: {categorie: authentification, motif: "..."}` | La route ne sera jamais exposée en `/v1`, pour le motif indiqué. |
+| `a_couvrir` | `a_couvrir: {lot: "0d-3"}` | Dette déclarée : la route sera couverte dans le lot indiqué, qui doit figurer dans la clé `lots`. |
+
+Une clé `note` facultative précise un équivalent partiel, un choix de classement ou le risque de la route. Les routes à risque
+élevé (suppressions, purges, comptes et rôles, jetons, entités, tickets de sécurité, revues d'accès) portent une note « Risque
+élevé » : elles exigeront un droit dédié et la confirmation humaine de 0c.
+
+**Routes qui produisent un secret : brique locale ou externe** (tranché par l'utilisateur le 2026-11-28). Quatre routes produisent
+un mot de passe provisoire : création d'un compte (`POST /auth/accounts`), réinitialisation du mot de passe par l'informatique
+(`POST /auth/accounts/{account_id}/reset-password`) et les deux routes de compte du portail (`POST /users/{user_id}/compte-demandeur`,
+`POST /users/comptes-demandeurs-lot`). Elles restent `a_couvrir`, avec une règle appliquée **côté serveur** :
+
+- elles ne sont autorisées qu'à un jeton déclaré **« brique locale »** par l'administrateur (LLM hébergé en local), lié aux
+  adresses IP du serveur d'IA ;
+- un jeton **« externe »** est refusé : la décision reste alors humaine, dans l'interface ;
+- même en local, la confirmation humaine prouvée (0c) s'applique, et le secret n'est remis **qu'à l'humain sur la carte de
+  confirmation**, jamais dans la réponse API.
+
+Justification RGPD : avec un LLM hébergé en local, aucune donnée personnelle ne part chez un fournisseur cloud.
+
+**Création de jeton : exclue dans tous les cas.** `POST /integrations/tokens` est une exclusion (catégorie `acces-machine`) : une IA
+ne fabrique jamais de nouvel accès machine, même locale, même avec confirmation. Un jeton se crée uniquement par un humain dans
+l'interface. La liste des jetons (`GET /integrations/tokens`, métadonnées seulement) et leur révocation
+(`POST /integrations/tokens/{token_id}/revoquer`, action défensive) restent `a_couvrir`, avec la note « Risque élevé ».
+
+**Décisions de revue d'accès : humaines.** `POST /revues/{revue_id}/decisions` est une exclusion `signature-humaine` : une décision
+de revue est une attestation du réviseur (ISO 27001, A.5.18). Le reste des revues d'accès reste `a_couvrir` (anomalies, accès,
+liste, lancement et clôture avec confirmation, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies.
+
+**Règle des exclusions.** Une exclusion se limite à ce qu'une machine ne doit jamais faire, ou qui n'a pas de sens par API. Les
+catégories forment une liste fermée :
+
+| Catégorie | Contenu |
+|---|---|
+| `authentification` | connexion par mot de passe, session web, connexion Microsoft 365, son propre mot de passe : une brique s'authentifie par jeton |
+| `signature-humaine` | signature du salarié (remise, restitution, échange) et écrans de la tablette qui la précèdent, décision de revue d'accès (attestation du réviseur) : valeur de preuve, geste humain |
+| `portail-salarie` | libre-service du salarié connecté, sur son propre espace |
+| `technique` | sonde de disponibilité |
+| `acces-machine` | création d'un jeton d'API : une IA ne fabrique jamais de nouvel accès machine |
+
+Tout le reste est `a_couvrir` : paramétrage, référentiels, chartes, habillage, comptes, jetons (hors création), entités, suppressions, réforme,
+import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécurité, statistiques, prévisions, recherche et version
+(`GET /apropos`).
+
+**Lots.** La clé `lots` du fichier associe chaque code de lot à son objet ; un lot entièrement couvert en est retiré.
+
+| Lot | Objet |
+|---|---|
+| `0b-1` | référentiels en lecture et mode strict |
+| `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance |
+| `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, modèle PDF, habillage, chartes |
+| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot |
+| `1c-tickets-securite` | dossier et qualification des tickets de sécurité |
+| `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
+| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès |
+| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 |
+| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour |
+
+Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
+
+**Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
+routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages
+de documentation générées par FastAPI (`/docs`, `/redoc`, `/openapi.json`) ne figurent pas dans le fichier.
+
+**Contrôle.** `tests/api_couverture_check.py` (lancé par `tests/run_all.sh`) relève toutes les routes réelles de l'application, y
+compris celles générées par programme, et échoue si :
+
+- une route n'est pas déclarée ;
+- une entrée vise une route qui n'existe plus ;
+- une cible `v1` n'existe pas (chemin ou méthode) ;
+- le nombre d'entrées `a_couvrir` dépasse le seuil ;
+- une entrée est mal formée (aucun statut ou plusieurs, catégorie inconnue, motif vide, lot absent de la clé `lots`, clé en double).
+
+Le test vérifie d'abord le vérificateur lui-même sur une application et un fichier fictifs, puis affiche les totaux
+(`v1`, `exclusion`, `a_couvrir` et seuil). Pour le lancer seul : `bash tests/run_all.sh api_couverture_check`.
+
+**Ajouter une route à l'application** : ajouter son entrée dans `docs/api/couverture-v1.yml` dans la même demande de fusion. Une
+exclusion n'est admise que dans les cinq catégories ci-dessus et se justifie en revue ; une route laissée `a_couvrir` fait monter
+le compte, donc exige de couvrir une autre route, ou une décision explicite de relever le seuil.
