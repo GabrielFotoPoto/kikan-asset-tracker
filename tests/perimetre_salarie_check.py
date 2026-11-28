@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Perimetre et statut du salarie sur la remise, la signature, l'echange et le depart.
+"""Perimetre et statut du salarie sur la remise, la signature, l'echange, le depart et la recherche du detenteur.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/perimetre_salarie_check.py
@@ -25,6 +25,7 @@ une defense en profondeur, verifiee ici en appelant les routes dans le processus
 verifies par HTTP. Cree des donnees ZZPS (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue. ASCII.
 """
 import base64
+import inspect
 import io
 import json
 import os
@@ -40,7 +41,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import Account  # noqa: E402
 from app.routers.assignments import (  # noqa: E402
-    AncienIn, AssignmentCreate, EchangeRequest, SignRequest, create_assignment, echange, sign_assignment,
+    AncienIn, AssignmentCreate, EchangeRequest, SignRequest, create_assignment, detenteur, echange, sign_assignment,
 )
 from app.scope import Scope  # noqa: E402
 
@@ -94,11 +95,12 @@ SIG = sig_image()
 
 
 def appel_direct(route, **kwargs):
-    """Appelle une route dans le processus (portee choisie par le test) ; renvoie (code, detail) ou (200, id cree)."""
+    """Appelle une route dans le processus (portee choisie par le test) ; renvoie (code, detail) ou (200, id cree ou reponse)."""
     with Session(engine) as s:
-        compte = s.exec(select(Account).where(Account.username == ADMIN.lower())).first()
+        if "account" in inspect.signature(route).parameters:
+            kwargs["account"] = s.exec(select(Account).where(Account.username == ADMIN.lower())).first()
         try:
-            r = route(session=s, account=compte, **kwargs)
+            r = route(session=s, **kwargs)
             return 200, getattr(r, "id", r)
         except HTTPException as exc:
             s.rollback()
@@ -143,8 +145,8 @@ PORTEE_A, PORTEE_B = Scope(False, frozenset({EA})), Scope(False, frozenset({EB})
 call("POST", "/parametres/types", {"nom": "ZZPS portable"})
 UA, UB, UP, US = salarie("A", EA), salarie("B", EB), salarie("P", EA, "prevu"), salarie("S", EA)
 show("salaries crees", all("id" in u for u in (UA, UB, UP, US)), (UA, UB, UP, US))
-M = {k: materiel(k, eid) for k, eid in [("A1", EA), ("A2", EA), ("A3", EA), ("P1", EA), ("S1", EA),
-                                        ("B1", EB), ("B2", EB), ("B3", EB), ("B4", EB)]}
+M = {k: materiel(k, eid) for k, eid in [("A1", EA), ("A2", EA), ("A3", EA), ("P1", EA), ("S1", EA), ("X1", EA),
+                                        ("B1", EB), ("B2", EB), ("B3", EB), ("B4", EB), ("Y1", EB)]}
 show("materiel cree", all("id" in a for a in M.values()), M)
 
 print("== Defaut 1 : depart d'un salarie deja sorti ==")
@@ -200,6 +202,24 @@ s, r = call("POST", "/assignments/echange", {"user_id": UA["id"], "nouveaux_ids"
                                             "anciens": [{"asset_id": M["A1"]["id"], "destination": "stock"}],
                                             "consent": True, "signature_image": SIG})
 show("echange dans le perimetre accepte (cas nominal)", s == 201, (s, r))
+
+print("== Defaut 5 : detenteur d'un materiel ==")
+s, r = call("GET", "/assignments/detenteur/%d" % M["A2"]["id"])
+show("detenteur d'un materiel affecte (cas nominal)", s == 200 and r["user_id"] == UA["id"], (s, r))
+s, r = remise(UB, M["X1"])
+show("materiel de A remis a un salarie de B", s == 201, (s, r))
+s, r = remise(UA, M["Y1"])
+show("materiel de B remis a un salarie de A", s == 201, (s, r))
+inconnu = appel_direct(detenteur, asset_id=INCONNU, scope=PORTEE_A)
+show("materiel inexistant : 404", inconnu[0] == 404, inconnu)
+hors = appel_direct(detenteur, asset_id=M["B3"]["id"], scope=PORTEE_A)
+show("materiel et detenteur hors perimetre : 404 identique au materiel inexistant", hors[0] == 404 and hors == inconnu, (hors, inconnu))
+hors = appel_direct(detenteur, asset_id=M["X1"]["id"], scope=PORTEE_A)
+show("detenteur hors perimetre : 404 identique au materiel inexistant", hors[0] == 404 and hors == inconnu, (hors, inconnu))
+hors = appel_direct(detenteur, asset_id=M["Y1"]["id"], scope=PORTEE_A)
+show("materiel hors perimetre : 404 identique au materiel inexistant", hors[0] == 404 and hors == inconnu, (hors, inconnu))
+dans = appel_direct(detenteur, asset_id=M["B3"]["id"], scope=PORTEE_B)
+show("detenteur dans le perimetre d'un compte limite", dans[0] == 200 and dans[1]["user_id"] == UB["id"], dans)
 
 print()
 print("TOTAL FAIL = %d" % fails)
