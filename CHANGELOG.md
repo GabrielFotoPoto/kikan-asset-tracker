@@ -7,7 +7,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [0.9.4-rc.1] - 2026-11-28
 
-**Pré-version corrective 0.9.4-rc.1 : à essayer avant la 0.9.4.** Regroupe les PR `#223` à `#233` fusionnées depuis la `0.9.3` : contrôles de périmètre et de statut du salarié (remise, signature, échange, départ, recherche du détenteur), masquage des erreurs inattendues du stockage, conservation paramétrable du journal d'audit, correctif d'import GLPI, documentation RGPD et sauvegardes, tests de restauration. **Aucune nouvelle migration de base de données** (la base reste en `0030`). **`docker-compose.yml` et `.env.example` inchangés.** **Faites une sauvegarde avant** ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+**Pré-version corrective 0.9.4-rc.1 : à essayer avant la 0.9.4.** Regroupe les PR `#223` à `#235` fusionnées depuis la `0.9.3` (hors `#234`, cette préparation) : contrôles de périmètre et de statut du salarié (remise, signature, échange, départ, recherche du détenteur), contrôles de périmètre sur la création, la modification et la suppression d'un matériel, masquage des erreurs inattendues du stockage, conservation paramétrable du journal d'audit, correctif d'import GLPI, documentation RGPD et sauvegardes, tests de restauration. **Aucune nouvelle migration de base de données** (la base reste en `0030`). **`docker-compose.yml` et `.env.example` inchangés.** **Faites une sauvegarde avant** ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
 
 **À savoir avant de mettre à jour** :
 - **Salariés sortis** : `POST /lifecycle/depart/{id}` et `POST /assignments` refusent désormais un salarié déjà sorti (`409`) ; redéclarer le départ d'un salarié en cours de départ (correction de date) reste possible.
@@ -15,7 +15,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 **Procédure de mise à jour** : faire une sauvegarde ([SAUVEGARDE.md](docs/SAUVEGARDE.md)), mettre `KIKAN_VERSION=0.9.4-rc.1` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build` (ou `scripts/update.sh 0.9.4-rc.1` sous Linux).
 
-**Vérifié** : intégration continue verte sur `main` (`f5b52cc`, CI et CodeQL) et sur chaque PR regroupée (`#223` à `#233`, 11/11 contrôles dont CodeQL, pile complète de tests et sauvegarde/restauration de bout en bout) ; suite complète `tests/run_all.sh` sur une pile de test séparée après `#233` (49 suites, 2542 tests, 0 échec) et `hygiene_check` rejoué dans un conteneur Linux (22 tests, 0 échec).
+**Vérifié** : intégration continue verte sur `main` (`c2709a1`, CI et CodeQL) et sur chaque PR regroupée (`#223` à `#233` et `#235`, 11/11 contrôles dont CodeQL, pile complète de tests et sauvegarde/restauration de bout en bout) ; suite complète `tests/run_all.sh` sur une pile de test séparée après `#235` (49 suites, 2560 tests, 0 échec) et `hygiene_check` rejoué dans un conteneur Linux (21 tests, 0 échec).
 
 **Non vérifié en conditions réelles** : validation de la `0.9.4-rc.1` sur la préproduction, purge du journal d'audit sur une instance réelle, import contre un vrai serveur GLPI, restauration sur le vrai serveur de production, moteurs SMB, SharePoint et DocuWare réels.
 
@@ -58,6 +58,13 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - La route est réservée à l'informatique, dont la portée est toujours globale : c'est une défense en profondeur, sans changement observable pour les comptes existants.
   - Aucune nouvelle donnée personnelle collectée, affichée ni conservée.
   - **Vérifié** : `perimetre_salarie_check` (28 tests, dont matériel hors périmètre, détenteur hors périmètre, les deux à la fois, matériel inexistant et cas nominaux) ; test de mutation (correctif sans ses contrôles : les 3 cas hors périmètre renvoient `200` avec le nom du salarié et le test échoue) ; suite complète `tests/run_all.sh` sur une pile de test séparée (49 suites, 2542 tests, 0 échec) ; `hygiene_check` rejoué dans un conteneur Linux (22 tests, 0 échec).
+  - **Non vérifié en conditions réelles** : préproduction et production.
+- **Périmètre sur la création, la modification et la suppression d'un matériel (`backend/app/routers/assets.py`, `tests/perimetre_salarie_check.py`, PR `#235`)** :
+  - `PUT /assets/{id}` et `DELETE /assets/{id}` : un matériel hors périmètre reçoit la même réponse `404` (« Actif introuvable ») qu'un matériel inexistant, sans révéler son existence ; même contrôle que `GET /assets/{id}`, désormais partagé.
+  - `POST /assets` et `PUT /assets/{id}` : une entité cible hors périmètre (ou absente pour un compte limité) est refusée en `403`, comme pour les salariés (`require_in_scope`) : la requête nomme elle-même l'entité. Un matériel ne peut donc ni sortir du périmètre ni y entrer depuis une autre entité.
+  - Ces routes sont réservées à l'informatique, dont la portée est toujours globale : c'est une défense en profondeur, sans changement observable pour les comptes existants.
+  - Aucune nouvelle donnée personnelle collectée, affichée ni conservée.
+  - **Vérifié** : `perimetre_salarie_check` (46 tests, dont 18 nouveaux : hors périmètre `404` identique à l'inexistant, entité cible interdite `403`, cas nominaux avec un compte global et un compte limité) ; test de mutation (contrôles retirés : 10 tests échouent, création, modification et suppression hors périmètre acceptées) ; suite complète `tests/run_all.sh` sur une pile de test séparée (49 suites, 2560 tests, 0 échec) ; `hygiene_check` rejoué dans un conteneur Linux (21 tests, 0 échec, validation YAML ignorée faute de PyYAML) ; pyflakes sur les fichiers modifiés (0 alerte) ; Bandit (0 alerte sur `assets.py`, 2 alertes `B310` préexistantes sur l'appel `urlopen` du test, adresse fixée par l'environnement de test).
   - **Non vérifié en conditions réelles** : préproduction et production.
 - **Masquage des erreurs inattendues du stockage (`backend/app/filestore.py`, PR `#223`)** : corrige les 3 alertes CodeQL `py/stack-trace-exposure` sur `backend/app/routers/storage_admin.py` ; les `StorageError` conservent leur message métier lisible sans secret, tandis que toute autre exception est journalisée côté serveur (`log.exception`) et remplacée dans les réponses API par un message générique.
   - **Vérifié** : `security_check` (incluant le test d'erreur inattendue `RuntimeError` et `StorageError` sur `/storage/test`, `/storage/sync` et `/storage/pieces-jointes/test`), `documents_check` SharePoint et DocuWare sur `kiktest`, et CI GitHub (dont CodeQL).

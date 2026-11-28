@@ -15,12 +15,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Perimetre et statut du salarie sur la remise, la signature, l'echange, le depart et la recherche du detenteur.
+"""Perimetre et statut du salarie sur la remise, la signature, l'echange, le depart et la recherche du detenteur ;
+perimetre sur la creation, la modification et la suppression d'un materiel.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/perimetre_salarie_check.py
 
-Les routes /assignments sont reservees a l'informatique, dont la portee est toujours globale : le cloisonnement par entite y est
+Les routes /assignments et les ecritures /assets sont reservees a l'informatique, dont la portee est toujours globale : le cloisonnement par entite y est
 une defense en profondeur, verifiee ici en appelant les routes dans le processus avec une portee limitee. Les statuts sont
 verifies par HTTP. Cree des donnees ZZPS (nettoyage : tests/cleanup_test_data.sql). Code de sortie 1 si un test echoue. ASCII.
 """
@@ -39,10 +40,11 @@ from fastapi import HTTPException  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account  # noqa: E402
+from app.models import Account, AssetBase  # noqa: E402
 from app.routers.assignments import (  # noqa: E402
     AncienIn, AssignmentCreate, EchangeRequest, SignRequest, create_assignment, detenteur, echange, sign_assignment,
 )
+from app.routers.assets import create_asset, delete_asset, update_asset  # noqa: E402
 from app.scope import Scope  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -220,6 +222,60 @@ hors = appel_direct(detenteur, asset_id=M["Y1"]["id"], scope=PORTEE_A)
 show("materiel hors perimetre : 404 identique au materiel inexistant", hors[0] == 404 and hors == inconnu, (hors, inconnu))
 dans = appel_direct(detenteur, asset_id=M["B3"]["id"], scope=PORTEE_B)
 show("detenteur dans le perimetre d'un compte limite", dans[0] == 200 and dans[1]["user_id"] == UB["id"], dans)
+
+print("== Defaut 6 : creation, modification et suppression d'un materiel ==")
+
+
+def fiche(cle, eid):
+    return AssetBase(type="ZZPS portable", marque="ZZPS", modele="M" + cle, numero_serie="ZZPS-SN-" + cle,
+                     identifiant_interne="ZZPS-ID-" + cle, entite_id=eid)
+
+
+def existe(cle):
+    return any(a["numero_serie"] == "ZZPS-SN-" + cle for a in call("GET", "/assets")[1])
+
+
+def entite_de(asset):
+    return call("GET", "/assets/%d" % asset["id"])[1]["entite_id"]
+
+
+hors = appel_direct(create_asset, data=fiche("CB", EB), scope=PORTEE_A)
+show("creation dans une entite hors perimetre refusee (403)", hors[0] == 403, hors)
+show("aucun materiel cree apres refus", not existe("CB"))
+sans = appel_direct(create_asset, data=fiche("CN", None), scope=PORTEE_A)
+show("creation sans entite par un compte limite refusee (403)", sans[0] == 403 and not existe("CN"), sans)
+dans = appel_direct(create_asset, data=fiche("CA", EA), scope=PORTEE_A)
+show("creation dans le perimetre d'un compte limite acceptee", dans[0] == 200 and existe("CA"), dans)
+s, r = call("POST", "/assets", fiche("CG", EB).model_dump(mode="json"))
+show("creation par l'informatique (portee globale) acceptee", s == 201 and r["entite_id"] == EB, (s, r))
+
+MA, MB = materiel("MA", EA), materiel("MB", EB)
+inconnu = appel_direct(update_asset, asset_id=INCONNU, data=fiche("MA", EA), scope=PORTEE_A)
+show("modification d'un materiel inexistant : 404", inconnu[0] == 404, inconnu)
+hors = appel_direct(update_asset, asset_id=MB["id"], data=fiche("MB", EB), scope=PORTEE_A)
+show("modification hors perimetre : 404 identique au materiel inexistant", hors[0] == 404 and hors == inconnu, (hors, inconnu))
+hors = appel_direct(update_asset, asset_id=MB["id"], data=fiche("MB", EA), scope=PORTEE_A)
+show("rapatriement d'un materiel hors perimetre : 404 identique", hors[0] == 404 and hors == inconnu, (hors, inconnu))
+show("materiel hors perimetre inchange", entite_de(MB) == EB)
+sortie = appel_direct(update_asset, asset_id=MA["id"], data=fiche("MA", EB), scope=PORTEE_A)
+show("deplacement vers une entite hors perimetre refuse (403)", sortie[0] == 403, sortie)
+show("materiel reste dans son entite", entite_de(MA) == EA)
+dans = appel_direct(update_asset, asset_id=MA["id"], data=fiche("MA", EA).model_copy(update={"notes": "ZZPS note"}),
+                    scope=PORTEE_A)
+show("modification dans le perimetre d'un compte limite acceptee", dans[0] == 200 and dans[1] == MA["id"], dans)
+s, r = call("PUT", "/assets/%d" % MA["id"], fiche("MA", EB).model_dump(mode="json"))
+show("changement d'entite par l'informatique (portee globale) accepte", s == 200 and r["entite_id"] == EB, (s, r))
+
+DA, DB, DG = materiel("DA", EA), materiel("DB", EB), materiel("DG", EB)
+inconnu = appel_direct(delete_asset, asset_id=INCONNU, scope=PORTEE_A)
+show("suppression d'un materiel inexistant : 404", inconnu[0] == 404, inconnu)
+hors = appel_direct(delete_asset, asset_id=DB["id"], scope=PORTEE_A)
+show("suppression hors perimetre : 404 identique au materiel inexistant", hors[0] == 404 and hors == inconnu, (hors, inconnu))
+show("materiel hors perimetre conserve", existe("DB"))
+dans = appel_direct(delete_asset, asset_id=DA["id"], scope=PORTEE_A)
+show("suppression dans le perimetre d'un compte limite acceptee", dans[0] == 200 and not existe("DA"), dans)
+s, r = call("DELETE", "/assets/%d" % DG["id"])
+show("suppression par l'informatique (portee globale) acceptee", s == 204 and not existe("DG"), (s, r))
 
 print()
 print("TOTAL FAIL = %d" % fails)
