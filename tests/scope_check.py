@@ -337,25 +337,76 @@ show("apres retrogradation : ne voit rien", s == 200 and not (ids_of(rows) & {u[
 
 print("== Inventaire des routes ==")
 sys.path.insert(0, "/app")
+from fastapi import APIRouter, Depends, FastAPI  # noqa: E402
+from fastapi.routing import iter_route_contexts  # noqa: E402
 from app.main import app  # noqa: E402
 
 DATA = ("/users", "/assets", "/assignments", "/lifecycle", "/user-applications", "/applications", "/entites", "/policies",
         "/reports", "/stats", "/besoins", "/search", "/arrivee")
-unscoped = []
-for route in app.routes:
-    path = getattr(route, "path", "")
-    if not hasattr(route, "dependant") or "GET" not in (getattr(route, "methods", None) or ()):
-        continue
-    if not path.startswith(DATA) or "/catalogue" in path:
-        continue
+# Referentiels globaux (listes de parametrage sans entite ni donnee personnelle), identiques pour toutes les entites :
+# - /catalogue : marques, types, modeles de materiel et services des salaries ;
+# - /besoins/categories et /besoins/choix : categories de besoin (et leurs gammes) gerees par l'informatique, sans entite.
+REFERENTIELS_GLOBAUX = ("/besoins/categories", "/besoins/choix")
+# Garde-fous : sous ces nombres, l'inventaire ne voit plus les routes (ex. changement de FastAPI) et passerait a vide,
+# comme avant le passage a iter_route_contexts (0 route vue).
+INVENTAIRE_MINIMUM = 150
+LECTURES_MINIMUM = 25
+
+
+def dependances(route):
+    """Noms de toutes les dependances d'une route, dependances imbriquees comprises."""
     names, stack = [], list(route.dependant.dependencies)
     while stack:
         d = stack.pop()
         names.append(getattr(d.call, "__name__", ""))
         stack.extend(d.dependencies)
-    if "scope_dep" not in names:
-        unscoped.append(path)
-show("toute route de lecture de donnees passe par le filtre de portee", not unscoped, unscoped[:6])
+    return names
+
+
+def lectures_de_donnees(application):
+    """(routes inventoriees, routes GET de donnees, routes GET de donnees sans scope_dep).
+
+    Depuis FastAPI 0.163, app.routes ne contient plus que les routes de premier niveau et des routeurs inclus emballes :
+    iter_route_contexts les deplie (meme methode que tests/api_couverture_check.py).
+    """
+    contextes = list(iter_route_contexts(application.routes))
+    lectures, sans_portee = [], []
+    for contexte in contextes:
+        path, route = contexte.path, contexte.route
+        if not hasattr(route, "dependant") or "GET" not in (contexte.methods or ()):
+            continue
+        if not path.startswith(DATA) or "/catalogue" in path or path in REFERENTIELS_GLOBAUX:
+            continue
+        lectures.append(path)
+        if "scope_dep" not in dependances(route):
+            sans_portee.append(path)
+    return contextes, lectures, sans_portee
+
+
+def scope_dep():
+    """Homonyme de app.scope.scope_dep pour l'application fictive (la detection se fait par le nom)."""
+
+
+def _auto_test_inventaire():
+    fictive = FastAPI()
+    routeur = APIRouter(prefix="/users")
+    routeur.add_api_route("/filtree", lambda s=Depends(scope_dep): None, methods=["GET"])
+    routeur.add_api_route("/ouverte", lambda: None, methods=["GET"])
+    routeur.add_api_route("/catalogue/x", lambda: None, methods=["GET"])
+    fictive.include_router(routeur)
+    fictive.add_api_route("/besoins/choix", lambda: None, methods=["GET"])
+    fictive.add_api_route("/hors-donnees", lambda: None, methods=["GET"])
+    _, lectures, sans_portee = lectures_de_donnees(fictive)
+    show("inventaire : routes des routeurs inclus relevees, route ouverte detectee, referentiels ecartes",
+         sorted(lectures) == ["/users/filtree", "/users/ouverte"] and sans_portee == ["/users/ouverte"],
+         (lectures, sans_portee))
+
+
+_auto_test_inventaire()
+inventaire, lectures, unscoped = lectures_de_donnees(app)
+show("inventaire : au moins %d routes vues (%d)" % (INVENTAIRE_MINIMUM, len(inventaire)), len(inventaire) >= INVENTAIRE_MINIMUM)
+show("inventaire : au moins %d lectures de donnees vues (%d)" % (LECTURES_MINIMUM, len(lectures)), len(lectures) >= LECTURES_MINIMUM)
+show("toute route de lecture de donnees passe par le filtre de portee (%d routes)" % len(lectures), not unscoped, unscoped[:6])
 
 print("")
 print("ECHECS: %d" % fails)
