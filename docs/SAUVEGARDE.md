@@ -85,6 +85,30 @@ Par défaut (`KIKAN_BACKUP_KEEP_DAYS=30`, `KIKAN_BACKUP_KEEP_MONTHS=12`), après
 
 Soit environ 30 + 12 = 42 archives. Une sauvegarde échouée ne supprime rien.
 
+## Copier les sauvegardes hors du serveur (options à arbitrer)
+
+Les archives produites par Kikan (`kikan-AAAAMMJJ-HHMMSS.tar.gz.age`) sont **déjà chiffrées avec la clé publique `age` avant de quitter le serveur** : la destination distante ne stocke que des fichiers chiffrés et leur empreinte `.sha256`, sans jamais détenir la clé privée.
+
+**Durée de conservation proposée par défaut** : aligner la copie hors serveur sur la politique actuelle (**30 jours glissants, puis la première sauvegarde de chaque mois sur 12 mois**, soit environ 42 archives). **Point RGPD à retenir** : les sauvegardes conservent les données déjà purgées dans Kikan jusqu'à leur expiration (à documenter dans le registre des traitements ; après une restauration, relancer la purge).
+
+### Comparatif des options (classées par simplicité de mise en place)
+
+| Critère | 1. Partage SMB / NAS interne (recommandé en premier) | 2. Stockage objet compatible S3 hors site | 3. Disque externe en rotation |
+|---|---|---|---|
+| **Chiffrement** | Archive déjà chiffrée `age` avant transfert + SMB 3 chiffré en transit | Archive déjà chiffrée `age` avant transfert + TLS en transit + chiffrement au repos côté fournisseur | Archive déjà chiffrée `age` (+ chiffrement matériel/BitLocker/LUKS du disque recommandé) |
+| **Conservation** | 30 jours + 1/mois sur 12 mois gérés par Kikan (optionnel : snapshots immuables côté NAS) | 30 jours + 1/mois sur 12 mois (avec verrouillage d'objet / Object Lock possible contre ransomware) | 30 jours + 1/mois sur 12 mois (selon capacité du disque et fréquence de rotation) |
+| **Droits minimaux du compte** | Compte de service dédié, lecture/écriture/liste/suppression **uniquement** sur le sous-dossier Kikan ; aucun accès à la clé privée | Clé S3 dédiée limitée au seul bucket/préfixe Kikan (`PutObject`, `GetObject`, `ListBucket`, `DeleteObject`) ; aucun droit IAM ni clé privée | Accès physique restreint aux administrateurs ; écriture limitée au répertoire de montage `KIKAN_BACKUP_DIR` |
+| **Restauration** | Directe via `scripts/restore.sh` / `restore.ps1` depuis le partage SMB | Téléchargement de l'archive `.tar.gz.age` + `.sha256` depuis S3 puis `restore` (ou restauration directe si moteur S3 ajouté) | Branchement du disque, puis `restore` en pointant vers le dossier monté |
+| **Coût et complexité** | **Faible** (infrastructure interne souvent existante, déjà pris en charge par Kikan) ; prévoir réplication ou hors-bâtiment contre incendie/vol | **Modéré** (abonnement stockage objet + configuration pare-feu/proxy sortant), meilleure isolation hors site | **Faible** en coût matériel (2 disques en alternance), mais dépend d'une rotation manuelle régulière |
+
+### Ce qu'il faudra coder une fois l'option choisie
+
+Aucune copie automatique n'est codée ni configurée à ce stade : le choix reste ouvert.
+
+- **Si option 1 (partage SMB / NAS interne)** : **rien à coder dans Kikan**, le moteur SMB existe déjà (`KIKAN_BACKUP_SMB_*` dans `.env` et tests `tests/backup_check.py`). Il suffira de créer le compte de service dédié, le dossier cible et de renseigner `.env`.
+- **Si option 2 (stockage objet S3)** : ajouter un moteur S3 dans `backup/` (client S3 avec vérification TLS stricte et `KIKAN_BACKUP_S3_*` pour endpoint, bucket, préfixe, région, clés et autorité interne facultative), supporter `backup`, `list`, `restore` et la rétention, puis ajouter les tests automatisés contre un faux serveur S3 (ex. MinIO) en CI.
+- **Si option 3 (disque externe en rotation)** : **rien à coder pour le transfert** (`KIKAN_BACKUP_DIR` existe déjà) ; on pourra ajouter un script d'aide vérifiant la présence du point de montage et l'espace libre avant l'exécution planifiée.
+
 ## Restaurer
 
 ### Cas courant : revenir à une sauvegarde sur le serveur
