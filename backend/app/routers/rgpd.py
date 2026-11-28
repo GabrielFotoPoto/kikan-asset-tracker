@@ -22,7 +22,7 @@ Reserve au role informatique. Le deroulement est decrit dans app/purge.py.
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
 from .. import appsettings, purge, tickets as tickets_svc
@@ -47,6 +47,18 @@ class RetentionSetting(BaseModel):
     retention_stats_tickets_mois: int | None = Field(
         default=None, ge=tickets_svc.RETENTION_STATS_TICKETS_MIN, le=tickets_svc.RETENTION_STATS_TICKETS_MAX,
     )
+    retention_audit_mois: int | None = None
+
+    @field_validator("retention_audit_mois")
+    @classmethod
+    def _valider_audit_mois(cls, v: int | None) -> int | None:
+        if v is None:
+            return None
+        if v == 0 or (purge.AUDIT_RETENTION_MIN <= v <= purge.AUDIT_RETENTION_MAX):
+            return v
+        raise ValueError(
+            f"retention_audit_mois doit etre 0 (illimitee) ou entre {purge.AUDIT_RETENTION_MIN} et {purge.AUDIT_RETENTION_MAX} mois"
+        )
 
 
 class PurgeRequest(BaseModel):
@@ -64,6 +76,7 @@ def _reglages(session: Session) -> dict:
         "retention_tickets_clos_mois": tickets_svc.retention_tickets_clos_mois(session),
         "retention_violations_mois": tickets_svc.retention_violations_mois(session),
         "retention_stats_tickets_mois": tickets_svc.retention_stats_tickets_mois(session),
+        "retention_audit_mois": purge.retention_audit_mois(session),
     }
 
 
@@ -92,6 +105,8 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
         appsettings.put(session, tickets_svc.RETENTION_VIOLATIONS_KEY, str(data.retention_violations_mois))
     if data.retention_stats_tickets_mois is not None:
         appsettings.put(session, tickets_svc.RETENTION_STATS_TICKETS_KEY, str(data.retention_stats_tickets_mois))
+    if data.retention_audit_mois is not None:
+        appsettings.put(session, purge.AUDIT_RETENTION_KEY, str(data.retention_audit_mois))
     session.commit()
     after = _reglages(session)
     if after != before:
@@ -101,7 +116,8 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
                   f"grace {before['delai_grace_jours']} -> {after['delai_grace_jours']} jours, "
                   f"tickets clos {before['retention_tickets_clos_mois']} -> {after['retention_tickets_clos_mois']} mois, "
                   f"violations {before['retention_violations_mois']} -> {after['retention_violations_mois']} mois, "
-                  f"stats tickets {before['retention_stats_tickets_mois']} -> {after['retention_stats_tickets_mois']} mois"
+                  f"stats tickets {before['retention_stats_tickets_mois']} -> {after['retention_stats_tickets_mois']} mois, "
+                  f"audit {before['retention_audit_mois']} -> {after['retention_audit_mois']} mois"
               ))
     return after
 
@@ -116,14 +132,19 @@ def purge_preview(session: Session = Depends(get_session)):
     retention = purge.retention_mois(session)
     retention_tkt = tickets_svc.retention_tickets_clos_mois(session)
     retention_stats = tickets_svc.retention_stats_tickets_mois(session)
+    retention_audit = purge.retention_audit_mois(session)
     candidats = purge.candidats(session)
     tickets_clos = tickets_svc.candidats_tickets_clos(session)
     tickets_stats = tickets_svc.candidats_stats_tickets(session)
+    audit_count, audit_limite = purge.candidats_audit_count(session)
     return {
         "retention_mois": retention,
         "delai_grace_jours": purge.delai_grace(session),
         "retention_tickets_clos_mois": retention_tkt,
         "retention_stats_tickets_mois": retention_stats,
+        "retention_audit_mois": retention_audit,
+        "audit_count": audit_count,
+        "audit_date_limite": audit_limite.isoformat() if audit_limite else None,
         "count": len(candidats),
         "candidats": [
             {"id": u.id, "matricule": u.matricule, "nom": u.nom, "prenom": u.prenom,
@@ -172,6 +193,13 @@ def run_purge_stats_tickets(data: IdsRequest | None = None, session: Session = D
     """Supprime definitivement les lignes de tickets anonymisees dont la conservation statistique est echue."""
     n = tickets_svc.purger_stats_tickets(session, admin.username, (data.ids if data else None))
     return {"supprimes": n}
+
+
+@router.post("/purge-audit")
+def run_purge_audit(session: Session = Depends(get_session),
+                    admin: Account = Depends(require_roles("informatique"))):
+    """Supprime definitivement les entrees du journal d'audit anterieures a la duree de conservation configuree."""
+    return purge.purger_audit(session, admin.username)
 
 
 @router.get("/documents")

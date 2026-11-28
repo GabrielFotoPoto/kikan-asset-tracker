@@ -147,6 +147,7 @@ for name, tok in (("lecture", lect), ("rh", rh)):
         ("POST", "/applications", {"nom": "T"}),
         ("POST", "/assignments", {"user_id": 1, "asset_ids": [1]}),
         ("POST", "/rgpd/purge", {}),
+        ("POST", "/rgpd/purge-audit", {}),
         ("PUT", "/rgpd/retention", {"mois": 0}),
         ("POST", "/rgpd/quarantaine/supprimer", {}),
         ("POST", "/rgpd/quarantaine/restaurer", {"ids": [1]}),

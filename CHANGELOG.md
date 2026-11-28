@@ -5,6 +5,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Conservation paramétrable et purge manuelle du journal d'audit (`backend/app/purge.py`, `backend/app/routers/rgpd.py`, `frontend/src/pages/Rgpd.jsx`, `docs/RGPD.md`, `tests/purge_check.py`, `tests/security_check.py`)** : nouveau réglage `retention_audit_mois` dans la page *RGPD* (`0` = illimitée par défaut pour ne rien changer aux installations existantes, sinon `6` à `120` mois). La prévisualisation est intégrée à `GET /rgpd/purge-preview` (`audit_count`, `audit_date_limite`, `retention_audit_mois`) et la purge manuelle passe par `POST /rgpd/purge-audit` (réservée au rôle `informatique`, refus `409` si `0`, date limite recalculée côté serveur en UTC, suppression et entrée `audit_purge` sans donnée personnelle dans la même transaction).
+  - **Vérifié** : `tests/purge_check.py` (droits `401`/`403` sur anonyme/`rh`/`lecture`/`demandeur`, bornes `422`/`200`, `409` si `0`, aperçu et purge sélective sur `kiktest`), `tests/security_check.py`, `npm test` et `npm run build` du frontend, CI GitHub.
+  - **Non vérifié en conditions réelles** : exécution manuelle sur l'instance de production.
+
 ### Corrigé
 - **Import GLPI : éviter le double suffixe `nom-ANNÉE-ANNÉE` (`backend/app/glpi.py`, `tests/glpi_check.py`, `docs/GLPI.md`)** : dans `interne_libre`, lorsqu'un nom de poste GLPI se termine déjà par `-ANNÉE` (année en cours) et que cet identifiant est déjà pris dans Kikan, l'aperçu et l'import proposent directement `nom-2`, `nom-3`, etc. (au lieu de `nom-ANNÉE-ANNÉE`). Les noms terminés par une autre année conservent le comportement actuel (`nom-AUTRE-ANNÉE`).
   - **Vérifié** : `tests/glpi_check.py` sur `kiktest` avec le faux GLPI intégré et en CI GitHub.
