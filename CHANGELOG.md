@@ -7,7 +7,14 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [0.9.3-rc.1] - 2026-11-28
 
-**Pré-version corrective 0.9.3-rc.1 : à essayer avant la 0.9.3.** Regroupe le durcissement sécurité issu de l'audit de la `0.9.2` (PR `#217`) et la mise à jour du README (PR `#216`). **Aucune nouvelle migration de base de données** (la base reste en `0030`). **`docker-compose.yml` modifié** (ajout de `KIKAN_TRUSTED_PROXIES` sur le service `api`) : remplacer la copie de `docker-compose.yml` sur les déploiements qui souhaitent configurer `KIKAN_TRUSTED_PROXIES` (sinon la valeur par défaut RFC 1918 / ULA s'applique). **Faites une sauvegarde avant** ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+**Pré-version corrective 0.9.3-rc.1 : à essayer avant la 0.9.3.** Regroupe le durcissement sécurité issu de l'audit de la `0.9.2` (PR `#217`) et la mise à jour du README (PR `#216`). **Aucune nouvelle migration de base de données** (la base reste en `0030`).
+
+**A savoir avant de mettre a jour** :
+- **LDAP + SSO** : si la connexion Microsoft 365 est active avec `mode_local = secours`, les comptes LDAP qui ne sont pas des comptes de secours sont désormais refusés (`401`) à la connexion par mot de passe ; vérifier ce réglage avant la mise à jour.
+- **API `/v1`** : `statut`, `commentaires` et `pieces-jointes` renvoient `403` sur les tickets de sécurité (`signale` ou `incident`).
+- **API `/v1` users** : un homonyme hors du périmètre du jeton n'est plus signalé ; la fiche est créée dans l'entité du jeton.
+
+**Procédure de mise à jour** : faire une sauvegarde ([SAUVEGARDE.md](docs/SAUVEGARDE.md)), mettre `KIKAN_VERSION=0.9.3-rc.1` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build` (ou `scripts/update.sh 0.9.3-rc.1` sous Linux) ; remplacer `docker-compose.yml` sur les déploiements utilisant une copie pour pouvoir configurer `KIKAN_TRUSTED_PROXIES` (sinon la valeur par défaut RFC 1918 / ULA s'applique).
 
 **Vérifié** : intégration continue de la PR `#217` verte sur tous les contrôles (11/11 : CodeQL, Analyse Python, Analyse JS/TS, suites de tests pile complète, sauvegarde/restauration de bout en bout, hygiène du dépôt, compilation frontend, images Docker, audits des dépendances et workflows) ; suites API et intégrations vertes sur la pile isolée `kiktest` (48/48) ; build et tests frontend verts (47/47).
 
@@ -34,7 +41,7 @@ Version corrective consolidant les pré-versions `0.9.2-rc.1` et `0.9.2-rc.2` (P
 
 **Vérifié** : intégration continue verte sur `main` et chaque PR regroupée (`#207` à `#214`), tests du frontend en local (47/47) et compilation, ainsi que **validation réelle de la `0.9.2-rc.2` sur la préproduction (2026-11-26)** : connexion Microsoft 365 (SSO Entra ID), tri de « Départs à suivre » (`#210`), affichage des dates (remises, dernier test SSO, parcours de départ, `#211` et `#213`), et notification des comptes `informatique` sur réponse salarié à un ticket non assigné (`#209`) essayée avec un faux serveur SMTP Mailpit (3 e-mails reçus par les 3 comptes `informatique` actifs, sans titre ni texte de la demande).
 
-**Non vérifié en conditions réelles** : envoi d'e-mails par un vrai serveur SMTP (la préproduction n'en a pas ; l'essai de `#209` s'est fait avec Mailpit).
+**Non vérifié en conditions réelles** : envoi d'e-mails par un vrai serveur SMTP (la préproduction n'en a pas ; l'essai de `#209` s'est fait avec Mailpit), et reprise `en_attente -> en_cours` via `/v1` par un outil externe réel (`#208`).
 
 ### Corrigé
 - **Dates du parcours de départ au format `JJ/MM/AAAA` (`frontend/src/pages/DepartParcours.jsx`, `backend/app/routers/parcours.py`, PR `#213`)** : la date de sortie prévue en tête de page, le détail de l'étape « Départ déclaré » (« Sortie le ... ») et celui de l'étape « Purge RGPD possible » s'affichaient encore au format ISO `AAAA-MM-JJ`, que `#211` ne couvrait pas. Le champ technique `date_purge_possible` de l'API reste au format ISO.
@@ -55,11 +62,11 @@ Version corrective consolidant les pré-versions `0.9.2-rc.1` et `0.9.2-rc.2` (P
 **Non vérifié en conditions réelles** : notification e-mail des comptes `informatique` sur un vrai serveur SMTP (#209, aucun SMTP configuré sur la préproduction).
 
 ### Corrigé
-- **Dates du parcours de départ au format `JJ/MM/AAAA` (`frontend/src/pages/DepartParcours.jsx`, `backend/app/routers/parcours.py`)** : la date de sortie prévue en tête de page, le détail de l'étape « Départ déclaré » (« Sortie le ... ») et celui de l'étape « Purge RGPD possible » s'affichaient encore au format ISO `AAAA-MM-JJ`, que #211 ne couvrait pas (constaté à l'essai de la 0.9.2-rc.1 sur la préproduction). Le champ technique `date_purge_possible` de l'API reste au format ISO.
+- **Dates du parcours de départ au format `JJ/MM/AAAA` (`frontend/src/pages/DepartParcours.jsx`, `backend/app/routers/parcours.py`, PR `#213`)** : la date de sortie prévue en tête de page, le détail de l'étape « Départ déclaré » (« Sortie le ... ») et celui de l'étape « Purge RGPD possible » s'affichaient encore au format ISO `AAAA-MM-JJ`, que #211 ne couvrait pas (constaté à l'essai de la 0.9.2-rc.1 sur la préproduction). Le champ technique `date_purge_possible` de l'API reste au format ISO.
 
 ## [0.9.2-rc.1] - 2026-11-26
 
-**Pré-version corrective 0.9.2-rc.1 : à essayer avant la 0.9.2.** Cinq correctifs depuis la `0.9.1` (PR `#207` à `#211`). **Aucune nouvelle migration de base de données** (la base reste en `0030`) et **fichiers compose inchangés** par rapport à la `0.9.1` : la mise à jour se limite à `KIKAN_VERSION`, après une sauvegarde.
+**Pré-version corrective 0.9.2-rc.1 : à essayer avant la 0.9.2.** Quatre correctifs et un test depuis la `0.9.1` (PR `#207` à `#211`). **Aucune nouvelle migration de base de données** (la base reste en `0030`) et **fichiers compose inchangés** par rapport à la `0.9.1` : la mise à jour se limite à `KIKAN_VERSION`, après une sauvegarde.
 
 **Vérifié** : intégration continue de `main` verte sur `89479af` (tous les contrôles, dont la pile complète de tests et la sauvegarde/restauration de bout en bout ; l'audit des dépendances, d'abord en échec sur un délai réseau vers `pypi.org`, est passé à la relance).
 
