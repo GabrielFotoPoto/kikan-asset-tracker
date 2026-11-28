@@ -9,14 +9,14 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 Version corrective consolidant la pré-version `0.9.3-rc.1` (PR `#216` à `#220`). **Aucune nouvelle migration de base de données** (la base reste en `0030`).
 
-**A savoir avant de mettre a jour** :
+**À savoir avant de mettre à jour** :
 - **LDAP + SSO** : si la connexion Microsoft 365 est active avec `mode_local = secours`, les comptes LDAP qui ne sont pas des comptes de secours sont désormais refusés (`401`) à la connexion par mot de passe ; vérifier ce réglage avant la mise à jour.
 - **API `/v1`** : `statut`, `commentaires` et `pieces-jointes` renvoient `403` sur les tickets de sécurité (`signale` ou `incident`).
 - **API `/v1` users** : un homonyme hors du périmètre du jeton n'est plus signalé ; la fiche est créée dans l'entité du jeton.
 
 **Procédure de mise à jour** : faire une sauvegarde ([SAUVEGARDE.md](docs/SAUVEGARDE.md)), mettre `KIKAN_VERSION=0.9.3` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build` (ou `scripts/update.sh 0.9.3` sous Linux) ; remplacer `docker-compose.yml` sur les déploiements utilisant une copie pour pouvoir configurer `KIKAN_TRUSTED_PROXIES` (sinon la valeur par défaut RFC 1918 / ULA s'applique).
 
-**Vérifié** : intégration continue verte sur `main` (`7a34a92`) et chaque PR regroupée (`#216` à `#220`, 11/11 contrôles dont CodeQL, pile complète de tests et sauvegarde/restauration de bout en bout), suites API et intégrations sur `kiktest` (48/48), build et tests frontend (47/47), et déploiement local vérifié de la `0.9.3-rc.1` (`/api/health`, `alembic_version = 0030`).
+**Vérifié** : intégration continue verte sur `main` (`7a34a92`) et chaque PR regroupée (`#216` à `#220`, 11/11 contrôles dont CodeQL, pile complète de tests et sauvegarde/restauration de bout en bout), suites API et intégrations sur `kiktest` (48/48), build et tests frontend (47/47), et validation réelle de la `0.9.3-rc.1` sur la préproduction (2026-11-28) : mise à jour, connexion et fonctionnement conformes.
 
 **Non vérifié en conditions réelles** : comportement derrière un vrai reverse proxy de production, serveurs DocuWare et SharePoint réels, annuaire LDAP/AD réel couplé au SSO Entra ID.
 
