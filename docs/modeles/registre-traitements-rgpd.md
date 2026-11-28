@@ -33,6 +33,7 @@
 | **T-02** | Remise, échange et restitution de matériel avec signature électronique (PAdES) | Attribuer le matériel informatique, recueillir l'acceptation de la charte IT et constituer la preuve de remise/échange/restitution | Intérêt légitime (Art. 6.1.f) - Protection des actifs et preuve d'opposabilité | A.5.9, A.5.10, A.5.11 |
 | **T-03** | Gestion des droits d'accès applicatifs et campagnes de revue périodique | Tenir le registre des habilitations applicatives par salarié et conduire les revues périodiques de conformité | Intérêt légitime (Art. 6.1.f) - Sécurité du SI et contrôle des accès | A.5.15, A.5.18 |
 | **T-04** | Gestion des comptes d'accès à Kikan, authentification et journalisation d'audit | Contrôler l'accès à l'application Kikan (SSO / comptes locaux), cloisonner les droits par entité et tracer les opérations sensibles | Intérêt légitime (Art. 6.1.f) - Sécurité et traçabilité du traitement (Art. 32 RGPD) | A.5.16, A.8.5, A.8.15 |
+| **T-05** | Tickets d'assistance, portail salarié et documentation des violations de données (art. 33.5) | Assurer le support informatique interne via le portail salarié ou l'API `/v1`, suivre les incidents de sécurité et documenter les violations de données personnelles | Intérêt légitime (Art. 6.1.f) pour le support ; Obligation légale (Art. 6.1.c + Art. 33.5) pour les violations de données | A.5.24, A.5.25, A.5.26, A.5.28 |
 
 ---
 
@@ -140,6 +141,42 @@
 | **Journal d'audit (`audit_log`)** | `ts` (horodatage UTC), `actor` (identifiant du compte), `action`, `target`, `status` (code HTTP), `ip` (adresse IP), `detail` | **Zéro donnée personnelle de salarié dans le journal** : lors d'une création, modification, suppression en lot ou purge RGPD, seuls l'identifiant technique (`users/{id}`), les noms des colonnes modifiées, des compteurs chiffrés et les empreintes SHA-256 des PDF sont journalisés |
 | **Tentatives sur compte inconnu** | `actor` sous la forme `inconnu:<empreinte_HMAC_12_car>` | Si un utilisateur saisit par erreur un nom, un e-mail tiers ou un mot de passe dans le champ identifiant, **la chaîne saisie n'est jamais enregistrée** : seule une empreinte HMAC irréversible est tracée |
 | **Rappels par e-mail (`reminder_sent`)** | `kind`, `cle`, `destinataire` (e-mail de l'opérateur), `envoye_le` | Les e-mails de rappel RGPD et de revue ne contiennent que des **compteurs**, jamais de noms de salariés |
+
+---
+
+### Fiche T-05 : Tickets d'assistance, portail salarié et documentation des violations de données (art. 33.5)
+
+#### 3.5.1 Finalités et base légale
+- **Finalités** :
+  - Recueillir et traiter les demandes d'assistance informatique des salariés via le portail salarié (rôle `demandeur`) ou via l'API d'intégration `/v1`.
+  - Suivre les échanges (commentaires publics, notes internes IT), pièces jointes, statuts et indicateurs de support (MTTA / MTTR).
+  - Qualifier les incidents de sécurité (`signale` / `incident`) et tenir la documentation interne des violations de données personnelles (analyse de cause racine, actions correctives, suivi de notification à la CNIL sous 72 h par le responsable de traitement).
+- **Base légale proposée** `[À valider par le DPO]` :
+  - **Intérêt légitime** (Art. 6.1.f RGPD) pour le support informatique interne et le maintien en condition opérationnelle des outils de travail.
+  - **Obligation légale** (Art. 6.1.c et Art. 33.5 RGPD) pour la documentation interne de toute violation de données personnelles et le suivi de notification à l'autorité de contrôle (Art. 33.1).
+
+#### 3.5.2 Personnes concernées
+- Salariés actifs demandeurs d'assistance (disposant d'un compte portail `demandeur` local, SSO ou LDAP), et opérateurs informatiques traitant les tickets.
+
+#### 3.5.3 Catégories de données personnelles traitées
+| Catégorie | Champs dans Kikan (`tickets`, `ticket_comments`, `attachments`, `ticket_security_details`) | Mesures de minimisation (Privacy by Design) |
+|---|---|---|
+| **Demandeur et rattachement** | `user_id`, `entite_id`, `asset_id`, `assignment_id`, `canal`, `demandeur_verifie` | Un salarié `demandeur` n'accède qu'à ses propres tickets et son propre matériel ; son compte portail est supprimé lors de sa purge RGPD |
+| **Contenu des tickets et échanges** | `reference`, `titre`, `description`, `nature_code`, `criticite`, `statut`, commentaires publics et notes internes (`interne = true`) | Consigne d'éviter toute donnée personnelle superflue ou sensible dans les textes libres ; notes internes invisibles du demandeur ; noms d'auteurs IT anonymisés en « Support informatique » côté portail |
+| **Pièces jointes** | Fichiers déposés (`display_name`, `mime_type`, `size_bytes`, `sha256`, `storage_ref`) | Formats restreints (PNG, JPEG, WEBP ré-encodés sans EXIF, PDF, TXT/LOG ; blocage SVG/HTML/JS/archives/exécutables), plafond 5 PJ/ticket et taille bornée, téléchargement forcé en `attachment` + `nosniff` |
+| **Tickets sécurité et violations (`ticket_security_details`)** | `niveau_securite` (`signale`, `incident`, `sans_suite`), `sous_categorie`, `violation_potentielle`, `cause_racine`, `actions_correctives`, dates de notification DPO / CNIL | Accès strictement réservé au rôle `informatique` ; texte libre, commentaires, pièces jointes et dossier sécurité totalement masqués sur l'API `/v1` (`texte_masque: true`, écritures refusées en `403`) |
+
+#### 3.5.4 Destinataires habilités et cloisonnement
+- **Service Informatique** (rôle `informatique`) : accès complet aux tickets, notes internes et dossiers sécurité, avec cloisonnement par entité si le compte n'a pas la portée globale.
+- **Salarié demandeur** (rôle `demandeur`) : accès strictement limité par liste blanche (`ALLOWED_FOR_DEMANDEUR`) à ses propres tickets (sans notes internes ni dossier sécurité) et à son propre matériel.
+- **Rôles `rh` et `lecture`** : aucun accès aux tickets (`403` sur toutes les routes `/tickets/*`).
+- **Systèmes externes (`/v1`)** : accès limité au périmètre d'entités et aux droits du jeton (`tickets_lecture`, `tickets_ecriture`, `tickets_interne`) ; masquage complet et blocage en écriture (`403`) des tickets `signale` et `incident`.
+
+#### 3.5.5 Durées de conservation et mesures de sécurité
+- **Tickets clos (`ferme` ou `annule`)** : **24 mois par défaut** (réglable de 0 à 120 mois dans la page *RGPD*), puis anonymisation (`POST /rgpd/purge-tickets` : suppression des commentaires et liens externes, mise en quarantaine `A_PURGER/` des pièces jointes sans restauration possible, effacement des textes libres et liens nominatifs, référence remplacée par `ANON-<id>`). La purge d'un salarié sorti anonymise immédiatement tous ses tickets.
+- **Violations de données (art. 33.5)** : **60 mois par défaut** (réglable de 12 à 120 mois dans la page *RGPD*) pour la conservation des champs d'analyse (`cause_racine`, `actions_correctives`) et dates exactes sur les dossiers avec violation potentielle ; rappel quotidien de suivi du délai de 72 h si la notification DPO n'est pas renseignée.
+- **Statistiques anonymes de tickets** : **60 mois par défaut** (réglable de 12 à 120 mois, jamais inférieur à la durée des tickets clos), puis suppression définitive (`POST /rgpd/purge-stats-tickets`).
+- **Sécurité et traçabilité** : journalisation des actions et purges par compteurs ou pseudonyme `dem-<id>` sans donnée personnelle de salarié ; notifications e-mail sans titre ni texte du ticket.
 
 ---
 
