@@ -63,4 +63,4 @@ s, u = call("POST", "/users", {"matricule": "ZZBK-1", "nom": "NomBK", "prenom": 
 s, a = call("POST", "/assets", {"type": "ZZBK type", "marque": "ZZBK", "modele": "M1", "numero_serie": "ZZBK-SN-1", "identifiant_interne": "ZZBK-ID-1", "entite_id": ent["id"]}, ADM)
 s, asg = call("POST", "/assignments", {"user_id": u["id"], "asset_ids": [a["id"]]}, ADM)
 s, sg = call("POST", "/assignments/%d/sign" % asg["id"], SIGN, ADM)
-print("SEED:" + json.dumps({"status": s, "reference": sg.get("ged_reference"), "empreinte": sg.get("empreinte_doc"), "signature": sg.get("id")}))
+print("SEED:" + json.dumps({"status": s, "reference": sg.get("ged_reference"), "empreinte": sg.get("empreinte_doc"), "signature": sg.get("id"), "assignment": asg["id"]}))

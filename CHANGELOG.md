@@ -5,6 +5,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Tests
+- **Restauration complète depuis une sauvegarde chiffrée (`tests/backup_check.py`, `tests/backup_seed.py`, `docs/SAUVEGARDE.md`, `#167`)** : complète la suite de sauvegarde/restauration pour démarrer un conteneur API jetable (`kikan-dr-api`) sur l'instance vierge restaurée (`kikan-dr-db` + volumes restaurés), vérifier `/health`, la connexion, les comptages (`users`, `assets`, `assignments`) et le téléchargement d'un PDF signé (`GET /assignments/{id}/document`, en-tête `%PDF-` et empreinte SHA-256 identique), avant nettoyage complet des conteneurs, volumes et clés de test.
+  - **Vérifié** : `tests/backup_check.py` sur la pile jetable `kiktest` avec données fictives (48/48 PASS, `ECHECS: 0`) et CI GitHub (job sauvegarde et restauration de bout en bout).
+  - **Non vérifié en conditions réelles** : restauration sur le vrai serveur de production.
+
 ### Sécurité
 - **Masquage des erreurs inattendues du stockage (`backend/app/filestore.py`)** : corrige les 3 alertes CodeQL `py/stack-trace-exposure` sur `backend/app/routers/storage_admin.py` ; les `StorageError` conservent leur message métier lisible sans secret, tandis que toute autre exception est journalisée côté serveur (`log.exception`) et remplacée dans les réponses API par un message générique.
   - **Vérifié** : `security_check` (incluant le test d'erreur inattendue `RuntimeError` et `StorageError` sur `/storage/test`, `/storage/sync` et `/storage/pieces-jointes/test`), `documents_check` SharePoint et DocuWare sur `kiktest`, et CI GitHub (dont CodeQL).
