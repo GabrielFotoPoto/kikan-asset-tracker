@@ -5,21 +5,28 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.9.3-rc.1] - 2026-11-28
+
+**Pré-version corrective 0.9.3-rc.1 : à essayer avant la 0.9.3.** Regroupe le durcissement sécurité issu de l'audit de la `0.9.2` (PR `#217`) et la mise à jour du README (PR `#216`). **Aucune nouvelle migration de base de données** (la base reste en `0030`). **`docker-compose.yml` modifié** (ajout de `KIKAN_TRUSTED_PROXIES` sur le service `api`) : remplacer la copie de `docker-compose.yml` sur les déploiements qui souhaitent configurer `KIKAN_TRUSTED_PROXIES` (sinon la valeur par défaut RFC 1918 / ULA s'applique). **Faites une sauvegarde avant** ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+
+**Vérifié** : intégration continue de la PR `#217` verte sur tous les contrôles (11/11 : CodeQL, Analyse Python, Analyse JS/TS, suites de tests pile complète, sauvegarde/restauration de bout en bout, hygiène du dépôt, compilation frontend, images Docker, audits des dépendances et workflows) ; suites API et intégrations vertes sur la pile isolée `kiktest` (48/48) ; build et tests frontend verts (47/47).
+
+**Non vérifié en conditions réelles** : comportement derrière un vrai reverse proxy de production, serveurs DocuWare et SharePoint réels, annuaire LDAP/AD réel couplé au SSO Entra ID.
+
 ### Sécurité
-- **Durcissement API `/v1`, SSO et `client_ip` (lot 1)** :
+- **Durcissement API `/v1`, SSO et `client_ip` (lot 1, PR `#217`)** :
   - `POST /v1/tickets/{reference}/statut`, `/commentaires` et `/pieces-jointes` renvoient `403` sur les tickets de sécurité (`signale` ou `incident`), aligné avec le masquage en lecture (`backend/app/routers/api_v1.py`, `docs/API.md`).
-  - `integration.upsert_user` ignore désormais toute correspondance par nom (`how == "nom"`) hors périmètre du jeton au lieu de renvoyer `conflit` ou `refuse` (évite toute fuite d'existence ou d'ID inter-entités ; les correspondances par lien, matricule ou e-mail hors périmètre restent refusées).
+  - `integration.upsert_user` et `match_user` filtrent désormais la recherche par nom (`how == "nom"`) sur le périmètre du jeton et ignorent toute correspondance par nom hors périmètre (évite toute fuite d'existence ou d'ID inter-entités ; les correspondances par lien, matricule ou e-mail hors périmètre restent refusées).
   - SSO : `sso_policy.is_active` revérifié sur `/auth/sso/callback` (redirection `/login?sso_erreur=desactive`, message dédié dans `frontend/src/pages/Login.jsx`) et `/auth/sso/exchange` (sans compter d'échec dans `login_limiter`), appel de `login_limiter.success` sur échange valide, et limitation de débit dédiée (`429`) sur `GET /auth/sso/login`.
   - `client_ip()` (`backend/app/auth.py`) : `X-Real-IP` n'est accepté que depuis un proxy de confiance (`KIKAN_TRUSTED_PROXIES` transmis dans `docker-compose.yml`, plages privées RFC 1918 / ULA par défaut, `none` ou liste CIDR) et validé comme adresse IP (`README.md`, `SECURITY.md`).
-- **Durcissement connecteurs SSRF et LDAP + SSO (lot 2)** :
+- **Durcissement connecteurs SSRF et LDAP + SSO (lot 2, PR `#217`)** :
   - `storage_docuware.py` : validation de `IdentityServiceUrl` (`https` toujours accepté, `http` uniquement si `KIKAN_DOCUWARE_URL` est en `http`, absence d'identifiants dans l'URL, contrôle `netguard.probleme_hote`).
   - `storage_sharepoint.py` : validation du schéma, de l'absence d'identifiants dans l'URL et de `netguard.probleme_hote` sur `uploadUrl` et `Location` (302).
   - `ldap_auth.py` : `auto_referrals=False` explicite sur `ldap3.Connection`.
   - `routers/auth.py` : avec SSO actif en `mode_local = secours`, les comptes non secours (et inexistants) sont refusés en `401` uniforme avant tout appel à l'annuaire AD (avec vérification maintenue après résolution pour les comptes créés automatiquement).
 
-**Vérifié** : suites API et intégrations vertes sur la pile isolée `kiktest` (48/48, incluant les nouveaux tests `client_ip` / `KIKAN_TRUSTED_PROXIES`, gardes SSRF DocuWare et SharePoint, LDAP + SSO en mode `secours`, `/auth/sso/callback` désactivé et `429` sur `GET /auth/sso/login`, `403` `/v1` sur tickets sécurité et homonyme hors périmètre) ; `hygiene_check` non concluant sous Windows (chemins antislash passés à `/bin/bash`, CI Linux en référence) ; build et tests frontend verts (47/47).
-
-**Non vérifié en conditions réelles** : comportement derrière un vrai reverse proxy de production, serveurs DocuWare et SharePoint réels, annuaire LDAP/AD réel couplé au SSO Entra ID.
+### Documentation
+- **README (`README.md`, PR `#216`)** : alignement du descriptif avec le périmètre `v0.9`.
 
 ## [0.9.2] - 2026-11-26
 
