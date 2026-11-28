@@ -13,6 +13,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 - **Sauvegardes hors serveur (`docs/SAUVEGARDE.md`, `#168`)** : ajout d'un comparatif classé de trois options de copie hors serveur (partage SMB / NAS interne, stockage objet S3, disque externe en rotation), de la conservation par défaut proposée (30 jours + 1 par mois sur 12 mois, rappel RGPD) et du périmètre à coder selon l'option retenue.
 
 ### Tests
+- **Garde-fou `KIKAN_PREFIX` dans `tests/backup_check.py`** : refuse désormais de s'exécuter (code de sortie non nul) si `KIKAN_PREFIX` n'est pas défini explicitement (évite de viser une pile `kikan` par défaut) ; CI (`ci.yml`) et `docs/SAUVEGARDE.md` alignés sur `KIKAN_PREFIX=kiktest`.
 - **Restauration complète depuis une sauvegarde chiffrée (`tests/backup_check.py`, `tests/backup_seed.py`, `docs/SAUVEGARDE.md`, `#167`)** : complète la suite de sauvegarde/restauration pour démarrer un conteneur API jetable (`kikan-dr-api`) sur l'instance vierge restaurée (`kikan-dr-db` + volumes restaurés), vérifier `/health`, la connexion, les comptages (`users`, `assets`, `assignments`) et le téléchargement d'un PDF signé (`GET /assignments/{id}/document`, en-tête `%PDF-` et empreinte SHA-256 identique), avant nettoyage complet des conteneurs, volumes et clés de test.
   - **Vérifié** : `tests/backup_check.py` sur la pile jetable `kiktest` avec données fictives (48/48 PASS, `ECHECS: 0`) et CI GitHub (job sauvegarde et restauration de bout en bout).
   - **Non vérifié en conditions réelles** : restauration sur le vrai serveur de production.

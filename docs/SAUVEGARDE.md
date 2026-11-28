@@ -1,7 +1,7 @@
 # Sauvegarde et restauration
 
 Une sauvegarde que l'on n'a jamais restaurée n'est qu'une hypothèse. Cette procédure est **testée de bout en bout** (sauvegarde,
-destruction, restauration dans une instance vierge, vérification des empreintes : `python tests/backup_check.py`) ; refaites-la
+destruction, restauration dans une instance vierge, vérification des empreintes : `KIKAN_PREFIX=kiktest COMPOSE_PROJECT_NAME=kiktest python tests/backup_check.py`) ; refaites-la
 vous-même sur votre serveur avant d'en dépendre, puis **chaque trimestre**.
 
 ## Ce qui est sauvegardé
@@ -184,6 +184,6 @@ et refaites une sauvegarde : les suivantes seront utilisables.
 
 - [ ] La page *Sauvegarde* est « à jour » et la taille est cohérente.
 - [ ] Les deux copies de la clé privée sont lisibles.
-- [ ] Une restauration d'essai dans une instance vierge (`python tests/backup_check.py`, ou à la main sur une machine de test) réussit.
+- [ ] Une restauration d'essai dans une instance vierge (`KIKAN_PREFIX=kiktest COMPOSE_PROJECT_NAME=kiktest python tests/backup_check.py`, ou à la main sur une machine de test) réussit.
 - [ ] Le mot de passe du compte de partage n'a pas expiré.
 - [ ] Les sauvegardes des stockages externes (SharePoint, DocuWare, SMB) sont en place.
