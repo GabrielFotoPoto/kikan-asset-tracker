@@ -5,6 +5,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Corrigé
+- **Import GLPI : éviter le double suffixe `nom-ANNÉE-ANNÉE` (`backend/app/glpi.py`, `tests/glpi_check.py`, `docs/GLPI.md`)** : dans `interne_libre`, lorsqu'un nom de poste GLPI se termine déjà par `-ANNÉE` (année en cours) et que cet identifiant est déjà pris dans Kikan, l'aperçu et l'import proposent directement `nom-2`, `nom-3`, etc. (au lieu de `nom-ANNÉE-ANNÉE`). Les noms terminés par une autre année conservent le comportement actuel (`nom-AUTRE-ANNÉE`).
+  - **Vérifié** : `tests/glpi_check.py` sur `kiktest` avec le faux GLPI intégré et en CI GitHub.
+  - **Non vérifié en conditions réelles** : import contre un vrai serveur GLPI.
+
 ### Documentation
 - **Procédure de contrôle d'import GLPI (`docs/GLPI.md`, `tests/glpi_check.py`, `#169`)** : ajoute la procédure pas à pas pour un vrai GLPI (sauvegarde préalable, simulation *Lire GLPI*, import progressif, contrôle interface et requêtes SQL des doublons `nom-ANNÉE` / `nom-ANNÉE-2` / doubles suffixes, actions correctives) et complète `tests/glpi_check.py` (3 occurrences dans un même lot et nom déjà suffixé par l'année).
   - **Vérifié** : `tests/glpi_check.py` avec le faux GLPI intégré sur `kiktest` et en CI GitHub.

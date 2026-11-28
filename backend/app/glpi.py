@@ -369,11 +369,16 @@ def _serial_connu(session: Session, it: dict) -> bool:
 
 
 def interne_libre(session: Session, nom: str | None) -> str | None:
-    """Identifiant interne a partir du nom GLPI : le nom seul s'il est libre, sinon nom-ANNEE, puis nom-ANNEE-2, -3... (unicite sans tenir compte de la casse)."""
+    """Identifiant interne a partir du nom GLPI : le nom seul s'il est libre, sinon nom-ANNEE, puis nom-ANNEE-2, -3...
+    Si le nom se termine deja par -ANNEE (annee en cours), essaie directement nom-2, nom-3... (unicite sans tenir compte de la casse)."""
     if not nom:
         return nom
     annee = datetime.now(docname.fuseau()).year
-    candidats = (nom, f"{nom}-{annee}", *(f"{nom}-{annee}-{n}" for n in range(2, 1000)))
+    suffixe = f"-{annee}"
+    if nom.lower().endswith(suffixe):
+        candidats = (nom, *(f"{nom}-{n}" for n in range(2, 1000)))
+    else:
+        candidats = (nom, f"{nom}{suffixe}", *(f"{nom}{suffixe}-{n}" for n in range(2, 1000)))
     for c in candidats:
         if len(c) <= 100 and not session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == c.lower())).first():
             return c

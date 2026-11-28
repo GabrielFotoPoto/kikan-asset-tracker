@@ -543,15 +543,36 @@ ids_lot = [j("GET", "/assets/%d" % x["id"])[1]["identifiant_interne"] for x in r
 show("trois occurrences dans un seul lot : nom, nom-ANNEE, nom-ANNEE-2",
      ids_lot == ["ZZ-PC-LOT", "ZZ-PC-LOT-%d" % annee, "ZZ-PC-LOT-%d-2" % annee], ids_lot)
 
-# Nom deja suffixe par l'annee dans GLPI alors que ce nom est deja pris dans Kikan
-pc_suf = G.item("Computer", "ZZ-PC-NOM-%d" % annee, "ZZGLSNSUF1", 0, "ZZDell", "ZZLat")
-s, prop_suf = j("POST", "/glpi/import/apercu")
-by_suf = {a["externe_id"]: a for a in prop_suf["actifs"]}
-id_prop_suf = by_suf["Computer:%d" % pc_suf]["id_interne_propose"]
-s, r_suf = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_suf}], "salaries": []})
-a_suf = j("GET", "/assets/%d" % r_suf["resultats"][0]["id"])[1]
-show("nom deja suffixe par l'annee deja pris : suffixe supplementaire sans collision",
-     id_prop_suf == a_suf["identifiant_interne"] == "ZZ-PC-NOM-%d-%d" % (annee, annee), (id_prop_suf, a_suf))
+# Nom deja suffixe par l'annee en cours deja pris dans Kikan -> nom-2 puis nom-3 (pas de double suffixe)
+pc_suf0 = G.item("Computer", "ZZ-PC-SUF-%d" % annee, "ZZGLSNSUF0", 0, "ZZDell", "ZZLat")
+j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_suf0}], "salaries": []})
+pc_suf1 = G.item("Computer", "ZZ-PC-SUF-%d" % annee, "ZZGLSNSUF1", 0, "ZZDell", "ZZLat")
+s, prop_suf1 = j("POST", "/glpi/import/apercu")
+id_prop_suf1 = {a["externe_id"]: a for a in prop_suf1["actifs"]}["Computer:%d" % pc_suf1]["id_interne_propose"]
+s, r_suf1 = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_suf1}], "salaries": []})
+a_suf1 = j("GET", "/assets/%d" % r_suf1["resultats"][0]["id"])[1]
+show("nom deja suffixe par l'annee deja pris : propose et applique -2 (sans double suffixe)",
+     id_prop_suf1 == a_suf1["identifiant_interne"] == "ZZ-PC-SUF-%d-2" % annee, (id_prop_suf1, a_suf1))
+
+pc_suf2 = G.item("Computer", "ZZ-PC-SUF-%d" % annee, "ZZGLSNSUF2", 0, "ZZDell", "ZZLat")
+s, prop_suf2 = j("POST", "/glpi/import/apercu")
+id_prop_suf2 = {a["externe_id"]: a for a in prop_suf2["actifs"]}["Computer:%d" % pc_suf2]["id_interne_propose"]
+s, r_suf2 = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_suf2}], "salaries": []})
+a_suf2 = j("GET", "/assets/%d" % r_suf2["resultats"][0]["id"])[1]
+show("deuxieme doublon d'un nom deja suffixe : propose et applique -3",
+     id_prop_suf2 == a_suf2["identifiant_interne"] == "ZZ-PC-SUF-%d-3" % annee, (id_prop_suf2, a_suf2))
+
+# Nom finissant par une autre annee : garde le comportement nom-AUTRE_ANNEE-ANNEE_COURANTE
+autre_annee = annee - 1
+pc_old0 = G.item("Computer", "ZZ-PC-OLD-%d" % autre_annee, "ZZGLSNOLD0", 0, "ZZDell", "ZZLat")
+j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_old0}], "salaries": []})
+pc_old1 = G.item("Computer", "ZZ-PC-OLD-%d" % autre_annee, "ZZGLSNOLD1", 0, "ZZDell", "ZZLat")
+s, prop_old1 = j("POST", "/glpi/import/apercu")
+id_prop_old1 = {a["externe_id"]: a for a in prop_old1["actifs"]}["Computer:%d" % pc_old1]["id_interne_propose"]
+s, r_old1 = j("POST", "/glpi/import/appliquer", {"actifs": [{"externe_id": "Computer:%d" % pc_old1}], "salaries": []})
+a_old1 = j("GET", "/assets/%d" % r_old1["resultats"][0]["id"])[1]
+show("nom finissant par une autre annee : ajoute l'annee en cours (comportement inchange)",
+     id_prop_old1 == a_old1["identifiant_interne"] == "ZZ-PC-OLD-%d-%d" % (autre_annee, annee), (id_prop_old1, a_old1))
 j("PUT", "/glpi/config", CONF)
 
 print("== Suppression : le lien GLPI disparait avec le materiel ==")
