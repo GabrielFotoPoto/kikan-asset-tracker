@@ -5,6 +5,36 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.9.3] - 2026-11-28
+
+Version corrective consolidant la pré-version `0.9.3-rc.1` (PR `#216` à `#220`). **Aucune nouvelle migration de base de données** (la base reste en `0030`).
+
+**A savoir avant de mettre a jour** :
+- **LDAP + SSO** : si la connexion Microsoft 365 est active avec `mode_local = secours`, les comptes LDAP qui ne sont pas des comptes de secours sont désormais refusés (`401`) à la connexion par mot de passe ; vérifier ce réglage avant la mise à jour.
+- **API `/v1`** : `statut`, `commentaires` et `pieces-jointes` renvoient `403` sur les tickets de sécurité (`signale` ou `incident`).
+- **API `/v1` users** : un homonyme hors du périmètre du jeton n'est plus signalé ; la fiche est créée dans l'entité du jeton.
+
+**Procédure de mise à jour** : faire une sauvegarde ([SAUVEGARDE.md](docs/SAUVEGARDE.md)), mettre `KIKAN_VERSION=0.9.3` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build` (ou `scripts/update.sh 0.9.3` sous Linux) ; remplacer `docker-compose.yml` sur les déploiements utilisant une copie pour pouvoir configurer `KIKAN_TRUSTED_PROXIES` (sinon la valeur par défaut RFC 1918 / ULA s'applique).
+
+**Vérifié** : intégration continue verte sur `main` (`7a34a92`) et chaque PR regroupée (`#216` à `#220`, 11/11 contrôles dont CodeQL, pile complète de tests et sauvegarde/restauration de bout en bout), suites API et intégrations sur `kiktest` (48/48), build et tests frontend (47/47), et déploiement local vérifié de la `0.9.3-rc.1` (`/api/health`, `alembic_version = 0030`).
+
+**Non vérifié en conditions réelles** : comportement derrière un vrai reverse proxy de production, serveurs DocuWare et SharePoint réels, annuaire LDAP/AD réel couplé au SSO Entra ID.
+
+### Sécurité
+- **Durcissement API `/v1`, SSO et `client_ip` (lot 1, PR `#217`)** :
+  - `POST /v1/tickets/{reference}/statut`, `/commentaires` et `/pieces-jointes` renvoient `403` sur les tickets de sécurité (`signale` ou `incident`), aligné avec le masquage en lecture (`backend/app/routers/api_v1.py`, `docs/API.md`).
+  - `integration.upsert_user` et `match_user` filtrent la recherche par nom (`how == "nom"`) sur le périmètre du jeton et ignorent toute correspondance par nom hors périmètre (évite toute fuite d'existence ou d'ID inter-entités ; les correspondances par lien, matricule ou e-mail hors périmètre restent refusées).
+  - SSO : `sso_policy.is_active` revérifié sur `/auth/sso/callback` (redirection `/login?sso_erreur=desactive`, message dédié dans `frontend/src/pages/Login.jsx`) et `/auth/sso/exchange` (sans compter d'échec dans `login_limiter`), appel de `login_limiter.success` sur échange valide, et limitation de débit dédiée (`429`) sur `GET /auth/sso/login`.
+  - `client_ip()` (`backend/app/auth.py`) : `X-Real-IP` accepté uniquement depuis un proxy de confiance (`KIKAN_TRUSTED_PROXIES` dans `docker-compose.yml` et `.env.example`, plages privées RFC 1918 / ULA par défaut, `none` ou liste CIDR) et validé comme adresse IP (`README.md`, `SECURITY.md`).
+- **Durcissement connecteurs SSRF et LDAP + SSO (lot 2, PR `#217`)** :
+  - `storage_docuware.py` : validation de `IdentityServiceUrl` (`https` toujours accepté, `http` uniquement si `KIKAN_DOCUWARE_URL` est en `http`, absence d'identifiants dans l'URL, contrôle `netguard.probleme_hote`).
+  - `storage_sharepoint.py` : validation du schéma, de l'absence d'identifiants dans l'URL et de `netguard.probleme_hote` sur `uploadUrl` et `Location` (302).
+  - `ldap_auth.py` : `auto_referrals=False` explicite sur `ldap3.Connection`.
+  - `routers/auth.py` : avec SSO actif en `mode_local = secours`, les comptes non secours (et inexistants) sont refusés en `401` uniforme avant tout appel à l'annuaire AD (avec vérification maintenue après résolution pour les comptes créés automatiquement).
+
+### Documentation
+- **README et `.env.example` (PR `#216`, `#219`)** : alignement du descriptif avec le périmètre `v0.9` et ajout de `KIKAN_TRUSTED_PROXIES` dans `.env.example`.
+
 ## [0.9.3-rc.1] - 2026-11-28
 
 **Pré-version corrective 0.9.3-rc.1 : à essayer avant la 0.9.3.** Regroupe le durcissement sécurité issu de l'audit de la `0.9.2` (PR `#217`) et la mise à jour du README (PR `#216`). **Aucune nouvelle migration de base de données** (la base reste en `0030`).
