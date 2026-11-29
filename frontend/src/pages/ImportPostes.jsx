@@ -19,6 +19,7 @@
 
 import { useState } from "react";
 import { api, errorText } from "../api.js";
+import { octetsEnBase64 } from "../fichiers.js";
 import { EXEMPLE_CSV, aCreer, resultatImport } from "../postes.js";
 
 // Parametrage > Postes : import d'une liste de postes en CSV (lot 0b-2). Simulation d'abord ; l'import reel cree seulement
@@ -33,13 +34,13 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
     const fichier = e.target.files?.[0];
     if (!fichier) { setContenu(null); return; }
     setNom(fichier.name);
-    setContenu(await fichier.text());
+    setContenu(octetsEnBase64(await fichier.arrayBuffer())); // decode par le serveur (UTF-8 ou Windows-1252)
   };
 
   const envoyer = async (simulation) => {
     setErr(null); setMsg(null);
     try {
-      const r = await api.post("/parametres/postes/import", { contenu, simulation, empreinte: simulation ? null : rapport.empreinte });
+      const r = await api.post("/parametres/postes/import", { fichier: contenu, simulation, empreinte: simulation ? null : rapport.empreinte });
       setRapport(r);
       if (!simulation) {
         setMsg(`Import termine : ${r.resume.cree || 0} poste(s) cree(s), ${r.resume.ignore || 0} ignore(s), ${r.resume.refuse || 0} refuse(s).`);
@@ -53,7 +54,7 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
     <div className="card">
       <h3 style={{ marginTop: 0 }}>Importer une liste de postes (CSV)</h3>
       <p className="muted">
-        Pour la premiere installation. Fichier UTF-8, separateur point-virgule, une ligne d'en-tete <code>code;libelle;alias</code>.
+        Pour la premiere installation. Fichier CSV d'Excel (UTF-8 ou Windows-1252), separateur point-virgule, une ligne d'en-tete <code>code;libelle;alias</code>.
         Alias separes par des virgules ; un code vide est propose depuis le libelle. Une ligne dont le code existe deja est ignoree :
         l'import ne modifie ni ne desactive jamais un poste existant. Le fichier ne contient aucune donnee personnelle.
       </p>
@@ -69,6 +70,7 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
             {rapport.simulation ? `Simulation de ${nom} : rien n'est encore ecrit.` : `Import de ${nom} realise.`}
             {rapport.simulation && " L'import reel est refuse si le fichier a change depuis la simulation."}
           </p>
+          {rapport.mention_encodage && <p className="warn">{rapport.mention_encodage}</p>}
           <table>
             <thead><tr><th>Ligne</th><th>Code</th><th>Libelle</th><th>Resultat</th></tr></thead>
             <tbody>

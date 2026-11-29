@@ -153,6 +153,7 @@ export default function Import() {
               ? `Classeur Excel, feuille \u00ab ${r.feuille} \u00bb${r.feuilles_ignorees ? ` (${r.feuilles_ignorees} autre(s) feuille(s) ignoree(s))` : ""}.`
               : `Encodage ${r.encodage}, separateur ${r.separateur === ";" ? "point-virgule" : "virgule"}.`}
           </p>
+          {r.mention_encodage && <p className="warn">{r.mention_encodage}</p>}
           {r.colonnes_ignorees?.length > 0 && (
             <p className="warn">Colonnes non reconnues, ignorees : {r.colonnes_ignorees.join(", ")}.</p>
           )}

@@ -208,6 +208,19 @@ WIN = f"code;nom;code_parent;actif\nZZIM-W;{ACCENTS};;oui\n".encode("cp1252")
 s, r = post_import("entites", WIN)
 show("Windows-1252 (Excel) detecte et lu", s == 200 and r["encodage"] == "Windows-1252" and r["imported"] == 1, r.get("encodage"))
 show("accents conserves en base", ACCENTS in {e["nom"] for e in j("GET", "/entites")[1]})
+show("Windows-1252 : mention dans le rapport d'import", "Windows-1252" in (r.get("mention_encodage") or ""), r.get("mention_encodage"))
+ACCENTS_BOM = ACCENTS + " (BOM)"
+BOM = bytes([0xEF, 0xBB, 0xBF])
+s, r = post_import("entites", BOM + f"code,nom,code_parent,actif\nZZIM-U,{ACCENTS_BOM},,oui\n".encode("utf-8"))
+show("UTF-8 avec BOM et virgule : lu en UTF-8, sans mention", s == 200 and r["encodage"] == "UTF-8" and r["separateur"] == ","
+     and r["imported"] == 1 and "mention_encodage" not in r, (s, str(r)[:160]))
+show("UTF-8 avec BOM : accents conserves, BOM retire de la premiere colonne",
+     {"ZZIM-U": ACCENTS_BOM}.items() <= {e["code"]: e["nom"] for e in j("GET", "/entites")[1]}.items())
+s, r = sim("entites", f"code;nom;code_parent;actif\nZZIM-S;{ACCENTS};;oui\n".encode("utf-8"))
+show("UTF-8 sans BOM : lu en UTF-8, sans mention", s == 200 and r["encodage"] == "UTF-8" and "mention_encodage" not in r, r.get("encodage"))
+s, r = sim("entites", b"code;nom;code_parent;actif" + bytes([10]) + b"ZZIM-Z;Op" + bytes([0xE9, 0x81]) + b";;oui" + bytes([10]))
+show("octet non defini en Windows-1252 : refuse (400), jamais de caractere remplace en silence",
+     s == 400 and "encodage" in json.dumps(r) and chr(0xFFFD) not in json.dumps(r), (s, str(r)[:160]))
 COMMA = b"code,nom,code_parent,actif\nZZIM-C,Virgule,,oui\n"
 s, r = sim("entites", COMMA)
 show("separateur virgule detecte", s == 200 and r["separateur"] == "," and r["imported"] == 1)

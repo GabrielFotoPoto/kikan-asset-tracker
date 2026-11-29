@@ -512,8 +512,9 @@ Page **Import** (informatique) : choix du type de fichier, aide colonne par colo
 3. Les erreurs se téléchargent en CSV pour corriger le fichier source.
 
 L'import **ne fait que créer** : un élément déjà présent (même code d'entité, matricule, application ou accès) est
-ignoré, ce qui permet de rejouer un fichier sans doublon. Format : UTF-8 ou Windows-1252 (export Excel), séparateur
-`;` ou `,` (détectés), dates `AAAA-MM-JJ`, booléens `oui/non`. Ordre conseillé : entités, applications, utilisateurs,
+ignoré, ce qui permet de rejouer un fichier sans doublon. Format : UTF-8 avec ou sans BOM, ou Windows-1252 (les deux
+enregistrements CSV d'Excel ; un fichier lu en Windows-1252 est signalé dans le rapport, un fichier qui n'est ni l'un ni l'autre est
+refusé, jamais lu avec des caractères remplacés par « � »), séparateur `;` ou `,` (détectés), dates `AAAA-MM-JJ`, booléens `oui/non`. Ordre conseillé : entités, applications, utilisateurs,
 matériel, affectations, accès. Plafonds : `KIKAN_MAX_IMPORT_MB` (5 Mo), `KIKAN_MAX_IMPORT_ROWS` (20 000 lignes).
 Chaque simulation et chaque import sont tracés dans le journal d'audit (type, compteurs, empreinte, sans contenu).
 **Annuler un import** : chaque import réel est enregistré comme un lot (carte *Imports réalisés*, bouton *Annuler cet import*). L'annulation supprime

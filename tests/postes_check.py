@@ -23,6 +23,8 @@ Usage :
 Cree des postes ZZPO-*, des salaries ZZPO-*, des comptes sec_po_* et des jetons ZZPO (nettoyage : tests/cleanup_test_data.sql).
 Donnees fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII (accents ecrits avec chr()).
 """
+import base64
+import codecs
 import email
 import email.policy
 import json
@@ -641,6 +643,37 @@ for nom, contenu in {"en-tete inattendue": "nom;libelle" + NL + "A;B" + NL, "fic
     show(f"fichier refuse (422) : {nom}", s == 422, (s, str(r)[:120]))
 s, r = j("POST", "/parametres/postes/import", {"contenu": "x" * 200_001}, ADM)
 show("fichier trop gros : 422", s == 422, s)
+
+print("== Import du fichier tel quel (octets en base64, decodes par le serveur : encodages d'Excel) ==")
+OPERATEUR = "ZZPO Op" + E_AIGU + "rateur"
+FICHIER = "code;libelle;alias" + chr(13) + NL + "ZZPO-OPERATEUR;" + OPERATEUR + ";" + chr(13) + NL
+
+
+def b64(brut):
+    return base64.b64encode(brut).decode("ascii")
+
+
+for nom, brut, encodage in [("UTF-8 sans BOM", FICHIER.encode("utf-8"), "UTF-8"),
+                            ("UTF-8 avec BOM", codecs.BOM_UTF8 + FICHIER.encode("utf-8"), "UTF-8"),
+                            ("Windows-1252", FICHIER.encode("cp1252"), "Windows-1252")]:
+    s, r = j("POST", "/parametres/postes/import", {"fichier": b64(brut)}, ADM)
+    ligne = (r.get("lignes") or [{}])[0] if s == 200 else {}
+    show(f"simulation {nom} : accents intacts, encodage annonce", s == 200 and ligne.get("libelle") == OPERATEUR
+         and ligne.get("resultat") == "a_creer" and r.get("encodage") == encodage, (s, str(r)[:160]))
+    show(f"simulation {nom} : mention seulement pour Windows-1252",
+         bool(r.get("mention_encodage")) == (encodage == "Windows-1252"), r.get("mention_encodage"))
+s, sim = j("POST", "/parametres/postes/import", {"fichier": b64(FICHIER.encode("cp1252"))}, ADM)
+s, r = j("POST", "/parametres/postes/import", {"fichier": b64(FICHIER.encode("cp1252")), "simulation": False,
+                                               "empreinte": sim.get("empreinte")}, ADM)
+show("import reel Windows-1252 : poste cree avec ses accents", s == 200 and (poste("ZZPO-OPERATEUR") or {}).get("libelle") == OPERATEUR,
+     (s, poste("ZZPO-OPERATEUR")))
+for nom, corps in {"octet non defini en Windows-1252": {"fichier": b64(b"code;libelle;alias" + bytes([13, 10]) + b"ZZPO-X;Op" + bytes([0xE9]) + b"rateur " + bytes([0x81, 59, 13, 10]))},
+                   "BOM UTF-8 suivi de Windows-1252": {"fichier": b64(codecs.BOM_UTF8 + FICHIER.encode("cp1252"))},
+                   "base64 invalide": {"fichier": "pas du base64 !"},
+                   "fichier et contenu ensemble": {"fichier": b64(FICHIER.encode("utf-8")), "contenu": FICHIER},
+                   "ni fichier ni contenu": {"simulation": True}}.items():
+    s, r = j("POST", "/parametres/postes/import", corps, ADM)
+    show(f"fichier refuse (422), jamais de caractere remplace : {nom}", s == 422 and chr(0xFFFD) not in json.dumps(r), (s, str(r)[:120]))
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)
