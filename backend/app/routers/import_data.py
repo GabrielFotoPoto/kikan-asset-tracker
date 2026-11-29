@@ -29,7 +29,7 @@ from ..asset_catalog import AssetCatalog
 from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
 from .. import import_undo, xlsx_io
-from ..importer import as_bool, as_date, as_str, read_csv, refus_entite
+from ..importer import as_bool, as_date, as_str, read_csv, refus_creation_entite, refus_entite
 from ..models import (
     Account,
     Application,
@@ -224,12 +224,16 @@ def _entite_ligne(rep: "Report", i: int, row: dict, emap: dict[str, int], scope:
     return True, entite_id
 
 
-# Chaque import recoit la portee du compte. Les entites n'y sont pas soumises : seul l'informatique importe, et sa portee est
-# toujours globale (un compte limite ne cree pas d'entite).
+# Chaque import recoit la portee du compte (defense en profondeur : seul l'informatique importe, et sa portee est toujours
+# globale).
 def _import_entites(rows, session, rep, scope):
     existing = set(_entite_map(session).keys())
+    motif_portee = refus_creation_entite(scope)
     for i, row in enumerate(rows, start=2):
         rep.total += 1
+        if motif_portee:
+            rep.error(i, motif_portee)
+            continue
         if _formula_row(rep, i, row):
             continue
         code = as_str(row.get("code"))
