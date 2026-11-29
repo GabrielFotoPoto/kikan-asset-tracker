@@ -88,6 +88,9 @@ class ApiAuth:
 
     @property
     def systeme(self) -> str:
+        """Espace des identifiants externes : celui de la source du jeton ; pour un assistant, propre au compte delegant."""
+        if self.assistant and self.account is not None:
+            return regles.espace_liens(self.token.source, self.account.id)
         return self.token.source
 
     @property

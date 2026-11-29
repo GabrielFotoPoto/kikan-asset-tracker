@@ -118,7 +118,7 @@ Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integr
 - un changement est tracé dans le journal (`jeton_api_mode_modifie` : nom du jeton, ancien et nouveau mode ; jamais le jeton ni son empreinte) ; renvoyer le mode actuel ne change rien et n'écrit rien au journal ;
 - elle ne fait pas partie de `/v1` (exclusion `acces-machine` de `docs/api/couverture-v1.yml`) : le contrat `/v1` ne change pas. Le connecteur GLPI n'est pas concerné (il n'utilise pas de jeton). Bonne pratique d'un outil ou d'un assistant : lire `GET /v1/referentiels/{type}` et n'envoyer que des `code` qui y figurent.
 
-### Jeton assistant et confirmation humaine (contrat 1.5.0, lot 0c-1)
+### Jeton assistant et confirmation humaine (contrat 1.6.0, lot 0c-1)
 
 Un **jeton assistant** sert à un assistant (un modèle de langage, un par profil : RH, informatique) qui agit **pour une personne
 connectée**. Il ne fait que **proposer** : toute écriture attend le **clic de cette personne dans Kikan**, sur une carte rendue par
@@ -138,9 +138,12 @@ Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide ja
 (route interne, **session du navigateur seulement** : cookie de session et en-tête `X-Kikan-Request: 1` ; un jeton présenté en
 `Authorization` est refusé `401`, sans en-tête anti-CSRF `403`). Réponse `201 {"id", "delegation": "kdg_...", "expire_le"}` : le
 secret n'est montré qu'ici et Kikan n'en garde que l'empreinte. Durée : **30 minutes au plus**, jamais au-delà de la session ; la
-délégation cesse à la déconnexion, à la révocation des sessions du compte ou par « Mettre fin » (`POST /delegations/{id}/terminer`,
-`204`, ses confirmations en attente sont annulées). Un jeton qui n'est pas un assistant utilisable par ce rôle répond `404`, comme
-un jeton inconnu. Ce n'est pas le jeton de session de la personne (pas de « token passthrough ») et il ne sert à rien sans le jeton.
+délégation cesse à la déconnexion, à la révocation des sessions du compte (changement ou réinitialisation du mot de passe,
+compte désactivé, rôle venu de Microsoft 365 ou d'Active Directory modifié), à la révocation du jeton ou par « Mettre fin »
+(`POST /delegations/{id}/terminer`, `204`) : dans tous ces cas, ses confirmations en attente sont annulées et leur contenu effacé
+**dans la même transaction**, sans attendre leur expiration. Une seule délégation par compte et par jeton est active (une nouvelle
+termine la précédente, même pour deux ouvertures simultanées). Un jeton qui n'est pas un assistant utilisable par ce rôle répond
+`404`, comme un jeton inconnu. Ce n'est pas le jeton de session de la personne (pas de « token passthrough ») et il ne sert à rien sans le jeton.
 
 **Appels `/v1` d'un jeton assistant** : chaque requête porte `Authorization: Bearer kik_...` **et** `X-Kikan-Delegation: kdg_...` ;
 sans délégation valide, de ce jeton, `401`. Les **droits effectifs** sont l'intersection des droits du jeton et de ceux du rôle de la
@@ -148,11 +151,24 @@ personne (`rh` : `assets_lecture`, `users_lecture`, `users_ecriture`, `referenti
 tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
 `GET /v1/me` renvoie ces droits et ce périmètre effectifs.
 
+**Identifiants externes propres à la personne.** Un même jeton assistant sert plusieurs personnes du même rôle, aux périmètres
+différents. Ses `id_externe` sont donc rangés dans un espace **propre à chaque personne qui délègue** (source du jeton et compte) :
+l'`id_externe` d'un collègue, ou d'un autre système, n'existe pas pour elle. Sans cela, un `id_externe` déjà employé par Alice dans
+son entité répondait « Element hors perimetre » à l'assistant de Bob, alors qu'un identifiant inconnu répondait `cree` : Bob
+apprenait qu'il existait. Pour retrouver une fiche existante, l'assistant envoie un matricule, un e-mail ou un numéro de série :
+dans le périmètre, résultat `lie` ; hors périmètre, le refus d'unicité au texte neutre (`Matricule deja utilise`...), déjà commun à
+tous les jetons. Les jetons `outil` gardent l'espace de leur source.
+
 **Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par
 `confirmation_requise`. Seules deux écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}` et
 `PUT /v1/assets/{id_externe}`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
-refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables. Exception : `POST /v1/referentiels/postes/demandes`
-reste permis, car c'est déjà une demande que l'informatique valide.
+refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables ; le même refus est répété dans le code des écritures
+(défense en profondeur). Exception : `POST /v1/referentiels/postes/demandes` reste permis, car c'est déjà une demande que
+l'informatique valide : elle est enregistrée **au nom de la personne qui délègue** (et du jeton), cette personne ne peut donc pas la
+valider elle-même (`403`, même pour un compte informatique), et seul son assistant la relit
+(`GET /v1/referentiels/postes/demandes/{id}` : `404` pour la demande d'un collègue, comme pour une demande inconnue). Le journal
+trace la personne et la délégation (`poste_demande`, « pour alice, delegation 12 »). Au plus **10 demandes en attente** par
+personne (y compris par son assistant), ou par jeton outil : au-delà, `429` au texte neutre.
 
 La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du résultat habituel, un objet `confirmation` :
 
@@ -163,12 +179,21 @@ La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du rés
                   "recapitulatif": [{"champ": "nom", "libelle": "Nom", "valeur": "FICTIF"}, "..."]}}
 ```
 
-- `operation` : `users.creer`, `users.completer`, `assets.creer` ou `assets.modifier` ;
+- `operation` : `users.creer`, `users.completer`, `users.lier`, `assets.creer`, `assets.modifier` ou `assets.lier` (`lier` :
+  fiche existante retrouvée par matricule, e-mail ou numéro de série, rattachée à l'`id_externe` sans être modifiée) ;
+- **contenu normalisé avant tout** : espaces, tabulations et sauts de ligne réduits à un espace, bordures retirées ; un caractère
+  invisible ou de contrôle (catégories Unicode C : contrôle C0 et C1, format comme les marques bidirectionnelles U+202A-U+202E et
+  U+2066-U+2069, espace sans chasse, U+FEFF, usage privé) est **refusé** (`resultat` `refuse`, `message` « Caracteres invisibles ou
+  de controle refuses : champ ») ; `service`, `type`, `code_poste`, `marque` et `modele` prennent la graphie du référentiel (code du
+  poste, par exemple). L'empreinte, le contenu stocké, le récapitulatif de l'assistant et la carte portent ce contenu normalisé :
+  la personne voit exactement ce que Kikan écrira, sans texte qui s'affiche autrement qu'il n'est écrit ;
 - `empreinte` : SHA-256 du JSON canonique de l'opération, de sa cible (`id_externe`), du contenu normalisé et de la version du
   contrat ; la personne valide exactement ce contenu ;
 - **5 minutes** pour cliquer ; une nouvelle simulation de la même cible dans la même conversation **remplace** la précédente
   (annulée, motif `remplacee`) ;
-- un résultat `inchange`, `conflit` ou `refuse` ne crée aucune confirmation.
+- un résultat `inchange`, `conflit` ou `refuse` ne crée aucune confirmation ;
+- au plus **20 confirmations en attente** par personne (donc par délégation) : au-delà, `429` au texte neutre ; corriger une
+  confirmation en attente (même cible) reste possible.
 
 L'assistant dit à la personne de valider la carte dans Kikan, puis relit `GET /v1/confirmations/{id}` (même jeton, même délégation ;
 sinon `404`) : `statut` vaut `en_attente`, `validee` (avec `resultat` et `reference`, l'identifiant Kikan de l'élément écrit),
@@ -176,13 +201,14 @@ sinon `404`) : `statut` vaut `en_attente`, `validee` (avec `resultat` et `refere
 `empreinte_differente`, `droit_retire`, `perimetre_retire`, `situation_modifiee`). Il n'apprend jamais qui a cliqué ni si la
 personne a signalé l'action. Une reprise après coupure relit ce statut (même `reference`) : jamais de seconde écriture.
 
-**Le clic** (routes internes de la personne, utilisées par l'interface de 0c-2 ; session seulement, aucun jeton d'API : `401`) :
+**Le clic** (routes internes de la personne, utilisées par l'interface de 0c-2 ; **session du navigateur seulement**, lectures
+comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, y compris le jeton de session de la personne) :
 
 | Route | Rôle | Réponses |
 |---|---|---|
 | `GET /confirmations` | Liste « A valider » : ses propres confirmations en attente (opération, entité, assistant, heures ; **aucune donnée du salarié**) | `200` |
 | `GET /confirmations/compteur` | Badge : `{"en_attente": n, "delegations_actives": n}` | `200` |
-| `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |
+| `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification ou une liaison, `id_externe` actuel lu dans le lien réel), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |
 | `POST /confirmations/{id}/valider` | Clic, corps `{"empreinte": "<empreinte affichée>"}` ; renvoie le reçu (`reference`, `valide_par`, `valide_le`) | `200`, `401`, `403`, `404`, `409`, `410` |
 | `POST /confirmations/{id}/refuser` | Refus sans motif saisi ; `{"signaler": true}` = « Je n'ai pas demandé cette action » : alerte par e-mail à l'informatique | `200`, `403`, `404`, `409`, `410` |
 
@@ -212,10 +238,13 @@ ne contient que l'opération, l'empreinte courte, la référence et des comptes,
 `GET /audit` accepte `confirme_par=<compte>` et `confirmees=true` (seulement les lignes confirmées). Un champ `confirme_par`
 envoyé par une brique dans un corps `/v1` est refusé (`422`).
 
-**Données (RGPD).** Le contenu d'une confirmation (identité du futur salarié, par exemple) n'existe que tant qu'elle est en
-attente : il est **effacé** à la validation, au refus, à l'annulation et à l'expiration (planificateur toutes les 5 minutes, et à
-la lecture) ; la ligne restante (opération, `id_externe`, empreinte, statut, référence, comptes) est supprimée **24 heures** après
-sa création, les délégations 24 heures après leur expiration. La purge RGPD d'un salarié n'a rien à effacer ici. La suppression
+**Données (RGPD).** Le contenu d'une confirmation (identité du futur salarié, par exemple) **et sa cible** (`id_externe`, qui
+peut être nominatif) n'existent que tant qu'elle est en attente : ils sont **effacés** à la validation, au refus, à l'annulation
+(fin de délégation, déconnexion, révocation comprises) et à l'expiration (planificateur toutes les 5 minutes, et à la lecture) ;
+la ligne restante (opération, empreinte, statut, référence, comptes) est supprimée **24 heures** après sa création, les
+délégations 24 heures après leur expiration. Le journal d'audit et le journal d'accès du conteneur API n'enregistrent, pour
+`/v1`, que le **gabarit de la route** (`PUT /v1/users/{id_externe}`), jamais le chemin réel ni la chaîne de requête ; le journal
+d'accès de Nginx, lui, garde le chemin complet (voir SECURITY.md, « Journaux d'accès »). La purge RGPD d'un salarié n'a rien à effacer ici. La suppression
 d'un compte ou d'un jeton supprime ses délégations et confirmations.
 
 ### Tickets (`/v1/tickets*`)

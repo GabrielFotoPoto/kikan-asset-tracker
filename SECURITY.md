@@ -32,6 +32,7 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
 | Sauvegarde | Archive chiffrée par clé publique (`age`) : le serveur ne peut pas déchiffrer ses propres sauvegardes, la clé privée reste hors du serveur ; manifeste d'empreintes SHA-256 vérifié avant toute restauration ; dépôt relu et comparé ; restauration qui refuse d'écraser sans `--force` et ne remplace jamais le `.env` ; conteneur de sauvegarde en lecture seule sur les volumes, sans port ni privilège superflu ; état de la sauvegarde lu par l'application (jamais de déclenchement depuis l'interface) avec alerte quand elle est ancienne ou en échec |
 | SharePoint et DocuWare | Secrets (secret client Entra, compte de service DocuWare) uniquement dans l'environnement ; certificat toujours vérifié, HTTPS obligatoire ; jeton renouvelé une fois s'il est rejeté, nouvelle tentative après limitation de débit ; adresse de téléchargement Graph appelée sans en-tête d'autorisation, redirections inattendues refusées ; seuls les PDF scellés partent (les chartes restent en local) ; champs d'index nominatifs envoyés seulement s'ils sont associés explicitement ; même vérification d'empreinte à chaque dépôt et lecture que SMB et WebDAV ; copie vers un autre moteur sans suppression et avec contrôle d'empreinte |
 | API d'import et GLPI | Jetons d'API hachés (SHA-256), jamais réaffichés, expirables (730 jours au plus), révocables, limités à des droits et à un périmètre d'entités ; ils n'ouvrent que `/api/v1` (un jeton de session n'y est pas accepté et inversement) ; débit limité par jeton ; jamais de suppression ni d'écrasement, modifications locales détectées ; journal sans jeton ni contenu. Connecteur GLPI : jetons GLPI uniquement dans l'environnement (jamais en base ni affichés), HTTPS exigé en production, redirections refusées, adresses de serveur refusées (link-local dont les métadonnées cloud, multicast, non spécifiée, y compris par résolution du nom ; réseaux privés permis), relecture de GLPI au moment de l'application (le client ne fournit que sa sélection), erreurs sans jeton |
+| Jeton assistant (LLM) | Un assistant ne fait que **proposer** : toute écriture `/v1` sans simulation est refusée (`403 confirmation_requise`, contrôle à l'authentification et répété dans le code d'écriture), et c'est le clic de la personne qui délègue, dans Kikan, qui écrit ; aucun jeton ne valide jamais. Routes de la carte et de la liste « A valider » réservées à la session du navigateur (cookie, tout en-tête `Authorization` refusé), lectures comprises. Contenu normalisé avant l'empreinte et l'affichage (caractères invisibles et marques bidirectionnelles refusés, graphie du référentiel) : la carte montre ce qui sera écrit. Délégation terminée et contenu effacé dans la même transaction à la déconnexion, à la révocation des sessions ou du jeton ; une seule délégation active par compte et par jeton. Identifiants externes propres à chaque personne qui délègue (pas d'oracle de périmètre entre collègues d'un même jeton). Plafonds : 20 confirmations et 10 demandes de poste en attente par personne (`429`). Une demande de poste d'un assistant est au nom de la personne : elle ne la valide pas elle-même et seul son assistant la relit (`tests/confirmation_check.py`, `tests/confirmation_durcissement_check.py`). |
 | Besoins de matériel | Les RH ne peuvent que **créer** un souhait (formulaire d'entrée), filtré par périmètre (404 hors périmètre) ; liste, modification et statuts réservés à l'informatique (lecture seule pour le rôle lecture), compteur masqué aux RH ; la catégorie doit exister dans la liste (pas de création par les RH) et la gamme être l'une de celles de la catégorie ; texte nettoyé et borné ; « satisfait » uniquement par une remise, vérifiée avant toute création (un besoin d'un autre salarié ou clos fait échouer la remise entière) ; besoins purgés avec le salarié ; journal sans le texte des précisions |
 | E-mails | Désactivés par défaut. Serveur SMTP externe uniquement, refus des adresses de serveur link-local, multicast, non spécifiée et de métadonnées cloud (contrôle à l'enregistrement et à chaque envoi, nom résolu compris) ; mot de passe SMTP en variable d'environnement (jamais en base, jamais affiché) ; vérification du certificat par défaut ; destinataires limités aux comptes Kikan et à une adresse de liste fixée par l'administrateur (pas de saisie libre) ; en-têtes protégés contre l'injection de saut de ligne (données saisies nettoyées) ; contenu limité au strict nécessaire, sans lien à jeton ni mot de passe ; envois tracés sans contenu ; un seul cycle à la fois (verrou PostgreSQL) et plafond d'envois par cycle ; un serveur SMTP en panne n'affecte pas l'API |
 | Force brute | Verrouillage temporaire (15 min) après 5 échecs par couple compte + adresse IP, et limite globale par IP. Un attaquant distant ne peut pas verrouiller l'administrateur depuis une autre adresse. Temps de réponse identique que le compte existe ou non. |
@@ -110,6 +111,20 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
   valeur soit prise dans le périmètre de l'appelant ou ailleurs, sans identifiant ni entité de la fiche existante : « Numero de serie deja
   utilise », « Identifiant interne deja utilise », et pour un salarié « Matricule deja utilise » ou « E-mail deja utilise »
   (`tests/perimetre_parc_check.py`, `tests/api_check.py`).
+- **Journaux d'accès et identifiants externes** : un `id_externe` figure dans le chemin des routes `/v1` (`PUT /v1/users/{id_externe}`)
+  et peut être nominatif (adresse e-mail, nom) si le système appelant le choisit ainsi. Kikan n'écrit que le **gabarit de la
+  route** dans le journal d'audit (conservation longue) et dans le journal d'accès du conteneur API, sans chaîne de requête. Le
+  journal d'accès de **Nginx** (conteneur `web`, sortie standard, format `combined`) garde en revanche le chemin complet. À
+  traiter à l'installation, au choix : (1) un format sans chemin pour `/api/v1/`, par exemple
+  `map $uri $kikan_uri { ~^/api/v1/ "/api/v1/..."; default $uri; }` puis
+  `log_format kikan '$remote_addr - [$time_local] "$request_method $kikan_uri" $status $body_bytes_sent';` et
+  `access_log /dev/stdout kikan;` dans `frontend/nginx.conf` ; (2) une rotation courte des journaux Docker
+  (`logging: driver: json-file, options: {max-size: "10m", max-file: "3"}` dans un `docker-compose.override.yml`) ; (3) des
+  identifiants externes non nominatifs côté système appelant (numéro RH, identifiant technique), ce qui reste la meilleure
+  pratique. Les journaux Docker ne sont pas purgés par Kikan.
+- **Assistant : refus d'unicité** : un assistant (comme tout jeton) apprend qu'un matricule, un e-mail ou un numéro de série existe
+  ailleurs quand Kikan refuse un doublon (texte neutre ci-dessus) ; c'est la contrepartie de l'unicité sur toute la base. Les
+  `id_externe`, eux, sont propres à chaque personne qui délègue et ne révèlent plus rien.
 - **Double clic et appels simultanés** : remise, signature et restitution verrouillent les lignes concernées (`SELECT ... FOR UPDATE`) ; le second appel
   reçoit 409 ou 400 et ne crée ni doublon ni second PDF (`tests/verrous_check.py`).
 - **Service de conversion Word** : LibreOffice traite des fichiers déposés par l'informatique. Il est isolé (aucun réseau externe,
@@ -185,6 +200,13 @@ docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api p
 
 # Mode strict des jetons : valeur hors référentiel refusée (liste inchangée), injection de libellé, jeton souple conservé
 docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/mode_strict_check.py
+
+# Jeton assistant et confirmation prouvée : délégation, simulation, clic, refus, rejeu, autre compte, audit à deux identités
+docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/confirmation_check.py
+
+# Durcissement de l'assistant : demande de poste au nom du délégant, journal sans id_externe, contenu normalisé (BiDi refusé),
+# opération lier, pas d'oracle de périmètre, plafonds, fin des délégations à la déconnexion et aux révocations
+docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/confirmation_durcissement_check.py
 
 # Connecteur GLPI : faux GLPI intégré (voir docs/GLPI.md pour la version contre un vrai GLPI)
 docker compose -f docker-compose.yml -f tests/glpi-test.override.yml up -d api

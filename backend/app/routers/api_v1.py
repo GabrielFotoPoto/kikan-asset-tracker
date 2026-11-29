@@ -30,7 +30,7 @@ from sqlmodel import Session, select
 
 from .. import (attachments as att_svc, confirmation_regles as regles, confirmations, integration, postes, postes_demandes,
                referentiels, tickets as tickets_svc)
-from ..apitoken import MAX_BATCH, ApiAuth, api_auth
+from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
 from ..models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User
@@ -40,7 +40,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.5.0"
+API_V1_VERSION = "1.6.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -60,6 +60,8 @@ def _erreurs(codes: dict[int, str] | None = None) -> dict:
 DROIT_INSUFFISANT = "Droit insuffisant pour ce jeton"
 ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, "
                     "par lot ou non confirmable)")
+TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
+                   "pour la personne (une correction de la meme cible reste possible)")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 TICKET_SECURITE = ("Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : "
                    "ecriture reservee a l'interface informatique")
@@ -292,7 +294,15 @@ class UserBatch(BaseModel):
     items: list[UserIn] = Field(min_length=1, max_length=MAX_BATCH)
 
 
+def _refuser_assistant_hors_simulation(auth: ApiAuth, dry_run: bool) -> None:
+    """Defense en profondeur : apitoken refuse deja toute ecriture d'un assistant qui n'est pas une simulation ; ce second
+    controle tient meme si une route l'appelle autrement."""
+    if auth.assistant and not dry_run:
+        raise HTTPException(403, CONFIRMATION_REQUISE)
+
+
 def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool) -> dict:
+    _refuser_assistant_hors_simulation(auth, dry_run)
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
     results = []
     for item in items:
@@ -320,10 +330,17 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
 
 def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
     """Ecriture unitaire. Jeton assistant (forcement en simulation, voir apitoken) : la simulation enregistre une
-    confirmation que seule la personne qui a delegue la conversation peut valider dans Kikan."""
-    if auth.assistant and integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
-        return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": "refuse", "id": None,
-                "message": "id_externe invalide : 100 caracteres au plus, sans espace en bordure ni caractere de controle"}
+    confirmation que seule la personne qui a delegue la conversation peut valider dans Kikan. Le contenu est normalise
+    avant la simulation : la personne valide exactement ce que Kikan ecrira."""
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if auth.assistant:
+        if integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
+            return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": "refuse", "id": None,
+                    "message": "id_externe invalide : 100 caracteres au plus, sans espace en bordure ni caractere de controle"}
+        item, refus = confirmations.normaliser(session, genre, item)
+        if refus:
+            return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": "refuse", "id": None,
+                    "message": refus}
     lot = _run(session, auth, genre[:-1], [item], dry_run)
     resultat = lot["resultats"][0]
     if not auth.assistant or resultat["resultat"] not in ("cree", "modifie", "lie"):
@@ -368,29 +385,39 @@ def lire_referentiel(request: Request, response: Response,
 
 @router.post("/referentiels/postes/demandes", status_code=202, response_model=DemandePosteOut,
              summary="Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)",
-             responses=_erreurs({403: DROIT_INSUFFISANT, 409: "Poste deja present ou demande deja en attente pour ce libelle"}),
+             responses=_erreurs({403: DROIT_INSUFFISANT, 409: "Poste deja present ou demande deja en attente pour ce libelle",
+                                 429: "Trop de requetes pour ce jeton, ou trop de demandes en attente pour ce demandeur "
+                                      "(jeton outil, ou personne qui a delegue la conversation a un assistant)"}),
              openapi_extra=_droit("postes_demande"))
 def demander_poste(data: DemandePosteIn, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("postes_demande")
+    # Jeton assistant : le compte qui a delegue la conversation est le demandeur (il ne pourra pas valider sa propre demande).
+    delegant = auth.account if auth.assistant else None
     try:
-        demande = postes_demandes.creer(session, data.libelle, data.motif, token_id=auth.token.id)
+        demande = postes_demandes.creer(session, data.libelle, data.motif, token_id=auth.token.id,
+                                        account_id=delegant.id if delegant else None)
+    except postes_demandes.TropDeDemandes as exc:
+        raise HTTPException(429, str(exc)) from exc
     except postes.PosteConflit as exc:
         raise HTTPException(409, str(exc)) from exc
     except postes.PosteInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
     session.commit()
-    audit(auth.actor, "poste_demande", target=f"poste_demandes/{demande.id}", detail="demande d'ajout de poste")
+    pour = f", pour {delegant.username}, delegation {auth.delegation.id}" if delegant else ""
+    audit(auth.actor, "poste_demande", target=f"poste_demandes/{demande.id}", detail="demande d'ajout de poste" + pour)
     return {"id": demande.id, "statut": demande.statut}
 
 
 @router.get("/referentiels/postes/demandes/{demande_id}", response_model=DemandePosteDetailOut,
             summary="Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit)",
+            description="Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: "Demande introuvable ou faite par un autre demandeur"}),
             openapi_extra=_droit("postes_demande"))
 def lire_demande_poste(demande_id: int, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("postes_demande")
     demande = session.get(PosteDemande, demande_id)
-    if demande is None or demande.demande_par_token_id != auth.token.id:
+    if demande is None or demande.demande_par_token_id != auth.token.id or (
+            auth.assistant and demande.demande_par_account_id != auth.account.id):
         raise HTTPException(404, "Demande introuvable")
     return postes_demandes.vue_demandeur(demande)
 
@@ -445,7 +472,7 @@ def put_assets(data: AssetBatch, dry_run: bool = False, auth: ApiAuth = Depends(
 
 @router.put("/assets/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
             summary="Creer ou mettre a jour un materiel (idempotent par id_externe)",
-            responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("assets_ecriture"))
+            responses=_erreurs({403: ECRITURE_REFUSEE, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("assets_ecriture"))
 def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
@@ -464,7 +491,7 @@ def put_users(data: UserBatch, dry_run: bool = False, auth: ApiAuth = Depends(ap
 
 @router.put("/users/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
             summary="Creer ou mettre a jour un salarie (idempotent par id_externe)",
-            responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("users_ecriture"))
+            responses=_erreurs({403: ECRITURE_REFUSEE, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("users_ecriture"))
 def put_user(id_externe: str, data: UserPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
              session: Session = Depends(get_session)):
     auth.need("users_ecriture")

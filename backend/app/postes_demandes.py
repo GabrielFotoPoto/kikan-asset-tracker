@@ -19,17 +19,21 @@
 
 - Demandent : les roles rh et informatique (interface) et les jetons d'API ayant le droit postes_demande ; la demande
   n'ajoute rien a la liste. Doublon (poste actif ou demande en attente du meme libelle, sans accents ni casse) : refuse (409).
+  Un jeton assistant demande pour le compte qui lui a delegue la conversation : ce compte est le demandeur (il ne peut donc
+  pas la valider lui-meme, et seul son assistant la relit). Au plus MAX_EN_ATTENTE demandes en attente par compte, ou par
+  jeton outil (429, message neutre).
 - Valide : le role informatique seulement ; personne ne traite sa propre demande (controle cote serveur). Accepter cree le
   poste (libelle corrigeable, code propose, alias) ; refuser accepte un commentaire court, visible du demandeur.
 - Prevenir : le compte demandeur voit le traitement dans l'application (notification a sa prochaine page) et recoit un e-mail
   minimal si l'envoi est configure ; un jeton n'est pas prevenu, il lit le statut par l'API (ses demandes seulement).
 - RGPD : libelle, motif (200 caracteres, sans nom de salarie), compte ou jeton demandeur ; aucun salarie. Purge automatique
-  12 mois apres traitement (planificateur). Le journal d'audit ne garde ni le motif ni le commentaire.
+  12 mois apres traitement, et 12 mois apres creation pour une demande jamais traitee (planificateur). Le journal d'audit ne
+  garde ni le motif ni le commentaire.
 """
 import logging
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import and_, delete, func, or_
 from sqlmodel import Session, select
 
 from . import mailer, postes
@@ -38,12 +42,20 @@ from .models import Account, ApiToken, PosteDemande, utcnow
 log = logging.getLogger("kikan.postes")
 
 MAX_MOTIF = 200
-CONSERVATION_JOURS = 365   # 12 mois apres traitement (decision du 2026-11-29)
+MAX_EN_ATTENTE = 10        # demandes en attente par compte demandeur (ou par jeton outil)
+CONSERVATION_JOURS = 365   # 12 mois apres traitement, ou apres creation si jamais traitee (decision du 2026-11-29)
 STATUTS = ("en_attente", "acceptee", "refusee")
 
 
 class DemandeInterdite(PermissionError):
     """Traitement refuse a ce compte (sa propre demande) : 403."""
+
+
+class TropDeDemandes(ValueError):
+    """Plafond de demandes en attente atteint pour ce demandeur : 429, sans detail."""
+
+
+TROP_DE_DEMANDES = "Trop de demandes en attente : attendez leur traitement avant d'en faire une autre"
 
 
 def nettoyer_texte_court(valeur, champ: str) -> str | None:
@@ -76,8 +88,21 @@ def _demande_en_attente(session: Session, libelle: str) -> PosteDemande | None:
     return None
 
 
+def _en_attente_du_demandeur(session: Session, account_id: int | None, token_id: int | None) -> int:
+    """Demandes en attente du compte demandeur (y compris par son assistant), sinon du jeton outil."""
+    stmt = select(func.count()).select_from(PosteDemande).where(PosteDemande.statut == "en_attente")
+    if account_id is not None:
+        stmt = stmt.where(PosteDemande.demande_par_account_id == account_id)
+    else:
+        stmt = stmt.where(PosteDemande.demande_par_token_id == token_id, PosteDemande.demande_par_account_id.is_(None))
+    return session.exec(stmt).one()
+
+
 def creer(session: Session, libelle, motif, *, account_id: int | None = None, token_id: int | None = None) -> PosteDemande:
-    """Nouvelle demande en attente. 422 si invalide, 409 si le poste existe deja ou si une demande est deja en attente."""
+    """Nouvelle demande en attente. account_id : compte demandeur, ou compte delegant d'un jeton assistant (token_id).
+    429 au-dela du plafond, 422 si invalide, 409 si le poste existe deja ou si une demande est deja en attente."""
+    if _en_attente_du_demandeur(session, account_id, token_id) >= MAX_EN_ATTENTE:
+        raise TropDeDemandes(TROP_DE_DEMANDES)
     libelle = postes.nettoyer_libelle(libelle)
     motif = nettoyer_texte_court(motif, "Motif")
     existant = _poste_existant(session, libelle)
@@ -120,10 +145,12 @@ def refuser(session: Session, demande: PosteDemande, account: Account, commentai
     return demande
 
 
-def purger_traitees(session: Session, now: datetime | None = None) -> int:
-    """Efface les demandes traitees depuis plus de 12 mois (les demandes en attente restent jusqu'a leur traitement)."""
+def purger(session: Session, now: datetime | None = None) -> int:
+    """Efface les demandes traitees depuis plus de 12 mois, et celles restees en attente plus de 12 mois apres leur creation."""
     limite = (now or utcnow()) - timedelta(days=CONSERVATION_JOURS)
-    res = session.exec(delete(PosteDemande).where(PosteDemande.statut != "en_attente", PosteDemande.traite_le < limite))
+    res = session.exec(delete(PosteDemande).where(or_(
+        and_(PosteDemande.statut != "en_attente", PosteDemande.traite_le < limite),
+        and_(PosteDemande.statut == "en_attente", PosteDemande.cree_le < limite))))
     session.commit()
     return res.rowcount or 0
 
@@ -156,6 +183,8 @@ def vues_validateur(session: Session, demandes: list[PosteDemande], account: Acc
     for d in demandes:
         if d.demande_par_token_id:
             par = "jeton : " + jetons.get(d.demande_par_token_id, "supprime")
+            if d.demande_par_account_id:
+                par += " pour " + comptes.get(d.demande_par_account_id, "compte supprime")
         else:
             par = comptes.get(d.demande_par_account_id, "compte supprime")
         vues.append({**vue_demandeur(d), "motif": d.motif, "demande_par": par,

@@ -507,7 +507,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, assets.creer, assets.modifier",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier",
             "title": "Operation",
             "type": "string"
           },
@@ -560,7 +560,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, assets.creer, assets.modifier",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier",
             "title": "Operation",
             "type": "string"
           },
@@ -2049,7 +2049,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2365,7 +2365,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez dans une minute"
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)"
           }
         },
         "summary": "Creer ou mettre a jour un materiel (idempotent par id_externe)",
@@ -2630,7 +2630,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez dans une minute"
+            "description": "Trop de requetes pour ce jeton, ou trop de demandes en attente pour ce demandeur (jeton outil, ou personne qui a delegue la conversation a un assistant)"
           }
         },
         "summary": "Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)",
@@ -2642,6 +2642,7 @@
     },
     "/v1/referentiels/postes/demandes/{demande_id}": {
       "get": {
+        "description": "Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.",
         "operationId": "lire_demande_poste_v1_referentiels_postes_demandes__demande_id__get",
         "parameters": [
           {
@@ -4129,7 +4130,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez dans une minute"
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)"
           }
         },
         "summary": "Creer ou mettre a jour un salarie (idempotent par id_externe)",

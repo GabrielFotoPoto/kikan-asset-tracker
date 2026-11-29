@@ -105,6 +105,8 @@ class RefusIn(BaseModel):
 def _erreur(exc: Exception) -> HTTPException:
     if isinstance(exc, postes_demandes.DemandeInterdite):
         return HTTPException(403, str(exc))
+    if isinstance(exc, postes_demandes.TropDeDemandes):
+        return HTTPException(429, str(exc))
     return HTTPException(409 if isinstance(exc, postes.PosteConflit) else 422, str(exc))
 
 
@@ -117,7 +119,8 @@ def _poste(session: Session, poste_id: int) -> Poste:
 
 @router_demandes.post("", status_code=202, name="demander_poste")
 def demander(data: DemandeIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    """Demande d'ajout : n'ajoute rien a la liste tant que le role informatique ne l'a pas acceptee. 409 si doublon."""
+    """Demande d'ajout : n'ajoute rien a la liste tant que le role informatique ne l'a pas acceptee. 409 si doublon, 429 au-dela
+    de postes_demandes.MAX_EN_ATTENTE demandes en attente."""
     try:
         demande = postes_demandes.creer(session, data.libelle, data.motif, account_id=account.id)
     except ValueError as exc:

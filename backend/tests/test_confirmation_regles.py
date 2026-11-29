@@ -90,6 +90,25 @@ def test_portee_commune_intersection_des_entites():
     assert commune.ids == {2, 3} and commune.ancestors == {9} and not commune.globale
 
 
+def test_portee_commune_garde_la_parente_choisie_d_un_cote():
+    # Jeton : entite 1 et sa fille 2 ; compte : la fille 2 seule (1 est sa parente). La parente 1 reste une parente commune
+    # (sa charte s'applique a 2) ; l'ancienne intersection des seules parentes la perdait.
+    jeton = Portee(False, frozenset({1, 2}), frozenset())
+    compte = Portee(False, frozenset({2}), frozenset({1}))
+    for a, b in ((jeton, compte), (compte, jeton)):
+        commune = r.intersection_portee(a, b)
+        assert commune.ids == {2} and commune.ancestors == {1}
+
+
+def test_portee_commune_sans_parente_d_un_seul_cote():
+    commune = r.intersection_portee(Portee(False, frozenset({1, 2}), frozenset({7})), Portee(False, frozenset({2}), frozenset({8})))
+    assert commune.ids == {2} and commune.ancestors == frozenset()
+
+
+def test_portee_commune_garde_le_type_de_portee():
+    assert isinstance(r.intersection_portee(Portee(False, frozenset({1})), Portee(False, frozenset({1}))), Portee)
+
+
 def test_portee_disjointe_vide():
     assert r.intersection_portee(Portee(False, frozenset({1})), Portee(False, frozenset({2}))).ids == frozenset()
 
@@ -140,11 +159,18 @@ def test_forme_courte_et_numero():
 
 def test_operation_selon_le_resultat_simule():
     assert r.operation_de("users", "cree") == "users.creer"
-    assert r.operation_de("users", "lie") == "users.completer"
+    assert r.operation_de("users", "lie") == "users.lier"
     assert r.operation_de("users", "modifie") == "users.completer"
     assert r.operation_de("assets", "cree") == "assets.creer"
+    assert r.operation_de("assets", "lie") == "assets.lier"
     assert r.operation_de("assets", "modifie") == "assets.modifier"
-    assert set(r.OPERATIONS) == {"users.creer", "users.completer", "assets.creer", "assets.modifier"}
+
+
+def test_chaque_operation_a_un_libelle():
+    for genre in ("users", "assets"):
+        for resultat in ("cree", "lie", "modifie"):
+            assert r.operation_de(genre, resultat) in r.OPERATIONS
+    assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
@@ -244,3 +270,25 @@ def test_execution_sur_un_autre_element_existant_annule():
     assert r.verdict_execution("lie", "lie", None, id_attendu=12, id_reel=13) == r.Verdict(409, "annulee", "situation_modifiee")
     assert r.verdict_execution("lie", "lie", None, id_attendu=12, id_reel=12) == r.OK
     assert r.verdict_execution("cree", "cree", None, id_attendu=None, id_reel=99) == r.OK
+
+
+# --- Contenu affiche : caracteres invisibles ---
+
+@pytest.mark.parametrize("code", [0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B, 0x200E, 0x200F,
+                                  0xFEFF, 0x00AD, 0x0085, 0x009B, 0x0000, 0x001B, 0xE000])
+def test_caractere_invisible_ou_de_controle_detecte(code):
+    assert r.invisible("Dupont" + chr(code) + "Jean")
+
+
+@pytest.mark.parametrize("texte", ["Dupont", "Jean-Francois", "O'Neil", "Eleonore " + chr(0xE9) + chr(0xE8), "Muller " + chr(0x00FC),
+                                   "zzgn.jean@exemple.test", "SN-123 / 45", ""])
+def test_texte_ordinaire_accepte(texte):
+    assert not r.invisible(texte)
+
+
+# --- Espace des identifiants externes d'un assistant ---
+
+def test_espace_liens_propre_a_chaque_compte_et_distinct_de_la_source():
+    assert r.espace_liens("rh-ia", 12) == "rh-ia#12"
+    assert r.espace_liens("rh-ia", 12) != r.espace_liens("rh-ia", 13)
+    assert r.espace_liens("rh-ia", 12) != "rh-ia"

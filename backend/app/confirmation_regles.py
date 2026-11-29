@@ -22,15 +22,16 @@ Il ne fait que proposer : sa simulation enregistre une confirmation, et c'est le
 ecrit. Ce module decide sans effet de bord : droits effectifs, empreinte du contenu, recapitulatif, verdict du clic.
 Teste par backend/tests/test_confirmation_regles.py ; le parcours complet est dans tests/confirmation_check.py.
 """
-import dataclasses
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
 CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
+MAX_EN_ATTENTE = 20   # confirmations en attente par compte delegant (donc par delegation) : au-dela, 429
 
 ROLES_DELEGANTS = ("rh", "informatique")
 # Droits d'API derives du role du compte qui delegue (table versionnee, testee) : un assistant ne fait jamais plus que la
@@ -56,8 +57,10 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture"}
 OPERATIONS = {
     "users.creer": "Creation d'un salarie",
     "users.completer": "Completer une fiche salarie",
+    "users.lier": "Lier une fiche salarie existante",
     "assets.creer": "Creation d'un materiel",
     "assets.modifier": "Modification d'un materiel",
+    "assets.lier": "Lier un materiel existant",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prenom"), ("matricule", "Matricule"),
@@ -89,18 +92,38 @@ def droits_effectifs(droits_jeton: str | set | frozenset, role: str | None, role
 
 
 def intersection_portee(a, b):
-    """Portee commune a deux portees (scope.Scope) : celle du jeton et celle du compte qui delegue."""
+    """Portee commune a deux portees (scope.Scope) : celle du jeton et celle du compte qui delegue.
+
+    Une entite est parente de la portee commune si elle est visible ou parente des deux cotes sans etre commune : une
+    entite choisie d'un cote peut etre la parente d'une entite choisie de l'autre."""
     if a.globale:
         return b
     if b.globale:
         return a
-    return dataclasses.replace(a, ids=frozenset(a.ids & b.ids), ancestors=frozenset(a.ancestors & b.ancestors))
+    ids = frozenset(a.ids & b.ids)
+    return type(a)(globale=False, ids=ids, ancestors=frozenset(((a.ancestors | a.ids) & (b.ancestors | b.ids)) - ids))
+
+
+def espace_liens(source: str, account_id: int) -> str:
+    """Espace des identifiants externes d'un jeton assistant pour un compte delegant : un meme jeton sert plusieurs personnes
+    aux perimetres differents ; un espace commun revelerait qu'un id_externe existe hors du perimetre de l'une d'elles.
+    "#" n'est jamais dans un nom de source (motif de la source du jeton) : pas de collision avec un autre systeme."""
+    return f"{source}#{account_id}"
 
 
 def operation_de(genre: str, resultat_simule: str) -> str:
-    if genre == "users":
-        return "users.creer" if resultat_simule == "cree" else "users.completer"
-    return "assets.creer" if resultat_simule == "cree" else "assets.modifier"
+    """Operation affichee a la personne : creer, lier (element existant retrouve, non modifie) ou completer / modifier."""
+    if resultat_simule == "cree":
+        return f"{genre}.creer"
+    if resultat_simule == "lie":
+        return f"{genre}.lier"
+    return "users.completer" if genre == "users" else "assets.modifier"
+
+
+def invisible(texte: str) -> bool:
+    """Caractere de controle, de format (BiDi, sans chasse, BOM), prive ou non attribue : un recapitulatif qui en contient
+    peut s'afficher autrement que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
+    return any(unicodedata.category(c).startswith("C") for c in texte)
 
 
 def genre_de(operation: str) -> str:

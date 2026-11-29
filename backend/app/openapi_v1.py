@@ -87,12 +87,17 @@ REGLES_LLM = (
     "les laisser a l'interface informatique.",
     "Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation "
     "emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. "
-    "Droits et perimetre = ceux du jeton ET de cette personne.",
+    "Droits et perimetre = ceux du jeton ET de cette personne. Ses `id_externe` lui sont propres (ceux d'un collegue ou d'un "
+    "autre systeme n'y existent pas : retrouver la fiche par matricule, e-mail ou numero de serie). Demande de poste : faite pour "
+    "cette personne, relue seulement par elle, 10 en attente au plus (429).",
     "Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. "
     "`PUT /v1/users/{id_externe}` ou `PUT /v1/assets/{id_externe}` avec `?dry_run=true` renvoie `confirmation` "
     "(`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire "
     "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "
-    "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire.",
+    "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. "
+    "Le contenu est normalise avant le recapitulatif (espaces reduits, graphie du referentiel) ; caractere invisible ou de "
+    "controle = `refuse`. Fiche existante retrouvee : operation `users.lier` ou `assets.lier`. 20 confirmations en attente au "
+    "plus par personne (429).",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

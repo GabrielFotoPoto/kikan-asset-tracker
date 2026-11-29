@@ -477,7 +477,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     session.rollback()
                     log.exception("Echec de la purge des confirmations")
                 tickets_svc.cloturer_tickets_resolus_echus(session)
-                purgees = postes_demandes.purger_traitees(session)   # demandes de poste traitees depuis plus de 12 mois
+                purgees = postes_demandes.purger(session)   # demandes de poste traitees, ou en attente, depuis plus de 12 mois
                 if purgees:
                     audit("systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
             cfg = mailer.load_config(session)

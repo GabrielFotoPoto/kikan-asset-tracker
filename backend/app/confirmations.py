@@ -30,11 +30,16 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from fastapi import HTTPException
+from sqlalchemy import event, func, inspect, or_
+from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import confirmation_regles as regles, integration, mailer
+from . import confirmation_regles as regles, integration, mailer, postes
+from .asset_catalog import AssetCatalog
 from .audit import audit
-from .models import Account, ApiDelegation, ApiToken, Asset, Confirmation, Entite, RevokedToken, User, utcnow
+from .catalogs import nom_actif
+from .models import (Account, ApiDelegation, ApiToken, Asset, AssetType, Confirmation, Entite, RevokedToken, Service, User,
+                     utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -52,21 +57,24 @@ MESSAGES = {
     "situation_modifiee": "La situation a change depuis la preparation : rien n'a ete ecrit, demandez a l'assistant de la preparer a nouveau",
 }
 OBJET = {"users": "user", "assets": "asset"}
+TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
+AUDITS_DIFFERES = "audits_confirmation"
 
 
 def _differer(session: Session, *args, **kw) -> None:
     """Ligne d'audit ecrite seulement apres le commit de ce qu'elle decrit (jamais pour un changement annule)."""
-    session.info.setdefault("audits_confirmation", []).append((args, kw))
+    session.info.setdefault(AUDITS_DIFFERES, []).append((args, kw))
 
 
-def _valider_transaction(session: Session) -> None:
-    try:
-        session.commit()
-    except Exception:
-        session.info.pop("audits_confirmation", None)
-        raise
-    for args, kw in session.info.pop("audits_confirmation", []):
+@event.listens_for(SessionOrm, "after_commit")
+def _ecrire_audits_differes(session) -> None:
+    for args, kw in session.info.pop(AUDITS_DIFFERES, []):
         audit(*args, **kw)
+
+
+@event.listens_for(SessionOrm, "after_rollback")
+def _oublier_audits_differes(session) -> None:
+    session.info.pop(AUDITS_DIFFERES, None)
 
 
 def _empreinte_secret(secret: str) -> str:
@@ -80,11 +88,20 @@ def _role(account: Account) -> str:
 # --- Delegations ---
 
 def delegation_active(session: Session, d: ApiDelegation, maintenant: datetime | None = None) -> bool:
-    """Non terminee, non expiree, et la session qui l'a ouverte n'est pas fermee (deconnexion)."""
+    """Non terminee, non expiree, la session qui l'a ouverte n'est pas fermee (deconnexion), le compte est actif et ses
+    sessions n'ont pas ete revoquees depuis (version de session)."""
     maintenant = maintenant or utcnow()
-    if d.terminee_le is not None or maintenant >= d.expire_le:
+    if d.terminee_le is not None or maintenant >= d.expire_le or session.get(RevokedToken, d.jti) is not None:
         return False
-    return session.get(RevokedToken, d.jti) is None
+    account = session.get(Account, d.account_id)
+    return account is not None and account.actif and account.token_epoch == d.token_epoch
+
+
+def _delegation_en_cours(session: Session, d: ApiDelegation | None, maintenant: datetime) -> bool:
+    """Delegation active ET jeton toujours un assistant utilisable par ce compte (actif, non expire, role delegant)."""
+    if d is None or not delegation_active(session, d, maintenant):
+        return False
+    return jeton_assistant_utilisable(session.get(ApiToken, d.token_id), session.get(Account, d.account_id))
 
 
 def delegation_valide(session: Session, token: ApiToken, secret: str | None) -> tuple[ApiDelegation, Account] | None:
@@ -95,8 +112,6 @@ def delegation_valide(session: Session, token: ApiToken, secret: str | None) -> 
     if d is None or d.token_id != token.id or not delegation_active(session, d):
         return None
     account = session.get(Account, d.account_id)
-    if account is None or not account.actif or account.token_epoch != d.token_epoch:
-        return None
     if _role(account) not in regles.roles_de(token.roles_delegants):
         return None
     return d, account
@@ -113,6 +128,8 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
     token = session.get(ApiToken, token_id)
     if not jeton_assistant_utilisable(token, account):
         raise HTTPException(404, "Assistant introuvable")
+    # Verrou du compte : deux ouvertures simultanees passent l'une apres l'autre, une seule delegation reste active.
+    session.exec(select(Account.id).where(Account.id == account.id).with_for_update()).one()
     for ancienne in session.exec(select(ApiDelegation).where(
             ApiDelegation.account_id == account.id, ApiDelegation.token_id == token.id,
             ApiDelegation.terminee_le.is_(None))).all():
@@ -123,23 +140,51 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
                       token_epoch=account.token_epoch, cree_le=maintenant,
                       expire_le=min(maintenant + regles.DUREE_DELEGATION, fin_session))
     session.add(d)
-    _valider_transaction(session)
+    session.commit()
     session.refresh(d)
     audit(account.username, "delegation_creee", target=f"delegations/{d.id}",
           detail=f"jeton {token.nom}, expire {d.expire_le:%H:%M:%S}")
     return d, secret
 
 
-def _terminer_delegation(session: Session, d: ApiDelegation) -> int:
+def _terminer_delegation(session: Session, d: ApiDelegation, motif: str = "delegation_terminee") -> int:
     """Termine la delegation et annule ses confirmations en attente. Retourne le nombre de confirmations annulees."""
     d.terminee_le = utcnow()
     session.add(d)
     annulees = 0
-    for conf in session.exec(select(Confirmation).where(Confirmation.delegation_id == d.id,
-                                                       Confirmation.statut == "en_attente").with_for_update()).all():
-        _terminer(session, conf, "annulee", "delegation_terminee")
+    for conf in session.execute(select(Confirmation).where(Confirmation.delegation_id == d.id,
+                                                          Confirmation.statut == "en_attente").with_for_update()).scalars().all():
+        _terminer(session, conf, "annulee", motif)
         annulees += 1
     return annulees
+
+
+def _a_change(obj, attribut: str) -> bool:
+    return inspect(obj).attrs[attribut].history.has_changes()
+
+
+@event.listens_for(SessionOrm, "before_flush")
+def _fin_automatique_des_delegations(session, _contexte, _instances) -> None:
+    """Quel que soit le chemin (deconnexion, revocation des sessions ou du jeton, compte desactive, connexion SSO ou LDAP...),
+    les delegations concernees sont terminees dans la meme transaction et le contenu de leurs confirmations efface tout de
+    suite : il ne reste pas lisible jusqu'a l'expiration."""
+    jtis = {o.jti for o in session.new if isinstance(o, RevokedToken)}
+    comptes = {o.id for o in session.dirty if isinstance(o, Account)
+               and (_a_change(o, "token_epoch") or (_a_change(o, "actif") and not o.actif))}
+    jetons = {o.id for o in session.dirty if isinstance(o, ApiToken) and _a_change(o, "actif") and not o.actif}
+    if not (jtis or comptes or jetons):
+        return
+    with session.no_autoflush:
+        visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), or_(
+            ApiDelegation.jti.in_(jtis), ApiDelegation.account_id.in_(comptes), ApiDelegation.token_id.in_(jetons)))).scalars().all()
+        if visees:   # meme ordre de verrous que proposer et creer_delegation : le compte, puis ses confirmations
+            session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees})).with_for_update()).all()
+        for d in visees:
+            jeton_revoque = d.token_id in jetons
+            annulees = _terminer_delegation(session, d, "delegation_terminee" if jeton_revoque else "session_fermee")
+            _differer(session, "systeme", "delegation_terminee", target=f"delegations/{d.id}",
+                      detail=f"{'jeton revoque' if jeton_revoque else 'session fermee'}, "
+                             f"{annulees} confirmation(s) en attente annulee(s)")
 
 
 def terminer_delegation(session: Session, account: Account, delegation_id: int) -> None:
@@ -148,34 +193,73 @@ def terminer_delegation(session: Session, account: Account, delegation_id: int) 
         raise HTTPException(404, "Delegation introuvable")
     if d.terminee_le is None:
         annulees = _terminer_delegation(session, d)
-        _valider_transaction(session)
+        session.commit()
         audit(account.username, "delegation_terminee", target=f"delegations/{d.id}",
               detail=f"{annulees} confirmation(s) en attente annulee(s)")
 
 
+def _en_cours(account: Account, maintenant: datetime) -> tuple:
+    """Conditions SQL d'une delegation en cours du compte et de son jeton (ApiDelegation joint a ApiToken) : meme regle que
+    _delegation_en_cours, le role delegant etant verifie ensuite par jeton_assistant_utilisable."""
+    return (ApiDelegation.account_id == account.id, ApiDelegation.terminee_le.is_(None), ApiDelegation.expire_le > maintenant,
+            ApiDelegation.token_epoch == account.token_epoch, ApiDelegation.jti.not_in(select(RevokedToken.jti)),
+            ApiToken.actif.is_(True), ApiToken.confirmation_requise.is_(True), ApiToken.expire_le >= maintenant.date())
+
+
 def delegations_actives(session: Session, account: Account) -> int:
-    maintenant = utcnow()
-    return sum(1 for d in session.exec(select(ApiDelegation).where(
-        ApiDelegation.account_id == account.id, ApiDelegation.terminee_le.is_(None), ApiDelegation.expire_le > maintenant)).all()
-        if delegation_active(session, d, maintenant))
+    if not account.actif:
+        return 0
+    jetons = session.exec(select(ApiToken).join(ApiDelegation, ApiDelegation.token_id == ApiToken.id)
+                          .where(*_en_cours(account, utcnow()))).all()
+    return sum(1 for token in jetons if jeton_assistant_utilisable(token, account))
 
 
 # --- Creation par la simulation d'un jeton assistant ---
 
-def entite_de(session: Session, genre: str, systeme: str, contenu: dict) -> int | None:
-    """Entite affichee dans la liste "A valider" : celle demandee, sinon celle de l'element deja lie."""
+def entite_de(session: Session, genre: str, contenu: dict, objet_id: int | None) -> int | None:
+    """Entite affichee dans la liste "A valider" : celle demandee, sinon celle de l'element existant designe par la
+    simulation (deja lie, ou retrouve et a lier)."""
     if contenu.get("entite_code"):
         entite = session.exec(select(Entite).where(Entite.code == contenu["entite_code"])).first()
         return entite.id if entite else None
-    objet = _objet_lie(session, genre, systeme, contenu.get("id_externe") or "")
+    objet = session.get(User if genre == "users" else Asset, objet_id) if objet_id is not None else None
     return objet.entite_id if objet is not None else None
 
 
-def _objet_lie(session: Session, genre: str, systeme: str, cible: str):
-    lien = integration.get_link(session, systeme, OBJET[genre], cible)
-    if lien is None:
-        return None
-    return session.get(User if genre == "users" else Asset, lien.kikan_id)
+def _systeme(token: ApiToken, conf: Confirmation) -> str:
+    return regles.espace_liens(token.source, conf.account_id)
+
+
+# Champs texte d'une operation et longueur gardee (memes limites que integration.py).
+TEXTES = {"users": {"id_externe": 100, "nom": 200, "prenom": 200, "matricule": 50, "email": 200, "service": 100,
+                    "code_poste": 100, "entite_code": 100, "homonyme": 10},
+          "assets": {"id_externe": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
+                     "identifiant_interne": 100, "notes": 500, "entite_code": 100}}
+
+
+def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | None]:
+    """Contenu qu'une personne validera : espaces et sauts de ligne reduits, caracteres invisibles refuses, valeurs de liste
+    sous la graphie du referentiel. Calcule AVANT la simulation, l'empreinte, le stockage et le recapitulatif : la
+    personne voit exactement ce que Kikan ecrira. Retourne (contenu, motif de refus ou None)."""
+    contenu = dict(item)
+    for champ, limite in TEXTES[genre].items():
+        valeur = contenu.get(champ)
+        if not isinstance(valeur, str):
+            continue
+        propre = integration.clean(valeur, limite)
+        if propre and regles.invisible(propre):
+            return contenu, f"Caracteres invisibles ou de controle refuses : {champ}"
+        contenu[champ] = propre
+    if genre == "users":
+        contenu["service"] = nom_actif(session, Service, contenu.get("service")) or contenu.get("service")
+        poste = postes.resoudre(session, contenu.get("code_poste"))
+        contenu["code_poste"] = poste.code if poste is not None else contenu.get("code_poste")
+    else:
+        contenu["type"] = nom_actif(session, AssetType, contenu.get("type")) or contenu.get("type")
+        catalogue = AssetCatalog(session)
+        contenu["marque"] = catalogue.canon_marque(contenu.get("marque"))
+        contenu["modele"] = catalogue.canon_modele(contenu.get("marque"), contenu.get("modele"))
+    return contenu, None
 
 
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
@@ -185,19 +269,26 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     maintenant = utcnow()
     cible = contenu["id_externe"]
     operation = regles.operation_de(genre, resultat_simule)
-    for ancienne in session.exec(select(Confirmation).where(
-            Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
-            Confirmation.statut == "en_attente").with_for_update()).all():
-        if regles.genre_de(ancienne.operation) == genre:
-            _terminer(session, ancienne, "annulee", "remplacee")
+    objet_id = None if resultat_simule == "cree" else objet_id
+    # Verrou du compte : le plafond est compte sans course entre deux simulations simultanees.
+    session.exec(select(Account.id).where(Account.id == account.id).with_for_update()).one()
+    remplacees = [c for c in session.exec(select(Confirmation).where(
+        Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
+        Confirmation.statut == "en_attente").with_for_update()).all() if regles.genre_de(c.operation) == genre]
+    en_attente = session.exec(select(func.count()).select_from(Confirmation).where(
+        Confirmation.account_id == account.id, Confirmation.statut == "en_attente", Confirmation.expire_le > maintenant)).one()
+    if en_attente - len(remplacees) >= regles.MAX_EN_ATTENTE:
+        session.rollback()
+        raise HTTPException(429, TROP_EN_ATTENTE)
+    for ancienne in remplacees:
+        _terminer(session, ancienne, "annulee", "remplacee")
     conf = Confirmation(
         id=secrets.token_hex(16), token_id=token.id, delegation_id=delegation.id, account_id=account.id, jti=delegation.jti,
-        operation=operation, cible=cible, entite_id=entite_de(session, genre, token.source, contenu), contenu=contenu,
+        operation=operation, cible=cible, entite_id=entite_de(session, genre, contenu, objet_id), contenu=contenu,
         empreinte=regles.empreinte(operation, cible, contenu, version_contrat), version_contrat=version_contrat,
-        resultat=resultat_simule, objet_id=None if resultat_simule == "cree" else objet_id, cree_le=maintenant,
-        expire_le=maintenant + regles.DUREE_CONFIRMATION)
+        resultat=resultat_simule, objet_id=objet_id, cree_le=maintenant, expire_le=maintenant + regles.DUREE_CONFIRMATION)
     session.add(conf)
-    _valider_transaction(session)
+    session.commit()
     session.refresh(conf)
     audit(f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
           detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, expire {conf.expire_le:%H:%M:%S}")
@@ -206,9 +297,15 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
 
 # --- Etats ---
 
+def _effacer(conf: Confirmation) -> None:
+    """Fin de l'attente : contenu et cible (identifiant externe, parfois nominatif) effaces tout de suite ; seul reste
+    l'enregistrement technique (operation, statut, empreinte)."""
+    conf.contenu, conf.cible, conf.termine_le = None, "", utcnow()
+
+
 def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | None = None) -> None:
-    """Fin de l'attente : le contenu (donnees de salarie) est efface tout de suite, seul reste l'enregistrement technique."""
-    conf.statut, conf.motif, conf.contenu, conf.termine_le = statut, motif, None, utcnow()
+    conf.statut, conf.motif = statut, motif
+    _effacer(conf)
     session.add(conf)
     if statut == "expiree":
         _differer(session, "systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
@@ -221,8 +318,7 @@ def _a_jour(session: Session, conf: Confirmation) -> None:
     if conf.statut != "en_attente":
         return
     maintenant = utcnow()
-    d = session.get(ApiDelegation, conf.delegation_id)
-    if maintenant < conf.expire_le and d is not None and delegation_active(session, d, maintenant):
+    if maintenant < conf.expire_le and _delegation_en_cours(session, session.get(ApiDelegation, conf.delegation_id), maintenant):
         return
     # Un clic peut etre en cours : attendre son verrou et relire avant de decider, pour ne jamais ecraser "validee".
     conf = session.exec(select(Confirmation).where(Confirmation.id == conf.id).with_for_update()
@@ -230,16 +326,17 @@ def _a_jour(session: Session, conf: Confirmation) -> None:
     if conf is not None and conf.statut == "en_attente":
         _terminer(session, conf, "expiree" if maintenant >= conf.expire_le else "annulee",
                   None if maintenant >= conf.expire_le else "delegation_terminee")
-    _valider_transaction(session)
+    session.commit()
 
 
 def _de_ce_compte(session: Session, conf_id: str, account: Account, *, verrou: bool = False) -> Confirmation:
-    """La confirmation n'existe que pour son delegant : 404 identique pour un autre compte et pour un identifiant inconnu."""
-    stmt = select(Confirmation).where(Confirmation.id == conf_id)
+    """La confirmation n'existe que pour son delegant : 404 identique pour un autre compte et pour un identifiant inconnu.
+    Le compte fait partie de la requete (verrouillee ou non) : rien n'est lu ni verrouille pour un autre compte."""
+    stmt = select(Confirmation).where(Confirmation.id == conf_id, Confirmation.account_id == account.id)
     conf = session.exec(stmt.with_for_update() if verrou else stmt).first()
-    if conf is None or conf.account_id != account.id:
-        if conf is not None:
-            audit(account.username, "confirmation_acces_refuse", target=f"confirmations/{conf.id}", status=404,
+    if conf is None:
+        if session.exec(select(Confirmation.id).where(Confirmation.id == conf_id)).first() is not None:
+            audit(account.username, "confirmation_acces_refuse", target=f"confirmations/{conf_id}", status=404,
                   detail="confirmation d'un autre compte")
         raise HTTPException(404, INTROUVABLE)
     return conf
@@ -257,8 +354,9 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
     if objet is None or not compute_scope(session, account).allows(objet.entite_id):
         return None
     entite = session.get(Entite, objet.entite_id) if objet.entite_id else None
+    lien = integration.link_of(session, _systeme(token, conf), OBJET[genre], objet.id) if token is not None else None
     valeurs = {champ: getattr(objet, champ, None) for champ, _ in regles.CHAMPS[genre]}
-    valeurs.update(id_externe=conf.cible, entite_code=entite.code if entite else None, homonyme=None)
+    valeurs.update(id_externe=lien.externe_id if lien else None, entite_code=entite.code if entite else None, homonyme=None)
     return valeurs
 
 
@@ -285,19 +383,21 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
 
 def a_valider(session: Session, account: Account) -> list[dict]:
     """Liste personnelle "A valider" : operation, entite, assistant, heures ; aucune donnee de salarie."""
+    if not account.actif:
+        return []
     maintenant = utcnow()
-    lignes = []
-    for conf in session.exec(select(Confirmation).where(Confirmation.account_id == account.id, Confirmation.statut == "en_attente",
-                                                        Confirmation.expire_le > maintenant).order_by(Confirmation.cree_le)).all():
-        d = session.get(ApiDelegation, conf.delegation_id)
-        if d is None or not delegation_active(session, d, maintenant):
-            continue
-        token = session.get(ApiToken, conf.token_id)
-        entite = session.get(Entite, conf.entite_id) if conf.entite_id else None
-        lignes.append({"id": conf.id, "numero": regles.numero(conf.id), "operation": conf.operation,
-                       "libelle": regles.OPERATIONS.get(conf.operation, conf.operation), "entite": entite.nom if entite else None,
-                       "propose_par": token.nom if token else None, "cree_le": conf.cree_le, "expire_le": conf.expire_le})
-    return lignes
+    lignes = session.exec(
+        select(Confirmation, ApiToken, Entite.nom)
+        .join(ApiDelegation, ApiDelegation.id == Confirmation.delegation_id)
+        .join(ApiToken, ApiToken.id == ApiDelegation.token_id)
+        .outerjoin(Entite, Entite.id == Confirmation.entite_id)
+        .where(*_en_cours(account, maintenant), Confirmation.account_id == account.id, Confirmation.statut == "en_attente",
+               Confirmation.expire_le > maintenant)
+        .order_by(Confirmation.cree_le)).all()
+    return [{"id": conf.id, "numero": regles.numero(conf.id), "operation": conf.operation,
+             "libelle": regles.OPERATIONS.get(conf.operation, conf.operation), "entite": entite_nom,
+             "propose_par": token.nom, "cree_le": conf.cree_le, "expire_le": conf.expire_le}
+            for conf, token, entite_nom in lignes if jeton_assistant_utilisable(token, account)]
 
 
 def vue_assistant(session: Session, conf_id: str, token: ApiToken, delegation: ApiDelegation | None) -> dict:
@@ -324,7 +424,7 @@ class Clic:
 def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> None:
     if verdict.statut:
         _terminer(session, conf, verdict.statut, verdict.motif)
-        _valider_transaction(session)
+        session.commit()
     message = MESSAGES.get(verdict.motif) or MESSAGES.get(verdict.code, INTROUVABLE)
     raise HTTPException(verdict.code, message)
 
@@ -340,7 +440,7 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
     ecrire = integration.upsert_user if genre == "users" else integration.upsert_asset
     point = session.begin_nested()
     try:
-        resultat = ecrire(session, token.source, portee, item, strict=True)   # jamais de mode souple pour un assistant
+        resultat = ecrire(session, _systeme(token, conf), portee, item, strict=True)   # jamais de mode souple pour un assistant
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         return {"resultat": "refuse", "id": None}
@@ -365,8 +465,7 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
         if jeton_assistant_utilisable(token, account) else frozenset()
     verdict = regles.verdict_clic(
         statut=conf.statut, expire_le=conf.expire_le, maintenant=maintenant, jti_confirmation=conf.jti, jti_session=clic.jti,
-        delegation_active=delegation is not None and delegation_active(session, delegation, maintenant)
-        and delegation.token_epoch == account.token_epoch,
+        delegation_active=delegation is not None and delegation_active(session, delegation, maintenant),
         empreinte_stockee=conf.empreinte, empreinte_envoyee=clic.empreinte,
         empreinte_recalculee=regles.empreinte(conf.operation, conf.cible, conf.contenu or {}, conf.version_contrat),
         droit_present=regles.DROIT_ECRITURE[genre] in droits)
@@ -376,9 +475,9 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     if resultat.get("id") is None:
         _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
     conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
-    conf.contenu, conf.termine_le = None, utcnow()
+    _effacer(conf)
     session.add(conf)
-    _valider_transaction(session)
+    session.commit()
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     audit(acteur, f"api_{genre}_import", target=f"{genre}/{conf.reference}", ip=clic.ip, confirme_par=account.username,
           detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}")
@@ -399,7 +498,7 @@ def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool,
         _refuser(session, conf, regles.Verdict(409))
     token = session.get(ApiToken, conf.token_id)
     _terminer(session, conf, "refusee")
-    _valider_transaction(session)
+    session.commit()
     action = "confirmation_signalee" if signaler else "confirmation_refusee"
     detail = f"operation {conf.operation}, empreinte {conf.empreinte[:8]}"
     audit(f"api:{token.nom}" if token else "api", action, target=f"confirmations/{conf.id}", status=200, ip=ip,
@@ -457,5 +556,5 @@ def purger(session: Session, maintenant: datetime | None = None) -> dict:
     session.flush()
     for d in session.exec(select(ApiDelegation).where(ApiDelegation.expire_le < limite)).all():
         session.delete(d)
-    _valider_transaction(session)
+    session.commit()
     return {"expirees": expirees, "supprimees": supprimees}
