@@ -34,7 +34,7 @@ sys.path.insert(0, "/app")
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
-TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites")
+TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites", "postes")
 fails = 0
 
 
@@ -130,7 +130,7 @@ s, me, _ = j("GET", "/v1/me", token=GLOBAL)
 show("GET /v1/me annonce le droit referentiels_lecture", s == 200 and "referentiels_lecture" in me.get("droits", []), me)
 
 print("== Types inconnus : 404 ==")
-for type_ in ("postes", "SERVICES", "services%00", "services%3Bdrop", "x" * 300, "%2E%2E"):
+for type_ in ("poste", "POSTES", "SERVICES", "services%00", "services%3Bdrop", "x" * 300, "%2E%2E"):
     s, r, _ = ref(type_, GLOBAL)
     show(f"type inconnu {type_[:20]!r} : 404 sans detail interne", s == 404 and r == {"detail": "Referentiel inconnu"}, (s, r))
 
@@ -140,7 +140,8 @@ for type_ in TYPES:
     s, r, h = ref(type_, GLOBAL)
     lus[type_] = (r, h)
     forme = (s == 200 and isinstance(r, dict) and set(r) == {"type", "version", "elements"} and r["type"] == type_
-             and all(set(e) == {"code", "libelle", "alias"} and e["alias"] == [] and e["code"] for e in r["elements"]))
+             and all(set(e) == {"code", "libelle", "alias"} and (type_ == "postes" or e["alias"] == []) and e["code"]
+                     for e in r["elements"]))
     show(f"{type_} : 200, forme {{type, version, elements: [code, libelle, alias]}}", forme, (s, str(r)[:120]))
     show(f"{type_} : ETag = version entre guillemets, jamais en cache partage", h.get("etag") == f'"{r["version"]}"'
          and h.get("cache-control") == "no-store", (h.get("etag"), h.get("cache-control")))

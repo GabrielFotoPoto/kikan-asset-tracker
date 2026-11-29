@@ -21,6 +21,7 @@ Une brique (ou un assistant) lit la liste avant d'ecrire, puis la relit avec If-
 La version est l'empreinte du contenu renvoye : elle change a chaque modification de la liste (ajout, renommage,
 desactivation, ordre) sans colonne de date ni migration, et elle differe d'un perimetre a l'autre pour les entites.
 Aucune donnee personnelle : des noms de listes de parametrage et des codes d'entite seulement.
+Postes (lot 0b-2) : liste fermee ; ses alias regroupent les autres noms du poste et ses anciens codes.
 """
 import hashlib
 import json
@@ -29,19 +30,20 @@ from typing import TYPE_CHECKING
 
 from sqlmodel import Session, select
 
+from . import postes
 from .models import AssetType, BesoinCategorie, Entite, Service, TicketNature
 
 if TYPE_CHECKING:   # annotation seulement : scope importe la configuration (secret), inutile aux tests unitaires
     from .scope import Scope
 
-TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites")
+TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites", "postes")
 MAX_LIBELLE = 100       # longueur maximale d'une valeur de liste souple (catalogs.MAX_NAME)
 LONGUEUR_VERSION = 20   # caracteres hexadecimaux (80 bits) : largement assez pour distinguer deux etats d'une liste
 
 
-def element(code: str, libelle: str) -> dict:
-    """Element du contrat : code a renvoyer tel quel dans les ecritures, libelle a afficher, autres graphies (vide)."""
-    return {"code": code, "libelle": libelle, "alias": []}
+def element(code: str, libelle: str, alias: list[str] | None = None) -> dict:
+    """Element du contrat : code a renvoyer tel quel dans les ecritures, libelle a afficher, autres graphies (postes seulement)."""
+    return {"code": code, "libelle": libelle, "alias": list(alias or [])}
 
 
 def par_nom(rows) -> list[dict]:
@@ -93,4 +95,6 @@ def lister(session: Session, type_: str, scope: "Scope") -> list[dict] | None:
     if type_ == "entites":
         rows = session.exec(select(Entite).where(Entite.actif == True).order_by(Entite.code)).all()  # noqa: E712
         return [element(e.code, e.nom) for e in rows if scope.allows(e.id)]
+    if type_ == "postes":
+        return [element(p.code, p.libelle, p.alias) for p in postes.actifs(session)]
     return None

@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Optional
 
 from pydantic import NaiveDatetime, field_validator
-from sqlalchemy import ForeignKey, Index, Integer, UniqueConstraint, func, literal_column, text
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, func, literal_column, text
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -123,6 +123,9 @@ class User(UserBase, table=True):
                             postgresql_where=text("matricule IS NOT NULL AND matricule <> ''")),)
     id: Optional[int] = Field(default=None, primary_key=True)
     compteur_documents: int = 0       # numero du dernier document scelle de ce salarie (jamais reutilise)
+    # Poste occupe (lot 0b-2) : code de la liste fermee `postes`, facultatif. La cle etrangere suit un changement de code.
+    code_poste: Optional[str] = Field(default=None, sa_column=Column(
+        String(30), ForeignKey("postes.code", onupdate="CASCADE", ondelete="RESTRICT"), index=True, nullable=True))
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
 
@@ -327,6 +330,21 @@ class Service(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     nom: str = Field(index=True)
     actif: bool = True
+
+
+class Poste(SQLModel, table=True):
+    """Poste de la liste fermee (lot 0b-2) : gere par le role informatique, jamais cree a la saisie ni par l'API.
+
+    code : cle des echanges (API, script AD, guide LLM), [A-Z0-9-] ; un changement de code garde l'ancien en alias.
+    alias : autres noms du poste et anciens codes, acceptes a la recherche et en ecriture. Desactive plutot que supprime."""
+    __tablename__ = "postes"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    code: str = Field(sa_column=Column(String(30), unique=True, index=True, nullable=False))
+    libelle: str = Field(max_length=100)
+    alias: Optional[list] = Field(default=None, sa_column=Column(JSON))
+    actif: bool = True
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    maj_le: NaiveDatetime = Field(default_factory=utcnow)
 
 
 class Account(SQLModel, table=True):
