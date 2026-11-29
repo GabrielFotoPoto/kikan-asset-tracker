@@ -21,9 +21,12 @@ Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/signature_check.py
 
 Cree des donnees ZZSG et un compte sec_sigrh (nettoyage : tests/cleanup_test_data.sql).
+Chaine de certification : remplace le temps du test la cle, le certificat et la chaine de KIKAN_CERT_DIR par une AC fictive,
+puis remet les originaux (copies *.avant-test sur le volume pendant le test, supprimees ensuite).
 Code de sortie 1 si un test echoue.
 """
 import base64
+import datetime
 import hashlib
 import io
 import json
@@ -236,6 +239,143 @@ s, u2b = j("GET", f"/users/{u2['id']}")
 show("le salarie passe en 'sorti' apres la restitution signee", u2b.get("statut") == "sorti", u2b.get("statut"))
 s, pdf2 = call("GET", rs["ged_reference"] and f"/assignments/{asg2['id']}/document", token=ADM)
 show("la remise signee de ce salarie reste consultable", s == 200 and pdf2[:4] == b"%PDF")
+
+print("== Chaine de certification du scellement (AC fictive) ==")
+from app import signing  # noqa: E402
+from cryptography import x509 as cx509  # noqa: E402
+from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
+from cryptography.x509.oid import NameOID  # noqa: E402
+
+
+def nom_fictif(cn):
+    return cx509.Name([cx509.NameAttribute(NameOID.COMMON_NAME, cn),
+                       cx509.NameAttribute(NameOID.ORGANIZATION_NAME, "Organisation fictive ZZSG")])
+
+
+def cle_fictive():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def cert_fictif(cn, cle, emetteur=None, cle_emetteur=None, ac=False):
+    """Certificat fictif ; sans emetteur, il est auto-signe."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cle_emetteur = cle_emetteur or cle
+    usage = cx509.KeyUsage(digital_signature=not ac, content_commitment=not ac, key_encipherment=False,
+                           data_encipherment=False, key_agreement=False, key_cert_sign=ac, crl_sign=ac,
+                           encipher_only=False, decipher_only=False)
+    return (cx509.CertificateBuilder().subject_name(nom_fictif(cn)).issuer_name(nom_fictif(emetteur or cn))
+            .public_key(cle.public_key()).serial_number(cx509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=365))
+            .add_extension(cx509.BasicConstraints(ca=ac, path_length=None), critical=True)
+            .add_extension(usage, critical=True)
+            .add_extension(cx509.SubjectKeyIdentifier.from_public_key(cle.public_key()), critical=False)
+            .add_extension(cx509.AuthorityKeyIdentifier.from_issuer_public_key(cle_emetteur.public_key()), critical=False)
+            .sign(cle_emetteur, hashes.SHA256()))
+
+
+def pem(*certs):
+    return b"".join(c.public_bytes(serialization.Encoding.PEM) for c in certs)
+
+
+def empreinte(cert):
+    return cert.fingerprint(hashes.SHA256())
+
+
+def ecrire(chemin, contenu, mode=0o644):
+    fd = os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(contenu)
+    os.chmod(chemin, mode)
+
+
+def pdf_scelle_neuf(n):
+    """Remise neuve signee (donnees ZZSG) ; renvoie le PDF scelle ou None."""
+    _, _, a = new_assignment("Chaine", f"Sceau{n}", f"ZZSGC{n}", f"ZZSG-SNC{n}")
+    s, _ = j("POST", f"/assignments/{a['id']}/sign", SIGN_OK)
+    s2, doc = call("GET", f"/assignments/{a['id']}/document", token=ADM)
+    return doc if s == 201 and s2 == 200 and doc[:4] == b"%PDF" else None
+
+
+def certs_du_pdf(doc):
+    """Signature du PDF et empreintes SHA-256 des certificats embarques dans la structure CMS."""
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    sg = PdfFileReader(io.BytesIO(doc)).embedded_signatures[0]
+    return sg, {c.chosen.sha256 for c in sg.signed_data["certificates"]}
+
+
+def chaine_etat():
+    s, et = j("GET", "/parametres/etat")
+    return et if s == 200 else {}
+
+
+FICHIERS = (signing.KEY_PATH, signing.CERT_PATH, signing.CHAIN_PATH)
+# Originaux gardes en memoire ET copies sur le volume (recuperables a la main si le test est interrompu).
+origine = {p: open(p, "rb").read() for p in FICHIERS if os.path.exists(p)}
+for p, contenu in origine.items():
+    ecrire(p + ".avant-test", contenu, 0o600)
+try:
+    if os.path.exists(signing.CHAIN_PATH):
+        os.remove(signing.CHAIN_PATH)
+    et = chaine_etat()
+    show("sans fichier de chaine : etat 'absente', certificat auto-signe (comportement inchange)",
+         et.get("chaine") == {"etat": "absente", "certificats": 0, "emetteurs": [], "message": None}
+         and et["certificat"]["auto_signe"] is True, et.get("chaine"))
+    show("sans fichier de chaine : le PDF scelle ne contient que le certificat de scellement",
+         len(certs_du_pdf(pdf)[1]) == 1)
+
+    k_racine, k_inter, k_sceau = cle_fictive(), cle_fictive(), cle_fictive()
+    racine = cert_fictif("AC Racine ZZSG", k_racine, ac=True)
+    inter = cert_fictif("AC Intermediaire ZZSG", k_inter, "AC Racine ZZSG", k_racine, ac=True)
+    sceau = cert_fictif("Kikan Seal ZZSG", k_sceau, "AC Intermediaire ZZSG", k_inter)
+    ecrire(signing.KEY_PATH, k_sceau.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                   serialization.NoEncryption()), 0o600)
+    ecrire(signing.CERT_PATH, pem(sceau))
+    ecrire(signing.CHAIN_PATH, pem(inter, racine))
+    et = chaine_etat()
+    show("certificat emis par l'AC fictive : non auto-signe, emetteur = intermediaire",
+         et.get("certificat", {}).get("auto_signe") is False and "AC Intermediaire ZZSG" in et["certificat"]["emetteur"],
+         et.get("certificat"))
+    show("chaine presente : etat 'valide', 2 certificats d'AC nommes",
+         et.get("chaine", {}).get("etat") == "valide" and et["chaine"]["certificats"] == 2
+         and "AC Racine ZZSG" in et["chaine"]["emetteurs"][1], et.get("chaine"))
+    doc = pdf_scelle_neuf(1)
+    show("PDF scelle avec la chaine", doc is not None)
+    sg, embarques = certs_du_pdf(doc)
+    show("le PDF embarque le certificat de scellement, l'intermediaire et la racine",
+         embarques == {empreinte(sceau), empreinte(inter), empreinte(racine)}, len(embarques))
+    from asn1crypto import x509 as ax509
+    from pyhanko.sign.validation import validate_pdf_signature
+    from pyhanko_certvalidator import ValidationContext
+    vc = ValidationContext(trust_roots=[ax509.Certificate.load(racine.public_bytes(serialization.Encoding.DER))])
+    st = validate_pdf_signature(sg, vc)
+    show("validation PAdES avec la seule racine de confiance : intacte, valide, approuvee (intermediaire lu dans le PDF)",
+         st.intact and st.valid and st.trusted, st.summary())
+
+    ecrire(signing.CHAIN_PATH, b"-----BEGIN CERTIFICATE-----\nZZSG-pas-un-certificat\n-----END CERTIFICATE-----\n")
+    ch = chaine_etat().get("chaine", {})
+    show("fichier de chaine invalide : etat 'invalide' avec un motif, sans le contenu du fichier",
+         ch.get("etat") == "invalide" and "illisible" in ch.get("message", "") and "ZZSG-pas" not in ch["message"], ch)
+    doc = pdf_scelle_neuf(2)
+    show("fichier de chaine invalide : le scellement continue avec le certificat seul",
+         doc is not None and certs_du_pdf(doc)[1] == {empreinte(sceau)})
+
+    ecrire(signing.CHAIN_PATH, pem(cert_fictif("AC Autre ZZSG", cle_fictive(), ac=True)))
+    ch = chaine_etat().get("chaine", {})
+    show("chaine d'une autre AC : etat 'invalide', l'AC emettrice attendue est nommee",
+         ch.get("etat") == "invalide" and "AC Intermediaire ZZSG" in ch.get("message", ""), ch)
+finally:
+    for p in FICHIERS:
+        if p in origine:
+            ecrire(p, origine[p], 0o600 if p == signing.KEY_PATH else 0o644)
+        elif os.path.exists(p):
+            os.remove(p)
+    for p in origine:
+        os.remove(p + ".avant-test")
+et = chaine_etat()
+show("certificat d'origine remis en place", et.get("certificat", {}).get("empreinte_sha256")
+     == cx509.load_pem_x509_certificate(origine[signing.CERT_PATH]).fingerprint(hashes.SHA256()).hex()
+     and et["chaine"]["etat"] == ("valide" if signing.CHAIN_PATH in origine else "absente"))
 
 call("PUT", f"/auth/accounts/{rh_id}", {"actif": False}, ADM)
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")

@@ -491,7 +491,8 @@ La page **Paramétrage** (informatique) regroupe :
   signature : le modifier ne change aucun document existant.
 - **État du scellement** (lecture seule) : certificat (sujet, validité, empreinte), autorité de temps, signature
   manuscrite obligatoire, stockage et limites. Ces réglages restent dans le déploiement (`.env`), car ils touchent à la
-  valeur probante des documents.
+  valeur probante des documents. Le certificat auto-signé se remplace par un certificat d'AC avec sa chaîne, embarquée dans
+  chaque PDF scellé (procédure dans [docs/INSTALLATION.md](docs/INSTALLATION.md), étape 8).
 
 Les chartes, les applications, le stockage, la rétention RGPD et les comptes ont leur propre page.
 
@@ -696,7 +697,7 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
   paginé côté serveur (D7, **fait**), multi-organisations (D1), interface multilingue (D2), API publique (D3), webhooks (D4).
 - **Sécurité et exploitation, en continu** : révocation des sessions (E4, **fait**), intégration continue, Dependabot et images
   publiées (E5, **fait**), sauvegarde et restauration (E7, **fait**), intégrité des données (E9, **fait**), durcissement du journal et de la
-  purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2), journal d'audit chaîné (E3),
+  purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2 ; la chaîne de certification embarquée et la procédure de remplacement sont **faites**), journal d'audit chaîné (E3),
   tests unitaires et d'interface (E6 ; les suites d'intégration dans une pile séparée sont **faites**, les premiers tests unitaires du backend avec pytest aussi), accessibilité (E8 ; le thème sombre est **fait**).
 - **Parcours guidés** (SPEC §6.3bis) : parcours de départ guidé (lot 1, **fait**), matériel non restitué et clôture de départ sans matériel (lot 1bis, **fait**).
 - **v0.9 - gestion de tickets native et portail salarié** (milestone `v0.9 - Tickets`, détail dans [docs/TICKETS.md](docs/TICKETS.md)) : socle tickets natif IT (G1, `#175`, **fait**), événements et escalade en incident de sécurité (G2, `#176`, **fait**), gestion transversale des pièces jointes et stockage dédié (G3, `#177`, **fait**), portail salarié `demandeur` et comptes locaux (G4a, `#178`, **fait**), extension SSO Entra ID pour les salariés (G4b, `#181`, **fait**), statistiques et KPI (G6, `#180`, **fait**), API d'intégration tickets et passerelle e-mail documentée (G7, `#182`, **fait**), connecteur Active Directory local LDAPS (G5, `#179`, **fait**). Chaque lot livre sa propre purge RGPD.

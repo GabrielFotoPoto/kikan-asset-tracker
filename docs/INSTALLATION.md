@@ -145,6 +145,60 @@ Par défaut dans le volume Docker `kikan_archive`. On peut les déposer ailleurs
 Le PDF est toujours écrit d'abord en local, déposé, relu et **comparé par empreinte SHA-256** ; si le stockage distant est indisponible, la signature réussit et le dépôt est repris plus tard.
 La page **Stockage** teste la connexion et permet de copier les documents vers un nouveau moteur.
 
+### Remplacer le certificat de scellement auto-signé par un certificat d'AC, avec sa chaîne
+
+Au premier scellement, Kikan crée un certificat **auto-signé** dans le volume `kikan_certs` : les PDF sont intègres (toute modification
+invalide le sceau), mais un lecteur PDF affiche une signature « d'identité inconnue ». Pour une valeur probante reconnue, remplacez-le par un
+certificat émis par une autorité de certification (AC interne de l'organisation ou AC du commerce) et déposez sa **chaîne** : elle est alors
+embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine valide la signature sans rien installer d'autre.
+
+1. **Demander le certificat** : un certificat de cachet ou de signature de documents (usages de clé `digitalSignature` et `nonRepudiation`),
+   pas un certificat de serveur web. Préparez trois fichiers **PEM** dans un dossier temporaire du serveur, par exemple `nouveau-sceau/` :
+
+   | Fichier | Contenu | Droits |
+   |---|---|---|
+   | `kikan-key.pem` | la clé privée, non chiffrée | `0600` (lisible par l'API seule) |
+   | `kikan-cert.pem` | le certificat de scellement seul | `0644` |
+   | `kikan-chain.pem` | facultatif, recommandé : les AC intermédiaires puis la racine, **certificats seulement** | `0644` |
+
+   Depuis un fichier PKCS#12 (`.p12` ou `.pfx`) remis par l'AC :
+
+   ```bash
+   openssl pkcs12 -in sceau.p12 -nocerts -nodes -out nouveau-sceau/kikan-key.pem
+   openssl pkcs12 -in sceau.p12 -clcerts -nokeys -out nouveau-sceau/kikan-cert.pem
+   openssl pkcs12 -in sceau.p12 -cacerts -nokeys -out nouveau-sceau/kikan-chain.pem
+   # la cle et le certificat doivent aller ensemble : les deux empreintes doivent etre identiques
+   openssl x509 -in nouveau-sceau/kikan-cert.pem -noout -pubkey | openssl sha256
+   openssl pkey -in nouveau-sceau/kikan-key.pem -pubout | openssl sha256
+   ```
+
+   Le fichier de chaîne part dans chaque PDF : il ne doit **jamais** contenir de clé privée (Kikan le refuse s'il en trouve une).
+2. **Sauvegarde** : la sauvegarde chiffrée (étape 9) contient déjà tout le volume `kikan_certs` (clé, certificat et chaîne). Lancez-en une
+   juste avant le remplacement pour pouvoir revenir en arrière. Les PDF déjà scellés restent valides : chacun embarque le certificat qui l'a scellé.
+3. **Copier les fichiers dans le volume** (le conteneur de l'API est en lecture seule, on passe par un conteneur jetable) :
+
+   ```bash
+   docker compose stop api
+   VOL=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/certs"}}{{.Name}}{{end}}{{end}}' kikan-api)
+   docker run --rm -v "$VOL:/certs" -v "$PWD/nouveau-sceau:/src:ro" alpine:3.20 sh -c 'cp /src/kikan-*.pem /certs/ && chown 10001:10001 /certs/kikan-*.pem && chmod 600 /certs/kikan-key.pem && chmod 644 /certs/kikan-cert.pem /certs/kikan-chain.pem'
+   docker compose start api
+   ```
+
+   Remplacez `kikan-api` par `<KIKAN_PREFIX>-api` si vous avez changé le préfixe ; sans fichier de chaîne, retirez `/certs/kikan-chain.pem`
+   de la commande `chmod`. Effacez ensuite le dossier `nouveau-sceau/` (il contient la clé privée en clair).
+4. **Contrôler** dans **Paramétrage > Etat du scellement** : l'émetteur est votre AC et le badge « auto-signe » a disparu.
+
+   ![Etat du scellement avec un certificat émis par une AC (certificat fictif)](captures/parametrage-etat-scellement.png)
+
+   L'état de la chaîne est rendu par `GET /api/parametres/etat` (champ `chaine` : `absente`, `valide` avec le nombre de certificats, ou
+   `invalide` avec le motif). Une chaîne illisible ou qui ne correspond pas au certificat (AC émettrice absente, certificat en trop,
+   AC expirée) est **ignorée** : les PDF restent scellés avec le certificat seul, et l'API l'écrit dans ses journaux au démarrage et au
+   premier scellement (`docker compose logs api | grep -i chaine`), sans jamais citer la clé ni le contenu du fichier.
+5. **Vérifier un document** : signez une remise de test et ouvrez le PDF dans un lecteur PDF d'un poste qui fait confiance à la racine
+   (racine interne déployée sur les postes, ou AC reconnue par le lecteur) : la signature doit apparaître valide et approuvée.
+
+Retour arrière : restaurer le volume `kikan_certs` depuis la sauvegarde, ou recopier les anciens fichiers de la même façon.
+
 ## 9. Sauvegarde (à faire dès le premier jour)
 
 Kikan fournit une sauvegarde **chiffrée** (base, PDF scellés locaux, clés, certificat, `.env`). Elle se met en place en quatre commandes ; le détail,
@@ -203,6 +257,7 @@ Ou procéder manuellement :
 | « Mot de passe oublié ? » n'apparaît pas | e-mails non configurés, ou `KIKAN_PUBLIC_URL` vide | Paramétrage > E-mails, et `.env` |
 | Plus aucun administrateur ne peut se connecter | mot de passe perdu | `docker compose exec api python -m app.reset_admin <identifiant> [--activer]` (mot de passe provisoire affiché une fois) |
 | Avertissement du navigateur | certificat auto-signé | normal en local ; installer le certificat de l'organisation (étape 6) |
+| Signature d'« identité inconnue » dans le lecteur PDF | certificat de scellement auto-signé, ou chaîne absente ou ignorée | remplacer le certificat de scellement et déposer sa chaîne (étape 8) ; état dans Paramétrage et dans les journaux de l'API |
 | Un utilisateur est déconnecté trop vite | durée de session | Paramétrage (authentification) ou `KIKAN_TOKEN_TTL_MIN` (minutes) |
 | Trop de tentatives de connexion | limite anti-force-brute (5 échecs par compte, 15 minutes) | attendre, ou voir les journaux (`login_bloque`) |
 | Le PDF n'apparaît pas sur le partage | partage indisponible : le dépôt est repris plus tard | page **Stockage** : test de connexion puis « Reprendre » |
