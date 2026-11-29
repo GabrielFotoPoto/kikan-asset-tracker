@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.6.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.7.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -12,7 +12,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.
 - Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte. Poste absent : `POST /v1/referentiels/postes/demandes` (202, `id`), puis relire `GET /v1/referentiels/postes/demandes/{id}` (en_attente, acceptee avec `code_poste`, refusee avec `commentaire`) ; jamais de nom de salarie dans `motif`.
 - Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, `message` "Valeur hors referentiel : service") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). Envoyer seulement des codes lus dans le referentiel.
-- Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute (attendre une minute).
+- Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute, 503 service surcharge : attendre le delai de l'en-tete `Retry-After` (secondes) puis reessayer ; avant de rejouer une ecriture sans `id_externe` (statut, commentaire), relire l'etat : elle a pu aboutir.
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
 - Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. Droits et perimetre = ceux du jeton ET de cette personne. Ses `id_externe` lui sont propres (ceux d'un collegue ou d'un autre systeme n'y existent pas : retrouver la fiche par matricule, e-mail ou numero de serie). Demande de poste : faite pour cette personne, relue seulement par elle, 10 en attente au plus (429).
 - Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. `PUT /v1/users/{id_externe}` ou `PUT /v1/assets/{id_externe}` avec `?dry_run=true` renvoie `confirmation` (`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire `GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. Le contenu est normalise avant le recapitulatif (espaces reduits, graphie du referentiel) ; caractere invisible ou de controle = `refuse`. Fiche existante retrouvee : operation `users.lier` (seuls ses champs vides sont completes, une valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).
@@ -57,25 +57,25 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 
 METHODE chemin | droit | entree | sortie | erreurs : role
 
-- GET /v1/assets | assets_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [AssetOut] | 401 403 422 429 : Lister le materiel du perimetre (pagine)
-- POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)
-- PUT /v1/assets/{id_externe} | assets_ecriture | ?dry_run:bool=false AssetPut | 200 ResultatElement | 401 403 422 429 : Creer ou mettre a jour un materiel (idempotent par id_externe)
-- GET /v1/confirmations/{confirmation_id} | tout jeton | - | 200 ConfirmationStatutOut | 401 404 422 429 : Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic). Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture.
-- GET /v1/me | tout jeton | - | 200 MeOut | 401 422 429 : Identite, droits et perimetre du jeton
-- POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
-- GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit). Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.
-- GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
-- GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 : Lister les tickets du perimetre (pagine, filtres)
-- GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 : Natures de ticket actives
-- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange.
-- GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 : Lire un ticket et ses commentaires
-- POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 : Ajouter un commentaire (interne : droit tickets_interne en plus)
-- GET /v1/tickets/{reference}/pieces-jointes | tickets_lecture | - | 200 [PieceJointeOut] | 401 403 404 422 429 : Lister les pieces jointes d'un ticket (liste vide pour un ticket de securite)
-- POST /v1/tickets/{reference}/pieces-jointes | tickets_ecriture | multipart file*:fichier | 201 PieceJointeOut | 401 403 404 409 413 422 429 : Joindre un fichier a un ticket
-- POST /v1/tickets/{reference}/statut | tickets_ecriture | TicketStatutIn | 200 TicketOut | 401 403 404 409 422 429 : Changer le statut d'un ticket
-- GET /v1/users | users_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [UserOut] | 401 403 422 429 : Lister les salaries du perimetre (pagine)
-- POST /v1/users/_batch | users_ecriture | ?dry_run:bool=false UserBatch | 200 LotOut | 401 403 422 429 : Creer ou mettre a jour des salaries par lot (100 au plus, idempotent par id_externe)
-- PUT /v1/users/{id_externe} | users_ecriture | ?dry_run:bool=false UserPut | 200 ResultatElement | 401 403 422 429 : Creer ou mettre a jour un salarie (idempotent par id_externe)
+- GET /v1/assets | assets_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [AssetOut] | 401 403 422 429 503 : Lister le materiel du perimetre (pagine)
+- POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 503 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)
+- PUT /v1/assets/{id_externe} | assets_ecriture | ?dry_run:bool=false AssetPut | 200 ResultatElement | 401 403 422 429 503 : Creer ou mettre a jour un materiel (idempotent par id_externe)
+- GET /v1/confirmations/{confirmation_id} | tout jeton | - | 200 ConfirmationStatutOut | 401 404 422 429 503 : Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic). Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture.
+- GET /v1/me | tout jeton | - | 200 MeOut | 401 422 429 503 : Identite, droits et perimetre du jeton
+- POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 503 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
+- GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 503 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit). Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.
+- GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 503 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
+- GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 503 : Lister les tickets du perimetre (pagine, filtres)
+- GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 503 : Natures de ticket actives
+- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 503 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange.
+- GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 503 : Lire un ticket et ses commentaires
+- POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 503 : Ajouter un commentaire (interne : droit tickets_interne en plus)
+- GET /v1/tickets/{reference}/pieces-jointes | tickets_lecture | - | 200 [PieceJointeOut] | 401 403 404 422 429 503 : Lister les pieces jointes d'un ticket (liste vide pour un ticket de securite)
+- POST /v1/tickets/{reference}/pieces-jointes | tickets_ecriture | multipart file*:fichier | 201 PieceJointeOut | 401 403 404 409 413 422 429 503 : Joindre un fichier a un ticket
+- POST /v1/tickets/{reference}/statut | tickets_ecriture | TicketStatutIn | 200 TicketOut | 401 403 404 409 422 429 503 : Changer le statut d'un ticket
+- GET /v1/users | users_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [UserOut] | 401 403 422 429 503 : Lister les salaries du perimetre (pagine)
+- POST /v1/users/_batch | users_ecriture | ?dry_run:bool=false UserBatch | 200 LotOut | 401 403 422 429 503 : Creer ou mettre a jour des salaries par lot (100 au plus, idempotent par id_externe)
+- PUT /v1/users/{id_externe} | users_ecriture | ?dry_run:bool=false UserPut | 200 ResultatElement | 401 403 422 429 503 : Creer ou mettre a jour un salarie (idempotent par id_externe)
 
 ## Valeurs possibles
 

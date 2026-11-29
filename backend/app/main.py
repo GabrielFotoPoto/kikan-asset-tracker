@@ -20,17 +20,18 @@ import os
 import threading
 from contextlib import asynccontextmanager
 
+import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
 from .audit import audit
 from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
-from .db import engine, init_db
+from .db import PLACES_REQUETES, engine, init_db
 from . import reminders, signing
 from .filestore import StorageError, sync_pending
 from .routers import (
@@ -91,6 +92,10 @@ def _sync_storage_in_background() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fils d'execution des routes synchrones : toujours plus que de requetes servies avec une session (db.get_session), pour
+    # que les routes sans base et les fins de requete trouvent un fil meme quand toutes les places sont prises.
+    limiteur = anyio.to_thread.current_default_thread_limiter()
+    limiteur.total_tokens = max(limiteur.total_tokens, PLACES_REQUETES + 10)
     init_db()
     ensure_bootstrap_account()
     signing.etat_chaine()  # une chaine de scellement invalide est signalee des le demarrage (jamais bloquant)
@@ -125,6 +130,20 @@ app.add_middleware(
 @app.exception_handler(StorageError)
 async def storage_error_handler(request: Request, exc: StorageError):
     return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+# Pool de connexions a la base epuise pendant KIKAN_DB_POOL_TIMEOUT secondes : surcharge passagere, pas une erreur du
+# serveur. Un 503 avec Retry-After dit au client (integration, assistant) de reessayer plus tard au lieu d'un 500 opaque.
+SURCHARGE_RETRY_AFTER_SEC = 5
+
+
+@app.exception_handler(PoolTimeoutError)
+async def pool_timeout_handler(request: Request, exc: PoolTimeoutError):
+    # Gabarit de la route, jamais le chemin reel (un identifiant externe peut y etre nominatif).
+    log.warning("Pool de connexions a la base epuise : 503 renvoye (%s %s)", request.method,
+                getattr(request.scope.get("route"), "path", "route inconnue"))
+    return JSONResponse(status_code=503, headers={"Retry-After": str(SURCHARGE_RETRY_AFTER_SEC)},
+                        content={"detail": "Service momentanement surcharge : reessayez dans quelques secondes"})
 
 
 @app.exception_handler(IntegrityError)

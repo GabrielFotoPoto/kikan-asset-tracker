@@ -544,24 +544,23 @@ def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool,
 
 def alerter_signalement(conf_id: str, username: str, jeton: str, operation: str) -> bool:
     """E-mail a l'informatique (comptes informatique et adresse de liste) : aucune donnee de salarie ; tache de fond."""
-    from .db import engine   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
+    from .db import engine_annexe   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
     from .reminders import report_recipients
     try:
-        with Session(engine) as session:
+        # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
+        with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
-            if not cfg.actif or not cfg.pret:
-                return False
-            destinataires = report_recipients(session, cfg)
-            if not destinataires:
-                return False
-            corps = "\n".join([
-                f"Le compte {username} a refuse une action proposee par l'assistant \"{jeton}\" en indiquant ne pas l'avoir demandee.",
-                f"Confirmation {regles.numero(conf_id)}, operation {operation}. Rien n'a ete ecrit.",
-                "Signe possible d'une consigne injectee dans l'assistant : verifier le journal d'audit (confirmation_signalee) "
-                "et, si besoin, revoquer le jeton dans Parametrage > Integrations.",
-                "", "Cet e-mail ne contient aucune donnee de salarie."])
-            for adresse in destinataires:
-                mailer.send(cfg, [adresse], "[Kikan] Action d'assistant signalee", corps)
+            destinataires = report_recipients(session, cfg) if cfg.actif and cfg.pret else []
+        if not destinataires:
+            return False
+        corps = "\n".join([
+            f"Le compte {username} a refuse une action proposee par l'assistant \"{jeton}\" en indiquant ne pas l'avoir demandee.",
+            f"Confirmation {regles.numero(conf_id)}, operation {operation}. Rien n'a ete ecrit.",
+            "Signe possible d'une consigne injectee dans l'assistant : verifier le journal d'audit (confirmation_signalee) "
+            "et, si besoin, revoquer le jeton dans Parametrage > Integrations.",
+            "", "Cet e-mail ne contient aucune donnee de salarie."])
+        for adresse in destinataires:
+            mailer.send(cfg, [adresse], "[Kikan] Action d'assistant signalee", corps)
         return True
     except Exception as exc:  # noqa: BLE001  (une alerte en echec ne change pas le refus, deja trace)
         log.warning("Alerte de confirmation signalee non envoyee : %s", type(exc).__name__)

@@ -30,7 +30,8 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
     `"homonyme": "lier"` ou `"homonyme": "creer"`.
 - **Périmètre** : un jeton limité à des entités doit préciser `entite_code` pour chaque élément ; un élément hors périmètre est refusé
   sans rien révéler.
-- **Débit** : 300 requêtes par minute et par jeton (réponse `429` au-delà) ; 100 éléments au plus par lot.
+- **Débit** : 300 requêtes par minute et par jeton (réponse `429` avec `Retry-After: 60` au-delà) ; 100 éléments au plus par lot.
+- **Surcharge** : toutes les connexions à la base occupées pendant 30 s (réglable) : `503` avec `Retry-After` (secondes). Réessayer après ce délai ; une écriture par `id_externe` se rejoue sans doublon, une écriture sans `id_externe` (statut, commentaire) se relit avant d'être rejouée.
 - Toute utilisation est tracée dans le journal d'audit (nom du jeton, compteurs), jamais le contenu des messages ni le jeton.
 
 ## Authentification
@@ -313,7 +314,7 @@ Réponse d'un lot :
 
 Le fichier [`docs/api/openapi-v1.json`](api/openapi-v1.json) est le **contrat de référence** de `/v1` : chaque route avec ses
 paramètres, le corps attendu, les **champs de chaque réponse** (modèles de sortie), le **droit exigé** (extension `x-kikan-droit`)
-et les erreurs documentées (`401`, `403`, dont le refus d'écriture sur un ticket de sécurité, `404`, `409`, `413`, `422`, `429`).
+et les erreurs documentées (`401`, `403`, dont le refus d'écriture sur un ticket de sécurité, `404`, `409`, `413`, `422`, `429`, `503`).
 Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contient ni serveur, ni exemple, ni adresse, et il est
 **joint à chaque version GitHub**.
 

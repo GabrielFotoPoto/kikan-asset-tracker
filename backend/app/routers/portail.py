@@ -35,7 +35,7 @@ from ..auth import (
     hash_password,
     require_roles,
 )
-from ..db import engine, get_session
+from ..db import engine_annexe, get_session
 from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, EmployeeStatus, PasswordResetToken, Role, User
 
 router = APIRouter(tags=["portail"])
@@ -66,10 +66,11 @@ def _envoyer_mail_activation(destinataire: str, lien: str, heures: int) -> None:
         "Si vous n'attendiez pas ce message, ignorez-le."
     )
     try:
-        with Session(engine) as session:
+        # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
+        with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
-            if cfg.actif and cfg.pret:
-                mailer.send(cfg, [destinataire], subject, body)
+        if cfg.actif and cfg.pret:
+            mailer.send(cfg, [destinataire], subject, body)
     except Exception as exc:  # noqa: BLE001
         audit("systeme", "portail_mail_activation_echec", detail=type(exc).__name__)
 

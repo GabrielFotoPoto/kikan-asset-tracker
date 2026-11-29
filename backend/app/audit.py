@@ -15,12 +15,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Journal d'audit : ecritures dans une session dediee (conservees meme si la requete echoue)."""
+"""Journal d'audit : ecritures dans une session dediee (conservees meme si la requete echoue), sur le pool annexe (db.py)."""
 import logging
 
 from sqlmodel import Session
 
-from .db import engine
+from .db import engine_annexe
 from .models import AuditLog
 
 log = logging.getLogger("kikan.audit")
@@ -30,7 +30,7 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
           ip: str | None = None, detail: str | None = None, confirme_par: str | None = None) -> None:
     """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant."""
     try:
-        with Session(engine) as session:
+        with Session(engine_annexe) as session:
             session.add(AuditLog(actor=actor, action=action, target=target,
                                  status=status, ip=ip, detail=detail, confirme_par=confirme_par))
             session.commit()

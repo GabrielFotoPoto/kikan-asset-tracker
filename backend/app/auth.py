@@ -34,7 +34,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from . import jeton_session
-from .db import engine, get_session
+from .db import engine, engine_annexe, get_session
 from .models import Account, RevokedToken, Role, Setting
 
 log = logging.getLogger("kikan.security")
@@ -212,8 +212,8 @@ def client_ip(request: Request) -> str:
 
 def _ttl_minutes() -> int:
     """Duree de session reglable dans le parametrage (30 min a 12 h) ; sinon la valeur de l'environnement."""
-    try:
-        with Session(engine) as session:
+    try:   # pool annexe : appelee pendant la connexion, quand la requete tient deja une connexion du pool principal
+        with Session(engine_annexe) as session:
             row = session.get(Setting, "session_ttl_min")
         if row and row.value:
             return max(30, min(720, int(row.value)))

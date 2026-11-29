@@ -46,7 +46,7 @@ from ..auth import (
     set_session_cookie,
     verify_password,
 )
-from ..db import engine, get_session
+from ..db import engine_annexe, get_session
 from ..models import Account, AccountScope, Entite, PasswordResetToken, Role
 from ..scope import compute_scope
 from .. import ldap_auth, mailer, sso_policy
@@ -313,8 +313,8 @@ def reset_config(session: Session = Depends(get_session)):
 
 
 def _send_reset_mail(to: str, link: str) -> None:
-    try:
-        with Session(engine) as session:
+    try:   # tache de fond : la requete tient encore sa connexion, lecture courte sur le pool annexe
+        with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
         mailer.send(cfg, [to], "[Kikan] Reinitialisation de votre mot de passe",
                     "Bonjour,\n\nUne reinitialisation du mot de passe de votre compte Kikan a ete demandee.\n\n"

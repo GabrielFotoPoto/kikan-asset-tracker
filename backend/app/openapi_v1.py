@@ -81,8 +81,9 @@ REGLES_LLM = (
     "est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). "
     "Envoyer seulement des codes lus dans le referentiel.",
     "Erreurs : corps `{\"detail\": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors "
-    "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute "
-    "(attendre une minute).",
+    "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute, "
+    "503 service surcharge : attendre le delai de l'en-tete `Retry-After` (secondes) puis reessayer ; avant de rejouer une "
+    "ecriture sans `id_externe` (statut, commentaire), relire l'etat : elle a pu aboutir.",
     "Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; "
     "les laisser a l'interface informatique.",
     "Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation "
