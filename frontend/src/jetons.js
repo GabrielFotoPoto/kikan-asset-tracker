@@ -26,7 +26,8 @@ export const DROITS_API = [
   ["tickets_lecture", "Lire les tickets (droit sensible : textes libres)"],
   ["tickets_ecriture", "Ecrire les tickets"],
   ["tickets_interne", "Lire et ecrire les notes internes"],
-  ["referentiels_lecture", "Lire les referentiels (services, types de materiel, categories de besoin, natures de ticket, entites du perimetre)"],
+  ["referentiels_lecture", "Lire les referentiels (services, types de materiel, categories de besoin, natures de ticket, entites du perimetre)",
+    "Lire les referentiels"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -49,7 +50,11 @@ export const AIDE_MODIFICATION = "Le mode reste modifiable apres la creation, de
 
 export const cleMode = (strict) => (strict ? "strict" : "souple");
 
-export const libelleDroits = (droits) => droits.map((d) => DROITS_API.find(([k]) => k === d)?.[1] || d).join(", ");
+// Libelle court dans la liste quand il existe (troisieme element), sinon celui du formulaire.
+export const libelleDroits = (droits) => droits.map((d) => {
+  const droit = DROITS_API.find(([k]) => k === d);
+  return droit ? droit[2] || droit[1] : d;
+}).join(", ");
 
 // Texte de la fenetre de confirmation avant de changer le mode d'un jeton existant.
 export function confirmationMode(nom, versStrict) {

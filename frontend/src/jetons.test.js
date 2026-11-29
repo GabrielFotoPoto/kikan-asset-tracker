@@ -61,7 +61,8 @@ describe("jetons", () => {
 
   it("libelleDroits : libelles connus, code brut pour un droit inconnu", () => {
     assert.equal(libelleDroits(["assets_lecture", "referentiels_lecture"]).split(", ")[0], "Lire le materiel");
-    assert.match(libelleDroits(["referentiels_lecture"]), /^Lire les referentiels/);
+    assert.equal(libelleDroits(["referentiels_lecture"]), "Lire les referentiels");
+    assert.match(libelleDroits(["tickets_lecture"]), /droit sensible/);
     assert.equal(libelleDroits(["droit_futur"]), "droit_futur");
     assert.equal(libelleDroits([]), "");
   });

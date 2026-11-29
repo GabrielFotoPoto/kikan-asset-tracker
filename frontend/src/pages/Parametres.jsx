@@ -1012,7 +1012,13 @@ function JetonsApi({ setErr, setMsg }) {
                   <td>{libelleDroits(t.droits)}</td>
                   <td>
                     <span className={`badge ${t.mode_strict ? "ok" : "warn"}`} title={MODES[cleMode(t.mode_strict)].aide}>{cleMode(t.mode_strict)}</span>
-                    {t.actif && <> <button type="button" className="ghost" onClick={() => changeMode(t)}>{t.mode_strict ? "Passer en souple" : "Passer en strict"}</button></>}
+                    {t.actif && (
+                      <div style={{ marginTop: 4 }}>
+                        <button type="button" className="ghost" style={{ whiteSpace: "nowrap" }} onClick={() => changeMode(t)}>
+                          {t.mode_strict ? "Passer en souple" : "Passer en strict"}
+                        </button>
+                      </div>
+                    )}
                   </td>
                   <td>{scope(t)}</td>
                   <td>{formaterDate(t.expire_le)}</td>
