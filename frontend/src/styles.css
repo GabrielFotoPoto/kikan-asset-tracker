@@ -148,6 +148,7 @@ button:hover { opacity: 0.92; }
 
 .account { margin-top: 28px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.2); }
 .account .who { font-weight: 600; }
+.account .who + .theme-switch { margin-top: 10px; }
 .account .role { font-size: 12px; opacity: 0.75; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
 .account button { width: 100%; }
 

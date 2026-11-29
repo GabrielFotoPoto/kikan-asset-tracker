@@ -125,24 +125,33 @@ export default function App() {
        <NotificationsProvider>
         <ConfirmProvider>
         <div className="layout">
-          <aside className="sidebar">
-            <h1>Kikan</h1>
-            <div className="sub">Mon espace salarie</div>
-            <nav>
-              <NavLink to="/mes-tickets">Mes tickets</NavLink>
-              <NavLink to="/mon-materiel">Mon materiel</NavLink>
-              <NavLink to="/compte">Mon compte</NavLink>
-            </nav>
-            <div style={{ marginTop: 24, fontSize: 12, opacity: 0.85 }}>
-              <div>{user.username}</div>
-              <div style={{ marginTop: 10 }}><ThemeSwitch /></div>
-              <button className="ghost" style={{ marginTop: 10, color: "#fff", borderColor: "rgba(255,255,255,0.4)" }} onClick={logout}>
-                Deconnexion
-              </button>
-              <NavLink className="about-link" to="/a-propos">A propos</NavLink>
+          <a className="skip-link" href="#contenu">Aller au contenu</a>
+          <aside className={"sidebar" + (menuOuvert ? " ouvert" : "")}>
+            <div className="sidebar-tete">
+              <div className="brand">
+                <img className="brand-icon" src={icone} alt="" />
+                <div>
+                  <h1>Kikan</h1>
+                  <div className="sub">Mon espace salarie</div>
+                </div>
+              </div>
+              <BarreMobile ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} recherche={false} />
+            </div>
+            <div id="menu-principal" className="sidebar-corps">
+              <nav aria-label="Navigation principale">
+                <NavLink to="/mes-tickets">Mes tickets</NavLink>
+                <NavLink to="/mon-materiel">Mon materiel</NavLink>
+                <NavLink to="/compte">Mon compte</NavLink>
+              </nav>
+              <div className="account">
+                <div className="who">{user.username}</div>
+                <ThemeSwitch />
+                <button className="ghost" onClick={logout}>Se deconnecter</button>
+                <NavLink className="about-link" to="/a-propos">A propos</NavLink>
+              </div>
             </div>
           </aside>
-          <main className="main">
+          <main className="main" id="contenu" tabIndex={-1}>
             <Routes>
               <Route path="/mes-tickets" element={<MesTickets />} />
               <Route path="/mes-tickets/:id" element={<MonTicketDetail />} />
