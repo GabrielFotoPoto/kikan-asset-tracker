@@ -186,11 +186,13 @@ embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine 
 
    Remplacez `kikan-api` par `<KIKAN_PREFIX>-api` si vous avez changé le préfixe ; sans fichier de chaîne, retirez `/certs/kikan-chain.pem`
    de la commande `chmod`. Effacez ensuite le dossier `nouveau-sceau/` (il contient la clé privée en clair).
-4. **Contrôler** dans **Paramétrage > Etat du scellement** : l'émetteur est votre AC et le badge « auto-signe » a disparu.
+4. **Contrôler** dans **Paramétrage > Etat du scellement** : l'émetteur est votre AC, le badge « auto-signe » a disparu et la ligne
+   **Chaine de certification** indique « presente (N certificats) » (« absente » sans fichier de chaîne ; une chaîne refusée est signalée
+   en rouge, « invalide », suivie du motif).
 
    ![Etat du scellement avec un certificat émis par une AC (certificat fictif)](captures/parametrage-etat-scellement.png)
 
-   L'état de la chaîne est rendu par `GET /api/parametres/etat` (champ `chaine` : `absente`, `valide` avec le nombre de certificats, ou
+   Le même état est rendu par `GET /api/parametres/etat` (champ `chaine` : `absente`, `valide` avec le nombre de certificats, ou
    `invalide` avec le motif). Une chaîne illisible ou qui ne correspond pas au certificat (AC émettrice absente, certificat en trop,
    AC expirée) est **ignorée** : les PDF restent scellés avec le certificat seul, et l'API l'écrit dans ses journaux au démarrage et au
    premier scellement (`docker compose logs api | grep -i chaine`), sans jamais citer la clé ni le contenu du fichier.
