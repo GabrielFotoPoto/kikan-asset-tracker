@@ -55,6 +55,9 @@ L'ISO 27001 demande de revoir les droits d'accès **à intervalles réguliers** 
 - **Référence de la décision SMSI** (facultative, 100 caractères au plus, sans nom de personne) : conservée **uniquement dans le journal d'audit**.
 - **Conflit** : si un autre compte a changé la valeur depuis l'affichage, l'enregistrement est refusé (409) et l'écran se recharge avec la valeur à jour.
 - **Historique** : l'onglet montre les 5 dernières modifications (date, compte, ancienne et nouvelle valeur, référence), extraites du journal d'audit.
+
+  ![Fenêtre de confirmation : avant / après et référence SMSI](captures/parametrage-revue-acces-confirmation.png)
+
 - **Droits** : pour les rôles *rh* et *lecture*, l'onglet n'existe pas (le Paramétrage leur est déjà fermé) et la route `/parametres/revue-acces` répond **404**,
   comme une route inconnue. Un jeton d'API est refusé (401), comme sur toute route interne : aucun droit de jeton ne permet de changer la période.
 
