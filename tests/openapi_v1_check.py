@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Contrat OpenAPI de l'API /v1 (lot 0a-2) : docs/api/openapi-v1.json a jour, complet et sans donnee sensible.
+"""Contrat OpenAPI de l'API /v1 (lot 0a-2) : docs/api/openapi-v1.json a jour, complet et sans donnee sensible ;
+guide compact pour LLM (docs/api/guide-llm-v1.md) a jour, complet et bien plus court que le contrat.
 
 Lance par tests/run_all.sh dans le conteneur API, deux fois :
 - en developpement (configuration normale) : le fichier commite (copie par run_all.sh dans le /tmp prive du conteneur)
@@ -43,6 +44,12 @@ EXPORT = "docker exec -i kikan-api python - < scripts/export_openapi_v1.py > doc
 # /tmp : tmpfs prive du conteneur API de test, seul emplacement inscriptible (systeme de fichiers en lecture seule).
 FICHIERS_CANDIDATS = (os.environ.get("KIKAN_OPENAPI_V1", ""), "/tmp/kikan-openapi-v1.json",  # nosec B108
                       "docs/api/openapi-v1.json")
+GUIDES_CANDIDATS = (os.environ.get("KIKAN_GUIDE_LLM_V1", ""), "/tmp/kikan-guide-llm-v1.md",  # nosec B108
+                    "docs/api/guide-llm-v1.md")
+EXPORT_GUIDE = "docker exec -i kikan-api python - --guide < scripts/export_openapi_v1.py > docs/api/guide-llm-v1.md"
+# Le guide doit rester bien plus court que le contrat complet (taille en tokens estimee : caracteres / 4).
+GUIDE_PART_MAX = 0.2
+REGLES_ATTENDUES = ("Authorization: Bearer", "404", "dry_run", "id_externe", "Confirmation humaine", "Hors API", "429")
 ECRITURES_TICKET_REFUSEES_SI_SECURITE = (("post", "/v1/tickets/{reference}/statut"),
                                          ("post", "/v1/tickets/{reference}/commentaires"),
                                          ("post", "/v1/tickets/{reference}/pieces-jointes"))
@@ -127,10 +134,8 @@ def verifier_document(doc, texte_commite, texte_exporte):
     if texte_commite == texte_exporte:
         show("fichier commite identique a l'export", True)
     else:
-        lignes_c, lignes_e = texte_commite.splitlines(), texte_exporte.splitlines()
-        n = next((i for i, (c, e) in enumerate(zip(lignes_c, lignes_e)) if c != e), min(len(lignes_c), len(lignes_e)))
         show("fichier commite identique a l'export", False,
-             f"relancez l'export : {EXPORT} ; premiere difference ligne {n + 1}")
+             f"relancez l'export : {EXPORT} ; premiere difference ligne {premiere_difference(texte_commite, texte_exporte)}")
 
     print("== Contenu du contrat ==")
     show("version du contrat = API_V1_VERSION (MAJEUR.MINEUR.CORRECTIF)",
@@ -168,6 +173,39 @@ def verifier_document(doc, texte_commite, texte_exporte):
     return API_V1_VERSION
 
 
+def premiere_difference(a, b):
+    lignes_a, lignes_b = a.splitlines(), b.splitlines()
+    return next((i for i, (x, y) in enumerate(zip(lignes_a, lignes_b)) if x != y), min(len(lignes_a), len(lignes_b))) + 1
+
+
+def verifier_guide(doc, texte_contrat):
+    from app.openapi_v1 import guide_llm_v1
+
+    print("== Guide compact pour LLM (docs/api/guide-llm-v1.md) ==")
+    fichier = next((Path(p) for p in GUIDES_CANDIDATS if p and Path(p).is_file()), None)
+    show("fichier docs/api/guide-llm-v1.md trouve", fichier is not None, f"cherche dans {[p for p in GUIDES_CANDIDATS if p]}")
+    guide = guide_llm_v1()  # comme l'export : document en memoire, champs dans l'ordre des modeles
+    if fichier is not None:
+        commite = fichier.read_text(encoding="utf-8")
+        show("guide commite identique a l'export", commite == guide,
+             "" if commite == guide else f"relancez l'export : {EXPORT_GUIDE} ; premiere difference ligne "
+                                         f"{premiere_difference(commite, guide)}")
+    absentes = [f"{m.upper()} {c}" for (m, c) in operations_de(doc) if f"- {m.upper()} {c} |" not in guide]
+    show("chaque operation /v1 a sa ligne dans le guide", not absentes, absentes)
+    manquantes = [r for r in REGLES_ATTENDUES if r not in guide]
+    show("regles transverses presentes (jeton, perimetre 404, dry_run, id_externe, confirmation, exclusions, debit)",
+         not manquantes, manquantes)
+    droits = [f"{m} {c}" for (m, c), op in operations_de(doc).items()
+              if op.get("x-kikan-droit") and f"- {m.upper()} {c} | {op['x-kikan-droit']} |" not in guide]
+    show("droit de chaque route repris dans le guide", not droits, droits)
+    show("guide sans URL, adresse e-mail ou IP", not anomalies_de_contenu(guide), anomalies_de_contenu(guide)[:3])
+    tokens_guide, tokens_contrat = len(guide) // 4, len(texte_contrat) // 4
+    print(f"INFO taille estimee (caracteres / 4) : guide {tokens_guide} tokens, contrat OpenAPI {tokens_contrat} tokens "
+          f"(rapport {tokens_contrat / max(tokens_guide, 1):.1f})")
+    show(f"guide au plus {int(GUIDE_PART_MAX * 100)} % du contrat en tokens", tokens_guide <= GUIDE_PART_MAX * tokens_contrat,
+         f"{tokens_guide} / {tokens_contrat}")
+
+
 def verifier_reponse_reelle(doc, version):
     print("== Reponse reelle de GET /v1/me ==")
     statut, corps = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
@@ -203,6 +241,7 @@ else:
         texte_exporte = texte_v1()
         document = json.loads(texte_exporte)
         version_contrat = verifier_document(document, texte_commite, texte_exporte)
+        verifier_guide(document, texte_exporte)
         verifier_reponse_reelle(document, version_contrat)
 
 print("")
