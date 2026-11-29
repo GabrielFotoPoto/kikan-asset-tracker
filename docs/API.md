@@ -53,7 +53,7 @@ X-Kikan-Delegation: kdg_...      (jeton assistant seulement, voir plus bas)
 | `refuse` | Non appliqué : donnée invalide, entité inconnue ou hors périmètre, identifiant interne déjà utilisé… |
 
 Un refus d'unicité donne le même `message` quelle que soit l'entité de la fiche qui porte déjà la valeur, sans son `id` ni son entité :
-`Numero de serie deja utilise`, `Identifiant interne deja utilise` (matériel), `Matricule deja utilise`, `E-mail deja utilise` (salarié,
+`Numéro de série déjà utilisé`, `Identifiant interne déjà utilisé` (matériel), `Matricule déjà utilisé`, `E-mail déjà utilisé` (salarié,
 valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche est liée). Le jeton n'apprend donc pas dans quelle entité elle se trouve.
 
 ## Points d'entrée
@@ -157,7 +157,7 @@ différents. Ses `id_externe` sont donc rangés dans un espace **propre à chaqu
 l'`id_externe` d'un collègue, ou d'un autre système, n'existe pas pour elle. Sans cela, un `id_externe` déjà employé par Alice dans
 son entité répondait « Element hors perimetre » à l'assistant de Bob, alors qu'un identifiant inconnu répondait `cree` : Bob
 apprenait qu'il existait. Pour retrouver une fiche existante, l'assistant envoie un matricule, un e-mail ou un numéro de série :
-dans le périmètre, résultat `lie` ; hors périmètre, le refus d'unicité au texte neutre (`Matricule deja utilise`...), déjà commun à
+dans le périmètre, résultat `lie` ; hors périmètre, le refus d'unicité au texte neutre (`Matricule déjà utilisé`...), déjà commun à
 tous les jetons. Les jetons `outil` gardent l'espace de leur source.
 
 **Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par

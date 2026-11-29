@@ -110,8 +110,8 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
   résultat `refuse` sur `/api/v1`) indique à un appelant limité à une entité qu'un matériel portant cette valeur existe ailleurs. Le refus ne
   reprend que la valeur saisie, jamais l'identifiant, l'entité ni la fiche du matériel existant (`tests/perimetre_parc_check.py`). Aujourd'hui,
   seuls l'informatique (globale) et les jetons d'API peuvent créer du matériel. Sur `/api/v1`, le motif est le même texte neutre, que la
-  valeur soit prise dans le périmètre de l'appelant ou ailleurs, sans identifiant ni entité de la fiche existante : « Numero de serie deja
-  utilise », « Identifiant interne deja utilise », et pour un salarié « Matricule deja utilise » ou « E-mail deja utilise »
+  valeur soit prise dans le périmètre de l'appelant ou ailleurs, sans identifiant ni entité de la fiche existante : « Numéro de série déjà
+  utilisé », « Identifiant interne déjà utilisé », et pour un salarié « Matricule déjà utilisé » ou « E-mail déjà utilisé »
   (`tests/perimetre_parc_check.py`, `tests/api_check.py`).
 - **Journaux d'accès et identifiants externes** : un `id_externe` figure dans le chemin des routes `/v1` (`PUT /v1/users/{id_externe}`)
   et peut être nominatif (adresse e-mail, nom) si le système appelant le choisit ainsi. Kikan n'écrit que le **gabarit de la

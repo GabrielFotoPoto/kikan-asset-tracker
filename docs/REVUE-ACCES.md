@@ -106,7 +106,7 @@ dues dans « Lancer une revue »** coche ces applications (et aucune entité, po
 
 Réglage *Paramétrage, E-mails*, case *Revue des droits d'accès* (active par défaut, informatique et adresse de liste ; dates, nombres et noms
 d'applications seulement, jamais de nom de salarié ni de matricule) :
-- **revue périodique à lancer** : « revue periodique des droits d'acces due le JJ/MM/AAAA (periode : N mois) », à partir de **7 jours avant l'échéance**,
+- **revue périodique à lancer** : « revue périodique des droits d'accès due le JJ/MM/AAAA (période : N mois) », à partir de **7 jours avant l'échéance**,
   puis « en retard depuis le JJ/MM/AAAA », relancé chaque semaine jusqu'au lancement. Une revue en cours suspend ce rappel ;
 - une revue en cours dont **l'échéance approche** (7 jours) ou est dépassée avec des accès à traiter ;
 - des **retraits non confirmés** depuis plus d'une semaine ;
