@@ -59,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         session.add(account)
         session.commit()
         audit("systeme", "mot_de_passe_reinitialise_console", target=account.username)
-        print("Compte : %s\nMot de passe provisoire : %s\n(à changer à la première connexion)" % (account.username, provisional))
+        print("Compte : %s\nMot de passe provisoire : %s\n(a changer a la premiere connexion)" % (account.username, provisional))
     return 0
 
 
