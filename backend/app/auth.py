@@ -33,6 +33,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from . import jeton_session
 from .db import engine, get_session
 from .models import Account, RevokedToken, Role, Setting
 
@@ -41,7 +42,7 @@ log = logging.getLogger("kikan.security")
 ENV = (os.environ.get("KIKAN_ENV") or "production").strip().lower()  # defaut sur : sans reglage, mode production
 IS_PROD = ENV == "production"
 
-ALGO = "HS256"
+ALGO = jeton_session.ALGO
 TOKEN_TTL_MIN = int(os.environ.get("KIKAN_TOKEN_TTL_MIN", "240"))
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -76,6 +77,11 @@ def _load_secret() -> str:
 
 
 SECRET = _load_secret()
+
+
+def decoder_jeton(token: str) -> dict:
+    """Charge utile d'un jeton de session de Kikan (tolerance d'horloge : app/jeton_session.py) ; leve jwt.PyJWTError."""
+    return jeton_session.decoder(token, SECRET)
 
 
 # --- Mots de passe ---
@@ -253,7 +259,7 @@ def set_session_cookie(request: Request, response: Response, token: str) -> None
     secure = IS_PROD or request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     # Duree lue dans le jeton qui vient d'etre emis : evite de relire le parametrage en base une seconde fois.
     try:
-        max_age = int(jwt.decode(token, SECRET, algorithms=[ALGO])["exp"] - time.time())
+        max_age = int(decoder_jeton(token)["exp"] - time.time())
     except Exception:  # noqa: BLE001
         max_age = _ttl_minutes() * 60
     response.set_cookie(SESSION_COOKIE, token, max_age=max(max_age, 1), httponly=True, secure=secure,
@@ -273,7 +279,7 @@ def actor_from_request(request: Request) -> str:
         return "api"  # jeton d'integration : le nom du jeton est ajoute au journal par l'API elle-meme
     if header.lower().startswith("bearer "):
         try:
-            payload = jwt.decode(header[7:], SECRET, algorithms=[ALGO])
+            payload = decoder_jeton(header[7:])
             return str(payload.get("act") or payload.get("sub", "?"))
         except jwt.PyJWTError:
             return "jeton-invalide"
@@ -320,12 +326,14 @@ def revoquer_jeton(session: Session, token: str | None) -> None:
     for old in session.exec(select(RevokedToken).where(RevokedToken.expire_le < now)).all():
         session.delete(old)
     try:
-        payload = jwt.decode(token or "", SECRET, algorithms=[ALGO])
+        payload = decoder_jeton(token or "")
         jti, exp = payload.get("jti"), payload.get("exp")
     except jwt.PyJWTError:
         jti = exp = None
     if jti and exp and not session.get(RevokedToken, str(jti)):
-        session.add(RevokedToken(jti=str(jti), expire_le=datetime.datetime.fromtimestamp(int(exp), datetime.timezone.utc).replace(tzinfo=None)))
+        # Le jeton reste accepte jusqu'a exp + la tolerance d'horloge : la ligne doit vivre au moins aussi longtemps.
+        fin = int(exp) + jeton_session.TOLERANCE_HORLOGE_S
+        session.add(RevokedToken(jti=str(jti), expire_le=datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)))
     session.commit()
 
 
@@ -349,7 +357,7 @@ def get_current_account(
     if from_cookie and request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
         raise HTTPException(403, "En-tete anti-CSRF manquant")
     try:
-        payload = jwt.decode(token, SECRET, algorithms=[ALGO])
+        payload = decoder_jeton(token)
     except jwt.PyJWTError:
         raise HTTPException(401, "Token invalide ou expire", headers={"WWW-Authenticate": "Bearer"})
     jti = payload.get("jti")

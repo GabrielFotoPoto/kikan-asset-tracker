@@ -41,7 +41,7 @@ for a in "$@"; do
 done
 
 NORMAL_SUITES=(security_check functional_smoke signature_check policy_check import_check crud_check parametres_check accounts_check
-               acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check mail_check api_check storage_check verrous_check index_check purge_check import_annulation_check
+               acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check index_check purge_check import_annulation_check
                session_cookie_check revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check renouvellements_check audit_pagination_check assets_suppression_lot_check users_suppression_lot_check tickets_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check ldap_check
                api_couverture_check openapi_v1_check referentiels_check mode_strict_check postes_check confirmation_check)
 SUMMARY=()
@@ -110,22 +110,39 @@ pytest_backend() {
   fi
 }
 
+# api_couverture_check lit docs/api/couverture-v1.yml depuis le conteneur API (le script y passe par l'entree standard). Le systeme de
+# fichiers du conteneur est en lecture seule (docker cp refuse) : on ecrit le fichier dans son /tmp prive (tmpfs), perdu a chaque
+# recreation de l'API. openapi_v1_check compare docs/api/openapi-v1.json a l'export du code : meme passage par le /tmp du conteneur.
+copier_contrats_v1() {
+  docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml || echo "Copie du fichier de couverture /v1 impossible" >&2
+  docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json || echo "Copie du contrat OpenAPI /v1 impossible" >&2
+  docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-guide-llm-v1.md' < docs/api/guide-llm-v1.md || echo "Copie du guide LLM /v1 impossible" >&2
+}
+
+# Suites qui pilotent elles-memes les cycles d'envoi des rappels : le planificateur de l'API (un cycle toutes les 5 minutes, meme
+# verrou consultatif) les ferait echouer au hasard. Elles tournent sur une API sans planificateur (tests/planificateur-off.override.yml),
+# remise ensuite en configuration normale.
+SANS_PLANIFICATEUR=(mail_check)
+suite_sans_planificateur() {
+  up_api -f docker-compose.yml -f tests/planificateur-off.override.yml
+  suite "$1"
+  up_api -f docker-compose.yml
+  copier_contrats_v1
+}
+
 echo "== Demarrage de la pile =="
 dc up -d --build db converter api >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 # Limiteurs en memoire (connexion, refus journalises, reinitialisation) : un API neuf a chaque passage, sinon les
 # budgets du passage precedent faussent les suites lancees a la suite.
 dc up -d --force-recreate api >/dev/null 2>&1 || true
 wait_api || { dc logs --tail 60 api; exit 1; }
-# api_couverture_check lit docs/api/couverture-v1.yml depuis le conteneur API (le script y passe par l'entree standard). Le systeme de
-# fichiers du conteneur est en lecture seule (docker cp refuse) : on ecrit le fichier dans son /tmp prive (tmpfs).
-docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml || echo "Copie du fichier de couverture /v1 impossible" >&2
-# openapi_v1_check compare docs/api/openapi-v1.json a l'export du code : meme passage par le /tmp du conteneur.
-docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json || echo "Copie du contrat OpenAPI /v1 impossible" >&2
-docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-guide-llm-v1.md' < docs/api/guide-llm-v1.md || echo "Copie du guide LLM /v1 impossible" >&2
+copier_contrats_v1
 
 if [ ${#ONLY[@]} -gt 0 ]; then
   for s in "${ONLY[@]}"; do
-    if [ "$s" = pytest_backend ]; then pytest_backend; else suite "$s"; fi
+    if [ "$s" = pytest_backend ]; then pytest_backend
+    elif [[ " ${SANS_PLANIFICATEUR[*]} " == *" $s "* ]]; then suite_sans_planificateur "$s"
+    else suite "$s"; fi
   done
 else
   echo "== Hygiene du depot =="
@@ -140,6 +157,9 @@ else
 
   echo "== Suites en configuration normale =="
   for s in "${NORMAL_SUITES[@]}"; do suite "$s"; done
+
+  echo "== Rappels par e-mail (planificateur de l'API coupe) =="
+  for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
 
   echo "== Connecteur GLPI (faux GLPI integre) =="
   up_api -f docker-compose.yml -f tests/glpi-test.override.yml

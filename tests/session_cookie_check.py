@@ -125,5 +125,40 @@ show("deconnexion par cookie (jeton B) : 204", status == 204, status)
 status, _, _ = call("GET", "/auth/me", headers={"Authorization": "Bearer " + tok_b})
 show("le jeton B est refuse apres sa propre deconnexion", status == 401, status)
 
+# Tolerance d'horloge (app/jeton_session.py) : un recul de l'horloge du serveur juste apres une connexion (1,3 a 1,5 s mesures
+# sous Docker Desktop charge) faisait refuser le jeton neuf ("Token invalide ou expire", echec intermittent d'echange_check).
+import datetime  # noqa: E402
+import secrets  # noqa: E402
+
+sys.path.insert(0, "/app")
+import jwt  # noqa: E402
+from sqlmodel import Session, select  # noqa: E402
+
+from app.auth import ALGO, SECRET  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.jeton_session import TOLERANCE_HORLOGE_S  # noqa: E402
+from app.models import Account, RevokedToken  # noqa: E402
+
+with Session(engine) as s_:
+    epoch = s_.exec(select(Account).where(Account.username == ADMIN.lower())).first().token_epoch
+
+
+def jeton_emis_dans(secondes):
+    now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=secondes)
+    return jwt.encode({"sub": ADMIN, "act": ADMIN, "role": "informatique", "te": epoch, "jti": secrets.token_urlsafe(16),
+                       "iat": now, "exp": now + datetime.timedelta(minutes=30)}, SECRET, algorithm=ALGO)
+
+
+status, raw, _ = call("GET", "/auth/me", headers={"Authorization": "Bearer " + jeton_emis_dans(1.4)})
+show("jeton emis juste avant un recul d'horloge de 1,4 s : accepte", status == 200, raw[:120])
+status, _, _ = call("GET", "/auth/me", headers={"Authorization": "Bearer " + jeton_emis_dans(3600)})
+show("jeton emis 1 h dans le futur : refuse (401)", status == 401, status)
+claims_b = jwt.decode(tok_b, options={"verify_signature": False}) if tok_b else {"jti": "", "exp": 0}
+with Session(engine) as s_:
+    ligne = s_.get(RevokedToken, claims_b["jti"])
+fin_attendue = datetime.datetime.fromtimestamp(claims_b["exp"] + TOLERANCE_HORLOGE_S, datetime.timezone.utc).replace(tzinfo=None)
+show("revocation conservee jusqu'a exp + tolerance (pas de reouverture du jeton dans la marge)",
+     ligne is not None and ligne.expire_le >= fin_attendue, (ligne and ligne.expire_le, fin_attendue))
+
 
 sys.exit(1 if fails else 0)

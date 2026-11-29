@@ -18,7 +18,8 @@
 """E-mails (B3 rappels, B4 rapport mensuel) : configuration, envois reels vers un faux serveur SMTP, cloisonnement
 des destinataires, absence de doublons, pannes, planificateur.
 
-Usage :
+Usage (API sans planificateur : tests/planificateur-off.override.yml ; tests/run_all.sh mail_check le fait) :
+  docker compose -f docker-compose.yml -f tests/planificateur-off.override.yml up -d --force-recreate api
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/mail_check.py
 
 Le faux serveur SMTP tourne dans ce script (127.0.0.1:2525, meme conteneur que l'API). Cree des donnees ZZML et des
@@ -146,6 +147,13 @@ def login(user, pw):
     s, b = call("POST", "/auth/login", {"username": user, "password": pw})
     return json.loads(b)["access_token"] if s == 200 else None
 
+
+# Le planificateur de l'API (un cycle toutes les 5 minutes) prend le meme verrou consultatif que /mail/executer et envoie les
+# rappels du jour des que mail_dernier_cycle est efface : s'il passe pendant la suite, celle-ci echoue au hasard (409 "Un autre
+# cycle est en cours", d'ou un KeyError 'resultat', ou rappels deja partis). La suite exige donc une API sans planificateur.
+if os.environ.get("KIKAN_SCHEDULER") != "0":
+    print("FAIL planificateur de l'API actif : relancer l'API avec tests/planificateur-off.override.yml (KIKAN_SCHEDULER=0)")
+    sys.exit(1)
 
 ADM = login(ADMIN, ADMIN_PW)
 if not ADM:
