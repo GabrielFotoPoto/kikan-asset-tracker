@@ -305,7 +305,7 @@ show("reglages : mode inconnu refuse (422)", j("PUT", "/auth/sso/admin/reglages"
 show("reglages : nom de role invalide refuse (422)", j("PUT", "/auth/sso/admin/reglages", {"role_it": "<script>"}, ADM)[0] == 422)
 show("reglages : date d'expiration invalide refusee (422)", j("PUT", "/auth/sso/admin/reglages", {"secret_expire": "demain"}, ADM)[0] == 422)
 s, r = j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours", "ttl": 60, "secret_expire": "2020-01-01"}, ADM)
-show("reglages enregistres ; secret expire : avertissement", s == 200 and r["reglages"]["ttl"] == 60 and "expire" in (r["avertissement"] or ""), r.get("avertissement"))
+show("reglages enregistres ; secret expire : avertissement", s == 200 and r["reglages"]["ttl"] == 60 and "expir\u00e9" in (r["avertissement"] or ""), r.get("avertissement"))
 j("PUT", "/auth/sso/admin/reglages", {"mode_local": "secours", "ttl": 240, "secret_expire": ""}, ADM)
 s, r = j("POST", "/auth/sso/admin/activer", None, ADM)
 show("activation apres test reussi", s == 200 and r["actif"] is True, r)

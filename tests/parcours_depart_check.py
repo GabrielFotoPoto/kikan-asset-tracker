@@ -320,7 +320,7 @@ show(
     "C11a - avant l'echeance : etat a_venir, detail 'Purge possible a partir du <date>' (sans delai de grace)",
     e_purge is not None and e_purge.get("etat") == "a_venir"
     and e_purge.get("date_purge_possible") == attendu_purge
-    and f"Purge possible a partir du {date.fromisoformat(attendu_purge).strftime('%d/%m/%Y')}" == e_purge.get("detail"),
+    and f"Purge possible \u00e0 partir du {date.fromisoformat(attendu_purge).strftime('%d/%m/%Y')}" == e_purge.get("detail"),
     e_purge,
 )
 j("PUT", "/rgpd/retention", {"mois": 12, "delai_grace_jours": 30})
@@ -361,7 +361,7 @@ show(
     and r_apres_2["etape_courante"] is None
     and r_apres_2["prochaine_action"] is None
     and r_apres_2["materiel_a_recuperer"] == []
-    and r_apres_2["reserves"] == ["1 acces a retirer"],
+    and r_apres_2["reserves"] == ["1 acc\u00e8s \u00e0 retirer"],
     (r_apres_2["salarie"]["statut"], r_apres_2["etape_courante"], r_apres_2["reserves"]),
 )
 

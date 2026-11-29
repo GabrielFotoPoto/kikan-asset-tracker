@@ -560,7 +560,7 @@ s, r = j("GET", "/postes/demandes/miennes", token=RH)
 mienne = next((d for d in r if d["id"] == D_RH), {}) if s == 200 else {}
 show("rh : ses demandes seulement", s == 200 and all(d["id"] != D_JETON and d["id"] != D_INFO2 for d in r), r)
 show("demande traitee a signaler, message minimal (libelle, decision, code)", mienne.get("a_signaler") is True
-     and mienne.get("message") == 'Votre demande de poste "ZZPO Chauffeur poids lourd" a ete acceptee : poste ZZPO-CHAUFFEUR-PL disponible dans la fiche salarie.',
+     and mienne.get("message") == 'Votre demande de poste "ZZPO Chauffeur poids lourd" a \u00e9t\u00e9 accept\u00e9e : poste ZZPO-CHAUFFEUR-PL disponible dans la fiche salari\u00e9.',
      mienne)
 show("aucune donnee de salarie ni motif dans ce que voit le demandeur", "motif" not in mienne and "Fictif" not in json.dumps(r))
 s, r = j("POST", "/postes/demandes/vues", {}, RH)

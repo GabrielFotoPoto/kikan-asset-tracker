@@ -147,7 +147,7 @@ def test_cle_privee_refusee_sans_la_citer(pki):
 def test_certificat_auto_signe_avec_chaine(pki):
     auto = _certificat("Kikan Seal", _cle())
     etat = signing.analyser_chaine(auto, _pem(pki["racine"]), MAINTENANT)
-    assert etat.etat == "invalide" and "auto-signe" in etat.message
+    assert etat.etat == "invalide" and "auto-sign\u00e9" in etat.message
 
 
 # --- etat_chaine et seal_pdf : dossier de certificats temporaire ---

@@ -434,7 +434,7 @@ with Session(engine) as ss:
 
     show("J-8 : pas encore de rappel periodique", periodiques(ech3 - timedelta(days=8)) == [])
     it7 = periodiques(ech3 - timedelta(days=7))
-    show("J-7 : revue periodique due le JJ/MM/AAAA (periode : 3 mois)", len(it7) == 1 and ("due le %s (periode : 3 mois)" % ech3.strftime("%d/%m/%Y")) in it7[0]["ligne"]
+    show("J-7 : revue periodique due le JJ/MM/AAAA (periode : 3 mois)", len(it7) == 1 and ("due le %s (p\u00e9riode : 3 mois)" % ech3.strftime("%d/%m/%Y")) in it7[0]["ligne"]
          and it7[0]["cle"] == "revue:periodique:" + ech3.isoformat(), it7)
     itr = periodiques(ech3 + timedelta(days=3))
     show("apres l'echeance : en retard depuis le JJ/MM/AAAA", len(itr) == 1 and ("en retard depuis le %s" % ech3.strftime("%d/%m/%Y")) in itr[0]["ligne"], itr)
@@ -600,7 +600,7 @@ with Session(engine) as ss:
     cfg.revue = True
     allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE + "application:")]
     show("allongement effectif 1 -> 12 mois : une ligne avec le nom de l'application, sans le nom du compte", len(allong) == 1
-         and "de l'application ZZRV-ERP allongee le %s : 1 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "de l'application ZZRV-ERP allong\u00e9e le %s : 1 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
     corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
     show("allongement d'application signale aux autres comptes informatique, pas a son auteur",

@@ -251,13 +251,13 @@ GLOBAL = [ENTETE] + [x.replace("IMP", "IMG") for x in LIGNES[1:]]
 s, r = importer_http("materiel", GLOBAL)
 LOT_G = r.get("lot_id") if isinstance(r, dict) else None
 show("import par l'informatique (HTTP, global) : comportement inchange",
-     s == 200 and r["imported"] == 3 and erreurs(r) == {5: "entite inconnue: ZZPP-X"} and existe("ZZPP-IMG-B") and existe("ZZPP-IMG-N"),
+     s == 200 and r["imported"] == 3 and erreurs(r) == {5: "entit\u00e9 inconnue: ZZPP-X"} and existe("ZZPP-IMG-B") and existe("ZZPP-IMG-N"),
      (s, r))
 
 print("== Defaut 2 : imports voisins (salaries, affectations, acces) ==")
 s, r = importer("utilisateurs", ["matricule;nom;prenom;code_entite", "ZZPP-U-A;ZZPPa;Zz;ZZPP-A", "ZZPP-U-B;ZZPPb;Zz;ZZPP-B"], PORTEE_A)
 show("salaries, compte limite : ligne hors perimetre refusee avec motif",
-     s == 200 and r["imported"] == 1 and erreurs(r) == {3: "entite hors de votre perimetre: ZZPP-B"}, (s, r))
+     s == 200 and r["imported"] == 1 and erreurs(r) == {3: "entit\u00e9 hors de votre p\u00e9rim\u00e8tre: ZZPP-B"}, (s, r))
 s, r = importer_http("utilisateurs", ["matricule;nom;prenom;code_entite", "ZZPP-U-G;ZZPPg;Zz;ZZPP-B"])
 show("salaries par l'informatique (HTTP, global) : accepte", s == 200 and r["imported"] == 1, (s, r))
 j("POST", "/applications", {"nom": "ZZPP App B", "entite_id": EB})
@@ -266,7 +266,7 @@ s, r = importer("affectations", ["matricule_utilisateur;identifiant_interne_acti
                                  "ZZPP-U-INCONNU;ZZPP-ID-A1", "ZZPP-U-A;ZZPP-ID-INCONNU"], PORTEE_A, dry_run=True)
 e = erreurs(r)
 show("affectations, compte limite : salarie et actif hors perimetre 'inconnus', comme l'inexistant",
-     e == {2: "salarie inconnu: ZZPP-U-G", 3: "actif inconnu: ZZPP-ID-B1", 4: "salarie inconnu: ZZPP-U-INCONNU",
+     e == {2: "salari\u00e9 inconnu: ZZPP-U-G", 3: "actif inconnu: ZZPP-ID-B1", 4: "salari\u00e9 inconnu: ZZPP-U-INCONNU",
            5: "actif inconnu: ZZPP-ID-INCONNU"}, e)
 s, r = importer("affectations", ["matricule_utilisateur;identifiant_interne_actif", "ZZPP-U-A;ZZPP-ID-A1"], PORTEE_A, dry_run=True)
 show("affectations, compte limite : dans le perimetre, accepte", s == 200 and r["imported"] == 1 and not r["errors"], (s, r))
@@ -274,7 +274,7 @@ s, r = importer("acces_applicatifs", ["matricule_utilisateur;application", "ZZPP
                                       "ZZPP-U-A;ZZPP App commune"], PORTEE_A, dry_run=True)
 e = erreurs(r)
 show("acces, compte limite : salarie et application d'une autre entite 'inconnus', catalogue commun accepte",
-     r["imported"] == 1 and e == {2: "salarie inconnu: ZZPP-U-G", 3: "application inconnue: ZZPP App B"}, e)
+     r["imported"] == 1 and e == {2: "salari\u00e9 inconnu: ZZPP-U-G", 3: "application inconnue: ZZPP App B"}, e)
 s, r = importer_http("acces_applicatifs", ["matricule_utilisateur;application", "ZZPP-U-G;ZZPP App B"], dry_run=True)
 show("acces par l'informatique (HTTP, global) : accepte", s == 200 and r["imported"] == 1 and not r["errors"], (s, r))
 
@@ -282,7 +282,7 @@ print("== Defaut 2 : annulation d'un lot ==")
 show("lots crees (limite et global)", bool(LOT_A) and bool(LOT_G), (LOT_A, LOT_G))
 s, r = route_lot(simulate_undo, LOT_G, PORTEE_A)
 show("simulation limitee d'un lot qui deborde du perimetre : non annulable, sans detail",
-     s == 200 and r["annulable"] is False and r["a_supprimer"] == {} and len(r["bloquants"]) == 1 and "perimetre" in r["bloquants"][0], (s, r))
+     s == 200 and r["annulable"] is False and r["a_supprimer"] == {} and len(r["bloquants"]) == 1 and "p\u00e9rim\u00e8tre" in r["bloquants"][0], (s, r))
 s, r = route_lot(undo_import, LOT_G, PORTEE_A)
 show("annulation limitee d'un lot qui deborde du perimetre : refusee (409)", s == 409 and "hors de votre p\u00e9rim\u00e8tre" in str(r), (s, r))
 show("rien n'est supprime apres le refus (ni dans le perimetre, ni hors)",
@@ -327,12 +327,12 @@ with Session(engine) as ses:
             res = (exc.status_code, exc.detail)
         show("creation limitee, %s d'une autre entite : 409 avec la seule valeur saisie" % champ, res == (409, attendu), res)
 s, r = j("POST", "/assets", fiche("ZZPP-SN-B1", "ZZPP-ID-D3G").model_dump(mode="json"))
-show("creation par l'informatique (HTTP, global) : meme 409, inchange", (s, r.get("detail")) == (409, "Numero de serie deja utilise : ZZPP-SN-B1"),
+show("creation par l'informatique (HTTP, global) : meme 409, inchange", (s, r.get("detail")) == (409, "Num\u00e9ro de s\u00e9rie d\u00e9j\u00e0 utilis\u00e9 : ZZPP-SN-B1"),
      (s, r))
 s, r = importer("materiel", [ENTETE, "ZZPP-ID-D3I;ZZPP portable;;;ZZPP-SN-B1;ZZPP-A", "ZZPP-ID-B1;ZZPP portable;;;ZZPP-SN-D3I;ZZPP-A"],
                 PORTEE_A, dry_run=True)
 show("import limite : doublon d'une autre entite signale avec la seule valeur saisie",
-     erreurs(r) == {2: "numero de serie deja present: ZZPP-SN-B1", 3: "identifiant interne deja present: ZZPP-ID-B1"}, erreurs(r))
+     erreurs(r) == {2: "num\u00e9ro de s\u00e9rie d\u00e9j\u00e0 pr\u00e9sent: ZZPP-SN-B1", 3: "identifiant interne d\u00e9j\u00e0 pr\u00e9sent: ZZPP-ID-B1"}, erreurs(r))
 
 print("== Import des entites ==")
 
@@ -352,7 +352,7 @@ for nom, portee in (("limite", PORTEE_A), ("sans perimetre", Scope(False))):
     show("entites, simulation %s : chaque ligne refusee avec le meme motif" % nom,
          s == 200 and r["imported"] == 0 and r["skipped"] == 0 and erreurs(r) == {i: REFUS_ENT for i in (2, 3, 4, 5)}, (s, r))
     show("entites, simulation %s : rien ne dit qu'une entite existe deja (ni ignoree, ni nommee)" % nom,
-         isinstance(r, dict) and r["lignes"] == [] and "deja" not in json.dumps(r), r)
+         isinstance(r, dict) and r["lignes"] == [] and "d\u00e9j\u00e0" not in str(r), r)
 s, r = importer("entites", ENTITES, PORTEE_A, strict=True)
 show("entites, import strict limite : refuse en entier (409)", s == 409, (s, r))
 s, r = importer("entites", ENTITES, PORTEE_A)

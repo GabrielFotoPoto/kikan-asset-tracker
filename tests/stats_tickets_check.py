@@ -278,7 +278,7 @@ with Session(engine) as db:
     cfg = mailer.load_config(db)
     subj, body, _ = reminders.build_report(db, cfg, now)
 show("rapport mensuel contient les 3 chiffres tickets",
-     "Tickets ce mois :" in body and "delai median de resolution : 6.0 h" in body, body)
+     "Tickets ce mois :" in body and "d\u00e9lai m\u00e9dian de r\u00e9solution : 6.0 h" in body, body)
 show("rapport mensuel ne contient ni KPI securite ni PII",
      "violation" not in body.lower() and "phishing" not in body.lower()
      and all(tok not in body for tok in FORBIDDEN_PII), body)

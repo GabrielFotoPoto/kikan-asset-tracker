@@ -259,7 +259,7 @@ _, p_final_it = parcours(u1["id"], IT_GL)
 _, p_final_rh = parcours(u1["id"], RH_A)
 _, p_final_lec = parcours(u1["id"], LEC_A)
 
-res_attendues = ["1 acces a retirer", "2 materiel(s) non restitue(s)"]
+res_attendues = ["1 acc\u00e8s \u00e0 retirer", "2 mat\u00e9riel(s) non restitu\u00e9(s)"]
 show(
     "C1bis-4d - parcours termine avec reserve (2 materiels non restitues et 1 acces)",
     p_final_it["salarie"]["statut"] == "sorti"

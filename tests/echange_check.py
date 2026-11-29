@@ -315,7 +315,7 @@ show("la simulation ne change rien", statut(S1) == "stock")
 s, r = j("POST", "/assets/reforme-lot", {"ids": [RF["id"], RF["id"]], "simulation": False})
 show("reforme en lot : applique, doublons ignores", s == 200 and r["reformes"] == [RF["id"]] and statut(RF) == "reforme", r)
 s, r = j("POST", "/assets/reforme-lot", {"ids": [RF["id"]], "simulation": False})
-show("un materiel deja reforme est refuse", s == 200 and r["reformes"] == [] and r["refuses"] and "reforme" in r["refuses"][0]["raison"].lower(), r)
+show("un materiel deja reforme est refuse", s == 200 and r["reformes"] == [] and r["refuses"] and "r\u00e9form\u00e9" in r["refuses"][0]["raison"].lower(), r)
 s, r = j("POST", "/assets/reforme-lot", {"ids": []})
 show("liste vide : 422", s == 422, s)
 

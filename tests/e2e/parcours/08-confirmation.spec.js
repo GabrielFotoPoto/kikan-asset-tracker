@@ -101,7 +101,7 @@ test("Carte : refus avec signalement, contenu efface", async ({ page, playwright
   await fenetre.getByLabel("Je n'ai pas demandé cette action").check();
   await fenetre.getByRole("button", { name: "Refuser la demande" }).click();
   await expect(carte(page)).toHaveAttribute("data-statut", "refusee");
-  await expect(carte(page)).toContainText("Rien n'a été écrit");
+  await expect(carte(page)).toContainText("Rien n'a ete ecrit");
   await expect(carte(page)).not.toContainText(prenom);
   await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
   const journal = await apiGet(page.request, "/audit?action=confirmation_signalee&limit=50");
@@ -126,7 +126,7 @@ test("Carte : a echeance, montree expiree sans bouton (horloge avancee de 5 minu
   await expect(carte(page)).toHaveAttribute("data-statut", "en_attente");
   await page.clock.fastForward("05:01");
   await expect(carte(page)).toHaveAttribute("data-statut", "expiree");
-  await expect(carte(page).getByRole("status")).toContainText("Cette demande a expiré");   // annonce aux lecteurs d'ecran
+  await expect(carte(page).getByRole("status")).toContainText("Cette demande a expire");   // annonce aux lecteurs d'ecran
   await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
 });
 
@@ -212,7 +212,7 @@ test("A valider : liste sans donnee du salarie, badge, puis ouverture de la cart
   await expect(ligne).toContainText("Création d'un salarié");
   await expect(ligne).toContainText(`Filiale fictive ${PASSAGE}`);
   await expect(page.locator("main")).not.toContainText(prenom);
-  const ouvrir = ligne.getByRole("link", { name: /^Ouvrir la demande \S+ : Creation d'un salarie$/ });   // nom contextuel, sans le salarie
+  const ouvrir = ligne.getByRole("link", { name: /^Ouvrir la demande \S+ : Création d'un salarié$/ });   // nom contextuel, sans le salarie
   await expect(ouvrir).toHaveText("Ouvrir");
   await ouvrir.click();
   await expect(carte(page)).toContainText(prenom);

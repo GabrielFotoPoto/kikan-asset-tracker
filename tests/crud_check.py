@@ -269,7 +269,7 @@ show("depart et restitution signes", s == 201, msg(rs))
 s, cur = j("GET", f"/users/{u2['id']}")
 ub = {k: cur[k] for k in ("prenom", "nom", "matricule", "statut", "entite_id", "service", "date_arrivee", "date_sortie", "email")}
 s, r = j("PUT", f"/users/{u2['id']}", {**ub, "statut": "actif"})
-show("salarie sorti : reactivation refusee (409)", s == 409 and "reactive" in msg(r), msg(r))
+show("salarie sorti : reactivation refusee (409)", s == 409 and "r\u00e9activ\u00e9" in msg(r), msg(r))
 s, r = j("PUT", f"/users/{u2['id']}", {**ub, "service": "Archives"})
 show("salarie sorti : autres champs modifiables", s == 200 and r["service"] == "Archives")
 s, cura = j("GET", f"/assets/{a2['id']}")
