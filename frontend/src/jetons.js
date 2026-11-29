@@ -29,6 +29,8 @@ export const DROITS_API = [
   ["referentiels_lecture", "Lire les référentiels (services, types de matériel, catégories de besoin, natures de ticket, entités du périmètre, postes)",
     "Lire les référentiels"],
   ["postes_demande", "Demander l'ajout d'un poste (la liste ne change qu'après validation par l'informatique)", "Demander un poste"],
+  ["arrivees_ecriture", "Déclarer des arrivées (fiche du salarié et besoins de matériel)", "Déclarer des arrivées"],
+  ["users_correction", "Corriger les fiches salariés (remplace les valeurs, y compris déjà renseignées)", "Corriger les salariés"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.

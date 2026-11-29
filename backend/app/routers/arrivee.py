@@ -29,7 +29,7 @@ from sqlmodel import Session, select
 
 from ..auth import get_current_account
 from ..db import get_session
-from ..models import Application, Assignment, Besoin, Signature, UserApplication
+from ..models import Application, Assignment, Besoin, Signature, User, UserApplication
 from ..parcours import _etape, _iso
 from ..scope import Scope, scope_dep, visible_user
 
@@ -40,7 +40,12 @@ FAIT, EN_COURS, A_FAIRE = "fait", "en_cours", "a_faire"
 
 @router.get("/{user_id}")
 def parcours(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    user = visible_user(session, scope, user_id)
+    return parcours_arrivee(session, visible_user(session, scope, user_id))
+
+
+def parcours_arrivee(session: Session, user: User) -> dict:
+    """Avancement de l'arrivee d'un salarie deja controle dans la portee (interface et GET /v1/users/{id_externe}/arrivee)."""
+    user_id = user.id
     besoins = session.exec(select(Besoin).where(Besoin.user_id == user_id).order_by(Besoin.id)).all()
     suivis = [b for b in besoins if b.statut != "annule"]
     remises = [a for a in session.exec(select(Assignment).where(Assignment.user_id == user_id)).all()

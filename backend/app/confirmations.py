@@ -34,7 +34,7 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import confirmation_regles as regles, integration, mailer, postes
+from . import arrivees, besoins_service, confirmation_regles as regles, integration, mailer, postes
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
@@ -57,7 +57,8 @@ MESSAGES = {
     "perimetre_retire": "Élément hors de votre périmètre : rien n'a été écrit",
     "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
 }
-OBJET = {"users": "user", "assets": "asset"}
+OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user"}
+MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 AUDITS_DIFFERES = "audits_confirmation"
 
@@ -225,7 +226,7 @@ def entite_de(session: Session, genre: str, contenu: dict, objet_id: int | None)
     if contenu.get("entite_code"):
         entite = session.exec(select(Entite).where(Entite.code == contenu["entite_code"])).first()
         return entite.id if entite else None
-    objet = session.get(User if genre == "users" else Asset, objet_id) if objet_id is not None else None
+    objet = session.get(MODELE[genre], objet_id) if objet_id is not None else None
     return objet.entite_id if objet is not None else None
 
 
@@ -234,10 +235,44 @@ def _systeme(token: ApiToken, conf: Confirmation) -> str:
 
 
 # Champs texte d'une operation et longueur gardee (memes limites que integration.py).
-TEXTES = {"users": {"id_externe": 100, "nom": 200, "prenom": 200, "matricule": 50, "email": 200, "service": 100,
-                    "code_poste": 100, "entite_code": 100, "homonyme": 10},
+_TEXTES_SALARIE = {"id_externe": 100, "nom": 200, "prenom": 200, "matricule": 50, "email": 200, "service": 100,
+                   "code_poste": 100, "entite_code": 100}
+TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
+          "arrivees": {**_TEXTES_SALARIE, "acronyme": 10, "homonyme": 10},
+          "corrections": {**_TEXTES_SALARIE, "acronyme": 10},
           "assets": {"id_externe": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
                      "identifiant_interne": 100, "notes": 500, "entite_code": 100}}
+
+
+TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
+
+
+def _textes_propres(contenu: dict, limites: dict) -> str | None:
+    """Espaces et sauts de ligne reduits sur place ; motif de refus si un caractere invisible ou de controle subsiste."""
+    for champ, limite in limites.items():
+        valeur = contenu.get(champ)
+        if not isinstance(valeur, str):
+            continue
+        propre = integration.clean(valeur, limite)
+        if propre and regles.invisible(propre):
+            return f"Caractères invisibles ou de contrôle refusés : {champ}"
+        contenu[champ] = propre
+    return None
+
+
+def _categorie_lue(session: Session, nom: str | None) -> str | None:
+    """Graphie de la liste pour une categorie de besoin active ; la valeur telle quelle sinon (refusee par la simulation)."""
+    try:
+        return besoins_service.categorie_active(session, nom) if nom else nom
+    except besoins_service.BesoinInvalide:
+        return nom
+
+
+def _gamme_lue(session: Session, categorie: str | None, gamme: str | None) -> str | None:
+    try:
+        return besoins_service.gamme_de(session, categorie, gamme) if categorie else gamme
+    except besoins_service.BesoinInvalide:
+        return gamme
 
 
 def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | None]:
@@ -245,18 +280,24 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
     sous la graphie du referentiel. Calcule AVANT la simulation, l'empreinte, le stockage et le recapitulatif : la
     personne voit exactement ce que Kikan ecrira. Retourne (contenu, motif de refus ou None)."""
     contenu = dict(item)
-    for champ, limite in TEXTES[genre].items():
-        valeur = contenu.get(champ)
-        if not isinstance(valeur, str):
-            continue
-        propre = integration.clean(valeur, limite)
-        if propre and regles.invisible(propre):
-            return contenu, f"Caractères invisibles ou de contrôle refusés : {champ}"
-        contenu[champ] = propre
-    if genre == "users":
-        contenu["service"] = nom_actif(session, Service, contenu.get("service")) or contenu.get("service")
-        poste = postes.resoudre(session, contenu.get("code_poste"))
-        contenu["code_poste"] = poste.code if poste is not None else contenu.get("code_poste")
+    refus = _textes_propres(contenu, TEXTES[genre])
+    if refus:
+        return contenu, refus
+    if genre in ("users", "arrivees", "corrections"):
+        # Correction : seuls les champs envoyes sont normalises (un champ absent n'est pas touche).
+        if "service" in contenu or genre != "corrections":
+            contenu["service"] = nom_actif(session, Service, contenu.get("service")) or contenu.get("service")
+        if "code_poste" in contenu or genre != "corrections":
+            poste = postes.resoudre(session, contenu.get("code_poste"))
+            contenu["code_poste"] = poste.code if poste is not None else contenu.get("code_poste")
+        if genre == "arrivees":
+            contenu["besoins"] = [dict(b) for b in contenu.get("besoins") or []]
+            for besoin in contenu["besoins"]:
+                refus = _textes_propres(besoin, TEXTES_BESOIN)
+                if refus:
+                    return contenu, refus
+                besoin["categorie"] = _categorie_lue(session, besoin.get("categorie"))
+                besoin["gamme"] = _gamme_lue(session, besoin["categorie"], besoin.get("gamme"))
     else:
         contenu["type"] = nom_actif(session, AssetType, contenu.get("type")) or contenu.get("type")
         catalogue = AssetCatalog(session)
@@ -385,12 +426,13 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
     if conf.objet_id is None:
         return None
     genre = regles.genre_de(conf.operation)
-    objet = session.get(User if genre == "users" else Asset, conf.objet_id)
+    objet = session.get(MODELE[genre], conf.objet_id)
     if objet is None or not compute_scope(session, account).allows(objet.entite_id):
         return None
     entite = session.get(Entite, objet.entite_id) if objet.entite_id else None
     lien = integration.link_of(session, _systeme(token, conf), OBJET[genre], objet.id) if token is not None else None
-    valeurs = {champ: getattr(objet, champ, None) for champ, _ in regles.CHAMPS[genre]}
+    valeurs = {champ: getattr(getattr(objet, champ, None), "value", getattr(objet, champ, None))
+               for champ, _ in regles.CHAMPS[genre]}
     valeurs.update(id_externe=lien.externe_id if lien else None, entite_code=entite.code if entite else None, homonyme=None)
     return valeurs
 
@@ -464,18 +506,35 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
     raise HTTPException(verdict.code, message)
 
 
+def _ecrire(session: Session, conf: Confirmation, token: ApiToken, portee) -> dict:
+    """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple)."""
+    from .routers.api_v1 import ArriveeIn, AssetIn, CorrectionIn, UserIn   # import tardif : le routeur /v1 depend de ce module
+
+    genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
+    if genre == "arrivees":
+        item = ArriveeIn.model_validate(contenu).model_dump()
+        return arrivees.creer_arrivee(session, systeme, portee, item, strict=True, acteur=f"api:{token.nom}")
+    if genre == "corrections":
+        ext = contenu.pop("id_externe", None)
+        champs = CorrectionIn.model_validate(contenu).model_dump(exclude_unset=True)
+        return arrivees.corriger_salarie(session, systeme, portee, ext, champs, strict=True)
+    item = (UserIn if genre == "users" else AssetIn).model_validate(contenu).model_dump()
+    ecrire = integration.upsert_user if genre == "users" else integration.upsert_asset
+    return ecrire(session, systeme, portee, item, strict=True)
+
+
 def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
     """Execute l'operation stockee dans un point de sauvegarde ; annule tout si le resultat n'est pas celui affiche."""
     from .apitoken import token_scope
-    from .routers.api_v1 import AssetIn, UserIn   # import tardif : le routeur /v1 depend de ce module
 
-    genre = regles.genre_de(conf.operation)
-    item = (UserIn if genre == "users" else AssetIn).model_validate(conf.contenu or {}).model_dump()
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
-    ecrire = integration.upsert_user if genre == "users" else integration.upsert_asset
     point = session.begin_nested()
     try:
-        resultat = ecrire(session, _systeme(token, conf), portee, item, strict=True)   # jamais de mode souple pour un assistant
+        resultat = _ecrire(session, conf, token, portee)
+    except arrivees.Refus as exc:   # perimetre retire, valeur prise entre-temps... : rien n'est ecrit
+        point.rollback()
+        motif = "hors perimetre" if exc.code in (403, 404) else exc.message
+        _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         return {"resultat": "refuse", "id": None}

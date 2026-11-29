@@ -1,6 +1,223 @@
 {
   "components": {
     "schemas": {
+      "ArriveeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "acronyme": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "3 lettres ; par defaut initiale du prenom et 2 lettres du nom",
+            "title": "Acronyme"
+          },
+          "besoins": {
+            "description": "Besoins de materiel souhaites",
+            "items": {
+              "$ref": "#/components/schemas/BesoinSouhaiteIn"
+            },
+            "maxItems": 20,
+            "title": "Besoins",
+            "type": "array"
+          },
+          "code_poste": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code d'un poste actif (GET /v1/referentiels/postes)",
+            "title": "Code Poste"
+          },
+          "date_arrivee": {
+            "description": "Future : statut prevu ; aujourd'hui ou passee : actif",
+            "format": "date",
+            "title": "Date Arrivee",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Obligatoire pour un jeton limite a des entites",
+            "title": "Entite Code"
+          },
+          "homonyme": {
+            "anyOf": [
+              {
+                "const": "creer",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "creer : creer une autre fiche meme si un salarie du perimetre porte ce nom et ce prenom (sinon 409)",
+            "title": "Homonyme"
+          },
+          "id_externe": {
+            "description": "Cle de l'arrivee : la renvoyer ne cree jamais de doublon",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "matricule": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matricule"
+          },
+          "nom": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Nom",
+            "type": "string"
+          },
+          "prenom": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Prenom",
+            "type": "string"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          }
+        },
+        "required": [
+          "id_externe",
+          "nom",
+          "prenom",
+          "date_arrivee"
+        ],
+        "title": "ArriveeIn",
+        "type": "object"
+      },
+      "ArriveeOut": {
+        "properties": {
+          "besoins": {
+            "description": "Identifiants des besoins crees (vide en simulation ou si inchange)",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Besoins",
+            "type": "array"
+          },
+          "champs_ignores": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present seulement si des champs ont ete ignores (jeton souple)",
+            "title": "Champs Ignores"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant Kikan du salarie, null en simulation d'une creation",
+            "title": "Id"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "description": "inchange : cet id_externe est deja enregistre, rien n'est ecrit",
+            "enum": [
+              "cree",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut": {
+            "description": "Statut de la fiche : prevu ou actif a la creation ; valeur actuelle si inchange",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "statut",
+          "besoins"
+        ],
+        "title": "ArriveeOut",
+        "type": "object"
+      },
       "AssetBatch": {
         "properties": {
           "items": {
@@ -390,6 +607,115 @@
         "title": "AssetPut",
         "type": "object"
       },
+      "BesoinParcoursOut": {
+        "properties": {
+          "categorie": {
+            "title": "Categorie",
+            "type": "string"
+          },
+          "gamme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gamme"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "quantite": {
+            "title": "Quantite",
+            "type": "integer"
+          },
+          "statut": {
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "categorie",
+          "gamme",
+          "quantite",
+          "statut"
+        ],
+        "title": "BesoinParcoursOut",
+        "type": "object"
+      },
+      "BesoinSouhaiteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "categorie": {
+            "description": "Categorie de besoin active (GET /v1/referentiels/categories-besoin)",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Categorie",
+            "type": "string"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Precision utile, sans donnee personnelle",
+            "title": "Commentaire"
+          },
+          "date_souhaitee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Par defaut : date d'arrivee",
+            "title": "Date Souhaitee"
+          },
+          "gamme": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gamme proposee pour cette categorie, facultative",
+            "title": "Gamme"
+          },
+          "quantite": {
+            "default": 1,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Quantite",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "categorie"
+        ],
+        "title": "BesoinSouhaiteIn",
+        "type": "object"
+      },
       "Body_upload_ticket_attachment_v1_v1_tickets__reference__pieces_jointes_post": {
         "properties": {
           "file": {
@@ -507,7 +833,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie",
             "title": "Operation",
             "type": "string"
           },
@@ -560,7 +886,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie",
             "title": "Operation",
             "type": "string"
           },
@@ -616,6 +942,209 @@
           "reference"
         ],
         "title": "ConfirmationStatutOut",
+        "type": "object"
+      },
+      "CorrectionIn": {
+        "additionalProperties": false,
+        "description": "Champs a corriger : chaque champ envoye remplace la valeur de la fiche (null efface un champ facultatif) ; un champ\nabsent n'est pas touche.",
+        "properties": {
+          "acronyme": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "3 lettres ; null : valeur par defaut",
+            "title": "Acronyme"
+          },
+          "code_poste": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Poste"
+          },
+          "date_arrivee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Arrivee"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Code"
+          },
+          "matricule": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matricule"
+          },
+          "nom": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ne peut pas etre vide",
+            "title": "Nom"
+          },
+          "prenom": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ne peut pas etre vide",
+            "title": "Prenom"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
+          "statut": {
+            "anyOf": [
+              {
+                "enum": [
+                  "prevu",
+                  "actif"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement entre prevu et actif ; le depart et la sortie suivent leur propre parcours (409)",
+            "title": "Statut"
+          }
+        },
+        "title": "CorrectionIn",
+        "type": "object"
+      },
+      "CorrectionOut": {
+        "properties": {
+          "champs": {
+            "description": "Noms des champs qui changent (jamais leurs valeurs)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Champs",
+            "type": "array"
+          },
+          "champs_ignores": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present seulement si des champs ont ete ignores (jeton souple)",
+            "title": "Champs Ignores"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "description": "Identifiant Kikan du salarie",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "enum": [
+              "modifie",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "champs"
+        ],
+        "title": "CorrectionOut",
         "type": "object"
       },
       "DemandePosteDetailOut": {
@@ -782,6 +1311,52 @@
         "title": "Erreur",
         "type": "object"
       },
+      "EtapeParcoursOut": {
+        "properties": {
+          "cle": {
+            "enum": [
+              "fiche",
+              "besoins",
+              "preparation",
+              "remise",
+              "acces"
+            ],
+            "title": "Cle",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "fait",
+              "en_cours",
+              "a_faire"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "qui": {
+            "description": "Qui agit : RH, Informatique, RH ou Informatique",
+            "title": "Qui",
+            "type": "string"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cle",
+          "titre",
+          "qui",
+          "etat",
+          "detail"
+        ],
+        "title": "EtapeParcoursOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -793,6 +1368,26 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "JournalParcoursOut": {
+        "properties": {
+          "quand": {
+            "description": "Horodatage ISO 8601 (UTC)",
+            "title": "Quand",
+            "type": "string"
+          },
+          "texte": {
+            "description": "Evenement, sans nom de compte ni numero de serie",
+            "title": "Texte",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quand",
+          "texte"
+        ],
+        "title": "JournalParcoursOut",
         "type": "object"
       },
       "LotOut": {
@@ -914,6 +1509,87 @@
         "title": "NatureOut",
         "type": "object"
       },
+      "ParcoursArriveeOut": {
+        "properties": {
+          "besoins": {
+            "items": {
+              "$ref": "#/components/schemas/BesoinParcoursOut"
+            },
+            "title": "Besoins",
+            "type": "array"
+          },
+          "date_arrivee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Arrivee"
+          },
+          "etape_courante": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Premiere etape non faite, null si tout est fait",
+            "title": "Etape Courante"
+          },
+          "etapes": {
+            "items": {
+              "$ref": "#/components/schemas/EtapeParcoursOut"
+            },
+            "title": "Etapes",
+            "type": "array"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "journal": {
+            "description": "12 derniers evenements, du plus recent au plus ancien",
+            "items": {
+              "$ref": "#/components/schemas/JournalParcoursOut"
+            },
+            "title": "Journal",
+            "type": "array"
+          },
+          "prochaine_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProchaineActionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statut": {
+            "description": "Valeurs : prevu, actif, en_depart, sorti",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_externe",
+          "statut",
+          "date_arrivee",
+          "etapes",
+          "etape_courante",
+          "prochaine_action",
+          "besoins",
+          "journal"
+        ],
+        "title": "ParcoursArriveeOut",
+        "type": "object"
+      },
       "PieceJointeOut": {
         "properties": {
           "cree_le": {
@@ -947,6 +1623,34 @@
           "cree_le"
         ],
         "title": "PieceJointeOut",
+        "type": "object"
+      },
+      "ProchaineActionOut": {
+        "properties": {
+          "etape": {
+            "title": "Etape",
+            "type": "string"
+          },
+          "qui": {
+            "enum": [
+              "rh",
+              "informatique",
+              "rh_ou_informatique"
+            ],
+            "title": "Qui",
+            "type": "string"
+          },
+          "texte": {
+            "title": "Texte",
+            "type": "string"
+          }
+        },
+        "required": [
+          "etape",
+          "qui",
+          "texte"
+        ],
+        "title": "ProchaineActionOut",
         "type": "object"
       },
       "ReferentielOut": {
@@ -1641,6 +2345,149 @@
         "title": "UserBatch",
         "type": "object"
       },
+      "UserDetailOut": {
+        "properties": {
+          "acronyme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "3 lettres (nom des documents scelles)",
+            "title": "Acronyme"
+          },
+          "code_poste": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code du poste (GET /v1/referentiels/postes), null si aucun",
+            "title": "Code Poste"
+          },
+          "date_arrivee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Arrivee"
+          },
+          "date_sortie": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date de sortie declaree, null si aucun depart",
+            "title": "Date Sortie"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Code"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe pour la source du jeton, null si non lie ; jeton assistant : identifiant propre a la personne qui a delegue la conversation (celui d'un collegue ou d'un autre systeme n'apparait pas)",
+            "title": "Id Externe"
+          },
+          "matricule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matricule"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "prenom": {
+            "title": "Prenom",
+            "type": "string"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
+          "statut": {
+            "description": "Valeurs : prevu, actif, en_depart, sorti",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "id_externe",
+          "matricule",
+          "nom",
+          "prenom",
+          "email",
+          "service",
+          "statut",
+          "entite_code",
+          "code_poste",
+          "date_arrivee",
+          "date_sortie",
+          "acronyme"
+        ],
+        "title": "UserDetailOut",
+        "type": "object"
+      },
       "UserIn": {
         "additionalProperties": false,
         "properties": {
@@ -2049,10 +2896,149 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/arrivees": {
+      "post": {
+        "description": "Idempotent par id_externe : renvoyer la meme arrivee repond inchange sans rien ecrire. Une personne deja connue n'est jamais liee ici (matricule ou e-mail pris : 409 ; meme nom et prenom dans le perimetre : 409 sauf homonyme = creer). Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "operationId": "creer_arrivee_v1_v1_arrivees_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArriveeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArriveeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; entite inconnue ou hors perimetre du jeton"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Identifiant externe, matricule ou e-mail deja utilise, ou homonyme sans homonyme = creer"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides, valeur hors referentiel (service, code_poste, categorie, gamme)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Declarer une arrivee : fiche du salarie et besoins de materiel, en une seule operation",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "arrivees_ecriture"
+      }
+    },
     "/v1/assets": {
       "get": {
         "operationId": "list_assets_v1_assets_get",
@@ -4236,6 +5222,7 @@
     },
     "/v1/users": {
       "get": {
+        "description": "recherche : nom, prenom, nom complet, matricule ou e-mail, sans accents ni casse ; plusieurs resultats = homonymes, a departager par matricule, e-mail ou entite_code.",
         "operationId": "list_users_v1_users_get",
         "parameters": [
           {
@@ -4259,6 +5246,24 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recherche",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 2,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Recherche"
             }
           },
           {
@@ -4362,7 +5367,7 @@
             }
           }
         },
-        "summary": "Lister les salaries du perimetre (pagine)",
+        "summary": "Lister ou rechercher les salaries du perimetre (pagine)",
         "tags": [
           "api-v1"
         ],
@@ -4498,6 +5503,289 @@
       }
     },
     "/v1/users/{id_externe}": {
+      "get": {
+        "operationId": "get_user_v1_v1_users__id_externe__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire un salarie par son id_externe",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "users_lecture"
+      },
+      "patch": {
+        "description": "PUT /v1/users/{id_externe} ne fait que completer les champs vides ; PATCH remplace (null efface un champ facultatif). Statut seulement entre prevu et actif. Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "operationId": "corriger_user_v1_v1_users__id_externe__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; entite inconnue ou hors perimetre du jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Matricule ou e-mail deja utilise, ou changement de statut hors prevu et actif"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides, aucun champ, nom vide, valeur hors referentiel (service, code_poste)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Corriger une fiche salarie : chaque champ envoye remplace sa valeur, un champ absent n'est pas touche",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "users_correction"
+      },
       "put": {
         "operationId": "put_user_v1_users__id_externe__put",
         "parameters": [
@@ -4632,6 +5920,134 @@
           "api-v1"
         ],
         "x-kikan-droit": "users_ecriture"
+      }
+    },
+    "/v1/users/{id_externe}/arrivee": {
+      "get": {
+        "operationId": "get_arrivee_v1_v1_users__id_externe__arrivee_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParcoursArriveeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Parcours d'arrivee d'un salarie : etapes, prochaine action, besoins, journal",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "users_lecture"
       }
     }
   },

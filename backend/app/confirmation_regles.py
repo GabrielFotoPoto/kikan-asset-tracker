@@ -42,8 +42,10 @@ ROLE_DROITS = {
     "informatique": frozenset({
         "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
         "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
+        "arrivees_ecriture", "users_correction",
     }),
-    "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande"}),
+    "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande",
+                     "arrivees_ecriture", "users_correction"}),
 }
 
 STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
@@ -51,10 +53,12 @@ MOTIFS_ANNULATION = ("remplacee", "delegation_terminee", "session_fermee", "empr
                      "perimetre_retire", "situation_modifiee")
 
 # Ecritures /v1 qu'un jeton assistant peut proposer (simulation obligatoire) : (methode, chemin de la route) -> genre.
-CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets"}
+CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets",
+                ("POST", "/v1/arrivees"): "arrivees", ("PATCH", "/v1/users/{id_externe}"): "corrections"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
-DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture"}
+DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
+                  "corrections": "users_correction"}
 
 OPERATIONS = {
     "users.creer": "Création d'un salarié",
@@ -63,6 +67,8 @@ OPERATIONS = {
     "assets.creer": "Création d'un matériel",
     "assets.modifier": "Modification d'un matériel",
     "assets.lier": "Lier un matériel existant, sans le modifier",
+    "arrivees.creer": "Arrivée d'un salarié et besoins de matériel",
+    "corrections.salarie": "Correction d'une fiche salarié",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -72,6 +78,12 @@ CHAMPS = {
                ("numero_serie", "Numéro de série"), ("identifiant_interne", "Identifiant interne"), ("entite_code", "Entité"),
                ("date_achat", "Date d'achat"), ("fin_garantie", "Fin de garantie"),
                ("echeance_renouvellement", "Échéance de renouvellement"), ("notes", "Notes")),
+    "arrivees": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
+                 ("email", "E-mail"), ("service", "Service"), ("code_poste", "Poste"), ("entite_code", "Entité"),
+                 ("date_arrivee", "Date d'arrivée"), ("acronyme", "Acronyme"), ("homonyme", "Si homonyme")),
+    "corrections": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
+                    ("email", "E-mail"), ("service", "Service"), ("code_poste", "Poste"), ("entite_code", "Entité"),
+                    ("date_arrivee", "Date d'arrivée"), ("acronyme", "Acronyme"), ("statut", "Statut")),
 }
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
@@ -116,7 +128,12 @@ def espace_liens(source: str, account_id: int) -> str:
 
 
 def operation_de(genre: str, resultat_simule: str) -> str:
-    """Operation affichee a la personne : creer, lier (element existant retrouve) ou completer / modifier."""
+    """Operation affichee a la personne : creer, lier (element existant retrouve) ou completer / modifier ; une arrivee
+    ne fait que creer, une correction que modifier."""
+    if genre == "arrivees":
+        return "arrivees.creer"
+    if genre == "corrections":
+        return "corrections.salarie"
     if resultat_simule == "cree":
         return f"{genre}.creer"
     if resultat_simule == "lie":
@@ -178,13 +195,55 @@ def _apres(effet: str | None, champ: str, propose: str | None, actuel: str | Non
     return actuel, not meme
 
 
+def _ligne_besoin(besoin: dict) -> str:
+    """Un besoin souhaite sur une ligne de la carte : categorie, gamme, quantite, date, commentaire."""
+    morceaux = [str(besoin.get("categorie"))]
+    if besoin.get("gamme"):
+        morceaux.append(f"gamme {besoin['gamme']}")
+    morceaux.append(f"quantité {besoin.get('quantite') or 1}")
+    if besoin.get("date_souhaitee"):
+        morceaux.append(f"souhaité le {besoin['date_souhaitee']}")
+    if besoin.get("commentaire"):
+        morceaux.append(f"commentaire : {besoin['commentaire']}")
+    return ", ".join(morceaux)
+
+
+def _lignes_besoins(contenu: dict) -> list[dict]:
+    """Une ligne par besoin souhaite ; une ligne vide (null) s'il n'y en a aucun."""
+    besoins = contenu.get("besoins") or []
+    if not besoins:
+        return [{"champ": "besoins", "libelle": "Besoins de matériel", "valeur": None}]
+    return [{"champ": f"besoins.{rang}", "libelle": f"Besoin {rang + 1}", "valeur": _ligne_besoin(b)}
+            for rang, b in enumerate(besoins)]
+
+
+def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
+    """Correction : un champ envoye remplace la valeur (null l'efface), un champ absent n'est pas touche. Sans avant
+    (reponse a l'assistant) : seulement les champs envoyes ; avec avant (carte) : tous, valeur = celle apres l'ecriture."""
+    lignes = []
+    for champ, libelle_champ in CHAMPS["corrections"]:
+        envoye = champ in contenu
+        propose = _texte(contenu.get(champ))
+        if avant is None:
+            if envoye:
+                lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose})
+            continue
+        actuel = propose if champ == "id_externe" else _texte(avant.get(champ))
+        lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose if envoye else actuel, "avant": actuel})
+    return lignes
+
+
 def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> list[dict]:
     """Tous les champs de l'operation, y compris ceux laisses vides (valeur null). avant = valeurs actuelles de l'element
     existant (carte de la personne seulement, jamais renvoyees a l'assistant) : valeur est alors celle que la fiche aura
-    REELLEMENT apres l'ecriture ; une valeur proposee qui ne sera pas ecrite est marquee ignoree (avec la proposition)."""
+    REELLEMENT apres l'ecriture ; une valeur proposee qui ne sera pas ecrite est marquee ignoree (avec la proposition).
+    Arrivee : les besoins souhaites suivent, une ligne chacun."""
+    genre = genre_de(operation)
+    if genre == "corrections":
+        return _recapitulatif_correction(contenu, avant)
     effet = EFFETS.get(operation)
     lignes = []
-    for champ, libelle_champ in CHAMPS[genre_de(operation)]:
+    for champ, libelle_champ in CHAMPS[genre]:
         propose = _texte(contenu.get(champ))
         ligne = {"champ": champ, "libelle": libelle_champ, "valeur": propose}
         if avant is not None:
@@ -194,7 +253,7 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> l
             if ignoree:
                 ligne.update(ignoree=True, propose=propose)
         lignes.append(ligne)
-    return lignes
+    return lignes + (_lignes_besoins(contenu) if genre == "arrivees" else [])
 
 
 def libelle(operation: str, recap: list[dict] | None = None) -> str:

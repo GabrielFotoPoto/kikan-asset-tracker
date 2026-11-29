@@ -132,7 +132,8 @@ def test_dry_run_faux_ou_inconnu(valeur):
 
 
 def test_seules_les_ecritures_unitaires_sont_confirmables():
-    assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}")}
+    assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}"),
+                                   ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}")}
     assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
 
 
@@ -176,7 +177,8 @@ def test_chaque_operation_a_un_libelle():
     for genre in ("users", "assets"):
         for resultat in ("cree", "lie", "modifie"):
             assert r.operation_de(genre, resultat) in r.OPERATIONS
-    assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier"}
+    assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
+                                 "arrivees.creer", "corrections.salarie"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
@@ -380,3 +382,55 @@ def test_espace_liens_propre_a_chaque_compte_et_distinct_de_la_source():
     assert r.espace_liens("rh-ia", 12) == "rh-ia#12"
     assert r.espace_liens("rh-ia", 12) != r.espace_liens("rh-ia", 13)
     assert r.espace_liens("rh-ia", 12) != "rh-ia"
+
+
+# --- Lot 0d-1 : arrivee et correction ---
+
+def test_chaque_genre_confirmable_a_son_droit_d_ecriture_et_ses_champs():
+    for genre in set(r.CONFIRMABLES.values()):
+        assert genre in r.DROIT_ECRITURE and genre in r.CHAMPS
+
+
+def test_operations_de_l_arrivee_et_de_la_correction():
+    assert r.operation_de("arrivees", "cree") == "arrivees.creer"
+    assert r.operation_de("corrections", "modifie") == "corrections.salarie"
+    assert r.genre_de("corrections.salarie") == "corrections"
+
+
+def test_role_rh_declare_les_arrivees_et_corrige_sans_ecrire_le_materiel():
+    rh = r.droits_effectifs("arrivees_ecriture,users_correction,assets_ecriture", "rh", "rh")
+    assert rh == {"arrivees_ecriture", "users_correction"}
+    assert r.droits_effectifs("arrivees_ecriture", "lecture", "rh") == frozenset()
+
+
+def test_recapitulatif_de_l_arrivee_une_ligne_par_besoin():
+    contenu = {"id_externe": "E1", "nom": "FICTIF", "prenom": "Lea", "besoins": [
+        {"categorie": "Portable", "gamme": "Pro", "quantite": 2, "date_souhaitee": "2026-12-01", "commentaire": "clavier"},
+        {"categorie": "Ecran"}]}
+    lignes = r.recapitulatif("arrivees.creer", contenu)
+    besoins = [l for l in lignes if l["champ"].startswith("besoins")]
+    assert [l["libelle"] for l in besoins] == ["Besoin 1", "Besoin 2"]
+    assert besoins[0]["valeur"] == "Portable, gamme Pro, quantit\u00e9 2, souhait\u00e9 le 2026-12-01, commentaire : clavier"
+    assert besoins[1]["valeur"] == "Ecran, quantit\u00e9 1"
+    assert [l["champ"] for l in lignes[:len(r.CHAMPS["arrivees"])]] == [c for c, _ in r.CHAMPS["arrivees"]]
+
+
+def test_recapitulatif_de_l_arrivee_sans_besoin():
+    lignes = r.recapitulatif("arrivees.creer", {"id_externe": "E1", "nom": "FICTIF", "prenom": "Lea"})
+    assert lignes[-1] == {"champ": "besoins", "libelle": "Besoins de mat\u00e9riel", "valeur": None}
+
+
+def test_recapitulatif_de_la_correction_pour_l_assistant_seulement_les_champs_envoyes():
+    lignes = r.recapitulatif("corrections.salarie", {"id_externe": "E1", "nom": "NOUVEAU", "email": None})
+    assert [(l["champ"], l["valeur"]) for l in lignes] == [("id_externe", "E1"), ("nom", "NOUVEAU"), ("email", None)]
+
+
+def test_recapitulatif_de_la_correction_sur_la_carte_valeur_apres_ecriture():
+    avant = {"nom": "ANCIEN", "prenom": "Lea", "email": "lea@exemple.test", "statut": "prevu"}
+    lignes = {l["champ"]: l for l in r.recapitulatif("corrections.salarie",
+                                                     {"id_externe": "E1", "nom": "NOUVEAU", "email": None}, avant)}
+    assert (lignes["nom"]["avant"], lignes["nom"]["valeur"]) == ("ANCIEN", "NOUVEAU")
+    assert (lignes["email"]["avant"], lignes["email"]["valeur"]) == ("lea@exemple.test", None)   # null efface
+    assert (lignes["prenom"]["avant"], lignes["prenom"]["valeur"]) == ("Lea", "Lea")             # absent : inchange
+    assert lignes["statut"]["valeur"] == "prevu"
+    assert not any(l.get("ignoree") for l in lignes.values())

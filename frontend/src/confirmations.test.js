@@ -33,6 +33,8 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("assets.modifier"), "Valider et modifier le matériel");
     assert.equal(libelleBouton("users.lier"), "Valider et lier la fiche salarié");
     assert.equal(libelleBouton("assets.lier"), "Valider et lier le matériel");
+    assert.equal(libelleBouton("arrivees.creer"), "Valider et enregistrer l'arrivée");
+    assert.equal(libelleBouton("corrections.salarie"), "Valider et corriger la fiche");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
@@ -120,6 +122,12 @@ describe("recu", () => {
     assert.deepEqual(lienReference("assets.modifier", "12"), { to: "/materiel?asset=12", texte: "Ouvrir la fiche du matériel" });
     assert.equal(lienReference("users.completer", "417").to, "/utilisateurs");
     assert.equal(lienReference("users.creer", null), null);
+  });
+  it("arrivee et correction (lot 0d-1) : accord au feminin, lien sans donnee personnelle", () => {
+    assert.equal(texteRecu("arrivees.creer", "cree", "418"), "Arrivée créée : référence Kikan 418.");
+    assert.equal(texteRecu("corrections.salarie", "modifie", "418"), "Fiche salarié modifiée : référence Kikan 418.");
+    assert.deepEqual(lienReference("arrivees.creer", "418"), { to: "/arrivee/418", texte: "Ouvrir le parcours d'arrivée" });
+    assert.equal(lienReference("corrections.salarie", "418").to, "/utilisateurs");
   });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
