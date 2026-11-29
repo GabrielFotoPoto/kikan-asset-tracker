@@ -40,13 +40,15 @@ le système, `data-theme` sur `<html>` impose un thème (Mon compte).
 | Repère | `--accent` (orange du logo) : **graphique seulement** (« aujourd'hui », étape courante), jamais du texte |
 | Doux | `--soft`, `--soft-2`, `--soft-ink`, `--info-bg`, `--info-line` |
 | États | `--ok*`, `--warn*`, `--danger*`, `--danger-fill` (bouton de suppression) |
-| Barres | `--menu-*`, `--seg-fond`, `--seg-actif`, `--barre-translucide`, `--barre-laterale-translucide`, `--barre-pire` |
+| Barres | `--menu-*`, `--seg-fond`, `--seg-actif`, `--barre-translucide`, `--barre-laterale-translucide` (opacité 0,92) |
 
 Les anciens noms (`--sidebar`, `--err-*`, `--ok-toast-*`, `--danger-fill-hover`) sont des alias : à ne plus utiliser,
 ils disparaîtront à la fin du lot 5.
 
 **Translucidité** : uniquement la barre latérale (`.k-laterale`) et la barre d'outils (`.k-outils`), avec repli opaque
-(`@supports` sans flou, `prefers-reduced-transparency`, `forced-colors`). Aucune autre surface translucide.
+(`@supports` sans flou, `prefers-reduced-transparency`, `forced-colors`). Aucune autre surface translucide. Opacité 0,92 :
+à 0,8, un bouton bleu qui défilait sous la barre d'outils faisait tomber le fil d'Ariane à 4,37:1 (audit axe du lot 4) ;
+le test des contrastes compose désormais chaque barre sur le texte le plus contrasté de la page (`--ink`).
 
 ## 2. Composants (`frontend/src/components/charte/`)
 
@@ -107,7 +109,7 @@ Ne jamais ajouter de raccourci à une lettre global. Un nouveau raccourci se doc
 ## 6. Vérifier
 
 1. `cd frontend && node --test src/*.test.js` : dont `contrastes.test.js` (chaque paire texte/fond de la charte, clair et
-   sombre, WCAG 2.2 AA ; barres translucides calculées sur `--barre-pire`). **Toute nouvelle couleur ou paire s'y ajoute.**
+   sombre, WCAG 2.2 AA ; barres translucides composées sur le pire contenu qui défile dessous, `--ink`). **Toute nouvelle couleur ou paire s'y ajoute.**
 2. `bash tests/e2e/run_e2e.sh` : parcours, dont `10-charte.spec.js` (palette, droits RH, thème, feuille, raccourcis).
 3. `KIKAN_A11Y_BLOQUANT=critical bash tests/e2e/run_e2e.sh --accessibilite` : axe-core sur tous les écrans, clair et
    sombre, dont les états `charte-*` (palette ouverte, feuille, panneau, 320 px).

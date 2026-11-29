@@ -98,9 +98,11 @@
   --menu-badge-ink: light-dark(#1c1c1e, #f4f4f6);
   --seg-fond: light-dark(#e4e4ea, #2a2a2e);
   --seg-actif: light-dark(#ffffff, #5a5a60);
-  --barre-translucide: light-dark(rgba(255, 255, 255, 0.8), rgba(28, 28, 31, 0.8));
-  --barre-laterale-translucide: light-dark(rgba(233, 233, 238, 0.82), rgba(24, 24, 27, 0.82));
-  --barre-pire: light-dark(#d2d2d2, #47474a); /* fond le plus defavorable vu au travers d'une barre (test de contraste) */
+  /* Opacite choisie pour le pire cas : le texte le plus contraste de la page (--ink) qui defile sous la barre
+     (contrastes.test.js compose chaque barre sur --ink). A 0,8, un bouton bleu sous la barre faisait tomber le fil
+     d'Ariane a 4,37:1 (audit axe). */
+  --barre-translucide: light-dark(rgba(255, 255, 255, 0.92), rgba(28, 28, 31, 0.92));
+  --barre-laterale-translucide: light-dark(rgba(233, 233, 238, 0.92), rgba(24, 24, 27, 0.92));
   --voile: light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.6));
 
   /* Ombres */
@@ -145,6 +147,7 @@ a { color: var(--link); text-decoration: none; }
   padding: 20px;
   margin-bottom: 20px;
 }
+.card > :is(h2, h3):first-child { margin-top: 0; }
 .tiles { display: flex; gap: 16px; flex-wrap: wrap; }
 .tile { flex: 1; min-width: 150px; }
 .tile .n { font-size: 32px; font-weight: 700; color: var(--link); }
@@ -531,6 +534,8 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
   background: var(--input-bg); color: var(--ink); font: inherit; font-size: var(--fs-2); }
 textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: vertical; }
 .k-champ.erreur .k-saisie { border: 2px solid var(--danger); }
+.k-champ > .k-segmente { align-self: flex-start; }
+.k-feuille .k-formulaire { max-width: none; }
 .k-msg-erreur { color: var(--danger); font-size: var(--fs-1); font-weight: 600; margin: 0; }
 
 /* ---- Tableau ---- */
@@ -638,6 +643,7 @@ dialog.palette::backdrop { background: var(--voile); }
   font-size: var(--fs-1); color: var(--muted); }
 .palette-portee { margin-left: auto; }
 @media (pointer: coarse) {
+  .k-recherche .k-touche { display: none; } /* pas de clavier physique supposé : la touche n'est pas affichée */
   .k-segmente button, .palette-option, .k-btn { min-height: 44px; }
   .k-btn-discret { min-height: 44px; }
 }

@@ -18,8 +18,9 @@
  */
 
 // Contrastes des jetons de la charte (styles.css) : chaque paire d'usage doit rester conforme a WCAG 2.2 AA, en clair et
-// en sombre. Texte : 4,5:1 (1.4.3). Composant ou repere graphique : 3:1 (1.4.11). Barres translucides : texte compose
-// sur le pire fond vu au travers (--barre-pire). Ajouter ici toute nouvelle paire texte/fond introduite par la charte.
+// en sombre. Texte : 4,5:1 (1.4.3). Composant ou repere graphique : 3:1 (1.4.11). Barres translucides : la barre est
+// composee sur le pire contenu qui peut defiler dessous, le texte le plus contraste de la page (--ink : quasi noir en
+// clair, quasi blanc en sombre). Ajouter ici toute nouvelle paire texte/fond introduite par la charte.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -30,7 +31,7 @@ const JETONS = lireJetons(CSS);
 const TEXTE = 4.5;
 const GRAPHIQUE = 3;
 
-// [texte ou repere, fond, seuil, usage, fond sous une barre translucide]
+// [texte ou repere, fond, seuil, usage, contenu qui defile sous une barre translucide]
 const PAIRES = [
   ...["--bg", "--card", "--surface-2"].flatMap((fond) => [
     ["--ink", fond, TEXTE, "texte principal"],
@@ -71,14 +72,14 @@ const PAIRES = [
   ["--menu-badge-ink", "--menu-badge-bg", TEXTE, "compteur du menu"],
   ["--on-danger", "--danger-fill", TEXTE, "compteur du menu en alerte"],
   ["--menu-focus", "--menu-bg", GRAPHIQUE, "focus dans la barre laterale"],
-  ["--menu-ink", "--barre-laterale-translucide", TEXTE, "barre laterale translucide", "--barre-pire"],
-  ["--menu-ink-2", "--barre-laterale-translucide", TEXTE, "titre de section sur barre translucide", "--barre-pire"],
-  ["--menu-focus", "--barre-laterale-translucide", GRAPHIQUE, "focus sur barre translucide", "--barre-pire"],
-  ["--ink", "--barre-translucide", TEXTE, "barre d'outils translucide", "--barre-pire"],
-  ["--muted", "--barre-translucide", TEXTE, "fil d'Ariane sur barre translucide", "--barre-pire"],
-  ["--link", "--barre-translucide", TEXTE, "lien du fil d'Ariane", "--barre-pire"],
+  ["--menu-ink", "--barre-laterale-translucide", TEXTE, "barre laterale translucide", "--ink"],
+  ["--menu-ink-2", "--barre-laterale-translucide", TEXTE, "titre de section sur barre translucide", "--ink"],
+  ["--menu-focus", "--barre-laterale-translucide", GRAPHIQUE, "focus sur barre translucide", "--ink"],
+  ["--ink", "--barre-translucide", TEXTE, "barre d'outils translucide", "--ink"],
+  ["--muted", "--barre-translucide", TEXTE, "fil d'Ariane sur barre translucide", "--ink"],
+  ["--link", "--barre-translucide", TEXTE, "lien du fil d'Ariane", "--ink"],
   ["--ink-2", "--surface-2", TEXTE, "bouton de recherche de la barre d'outils"],
-  ["--field", "--barre-translucide", GRAPHIQUE, "bordure du bouton de recherche", "--barre-pire"],
+  ["--field", "--barre-translucide", GRAPHIQUE, "bordure du bouton de recherche", "--ink"],
 ];
 
 for (const theme of ["clair", "sombre"]) {
