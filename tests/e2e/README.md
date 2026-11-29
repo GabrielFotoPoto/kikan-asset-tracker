@@ -8,6 +8,7 @@ de `tests/run_all.sh`. Ils produisent aussi, à la demande, les captures d'écra
 ```bash
 bash tests/e2e/run_e2e.sh                       # parcours principaux (environ 30 s une fois les images construites)
 bash tests/e2e/run_e2e.sh -- --grep jetons      # arguments passés tels quels à « playwright test »
+bash tests/e2e/run_e2e.sh --accessibilite       # audit d'accessibilité axe-core, clair et sombre (environ 3 min)
 bash tests/e2e/run_e2e.sh --garder              # garde la pile à la fin pour l'inspecter (https://localhost:3543)
 bash tests/run_all.sh --avec-navigateur         # toutes les suites, puis les tests navigateur
 ```
@@ -46,6 +47,45 @@ Une seule connexion par l'interface (`lib/session.setup.js`) ; son cookie sert a
 de droits ouvrent un navigateur vierge. Les données créées portent un suffixe propre au passage, des adresses en `@exemple.test`
 et disparaissent avec la pile.
 
+## Audit d'accessibilité (axe-core)
+
+```bash
+bash tests/e2e/run_e2e.sh --accessibilite                          # 39 écrans x 2 thèmes, rapport seul
+KIKAN_A11Y_CAPTURES=1 bash tests/e2e/run_e2e.sh --accessibilite    # avec une capture pleine page par écran et par thème
+KIKAN_A11Y_BLOQUANT=critical bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets   # échoue sur les violations critiques
+```
+
+Le script charge le **jeu de démonstration fictif** puis `accessibilite/axe.a11y.js` ouvre chaque écran de
+`accessibilite/ecrans.js` (connexion, tableau de bord, listes, fiche d'un ticket, les 14 onglets du Paramétrage, comptes,
+journal...) en thème **clair** puis **sombre** (thème du système, sans choix enregistré) et lance
+[axe-core](https://github.com/dequelabs/axe-core) avec les règles **WCAG 2.2 niveaux A et AA** (`wcag2a`, `wcag2aa`,
+`wcag21a`, `wcag21aa`, `wcag22aa`).
+
+Résultats dans `tests/e2e/sortie/accessibilite/` (jamais versionné, effacé au passage suivant) :
+
+| Fichier | Contenu |
+|---|---|
+| `resume.md` | violations par impact et par thème, règles en échec (nombre d'écrans, d'éléments), tableau par écran |
+| `rapport.json` | la même chose, lisible par un outil (comparaison d'un passage à l'autre) |
+| `ecrans/<écran>-<thème>.json` | détail : règle, critères WCAG, cinq éléments en exemple (sélecteur, extrait HTML tronqué, correction attendue) |
+| `captures/` | avec `KIKAN_A11Y_CAPTURES=1` seulement |
+
+**Bloquant ou non** : `KIKAN_A11Y_BLOQUANT` liste les impacts qui font échouer le test (`critical`, `serious`, `moderate`,
+`minor`, séparés par des virgules) ; défaut `aucun`. Dans la CI, l'audit tourne après les parcours, **sans bloquer** : le
+premier passage relève encore des violations critiques (`label`, `select-name`) qui demandent de toucher aux pages, donc
+une PR de correction à part. Quand elles sont à zéro, passer `KIKAN_A11Y_BLOQUANT=critical` dans la CI pour qu'aucune ne
+revienne, puis `serious` à son tour. L'étape échoue en revanche si l'audit ne peut pas tourner. Le résumé s'affiche dans la
+page du job et le dossier est joint en artefact (`rapport-accessibilite`, 14 jours ; données fictives uniquement).
+
+**Aucun appel extérieur** : axe-core est injecté dans la page et analyse le DOM sur place ; son seul accès réseau possible
+est la relecture des feuilles de style déjà chargées par la page (même origine). Le test le vérifie : il échoue si une
+requête part vers une autre origine que la pile de test. Pas de télémétrie, pas de compte ni de service en ligne.
+
+**Ce qu'un audit automatique ne voit pas** (environ un tiers des critères seulement est testable ainsi) : navigation au
+clavier et ordre du focus, pertinence des libellés et des messages d'erreur, sens des titres, fenêtres de confirmation,
+écrans à état particulier (portail salarié, signature en cours, parcours d'arrivée et de départ). Ils se vérifient à la main ;
+la grille de relecture du code est dans le skill de projet `.claude/skills/grille-interface-web/`.
+
 ## Mettre à jour Playwright
 
 La version du paquet `@playwright/test` (`package.json` et `package-lock.json`) et celle de l'image (`PW_IMAGE` dans
@@ -53,6 +93,10 @@ La version du paquet `@playwright/test` (`package.json` et `package-lock.json`) 
 cette raison, `tests/e2e` n'est pas confié à Dependabot ; mettre à jour les deux dans la même PR
 (`npm install --package-lock-only @playwright/test@<version>`, `docker pull mcr.microsoft.com/playwright:v<version>-noble`
 pour lire l'empreinte).
+
+`@axe-core/playwright` et `axe-core` sont figés à la même version (`npm install --package-lock-only --save-exact
+@axe-core/playwright@<v> axe-core@<v>`) ; choisir une version publiée depuis quelques semaines, et relire les règles
+ajoutées ou durcies (elles peuvent faire apparaître de nouvelles violations sans changement de Kikan).
 
 ## Régénérer les captures de `docs/captures`
 

@@ -10,7 +10,9 @@
 #
 #   tests/e2e/run_e2e.sh                 # parcours principaux (connexion, parc, salaries, tickets, parametrage, jetons, scellement, droits)
 #   tests/e2e/run_e2e.sh --captures      # jeu de demonstration fictif + captures d'ecran dans tests/e2e/sortie/captures (a relire)
-#   tests/e2e/run_e2e.sh --garder        # ne detruit pas la pile a la fin (inspection : https://localhost:3543)
+#   tests/e2e/run_e2e.sh --accessibilite # jeu de demonstration fictif + audit axe-core (WCAG 2.2 A/AA, clair et sombre),
+#                                        #   rapport dans tests/e2e/sortie/accessibilite (resume.md, rapport.json)
+#   tests/e2e/run_e2e.sh --garder       # ne detruit pas la pile a la fin (inspection : https://localhost:3543)
 #   tests/e2e/run_e2e.sh -- --grep jetons    # arguments passes tels quels a "playwright test"
 #
 # Isolation : projet Docker et prefixe dedies (KIKAN_E2E_PREFIX, defaut kike2e), fichier d'environnement genere a chaque
@@ -30,6 +32,7 @@ PW_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --captures) MODE=captures ;;
+    --accessibilite) MODE=accessibilite ;;
     --garder) GARDER=1 ;;
     --) shift; PW_ARGS=("$@"); break ;;
     *) echo "Option inconnue : $1 (voir l'en-tete de tests/e2e/run_e2e.sh)" >&2; exit 2 ;;
@@ -105,19 +108,21 @@ attendre "L'interface web" docker exec "$PFX-api" python -c \
   || { dc logs --tail 30 web; exit 1; }
 
 PROJET=parcours
-if [ "$MODE" = captures ]; then
+if [ "$MODE" != parcours ]; then
   echo "== Jeu de demonstration fictif (scripts/demo.sh) =="
   KIKAN_PREFIX="$PFX" KIKAN_ADMIN_PASSWORD="$KIKAN_E2E_PASSWORD" bash scripts/demo.sh charger | tail -3 \
     || { echo "Chargement du jeu de demonstration en echec" >&2; exit 1; }
-  PROJET=captures
+  PROJET="$MODE"
 fi
 
 echo "== Playwright ($PROJET) =="
 mkdir -p "$SORTIE"
+# Le rapport d'accessibilite ne reprend que les resultats de ce passage.
+[ "$MODE" = accessibilite ] && rm -rf "$SORTIE/accessibilite"
 # Sources montees en lecture seule puis copiees dans le conteneur : node_modules et resultats ne polluent pas le depot.
 docker run --rm --network "${PFX}_default" --shm-size=1g \
   -e KIKAN_E2E_BASE_URL=https://web -e KIKAN_E2E_USER=admin -e KIKAN_E2E_PASSWORD -e KIKAN_E2E_SORTIE=/sortie -e CI \
-  -e LANGUAGE=fr -e NPM_CONFIG_UPDATE_NOTIFIER=false \
+  -e KIKAN_A11Y_BLOQUANT -e KIKAN_A11Y_CAPTURES -e LANGUAGE=fr -e NPM_CONFIG_UPDATE_NOTIFIER=false \
   -v "$HOTE/tests/e2e:/src:ro" -v "$HOTE/$SORTIE:/sortie" \
   "$PW_IMAGE" bash -c '
     set -e
@@ -128,4 +133,5 @@ docker run --rm --network "${PFX}_default" --shm-size=1g \
 RC=$?
 echo "Rapport : $SORTIE/rapport/index.html"
 [ "$MODE" = captures ] && echo "Captures a relire avant toute copie dans docs/captures : $SORTIE/captures"
+[ "$MODE" = accessibilite ] && echo "Audit d'accessibilite : $SORTIE/accessibilite/resume.md (detail : rapport.json, ecrans/)"
 exit "$RC"

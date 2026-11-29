@@ -192,6 +192,22 @@ jobs:
           name: rapport-playwright
           path: tests/e2e/sortie/
           retention-days: 7
+      # Audit axe-core (WCAG 2.2 A/AA, clair et sombre) sur le jeu de demonstration fictif. Non bloquant tant que des
+      # violations critiques restent a corriger (KIKAN_A11Y_BLOQUANT=aucun par defaut) : passer a "critical" quand elles
+      # sont a zero. L'etape echoue quand meme si l'audit ne peut pas tourner ou si une requete sort de la pile de test.
+      - name: Accessibilite (axe-core, rapport)
+        run: bash tests/e2e/run_e2e.sh --accessibilite
+      - name: Resume de l'audit d'accessibilite
+        if: always()
+        run: cat tests/e2e/sortie/accessibilite/resume.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Rapport d'accessibilite
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapport-accessibilite
+          path: tests/e2e/sortie/accessibilite/
+          if-no-files-found: ignore
+          retention-days: 14
 
   backup:
     name: Sauvegarde et restauration de bout en bout
