@@ -417,6 +417,7 @@ def state():
     with open(signing.CERT_PATH, "rb") as f:
         cert = x509.load_pem_x509_certificate(f.read())
     now = datetime.utcnow()
+    chaine = signing.etat_chaine()
     tsa = None
     if signing.TSA_URL:
         tsa = urlparse(signing.TSA_URL).hostname or "configuree"
@@ -429,6 +430,13 @@ def state():
             "valide_au": cert.not_valid_after_utc.date().isoformat(),
             "jours_restants": (cert.not_valid_after_utc.replace(tzinfo=None) - now).days,
             "empreinte_sha256": cert.fingerprint(hashes.SHA256()).hex(),
+        },
+        # Chaine embarquee dans les PDF : absente, valide ou invalide (ignoree, motif dans "message").
+        "chaine": {
+            "etat": chaine.etat,
+            "certificats": chaine.certificats,
+            "emetteurs": list(chaine.emetteurs),
+            "message": chaine.message,
         },
         "autorite_de_temps": tsa,
         "signature_manuscrite_obligatoire": signature_image.HANDWRITTEN_REQUIRED,

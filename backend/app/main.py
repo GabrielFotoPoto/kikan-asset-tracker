@@ -31,7 +31,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import engine, init_db
-from . import reminders
+from . import reminders, signing
 from .filestore import StorageError, sync_pending
 from .routers import (
     apropos,
@@ -90,6 +90,7 @@ def _sync_storage_in_background() -> None:
 async def lifespan(app: FastAPI):
     init_db()
     ensure_bootstrap_account()
+    signing.etat_chaine()  # une chaine de scellement invalide est signalee des le demarrage (jamais bloquant)
     threading.Thread(target=_sync_storage_in_background, daemon=True).start()
     if os.environ.get("KIKAN_SCHEDULER", "1") != "0":
         reminders.start_scheduler()
