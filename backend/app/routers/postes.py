@@ -86,6 +86,13 @@ class AcceptationIn(BaseModel):
     commentaire: str | None = Field(default=None, max_length=_TEXTE)
 
 
+class ImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contenu: str = Field(max_length=postes.IMPORT_MAX_CARACTERES, description="Fichier CSV (UTF-8) : code;libelle;alias")
+    simulation: bool = True
+    empreinte: str | None = Field(default=None, max_length=64, description="Empreinte renvoyee par la simulation (import reel)")
+
+
 class RefusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     commentaire: str | None = Field(default=None, max_length=_TEXTE)
@@ -182,6 +189,27 @@ def refuser(demande_id: int, data: RefusIn, taches: BackgroundTasks, session: Se
     audit(account.username, "poste_demande_refusee", target=f"poste_demandes/{demande.id}", detail="demande refusee")
     taches.add_task(postes_demandes.envoyer_mail_traitement, demande.id)
     return postes_demandes.vues_validateur(session, [demande], account)[0]
+
+
+@router.post("/import", name="importer_postes")
+def importer(data: ImportIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Import d'une liste de postes : simulation d'abord (rien n'est ecrit), puis import reel du meme fichier (409 s'il a change).
+
+    Creation seulement : une ligne dont le code existe deja est ignoree, jamais un poste n'est modifie ni desactive."""
+    if not data.simulation and data.empreinte != postes.empreinte_import(data.contenu):
+        raise HTTPException(409, "Le fichier a change depuis la simulation : simulez de nouveau")
+    try:
+        rapport = postes.importer(session, data.contenu, data.simulation)
+    except postes.PosteInvalide as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if data.simulation:
+        session.rollback()
+        return rapport
+    session.commit()
+    resume = rapport["resume"]
+    audit(account.username, "postes_import", target="postes",
+          detail=f"{resume.get('cree', 0)} cree(s), {resume.get('ignore', 0)} ignore(s), {resume.get('refuse', 0)} refuse(s)")
+    return rapport
 
 
 @router.get("", name="liste_postes")

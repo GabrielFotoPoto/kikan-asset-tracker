@@ -124,3 +124,46 @@ def test_retour_a_un_ancien_code_le_retire_des_alias():
 def test_ancien_code_jamais_en_double():
     assert alias_apres_changement(["conducteur-engins"], "CONDUCTEUR-ENGINS", "CARISTE") == ["CONDUCTEUR-ENGINS"]
     assert alias_apres_changement(None, "A", "B") == ["A"]
+
+
+# --- import CSV (lecture du fichier ; la creation en base est dans tests/postes_check.py) ---
+
+from app.postes import IMPORT_MAX_LIGNES, empreinte_import, lire_csv  # noqa: E402
+
+CSV = "code;libelle;alias\nCOMPTABLE;Comptable;Comptable general\n\nAGENT-DE-SILO;Agent de silo;Operateur silo, Silotier\n;Chef d'equipe;\n"
+
+
+def test_csv_lecture_lignes_numerotees_et_alias():
+    lignes = lire_csv(CSV)
+    assert [(l.numero, l.code, l.libelle, l.alias) for l in lignes] == [
+        (2, "COMPTABLE", "Comptable", ["Comptable general"]),
+        (4, "AGENT-DE-SILO", "Agent de silo", ["Operateur silo", "Silotier"]),
+        (5, "", "Chef d'equipe", []),
+    ]
+
+
+def test_csv_bom_crlf_et_entete_sans_casse():
+    lignes = lire_csv(chr(0xFEFF) + "Code;Libell" + chr(0xE9) + ";ALIAS\r\nA;B;\r\n")
+    assert [(l.code, l.libelle) for l in lignes] == [("A", "B")]
+
+
+@pytest.mark.parametrize("texte", ["", "   ", "nom;libelle\nA;B", "code,libelle,alias\nA,B,", None, "x" * 200_001])
+def test_csv_fichier_refuse(texte):
+    with pytest.raises(PosteInvalide):
+        lire_csv(texte)
+
+
+def test_csv_ligne_a_quatre_colonnes_signalee():
+    (ligne,) = lire_csv("code;libelle;alias\nA;B;C;D\n")
+    assert ligne.erreur and ligne.numero == 2
+
+
+def test_csv_trop_de_lignes():
+    with pytest.raises(PosteInvalide):
+        lire_csv("code;libelle;alias\n" + "".join(f"C{i};L{i};\n" for i in range(IMPORT_MAX_LIGNES + 1)))
+
+
+def test_empreinte_change_avec_le_fichier():
+    assert empreinte_import(CSV) == empreinte_import(CSV)
+    assert empreinte_import(CSV) != empreinte_import(CSV + "X;Y;\n")
+    assert len(empreinte_import(CSV)) == 64

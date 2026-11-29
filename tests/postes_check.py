@@ -588,5 +588,59 @@ show("le planificateur efface la demande traitee depuis 13 mois", D_JETON not in
 show("il garde celle traitee depuis 11 mois et celle en attente, meme ancienne", {D_INFO2, r["id"]} <= restantes, restantes)
 show("/v1 : demande purgee -> 404", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)[0] == 404)
 
+print("== Import CSV (creation seulement, simulation d'abord) ==")
+NL = chr(10)
+CSV = NL.join([
+    "code;libelle;alias",
+    "ZZPO-CONDUCTEUR;ZZPO Libelle modifie par le fichier;",
+    "ZZPO-CARISTE;ZZPO Cariste;",
+    "ZZPO-IMP-A;ZZPO Import A;ZZPO Alias A, ZZPO Alias B",
+    ";ZZPO Import sans code;",
+    "zzpo chef equipe;ZZPO Chef d'equipe;",
+    "ZZPO-IMP-B;zzpo import a;",
+    "ZZPO-IMP-C;ZZPO Import C;ZZPO Operateur silo",
+    "ZZPO-IMP-D;ZZPO Import D;x;y",
+    "ZZPO-IMP-E;ZZPO Import E" + chr(1) + ";",
+    "",
+]) + NL
+show("rh : import refuse (403)", j("POST", "/parametres/postes/import", {"contenu": CSV}, RH)[0] == 403)
+show("jeton : import refuse (401)", j("POST", "/parametres/postes/import", {"contenu": CSV}, DEMJ)[0] == 401)
+s, sim = j("POST", "/parametres/postes/import", {"contenu": CSV, "simulation": True}, ADM)
+res = {x["ligne"]: x for x in sim.get("lignes", [])} if s == 200 else {}
+show("simulation : 200, une ligne de rapport par ligne non vide", s == 200 and sorted(res) == [2, 3, 4, 5, 6, 7, 8, 9, 10], (s, str(sim)[:200]))
+show("code existant (actif) : ignore, jamais modifie", res.get(2, {}).get("resultat") == "ignore")
+show("code existant (poste desactive) : ignore, jamais reactive", res.get(3, {}).get("resultat") == "ignore")
+show("nouveau poste : a creer", res.get(4, {}).get("resultat") == "a_creer", res.get(4))
+show("code vide : propose depuis le libelle", res.get(5, {}).get("resultat") == "a_creer" and res.get(5, {}).get("code") == "ZZPO-IMPORT-SANS-CODE", res.get(5))
+show("code invalide : refuse avec le motif", res.get(6, {}).get("resultat") == "refuse" and "Code invalide" in res.get(6, {}).get("message", ""), res.get(6))
+show("libelle deja pris par une ligne precedente du fichier : refuse", res.get(7, {}).get("resultat") == "refuse", res.get(7))
+show("alias deja porte par un poste actif : refuse", res.get(8, {}).get("resultat") == "refuse", res.get(8))
+show("ligne a 4 colonnes : refusee", res.get(9, {}).get("resultat") == "refuse", res.get(9))
+show("caractere de controle : refuse", res.get(10, {}).get("resultat") == "refuse", res.get(10))
+show("resume de la simulation", sim.get("resume") == {"ignore": 2, "a_creer": 2, "refuse": 5}, sim.get("resume"))
+show("la simulation n'ecrit rien", poste("ZZPO-IMP-A") is None and poste("ZZPO-IMPORT-SANS-CODE") is None)
+s, r = j("POST", "/parametres/postes/import", {"contenu": CSV + "ZZPO-IMP-F;ZZPO Import F;" + NL, "simulation": False,
+                                               "empreinte": sim.get("empreinte")}, ADM)
+show("import reel d'un fichier change depuis la simulation : 409, rien n'est ecrit", s == 409 and poste("ZZPO-IMP-A") is None, (s, r))
+s, r = j("POST", "/parametres/postes/import", {"contenu": CSV, "simulation": False}, ADM)
+show("import reel sans empreinte de simulation : 409", s == 409, (s, r))
+depuis = max_audit()
+s, r = j("POST", "/parametres/postes/import", {"contenu": CSV, "simulation": False, "empreinte": sim.get("empreinte")}, ADM)
+show("import reel : 200, 2 postes crees", s == 200 and r.get("resume") == {"ignore": 2, "cree": 2, "refuse": 5}, (s, r.get("resume") if isinstance(r, dict) else r))
+show("postes crees actifs avec leurs alias", (poste("ZZPO-IMP-A") or {}).get("alias") == ["ZZPO Alias A", "ZZPO Alias B"]
+     and (poste("ZZPO-IMPORT-SANS-CODE") or {}).get("actif") is True)
+show("poste existant inchange (libelle du fichier non applique)", (poste("ZZPO-CONDUCTEUR") or {}).get("libelle") == "ZZPO Conducteur d'engins")
+show("poste desactive reste desactive", (poste("ZZPO-CARISTE") or {}).get("actif") is False)
+lignes = audits(depuis, "postes_import")
+show("audit : compteurs seulement", len(lignes) == 1 and lignes[0][2] == "2 cree(s), 2 ignore(s), 5 refuse(s)", lignes)
+s, r = j("POST", "/parametres/postes/import", {"contenu": CSV, "simulation": False, "empreinte": sim.get("empreinte")}, ADM)
+show("import rejoue : tout est ignore ou refuse, rien de cree en double", s == 200 and r["resume"].get("cree", 0) == 0, r.get("resume"))
+for nom, contenu in {"en-tete inattendue": "nom;libelle" + NL + "A;B" + NL, "fichier vide": "  ",
+                     "1001 lignes": "code;libelle;alias" + NL + "".join(f"ZZPO-L{i};ZZPO L{i};" + NL for i in range(1001))}.items():
+    s, r = j("POST", "/parametres/postes/import", {"contenu": contenu}, ADM)
+    show(f"fichier refuse (422) : {nom}", s == 422, (s, str(r)[:120]))
+s, r = j("POST", "/parametres/postes/import", {"contenu": "x" * 200_001}, ADM)
+show("fichier trop gros : 422", s == 422, s)
+
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

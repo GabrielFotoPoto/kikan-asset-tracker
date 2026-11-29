@@ -130,3 +130,24 @@ describe("postes : demandes d'ajout", () => {
     assert.equal(POSTES_MOD.STATUTS_DEMANDE.en_attente, "en attente");
   });
 });
+
+describe("postes : import CSV", () => {
+  it("resultatImport : texte de chaque resultat", () => {
+    const { resultatImport } = POSTES_MOD;
+    assert.equal(resultatImport({ resultat: "a_creer" }), "a creer");
+    assert.equal(resultatImport({ resultat: "cree" }), "cree");
+    assert.equal(resultatImport({ resultat: "ignore" }), "deja present, ignore");
+    assert.equal(resultatImport({ resultat: "refuse", message: "Code invalide" }), "refuse : Code invalide");
+    assert.equal(resultatImport({ resultat: "refuse" }), "refuse : ligne invalide");
+  });
+  it("aCreer : seulement apres une simulation", () => {
+    const { aCreer } = POSTES_MOD;
+    assert.equal(aCreer({ simulation: true, resume: { a_creer: 3, ignore: 1 } }), 3);
+    assert.equal(aCreer({ simulation: true, resume: { ignore: 4 } }), 0);
+    assert.equal(aCreer({ simulation: false, resume: { cree: 3 } }), 0);
+    assert.equal(aCreer(null), 0);
+  });
+  it("EXEMPLE_CSV : en-tete attendue par le serveur", () => {
+    assert.equal(POSTES_MOD.EXEMPLE_CSV.split("\n")[0], "code;libelle;alias");
+  });
+});

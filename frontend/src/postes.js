@@ -109,3 +109,18 @@ export const demandeEnAttente = (demandes, libelle) =>
   (demandes || []).find((d) => d.statut === "en_attente" && cle(d.libelle_propose) === cle(libelle)) || null;
 
 export const compteurMotif = (texte) => `${(texte || "").length} / ${MAX_MOTIF}`;
+
+// --- Import CSV ---
+
+export const EXEMPLE_CSV = "code;libelle;alias\nCOMPTABLE;Comptable;Comptable general\nCONDUCTEUR-ENGINS;Conducteur d'engins;Cariste";
+
+// Texte d'une ligne du rapport d'import (simulation ou import reel).
+export function resultatImport(ligne) {
+  if (ligne.resultat === "a_creer") return "a creer";
+  if (ligne.resultat === "cree") return "cree";
+  if (ligne.resultat === "ignore") return "deja present, ignore";
+  return `refuse : ${ligne.message || "ligne invalide"}`;
+}
+
+// Nombre de postes que l'import reel creerait (bouton « Importer N poste(s) »).
+export const aCreer = (rapport) => (rapport && rapport.simulation ? rapport.resume.a_creer || 0 : 0);

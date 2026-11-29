@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import DemandesPostes from "./DemandesPostes.jsx";
+import ImportPostes from "./ImportPostes.jsx";
 import {
   MAX_ALIAS, MAX_CODE, MAX_LIBELLE, codeValide, ecrireAlias, filtrerPostes, lireAlias, messageChangementCode, proposerCode,
 } from "../postes.js";
@@ -122,7 +123,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       </div>
       {postes && postes.length === 0 ? (
         <p className="muted">
-          Aucun poste parametre. Ajoutez les postes de votre organisation ci-dessus.
+          Aucun poste parametre. Ajoutez les postes de votre organisation ci-dessus, ou importez une liste (CSV, plus bas).
           Tant que la liste est vide, le champ Poste de la fiche salarie affiche « Aucun poste parametre ».
         </p>
       ) : (
@@ -180,6 +181,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       {postes && postes.length > 0 && visibles.length === 0 && <p className="muted">Aucun poste ne correspond a la recherche.</p>}
     </div>
     <DemandesPostes setErr={setErr} setMsg={setMsg} onPosteCree={charger} />
+    <ImportPostes setErr={setErr} setMsg={setMsg} onImporte={charger} />
     </>
   );
 }
