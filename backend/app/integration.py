@@ -33,8 +33,8 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .asset_catalog import AssetCatalog
-from .catalogs import canonical_service, canonical_type
-from .models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, User
+from .catalogs import canonical_service, canonical_type, valeur_active
+from .models import Asset, AssetStatus, AssetType, EmployeeStatus, Entite, ExternalLink, Service, User
 from .scope import Scope
 
 ASSET_FIELDS = ("type", "marque", "modele", "numero_serie", "identifiant_interne", "date_achat", "fin_garantie",
@@ -116,13 +116,20 @@ def _canon_asset_values(session: Session, item: dict) -> dict:
     return values
 
 
-def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, allow_update: bool = True) -> dict:
-    """Cree, lie ou met a jour un materiel. Retourne le resultat de l'element (cree, lie, modifie, inchange, conflit, refuse)."""
+HORS_REFERENTIEL = "Valeur hors referentiel : "
+
+
+def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, allow_update: bool = True, strict: bool = False) -> dict:
+    """Cree, lie ou met a jour un materiel. Retourne le resultat de l'element (cree, lie, modifie, inchange, conflit, refuse).
+
+    strict (jeton en mode strict) : un type absent des types actifs est refuse, la liste ne change pas."""
     ext = clean(item.get("id_externe"), 100)
     if not ext:
         return _result(None, "refuse", message="id_externe requis")
     if not clean(item.get("type"), 100):
         return _result(ext, "refuse", message="Type requis")
+    if strict and not valeur_active(session, AssetType, item.get("type")):
+        return _result(ext, "refuse", message=HORS_REFERENTIEL + "type")
     entite_id, err = resolve_entite(session, scope, item)
     if err:
         return _result(ext, "refuse", message=err)
@@ -236,11 +243,17 @@ def _fill_user(session: Session, user: User, item: dict, entite_id: int | None) 
     return filled, ignored
 
 
-def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, create: bool = True, link_by_name: bool = False) -> dict:
-    """Cree ou lie un salarie ; ne complete que les champs vides d'une fiche existante (jamais d'ecrasement)."""
+def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, create: bool = True, link_by_name: bool = False,
+                strict: bool = False) -> dict:
+    """Cree ou lie un salarie ; ne complete que les champs vides d'une fiche existante (jamais d'ecrasement).
+
+    strict (jeton en mode strict) : un service renseigne qui n'est pas un service actif est refuse, la liste ne change pas."""
     ext = clean(item.get("id_externe"), 100)
     if not ext:
         return _result(None, "refuse", message="id_externe requis")
+    service_demande = item.get("service")
+    if strict and isinstance(service_demande, str) and service_demande.strip() and not valeur_active(session, Service, service_demande):
+        return _result(ext, "refuse", message=HORS_REFERENTIEL + "service")
     entite_id, err = resolve_entite(session, scope, item)
     if err:
         return _result(ext, "refuse", message=err)

@@ -237,7 +237,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     for item in items:
         try:
             with session.begin_nested():
-                results.append(fn(session, auth.systeme, auth.scope, item))
+                results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
             results.append({"id_externe": item.get("id_externe"), "resultat": "refuse", "message": "Donnees non traitables"})
     if dry_run:

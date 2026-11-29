@@ -79,7 +79,9 @@ def j(method, path, payload=None, token=None):
 
 
 def make_token(nom, droits, **kw):
-    body = {"nom": nom, "source": SRC, "droits": droits, "portee_globale": True, "jours": 30, **kw}
+    # Jetons souples : cette suite verifie le comportement historique (une valeur inconnue enrichit les listes) ; le mode strict
+    # a sa propre suite (tests/mode_strict_check.py).
+    body = {"nom": nom, "source": SRC, "droits": droits, "portee_globale": True, "mode_strict": False, "jours": 30, **kw}
     s, r = j("POST", "/integrations/tokens", body)
     return s, r
 

@@ -343,7 +343,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 ![Paramétrage - onglet Authentification (Microsoft 365 et Active Directory local)](captures/parametrage-ad-ldap.png)
 
-- **Onglet Intégrations** : regroupe le connecteur **GLPI** et les **jetons d'accès à l'API `/v1`**, incluant les trois droits tickets (`tickets_lecture` signalé comme sensible, `tickets_ecriture`, `tickets_interne`) pour piloter les tickets depuis un outil externe ou créer des tickets depuis une boîte mail (voir [API.md](API.md) et [TICKETS-EMAIL.md](TICKETS-EMAIL.md)).
+- **Onglet Intégrations** : regroupe le connecteur **GLPI** et les **jetons d'accès à l'API `/v1`**, incluant les trois droits tickets (`tickets_lecture` signalé comme sensible, `tickets_ecriture`, `tickets_interne`) pour piloter les tickets depuis un outil externe ou créer des tickets depuis une boîte mail (voir [API.md](API.md) et [TICKETS-EMAIL.md](TICKETS-EMAIL.md)). Un jeton créé ici est en **mode strict** : un service ou un type de matériel absent des listes de paramétrage est refusé au lieu d'y être ajouté (les jetons plus anciens restent souples) ; voir [API.md](API.md#mode-strict-des-jetons).
 
 ![Paramétrage - onglet Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
 

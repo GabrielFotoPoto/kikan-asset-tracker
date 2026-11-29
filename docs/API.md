@@ -84,6 +84,15 @@ Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, pu
 - **Données** : noms de listes de paramétrage et codes d'entité seulement ; aucune donnée personnelle, aucun identifiant interne, aucun compteur d'usage.
 - **Attribuer le droit** : l'écran *Intégrations* ne propose pas encore la case `referentiels_lecture` (évolution de l'interface en attente de validation de sa maquette). En attendant, un compte `informatique` crée le jeton par la route interne `POST /integrations/tokens` (même contrôle des droits, même affichage unique du jeton) ; la liste des jetons affiche le droit sous son nom technique.
 
+### Mode strict des jetons
+
+Chaque jeton a un **mode** :
+
+- **strict** (défaut d'un jeton créé après cette version) : un `service` (salarié) ou un `type` (matériel) qui n'est pas une valeur **active** du référentiel est **refusé** : `resultat: refuse`, `message: "Valeur hors referentiel : service"` (ou `... : type`). Rien n'est écrit, la liste ne change pas, aucune fiche ni aucun lien n'est créé. La casse est ignorée (`compta` retrouve `Compta`, avec la graphie du référentiel), un champ absent ou blanc est accepté. Vaut aussi en simulation (`dry_run`) et pour compléter une fiche déjà liée. Une valeur avec un caractère de contrôle (retour à la ligne, NUL...) ou de plus de 100 caractères ne peut pas figurer dans un référentiel : refusée de la même façon (plus de 100 caractères : `422` dès la validation) ;
+- **souple** (les jetons créés avant cette version, par la migration `0031`, et `mode_strict: false` à la création) : comportement historique, une valeur inconnue est ajoutée à la liste.
+
+Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integrations/tokens`, `true` par défaut) et s'affiche dans la liste des jetons ; il ne change pas ensuite : pour passer un jeton de souple à strict, créer un nouveau jeton et révoquer l'ancien. L'écran *Intégrations* n'affiche pas encore ce choix (maquette en attente de validation) : un jeton créé depuis l'écran est donc strict. Le connecteur GLPI n'est pas concerné (il n'utilise pas de jeton). Bonne pratique d'un outil ou d'un assistant : lire `GET /v1/referentiels/{type}` et n'envoyer que des `code` qui y figurent.
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
