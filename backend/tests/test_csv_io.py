@@ -117,3 +117,43 @@ def test_postes_fichier_excel_decode_par_le_serveur(nom):
 def test_postes_fichier_refuse(fichier):
     with pytest.raises(PosteInvalide):
         texte_du_fichier(fichier)
+
+
+# --- en-tetes reconnues sans accents ni casse (anciens fichiers et macros Excel) ---
+
+from app.accents import ACCENTUEES, SANS_ACCENT, replier  # noqa: E402
+from app.importer import aligner_entetes  # noqa: E402
+
+ATTENDUES = ["matricule", "nom", "prenom", "service"]
+
+
+def test_entetes_accentuees_ou_en_capitales_rattachees_aux_colonnes():
+    lignes = [{"MATRICULE": "ZZ-003", "Nom": "Fictif", "Pr" + E_AIGU + "nom": "Ana", "Service": OPERATEUR}]
+    rows, headers = aligner_entetes(lignes, list(lignes[0]), ATTENDUES)
+    assert headers == ATTENDUES
+    assert rows == [{"matricule": "ZZ-003", "nom": "Fictif", "prenom": "Ana", "service": OPERATEUR}]
+
+
+def test_entete_sans_accent_reste_reconnue_si_la_colonne_attendue_en_prend():
+    attendues = ["code", "libell" + E_AIGU]
+    rows, headers = aligner_entetes([{"code": "A", "libelle": "B"}], ["code", "libelle"], attendues)
+    assert headers == attendues and rows == [{"code": "A", "libell" + E_AIGU: "B"}]
+
+
+def test_entetes_exactes_ou_inconnues_inchangees_jamais_fusionnees():
+    lignes = [{"nom": "exact", "NOM": "doublon", "autre": "x"}]
+    rows, headers = aligner_entetes(lignes, ["nom", "NOM", "autre"], ATTENDUES)
+    assert headers == ["nom", "NOM", "autre"] and rows == lignes
+
+
+def test_replier_sans_accent_ni_casse():
+    assert replier("  " + OPERATEUR.upper() + " ") == "operateur"
+    assert replier("Gar" + C_CEDILLE + "on") == "garcon"
+    assert replier(None) == ""
+
+
+def test_table_sql_et_python_identiques():
+    assert len(ACCENTUEES) == len(SANS_ACCENT) and SANS_ACCENT.isascii() and SANS_ACCENT.isalpha()
+    assert replier(ACCENTUEES) == SANS_ACCENT.lower()
+    for lettre in (E_AIGU, E_GRAVE, C_CEDILLE, chr(0xC9), chr(0x153)):  # oe ligature : hors table, inchangee
+        assert (lettre in ACCENTUEES) == (lettre != chr(0x153))

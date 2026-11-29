@@ -31,7 +31,7 @@ from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
 from .. import import_undo, xlsx_io
 from ..hierarchie_entites import motif_parent_invalide
-from ..importer import as_bool, as_date, as_str, read_csv, refus_creation_entite, refus_entite
+from ..importer import aligner_entetes, as_bool, as_date, as_str, read_csv, refus_creation_entite, refus_entite
 from ..models import (
     Account,
     Application,
@@ -540,6 +540,7 @@ async def import_csv(
 
     spec = SPECS[kind]
     known = {c["nom"] for c in spec["colonnes"]}
+    rows, headers = aligner_entetes(rows, headers, known)
     missing = [c["nom"] for c in spec["colonnes"] if c["obligatoire"] and c["nom"] not in headers]
     if missing:
         raise HTTPException(400, "Colonnes obligatoires absentes : " + ", ".join(missing)

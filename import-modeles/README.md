@@ -6,6 +6,7 @@ Fichiers CSV pour la reprise de l'existant. L'import Excel (.xlsx) est pris en c
 - **Encodage** : UTF-8 avec ou sans BOM (« CSV UTF-8 » d'Excel, conseillé) ou Windows-1252 (« CSV (séparateur : point-virgule) »), détecté automatiquement. Un fichier lu en Windows-1252 est signalé dans le rapport de simulation ; un fichier qui n'est ni l'un ni l'autre est refusé plutôt que lu avec des accents abîmés.
 - **Modèles et exports** : écrits en UTF-8 avec BOM et séparateur `;`, ils s'ouvrent directement dans Excel avec leurs accents.
 - **Séparateur** : `;` (ouverture directe dans Excel FR). L'import acceptera aussi `,` (détection auto).
+- **En-têtes** : reconnues sans tenir compte des accents ni de la casse (`Prénom`, `PRENOM` et `prenom` désignent la même colonne). Les anciens fichiers et les macros Excel restent importables si l'interface ou les modèles rétablissent les accents dans les en-têtes. Les espaces et soulignés, eux, comptent (`code_entite`, pas `code entite`).
 - **Dates** : format ISO `AAAA-MM-JJ` (ex. 2026-09-15).
 - **Booléens** : `oui` / `non`.
 - **Liens entre fichiers** : on relie les lignes par des **codes** (code entité, matricule,

@@ -226,6 +226,10 @@ s, r = sim("entites", COMMA)
 show("separateur virgule detecte", s == 200 and r["separateur"] == "," and r["imported"] == 1)
 s, r = sim("entites", b"code;nom;code_parent;actif;colonne_en_trop\nZZIM-X;X;;oui;truc\n")
 show("colonnes inconnues signalees et ignorees", r["colonnes_ignorees"] == ["colonne_en_trop"] and r["imported"] == 1)
+ENTETES = ("CODE;Nom;Code_Parent;" + chr(0xC2) + "ctif" + chr(10) + "ZZIM-T;Titre;;oui" + chr(10)).encode("cp1252")
+s, r = sim("entites", ENTETES)
+show("en-tetes en capitales ou accentuees reconnues (anciens fichiers, macros Excel)",
+     s == 200 and r["imported"] == 1 and r["colonnes_ignorees"] == [] and r["errors_total"] == 0, (s, str(r)[:160]))
 s, r = sim("entites", b"code;nom;code_parent;actif;colonne_en_trop\nZZIM-Y;Y;;oui;a;b;c\n")
 show("ligne avec trop de cellules : pas d'erreur 500", s == 200, f"HTTP {s}")
 

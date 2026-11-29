@@ -22,6 +22,7 @@ from collections.abc import Iterable
 from datetime import date
 from typing import Protocol
 
+from .accents import replier
 from .csv_io import decoder_csv, mention_encodage
 
 
@@ -50,6 +51,23 @@ def read_csv(raw: bytes) -> tuple[list[dict], list[str], dict]:
     if mention:
         info["mention_encodage"] = mention
     return rows, headers, info
+
+
+def aligner_entetes(rows: list[dict], headers: list[str], attendues: Iterable[str]) -> tuple[list[dict], list[str]]:
+    """Rattache chaque en-tete a la colonne attendue de meme nom, sans tenir compte des accents ni de la casse.
+
+    « Libellé », « LIBELLE » et « libelle » designent la meme colonne : les fichiers deja prepares et les macros Excel des
+    utilisateurs restent importables si la graphie des en-tetes change (accents retablis dans l'interface ou les modeles).
+    Une en-tete deja exacte n'est jamais renommee, et deux en-tetes ne sont jamais fusionnees."""
+    par_cle = {replier(nom): nom for nom in attendues}
+    renommage: dict[str, str] = {}
+    for h in headers:
+        cible = par_cle.get(replier(h))
+        if cible and cible != h and cible not in headers and cible not in renommage.values():
+            renommage[h] = cible
+    if not renommage:
+        return rows, headers
+    return ([{renommage.get(k, k): v for k, v in r.items()} for r in rows], [renommage.get(h, h) for h in headers])
 
 
 def read_rows(raw: bytes) -> tuple[list[dict], str]:
