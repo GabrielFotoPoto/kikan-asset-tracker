@@ -327,16 +327,25 @@ s_v1_409, _ = j("PUT", "/v1/tickets/EXT-MAT-OTHER", {
 }, tok_rw_a)
 show("PUT /v1 : materiel d'un autre salarie refuse sans flag (409)", s_v1_409 == 409, s_v1_409)
 
+from app.models import AuditLog as _AudLog
+from sqlmodel import func as _func
+# Borne sur l'identifiant d'audit : une reference TKT-AAAA-NNNN peut reapparaitre sur une pile reutilisee (voir tickets_check.py)
+with _Sess(_eng) as _s:
+    _audit_id_avant = _s.exec(_sel(_func.max(_AudLog.id))).one() or 0
 s_v1_hors, d_v1_hors = j("PUT", "/v1/tickets/EXT-MAT-OTHER", {
     "nature_code": "panne_materiel", "titre": "ZZ V1 Materiel autre salarie confirme",
     "demandeur_matricule": "ZZG7-A1", "asset_identifiant": "ZZG7-PC-2",
     "materiel_hors_affectation": True,
 }, tok_rw_a)
-from app.models import AuditLog as _AudLog
 with _Sess(_eng) as _s:
-    _aud_v1 = _s.exec(_sel(_AudLog).where(_AudLog.action == "ticket_materiel_hors_affectation", _AudLog.target == d_v1_hors.get("reference"))).first()
+    _aud_v1_list = _s.exec(_sel(_AudLog).where(
+        _AudLog.id > _audit_id_avant,
+        _AudLog.action == "ticket_materiel_hors_affectation",
+        _AudLog.target == d_v1_hors.get("reference"),
+    ).order_by(_AudLog.id)).all()
 show("PUT /v1 : materiel_hors_affectation=True accepte (200) et trace en audit",
-     s_v1_hors == 200 and d_v1_hors["resultat"] == "cree" and _aud_v1 is not None, (s_v1_hors, _aud_v1.detail if _aud_v1 else None))
+     s_v1_hors == 200 and d_v1_hors["resultat"] == "cree" and len(_aud_v1_list) == 1,
+     (s_v1_hors, [a.detail for a in _aud_v1_list]))
 
 # Mise a jour sur ticket existant /v1 vers materiel d'un autre salarie
 s_v1_upd_409, _ = j("PUT", "/v1/tickets/EXT-MAT-OWN", {

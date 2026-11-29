@@ -30,9 +30,9 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, "/app")
 
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 from app.db import engine
-from app.models import Account, Ticket, TicketComment, User
+from app.models import Account, AuditLog, Ticket, TicketComment, User
 from app import tickets as tickets_svc
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -67,6 +67,26 @@ def call(method, path, body=None, token=None):
         except Exception:
             payload = raw
         return e.code, payload
+
+
+def dernier_id_audit():
+    with Session(engine) as s:
+        return s.exec(select(func.max(AuditLog.id))).one() or 0
+
+
+def entrees_audit_depuis(id_avant, action, target):
+    """Entrees d'audit ecrites apres id_avant, de la plus ancienne a la plus recente.
+
+    Filtrer sur la seule reference ne suffit pas : le journal d'audit est append-only, et une reference TKT-AAAA-NNNN peut
+    reapparaitre sur une pile reutilisee (depart_exception_check redescend les migrations sous 0025, ce qui recree
+    ticket_compteurs a zero). Une lecture sans borne ni tri pouvait donc renvoyer l'entree d'une execution precedente.
+    """
+    with Session(engine) as s:
+        return s.exec(
+            select(AuditLog)
+            .where(AuditLog.id > id_avant, AuditLog.action == action, AuditLog.target == target)
+            .order_by(AuditLog.id)
+        ).all()
 
 
 def login(username, password):
@@ -425,24 +445,19 @@ def main():
     }, tok_it)
     show("POST /tickets : materiel d'un autre salarie refuse sans case (409)", st_409 == 409, f"got {st_409}")
 
+    audit_id_avant = dernier_id_audit()
     st_201_h, t_hors = call("POST", "/tickets", {
         "nature_code": "panne_materiel", "titre": "ZZTK Materiel autre salarie confirme",
         "user_id": u_m1["id"], "asset_id": a_m2["id"], "materiel_hors_affectation": True,
     }, tok_it)
-    from app.models import AuditLog
-    with Session(engine) as s:
-        aud_h = s.exec(
-            select(AuditLog).where(
-                AuditLog.action == "ticket_materiel_hors_affectation",
-                AuditLog.target == t_hors["reference"],
-            )
-        ).first()
+    aud_h_list = entrees_audit_depuis(audit_id_avant, "ticket_materiel_hors_affectation", t_hors["reference"])
+    aud_h = aud_h_list[0] if len(aud_h_list) == 1 else None
     show("POST /tickets : materiel_hors_affectation=True accepte (201) et trace en audit sans PII",
          st_201_h == 201 and aud_h is not None
          and f"asset_id={a_m2['id']}" in (aud_h.detail or "")
          and "zztk.claire" not in (aud_h.detail or "").lower()
          and "ZZTK_Mat1" not in (aud_h.detail or ""),
-         f"st={st_201_h} detail={aud_h.detail if aud_h else None}")
+         f"st={st_201_h} entrees={[a.detail for a in aud_h_list]}")
 
     st_put_409, _ = call("PUT", f"/tickets/{t_own['id']}", {"asset_id": a_m2["id"]}, tok_it)
     st_put_200, _ = call("PUT", f"/tickets/{t_own['id']}", {"asset_id": a_m2["id"], "materiel_hors_affectation": True}, tok_it)
