@@ -18,6 +18,8 @@
 """Tests unitaires du pool de connexions (app/db.py) et du journal d'audit (app/audit.py) : reglages bornes, pool annexe
 separe et sans debordement, places de requete (attente sans fil d'execution, 503 a l'expiration, place toujours rendue), audit ecrit dans sa propre transaction (conserve quand la requete est annulee), contrat /v1
 (503 et Retry-After). Sans PostgreSQL : SQLite en memoire ; la concurrence reelle est couverte par tests/pool_check.py."""
+import os
+
 import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
@@ -42,6 +44,9 @@ def test_entier_env_borne_et_valeur_par_defaut(monkeypatch, brut, attendu):
 
 def test_valeurs_par_defaut_inchangees():
     """Sans variable d'environnement : 5 + 10 connexions et 30 s d'attente, comme avant ; pool annexe de 3."""
+    if any(os.environ.get(v) for v in ("KIKAN_DB_POOL_SIZE", "KIKAN_DB_MAX_OVERFLOW", "KIKAN_DB_POOL_TIMEOUT",
+                                       "KIKAN_DB_ANNEXE_POOL_SIZE")):
+        pytest.skip("pool regle par l'environnement")
     assert (db.POOL_SIZE, db.POOL_MAX_OVERFLOW, db.POOL_TIMEOUT_SEC, db.ANNEXE_POOL_SIZE) == (5, 10, 30, 3)
     assert db.engine.pool.size() == db.POOL_SIZE
     assert db.engine.pool.timeout() == db.POOL_TIMEOUT_SEC
@@ -80,17 +85,17 @@ def test_audit_ecrit_une_ligne(base_audit):
     assert (ligne.actor, ligne.action, ligne.status, ligne.detail) == ("api:ZZ test", "PUT /v1/users/{id_externe}", 200, "cree=1")
 
 
-def test_audit_conserve_si_la_requete_est_annulee(base_audit, tmp_path):
-    """Refus ou simulation : la transaction de la requete est annulee, la ligne d'audit (transaction propre) reste."""
-    requete = create_engine(f"sqlite:///{tmp_path / 'requete.db'}")
-    AuditLog.__table__.create(requete)
-    with Session(requete) as session:
-        session.add(AuditLog(actor="x", action="ecriture annulee"))
-        session.flush()
+def test_audit_conserve_si_la_requete_est_annulee(monkeypatch, tmp_path):
+    """Refus ou simulation : la transaction de la requete est annulee, la ligne d'audit (transaction propre) reste. Meme base
+    pour la requete et le journal : une ligne ecrite dans la transaction de la requete disparaitrait avec elle."""
+    moteur = create_engine(f"sqlite:///{tmp_path / 'kikan.db'}")
+    AuditLog.__table__.create(moteur)
+    monkeypatch.setattr(audit_module, "engine_annexe", moteur)
+    with Session(moteur) as requete:
+        requete.exec(select(AuditLog)).all()       # la requete a commence sa transaction
         audit_module.audit("api", "PUT /v1/users/{id_externe}", status=403)
-        session.rollback()
-    assert lignes(requete) == []
-    assert [(l.action, l.status) for l in lignes(base_audit)] == [("PUT /v1/users/{id_externe}", 403)]
+        requete.rollback()
+    assert [(l.action, l.status) for l in lignes(moteur)] == [("PUT /v1/users/{id_externe}", 403)]
 
 
 def test_audit_ne_fait_jamais_echouer_la_requete(monkeypatch, caplog):

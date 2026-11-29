@@ -161,6 +161,8 @@ def run_now(data: RunIn, session: Session = Depends(get_session),
     cfg = mailer.load_config(session)
     if not cfg.actif or not cfg.pret:
         raise HTTPException(409, "Activez et configurez les e-mails d'abord")
+    # Le cycle prend ses propres connexions au pool principal : rendre d'abord celle de la requete (aucun emprunt imbrique).
+    session.rollback()
     result = reminders.tick(force_rappels=data.rappels, force_rapport=data.rapport, manual=True)
     if result is None:
         raise HTTPException(409, "Un autre cycle est en cours")

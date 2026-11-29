@@ -21,6 +21,7 @@ import os
 import time
 from pathlib import Path
 
+import anyio
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
@@ -116,8 +117,10 @@ def init_db(retries: int = 12, delay: float = 3.0) -> None:
 # Requetes servies en meme temps avec une session : autant que de connexions du pool principal. Sans cette limite, au-dela
 # de 40 requetes simultanees (fils d'execution de FastAPI), tous les fils restaient bloques a attendre une connexion pendant
 # que les requetes qui en tenaient une attendaient un fil pour continuer : interblocage jusqu'a l'expiration du pool. Ici
-# l'attente d'une place se fait dans la boucle d'evenements, sans occuper de fil ; une requete servie trouve toujours une
-# connexion et un fil (voir main.lifespan pour le nombre de fils).
+# l'attente d'une place se fait dans la boucle d'evenements, sans occuper de fil, et une requete servie trouve toujours un
+# fil (voir main.lifespan). Une connexion du pool principal ne manque a une requete servie que si le planificateur
+# (reminders) ou la synchronisation du stockage en tient une : ils la rendent sans rien attendre des requetes. La place est
+# tenue jusqu'a la fermeture de la session, apres l'envoi de la reponse et les taches de fond (FastAPI 0.163).
 PLACES_REQUETES = POOL_SIZE + POOL_MAX_OVERFLOW
 _places = asyncio.Semaphore(PLACES_REQUETES)
 
@@ -133,6 +136,9 @@ async def get_session():
         try:
             yield session
         finally:
-            await run_in_threadpool(session.close)   # rend la connexion (ROLLBACK reseau) hors de la boucle d'evenements
+            # Rend la connexion (ROLLBACK reseau) hors de la boucle d'evenements, meme si la requete est annulee (client parti,
+            # arret du serveur) : sinon la connexion ne revient au pool qu'au passage du ramasse-miettes.
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(session.close)
     finally:
         _places.release()
