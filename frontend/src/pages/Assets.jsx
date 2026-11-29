@@ -359,7 +359,7 @@ export default function Assets() {
               <button type="button" className="ghost" onClick={() => { setSel(new Set()); setLot(null); }}>Vider la selection</button>
               <button type="button" className="ghost" onClick={() => apercuLot("reforme")} disabled={lotBusy || selNb > 500}>Reformer la selection...</button>
               <button type="button" onClick={() => apercuLot("suppression")} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
-              {selNb > 500 && <span className="err">500 materiels au plus par suppression.</span>}
+              {selNb > 500 && <span className="err" role="alert">500 materiels au plus par suppression.</span>}
             </>}
           </div>
         )}

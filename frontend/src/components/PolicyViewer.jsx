@@ -20,6 +20,7 @@
 
 import { useEffect, useState } from "react";
 import { fetchDataUrl } from "../api.js";
+import { MessageErreur } from "./State.jsx";
 
 // Affiche les pages d'une charte (images rendues par le serveur), page apres page.
 export default function PolicyViewer({ policyId, nbPages, maxHeight = 520 }) {
@@ -51,7 +52,7 @@ export default function PolicyViewer({ policyId, nbPages, maxHeight = 520 }) {
         <img key={i} src={src} alt={`Charte, page ${i + 1} sur ${nbPages}`} className="policy-page" />
       ))}
       {pages.length < nbPages && !err && <p className="muted">Chargement des pages...</p>}
-      {err && <p className="err">{err}</p>}
+      <MessageErreur>{err}</MessageErreur>
     </div>
   );
 }

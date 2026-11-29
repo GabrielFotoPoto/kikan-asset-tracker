@@ -20,6 +20,7 @@
 import { useState } from "react";
 import { api, errorText, setSession } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { MessageErreur } from "../components/State.jsx";
 
 export default function Compte() {
   const { user } = useAuth();
@@ -49,7 +50,7 @@ export default function Compte() {
       <div className="card">
         <p>Connecte en tant que <b>{user.username}</b> (role : {user.role}).</p>
         <h3>Changer le mot de passe</h3>
-        {err && <p className="err">{err}</p>}
+        <MessageErreur>{err}</MessageErreur>
         {msg && <p className="muted">{msg}</p>}
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
           <label>Mot de passe actuel<input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} required /></label>

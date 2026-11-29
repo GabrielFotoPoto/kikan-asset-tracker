@@ -20,6 +20,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { MessageErreur } from "../components/State.jsx";
 
 export default function APropos() {
   const { user } = useAuth();
@@ -42,7 +43,7 @@ export default function APropos() {
       .finally(() => setVerif(false));
   };
 
-  if (err) return <div><h2>A propos</h2><p className="err">{err}</p></div>;
+  if (err) return <div><h2>A propos</h2><MessageErreur>{err}</MessageErreur></div>;
   if (!d) return <div><h2>A propos</h2><p className="muted">Chargement...</p></div>;
 
   return (

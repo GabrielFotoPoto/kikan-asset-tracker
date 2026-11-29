@@ -22,6 +22,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api, downloadFile } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
+import { MessageErreur } from "../components/State.jsx";
 
 // Ecran de signature sur tablette : /signer/remise/:id (id d'affectation) ou /signer/restitution/:id (id salarie).
 export default function Sign() {
@@ -74,7 +75,7 @@ export default function Sign() {
     }
   };
 
-  if (err && !recap) return <div><h2>Signature</h2><p className="err">{err}</p></div>;
+  if (err && !recap) return <div><h2>Signature</h2><MessageErreur>{err}</MessageErreur></div>;
   if (!recap) return <div><h2>Signature</h2><p className="muted">Chargement...</p></div>;
 
   const s = recap.salarie;
@@ -139,7 +140,7 @@ export default function Sign() {
   return (
     <div>
       <h2>{titre}</h2>
-      {err && <p className="err">{err}</p>}
+      <MessageErreur>{err}</MessageErreur>
 
       <div className="card">
         <h3>{s.prenom} {s.nom}</h3>

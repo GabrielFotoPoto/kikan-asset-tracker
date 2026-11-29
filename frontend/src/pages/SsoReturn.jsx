@@ -19,6 +19,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, setSession } from "../api.js";
+import { MessageErreur } from "../components/State.jsx";
 
 // Retour de Microsoft 365 : le ticket a usage unique (dans l'adresse) est echange contre la session.
 export default function SsoReturn({ onLogin }) {
@@ -46,7 +47,7 @@ export default function SsoReturn({ onLogin }) {
         <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
         {err ? (
           <>
-            <p className="err">{err}</p>
+            <MessageErreur>{err}</MessageErreur>
             <a href="/">Retour a la connexion</a>
           </>
         ) : <p className="muted">Connexion en cours...</p>}

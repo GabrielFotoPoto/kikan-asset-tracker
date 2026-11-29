@@ -293,7 +293,7 @@ export default function Users() {
               <button type="button" className="ghost" onClick={() => { setSel(new Set()); setLot(null); }}>Vider la selection</button>
               <button type="button" className="ghost" onClick={creerComptesPortailLot} disabled={lotBusy || selNb > 200}>Creer comptes portail</button>
               <button type="button" onClick={apercuLot} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
-              {selNb > 500 && <span className="err">500 salaries au plus par suppression.</span>}
+              {selNb > 500 && <span className="err" role="alert">500 salaries au plus par suppression.</span>}
             </>}
           </div>
         )}
