@@ -32,7 +32,7 @@
   --link: light-dark(#1d428a, #8fb0f0);
   --sidebar: light-dark(#1d428a, #121a2b);
   --line: light-dark(#dde3ea, #2a3446);
-  --ok: light-dark(#1f7a4d, #2a8a58);
+  --ok: light-dark(#1f7a4d, #24804f); /* fond sous texte blanc : 5,3:1 et 4,9:1 (l'ancien #2a8a58 sombre : 4,3) */
   --ok-ink: light-dark(#17603a, #9be0bb);
   --ok-bg: light-dark(#e3f4e8, #12291c);
   --warn: light-dark(#8a5100, #f0c27a); /* 6,4:1 sur blanc (l'ancien #b26a00 n'en faisait que 4,2) */
@@ -70,6 +70,8 @@ body {
   color: var(--ink);
 }
 a { color: var(--link); text-decoration: none; }
+/* Lien place dans une phrase : souligne, il ne se distingue pas par la seule couleur (WCAG 1.4.1). */
+.main p a, a.lien-texte { text-decoration: underline; text-underline-offset: 2px; }
 .layout { display: flex; min-height: 100vh; }
 .sidebar {
   width: 220px;
@@ -155,6 +157,7 @@ button:hover { opacity: 0.92; }
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .login { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 12px; }
 .login button.lien { align-self: flex-start; }
+.login-titre { color: var(--link); margin: 0 0 4px; } /* --brand sombre sur la carte sombre : 2,7:1 */
 .lien-petit { font-size: 0.9em; }
 
 @media (max-width: 720px) {
@@ -178,7 +181,7 @@ button:hover { opacity: 0.92; }
 }
 .sigpad-hint {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  color: var(--line); font-size: 28px; pointer-events: none; user-select: none;
+  color: #5b6b7f; font-size: 28px; pointer-events: none; user-select: none; /* zone toujours blanche : 5,4:1 */
 }
 .check { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); }
 /* Champ Poste de la fiche salarie : filtre et liste fermee empiles, presentes comme un champ (label) */
