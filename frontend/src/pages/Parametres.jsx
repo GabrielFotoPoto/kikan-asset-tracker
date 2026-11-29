@@ -21,7 +21,9 @@ import { useEffect, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../api.js";
 import { ICONE_DEFAUT, brandingChanged, iconUrl } from "../branding.js";
 import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
+import { AIDE_MODIFICATION, AIDE_REFERENTIELS, DROITS_API, DROITS_PAR_DEFAUT, MODES, cleMode, confirmationMode, libelleDroits } from "../jetons.js";
 import Glpi from "./Glpi.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 
@@ -870,23 +872,17 @@ function Courriel({ setErr, setMsg }) {
   );
 }
 
-const DROITS_API = [
-  ["assets_lecture", "Lire le materiel"], ["assets_ecriture", "Ecrire le materiel"],
-  ["users_lecture", "Lire les salaries"], ["users_ecriture", "Ecrire les salaries"],
-  ["tickets_lecture", "Lire les tickets (droit sensible : textes libres)"],
-  ["tickets_ecriture", "Ecrire les tickets"],
-  ["tickets_interne", "Lire et ecrire les notes internes"],
-];
 const fmtDate = (d) => formaterDateHeure(d, "jamais");
 
 // Jetons de l'API d'integration (/v1) : un outil externe pousse du materiel et des salaries vers Kikan.
 function JetonsApi({ setErr, setMsg }) {
-  const emptyForm = { nom: "", source: "api", droits: ["assets_lecture", "assets_ecriture"], globale: false, entites: [], jours: 90 };
+  const emptyForm = { nom: "", source: "api", droits: DROITS_PAR_DEFAUT, globale: false, strict: true, entites: [], jours: 90 };
   const [tokens, setTokens] = useState([]);
   const [entites, setEntites] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [secret, setSecret] = useState(null);
   const [copied, setCopied] = useState(false);
+  const confirm = useConfirm();
 
   const load = async () => {
     const [t, e] = await Promise.all([api.get("/integrations/tokens"), api.get("/entites")]);
@@ -901,7 +897,7 @@ function JetonsApi({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.post("/integrations/tokens", {
-        nom: form.nom, source: form.source, droits: form.droits, portee_globale: form.globale,
+        nom: form.nom, source: form.source, droits: form.droits, portee_globale: form.globale, mode_strict: form.strict,
         entites: form.globale ? [] : form.entites, jours: Number(form.jours) || 90,
       });
       setSecret({ nom: r.nom, jeton: r.jeton }); setCopied(false);
@@ -914,6 +910,18 @@ function JetonsApi({ setErr, setMsg }) {
   const revoke = async (t) => {
     setErr(null); setMsg(null);
     try { await api.post(`/integrations/tokens/${t.id}/revoquer`, {}); setMsg(`Jeton « ${t.nom} » revoque.`); await load(); } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  // Le serveur reste seul juge (role informatique) ; la confirmation evite un passage en souple par megarde.
+  const changeMode = async (t) => {
+    const versStrict = !t.mode_strict;
+    if (!(await confirm(confirmationMode(t.nom, versStrict)))) return;
+    setErr(null); setMsg(null);
+    try {
+      await api.put(`/integrations/tokens/${t.id}/mode`, { mode_strict: versStrict });
+      setMsg(`Jeton « ${t.nom} » passe en mode ${cleMode(versStrict)}.`);
+      await load();
+    } catch (ex) { setErr(errorText(ex)); }
   };
 
   const copy = async () => {
@@ -956,10 +964,23 @@ function JetonsApi({ setErr, setMsg }) {
           <div>
             {DROITS_API.map(([k, l]) => (
               <label key={k} style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}>
-                <input type="checkbox" style={{ width: "auto" }} checked={form.droits.includes(k)} onChange={() => toggle("droits", k)} /> {l}
+                <input type="checkbox" style={{ width: "auto" }} checked={form.droits.includes(k)} onChange={() => toggle("droits", k)}
+                       aria-describedby={k === "referentiels_lecture" ? "aide-referentiels" : undefined} /> {l}
               </label>
             ))}
+            <p id="aide-referentiels" className="muted" style={{ margin: "0 0 0 22px" }}>{AIDE_REFERENTIELS}</p>
           </div>
+          <fieldset style={{ border: 0, padding: 0, margin: "10px 0" }} aria-describedby="aide-mode">
+            <legend><strong>Valeurs hors referentiel</strong></legend>
+            {["strict", "souple"].map((m) => (
+              <label key={m} title={MODES[m].aide} style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 6, margin: "2px 0" }}>
+                <input type="radio" name="mode-jeton" style={{ width: "auto" }} checked={cleMode(form.strict) === m}
+                       onChange={() => setForm({ ...form, strict: m === "strict" })} />
+                <span><strong>{MODES[m].titre}</strong> : {MODES[m].aide}</span>
+              </label>
+            ))}
+            <p id="aide-mode" className="muted" style={{ margin: "0 0 0 22px" }}>{AIDE_MODIFICATION}</p>
+          </fieldset>
           <strong>Perimetre</strong>
           <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}>
             <input type="checkbox" style={{ width: "auto" }} checked={form.globale} onChange={(e) => setForm({ ...form, globale: e.target.checked })} />
@@ -981,14 +1002,24 @@ function JetonsApi({ setErr, setMsg }) {
       <div className="card">
         {tokens.length === 0 ? <p className="muted">Aucun jeton.</p> : (
           <table>
-            <thead><tr><th>Nom</th><th>Debut</th><th>Systeme</th><th>Droits</th><th>Perimetre</th><th>Expire le</th><th>Derniere utilisation</th><th>Etat</th><th></th></tr></thead>
+            <thead><tr><th>Nom</th><th>Debut</th><th>Systeme</th><th>Droits</th><th>Mode</th><th>Perimetre</th><th>Expire le</th><th>Derniere utilisation</th><th>Etat</th><th></th></tr></thead>
             <tbody>
               {tokens.map((t) => (
                 <tr key={t.id}>
                   <td>{t.nom}</td>
                   <td><code>{t.prefixe}...</code></td>
                   <td>{t.source}</td>
-                  <td>{t.droits.map((d) => DROITS_API.find(([k]) => k === d)?.[1] || d).join(", ")}</td>
+                  <td>{libelleDroits(t.droits)}</td>
+                  <td>
+                    <span className={`badge ${t.mode_strict ? "ok" : "warn"}`} title={MODES[cleMode(t.mode_strict)].aide}>{cleMode(t.mode_strict)}</span>
+                    {t.actif && (
+                      <div style={{ marginTop: 4 }}>
+                        <button type="button" className="ghost" style={{ whiteSpace: "nowrap" }} onClick={() => changeMode(t)}>
+                          {t.mode_strict ? "Passer en souple" : "Passer en strict"}
+                        </button>
+                      </div>
+                    )}
+                  </td>
                   <td>{scope(t)}</td>
                   <td>{formaterDate(t.expire_le)}</td>
                   <td>{fmtDate(t.derniere_utilisation)}{t.utilisations ? ` (${t.utilisations})` : ""}</td>

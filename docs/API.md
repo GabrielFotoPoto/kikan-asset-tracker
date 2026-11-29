@@ -82,7 +82,7 @@ Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, pu
 - **Version et ETag** : `version` est l'empreinte du contenu renvoyé ; elle change à chaque modification de la liste (ajout, renommage, désactivation, ordre) et elle est reprise dans l'en-tête `ETag`. Renvoyez-la dans `If-None-Match` : `304` sans corps tant que la liste n'a pas changé. Une liste revenue à un état antérieur retrouve sa version antérieure. Les réponses restent `Cache-Control: no-store` (pas de cache partagé) : c'est le client qui garde l'ETag.
 - **Codes** : `200`, `304`, `401` sans jeton valide, `403` sans le droit `referentiels_lecture` (contrôlé avant le type et avant l'ETag), `404` type inconnu, `429` débit.
 - **Données** : noms de listes de paramétrage et codes d'entité seulement ; aucune donnée personnelle, aucun identifiant interne, aucun compteur d'usage.
-- **Attribuer le droit** : l'écran *Intégrations* ne propose pas encore la case `referentiels_lecture` (évolution de l'interface en attente de validation de sa maquette). En attendant, un compte `informatique` crée le jeton par la route interne `POST /integrations/tokens` (même contrôle des droits, même affichage unique du jeton) ; la liste des jetons affiche le droit sous son nom technique.
+- **Attribuer le droit** : case « Lire les referentiels » de l'écran *Paramétrage > Intégrations*, **cochée par défaut** à la création d'un jeton (un outil lit les valeurs autorisées avant d'écrire ; aucune donnée personnelle). La liste des jetons affiche le droit sous ce libellé.
 
 ### Mode strict des jetons
 
@@ -91,7 +91,13 @@ Chaque jeton a un **mode** :
 - **strict** (défaut d'un jeton créé après cette version) : un `service` (salarié) ou un `type` (matériel) qui n'est pas une valeur **active** du référentiel est **refusé** : `resultat: refuse`, `message: "Valeur hors referentiel : service"` (ou `... : type`). Rien n'est écrit, la liste ne change pas, aucune fiche ni aucun lien n'est créé. La casse est ignorée (`compta` retrouve `Compta`, avec la graphie du référentiel), un champ absent ou blanc est accepté. Vaut aussi en simulation (`dry_run`) et pour compléter une fiche déjà liée. Une valeur avec un caractère de contrôle (retour à la ligne, NUL...) ou de plus de 100 caractères ne peut pas figurer dans un référentiel : refusée de la même façon (plus de 100 caractères : `422` dès la validation) ;
 - **souple** (les jetons créés avant cette version, par la migration `0031`, et `mode_strict: false` à la création) : comportement historique, une valeur inconnue est ajoutée à la liste.
 
-Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integrations/tokens`, `true` par défaut) et s'affiche dans la liste des jetons ; il ne change pas ensuite : pour passer un jeton de souple à strict, créer un nouveau jeton et révoquer l'ancien. L'écran *Intégrations* n'affiche pas encore ce choix (maquette en attente de validation) : un jeton créé depuis l'écran est donc strict. Le connecteur GLPI n'est pas concerné (il n'utilise pas de jeton). Bonne pratique d'un outil ou d'un assistant : lire `GET /v1/referentiels/{type}` et n'envoyer que des `code` qui y figurent.
+Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integrations/tokens`, `true` par défaut) : dans l'écran *Paramétrage > Intégrations*, boutons radio « Valeurs hors referentiel », **Strict** présélectionné, avec sous chaque choix une phrase qui explique la différence (reprise en infobulle). La liste des jetons affiche le mode dans la colonne **Mode** (pastille `strict` ou `souple`, infobulle explicative).
+
+**Le mode reste modifiable** sans recréer le jeton : bouton « Passer en souple » ou « Passer en strict » dans la colonne *Mode*, avec une fenêtre de confirmation (passer en souple est signalé comme un risque : l'outil pourra créer des valeurs). Route interne `PUT /integrations/tokens/{token_id}/mode`, corps `{"mode_strict": true|false}` et rien d'autre (tout autre champ, ou une valeur qui n'est pas un booléen JSON, donne `422`) :
+
+- réservée au rôle `informatique`, contrôlée côté serveur : `403` pour les autres rôles (même pour un jeton inconnu, pour ne pas révéler son existence), `401` pour tout jeton d'API (un jeton ne change ni son mode ni celui d'un autre : il n'ouvre que `/v1`), `404` pour un jeton inconnu, `409` pour un jeton révoqué ;
+- un changement est tracé dans le journal (`jeton_api_mode_modifie` : nom du jeton, ancien et nouveau mode ; jamais le jeton ni son empreinte) ; renvoyer le mode actuel ne change rien et n'écrit rien au journal ;
+- elle ne fait pas partie de `/v1` (exclusion `acces-machine` de `docs/api/couverture-v1.yml`) : le contrat `/v1` ne change pas. Le connecteur GLPI n'est pas concerné (il n'utilise pas de jeton). Bonne pratique d'un outil ou d'un assistant : lire `GET /v1/referentiels/{type}` et n'envoyer que des `code` qui y figurent.
 
 ### Tickets (`/v1/tickets*`)
 
@@ -228,7 +234,8 @@ Justification RGPD : avec un LLM hébergé en local, aucune donnée personnelle 
 
 **Création de jeton : exclue dans tous les cas.** `POST /integrations/tokens` est une exclusion (catégorie `acces-machine`) : une IA
 ne fabrique jamais de nouvel accès machine, même locale, même avec confirmation. Un jeton se crée uniquement par un humain dans
-l'interface. La liste des jetons (`GET /integrations/tokens`, métadonnées seulement) et leur révocation
+l'interface. Il en va de même du changement de mode (`PUT /integrations/tokens/{token_id}/mode`, exclusion `acces-machine`) : passer
+un jeton en souple élargit un accès machine, ce qu'une IA ne fait jamais. La liste des jetons (`GET /integrations/tokens`, métadonnées seulement) et leur révocation
 (`POST /integrations/tokens/{token_id}/revoquer`, action défensive) restent `a_couvrir`, avec la note « Risque élevé ».
 
 **Décisions de revue d'accès : humaines.** `POST /revues/{revue_id}/decisions` est une exclusion `signature-humaine` : une décision
@@ -244,9 +251,9 @@ catégories forment une liste fermée :
 | `signature-humaine` | signature du salarié (remise, restitution, échange) et écrans de la tablette qui la précèdent, décision de revue d'accès (attestation du réviseur) : valeur de preuve, geste humain |
 | `portail-salarie` | libre-service du salarié connecté, sur son propre espace |
 | `technique` | sonde de disponibilité |
-| `acces-machine` | création d'un jeton d'API : une IA ne fabrique jamais de nouvel accès machine |
+| `acces-machine` | création d'un jeton d'API ou changement de son mode : une IA ne fabrique jamais de nouvel accès machine et n'élargit pas celui d'un jeton |
 
-Tout le reste est `a_couvrir` : paramétrage, référentiels, chartes, habillage, comptes, jetons (hors création), entités, suppressions, réforme,
+Tout le reste est `a_couvrir` : paramétrage, référentiels, chartes, habillage, comptes, jetons (hors création et changement de mode), entités, suppressions, réforme,
 import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécurité, statistiques, prévisions, recherche et version
 (`GET /apropos`).
 
