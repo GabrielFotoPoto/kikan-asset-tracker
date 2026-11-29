@@ -165,12 +165,13 @@ def simuler_user(ext, corps, deleg=None, token=None):
 
 
 print("== 1. Demande de poste par un jeton assistant ==")
+debut = max_audit()   # lecture d'audit bornee : un retour arriere de migration peut recycler les identifiants de demande
 s, r = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZGN Poste Alice"}, bearer=ASSIST, delegation=DEL_ALICE)
 ID_ALICE = r.get("id") if s == 202 else None
 d = demande_db(ID_ALICE) if ID_ALICE else None
 show("1a demande d'un assistant : compte delegant enregistre", d is not None and d.demande_par_account_id == ACC["sec_gn_alice"]
      and d.demande_par_token_id == VUE["id"], d and (d.demande_par_account_id, d.demande_par_token_id))
-lignes = [a for a in audit_depuis(0) if a.action == "poste_demande" and a.target == f"poste_demandes/{ID_ALICE}"]
+lignes = [a for a in audit_depuis(debut) if a.action == "poste_demande" and a.target == f"poste_demandes/{ID_ALICE}"]
 show("1a audit de la demande : delegant trace", len(lignes) == 1 and "sec_gn_alice" in (lignes[0].detail or "")
      and f"delegation {DID_ALICE}" in (lignes[0].detail or ""), [a.detail for a in lignes])
 
