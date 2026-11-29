@@ -470,7 +470,7 @@ function ApercuLot({ apercu }) {
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="table-scroll apercu-lot">
+        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Materiel concerne">
           <table>
             <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>N serie</th></tr></thead>
             <tbody>{apercu.apercu.map((a) => (

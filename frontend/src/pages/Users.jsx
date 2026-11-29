@@ -378,7 +378,7 @@ function ApercuSuppression({ apercu }) {
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="table-scroll apercu-lot">
+        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernees">
           <table>
             <thead><tr><th>Matricule</th><th>Nom</th><th>Prenom</th></tr></thead>
             <tbody>{apercu.apercu.map((u) => (
