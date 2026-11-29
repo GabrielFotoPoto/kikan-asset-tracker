@@ -1,0 +1,55 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Statuts affiches en badge (composant BadgeStatut) : un libelle lisible et un ton de la charte. Le ton n'est qu'un
+// renfort visuel : le libelle porte toujours l'information (WCAG 1.4.1).
+import { STATUT_SALARIE_LABELS, STATUT_TICKET_LABELS } from "./format.js";
+
+export const TONS = ["neutre", "info", "ok", "attention", "danger"];
+
+const STATUTS = {
+  materiel: {
+    stock: ["En stock", "ok"],
+    affecte: ["Affecté", "info"],
+    rendu: ["Rendu", "neutre"],
+    reforme: ["Réformé", "neutre"],
+    non_restitue: ["Non restitué", "danger"],
+  },
+  salarie: {
+    prevu: [STATUT_SALARIE_LABELS.prevu, "info"],
+    actif: [STATUT_SALARIE_LABELS.actif, "ok"],
+    en_depart: [STATUT_SALARIE_LABELS.en_depart, "attention"],
+    sorti: [STATUT_SALARIE_LABELS.sorti, "neutre"],
+  },
+  ticket: {
+    nouveau: [STATUT_TICKET_LABELS.nouveau, "info"],
+    en_cours: [STATUT_TICKET_LABELS.en_cours, "info"],
+    en_attente: [STATUT_TICKET_LABELS.en_attente, "attention"],
+    resolu: [STATUT_TICKET_LABELS.resolu, "ok"],
+    ferme: [STATUT_TICKET_LABELS.ferme, "neutre"],
+    annule: [STATUT_TICKET_LABELS.annule, "neutre"],
+  },
+};
+
+// { libelle, ton } d'un statut ; un code inconnu reste lisible tel quel, en ton neutre.
+export function statut(domaine, code) {
+  const connu = STATUTS[domaine]?.[code];
+  if (connu) return { libelle: connu[0], ton: connu[1] };
+  return { libelle: code ? String(code) : "-", ton: "neutre" };
+}

@@ -1,0 +1,124 @@
+---
+name: kikan-charte
+description: Charte graphique « Clarté » de Kikan (direction D) - jetons CSS, composants partagés (frontend/src/components/charte), règles d'usage, raccourcis clavier et vérifications (contrastes, axe, Playwright). À lire avant de créer ou de modifier un écran, un composant ou une couleur de l'interface, et pour migrer un écran au lot 5.
+---
+
+# /kikan-charte
+
+Charte « Clarté » de Kikan : interface sobre et lisible, dans l'esprit des Human Interface Guidelines d'Apple **sans rien en
+reprendre** (ni police SF embarquée, ni icône, ni logo, ni capture). L'ergonomie passe avant l'effet. Décision de
+l'utilisateur du 2026-11-30 : direction D, plus la palette Ctrl K de la direction C filtrée côté serveur et la chasse fixe
+pour les identifiants ; vouvoiement ; thème qui suit le système.
+
+Source unique : `frontend/src/styles.css` (bloc `:root`, puis section « Charte Clarté »). Ce skill dit **comment s'en
+servir** ; en cas d'écart, le code fait foi et ce fichier se corrige dans la même PR.
+
+## 1. Jetons
+
+Toujours un jeton, jamais une valeur en dur (couleur, taille, rayon, ombre, durée). Pas de `style={{...}}` nouveau :
+le retrait de `'unsafe-inline'` de la CSP (PR séparée, fin du lot 5) en dépend.
+
+| Famille | Jetons | Usage |
+|---|---|---|
+| Police | `--police` (police du système), `--mono` | `--mono` (classe `k-id` ou `mono`) pour **identifiants** : n° de série, matricule, référence de ticket, identifiant de compte, empreinte |
+| Tailles | `--fs-1` 12, `--fs-2` 14, `--fs-3` 16 (corps), `--fs-4` 20 (h2 de panneau), `--fs-5` 34 (h1), `--fs-6` 48 | h1 de page = `--fs-5` (28 px sous 720 px) ; chiffres clés 40 px |
+| Interlignes | `--lh` 1,47, `--lh-titre` 1,12 | |
+| Espacements | `--sp-1` 4 → `--sp-6` 32 (4, 8, 12, 16, 24, 32) | aucune autre valeur |
+| Rayons | `--r-1` 8 (bouton, champ), `--r-2` 12 (carte, panneau), `--r-3` 20 (feuille), `--r-pilule` | |
+| Ombres | `--ombre-1` (carte), `--ombre-2` (survol), `--ombre-3` (feuille, palette) | en sombre, la carte se détache par un filet (`--bord-carte`) |
+| Gabarits | `--btn-h` 36, `--ligne-tableau` 44, `--menu-larg` 236, `--cible-min` 24 | cible tactile 44 px (`pointer: coarse`) |
+| Mouvement | `--duree` 220 ms, `--duree-courte` 120 ms, `--courbe` | seulement `transform` et `opacity`, en réponse à une action ; tout s'annule avec `prefers-reduced-motion` |
+
+**Couleurs** : chacune est définie une fois avec `light-dark(clair, sombre)` ; sans choix, `color-scheme: light dark` suit
+le système, `data-theme` sur `<html>` impose un thème (Mon compte).
+
+| Rôle | Jetons |
+|---|---|
+| Surfaces | `--bg` (fond), `--card`, `--surface-2`, `--input-bg`, `--line` (filet), `--field` (bordure de champ, 3:1) |
+| Texte | `--ink`, `--ink-2`, `--muted` (tous ≥ 4,5:1 sur les trois surfaces) |
+| Action | `--brand` **#0a58cc** (bleu d'action), `--brand-survol`, `--on-brand`, `--link`, `--focus` |
+| Repère | `--accent` (orange du logo) : **graphique seulement** (« aujourd'hui », étape courante), jamais du texte |
+| Doux | `--soft`, `--soft-2`, `--soft-ink`, `--info-bg`, `--info-line` |
+| États | `--ok*`, `--warn*`, `--danger*`, `--danger-fill` (bouton de suppression) |
+| Barres | `--menu-*`, `--seg-fond`, `--seg-actif`, `--barre-translucide`, `--barre-laterale-translucide`, `--barre-pire` |
+
+Les anciens noms (`--sidebar`, `--err-*`, `--ok-toast-*`, `--danger-fill-hover`) sont des alias : à ne plus utiliser,
+ils disparaîtront à la fin du lot 5.
+
+**Translucidité** : uniquement la barre latérale (`.k-laterale`) et la barre d'outils (`.k-outils`), avec repli opaque
+(`@supports` sans flou, `prefers-reduced-transparency`, `forced-colors`). Aucune autre surface translucide.
+
+## 2. Composants (`frontend/src/components/charte/`)
+
+Classes préfixées `k-` : elles ne se mélangent pas aux classes d'avant, que le lot 5 retire écran par écran.
+
+| Composant | Quand | Règles |
+|---|---|---|
+| `Bouton` | toute action | `variante` : `principal` (**une seule** par zone), `secondaire`, `danger` (suppression), `discret` ; `raccourci="Ctrl Entrée"` affiche la touche et pose `aria-keyshortcuts` |
+| `Champ` | saisie | libellé visible toujours ; `aide` et `erreur` reliés par `aria-describedby`, erreur en `role="alert"` ; `element="textarea"` ou `"select"` |
+| `Tableau` | liste de lignes | `legende` obligatoire (caption, masquée si besoin) ; `onOuvrir` rend la liste navigable au clavier (tabindex mobile, flèches, Début/Fin, Entrée, J/K/E/R) |
+| `Segmente` | 2 à 5 choix exclusifs, effet immédiat (thème, vue) | groupe nommé, `aria-pressed` ; au-delà de 5, une liste déroulante |
+| `Interrupteur` | réglage oui/non appliqué tout de suite | `role="switch"`, état écrit en toutes lettres ; si un bouton Enregistrer est nécessaire, prendre une case à cocher |
+| `BadgeStatut` | statut d'un objet | **toujours un libellé** (`domaine` + `code` via `statuts.js`, ou texte libre) ; tons `neutre`, `info`, `ok`, `attention`, `danger` |
+| `Feuille` | tâche courte qui suspend l'écran (confirmation attendue, saisie rapide) | `<dialog>` modal : focus piégé, Échap, focus rendu ; contenu en `<form>` (Ctrl Entrée valide) |
+| `PanneauDetail` | détail d'une ligne à côté de la liste, ouvert à la demande | non modal, dans `.k-avec-panneau` ; focus sur son titre, Échap ou × referme et rend le focus |
+| `BarreLaterale` | coque seulement | sections repliables (`NavPrincipale`), compteurs `k-nb-menu`, devient une barre du haut sous 760 px |
+| `BarreOutils` | coque seulement | fil d'Ariane + bouton « Rechercher ou aller à… » (Ctrl K) |
+| `CarteChiffre` | chiffre clé du tableau de bord | dans `<ul className="k-chiffres">` ; `alerte` = rouge **et** texte qui le dit |
+| `useDialogueSuppression` | toute suppression définitive | « Supprimer … ? », focus de départ sur Annuler, liste des éléments, mot à taper pour une suppression de masse ; **Ctrl Entrée ne confirme pas** |
+
+**Assistant** (lots suivants) : en **feuille** quand une confirmation attend la personne, en **panneau** ouvert à la
+demande sinon. Une carte de confirmation reste rendue par Kikan, jamais par le texte de l'assistant.
+
+## 3. Rédaction
+
+- **Vouvoiement**, phrases courtes, verbe d'action sur les boutons (« Enregistrer », « Supprimer », pas « OK »).
+- Points de suspension sur un bouton qui ouvre une fenêtre avant d'agir (« Changer le mot de passe… »).
+- Accents partout dans les textes lus ; identifiants, clés et routes sans accent.
+- Jamais de tiret cadratin ni demi-cadratin : trait d'union `-`.
+- Une erreur dit quoi faire (« Les deux nouveaux mots de passe sont différents. »).
+
+## 4. Raccourcis clavier (`frontend/src/raccourcis.js`)
+
+| Touches | Effet | Portée |
+|---|---|---|
+| Ctrl K / Cmd K | palette de commande | partout sauf le portail salarié |
+| Ctrl Entrée | `requestSubmit()` du formulaire qui a le focus | partout ; un formulaire `data-ctrl-entree="non"` (suppression) est exclu |
+| Échap | ferme palette, dialogue, feuille, panneau | partout |
+| ↑ ↓ Début Fin Entrée | parcourir et ouvrir | liste `Tableau` navigable qui a le focus |
+| J K E R | suivante, précédente, modifier, actualiser | **seulement** dans une liste qui a le focus, jamais dans une saisie ; désactivables dans Mon compte (WCAG 2.1.4) |
+
+Ne jamais ajouter de raccourci à une lettre global. Un nouveau raccourci se documente ici, dans Mon compte et dans
+`docs/GUIDE-UTILISATEUR.md` §4.2.
+
+## 5. Palette Ctrl K
+
+- Le **serveur fait autorité** : `POST /palette` (`backend/app/routers/palette.py`, route interne, pas de `/v1`) renvoie
+  pages et actions permises au rôle (`backend/app/palette_registre.py`, refus par défaut) et la recherche bornée au
+  périmètre d'entités (`backend/app/recherche.py`). L'interface n'ajoute rien.
+- Le terme voyage dans le **corps**, jamais dans l'URL ; une destination ne porte pas de nom ni de matricule dans
+  l'adresse (état de navigation à la place).
+- Nouvelle page dans `nav.js` : l'ajouter aussi dans `PAGES` du registre (le test de contrat
+  `backend/tests/test_palette_registre.py` échoue sinon). Nouvelle action : `ACTIONS`, avec les mêmes rôles que la route
+  d'écriture visée.
+- Accessibilité : `combobox` + `listbox` + groupes, `aria-activedescendant`, annonce du nombre de résultats en
+  `role="status"`.
+
+## 6. Vérifier
+
+1. `cd frontend && node --test src/*.test.js` : dont `contrastes.test.js` (chaque paire texte/fond de la charte, clair et
+   sombre, WCAG 2.2 AA ; barres translucides calculées sur `--barre-pire`). **Toute nouvelle couleur ou paire s'y ajoute.**
+2. `bash tests/e2e/run_e2e.sh` : parcours, dont `10-charte.spec.js` (palette, droits RH, thème, feuille, raccourcis).
+3. `KIKAN_A11Y_BLOQUANT=critical bash tests/e2e/run_e2e.sh --accessibilite` : axe-core sur tous les écrans, clair et
+   sombre, dont les états `charte-*` (palette ouverte, feuille, panneau, 320 px).
+4. Skill `grille-interface-web` sur le code modifié ; à 320 px, aucun défilement horizontal de la page.
+5. Toujours définir un préfixe de pile dédié (`KIKAN_E2E_PREFIX`, `KIKAN_TEST_PREFIX`) pour ne pas écraser une autre pile.
+
+## 7. Migrer un écran (lot 5)
+
+1. Remplacer `button`/`.ghost`/`.danger` par `Bouton`, les `<label>` + `<input>` par `Champ`, les `<table>` par `Tableau`,
+   les badges par `BadgeStatut`, `window.confirm` et suppressions par `useDialogueSuppression`.
+2. Supprimer les `style={{...}}` de l'écran (jetons et classes `k-`).
+3. Identifiants en `k-id` ; statuts bruts (`affecte`, `prevu`) en libellés (`statuts.js`).
+4. Retirer les classes d'avant devenues inutiles de `styles.css` dans la même PR.
+5. Captures du domaine régénérées (`run_e2e.sh --captures`, données fictives), relues avant commit.
