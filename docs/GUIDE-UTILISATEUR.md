@@ -46,12 +46,16 @@ Le menu de gauche liste les pages selon votre rôle, regroupées en sections que
 ![Tableau de bord](captures/interface-tableau-de-bord.png)
 
 - les **chiffres clés** : nombre de salariés, de matériels, de matériels affectés et en stock, **besoins à traiter**, **anomalies d'accès** (en rouge, avec la mention « À traiter », s'il y en a) ; chaque carte mène à la page concernée ;
-- la liste des **départs à suivre** (salariés partis ou en cours de départ) : un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme ;
+- la liste des **départs à suivre** (salariés partis ou en cours de départ) : un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme (capture ci-dessous) ;
 - pour l'informatique, une **alerte** si la dernière sauvegarde est ancienne ou a échoué.
+
+![Panneau de détail d'un départ](captures/charte-panneau-detail.png)
 
 ### 4.1 Thème clair ou sombre
 
 Par défaut, Kikan **suit le réglage de votre ordinateur** (clair le jour, sombre le soir si votre système bascule). Pour imposer un thème, ouvrez **Mon compte**, rubrique **Apparence**, et choisissez *Système*, *Clair* ou *Sombre*. Le choix vaut pour ce navigateur.
+
+![Mon compte : apparence et raccourcis](captures/charte-mon-compte.png)
 
 ### 4.2 Palette de commande et raccourcis clavier
 
@@ -66,6 +70,8 @@ La palette ne propose que ce que **votre compte** a le droit de faire et de voir
 | **Échap** | Fermer la palette, une fenêtre, une feuille ou un panneau de détail | Partout |
 | **↑ ↓ Début Fin**, **Entrée** | Parcourir une liste et ouvrir la ligne choisie | Dans une liste qui a le focus (par exemple *Départs à suivre*) |
 | **J / K**, **E**, **R** | Ligne suivante / précédente, modifier, actualiser | Seulement dans une liste qui a le focus, jamais pendant une saisie |
+
+![Palette de commande](captures/interface-recherche-globale.png)
 
 Les raccourcis d'**une seule lettre** se désactivent dans **Mon compte**, rubrique **Raccourcis clavier** (utile avec un logiciel de saisie vocale ou un lecteur d'écran qui utilise ces touches).
 
