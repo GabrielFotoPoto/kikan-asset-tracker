@@ -1,0 +1,172 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Confirmation prouvee (lot 0c-2) : textes et calculs de la carte rendue par Kikan, de la liste "A valider" et du recu.
+// Le serveur fait foi (statut, motif, empreinte, contenu) ; ces fonctions ne font qu'expliquer ce qu'il renvoie.
+
+export const DUREE_CONFIRMATION_MIN = 5;
+export const DUREE_DELEGATION_MIN = 30;
+export const ALERTE_SECONDES = 60;
+
+// Libelle du bouton = son effet (jamais "OK").
+const BOUTONS = {
+  "users.creer": "Valider et creer le salarie",
+  "users.completer": "Valider et completer la fiche",
+  "assets.creer": "Valider et creer le materiel",
+  "assets.modifier": "Valider et modifier le materiel",
+};
+
+export function libelleBouton(operation) {
+  return BOUTONS[operation] || "Valider et enregistrer";
+}
+
+// Message de la carte une fois la demande traitee : rien n'a ete ecrit, sauf pour "validee".
+const MOTIFS = {
+  remplacee: "Cette demande a ete remplacee par une demande corrigee : ouvrez la plus recente.",
+  delegation_terminee: "La conversation avec l'assistant est terminee : demandez-lui de preparer a nouveau la demande.",
+  session_fermee: "Cette demande a ete preparee dans une autre session : demandez a l'assistant de la preparer a nouveau.",
+  empreinte_differente: "Le contenu a change depuis son affichage : demandez a l'assistant de la preparer a nouveau.",
+  droit_retire: "Vous n'avez plus le droit de faire cette action.",
+  perimetre_retire: "Cet element est hors de votre perimetre.",
+  situation_modifiee: "La situation a change depuis la preparation : demandez a l'assistant de la preparer a nouveau.",
+};
+
+// Etat affiche dans le bandeau de la carte. Classe propre au bandeau (etat-carte), pas les badges generiques : ceux-ci
+// prennent la couleur du fond du bandeau et ne s'en distinguent plus (contraste WCAG 1.4.3 et 1.4.11, voir styles.css).
+export function etatCarte(statut, motif) {
+  switch (statut) {
+    case "en_attente":
+      return { titre: "En attente de votre decision", classe: "etat-carte en-attente", texte: null };
+    case "validee":
+      return { titre: "Valide", classe: "etat-carte validee", texte: "Ecrit par Kikan au moment du clic." };
+    case "refusee":
+      return { titre: "Refusee", classe: "etat-carte refusee", texte: "Vous avez refuse cette demande. Rien n'a ete ecrit." };
+    case "expiree":
+      return { titre: "Expiree", classe: "etat-carte expiree", texte: "Cette demande a expire : demandez a l'assistant de la preparer a nouveau. Rien n'a ete ecrit." };
+    case "annulee":
+      return { titre: "Annulee", classe: "etat-carte annulee", texte: `${MOTIFS[motif] || "Cette demande a ete annulee."} Rien n'a ete ecrit.` };
+    default:
+      return { titre: statut || "Inconnue", classe: "etat-carte", texte: "Rien n'a ete ecrit." };
+  }
+}
+
+// Une demande en attente dont l'heure d'expiration est passee est montree expiree, sans attendre le serveur.
+export function statutAffiche(statut, expireLe, maintenantMs) {
+  if (statut !== "en_attente") return statut;
+  return secondesRestantes(expireLe, maintenantMs) <= 0 ? "expiree" : statut;
+}
+
+// Horodatage du serveur (UTC sans fuseau) en millisecondes.
+export function instantUtc(valeur) {
+  if (!valeur) return NaN;
+  const s = String(valeur).trim().replace(" ", "T");
+  return Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(s) ? s : `${s}Z`);
+}
+
+export function secondesRestantes(expireLe, maintenantMs) {
+  const fin = instantUtc(expireLe);
+  if (Number.isNaN(fin)) return 0;
+  return Math.max(0, Math.floor((fin - maintenantMs) / 1000));
+}
+
+export function compteARebours(secondes) {
+  const s = Math.max(0, Math.floor(secondes));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// Heure locale HH:MM:SS d'un horodatage du serveur.
+export function heure(valeur) {
+  const t = instantUtc(valeur);
+  if (Number.isNaN(t)) return "-";
+  const d = new Date(t);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+export const NON_RENSEIGNE = "non renseigne";
+
+// Recapitulatif : modification si le serveur a joint les valeurs actuelles ("avant"). Pour une modification, les champs
+// changes d'un cote, les inchanges de l'autre (repliables).
+// Caracteres invisibles qui pourraient changer la lecture d'une valeur : controles C0 et C1 (sauts de ligne, tabulations...),
+// marques et forcages de sens d'ecriture (U+200E, U+200F, U+061C, U+202A a U+202E, U+2066 a U+2069), espaces et jointures
+// sans chasse, separateurs de ligne et de paragraphe, indicateur d'ordre des octets.
+const INVISIBLES = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/g;
+
+// Valeur du recapitulatif telle qu'affichee : chaque caractere invisible devient un repere lisible [U+XXXX]. Un assistant ne
+// peut ainsi ni retourner visuellement un e-mail ou un numero de serie (U+202E), ni simuler une autre ligne du tableau
+// (saut de ligne). Le texte reste brut (jamais interprete comme du HTML) et isole par <bdi> a l'affichage.
+export function valeurAffichee(valeur) {
+  return String(valeur).replace(INVISIBLES, (c) => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
+}
+
+export function estModification(recapitulatif) {
+  return (recapitulatif || []).some((l) => Object.prototype.hasOwnProperty.call(l, "avant"));
+}
+
+export function separerChamps(recapitulatif) {
+  const changes = [];
+  const inchanges = [];
+  for (const l of recapitulatif || []) (l.avant === l.valeur ? inchanges : changes).push(l);
+  return { changes, inchanges };
+}
+
+// Empreinte groupee par 4 pour la lecture (forme courte du serveur : 8 premiers ... 4 derniers).
+export function empreinteLisible(hex) {
+  return String(hex || "").replace(/(.{4})(?=.)/g, "$1 ");
+}
+
+// Lien vers l'element ecrit (aucune donnee personnelle dans l'adresse : seulement l'identifiant Kikan).
+export function lienReference(operation, reference) {
+  if (!reference) return null;
+  if (operation === "users.creer") return { to: `/arrivee/${reference}`, texte: "Ouvrir le parcours d'arrivee" };
+  if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: "Ouvrir la fiche du materiel" };
+  if (operation && operation.startsWith("users.")) return { to: "/utilisateurs", texte: "Ouvrir la liste des salaries" };
+  return null;
+}
+
+const OBJETS = { users: "Salarie", assets: "Materiel" };
+const RESULTATS = { cree: "cree", modifie: "modifie", lie: "lie", inchange: "inchange" };
+
+export function texteRecu(operation, resultat, reference) {
+  const objet = OBJETS[String(operation || "").split(".")[0]] || "Element";
+  return `${objet} ${RESULTATS[resultat] || resultat || "enregistre"} : reference Kikan ${reference}.`;
+}
+
+// Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.
+export const AIDE_SIGNALER = "Cochez si vous n'etes pas a l'origine de cette demande : l'informatique est alertee et le refus est trace.";
+
+// Entree "A valider" du menu : seulement pour un compte qui a une confirmation en attente ou une delegation active.
+export function aValiderVisible(compteur) {
+  return Boolean(compteur && ((compteur.en_attente || 0) > 0 || (compteur.delegations_actives || 0) > 0));
+}
+
+// Liste "A valider" : une demande a quitte la liste (expiree a l'ecran, ou traitee ailleurs) ; le compteur du menu
+// doit etre relu tout de suite, sans attendre le delai entre deux lectures.
+export function listeADiminue(avant, apres) {
+  return avant != null && apres < avant;
+}
+
+// Nom accessible du lien "Ouvrir" d'une ligne : numero et operation, jamais de donnee du salarie (minimisation).
+export function libelleOuvrir(ligne) {
+  return `Ouvrir la demande ${ligne.numero} : ${ligne.libelle}`;
+}
+
+// Ligne rouge du journal d'audit : tentative refusee (code 4xx ou 5xx) ou demande signalee par la personne.
+export function ligneAuditAlerte(ligne) {
+  return (typeof ligne.status === "number" && ligne.status >= 400) || ligne.action === "confirmation_signalee";
+}

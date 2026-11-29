@@ -23,6 +23,10 @@ const IT = ["informatique"];
 
 export const ACCUEIL = { to: "/", label: "Tableau de bord" };
 
+// Confirmations proposees par un assistant (lot 0c-2) : entree en tete, seulement si le compte a une demande en attente ou
+// une delegation active (voir aValiderVisible dans confirmations.js).
+export const A_VALIDER = { to: "/a-valider", label: "A valider" };
+
 export const SECTIONS = [
   { id: "support", label: "Support", items: [
     { to: "/tickets", label: "Tickets", roles: IT, badge: "tickets" },
@@ -77,6 +81,8 @@ const AUTRES = [
   ["/renouveler", [{ label: "Parc" }, { label: "Renouvellements", to: "/renouvellements" }, { label: "Renouveler" }]],
   ["/arrivee", [{ label: "Personnes" }, { label: "Utilisateurs", to: "/utilisateurs" }, { label: "Parcours d'arrivee" }]],
   ["/depart", [{ label: "Cycle de vie" }, { label: "Sorties", to: "/sorties" }, { label: "Parcours de depart" }]],
+  ["/a-valider", [{ label: "A valider" }]],
+  ["/confirmations", [{ label: "A valider", to: "/a-valider" }, { label: "Confirmation" }]],
   ["/compte", [{ label: "Mon compte" }]],
   ["/a-propos", [{ label: "A propos" }]],
 ];

@@ -22,7 +22,9 @@
 
 export const DELAI_MIN_MS = 5000;
 
-// Un rechargement demande moins de DELAI_MIN_MS apres le precedent est ignore (les donnees viennent d'etre lues).
-export function fautRecharger(dernier, maintenant, delai = DELAI_MIN_MS) {
-  return dernier == null || maintenant - dernier >= delai;
+// Un rechargement demande moins de DELAI_MIN_MS apres le precedent est ignore (les donnees viennent d'etre lues), sauf s'il
+// est force apres une action qui change un compteur (validation, refus, expiration d'une demande).
+// `forcer === true` strictement : le minuteur et l'evenement focus passent d'autres arguments, qui ne forcent rien.
+export function fautRecharger(dernier, maintenant, delai = DELAI_MIN_MS, forcer = false) {
+  return forcer === true || dernier == null || maintenant - dernier >= delai;
 }

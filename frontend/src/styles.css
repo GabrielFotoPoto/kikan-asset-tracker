@@ -395,3 +395,34 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .mb4 { margin-bottom: 4px; }
 .mt8 { margin-top: 8px; }
 .mt12 { margin-top: 12px; }
+
+/* Confirmation prouvee (lot 0c-2) : carte rendue par Kikan, reconnaissable a son cadre et a son bandeau. Un message
+   d'assistant est toujours du texte brut : il ne peut ni dessiner ce cadre ni un bouton. */
+.carte-kikan { border: 2px solid var(--brand); border-radius: 10px; overflow: hidden; background: var(--card); max-width: 860px; }
+.carte-kikan-bandeau { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px;
+  background: var(--brand); color: #fff; font-weight: 600; font-size: 14px; }
+.carte-kikan-corps { padding: 14px; }
+.carte-kikan.terminee { border-color: var(--line); }
+.carte-kikan.terminee .carte-kikan-bandeau { background: var(--surface-2); color: var(--ink-2); }
+.carte-kikan.validee { border-color: var(--ok-line); }
+.carte-kikan.validee .carte-kikan-bandeau { background: var(--ok-bg); color: var(--ok-ink); }
+/* Etat dans le bandeau : pastille sur fond de carte, bordure de la couleur du texte. Les badges generiques prenaient la
+   couleur du bandeau (info sur bleu : 2,6:1 en sombre ; refusee et termine : meme fond que le bandeau). Contrastes verifies
+   en clair et en sombre : texte >= 6,4:1 sur la pastille, bordure >= 5,7:1 sur le bandeau (en attente : bordure blanche,
+   >= 6,4:1 sur le bleu). */
+.carte-kikan-bandeau .etat-carte { display: inline-block; white-space: nowrap; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  line-height: 1.4; background: var(--card); color: var(--ink-2); border: 1px solid currentColor; }
+.carte-kikan-bandeau .etat-carte.en-attente { color: var(--link); border-color: #fff; }
+.carte-kikan-bandeau .etat-carte.validee { color: var(--ok-ink); }
+.carte-kikan-bandeau .etat-carte.refusee { color: var(--ink-2); }
+.carte-kikan-bandeau .etat-carte.expiree { color: var(--warn); }
+.carte-kikan-bandeau .etat-carte.annulee { color: var(--danger); }
+.carte-kikan .champ-change td { background: var(--warn-bg); }
+.carte-kikan .valeur-recap { unicode-bidi: isolate; white-space: normal; overflow-wrap: anywhere; }
+.carte-kikan .non-renseigne { color: var(--muted); font-style: italic; }
+.compte-rebours { font-variant-numeric: tabular-nums; font-weight: 600; }
+.compte-rebours.alerte { color: var(--danger); }
+.carte-kikan-pied { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin-top: 12px; }
+tr.ligne-alerte td { color: var(--danger); }
+.page-introuvable { text-align: center; padding: 48px 16px; }
+.page-introuvable .code { font-size: 48px; font-weight: 700; color: var(--muted); margin: 0; }

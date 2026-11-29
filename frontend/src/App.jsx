@@ -49,6 +49,8 @@ import Reports from "./pages/Reports.jsx";
 import Rgpd from "./pages/Rgpd.jsx";
 import Revues from "./pages/Revues.jsx";
 import Acces from "./pages/Acces.jsx";
+import AValider from "./pages/AValider.jsx";
+import Confirmation from "./pages/Confirmation.jsx";
 import Stats from "./pages/Stats.jsx";
 import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
@@ -229,6 +231,8 @@ export default function App() {
             <Route path="/renouvellements" element={user.role === "informatique" ? <Renouvellements /> : <Navigate to="/" />} />
             <Route path="/renouveler" element={user.role === "informatique" ? <Renouveler /> : <Navigate to="/" />} />
             <Route path="/revues" element={<Revues />} />
+            <Route path="/a-valider" element={<AValider />} />
+            <Route path="/confirmations/:id" element={<Confirmation />} />
             <Route path="/rgpd" element={user.role === "informatique" ? <Rgpd /> : <Navigate to="/" />} />
             <Route path="/import" element={user.role === "informatique" ? <Import /> : <Navigate to="/" />} />
             <Route path="/parametres" element={user.role === "informatique" ? <Parametres /> : <Navigate to="/" />} />

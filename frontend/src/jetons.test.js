@@ -20,6 +20,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  AIDE_ASSISTANT, CONVERSION_SANS_DROIT, bilanConversion, confirmationUsage, creationPossible, droitImpossible, droitsUtilisables,
+  formulairePourUsage, libelleDroit, libelleRoles,
   AIDE_MODIFICATION,
   DROITS_API,
   DROITS_PAR_DEFAUT,
@@ -83,5 +85,74 @@ describe("jetons", () => {
     const textes = [AIDE_MODIFICATION, MODES.strict.aide, MODES.souple.aide, MODES.strict.titre, MODES.souple.titre,
       ...DROITS_API.map(([, l]) => l), ...Object.values(confirmationMode("x", true)), ...Object.values(confirmationMode("x", false))];
     for (const t of textes) assert.ok(!/[\u2013\u2014]/.test(String(t)), t);
+  });
+});
+
+describe("usage des jetons (lot 0c)", () => {
+  it("une ecriture d'assistant est annoncee sous validation humaine, une lecture non", () => {
+    assert.equal(libelleDroit("users_ecriture", "Ecrire les salaries", "assistant"), "Ecrire les salaries (sous validation humaine)");
+    assert.equal(libelleDroit("users_lecture", "Lire les salaries", "assistant"), "Lire les salaries");
+    assert.equal(libelleDroit("users_ecriture", "Ecrire les salaries", "outil"), "Ecrire les salaries");
+    assert.equal(libelleDroit("assets_ecriture", "Ecrire le materiel", "assistant"), "Ecrire le materiel (sous validation humaine)");
+    assert.equal(libelleDroit("tickets_ecriture", "Ecrire les tickets", "assistant"), "Ecrire les tickets (impossible pour un assistant)");
+  });
+  it("roles delegants lisibles", () => {
+    assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
+    assert.equal(libelleRoles([]), "");
+  });
+  it("passage en assistant : definitif, mode strict impose s'il etait souple", () => {
+    assert.match(confirmationUsage("Bot", false).message, /definitif/);
+    assert.doesNotMatch(confirmationUsage("Bot", false).message, /strict/);
+    assert.match(confirmationUsage("Bot", true).message, /mode strict est impose/);
+  });
+  it("les durees sont annoncees fixes", () => {
+    assert.match(AIDE_ASSISTANT, /5 minutes/);
+    assert.match(AIDE_ASSISTANT, /30 minutes/);
+    assert.match(AIDE_ASSISTANT, /non reglables/);
+  });
+});
+
+describe("jetons assistant : droits impossibles (relecture 0c-2)", () => {
+  const FORM = { nom: "x", droits: ["tickets_ecriture"], usage: "outil", strict: false, roles: [] };
+
+  it("droitImpossible : seule l'ecriture des tickets, et seulement pour un assistant", () => {
+    assert.equal(droitImpossible("tickets_ecriture", "assistant"), true);
+    assert.equal(droitImpossible("tickets_ecriture", "outil"), false);
+    for (const d of DROITS_SERVEUR.filter((x) => x !== "tickets_ecriture")) assert.equal(droitImpossible(d, "assistant"), false, d);
+  });
+
+  it("passage du formulaire en assistant : case decochee, strict impose, roles gardes ; retour outil : roles vides", () => {
+    const a = formulairePourUsage({ ...FORM, droits: ["assets_lecture", "tickets_ecriture"], roles: ["rh"] }, "assistant");
+    assert.deepEqual(a.droits, ["assets_lecture"]);
+    assert.equal(a.strict, true);
+    assert.deepEqual(a.roles, ["rh"]);
+    const o = formulairePourUsage(a, "outil");
+    assert.deepEqual(o.roles, []);
+    assert.deepEqual(o.droits, ["assets_lecture"]);
+  });
+
+  it("creation impossible sans droit utilisable (assistant avec seulement l'ecriture des tickets)", () => {
+    assert.equal(creationPossible({ ...FORM, usage: "assistant", roles: ["rh"] }), false);
+    assert.equal(creationPossible(formulairePourUsage({ ...FORM, roles: ["rh"] }, "assistant")), false);
+    assert.equal(creationPossible({ ...FORM, usage: "assistant", droits: ["tickets_ecriture", "users_ecriture"], roles: ["rh"] }), true);
+    assert.equal(creationPossible({ ...FORM, usage: "assistant", droits: ["users_ecriture"], roles: [] }), false);
+    assert.equal(creationPossible(FORM), true);
+    assert.equal(creationPossible({ ...FORM, droits: [] }), false);
+  });
+
+  it("droitsUtilisables : ce qui est envoye a la creation n'inclut jamais un droit impossible", () => {
+    assert.deepEqual(droitsUtilisables(["tickets_ecriture", "postes_demande"], "assistant"), ["postes_demande"]);
+    assert.deepEqual(droitsUtilisables(["tickets_ecriture"], "outil"), ["tickets_ecriture"]);
+    assert.deepEqual(droitsUtilisables(undefined, "assistant"), []);
+  });
+
+  it("conversion outil -> assistant : refusee sans droit utilisable, droit perdu annonce sinon", () => {
+    assert.deepEqual(bilanConversion(["tickets_ecriture"]), { possible: false, perdus: ["tickets_ecriture"] });
+    assert.deepEqual(bilanConversion(["assets_lecture"]), { possible: true, perdus: [] });
+    const b = bilanConversion(["assets_lecture", "tickets_ecriture"]);
+    assert.deepEqual(b, { possible: true, perdus: ["tickets_ecriture"] });
+    assert.match(confirmationUsage("GLPI", false, b.perdus).message, /inoperant.*Ecrire les tickets/);
+    assert.doesNotMatch(confirmationUsage("GLPI", false).message, /inoperant/);
+    assert.match(CONVERSION_SANS_DROIT, /nouveau jeton/);
   });
 });

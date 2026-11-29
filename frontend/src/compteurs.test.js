@@ -41,3 +41,14 @@ test("delai personnalise", () => {
   assert.equal(fautRecharger(0, 50, 100), false);
   assert.equal(fautRecharger(0, 100, 100), true);
 });
+
+test("rechargement force (apres une validation, un refus, une expiration) : toujours autorise", () => {
+  assert.equal(fautRecharger(1000, 1000, DELAI_MIN_MS, true), true);
+  assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, true), true);
+});
+
+test("seul `true` force : l'evenement focus ou un autre argument ne contourne pas le delai", () => {
+  assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, { type: "focus" }), false);
+  assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, 1), false);
+  assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, "true"), false);
+});

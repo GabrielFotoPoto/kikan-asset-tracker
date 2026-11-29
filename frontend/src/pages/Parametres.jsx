@@ -25,7 +25,11 @@ import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
 import { MOTIF_SOURCE_JETON } from "../motifs.js";
 import { ligneChaine } from "../scellement.js";
-import { AIDE_MODIFICATION, AIDE_REFERENTIELS, DROITS_API, DROITS_PAR_DEFAUT, MODES, cleMode, confirmationMode, libelleDroits } from "../jetons.js";
+import {
+  AIDE_ASSISTANT, AIDE_MODIFICATION, AIDE_REFERENTIELS, AIDE_SENS_UNIQUE, CONVERSION_SANS_DROIT, DROITS_API, DROITS_PAR_DEFAUT, MODES,
+  ROLES_DELEGANTS, SOUPLE_INTERDIT, USAGES, bilanConversion, cleMode, confirmationMode, confirmationUsage, creationPossible,
+  droitImpossible, droitsUtilisables, formulairePourUsage, libelleDroit, libelleDroits, libelleRoles,
+} from "../jetons.js";
 import Glpi from "./Glpi.jsx";
 import ParametresPostes from "./ParametresPostes.jsx";
 import ParametresRevue from "./ParametresRevue.jsx";
@@ -888,7 +892,8 @@ const fmtDate = (d) => formaterDateHeure(d, "jamais");
 
 // Jetons de l'API d'integration (/v1) : un outil externe pousse du materiel et des salaries vers Kikan.
 function JetonsApi({ setErr, setMsg }) {
-  const emptyForm = { nom: "", source: "api", droits: DROITS_PAR_DEFAUT, globale: false, strict: true, entites: [], jours: 90 };
+  const emptyForm = { nom: "", source: "api", droits: DROITS_PAR_DEFAUT, globale: false, strict: true, entites: [], jours: 90, usage: "outil", roles: [] };
+  const assistant = (f) => f.usage === "assistant";
   const [tokens, setTokens] = useState([]);
   const [entites, setEntites] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -909,8 +914,9 @@ function JetonsApi({ setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.post("/integrations/tokens", {
-        nom: form.nom, source: form.source, droits: form.droits, portee_globale: form.globale, mode_strict: form.strict,
+        nom: form.nom, source: form.source, droits: droitsUtilisables(form.droits, form.usage), portee_globale: form.globale, mode_strict: assistant(form) || form.strict,
         entites: form.globale ? [] : form.entites, jours: Number(form.jours) || 90,
+        usage: form.usage, roles_delegants: assistant(form) ? form.roles : [],
       });
       setSecret({ nom: r.nom, jeton: r.jeton }); setCopied(false);
       setForm(emptyForm);
@@ -932,6 +938,36 @@ function JetonsApi({ setErr, setMsg }) {
     try {
       await api.put(`/integrations/tokens/${t.id}/mode`, { mode_strict: versStrict });
       setMsg(`Jeton « ${t.nom} » passe en mode ${cleMode(versStrict)}.`);
+      await load();
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  // Sens unique outil -> assistant : la personne choisit les roles qui pourront deleguer ; le serveur impose le mode strict.
+  const exigerValidation = async (t) => {
+    const bilan = bilanConversion(t.droits);
+    if (!bilan.possible) { setMsg(null); setErr(CONVERSION_SANS_DROIT); return; }
+    const choix = { roles: ["rh"] };
+    const opts = confirmationUsage(t.nom, !t.mode_strict, bilan.perdus);
+    const ok = await confirm({
+      ...opts,
+      details: (
+        <fieldset style={{ border: 0, padding: 0, margin: "8px 0 0" }}>
+          <legend>Personnes qui pourront confier une conversation a cet assistant :</legend>
+          {ROLES_DELEGANTS.map(([r, l]) => (
+            <label key={r} style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}>
+              <input type="checkbox" style={{ width: "auto" }} defaultChecked={choix.roles.includes(r)}
+                     onChange={(e) => { choix.roles = e.target.checked ? [...choix.roles, r] : choix.roles.filter((x) => x !== r); }} /> {l}
+            </label>
+          ))}
+        </fieldset>
+      ),
+    });
+    if (!ok) return;
+    setErr(null); setMsg(null);
+    if (!choix.roles.length) { setErr("Choisissez au moins un role autorise a confier une conversation a cet assistant."); return; }
+    try {
+      await api.put(`/integrations/tokens/${t.id}/usage`, { usage: "assistant", roles_delegants: choix.roles });
+      setMsg(`Jeton « ${t.nom} » : validation humaine exigee (assistant).`);
       await load();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -972,12 +1008,33 @@ function JetonsApi({ setErr, setMsg }) {
             <label>Duree de validite (jours, 730 au plus)<input type="number" min="1" max="730" value={form.jours}
                                       onChange={(e) => setForm({ ...form, jours: e.target.value })} /></label>
           </div>
+          <fieldset style={{ border: 0, padding: 0, margin: "10px 0" }} aria-describedby="aide-usage">
+            <legend><strong>Usage du jeton</strong></legend>
+            {["outil", "assistant"].map((u) => (
+              <label key={u} style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 6, margin: "2px 0" }}>
+                <input type="radio" name="usage-jeton" style={{ width: "auto" }} checked={form.usage === u}
+                       onChange={() => setForm(formulairePourUsage(form, u))} />
+                <span><strong>{USAGES[u].titre}</strong> : {USAGES[u].aide}</span>
+              </label>
+            ))}
+            {assistant(form) && (
+              <div style={{ marginLeft: 22 }}>
+                <p style={{ margin: "6px 0 2px" }}>Personnes qui peuvent confier une conversation a cet assistant :</p>
+                {ROLES_DELEGANTS.map(([r, l]) => (
+                  <label key={r} style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}>
+                    <input type="checkbox" style={{ width: "auto" }} checked={form.roles.includes(r)} onChange={() => toggle("roles", r)} /> {l}
+                  </label>
+                ))}
+              </div>
+            )}
+            <p id="aide-usage" className="muted" style={{ margin: "0 0 0 22px" }}>{assistant(form) ? AIDE_ASSISTANT : AIDE_SENS_UNIQUE}</p>
+          </fieldset>
           <strong>Droits</strong>
           <div>
             {DROITS_API.map(([k, l]) => (
               <label key={k} style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}>
                 <input type="checkbox" style={{ width: "auto" }} checked={form.droits.includes(k)} onChange={() => toggle("droits", k)}
-                       aria-describedby={k === "referentiels_lecture" ? "aide-referentiels" : undefined} /> {l}
+                       disabled={droitImpossible(k, form.usage)} aria-describedby={k === "referentiels_lecture" ? "aide-referentiels" : undefined} /> {libelleDroit(k, l, form.usage)}
               </label>
             ))}
             <p id="aide-referentiels" className="muted" style={{ margin: "0 0 0 22px" }}>{AIDE_REFERENTIELS}</p>
@@ -986,9 +1043,9 @@ function JetonsApi({ setErr, setMsg }) {
             <legend><strong>Valeurs hors referentiel</strong></legend>
             {["strict", "souple"].map((m) => (
               <label key={m} title={MODES[m].aide} style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 6, margin: "2px 0" }}>
-                <input type="radio" name="mode-jeton" style={{ width: "auto" }} checked={cleMode(form.strict) === m}
-                       onChange={() => setForm({ ...form, strict: m === "strict" })} />
-                <span><strong>{MODES[m].titre}</strong> : {MODES[m].aide}</span>
+                <input type="radio" name="mode-jeton" style={{ width: "auto" }} checked={cleMode(assistant(form) || form.strict) === m}
+                       disabled={assistant(form) && m === "souple"} onChange={() => setForm({ ...form, strict: m === "strict" })} />
+                <span><strong>{MODES[m].titre}</strong> : {MODES[m].aide}{assistant(form) && m === "souple" ? ` (${SOUPLE_INTERDIT})` : ""}</span>
               </label>
             ))}
             <p id="aide-mode" className="muted" style={{ margin: "0 0 0 22px" }}>{AIDE_MODIFICATION}</p>
@@ -1007,14 +1064,14 @@ function JetonsApi({ setErr, setMsg }) {
               ))}
             </div>
           )}
-          <div style={{ marginTop: 10 }}><button type="submit" disabled={form.droits.length === 0}>Creer le jeton</button></div>
+          <div style={{ marginTop: 10 }}><button type="submit" disabled={!creationPossible(form)}>Creer le jeton</button></div>
         </form>
       </div>
 
       <div className="card">
         {tokens.length === 0 ? <p className="muted">Aucun jeton.</p> : (
           <table>
-            <thead><tr><th>Nom</th><th>Debut</th><th>Systeme</th><th>Droits</th><th>Mode</th><th>Perimetre</th><th>Expire le</th><th>Derniere utilisation</th><th>Etat</th><th></th></tr></thead>
+            <thead><tr><th>Nom</th><th>Debut</th><th>Systeme</th><th>Droits</th><th>Mode</th><th>Usage</th><th>Perimetre</th><th>Expire le</th><th>Derniere utilisation</th><th>Etat</th><th></th></tr></thead>
             <tbody>
               {tokens.map((t) => (
                 <tr key={t.id}>
@@ -1024,12 +1081,29 @@ function JetonsApi({ setErr, setMsg }) {
                   <td>{libelleDroits(t.droits)}</td>
                   <td>
                     <span className={`badge ${t.mode_strict ? "ok" : "warn"}`} title={MODES[cleMode(t.mode_strict)].aide}>{cleMode(t.mode_strict)}</span>
-                    {t.actif && (
+                    {t.actif && !(t.usage === "assistant" && t.mode_strict) && (
                       <div style={{ marginTop: 4 }}>
                         <button type="button" className="ghost" style={{ whiteSpace: "nowrap" }} onClick={() => changeMode(t)}>
                           {t.mode_strict ? "Passer en souple" : "Passer en strict"}
                         </button>
                       </div>
+                    )}
+                  </td>
+                  <td>
+                    {t.usage === "assistant" ? (
+                      <>
+                        <span className="badge info" title={USAGES.assistant.aide}>assistant</span>
+                        <div className="muted" style={{ fontSize: 12 }}>delegue par : {libelleRoles(t.roles_delegants)}</div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="badge" title={USAGES.outil.aide}>outil</span>
+                        {t.actif && (
+                          <div style={{ marginTop: 4 }}>
+                            <button type="button" className="ghost" style={{ whiteSpace: "nowrap" }} onClick={() => exigerValidation(t)}>Exiger la validation humaine</button>
+                          </div>
+                        )}
+                      </>
                     )}
                   </td>
                   <td>{scope(t)}</td>
@@ -1042,6 +1116,7 @@ function JetonsApi({ setErr, setMsg }) {
             </tbody>
           </table>
         )}
+        <p className="muted" style={{ fontSize: 12 }}>{AIDE_SENS_UNIQUE}</p>
       </div>
     </div>
   );
