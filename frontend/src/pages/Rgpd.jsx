@@ -214,7 +214,7 @@ export default function Rgpd() {
         <h3>1. Salaries a purger</h3>
         <div className="row" style={{ marginBottom: 12 }}>
           <button className="ghost" onClick={doPreview}>Previsualiser</button>
-          {preview && preview.count > 0 && <button onClick={doPurge}>Purger ({preview.count})</button>}
+          {preview && preview.count > 0 && <button className="ghost" onClick={doPurge}>Purger ({preview.count})</button>}
           {preview && preview.tickets_clos_count > 0 && <button className="ghost" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})</button>}
           {preview && preview.tickets_stats_count > 0 && <button className="ghost" onClick={doPurgeStatsTickets}>Supprimer stats tickets echues ({preview.tickets_stats_count})</button>}
           {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <button className="ghost" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})</button>}
@@ -279,7 +279,7 @@ export default function Rgpd() {
         {quarantaine.length === 0 ? <p className="muted">Aucun document en quarantaine.</p> : (
           <>
             <div className="row" style={{ marginBottom: 12 }}>
-              <button disabled={echus === 0} onClick={suppr}>Supprimer definitivement les documents echus ({echus})</button>
+              <button className="ghost" disabled={echus === 0} onClick={suppr}>Supprimer definitivement les documents echus ({echus})</button>
             </div>
             <table>
               <thead><tr><th>Type</th><th>Emplacement</th><th>Suppression possible le</th><th></th></tr></thead>

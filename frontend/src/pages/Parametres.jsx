@@ -293,7 +293,7 @@ function Couts({ setErr, setMsg }) {
               <td>{c.modele ? `${c.marque} ${c.modele}` : <span className="muted">tout le type</span>}</td>
               <td>{eur.format(c.montant)}</td>
               <td>{c.utilise}</td>
-              <td><button className="ghost" onClick={() => remove(c)}>Supprimer</button></td>
+              <td><ConfirmButton confirmLabel="Confirmer la suppression du cout" onConfirm={() => remove(c)}>Supprimer</ConfirmButton></td>
             </tr>
           ))}
           {couts.length === 0 && <tr><td colSpan={5} className="muted">Aucun cout renseigne.</td></tr>}

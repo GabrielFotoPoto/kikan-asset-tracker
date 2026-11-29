@@ -334,7 +334,7 @@ export default function Stats() {
         <label>au
           <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
         </label>
-        {(du || au) && <button onClick={() => { setDu(""); setAu(""); }}>Effacer la periode</button>}
+        {(du || au) && <button className="ghost" onClick={() => { setDu(""); setAu(""); }}>Effacer la periode</button>}
         <button onClick={() => dl("csv")}>Exporter CSV</button>
         <button onClick={() => dl("xlsx")}>Exporter Excel</button>
         <button onClick={() => dl("pdf")}>Exporter PDF</button>
