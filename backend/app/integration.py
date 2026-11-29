@@ -32,6 +32,7 @@ from datetime import date, datetime
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from . import postes
 from .asset_catalog import AssetCatalog
 from .catalogs import canonical_service, canonical_type, valeur_active
 from .models import Asset, AssetStatus, AssetType, EmployeeStatus, Entite, ExternalLink, Service, User
@@ -214,12 +215,14 @@ def match_user(session: Session, item: dict, scope: Scope | None = None) -> tupl
     return None, None
 
 
-def _fill_user(session: Session, user: User, item: dict, entite_id: int | None) -> tuple[list[str], list[str]]:
+def _fill_user(session: Session, user: User, item: dict, entite_id: int | None,
+               code_poste: str | None = None) -> tuple[list[str], list[str]]:
     """Complete les champs vides de la fiche. Retourne (champs completes, champs differents laisses tels quels)."""
     filled, ignored = [], []
     incoming = {f: clean(item.get(f), 200) for f in ("matricule", "nom", "prenom", "email", "service")}
     if incoming["service"]:
         incoming["service"] = canonical_service(session, incoming["service"])
+    incoming["code_poste"] = code_poste
     arrivee = item.get("date_arrivee")
     incoming["date_arrivee"] = arrivee if isinstance(arrivee, date) and not isinstance(arrivee, datetime) else None
     for f, v in incoming.items():
@@ -247,13 +250,25 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
                 strict: bool = False) -> dict:
     """Cree ou lie un salarie ; ne complete que les champs vides d'une fiche existante (jamais d'ecrasement).
 
-    strict (jeton en mode strict) : un service renseigne qui n'est pas un service actif est refuse, la liste ne change pas."""
+    strict (jeton en mode strict) : un service renseigne qui n'est pas un service actif est refuse, la liste ne change pas.
+    code_poste (liste fermee, lot 0b-2) : code, libelle ou alias (autre nom, ancien code) d'un poste actif, enregistre sous son code. Inconnu ou
+    desactive : refuse avec un jeton strict ; ignore (champs_ignores) avec un jeton souple, car un poste n'est jamais cree."""
     ext = clean(item.get("id_externe"), 100)
     if not ext:
         return _result(None, "refuse", message="id_externe requis")
     service_demande = item.get("service")
     if strict and isinstance(service_demande, str) and service_demande.strip() and not valeur_active(session, Service, service_demande):
         return _result(ext, "refuse", message=HORS_REFERENTIEL + "service")
+    code_poste, poste_ignore = None, []
+    poste_demande = item.get("code_poste")
+    if isinstance(poste_demande, str) and poste_demande.strip():
+        poste = postes.resoudre(session, poste_demande)
+        if poste is not None:
+            code_poste = poste.code
+        elif strict:
+            return _result(ext, "refuse", message=HORS_REFERENTIEL + "code_poste")
+        else:
+            poste_ignore = ["code_poste"]
     entite_id, err = resolve_entite(session, scope, item)
     if err:
         return _result(ext, "refuse", message=err)
@@ -276,7 +291,8 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
             if other is not None:
                 return _result(ext, "conflit", user.id, f"Ce salarie est deja lie a l'identifiant externe {other.externe_id}")
             session.add(ExternalLink(systeme=systeme, objet="user", kikan_id=user.id, externe_id=ext))
-        filled, ignored = _fill_user(session, user, item, entite_id)
+        filled, ignored = _fill_user(session, user, item, entite_id, code_poste)
+        ignored = poste_ignore + ignored
         status = "lie" if link is None else ("modifie" if filled else "inchange")
         if link is None and filled:
             status = "lie"
@@ -291,10 +307,10 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
     arrivee = item.get("date_arrivee") if isinstance(item.get("date_arrivee"), date) else None
     service = canonical_service(session, clean(item.get("service"), 100))
     user = User(matricule=clean(item.get("matricule"), 50), nom=nom, prenom=prenom, email=clean(item.get("email")), service=service,
-                entite_id=entite_id, date_arrivee=arrivee,
+                entite_id=entite_id, date_arrivee=arrivee, code_poste=code_poste,
                 statut=EmployeeStatus.prevu if arrivee and arrivee > date.today() else EmployeeStatus.actif)
     session.add(user)
     session.flush()
     session.add(ExternalLink(systeme=systeme, objet="user", kikan_id=user.id, externe_id=ext))
     session.flush()
-    return _result(ext, "cree", user.id)
+    return _result(ext, "cree", user.id, ignores=poste_ignore)

@@ -67,3 +67,25 @@ export function messageChangementCode({ ancien, nouveau, salaries }) {
   return `Le code ${ancien} deviendra ${nouveau}. ${qui} L'ancien code restera reconnu comme alias `
     + "(API, imports, script AD) ; les outils qui l'utilisent devront passer au nouveau code.";
 }
+
+// Fiche salarie : choix proposes (postes actifs filtres, sans accents ni casse) ; le poste actuel reste affiche
+// meme s'il a ete desactive depuis, pour ne pas l'effacer en enregistrant la fiche.
+export function optionsPoste(postes, filtre, codeActuel) {
+  const q = cle(filtre);
+  const actifs = (postes || []).filter((p) => p.actif
+    && (!q || p.code === codeActuel || [p.code, p.libelle, ...(p.alias || [])].some((v) => cle(v).includes(q))));
+  const actuel = (postes || []).find((p) => p.code === codeActuel);
+  const options = actifs.map((p) => ({ code: p.code, libelle: p.libelle }));
+  if (codeActuel && !actifs.some((p) => p.code === codeActuel)) {
+    options.unshift({ code: codeActuel, libelle: actuel ? `${actuel.libelle} (desactive)` : codeActuel });
+  }
+  return options;
+}
+
+// Libelle a afficher pour un code de poste (liste des salaries) : "-" si aucun, "(desactive)" si le poste l'est.
+export function libellePoste(postes, code) {
+  if (!code) return "-";
+  const p = (postes || []).find((x) => x.code === code);
+  if (!p) return code;
+  return p.actif ? p.libelle : `${p.libelle} (desactive)`;
+}

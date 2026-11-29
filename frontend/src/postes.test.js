@@ -19,6 +19,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import * as POSTES_MOD from "./postes.js";
 import { MAX_CODE, cle, codeValide, ecrireAlias, filtrerPostes, lireAlias, messageChangementCode, proposerCode } from "./postes.js";
 
 const E_AIGU = String.fromCharCode(0xe9);
@@ -81,5 +82,29 @@ describe("postes : confirmation du changement de code", () => {
   it("singulier et zero", () => {
     assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 1 }), /1 salarie rattache sera mis a jour/);
     assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 0 }), /Aucun salarie/);
+  });
+});
+
+describe("postes : fiche salarie", () => {
+  it("optionsPoste : postes actifs seulement, filtres par libelle, code ou alias", () => {
+    const { optionsPoste } = POSTES_MOD;
+    assert.deepEqual(optionsPoste(POSTES, "", "").map((o) => o.code), ["AGENT-DE-SILO", "CONDUCTEUR-ENGINS"]);
+    assert.deepEqual(optionsPoste(POSTES, "cariste", "").map((o) => o.code), ["CONDUCTEUR-ENGINS"]);
+    assert.deepEqual(optionsPoste([], "", ""), []);
+  });
+  it("optionsPoste : le poste actuel desactive reste propose, marque (desactive), en tete", () => {
+    const opts = POSTES_MOD.optionsPoste(POSTES, "silo", "MAGASINIER");
+    assert.deepEqual(opts[0], { code: "MAGASINIER", libelle: "Magasinier (desactive)" });
+    assert.deepEqual(opts.map((o) => o.code), ["MAGASINIER", "AGENT-DE-SILO"]);
+  });
+  it("optionsPoste : le poste actuel actif reste visible meme hors du filtre", () => {
+    assert.deepEqual(POSTES_MOD.optionsPoste(POSTES, "cariste", "AGENT-DE-SILO").map((o) => o.code), ["AGENT-DE-SILO", "CONDUCTEUR-ENGINS"]);
+  });
+  it("libellePoste : tiret, libelle, desactive, code inconnu tel quel", () => {
+    const { libellePoste } = POSTES_MOD;
+    assert.equal(libellePoste(POSTES, null), "-");
+    assert.equal(libellePoste(POSTES, "AGENT-DE-SILO"), "Agent de silo");
+    assert.equal(libellePoste(POSTES, "MAGASINIER"), "Magasinier (desactive)");
+    assert.equal(libellePoste(POSTES, "INCONNU"), "INCONNU");
   });
 });

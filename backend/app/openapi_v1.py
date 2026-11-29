@@ -70,9 +70,11 @@ REGLES_LLM = (
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
-    "Postes : liste fermee geree par l'informatique ; un code de poste peut changer, l'ancien reste alors dans `alias`.",
-    "Mode strict : avec un jeton strict, un `service` ou un `type` absent du referentiel est refuse (`resultat` refuse, "
-    "`message` \"Valeur hors referentiel : service\") et la liste ne change pas ; avec un jeton souple, la valeur inconnue est ajoutee. "
+    "Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans "
+    "`GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte.",
+    "Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, "
+    "`message` \"Valeur hors referentiel : service\") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu "
+    "est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). "
     "Envoyer seulement des codes lus dans le referentiel.",
     "Erreurs : corps `{\"detail\": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors "
     "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute "

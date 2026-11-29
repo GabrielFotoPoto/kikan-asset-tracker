@@ -298,6 +298,9 @@ routes:
   "GET /parametres/postes":
     v1: "GET /v1/referentiels/{type}"
     note: "Type postes, actifs seulement (code, libellé, alias dont anciens codes) : la liste complète (désactivés, nombre de salariés) reste dans l'interface."
+  "GET /postes":
+    v1: "GET /v1/referentiels/{type}"
+    note: "Liste des postes pour la fiche salarié (rôles rh, informatique, lecture) ; /v1 donne les postes actifs, sans les désactivés."
   "POST /parametres/postes":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
     note: "Liste fermée : un outil externe ne crée pas de poste, il le demande (POST /v1/referentiels/postes/demandes, lot 0b-2) ; création par API seulement avec la confirmation humaine de 0c."

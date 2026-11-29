@@ -67,7 +67,10 @@ Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
 
 ![Page Utilisateurs](captures/guide-utilisateurs.png)
 
-1. Renseignez le matricule, le nom, le prénom, l'e-mail, la **filiale / entité**, le service, la date d'arrivée. Le statut est « actif » ou « prévu » (arrivée à venir).
+1. Renseignez le matricule, le nom, le prénom, l'e-mail, la **filiale / entité**, le service, le **poste**, la date d'arrivée. Le statut est « actif » ou « prévu » (arrivée à venir).
+   Le **poste** se choisit dans une **liste fermée** gérée par l'informatique (section 7.5) : tapez quelques lettres dans le filtre (libellé ou alias, par exemple « silo » ou « cariste »), puis choisissez. *Aucun poste* est permis. Un poste désactivé reste affiché « (desactive) » sur les fiches qui le portent, mais n'est plus proposé. Tant que la liste est vide, le champ affiche « Aucun poste parametre ». La colonne **Poste** de la liste des salariés affiche le libellé.
+
+   ![Fiche salarié : champ Poste (filtre et liste fermée)](captures/fiche-salarie-poste.png)
 2. Cochez dans **Matériel souhaité** ce dont le salarié a besoin (par exemple « PC portable avec pavé numérique », « Smartphone Apple »). Vous exprimez un **souhait**, pas un choix de matériel :
    l'informatique retiendra le modèle exact selon le stock. Quand une catégorie propose des **gammes**, un menu apparaît une fois la case cochée : choisissez-en une (**Standard** ou **Haut de gamme**
    pour un PC portable ; **Normal**, **Pro** ou **XL** pour un smartphone Apple) ou laissez « non précisée ». Cela crée automatiquement les **besoins** que l'informatique verra dans sa file de préparation.
