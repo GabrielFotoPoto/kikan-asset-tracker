@@ -14,10 +14,12 @@
 // Champs : nom (fichier du rapport), chemin (adresse, ou fonction async (page) => adresse), onglet (bouton de la zone
 // principale), sansSession (ecran vu avant connexion), session ("demandeur" : portail salarie), largeur (fenetre etroite,
 // en px), preparer (async (page) => {...} : ouvrir une fenetre...), themeChoisi (theme impose par le selecteur du menu,
-// contraire a celui du systeme). Ecrans non couverts (etat particulier) : signature en cours, parcours de depart ;
+// contraire a celui du systeme), simuler (async (page) => {...} : reponses simulees posees avant le chargement, voir
+// simulations.js). Ecrans non couverts (etat particulier) : signature en cours, parcours de depart ;
 // voir tests/e2e/README.md.
 import { ticketIncident } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
+import { simulerGlpi, simulerRetraits, simulerRevueEnCours } from "./simulations.js";
 
 const ONGLETS_PARAMETRAGE = [
   "Types d'actifs", "Categories de besoin", "Services", "Postes", "Couts de remplacement", "Marques et modeles", "Tickets",
@@ -38,6 +40,32 @@ async function apercuSuppressionLot(page) {
   await page.getByRole("checkbox", { name: "Selectionner les lignes de la page" }).check();
   await page.getByRole("button", { name: "Supprimer la selection..." }).click();
   await page.getByRole("alertdialog").waitFor();
+}
+
+// Tableaux a champs par ligne : remplis pour que chaque champ ait un nom accessible verifie (#268).
+async function accesDunSalarie(page) {
+  await page.getByRole("combobox", { name: "Salarie", exact: true }).selectOption({ index: 1 });
+  await page.getByRole("heading", { name: "Applications", exact: true }).waitFor();
+}
+
+async function compteEnModification(page) {
+  const lier = page.getByRole("button", { name: "Lier a Microsoft 365" });
+  if (await lier.count()) await lier.last().click();
+  await page.getByRole("button", { name: "Modifier", exact: true }).first().click();
+}
+
+async function revueOuverte(page) {
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).first().click();
+  await page.getByRole("heading", { name: /Revue fictive/ }).waitFor();
+}
+
+async function glpiLu(page) {
+  await page.getByRole("button", { name: "Tester la connexion" }).click();
+  await page.getByRole("heading", { name: "Correspondance des entites" }).waitFor();
+  await page.getByRole("button", { name: "Lire GLPI" }).click();
+  await page.getByRole("checkbox", { name: "Importer a.exemple" }).waitFor();
+  await page.getByRole("button", { name: "Preparer l'export" }).click();
+  await page.getByRole("checkbox", { name: "Exporter Alice Exemple" }).waitFor();
 }
 
 async function ouvrirMenuMobile(page) {
@@ -85,5 +113,11 @@ export const ECRANS = [
   { nom: "tableau-de-bord-theme-choisi", chemin: "/", themeChoisi: true },
   { nom: "portail-mes-tickets", chemin: "/mes-tickets", session: "demandeur" },
   { nom: "portail-mon-materiel", chemin: "/mon-materiel", session: "demandeur" },
+  // Tableaux a champs par ligne, remplis (donnees de demonstration ou reponses simulees fictives)
+  { nom: "acces-salarie", chemin: "/acces", preparer: accesDunSalarie },
+  { nom: "comptes-modification", chemin: "/comptes", preparer: compteEnModification },
+  { nom: "revue-en-cours", chemin: "/revues", onglet: "Revues", simuler: simulerRevueEnCours, preparer: revueOuverte },
+  { nom: "revue-retraits", chemin: "/revues", onglet: "Retraits a confirmer", simuler: simulerRetraits },
+  { nom: "parametrage-glpi-apercus", chemin: "/parametres", onglet: "Integrations", simuler: simulerGlpi, preparer: glpiLu },
   { nom: "portail-390px-menu", chemin: "/mes-tickets", session: "demandeur", largeur: 390, preparer: ouvrirMenuMobile },
 ];

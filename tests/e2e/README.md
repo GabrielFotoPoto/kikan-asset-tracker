@@ -78,6 +78,13 @@ salarié créée sur le jeu fictif par `lib/session-demandeur.setup.js`, mot de 
 avec le menu mobile ouvert (application et portail), **320 px** (Matériel) et **thème choisi** dans le menu, contraire à
 celui du système (`themeChoisi`). Champs d'un écran : voir l'en-tête de `accessibilite/ecrans.js`.
 
+Tableaux à champs par ligne, remplis pour que chaque champ soit audité (#268) : **accès d'un salarié**, **comptes en
+modification** (avec la liaison Microsoft 365 ouverte), **revue des accès en cours**, **retraits à confirmer** et
+**aperçus d'import et d'export GLPI**. Les trois derniers n'existent pas dans le jeu de démonstration : leurs lectures
+sont remplacées par des réponses simulées fictives (`accessibilite/simulations.js`, champ `simuler` d'un écran, posé
+avant le chargement de la page) ; rien n'est écrit en base. En complément, `frontend/src/champsNommes.test.js` vérifie
+dans le code que tout champ de saisie a un nom accessible, lignes de tableaux vides comprises.
+
 Le rapport consolidé est écrit par le projet de clôture `accessibilite-rapport` (`accessibilite/consolider.teardown.js`),
 une fois tous les écrans audités, quel que soit le nombre de workers.
 

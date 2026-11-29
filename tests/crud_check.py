@@ -196,7 +196,7 @@ show("stock vers reforme autorise", s == 200 and r["statut"] == "reforme")
 s, r = j("PUT", f"/assets/{a1['id']}", {**a1b, "statut": "stock"})
 show("reforme vers stock autorise", s == 200 and r["statut"] == "stock")
 
-print("== Materiel : informations minimales (regle proposee, GR3 de #166) ==")
+print("== Materiel : informations minimales (regle validee, GR3 de #166) ==")
 s, r = j("POST", "/assets", {})
 show("envoi entierement vide refuse (422)", s == 422, msg(r))
 show("le refus nomme les informations manquantes",
