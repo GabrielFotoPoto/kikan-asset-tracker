@@ -61,17 +61,17 @@ class UsageIn(BaseModel):
     roles_delegants: list[Literal["rh", "informatique"]] = Field(min_length=1, max_length=len(ROLES_DELEGANTS))
 
 
-SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne cree jamais de valeur de liste"
+SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne crée jamais de valeur de liste"
 
 
 def _verifier_usage(usage: str, roles: list[str], mode_strict: bool) -> str | None:
     """Roles delegants normalises (texte), ou 422 si l'usage et les roles ou le mode ne vont pas ensemble."""
     if usage == "outil":
         if roles:
-            raise HTTPException(422, "Un jeton outil n'a pas de roles delegants")
+            raise HTTPException(422, "Un jeton outil n'a pas de rôles délégants")
         return None
     if not roles:
-        raise HTTPException(422, "Un assistant exige au moins un role autorise a lui confier une conversation")
+        raise HTTPException(422, "Un assistant exige au moins un rôle autorisé à lui confier une conversation")
     if not mode_strict:
         raise HTTPException(422, SOUPLE_INTERDIT)
     return ",".join(sorted(set(roles)))
@@ -112,13 +112,13 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
     if bad:
         raise HTTPException(422, "Droit inconnu : " + ", ".join(bad))
     if data.portee_globale and data.entites:
-        raise HTTPException(400, "Un jeton global n'a pas de liste d'entites")
+        raise HTTPException(400, "Un jeton global n'a pas de liste d'entités")
     if not data.portee_globale:
         if not data.entites:
-            raise HTTPException(400, "Choisissez au moins une entite, ou un perimetre global")
+            raise HTTPException(400, "Choisissez au moins une entité, ou un périmètre global")
         found = {e.id for e in session.exec(select(Entite).where(Entite.id.in_(data.entites))).all()}
         if found != set(data.entites):
-            raise HTTPException(400, "Entite inconnue")
+            raise HTTPException(400, "Entité inconnue")
     roles = _verifier_usage(data.usage, data.roles_delegants, data.mode_strict)
     raw = new_token()
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
@@ -158,7 +158,7 @@ def change_token_mode(token_id: int, data: ModeIn, session: Session = Depends(ge
     if not token:
         raise HTTPException(404, "Jeton introuvable")
     if not token.actif:
-        raise HTTPException(409, "Jeton revoque : son mode ne se modifie plus")
+        raise HTTPException(409, "Jeton révoqué : son mode ne se modifie plus")
     if token.mode_strict == data.mode_strict:
         return _view(session, token)
     if token.confirmation_requise and not data.mode_strict:
@@ -182,12 +182,12 @@ def change_token_usage(token_id: int, data: UsageIn, session: Session = Depends(
     if not token:
         raise HTTPException(404, "Jeton introuvable")
     if not token.actif:
-        raise HTTPException(409, "Jeton revoque : son usage ne se modifie plus")
+        raise HTTPException(409, "Jeton révoqué : son usage ne se modifie plus")
     roles = ",".join(sorted(set(data.roles_delegants)))
     if token.confirmation_requise:
         if token.roles_delegants == roles:
             return _view(session, token)
-        raise HTTPException(409, "Ce jeton est deja un assistant : pour changer ses roles, creer un nouveau jeton")
+        raise HTTPException(409, "Ce jeton est déjà un assistant : pour changer ses rôles, créer un nouveau jeton")
     etait_souple = not token.mode_strict
     token.confirmation_requise, token.roles_delegants, token.mode_strict = True, roles, True
     session.add(token)

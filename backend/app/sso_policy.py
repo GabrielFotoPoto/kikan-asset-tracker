@@ -100,13 +100,13 @@ def activation_blockers(session: Session, admin_username: str) -> list[str]:
     """Raisons pour lesquelles le SSO ne peut pas etre active (liste vide : activation permise)."""
     out = []
     if not sso.configured():
-        out.append("La configuration de l'environnement est incomplete : " + ", ".join(sso.config_summary()["manque"] or ["autorite"]))
+        out.append("La configuration de l'environnement est incomplète : " + ", ".join(sso.config_summary()["manque"] or ["autorite"]))
     test = read(session)["test"]
     if not test or time.time() - test.get("ts", 0) > TEST_VALIDITY_SEC or test.get("par") != admin_username \
             or test.get("role") != Role.informatique.value:
-        out.append("Aucun test de connexion reussi par vous dans les 30 dernieres minutes (avec un role informatique)")
+        out.append("Aucun test de connexion réussi par vous dans les 30 dernières minutes (avec un rôle informatique)")
     if breakglass_count(session) < 1:
-        out.append("Aucun compte local de secours actif (role informatique, case 'secours', mot de passe local)")
+        out.append("Aucun compte local de secours actif (rôle informatique, case 'secours', mot de passe local)")
     return out
 
 
@@ -117,7 +117,7 @@ def secret_expiry_warning(session: Session) -> str | None:
     except ValueError:
         return None
     if days < 0:
-        return "Le secret du client Microsoft a expire : la connexion SSO ne fonctionne plus"
+        return "Le secret du client Microsoft a expiré : la connexion SSO ne fonctionne plus"
     if days <= 30:
         return f"Le secret du client Microsoft expire dans {days} jour(s) : renouvelez-le dans Entra et dans .env"
     return None

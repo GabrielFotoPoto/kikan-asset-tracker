@@ -105,7 +105,7 @@ class AccountCreate(BaseModel):
     def _username(cls, v: str) -> str:
         v = (v or "").strip().lower()
         if not USERNAME_RE.match(v):
-            raise ValueError("Identifiant invalide : 3 a 64 caracteres, minuscules, chiffres et . _ - @")
+            raise ValueError("Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @")
         return v
 
     @field_validator("email")
@@ -190,7 +190,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     wait = login_limiter.retry_after(ip, username)
     if wait:
         audit(acteur_saisi(account, username), "login_bloque", ip=ip, status=429)
-        raise HTTPException(429, "Trop de tentatives, reessayez plus tard",
+        raise HTTPException(429, "Trop de tentatives, réessayez plus tard",
                             headers={"Retry-After": str(wait)})
 
     # Aiguillage strict selon source_auth : un mot de passe local n'est JAMAIS envoye a l'annuaire AD/LDAP.
@@ -235,7 +235,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
         if not sso_policy.local_login_allowed(session, resolved):
             login_limiter.success(ip, username)
             audit(audit_actor(resolved), "login_local_refuse", ip=ip, status=403, detail="reserve a Microsoft 365 ou aux comptes de secours")
-            raise HTTPException(403, "Connexion par mot de passe reservee aux comptes de secours : utilisez Microsoft 365")
+            raise HTTPException(403, "Connexion par mot de passe réservée aux comptes de secours : utilisez Microsoft 365")
         login_limiter.success(ip, username)
         audit(audit_actor(resolved), "login_ok", ip=ip, status=200, detail="ldap")
         token = create_access_token(resolved.username, resolved.role.value, resolved.token_epoch, act=audit_actor(resolved))
@@ -258,7 +258,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     if not sso_policy.local_login_allowed(session, account):
         login_limiter.success(ip, username)
         audit(audit_actor(account), "login_local_refuse", ip=ip, status=403, detail="reserve a Microsoft 365 ou aux comptes de secours")
-        raise HTTPException(403, "Connexion par mot de passe reservee aux comptes de secours : utilisez Microsoft 365")
+        raise HTTPException(403, "Connexion par mot de passe réservée aux comptes de secours : utilisez Microsoft 365")
     login_limiter.success(ip, username)
     account.derniere_connexion = datetime.utcnow()
     session.add(account)
@@ -284,8 +284,8 @@ def logout(request: Request, response: Response, cred: HTTPAuthorizationCredenti
 
 RESET_TTL_MIN = 30
 reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900)
-_RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configure, un lien de reinitialisation "
-                            "vient d'etre envoye a son adresse (valable 30 minutes)."}
+_RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
+                            "vient d'être envoyé à son adresse (valable 30 minutes)."}
 
 
 def _empreinte(token: str) -> str:
@@ -316,10 +316,10 @@ def _send_reset_mail(to: str, link: str) -> None:
     try:   # tache de fond : la requete tient encore sa connexion, lecture courte sur le pool annexe
         with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
-        mailer.send(cfg, [to], "[Kikan] Reinitialisation de votre mot de passe",
-                    "Bonjour,\n\nUne reinitialisation du mot de passe de votre compte Kikan a ete demandee.\n\n"
+        mailer.send(cfg, [to], "[Kikan] Réinitialisation de votre mot de passe",
+                    "Bonjour,\n\nUne réinitialisation du mot de passe de votre compte Kikan a été demandée.\n\n"
                     f"Pour choisir un nouveau mot de passe (lien valable {RESET_TTL_MIN} minutes, usage unique) :\n{link}\n\n"
-                    "Si vous n'etes pas a l'origine de cette demande, ignorez ce message : votre mot de passe reste inchange.\n")
+                    "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.\n")
     except Exception as exc:  # noqa: BLE001  (jamais d'echec visible : la reponse est deja partie)
         audit("systeme", "reset_mail_echec", detail=type(exc).__name__)
 
@@ -331,7 +331,7 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
     ident = data.identifiant.strip().lower()
     wait = reset_limiter.retry_after(ip, ident)
     if wait:
-        raise HTTPException(429, "Trop de demandes, reessayez plus tard", headers={"Retry-After": str(wait)})
+        raise HTTPException(429, "Trop de demandes, réessayez plus tard", headers={"Retry-After": str(wait)})
     reset_limiter.fail(ip, ident)  # chaque demande compte, qu'elle aboutisse ou non
     now = datetime.utcnow()
     for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.expire_le < now)).all():
@@ -362,7 +362,7 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     ip = client_ip(request)
     wait = reset_limiter.retry_after(ip, "lien")
     if wait:
-        raise HTTPException(429, "Trop de tentatives, reessayez plus tard", headers={"Retry-After": str(wait)})
+        raise HTTPException(429, "Trop de tentatives, réessayez plus tard", headers={"Retry-After": str(wait)})
     now = datetime.utcnow()
     row = session.exec(select(PasswordResetToken).where(PasswordResetToken.token_hash == _empreinte(data.token))).first()
     account = session.get(Account, row.account_id) if row else None
@@ -375,7 +375,7 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
             or not sso_policy.local_login_allowed(session, account)):
         reset_limiter.fail(ip, "lien")
         audit("anonyme", "reset_lien_refuse", ip=ip, status=400)
-        raise HTTPException(400, "Lien invalide ou expire : refaites une demande de reinitialisation")
+        raise HTTPException(400, "Lien invalide ou expiré : refaites une demande de réinitialisation")
     check_password_policy(data.new_password)  # un mot de passe refuse laisse le lien utilisable
     account.hashed_password = hash_password(data.new_password)
     account.must_change_password = False
@@ -385,7 +385,7 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
         session.delete(other)  # le lien utilise, comme les autres, disparait
     session.commit()
     audit(audit_actor(account), "mot_de_passe_reinitialise_par_lien", ip=ip, status=200)
-    return {"detail": "Mot de passe modifie : vous pouvez vous connecter."}
+    return {"detail": "Mot de passe modifié : vous pouvez vous connecter."}
 
 
 def account_out(session: Session, account: Account) -> AccountOut:
@@ -397,9 +397,9 @@ def account_out(session: Session, account: Account) -> AccountOut:
 def _set_scope(session: Session, account: Account, globale: bool, entites: list[int]) -> None:
     ids = sorted(set(entites))
     if ids and {e.id for e in session.exec(select(Entite).where(Entite.id.in_(ids))).all()} != set(ids):
-        raise HTTPException(400, "Entite inconnue dans la portee")
+        raise HTTPException(400, "Entité inconnue dans la portée")
     if globale and ids:
-        raise HTTPException(400, "Une portee globale n'a pas de liste d'entites")
+        raise HTTPException(400, "Une portée globale n'a pas de liste d'entités")
     account.portee_globale = globale
     for row in session.exec(select(AccountScope).where(AccountScope.account_id == account.id)).all():
         session.delete(row)
@@ -427,14 +427,14 @@ def change_password(
     ip = client_ip(request)
     wait = login_limiter.retry_after(ip, account.username)
     if wait:
-        raise HTTPException(429, "Trop de tentatives, reessayez plus tard",
+        raise HTTPException(429, "Trop de tentatives, réessayez plus tard",
                             headers={"Retry-After": str(wait)})
     if not verify_password(data.old_password, account.hashed_password):
         login_limiter.fail(ip, account.username)
         raise HTTPException(400, "Ancien mot de passe incorrect")
     check_password_policy(data.new_password)
     if verify_password(data.new_password, account.hashed_password):
-        raise HTTPException(400, "Le nouveau mot de passe doit etre different de l'ancien")
+        raise HTTPException(400, "Le nouveau mot de passe doit être différent de l'ancien")
     account.hashed_password = hash_password(data.new_password)
     account.must_change_password = False
     account.token_epoch += 1  # les autres sessions de ce compte sont revoquees
@@ -473,14 +473,14 @@ def list_accounts(session: Session = Depends(get_session)):
 def create_account(data: AccountCreate, session: Session = Depends(get_session),
                    admin: Account = Depends(require_roles("informatique"))):
     if data.role == Role.demandeur:
-        raise HTTPException(422, "Un compte demandeur se cree depuis la fiche salarie (/users/{id}/compte-demandeur)")
+        raise HTTPException(422, "Un compte demandeur se crée depuis la fiche salarié (/users/{id}/compte-demandeur)")
     provisional = None
     password = data.password
     if password is None:
         provisional = password = generate_temp_password()
     check_password_policy(password)
     if session.exec(select(Account).where(func.lower(Account.username) == data.username)).first():
-        raise HTTPException(409, "Nom d'utilisateur deja pris")
+        raise HTTPException(409, "Nom d'utilisateur déjà pris")
     account = Account(
         username=data.username,
         role=data.role,
@@ -492,7 +492,7 @@ def create_account(data: AccountCreate, session: Session = Depends(get_session),
         portee_globale=(data.role == Role.informatique),  # RH et lecture : aucune portee tant qu'elle n'est pas definie
     )
     if data.role == Role.informatique and (data.portee_globale is False or data.entites):
-        raise HTTPException(400, "Les comptes informatique sont administrateurs : acces a toute l'organisation")
+        raise HTTPException(400, "Les comptes informatique sont administrateurs : accès à toute l'organisation")
     session.add(account)
     session.flush()
     if data.role != Role.informatique and (data.portee_globale is not None or data.entites):
@@ -514,10 +514,10 @@ def update_account(
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if data.role is not None and (data.role == Role.demandeur or target.role == Role.demandeur) and data.role != target.role:
-        raise HTTPException(422, "Le role demandeur ne peut pas etre modifie depuis cette route")
+        raise HTTPException(422, "Le rôle demandeur ne peut pas être modifié depuis cette route")
 
     if target.id == admin.id and data.actif is False:
-        raise HTTPException(409, "Vous ne pouvez pas desactiver votre propre compte")
+        raise HTTPException(409, "Vous ne pouvez pas désactiver votre propre compte")
     removes_admin = (
         target.role == Role.informatique and target.actif
         and ((data.actif is False) or (data.role is not None and data.role != Role.informatique))
@@ -526,10 +526,10 @@ def update_account(
         raise HTTPException(409, "Impossible : ce serait le dernier compte informatique actif")
 
     if data.role is not None and data.role != target.role and (target.sso_oid or target.source_auth == "ldap"):
-        raise HTTPException(409, "Le role de ce compte est gere par Microsoft 365 ou Active Directory")
+        raise HTTPException(409, "Le rôle de ce compte est géré par Microsoft 365 ou Active Directory")
     if data.secours is not None and data.secours != target.secours:
         if data.secours and target.source_auth in ("sso", "ldap"):
-            raise HTTPException(409, "Ce compte est gere par Microsoft 365 ou Active Directory : il n'a pas de mot de passe local")
+            raise HTTPException(409, "Ce compte est géré par Microsoft 365 ou Active Directory : il n'a pas de mot de passe local")
         if not data.secours and target.role == Role.informatique and target.actif and sso_policy.is_active(session) \
                 and sso_policy.breakglass_count(session, exclude_id=target.id) < 1:
             raise HTTPException(409, "Impossible : ce serait le dernier compte de secours actif")
@@ -559,7 +559,7 @@ def update_account(
         changed.append("secours")
     if data.password is not None:
         if target.source_auth in ("sso", "ldap"):
-            raise HTTPException(409, "Ce compte est gere par Microsoft 365 ou Active Directory : pas de mot de passe local")
+            raise HTTPException(409, "Ce compte est géré par Microsoft 365 ou Active Directory : pas de mot de passe local")
         check_password_policy(data.password)
         target.hashed_password = hash_password(data.password)
         changed.append("password")
@@ -570,7 +570,7 @@ def update_account(
     scope_before = (target.portee_globale, sorted(r.entite_id for r in session.exec(select(AccountScope).where(AccountScope.account_id == target.id)).all()))
     if target.role == Role.informatique:
         if data.portee_globale is False or data.entites:
-            raise HTTPException(400, "Les comptes informatique sont administrateurs : acces a toute l'organisation")
+            raise HTTPException(400, "Les comptes informatique sont administrateurs : accès à toute l'organisation")
         _set_scope(session, target, True, [])
     else:
         if old_role == Role.informatique:  # un administrateur retrograde repart sans portee
@@ -596,7 +596,7 @@ def reset_password(account_id: int, session: Session = Depends(get_session),
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if target.source_auth in ("sso", "ldap"):
-        raise HTTPException(409, "Ce compte est gere par Microsoft 365 ou Active Directory : pas de mot de passe local")
+        raise HTTPException(409, "Ce compte est géré par Microsoft 365 ou Active Directory : pas de mot de passe local")
     provisional = generate_temp_password()
     target.hashed_password = hash_password(provisional)
     target.must_change_password = True
@@ -615,7 +615,7 @@ class LierSso(BaseModel):
     def _upn(cls, v: str) -> str:
         v = (v or "").strip().lower()
         if not EMAIL_RE.match(v):
-            raise ValueError("Nom d'utilisateur Microsoft invalide (adresse du type prenom.nom@domaine)")
+            raise ValueError("Nom d'utilisateur Microsoft invalide (adresse du type prénom.nom@domaine)")
         return v
 
 
@@ -628,11 +628,11 @@ def link_sso(account_id: int, data: LierSso, session: Session = Depends(get_sess
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if target.source_auth == "ldap":
-        raise HTTPException(409, "Ce compte est gere par Active Directory (LDAP)")
+        raise HTTPException(409, "Ce compte est géré par Active Directory (LDAP)")
     if target.sso_oid:
-        raise HTTPException(409, "Ce compte est deja lie a un compte Microsoft 365")
+        raise HTTPException(409, "Ce compte est déjà lié à un compte Microsoft 365")
     if session.exec(select(Account).where(func.lower(Account.sso_upn) == data.upn, Account.id != target.id)).first():
-        raise HTTPException(409, "Ce nom d'utilisateur Microsoft est deja associe a un autre compte")
+        raise HTTPException(409, "Ce nom d'utilisateur Microsoft est déjà associé à un autre compte")
     target.sso_upn = data.upn
     session.add(target)
     session.commit()
@@ -649,9 +649,9 @@ def unlink_sso(account_id: int, session: Session = Depends(get_session),
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if target.source_auth == "sso":
-        raise HTTPException(409, "Ce compte a ete cree par Microsoft 365 : desactivez-le plutot que de le delier")
+        raise HTTPException(409, "Ce compte a été créé par Microsoft 365 : désactivez-le plutôt que de le délier")
     if not (target.sso_oid or target.sso_upn):
-        raise HTTPException(409, "Ce compte n'est pas lie a Microsoft 365")
+        raise HTTPException(409, "Ce compte n'est pas lié à Microsoft 365")
     target.sso_oid, target.sso_upn = None, None
     target.token_epoch += 1
     session.add(target)

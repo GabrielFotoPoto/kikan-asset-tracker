@@ -101,7 +101,7 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
-        raise HTTPException(409, "La conservation du journal d'audit est illimitee (0) : aucune purge possible")
+        raise HTTPException(409, "La conservation du journal d'audit est illimitée (0) : aucune purge possible")
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
     res = session.exec(delete(AuditLog).where(AuditLog.ts < cutoff))
@@ -232,7 +232,7 @@ def restaurer(session: Session, actor: str, ids: list[int]) -> dict:
     """Remet des PDF de la quarantaine a leur emplacement d'origine (reserve aux PDF scelles, refuse pour les PJ)."""
     rows = session.exec(select(PurgeDocument).where(PurgeDocument.statut == "quarantaine", PurgeDocument.id.in_(ids or [0]))).all()
     if any(doc.type_doc != "pdf_scelle" for doc in rows):
-        raise HTTPException(409, "Les pieces jointes en quarantaine ne peuvent pas etre restaurees")
+        raise HTTPException(409, "Les pièces jointes en quarantaine ne peuvent pas être restaurées")
     restaures = echecs = 0
     for doc in rows:
         try:

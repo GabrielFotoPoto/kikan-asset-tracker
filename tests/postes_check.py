@@ -415,7 +415,7 @@ show("la demande n'ajoute rien a la liste", poste("ZZPO-CHAUFFEUR-POIDS-LOURD") 
 s, r = j("POST", "/postes/demandes", {"libelle": "zzpo chauffeur  POIDS lourd"}, INFO2)
 show("doublon d'une demande en attente (sans accents ni casse) : 409", s == 409 and "en attente" in detail(r), (s, r))
 s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Operateur silo"}, RH)
-show("libelle deja porte par un poste actif (alias) : 409", s == 409 and "existe deja" in detail(r), (s, r))
+show("libelle deja porte par un poste actif (alias) : 409", s == 409 and "existe d\u00e9j\u00e0" in detail(r), (s, r))
 for nom, corps in {
     "libelle vide": {"libelle": "  "},
     "libelle de 101 caracteres": {"libelle": "Z" * 101},
@@ -499,7 +499,7 @@ for _ in range(20):
 mail = BOITE[0] if BOITE else None
 corps = mail.get_body(preferencelist=("plain",)).get_content() if mail else ""
 show("e-mail au compte demandeur : sujet et decision", mail is not None and mail["To"] == "sec.po.rh@exemple.test"
-     and mail["Subject"] == "[Kikan] Demande de poste acceptee" and "ZZPO-CHAUFFEUR-PL" in corps, (mail and mail["Subject"], corps[:120]))
+     and mail["Subject"] == "[Kikan] Demande de poste accept\u00e9e" and "ZZPO-CHAUFFEUR-PL" in corps, (mail and mail["Subject"], corps[:120]))
 show("e-mail minimal : ni motif ni nom de salarie", "stockage" not in corps and "Fictif" not in corps, corps[:200])
 lignes = audits(depuis, "poste_demande_acceptee")
 show("audit : acceptation avec le code cree, sans motif", len(lignes) == 1 and "ZZPO-CHAUFFEUR-PL" in lignes[0][2]

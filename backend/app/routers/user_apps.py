@@ -107,6 +107,6 @@ def delete_acces(ua_id: int, session: Session = Depends(get_session), scope: Sco
     row = session.get(UserApplication, ua_id)
     user = session.get(User, row.user_id) if row else None
     if not row or not user or not scope.allows(user.entite_id):
-        raise HTTPException(404, "Acces introuvable")
+        raise HTTPException(404, "Accès introuvable")
     session.delete(row)
     session.commit()

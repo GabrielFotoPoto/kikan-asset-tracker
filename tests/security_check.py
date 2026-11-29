@@ -424,9 +424,9 @@ from app.storage_docuware import DocuWareBackend as _DocuWareBackend  # noqa: E4
 _dw = object.__new__(_DocuWareBackend)
 _dw.url = "https://dw.exemple.test/DocuWare/Platform"
 for _label, _bad_url, _expect_msg in (
-    ("169.254.169.254", "https://169.254.169.254/ids", "service d'identite non autorisee"),
-    ("identifiants dans l'adresse", "https://u:p@dw.exemple.test/ids", "service d'identite invalide"),
-    ("passage en http depuis https", "http://dw.exemple.test/ids", "service d'identite invalide"),
+    ("169.254.169.254", "https://169.254.169.254/ids", "service d'identit\u00e9 non autoris\u00e9e"),
+    ("identifiants dans l'adresse", "https://u:p@dw.exemple.test/ids", "service d'identit\u00e9 invalide"),
+    ("passage en http depuis https", "http://dw.exemple.test/ids", "service d'identit\u00e9 invalide"),
 ):
     _dw._identity = None
     _dw._raw = lambda m, u, data=None, headers=None, b=_bad_url: (200, {}, json.dumps({"IdentityServiceUrl": b}).encode())
@@ -463,7 +463,7 @@ try:
             _sp_ok = False
         except _StorageError as _exc:
             _sp_msg = str(_exc)
-            _sp_ok = "adresse de televersement inattendue" in _sp_msg
+            _sp_ok = "adresse de t\u00e9l\u00e9versement inattendue" in _sp_msg
         show(f"SharePoint uploadUrl refuse ({_label})", _sp_ok, _sp_msg)
 finally:
     _sp_mod.SMALL_MAX = _prev_small
@@ -480,7 +480,7 @@ for _label, _bad_url in (
         _sp_ok = False
     except _StorageError as _exc:
         _sp_msg = str(_exc)
-        _sp_ok = "adresse de telechargement invalide" in _sp_msg
+        _sp_ok = "adresse de t\u00e9l\u00e9chargement invalide" in _sp_msg
     show(f"SharePoint Location 302 refuse ({_label})", _sp_ok, _sp_msg)
 
 print("== 17. Masquage des erreurs inattendues du stockage (CodeQL stack-trace-exposure) ==")

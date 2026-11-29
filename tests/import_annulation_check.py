@@ -213,7 +213,7 @@ s, e = j("GET", "/entites")
 parent = [x for x in e if x["code"] == "ZZIA-E1"][0]
 s, fille = j("POST", "/entites", {"code": "ZZIA-E9", "nom": "ZZIA creee a la main", "code_parent": "ZZIA-E1"})
 s, u = undo(lot_e)
-show("une entite mere d'une entite creee a la main n'est pas annulable", s == 409 and "mere" in json.dumps(u), u)
+show("une entite mere d'une entite creee a la main n'est pas annulable", s == 409 and "m\u00e8re" in str(u), u)
 j("DELETE", f"/entites/{fille['id']}")
 s, u = undo(lot_e)
 show("sans l'entite fille, l'annulation passe", s == 200, (s, u))

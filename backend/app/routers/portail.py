@@ -58,11 +58,11 @@ def _hash_token(token: str) -> str:
 
 
 def _envoyer_mail_activation(destinataire: str, lien: str, heures: int) -> None:
-    subject = "[Kikan] Activation de votre espace salarie"
+    subject = "[Kikan] Activation de votre espace salarié"
     body = (
         "Bonjour,\n\n"
-        "Un compte d'acces a votre espace salarie Kikan (Mes tickets et Mon materiel) vient d'etre cree.\n"
-        f"Definissez votre mot de passe via ce lien (valable {heures} heures) :\n{lien}\n\n"
+        "Un compte d'accès à votre espace salarié Kikan (Mes tickets et Mon matériel) vient d'être créé.\n"
+        f"Définissez votre mot de passe via ce lien (valable {heures} heures) :\n{lien}\n\n"
         "Si vous n'attendiez pas ce message, ignorez-le."
     )
     try:
@@ -88,7 +88,7 @@ def _verifier_creation_locale_autorisee(session: Session) -> None:
     if sso_policy.is_active(session) and sso_policy.read(session).get("mode_local") == "secours":
         raise HTTPException(
             409,
-            "Creation de compte demandeur local desactivee : le SSO est actif en mode secours",
+            "Création de compte demandeur local désactivée : le SSO est actif en mode secours",
         )
 
 
@@ -100,19 +100,19 @@ def _creer_compte_demandeur(
     background: BackgroundTasks,
 ) -> dict:
     if user.statut != EmployeeStatus.actif:
-        raise HTTPException(409, "Le salarie n'est pas actif")
+        raise HTTPException(409, "Le salarié n'est pas actif")
     existant = session.exec(select(Account).where(Account.user_id == user.id)).first()
     if existant:
-        raise HTTPException(409, "Ce salarie possede deja un compte")
+        raise HTTPException(409, "Ce salarié possède déjà un compte")
 
     username = (user.email or "").strip().lower()
     if not username and user.matricule:
         username = f"sal-{user.matricule.strip().lower()}"
     if not username:
-        raise HTTPException(422, "Le salarie doit avoir une adresse e-mail ou un matricule")
+        raise HTTPException(422, "Le salarié doit avoir une adresse e-mail ou un matricule")
 
     if session.exec(select(Account).where(func.lower(Account.username) == username)).first():
-        raise HTTPException(409, "Cet identifiant de connexion est deja utilise par un autre compte")
+        raise HTTPException(409, "Cet identifiant de connexion est déjà utilisé par un autre compte")
 
     if mode not in ("mot_de_passe", "lien"):
         raise HTTPException(422, "Mode de provisionnement invalide (mot_de_passe ou lien)")
@@ -120,7 +120,7 @@ def _creer_compte_demandeur(
     if mode == "lien":
         cfg = mailer.load_config(session)
         if not (user.email and cfg.actif and cfg.pret and mailer.public_url()):
-            raise HTTPException(422, "Envoi du lien impossible : verifiez l'e-mail du salarie, le SMTP et KIKAN_PUBLIC_URL")
+            raise HTTPException(422, "Envoi du lien impossible : vérifiez l'e-mail du salarié, le SMTP et KIKAN_PUBLIC_URL")
 
     temp_pw = generate_temp_password()
     acc = Account(
@@ -203,7 +203,7 @@ def provision_one_demandeur(
     _verifier_creation_locale_autorisee(session)
     user = session.get(User, user_id)
     if not user:
-        raise HTTPException(404, "Salarie introuvable")
+        raise HTTPException(404, "Salarié introuvable")
     return _creer_compte_demandeur(session, admin, user, data.mode, background)
 
 
@@ -220,7 +220,7 @@ def provision_batch_demandeurs(
     for uid in dict.fromkeys(data.ids):
         user = session.get(User, uid)
         if not user:
-            ignores.append({"user_id": uid, "raison": "Salarie introuvable"})
+            ignores.append({"user_id": uid, "raison": "Salarié introuvable"})
             continue
         try:
             crees.append(_creer_compte_demandeur(session, admin, user, data.mode, background))

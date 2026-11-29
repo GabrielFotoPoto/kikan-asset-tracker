@@ -90,7 +90,7 @@ def check_password_policy(password: str) -> None:
     if len(password.encode()) > MAX_PASSWORD_BYTES:
         raise HTTPException(400, f"Mot de passe trop long ({MAX_PASSWORD_BYTES} octets maximum)")
     if len(password) < MIN_PASSWORD_LEN:
-        raise HTTPException(400, f"Mot de passe trop court ({MIN_PASSWORD_LEN} caracteres minimum)")
+        raise HTTPException(400, f"Mot de passe trop court ({MIN_PASSWORD_LEN} caractères minimum)")
 
 
 def hash_password(password: str) -> str:
@@ -355,28 +355,28 @@ def get_current_account(
     if token is None:
         raise HTTPException(401, "Authentification requise", headers={"WWW-Authenticate": "Bearer"})
     if from_cookie and request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
-        raise HTTPException(403, "En-tete anti-CSRF manquant")
+        raise HTTPException(403, "En-tête anti-CSRF manquant")
     try:
         payload = decoder_jeton(token)
     except jwt.PyJWTError:
-        raise HTTPException(401, "Token invalide ou expire", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Token invalide ou expiré", headers={"WWW-Authenticate": "Bearer"})
     jti = payload.get("jti")
     if jti and session.get(RevokedToken, str(jti)):
-        raise HTTPException(401, "Session fermee, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
     account = session.exec(
         select(Account).where(func.lower(Account.username) == str(payload.get("sub", "")).lower())
     ).first()
     if not account or not account.actif:
-        raise HTTPException(401, "Compte inconnu ou desactive", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Compte inconnu ou désactivé", headers={"WWW-Authenticate": "Bearer"})
     if int(payload.get("te", 0)) != account.token_epoch:
-        raise HTTPException(401, "Session revoquee, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Session révoquée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
     if account.must_change_password and request.url.path not in ALLOWED_WHEN_PASSWORD_MUST_CHANGE:
         raise HTTPException(403, "Changement de mot de passe requis")
     if account.role == Role.demandeur:
         route = request.scope.get("route")
         route_path = getattr(route, "path", None)
         if route_path not in ALLOWED_FOR_DEMANDEUR:
-            raise HTTPException(403, "Acces reserve")
+            raise HTTPException(403, "Accès réservé")
     return account
 
 
@@ -394,10 +394,10 @@ def demandeur_dep(
     if account.role != Role.demandeur:
         return account, None
     if account.user_id is None:
-        raise HTTPException(403, "Compte demandeur non rattache a une fiche salarie active")
+        raise HTTPException(403, "Compte demandeur non rattaché à une fiche salarié active")
     user = session.get(User, account.user_id)
     if not user or user.statut != EmployeeStatus.actif:
-        raise HTTPException(403, "Acces portail suspendu (salarie inactif)")
+        raise HTTPException(403, "Accès portail suspendu (salarié inactif)")
     return account, user
 
 

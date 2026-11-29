@@ -137,22 +137,22 @@ def analyser_chaine(certificat: x509.Certificate, contenu: bytes, maintenant: da
     """
     if b"PRIVATE KEY" in contenu:
         # Le fichier de chaine est public par nature (il part dans chaque PDF) : une cle n'a rien a y faire.
-        return _invalide("le fichier de chaine contient une cle privee : la retirer (seuls les certificats des AC sont attendus)")
+        return _invalide("le fichier de chaîne contient une clé privée : la retirer (seuls les certificats des AC sont attendus)")
     try:
         candidats = x509.load_pem_x509_certificates(contenu)
     except ValueError:
-        return _invalide("fichier de chaine illisible : certificats PEM attendus (-----BEGIN CERTIFICATE-----)")
+        return _invalide("fichier de chaîne illisible : certificats PEM attendus (-----BEGIN CERTIFICATE-----)")
     if certificat.subject == certificat.issuer:
-        return _invalide("le certificat de scellement est auto-signe : une chaine n'a de sens qu'avec un certificat emis par une AC")
+        return _invalide("le certificat de scellement est auto-signé : une chaîne n'a de sens qu'avec un certificat émis par une AC")
     chemin = _remonter(certificat, candidats)
     if not chemin:
-        return _invalide("la chaine ne contient pas l'AC emettrice du certificat de scellement "
+        return _invalide("la chaîne ne contient pas l'AC émettrice du certificat de scellement "
                          f"({certificat.issuer.rfc4514_string()})")
     if candidats:
-        return _invalide(f"{len(candidats)} certificat(s) de la chaine sans rapport avec le certificat de scellement")
+        return _invalide(f"{len(candidats)} certificat(s) de la chaîne sans rapport avec le certificat de scellement")
     for ac in chemin:
         if not ac.not_valid_before_utc <= maintenant <= ac.not_valid_after_utc:
-            return _invalide(f"certificat de la chaine hors de sa periode de validite : {ac.subject.rfc4514_string()}")
+            return _invalide(f"certificat de la chaîne hors de sa période de validité : {ac.subject.rfc4514_string()}")
     return EtatChaine("valide", certificats=len(chemin), emetteurs=tuple(c.subject.rfc4514_string() for c in chemin))
 
 
@@ -183,12 +183,12 @@ def etat_chaine() -> EtatChaine:
             with open(CERT_PATH, "rb") as f:
                 certificat = x509.load_pem_x509_certificate(f.read())
         except (OSError, ValueError):
-            etat = _invalide("fichier de chaine ou certificat de scellement illisible (droits, format)")
+            etat = _invalide("fichier de chaîne ou certificat de scellement illisible (droits, format)")
         else:
             try:
                 etat = analyser_chaine(certificat, contenu, datetime.datetime.now(datetime.timezone.utc))
             except Exception:  # noqa: BLE001  (certificat atypique : jamais bloquant, la chaine est ignoree)
-                etat = _invalide("chaine impossible a analyser (certificat atypique)")
+                etat = _invalide("chaîne impossible à analyser (certificat atypique)")
     _journaliser(etat)
     return etat
 

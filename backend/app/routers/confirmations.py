@@ -54,11 +54,11 @@ def session_navigateur(request: Request, account: Account = Depends(get_current_
     cette session. Un jeton presente en en-tete Authorization est refuse, meme valide."""
     jeton = request.cookies.get(SESSION_COOKIE)
     if request.headers.get("authorization") or not jeton:
-        raise HTTPException(401, "Action reservee a la session du navigateur")
+        raise HTTPException(401, "Action réservée à la session du navigateur")
     try:
         payload = decoder_jeton(jeton)
     except jwt.PyJWTError:
-        raise HTTPException(401, "Session invalide ou expiree")
+        raise HTTPException(401, "Session invalide ou expirée")
     if not payload.get("jti"):
         raise HTTPException(401, "Session trop ancienne : reconnectez-vous")
     fin = datetime.datetime.fromtimestamp(int(payload["exp"]), datetime.timezone.utc).replace(tzinfo=None)

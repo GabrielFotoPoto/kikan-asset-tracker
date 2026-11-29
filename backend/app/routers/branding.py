@@ -51,5 +51,5 @@ def branding(session: Session = Depends(get_session)):
 def icone(session: Session = Depends(get_session)):
     png = icon_bytes(session)
     if not png:
-        raise HTTPException(404, "Aucune icone")
+        raise HTTPException(404, "Aucune icône")
     return Response(content=png, media_type="image/png")

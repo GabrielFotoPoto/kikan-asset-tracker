@@ -57,7 +57,7 @@ class RetentionSetting(BaseModel):
         if v == 0 or (purge.AUDIT_RETENTION_MIN <= v <= purge.AUDIT_RETENTION_MAX):
             return v
         raise ValueError(
-            f"retention_audit_mois doit etre 0 (illimitee) ou entre {purge.AUDIT_RETENTION_MIN} et {purge.AUDIT_RETENTION_MAX} mois"
+            f"retention_audit_mois doit être 0 (illimitée) ou entre {purge.AUDIT_RETENTION_MIN} et {purge.AUDIT_RETENTION_MAX} mois"
         )
 
 
@@ -94,7 +94,7 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
     if eff_stats < eff_clos:
         raise HTTPException(
             422,
-            "La duree de conservation des statistiques de tickets ne peut pas etre inferieure a celle des tickets clos",
+            "La durée de conservation des statistiques de tickets ne peut pas être inférieure à celle des tickets clos",
         )
     appsettings.put(session, purge.RETENTION_KEY, str(data.mois))
     if data.delai_grace_jours is not None:

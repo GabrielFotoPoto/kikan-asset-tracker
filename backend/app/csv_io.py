@@ -28,8 +28,8 @@ from collections.abc import Iterable
 
 UTF8 = "UTF-8"
 WINDOWS_1252 = "Windows-1252"
-MENTION_WINDOWS_1252 = ("Fichier lu en Windows-1252 (il n'est pas en UTF-8) : verifiez les accents dans la simulation. "
-                        "Pour eviter toute ambiguite, enregistrez-le depuis Excel au format CSV UTF-8.")
+MENTION_WINDOWS_1252 = ("Fichier lu en Windows-1252 (il n'est pas en UTF-8) : vérifiez les accents dans la simulation. "
+                        "Pour éviter toute ambiguïté, enregistrez-le depuis Excel au format CSV UTF-8.")
 
 
 class EncodageIllisible(ValueError):
@@ -45,7 +45,7 @@ def decoder_csv(raw: bytes) -> tuple[str, str]:
         try:
             return raw[len(codecs.BOM_UTF8):].decode("utf-8"), UTF8
         except UnicodeDecodeError as exc:
-            raise EncodageIllisible(f"fichier marque UTF-8 (BOM) mais invalide a l'octet {exc.start + len(codecs.BOM_UTF8)}") from exc
+            raise EncodageIllisible(f"fichier marqué UTF-8 (BOM) mais invalide à l'octet {exc.start + len(codecs.BOM_UTF8)}") from exc
     try:
         return raw.decode("utf-8"), UTF8
     except UnicodeDecodeError:

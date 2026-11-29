@@ -45,17 +45,17 @@ from .scope import compute_scope
 log = logging.getLogger("kikan.confirmations")
 
 PREFIXE_DELEGATION = "kdg_"
-DELEGATION_INVALIDE = "Delegation absente, invalide ou terminee (en-tete X-Kikan-Delegation) : jeton assistant"
+DELEGATION_INVALIDE = "Délégation absente, invalide ou terminée (en-tête X-Kikan-Delegation) : jeton assistant"
 INTROUVABLE = "Confirmation introuvable"
 MESSAGES = {
-    409: "Cette demande a deja ete traitee : rien de plus n'a ete ecrit",
-    410: "Cette demande a expire : demandez a l'assistant de la preparer a nouveau",
-    "session_fermee": "Cette demande a ete preparee dans une autre session : demandez a l'assistant de la preparer a nouveau",
-    "delegation_terminee": "La conversation avec l'assistant est terminee : demandez-lui de preparer a nouveau la demande",
-    "empreinte_differente": "Le contenu a change depuis son affichage : rien n'a ete ecrit, demandez a l'assistant de la preparer a nouveau",
-    "droit_retire": "Vous n'avez plus le droit de faire cette action : rien n'a ete ecrit",
-    "perimetre_retire": "Element hors de votre perimetre : rien n'a ete ecrit",
-    "situation_modifiee": "La situation a change depuis la preparation : rien n'a ete ecrit, demandez a l'assistant de la preparer a nouveau",
+    409: "Cette demande a déjà été traitée : rien de plus n'a été écrit",
+    410: "Cette demande a expiré : demandez à l'assistant de la préparer à nouveau",
+    "session_fermee": "Cette demande a été préparée dans une autre session : demandez à l'assistant de la préparer à nouveau",
+    "delegation_terminee": "La conversation avec l'assistant est terminée : demandez-lui de préparer à nouveau la demande",
+    "empreinte_differente": "Le contenu a changé depuis son affichage : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
+    "droit_retire": "Vous n'avez plus le droit de faire cette action : rien n'a été écrit",
+    "perimetre_retire": "Élément hors de votre périmètre : rien n'a été écrit",
+    "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
 }
 OBJET = {"users": "user", "assets": "asset"}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
@@ -193,7 +193,7 @@ def _fin_automatique_des_delegations(session, _contexte, _instances) -> None:
 def terminer_delegation(session: Session, account: Account, delegation_id: int) -> None:
     d = session.get(ApiDelegation, delegation_id)
     if d is None or d.account_id != account.id:
-        raise HTTPException(404, "Delegation introuvable")
+        raise HTTPException(404, "Délégation introuvable")
     if d.terminee_le is None:
         annulees = _terminer_delegation(session, d)
         session.commit()
@@ -251,7 +251,7 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
             continue
         propre = integration.clean(valeur, limite)
         if propre and regles.invisible(propre):
-            return contenu, f"Caracteres invisibles ou de controle refuses : {champ}"
+            return contenu, f"Caractères invisibles ou de contrôle refusés : {champ}"
         contenu[champ] = propre
     if genre == "users":
         contenu["service"] = nom_actif(session, Service, contenu.get("service")) or contenu.get("service")
@@ -554,13 +554,13 @@ def alerter_signalement(conf_id: str, username: str, jeton: str, operation: str)
         if not destinataires:
             return False
         corps = "\n".join([
-            f"Le compte {username} a refuse une action proposee par l'assistant \"{jeton}\" en indiquant ne pas l'avoir demandee.",
-            f"Confirmation {regles.numero(conf_id)}, operation {operation}. Rien n'a ete ecrit.",
-            "Signe possible d'une consigne injectee dans l'assistant : verifier le journal d'audit (confirmation_signalee) "
-            "et, si besoin, revoquer le jeton dans Parametrage > Integrations.",
-            "", "Cet e-mail ne contient aucune donnee de salarie."])
+            f"Le compte {username} a refusé une action proposée par l'assistant \"{jeton}\" en indiquant ne pas l'avoir demandée.",
+            f"Confirmation {regles.numero(conf_id)}, opération {operation}. Rien n'a été écrit.",
+            "Signe possible d'une consigne injectée dans l'assistant : vérifier le journal d'audit (confirmation_signalee) "
+            "et, si besoin, révoquer le jeton dans Paramétrage > Intégrations.",
+            "", "Cet e-mail ne contient aucune donnée de salarié."])
         for adresse in destinataires:
-            mailer.send(cfg, [adresse], "[Kikan] Action d'assistant signalee", corps)
+            mailer.send(cfg, [adresse], "[Kikan] Action d'assistant signalée", corps)
         return True
     except Exception as exc:  # noqa: BLE001  (une alerte en echec ne change pas le refus, deja trace)
         log.warning("Alerte de confirmation signalee non envoyee : %s", type(exc).__name__)

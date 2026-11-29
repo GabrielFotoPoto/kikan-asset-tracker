@@ -76,9 +76,9 @@ class DocuWareBackend:
         missing = [n for n, v in (("KIKAN_DOCUWARE_URL", self.url), ("KIKAN_DOCUWARE_USER", self.user),
                                   ("KIKAN_DOCUWARE_PASSWORD", self.password), ("KIKAN_DOCUWARE_CABINET", self.cabinet)) if not v]
         if missing:
-            raise StorageError("DocuWare non configure : " + ", ".join(missing))
+            raise StorageError("DocuWare non configuré : " + ", ".join(missing))
         if urllib.parse.urlparse(self.url).scheme != "https" and _env("KIKAN_DOCUWARE_ALLOW_HTTP", "false").lower() not in ("1", "true", "oui", "yes"):
-            raise StorageError("DocuWare en HTTP refuse (identifiants en clair) : utilisez https")
+            raise StorageError("DocuWare en HTTP refusé (identifiants en clair) : utilisez https")
         self.fields = parse_fields(_env("KIKAN_DOCUWARE_FIELDS"))
         ctx = ssl.create_default_context(cafile=_env("KIKAN_DOCUWARE_CA_BUNDLE") or None)
         proxy = _env("KIKAN_DOCUWARE_PROXY")
@@ -103,7 +103,7 @@ class DocuWareBackend:
         except urllib.error.HTTPError as exc:
             return exc.code, dict(exc.headers or {}), exc.read(1_000_000)
         except ssl.SSLError as exc:
-            raise StorageError("DocuWare : echec TLS (certificat ou protocole ; KIKAN_DOCUWARE_CA_BUNDLE)") from exc
+            raise StorageError("DocuWare : échec TLS (certificat ou protocole ; KIKAN_DOCUWARE_CA_BUNDLE)") from exc
         except (urllib.error.URLError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
             if isinstance(reason, ssl.SSLCertVerificationError):
@@ -115,18 +115,18 @@ class DocuWareBackend:
             return self._identity
         status, _, raw = self._raw("GET", f"{self.url}/Home/IdentityServiceInfo", headers={"Accept": "application/json"})
         if status != 200:
-            raise StorageError(f"DocuWare : service d'identite introuvable (HTTP {status} ; KIKAN_DOCUWARE_URL ?)")
+            raise StorageError(f"DocuWare : service d'identité introuvable (HTTP {status} ; KIKAN_DOCUWARE_URL ?)")
         try:
             ident = str(json.loads(raw)["IdentityServiceUrl"]).strip().rstrip("/")
         except (ValueError, KeyError, TypeError) as exc:
-            raise StorageError("DocuWare : reponse du service d'identite inattendue") from exc
+            raise StorageError("DocuWare : réponse du service d'identité inattendue") from exc
         parsed = urllib.parse.urlparse(ident)
         base_scheme = urllib.parse.urlparse(self.url).scheme
         allowed_schemes = ("https", "http") if base_scheme == "http" else ("https",)
         if parsed.scheme not in allowed_schemes or not parsed.hostname or parsed.username or parsed.password:
-            raise StorageError("DocuWare : adresse du service d'identite invalide")
+            raise StorageError("DocuWare : adresse du service d'identité invalide")
         if netguard.probleme_hote(parsed.hostname):
-            raise StorageError("DocuWare : adresse du service d'identite non autorisee")
+            raise StorageError("DocuWare : adresse du service d'identité non autorisée")
         self._identity = ident
         return self._identity
 
@@ -139,13 +139,13 @@ class DocuWareBackend:
             status, _, raw = self._raw("POST", f"{self._identity_url()}/connect/token", body,
                                        {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
             if status != 200:
-                raise StorageError("DocuWare : authentification refusee (compte de service, mot de passe ou droits)")
+                raise StorageError("DocuWare : authentification refusée (compte de service, mot de passe ou droits)")
             try:
                 payload = json.loads(raw)
                 self._token = payload["access_token"]
                 self._token_until = time.time() + int(payload.get("expires_in", 3600))
             except (ValueError, KeyError) as exc:
-                raise StorageError("DocuWare : reponse d'authentification inattendue") from exc
+                raise StorageError("DocuWare : réponse d'authentification inattendue") from exc
             return self._token
 
     def _call(self, method: str, path: str, data: bytes | None = None, headers: dict | None = None, ok=(200,)) -> tuple[int, dict, bytes]:
@@ -171,7 +171,7 @@ class DocuWareBackend:
             detail = str(parsed.get("Message") or parsed.get("message") or "")[:160]
         except (ValueError, AttributeError):
             pass
-        raise StorageError(f"DocuWare : {method} refuse (HTTP {status}{' : ' + detail if detail else ''})")
+        raise StorageError(f"DocuWare : {method} refusé (HTTP {status}{' : ' + detail if detail else ''})")
 
     def _cabinet(self) -> str:
         if self._cabinet_id:
@@ -225,14 +225,14 @@ class DocuWareBackend:
         try:
             doc_id = int(json.loads(raw)["Id"])
         except (ValueError, KeyError, TypeError) as exc:
-            raise StorageError("DocuWare : identifiant du document absent de la reponse") from exc
+            raise StorageError("DocuWare : identifiant du document absent de la réponse") from exc
         return f"{doc_id}/{key}"
 
     @staticmethod
     def _doc_id(key: str) -> int:
         m = _ID_RE.match(key or "")
         if not m:
-            raise StorageError("Reference DocuWare sans identifiant de document")
+            raise StorageError("Référence DocuWare sans identifiant de document")
         return int(m.group(1))
 
     def read(self, key: str) -> bytes:

@@ -60,7 +60,7 @@ def digest(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-CONFIRMATION_REQUISE = ("confirmation_requise : un jeton assistant n'ecrit jamais directement ; simuler une ecriture unitaire "
+CONFIRMATION_REQUISE = ("confirmation_requise : un jeton assistant n'écrit jamais directement ; simuler une écriture unitaire "
                         "(PUT /v1/users/{id_externe} ou PUT /v1/assets/{id_externe}) avec ?dry_run=true, puis la personne "
                         "valide dans Kikan")
 
@@ -110,7 +110,7 @@ def _throttle(token_id: int) -> None:
         while q and now - q[0] > 60:
             q.popleft()
         if len(q) >= RATE_PER_MIN:
-            raise HTTPException(429, "Trop de requetes : reessayez dans une minute", headers={"Retry-After": "60"})
+            raise HTTPException(429, "Trop de requêtes : réessayez dans une minute", headers={"Retry-After": "60"})
         q.append(now)
 
 
@@ -137,7 +137,7 @@ def api_auth(request: Request, session: Session = Depends(get_session),
         raise HTTPException(401, "Jeton d'API requis")
     token = session.exec(select(ApiToken).where(ApiToken.token_hash == digest(raw))).first()
     if token is None or not token.actif or token.expire_le < date.today():
-        raise HTTPException(401, "Jeton d'API invalide, revoque ou expire")
+        raise HTTPException(401, "Jeton d'API invalide, révoqué ou expiré")
     _throttle(token.id)
     token.derniere_utilisation = datetime.utcnow()
     token.utilisations += 1

@@ -306,17 +306,17 @@ def refus_salarie_neutre(r, message, fiche_b):
     return (r.get("resultat"), r.get("id"), r.get("message")) == ("refuse", None, message) and set(r) <= {"id_externe", "resultat", "id", "message"}         and "ZZAP-B" not in t and fiche_b["nom"] not in t and fiche_b["prenom"] not in t and ": %d" % fiche_b["id"] not in t
 
 
-show("jeton limite : matricule d'une autre entite, message neutre", refus_salarie_neutre(r, "Matricule deja utilise", mb), r)
+show("jeton limite : matricule d'une autre entite, message neutre", refus_salarie_neutre(r, "Matricule d\u00e9j\u00e0 utilis\u00e9", mb), r)
 s, eb = j("POST", "/users", {"nom": "MailB", "prenom": "ZZAPmailb", "email": "zzap.mailb@exemple.test", "entite_id": EB})
 s, r = j("PUT", "/v1/users/U-13", {"nom": "X", "prenom": "Y", "email": "ZZAP.MailB@exemple.test", "entite_code": "ZZAP-A"}, token=TA)
-show("jeton limite : e-mail d'une autre entite, message neutre", refus_salarie_neutre(r, "E-mail deja utilise", eb), r)
+show("jeton limite : e-mail d'une autre entite, message neutre", refus_salarie_neutre(r, "E-mail d\u00e9j\u00e0 utilis\u00e9", eb), r)
 s, lie = j("PUT", "/v1/users/U-14", {"nom": "Partant", "prenom": "ZZAPpartant", "entite_code": "ZZAP-A"}, token=TA)
 s, fiche_partant = j("GET", "/users/%d" % lie["id"])
 j("PUT", "/users/%d" % lie["id"], {**{k: fiche_partant[k] for k in ("nom", "prenom", "matricule", "email", "service")}, "entite_id": EB})
 s, r = j("PUT", "/v1/users/U-14", {"nom": "Partant", "prenom": "ZZAPpartant", "entite_code": "ZZAP-A"}, token=TA)
 show("jeton limite : fiche liee passee dans une autre entite, refusee comme le materiel, sans id",
      lie.get("resultat") == "cree" and j("GET", "/users/%d" % lie["id"])[1]["entite_id"] == EB
-     and (r.get("resultat"), r.get("id"), r.get("message")) == ("refuse", None, "Element hors perimetre"), (lie, r))
+     and (r.get("resultat"), r.get("id"), r.get("message")) == ("refuse", None, "\u00c9l\u00e9ment hors p\u00e9rim\u00e8tre"), (lie, r))
 s, rows = j("GET", "/v1/users", token=TA)
 show("lecture des salaries limitee au perimetre", all(x["entite_code"] == "ZZAP-A" for x in rows) and len(rows) >= 2, len(rows))
 s, r = j("PUT", "/v1/users/U-11", {"nom": "Seul", "prenom": "ZZAPseul", "entite_code": "ZZAP-A", "inconnu": 1}, token=FULL)

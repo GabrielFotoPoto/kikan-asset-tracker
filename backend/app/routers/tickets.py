@@ -379,7 +379,7 @@ def create_ticket(
         if asset_id is not None:
             mes_actifs = {a.id for a, _ in actifs_detenus_salarie(session, dem_user.id)}
             if asset_id not in mes_actifs:
-                raise HTTPException(404, "Materiel introuvable")
+                raise HTTPException(404, "Matériel introuvable")
         ticket = svc.creer_ticket(
             session,
             account,
@@ -400,7 +400,7 @@ def create_ticket(
             if dests:
                 background.add_task(
                     svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite,
-                    "Evenement de securite signale", dests,
+                    "Événement de sécurité signalé", dests,
                 )
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
         return _serialize_ticket_portail(ticket, natures_map=natures_map)
@@ -433,7 +433,7 @@ def create_ticket(
         if dests:
             background.add_task(
                 svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite,
-                "Evenement de securite signale", dests,
+                "Événement de sécurité signalé", dests,
             )
     users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
@@ -447,7 +447,7 @@ def get_materiel_salarie_it(user_id: int, session: Session = Depends(get_session
     """Materiel actuellement affecte a un salarie (reserve IT, sans PII superflue)."""
     user = session.get(User, user_id)
     if not user:
-        raise HTTPException(404, "Salarie introuvable")
+        raise HTTPException(404, "Salarié introuvable")
     return [
         {
             "id": asset.id,
@@ -564,7 +564,7 @@ def update_ticket(
         if dests:
             background.add_task(
                 svc.alerter_securite_en_fond,
-                ticket.id, ticket.reference, ticket.criticite, "Signalement securite", dests,
+                ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité", dests,
             )
     users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
     return _serialize_ticket(
@@ -595,7 +595,7 @@ def update_ticket_status(
             cloture_j = svc.cloture_auto_jours(session)
             background.add_task(
                 svc.envoyer_notification_ticket,
-                ticket.id, ticket.reference, ticket.criticite, "Ticket resolu", user.email,
+                ticket.id, ticket.reference, ticket.criticite, "Ticket résolu", user.email,
                 cloture_jours=cloture_j if ticket.niveau_securite not in ("signale", "incident") else None,
             )
     users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, [ticket])
@@ -623,7 +623,7 @@ def add_ticket_comment(
         if dests:
             background.add_task(
                 svc.notifier_it_en_fond,
-                ticket.id, ticket.reference, ticket.criticite, "Nouvelle reponse du salarie", dests,
+                ticket.id, ticket.reference, ticket.criticite, "Nouvelle réponse du salarié", dests,
             )
         return {
             "id": comment.id,
@@ -638,7 +638,7 @@ def add_ticket_comment(
         if user and user.email:
             background.add_task(
                 svc.envoyer_notification_ticket,
-                ticket.id, ticket.reference, ticket.criticite, "Nouvelle reponse de l'informatique", user.email,
+                ticket.id, ticket.reference, ticket.criticite, "Nouvelle réponse de l'informatique", user.email,
             )
     return {
         "id": comment.id,
@@ -666,7 +666,7 @@ def upload_ticket_attachment(
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in svc.STATUTS_FINAUX:
-        raise HTTPException(409, "Impossible d'ajouter une piece jointe sur un ticket ferme ou annule")
+        raise HTTPException(409, "Impossible d'ajouter une pièce jointe sur un ticket fermé ou annulé")
     max_read = (att_svc.taille_max_mio(session) * 1024 * 1024) + 1
     data = file.file.read(max_read)
     att = att_svc.ajouter_piece_jointe(
@@ -709,7 +709,7 @@ def download_ticket_attachment(
         raise HTTPException(404, "Ticket introuvable")
     att = session.get(Attachment, pj_id)
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
-        raise HTTPException(404, "Piece jointe introuvable")
+        raise HTTPException(404, "Pièce jointe introuvable")
     data = filestore.read_attachment(att.storage_ref)
     return Response(
         content=data,
@@ -733,10 +733,10 @@ def delete_ticket_attachment(
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in svc.STATUTS_FINAUX:
-        raise HTTPException(409, "Impossible de supprimer une piece jointe sur un ticket ferme ou annule")
+        raise HTTPException(409, "Impossible de supprimer une pièce jointe sur un ticket fermé ou annulé")
     att = session.get(Attachment, pj_id)
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
-        raise HTTPException(404, "Piece jointe introuvable")
+        raise HTTPException(404, "Pièce jointe introuvable")
     att_svc.supprimer_piece_jointe(session, admin, att, ticket.reference)
 
 
@@ -825,7 +825,7 @@ def post_ticket_securite_niveau(
     if montee_securite:
         dests = svc.destinataires_alerte_securite(session)
         if dests:
-            evt = "Incident de securite confirme" if ticket.niveau_securite == "incident" else "Evenement de securite signale"
+            evt = "Incident de sécurité confirmé" if ticket.niveau_securite == "incident" else "Événement de sécurité signalé"
             background.add_task(
                 svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite, evt, dests,
             )

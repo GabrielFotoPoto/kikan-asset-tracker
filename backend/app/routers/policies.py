@@ -43,7 +43,7 @@ def view(session: Session, p: Policy) -> dict:
     ent = session.get(Entite, p.entite_id) if p.entite_id else None
     return {
         "id": p.id, "titre": p.titre, "version": p.version, "statut": p.statut,
-        "entite_id": p.entite_id, "portee": f"Entite : {ent.nom}" if ent else "Globale (toutes les entites)",
+        "entite_id": p.entite_id, "portee": f"Entité : {ent.nom}" if ent else "Globale (toutes les entités)",
         "format_source": p.format_source, "source_nom": p.source_nom, "nb_pages": p.nb_pages,
         "sha256": p.sha256, "depose_par": p.depose_par, "depose_le": p.depose_le,
         "date_version": p.date_version, "en_attente_depot": is_pending(p.fichier_ref),
@@ -64,7 +64,7 @@ def read_pdf(p: Policy) -> bytes:
     except StorageError as exc:
         raise HTTPException(503, f"Charte inaccessible sur le stockage : {exc}") from exc
     if sha256_hex(data) != p.sha256:
-        raise HTTPException(500, "Integrite de la charte compromise (empreinte differente)")
+        raise HTTPException(500, "Intégrité de la charte compromise (empreinte différente)")
     return data
 
 
@@ -94,7 +94,7 @@ def upload_policy(
 ):
     titre = (titre or "").strip()[:120] or "Charte informatique"
     if entite_id is not None and not session.get(Entite, entite_id):
-        raise HTTPException(404, "Entite introuvable")
+        raise HTTPException(404, "Entité introuvable")
     raw = file.file.read(charte.MAX_BYTES + 1)
     try:
         fmt, pdf, pages = charte.normalize(file.filename or "", raw, titre)
@@ -127,7 +127,7 @@ def upload_policy(
         session.rollback()
         for ref in refs:
             delete_document(ref)
-        raise HTTPException(503, f"Depot de la charte impossible : {exc}") from exc
+        raise HTTPException(503, f"Dépôt de la charte impossible : {exc}") from exc
     session.refresh(p)
     return view(session, p)
 
@@ -155,7 +155,7 @@ def download_source(policy_id: int, session: Session = Depends(get_session), sco
     except StorageError as exc:
         raise HTTPException(503, f"Fichier inaccessible sur le stockage : {exc}") from exc
     if sha256_hex(data) != p.source_sha256:
-        raise HTTPException(500, "Integrite du fichier compromise (empreinte differente)")
+        raise HTTPException(500, "Intégrité du fichier compromise (empreinte différente)")
     return Response(data, media_type=MEDIA.get(p.format_source, "application/octet-stream"),
                     headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}_origine.{EXT.get(p.format_source, "bin")}"'})
 
@@ -165,7 +165,7 @@ def archive_policy(policy_id: int, session: Session = Depends(get_session)):
     """Retire la charte : la portee retombe sur la charte de l'entite parente, ou sur la charte globale."""
     p = _get(session, policy_id)
     if p.statut != "active":
-        raise HTTPException(409, "Cette charte est deja archivee")
+        raise HTTPException(409, "Cette charte est déjà archivée")
     p.statut = "archivee"
     session.add(p)
     session.commit()

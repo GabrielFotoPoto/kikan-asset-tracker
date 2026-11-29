@@ -131,10 +131,10 @@ def nettoyer_reference(valeur: str | None) -> str | None:
     if valeur is None:
         return None
     if _CONTROLE.search(valeur):
-        raise ReferenceInvalide("La reference ne doit contenir aucun caractere de controle")
+        raise ReferenceInvalide("La référence ne doit contenir aucun caractère de contrôle")
     valeur = valeur.strip()
     if len(valeur) > REFERENCE_MAX:
-        raise ReferenceInvalide(f"La reference fait {REFERENCE_MAX} caracteres au plus")
+        raise ReferenceInvalide(f"La référence fait {REFERENCE_MAX} caractères au plus")
     return valeur or None
 
 

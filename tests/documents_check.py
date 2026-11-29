@@ -431,7 +431,7 @@ else:
     did2 = int(sg2["ged_reference"].split(":")[1].split("/")[0])
     S.files[did2]["data"] += b"x"
 s, r = call("GET", "/assignments/%d/document" % asg2["id"], token=ADM)
-show("document altere dans le service : refuse (integrite)", s == 500 and b"Integrite" in r, (s, r[:80]))
+show("document altere dans le service : refuse (integrite)", s == 500 and "Int\u00e9grit\u00e9".encode() in r, (s, r[:80]))
 
 print("== Jeton expire ou revoque ==")
 tokens_before = S.tokens_issued

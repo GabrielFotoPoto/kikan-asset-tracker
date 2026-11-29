@@ -57,10 +57,10 @@ class SharePointBackend:
         missing = [n for n, v in (("KIKAN_SHAREPOINT_TENANT_ID", self.tenant), ("KIKAN_SHAREPOINT_CLIENT_ID", self.client_id),
                                   ("KIKAN_SHAREPOINT_CLIENT_SECRET", self.client_secret), ("KIKAN_SHAREPOINT_SITE", self.site)) if not v]
         if missing:
-            raise StorageError("SharePoint non configure : " + ", ".join(missing))
+            raise StorageError("SharePoint non configuré : " + ", ".join(missing))
         for url in (self.authority, self.graph):
             if urllib.parse.urlparse(url).scheme != "https" and _env("KIKAN_SHAREPOINT_ALLOW_HTTP", "false").lower() not in ("1", "true", "oui", "yes"):
-                raise StorageError("SharePoint en HTTP refuse : utilisez https (KIKAN_SHAREPOINT_ALLOW_HTTP uniquement pour un essai)")
+                raise StorageError("SharePoint en HTTP refusé : utilisez https (KIKAN_SHAREPOINT_ALLOW_HTTP uniquement pour un essai)")
         if any(part in ("", ".", "..") for part in self.folder.split("/")) and self.folder:
             raise StorageError("KIKAN_SHAREPOINT_FOLDER invalide")
         ctx = ssl.create_default_context(cafile=_env("KIKAN_SHAREPOINT_CA_BUNDLE") or None)
@@ -85,7 +85,7 @@ class SharePointBackend:
         except urllib.error.HTTPError as exc:
             return exc.code, dict(exc.headers or {}), exc.read(1_000_000)
         except ssl.SSLError as exc:
-            raise StorageError("SharePoint : echec TLS (certificat ou protocole ; KIKAN_SHAREPOINT_CA_BUNDLE)") from exc
+            raise StorageError("SharePoint : échec TLS (certificat ou protocole ; KIKAN_SHAREPOINT_CA_BUNDLE)") from exc
         except (urllib.error.URLError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
             if isinstance(reason, ssl.SSLCertVerificationError):
@@ -101,13 +101,13 @@ class SharePointBackend:
             status, _, raw = self._raw("POST", f"{self.authority}/{urllib.parse.quote(self.tenant)}/oauth2/v2.0/token", body,
                                        {"Content-Type": "application/x-www-form-urlencoded"})
             if status != 200:
-                raise StorageError("SharePoint : authentification refusee (verifiez l'application Entra : identifiant, secret, consentement)")
+                raise StorageError("SharePoint : authentification refusée (vérifiez l'application Entra : identifiant, secret, consentement)")
             try:
                 payload = json.loads(raw)
                 self._token = payload["access_token"]
                 self._token_until = time.time() + int(payload.get("expires_in", 3600))
             except (ValueError, KeyError) as exc:
-                raise StorageError("SharePoint : reponse d'authentification inattendue") from exc
+                raise StorageError("SharePoint : réponse d'authentification inattendue") from exc
             return self._token
 
     def _graph(self, method: str, path: str, data: bytes | None = None, headers: dict | None = None,
@@ -128,15 +128,15 @@ class SharePointBackend:
         if status == 404:
             raise FileNotFoundError(target)
         if status == 401:
-            raise StorageError("SharePoint : acces refuse (jeton rejete)")
+            raise StorageError("SharePoint : accès refusé (jeton rejeté)")
         if status == 403:
-            raise StorageError("SharePoint : droits insuffisants (permission Sites.Selected accordee au site ? role ecriture ?)")
+            raise StorageError("SharePoint : droits insuffisants (permission Sites.Selected accordée au site ? rôle écriture ?)")
         detail = ""
         try:
             detail = json.loads(raw).get("error", {}).get("code", "")
         except (ValueError, AttributeError):
             pass
-        raise StorageError(f"SharePoint : {method} refuse (HTTP {status}{' ' + detail if detail else ''})")
+        raise StorageError(f"SharePoint : {method} refusé (HTTP {status}{' ' + detail if detail else ''})")
 
     # ------------------------------------------------------------------ site et bibliotheque
     def _drive_id(self) -> str:
@@ -152,7 +152,7 @@ class SharePointBackend:
             if d.get("name", "").lower() == self.library.lower() or d.get("id") == self.library:
                 self._drive = d["id"]
                 return self._drive
-        raise StorageError(f"SharePoint : bibliotheque « {self.library} » introuvable sur le site (KIKAN_SHAREPOINT_LIBRARY)")
+        raise StorageError(f"SharePoint : bibliothèque « {self.library} » introuvable sur le site (KIKAN_SHAREPOINT_LIBRARY)")
 
     def _path(self, key: str) -> str:
         full = (self.folder + "/" if self.folder else "") + safe_key(key)
@@ -175,14 +175,14 @@ class SharePointBackend:
         up = urllib.parse.urlparse(upload_url)
         graph_scheme = urllib.parse.urlparse(self.graph).scheme
         if up.scheme != graph_scheme or not up.hostname or up.username or up.password or netguard.probleme_hote(up.hostname):
-            raise StorageError("SharePoint : adresse de televersement inattendue")
+            raise StorageError("SharePoint : adresse de téléversement inattendue")
         total, start = len(data), 0
         while start < total:
             end = min(start + CHUNK, total)
             status, _, _ = self._raw("PUT", upload_url, data[start:end],   # l'adresse est deja autorisee : pas d'en-tete Authorization
                                      {"Content-Length": str(end - start), "Content-Range": f"bytes {start}-{end - 1}/{total}"})
             if status not in (200, 201, 202):
-                raise StorageError(f"SharePoint : televersement par blocs refuse (HTTP {status})")
+                raise StorageError(f"SharePoint : téléversement par blocs refusé (HTTP {status})")
             start = end
         return None
 
@@ -196,10 +196,10 @@ class SharePointBackend:
             loc = urllib.parse.urlparse(location or "")
             graph_scheme = urllib.parse.urlparse(self.graph).scheme
             if not location or loc.scheme != graph_scheme or not loc.hostname or loc.username or loc.password or netguard.probleme_hote(loc.hostname):
-                raise StorageError("SharePoint : adresse de telechargement invalide")
+                raise StorageError("SharePoint : adresse de téléchargement invalide")
             status, _, raw = self._raw("GET", location)   # adresse pre-autorisee : jamais d'en-tete Authorization
             if status != 200:
-                raise StorageError(f"SharePoint : telechargement refuse (HTTP {status})")
+                raise StorageError(f"SharePoint : téléchargement refusé (HTTP {status})")
         return raw
 
     def delete(self, key: str) -> None:

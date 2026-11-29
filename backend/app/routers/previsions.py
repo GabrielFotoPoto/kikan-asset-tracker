@@ -62,9 +62,9 @@ def _periode(du: date | None, au: date | None) -> tuple[date, date]:
     debut = du or date.today().replace(day=1)
     fin = au or _ajouter_mois(debut.replace(day=1), 12) - timedelta(days=1)
     if debut > fin:
-        raise HTTPException(422, "La date de debut est posterieure a la date de fin")
+        raise HTTPException(422, "La date de début est postérieure à la date de fin")
     if (fin.year - debut.year) * 12 + fin.month - debut.month >= MAX_MOIS:
-        raise HTTPException(422, f"La periode ne peut pas depasser {MAX_MOIS} mois")
+        raise HTTPException(422, f"La période ne peut pas dépasser {MAX_MOIS} mois")
     return debut, fin
 
 
@@ -128,10 +128,10 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
         cumuler(par_mois[a.echeance_renouvellement.strftime("%Y-%m")], centimes)
         cumuler(par_annee[a.echeance_renouvellement.year], centimes)
         cumuler(par_type[a.type or "(sans type)"], centimes)
-        cumuler(par_entite[entites.get(a.entite_id, "(non rattache)")], centimes)
+        cumuler(par_entite[entites.get(a.entite_id, "(non rattaché)")], centimes)
         items.append({
             "id": a.id, "identifiant_interne": a.identifiant_interne, "type": a.type, "marque": a.marque,
-            "modele": a.modele, "entite": entites.get(a.entite_id, "(non rattache)"),
+            "modele": a.modele, "entite": entites.get(a.entite_id, "(non rattaché)"),
             "echeance": a.echeance_renouvellement.isoformat(),
             "cout": None if centimes is None else _euros(centimes), "source_cout": source,
         })
@@ -189,27 +189,27 @@ def _montant(m: float) -> str:
 
 
 def _libelle(p: dict) -> str:
-    return f"Entite : {p['filtres']['entite'] or 'toutes'} - Periode : du {p['periode']['du']} au {p['periode']['au']}"
+    return f"Entité : {p['filtres']['entite'] or 'toutes'} - Période : du {p['periode']['du']} au {p['periode']['au']}"
 
 
 def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Previsions de renouvellement")
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Prévisions de renouvellement")
     styles = feuille_de_styles()
     t = p["total"]
     story = [
         *header_flowables(template, styles),
-        Paragraph("Previsions de renouvellement", styles["Title"]),
-        Paragraph(escape(f"Edite le {jour} - {_libelle(p)}"), styles["Normal"]),
-        Paragraph(escape(f"{t['nombre']} materiel(s) a renouveler - budget estime : {_montant(t['montant'])}"
-                         + (f" ({t['sans_estimation']} sans estimation de cout)" if t["sans_estimation"] else "")), styles["Normal"]),
+        Paragraph("Prévisions de renouvellement", styles["Title"]),
+        Paragraph(escape(f"Édité le {jour} - {_libelle(p)}"), styles["Normal"]),
+        Paragraph(escape(f"{t['nombre']} matériel(s) à renouveler - budget estimé : {_montant(t['montant'])}"
+                         + (f" ({t['sans_estimation']} sans estimation de coût)" if t["sans_estimation"] else "")), styles["Normal"]),
         Spacer(1, 4 * mm),
     ]
 
     def tableau(titre: str, entetes: list[str], lignes: list[list]) -> None:
         story.append(Paragraph(escape(titre), styles["Heading3"]))
         if not lignes:
-            story.extend([Paragraph("Aucune donnee.", styles["Italic"]), Spacer(1, 3 * mm)])
+            story.extend([Paragraph("Aucune donnée.", styles["Italic"]), Spacer(1, 3 * mm)])
             return
         table = Table([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
         table.setStyle(style_tableau([
@@ -224,16 +224,16 @@ def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
     def ligne(cle: str, d: dict) -> list:
         return [d[cle], d["nombre"], _montant(d["montant"]), d["sans_estimation"]]
 
-    tableau("Par mois", ["Mois", "Nombre", "Budget estime", "Sans estimation"], [ligne("mois", d) for d in p["par_mois"]])
-    tableau("Par annee", ["Annee", "Nombre", "Budget estime", "Sans estimation"], [ligne("annee", d) for d in p["par_annee"]])
-    tableau("Par type", ["Type", "Nombre", "Budget estime", "Sans estimation"], [ligne("type", d) for d in p["par_type"]])
-    tableau("Par entite", ["Entite", "Nombre", "Budget estime", "Sans estimation"], [ligne("entite", d) for d in p["par_entite"]])
+    tableau("Par mois", ["Mois", "Nombre", "Budget estimé", "Sans estimation"], [ligne("mois", d) for d in p["par_mois"]])
+    tableau("Par année", ["Année", "Nombre", "Budget estimé", "Sans estimation"], [ligne("annee", d) for d in p["par_annee"]])
+    tableau("Par type", ["Type", "Nombre", "Budget estimé", "Sans estimation"], [ligne("type", d) for d in p["par_type"]])
+    tableau("Par entité", ["Entité", "Nombre", "Budget estimé", "Sans estimation"], [ligne("entite", d) for d in p["par_entite"]])
     r = p["en_retard"]
     if r["nombre"]:
-        story.append(Paragraph(escape(f"Echeances anterieures a la periode, non renouvelees : {r['nombre']} materiel(s), "
-                                      f"{_montant(r['montant'])} estime(s)."), styles["Normal"]))
+        story.append(Paragraph(escape(f"Échéances antérieures à la période, non renouvelées : {r['nombre']} matériel(s), "
+                                      f"{_montant(r['montant'])} estimé(s)."), styles["Normal"]))
         story.append(Spacer(1, 3 * mm))
-    tableau("Detail", ["Echeance", "Entite", "Type", "Marque", "Modele", "Id interne", "Cout estime"],
+    tableau("Détail", ["Échéance", "Entité", "Type", "Marque", "Modèle", "Id interne", "Coût estimé"],
             [[i["echeance"], i["entite"], i["type"] or "", i["marque"] or "", i["modele"] or "", i["identifiant_interne"] or "",
               "-" if i["cout"] is None else _montant(i["cout"])] for i in p["items"]])
     story.extend(mentions_flowables(template, styles))

@@ -84,7 +84,7 @@ class NonRestitueRequest(BaseModel):
     @classmethod
     def _valider_motif(cls, v: str) -> str:
         if v not in MOTIFS_NON_RESTITUTION:
-            raise ValueError(f"Motif invalide : doit etre parmi {', '.join(MOTIFS_NON_RESTITUTION)}")
+            raise ValueError(f"Motif invalide : doit être parmi {', '.join(MOTIFS_NON_RESTITUTION)}")
         return v
 
 
@@ -131,7 +131,7 @@ def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depend
     # Verrou sur le salarie : une cloture de depart simultanee est vue avant de le repasser en depart.
     session.exec(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)).first()
     if user.statut == EmployeeStatus.sorti:
-        raise HTTPException(409, "Ce salarie est deja sorti : son depart ne peut pas etre redeclare")
+        raise HTTPException(409, "Ce salarié est déjà sorti : son départ ne peut pas être redéclaré")
     user.statut = EmployeeStatus.en_depart
     user.date_sortie = data.date_sortie
     user.maj_le = datetime.utcnow()
@@ -184,7 +184,7 @@ def restituer(
     if data.asset_ids is not None:
         held = [(a, aid) for a, aid in held if a.id in data.asset_ids]
     if not held:
-        raise HTTPException(400, "Aucun materiel a restituer pour ce salarie")
+        raise HTTPException(400, "Aucun matériel à restituer pour ce salarié")
     try:
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
@@ -203,7 +203,7 @@ def restituer(
         assets=[{"type": a.type, "marque": a.marque, "modele": a.modele,
                  "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne}
                 for a in assets],
-        title="Accuse de restitution de materiel",
+        title="Accusé de restitution de matériel",
         kind="restitution",
         signature_png=signature_png,
         signataire=signataire,
@@ -211,7 +211,7 @@ def restituer(
         signed_at=now,
         template=template,
     )
-    sealed = seal_pdf(pdf, reason="Restitution de materiel", name=signataire)
+    sealed = seal_pdf(pdf, reason="Restitution de matériel", name=signataire)
     empreinte = hashlib.sha256(sealed).hexdigest()
 
     # Rangement par annee (AAAA/...) sur le stockage actif (volume, partage SMB ou WebDAV).
@@ -308,12 +308,12 @@ def constat_non_restitue(
     # Verrou sur le salarie : deux constats/restitutions simultanes se suivent.
     session.exec(select(User).where(User.id == data.user_id).with_for_update().execution_options(populate_existing=True)).first()
     if user.statut != EmployeeStatus.en_depart:
-        raise HTTPException(409, "Le salarie doit etre en cours de depart")
+        raise HTTPException(409, "Le salarié doit être en cours de départ")
 
     held_map = {a.id: (a, aid) for a, aid in _holdings(session, data.user_id)}
     for aid in data.asset_ids:
         if aid not in held_map:
-            raise HTTPException(409, "Materiel non detenu par ce salarie ou deja traite")
+            raise HTTPException(409, "Matériel non détenu par ce salarié ou déjà traité")
 
     ids_sorted = sorted(set(data.asset_ids))
     locked = {
@@ -352,11 +352,11 @@ def cloturer_depart(
     session.exec(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)).first()
 
     if user.statut != EmployeeStatus.en_depart:
-        raise HTTPException(409, "Le salarie doit etre en cours de depart pour etre cloture")
+        raise HTTPException(409, "Le salarié doit être en cours de départ pour être clôturé")
 
     held = _holdings(session, user_id)
     if held:
-        raise HTTPException(409, f"Impossible de cloturer : il reste {len(held)} materiel(s) affecte(s)")
+        raise HTTPException(409, f"Impossible de clôturer : il reste {len(held)} matériel(s) affecté(s)")
 
     _cloturer_si_vide(session, user)
     session.commit()

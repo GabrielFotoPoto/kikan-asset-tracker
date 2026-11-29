@@ -130,7 +130,7 @@ def composer(expediteur: str, destinataires: list[str], subject: str, body: str,
         msg["To"] = ", ".join(destinataires)
         msg["Subject"] = subject
     except ValueError as exc:  # saut de ligne dans un en-tete : jamais accepte
-        raise MailError("En-tete invalide") from exc
+        raise MailError("En-tête invalide") from exc
     msg.set_content(body, charset="utf-8", cte="quoted-printable")
     for name, mime, data in attachments or []:
         main, _, sub = mime.partition("/")
@@ -142,7 +142,7 @@ def send(cfg: MailConfig, to: list[str], subject: str, body: str,
          attachments: list[tuple[str, str, bytes]] | None = None) -> None:
     """Envoie un message texte. `attachments` : (nom de fichier, type MIME "x/y", contenu)."""
     if not cfg.pret:
-        raise MailError("Serveur ou expediteur non configure")
+        raise MailError("Serveur ou expéditeur non configuré")
     recipients = [a.strip() for a in to]
     if not recipients or not all(valid_address(a) for a in recipients):
         raise MailError("Adresse de destination invalide")
@@ -167,12 +167,12 @@ def send(cfg: MailConfig, to: list[str], subject: str, body: str,
                 server.login(cfg.utilisateur, password())
             server.send_message(msg, from_addr=cfg.expediteur, to_addrs=recipients)
     except smtplib.SMTPAuthenticationError as exc:
-        raise MailError("Authentification SMTP refusee") from exc
+        raise MailError("Authentification SMTP refusée") from exc
     except smtplib.SMTPRecipientsRefused as exc:
-        raise MailError("Destinataire refuse par le serveur") from exc
+        raise MailError("Destinataire refusé par le serveur") from exc
     except smtplib.SMTPSenderRefused as exc:
-        raise MailError("Expediteur refuse par le serveur") from exc
+        raise MailError("Expéditeur refusé par le serveur") from exc
     except ssl.SSLError as exc:
-        raise MailError("Echec TLS (certificat ou protocole)") from exc
+        raise MailError("Échec TLS (certificat ou protocole)") from exc
     except (smtplib.SMTPException, OSError) as exc:
         raise MailError("Serveur SMTP injoignable ou erreur de protocole (%s)" % type(exc).__name__) from exc

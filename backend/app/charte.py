@@ -42,7 +42,7 @@ from .polices_pdf import feuille_de_styles
 MAX_BYTES = int(os.environ.get("KIKAN_MAX_CHARTE_MB", "10")) * 1024 * 1024
 MAX_PAGES = 60
 MAX_MARKDOWN_CHARS = 200_000
-FORMAT_HELP = "deposez un PDF, un document Word (.docx) ou un fichier Markdown (.md)."
+FORMAT_HELP = "déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md)."
 
 
 class CharteError(ValueError):
@@ -69,7 +69,7 @@ def normalize_pdf(raw: bytes, title: str) -> tuple[bytes, int]:
     try:
         reader = PdfReader(io.BytesIO(raw), strict=False)
         if reader.is_encrypted:
-            raise CharteError("Le PDF est protege par mot de passe : deposez une version non chiffree.")
+            raise CharteError("Le PDF est protégé par mot de passe : déposez une version non chiffrée.")
         n = len(reader.pages)
         if n < 1:
             raise CharteError("Le PDF ne contient aucune page.")
@@ -99,7 +99,7 @@ def check_renders(pdf: bytes, expected_pages: int) -> None:
         doc = pdfium.PdfDocument(pdf)
         try:
             if len(doc) != expected_pages:
-                raise CharteError("PDF incoherent (nombre de pages).")
+                raise CharteError("PDF incohérent (nombre de pages).")
             page = doc[0]
             page.render(scale=0.2).to_pil().close()
             page.close()
@@ -147,7 +147,7 @@ def markdown_to_pdf(raw: bytes, title: str) -> tuple[bytes, int]:
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise CharteError("Le fichier Markdown doit etre encode en UTF-8.") from exc
+        raise CharteError("Le fichier Markdown doit être encodé en UTF-8.") from exc
     if len(text) > MAX_MARKDOWN_CHARS:
         raise CharteError("Le fichier Markdown est trop volumineux.")
     if not text.strip():
@@ -256,7 +256,7 @@ def append_annex(receipt_pdf: bytes, charte_pdf: bytes) -> bytes:
     writer = PdfWriter()
     writer.append(PdfReader(io.BytesIO(receipt_pdf)))
     writer.append(PdfReader(io.BytesIO(charte_pdf)))
-    writer.add_metadata({"/Title": "Accuse de remise de materiel et charte informatique"})
+    writer.add_metadata({"/Title": "Accusé de remise de matériel et charte informatique"})
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()

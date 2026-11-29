@@ -101,7 +101,7 @@ def _reencoder_image(data: bytes, expected_fmt: str, mime: str, ext: str) -> tup
         try:
             with Image.open(io.BytesIO(data)) as img:
                 if img.format != expected_fmt:
-                    raise HTTPException(422, "Format d'image incoherent")
+                    raise HTTPException(422, "Format d'image incohérent")
                 w, h = img.size
                 if w <= 0 or h <= 0 or (w * h) > MAX_IMAGE_PIXELS:
                     raise HTTPException(422, "Image trop grande (max 25 megapixels)")
@@ -120,7 +120,7 @@ def _reencoder_image(data: bytes, expected_fmt: str, mime: str, ext: str) -> tup
         except HTTPException:
             raise
         except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
-            raise HTTPException(422, f"Image invalide ou refusee : {type(exc).__name__}") from exc
+            raise HTTPException(422, f"Image invalide ou refusée : {type(exc).__name__}") from exc
         finally:
             Image.MAX_IMAGE_PIXELS = old_limit
 
@@ -151,23 +151,23 @@ def valider_et_preparer(filename: str | None, data: bytes, max_bytes: int) -> tu
         final_bytes, mime, ext = data, "application/pdf", "pdf"
     elif ext_orig in (".txt", ".log"):
         if b"\x00" in data:
-            raise HTTPException(422, "Fichier texte invalide (octet nul detecte)")
+            raise HTTPException(422, "Fichier texte invalide (octet nul détecté)")
         try:
             decoded = data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise HTTPException(422, "Fichier texte invalide (encodage UTF-8 requis)") from exc
         if _CTRL_TEXT_RE.search(decoded):
-            raise HTTPException(422, "Fichier texte invalide (caracteres de controle interdits)")
+            raise HTTPException(422, "Fichier texte invalide (caractères de contrôle interdits)")
         # Rejet defensif de contenu HTML/SVG deguise en .txt (avec retrait d'un eventuel BOM UTF-8)
         low = decoded.lstrip("\ufeff \t\r\n")[:64].lower()
         if low.startswith(("<svg", "<!doctype html", "<html", "<script")):
             raise HTTPException(422, "Contenu HTML/SVG interdit")
         final_bytes, mime, ext = data, "text/plain", ext_orig.lstrip(".")
     else:
-        raise HTTPException(422, "Type de fichier non autorise (PNG, JPEG, WEBP, PDF, TXT ou LOG uniquement)")
+        raise HTTPException(422, "Type de fichier non autorisé (PNG, JPEG, WEBP, PDF, TXT ou LOG uniquement)")
 
     if len(final_bytes) > max_bytes:
-        raise HTTPException(413, f"Fichier trop volumineux apres traitement (max {max_bytes // (1024 * 1024)} Mio)")
+        raise HTTPException(413, f"Fichier trop volumineux après traitement (max {max_bytes // (1024 * 1024)} Mio)")
 
     return final_bytes, mime, ext, nettoyer_nom_affichage(filename, ext)
 
@@ -193,7 +193,7 @@ def ajouter_piece_jointe(
 ) -> Attachment:
     existantes = lister_pieces_jointes(session, entity_type, entity_id)
     if len(existantes) >= MAX_FILES_PER_ENTITY:
-        raise HTTPException(409, f"Quota atteint ({MAX_FILES_PER_ENTITY} pieces jointes maximum)")
+        raise HTTPException(409, f"Quota atteint ({MAX_FILES_PER_ENTITY} pièces jointes maximum)")
 
     max_bytes = taille_max_mio(session) * 1024 * 1024
     final_bytes, mime, ext, display_name = valider_et_preparer(filename, data, max_bytes)
@@ -202,7 +202,7 @@ def ajouter_piece_jointe(
     plafond_bytes = plafond_global_mio(session) * 1024 * 1024
     actuel = volume_total_octets(session)
     if actuel + len(final_bytes) > plafond_bytes:
-        raise HTTPException(507, "Plafond global de stockage des pieces jointes atteint")
+        raise HTTPException(507, "Plafond global de stockage des pièces jointes atteint")
     free_bytes = filestore.archive_disk_free_bytes()
     if free_bytes is not None and (free_bytes - len(final_bytes)) < MIN_DISK_RESERVE_BYTES:
         raise HTTPException(507, "Espace disque insuffisant sur le volume de stockage")

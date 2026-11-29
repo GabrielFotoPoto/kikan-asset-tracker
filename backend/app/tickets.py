@@ -128,14 +128,14 @@ def nettoyer_texte(val: str | None, max_len: int, *, requis: bool = False, champ
     if requis and not clean:
         raise HTTPException(422, f"{champ} obligatoire")
     if len(clean) > max_len:
-        raise HTTPException(422, f"{champ} trop long (max {max_len} caracteres)")
+        raise HTTPException(422, f"{champ} trop long (max {max_len} caractères)")
     return clean
 
 
 def valider_code_nature(code: str) -> str:
     c = (code or "").strip().lower()
     if not _CODE_NATURE_RE.match(c):
-        raise HTTPException(422, "Code nature invalide (snake_case, 2 a 40 caracteres)")
+        raise HTTPException(422, "Code nature invalide (snake_case, 2 à 40 caractères)")
     return c
 
 
@@ -196,18 +196,18 @@ def sauver_parametres(
 ) -> dict:
     from . import attachments as att_svc
     if not (0 <= cloture_jours <= CLOTURE_AUTO_MAX):
-        raise HTTPException(422, f"Delai de cloture auto hors bornes (0 a {CLOTURE_AUTO_MAX} jours)")
+        raise HTTPException(422, f"Délai de clôture auto hors bornes (0 à {CLOTURE_AUTO_MAX} jours)")
     valides: dict[str, int] = {}
     for crit in CRITICITES:
         if crit in delais:
             h = int(delais[crit])
             if not (1 <= h <= 720):
-                raise HTTPException(422, f"Delai cible '{crit}' hors bornes (1 a 720 h)")
+                raise HTTPException(422, f"Délai cible '{crit}' hors bornes (1 à 720 h)")
             valides[crit] = h
     if pj_taille_max_mio is not None and not (att_svc.TAILLE_MAX_MIN_MIO <= pj_taille_max_mio <= att_svc.TAILLE_MAX_MAX_MIO):
-        raise HTTPException(422, f"Taille max PJ hors bornes ({att_svc.TAILLE_MAX_MIN_MIO} a {att_svc.TAILLE_MAX_MAX_MIO} Mio)")
+        raise HTTPException(422, f"Taille max PJ hors bornes ({att_svc.TAILLE_MAX_MIN_MIO} à {att_svc.TAILLE_MAX_MAX_MIO} Mio)")
     if pj_plafond_global_mio is not None and not (att_svc.PLAFOND_GLOBAL_MIN_MIO <= pj_plafond_global_mio <= att_svc.PLAFOND_GLOBAL_MAX_MIO):
-        raise HTTPException(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} a {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
+        raise HTTPException(422, f"Plafond global PJ hors bornes ({att_svc.PLAFOND_GLOBAL_MIN_MIO} à {att_svc.PLAFOND_GLOBAL_MAX_MIO} Mio)")
 
     appsettings.put(session, CLOTURE_AUTO_KEY, str(cloture_jours))
     for crit, h in valides.items():
@@ -236,7 +236,7 @@ def creer_nature(
 ) -> TicketNature:
     c = valider_code_nature(code)
     if session.exec(select(TicketNature).where(TicketNature.code == c)).first():
-        raise HTTPException(409, "Ce code nature existe deja")
+        raise HTTPException(409, "Ce code nature existe déjà")
     lib = nettoyer_texte(libelle, 100, requis=True, champ="libelle")
     nature = TicketNature(code=c, libelle=lib, signale_securite=signale_securite, actif=actif, ordre=ordre)
     session.add(nature)
@@ -302,7 +302,7 @@ def _valider_assigne(session: Session, account_id: int | None) -> Account | None
         return None
     acc = session.get(Account, account_id)
     if not acc or not acc.actif or acc.role != Role.informatique:
-        raise HTTPException(422, "Le compte assigne doit etre un compte informatique actif")
+        raise HTTPException(422, "Le compte assigné doit être un compte informatique actif")
     return acc
 
 
@@ -332,7 +332,7 @@ def _verifier_materiel_salarie(
         if not materiel_hors_affectation:
             raise HTTPException(
                 409,
-                "Ce materiel est actuellement affecte a un autre salarie. Cochez 'Autre materiel (hors affectation)' pour confirmer.",
+                "Ce matériel est actuellement affecté à un autre salarié. Cochez 'Autre matériel (hors affectation)' pour confirmer.",
             )
         return True
     return False
@@ -367,7 +367,7 @@ def creer_ticket(
     if not nature or not nature.actif:
         raise HTTPException(422, "Nature de ticket inconnue ou inactive")
     if criticite not in CRITICITES:
-        raise HTTPException(422, "Criticite invalide")
+        raise HTTPException(422, "Criticité invalide")
     if canal not in CANAUX:
         raise HTTPException(422, "Canal invalide")
 
@@ -376,11 +376,11 @@ def creer_ticket(
 
     user = session.get(User, user_id) if user_id is not None else None
     if user_id is not None and not user:
-        raise HTTPException(404, "Salarie introuvable")
+        raise HTTPException(404, "Salarié introuvable")
 
     asset = session.get(Asset, asset_id) if asset_id is not None else None
     if asset_id is not None and not asset:
-        raise HTTPException(404, "Materiel introuvable")
+        raise HTTPException(404, "Matériel introuvable")
 
     hors_affectation_utilise = _verifier_materiel_salarie(
         session,
@@ -470,7 +470,7 @@ def modifier_ticket(
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
-        raise HTTPException(409, "Un ticket ferme ou annule ne peut plus etre modifie")
+        raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
 
     if nature_code is not None:
         nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
@@ -486,7 +486,7 @@ def modifier_ticket(
 
     if criticite is not None:
         if criticite not in CRITICITES:
-            raise HTTPException(422, "Criticite invalide")
+            raise HTTPException(422, "Criticité invalide")
         ticket.criticite = criticite
 
     if assigne_fourni:
@@ -501,7 +501,7 @@ def modifier_ticket(
         else:
             asset = session.get(Asset, asset_id)
             if not asset:
-                raise HTTPException(404, "Materiel introuvable")
+                raise HTTPException(404, "Matériel introuvable")
             hors_affectation_utilise = _verifier_materiel_salarie(
                 session,
                 ticket.user_id,
@@ -559,11 +559,11 @@ def changer_statut(
         raise HTTPException(409, f"Transition interdite : {ancien} -> {nouveau_statut}")
 
     if nouveau_statut in ("ferme", "annule") and ticket.niveau_securite == "signale":
-        raise HTTPException(409, "Cloture ou annulation refusee : le signalement de securite doit etre qualifie avant")
+        raise HTTPException(409, "Clôture ou annulation refusée : le signalement de sécurité doit être qualifié avant")
     if nouveau_statut in ("ferme", "annule") and ticket.niveau_securite == "incident":
         sec = session.get(TicketSecurityDetail, ticket.id)
         if sec and sec.violation_donnees_potentielle and sec.notification_cnil_requise in (None, "a_evaluer"):
-            raise HTTPException(409, "Cloture refusee : evaluez d'abord l'obligation de notification CNIL (oui ou non)")
+            raise HTTPException(409, "Clôture refusée : évaluez d'abord l'obligation de notification CNIL (oui ou non)")
 
     now = utcnow()
     if ancien == "nouveau" and nouveau_statut == "en_cours":
@@ -611,7 +611,7 @@ def ajouter_commentaire(
     reprendre_si_en_attente: bool = False,
 ) -> tuple[Ticket, TicketComment]:
     if demandeur_user_id is not None and interne:
-        raise HTTPException(403, "Notes internes reservees a l'informatique")
+        raise HTTPException(403, "Notes internes réservées à l'informatique")
     stmt = select(Ticket).where(Ticket.id == ticket_id)
     if demandeur_user_id is not None:
         stmt = stmt.where(Ticket.user_id == demandeur_user_id)
@@ -619,7 +619,7 @@ def ajouter_commentaire(
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
-        raise HTTPException(409, "Impossible de commenter un ticket ferme ou annule")
+        raise HTTPException(409, "Impossible de commenter un ticket fermé ou annulé")
 
     clean = nettoyer_texte(contenu, 4000, requis=True, champ="contenu")
     now = utcnow()
@@ -663,21 +663,21 @@ def changer_niveau_securite(
     sous_categorie: str | None = None,
 ) -> tuple[Ticket, TicketSecurityDetail]:
     if nouveau_niveau not in NIVEAUX_SECURITE:
-        raise HTTPException(422, "Niveau de securite invalide")
+        raise HTTPException(422, "Niveau de sécurité invalide")
     if sous_categorie is not None and sous_categorie not in SOUS_CATEGORIES_SECURITE:
-        raise HTTPException(422, "Sous-categorie securite invalide")
+        raise HTTPException(422, "Sous-catégorie sécurité invalide")
 
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
-        raise HTTPException(409, "Impossible de modifier la securite d'un ticket ferme ou annule")
+        raise HTTPException(409, "Impossible de modifier la sécurité d'un ticket fermé ou annulé")
 
     ancien = ticket.niveau_securite
     if nouveau_niveau == "aucun":
-        raise HTTPException(409, "Un signalement de securite ne peut pas revenir a 'aucun' : classez-le 'sans_suite'")
+        raise HTTPException(409, "Un signalement de sécurité ne peut pas revenir à 'aucun' : classez-le 'sans_suite'")
     if nouveau_niveau not in TRANSITIONS_SECURITE.get(ancien, set()):
-        raise HTTPException(409, f"Transition securite interdite : {ancien} -> {nouveau_niveau}")
+        raise HTTPException(409, f"Transition sécurité interdite : {ancien} -> {nouveau_niveau}")
 
     sec = session.get(TicketSecurityDetail, ticket.id)
     now = utcnow()
@@ -685,7 +685,7 @@ def changer_niveau_securite(
         if sec and sec.violation_donnees_potentielle:
             raise HTTPException(
                 409,
-                "Retrogradation refusee tant que la violation potentielle de donnees est cochee : decochez-la d'abord",
+                "Rétrogradation refusée tant que la violation potentielle de données est cochée : décochez-la d'abord",
             )
 
     if not sec:
@@ -748,14 +748,14 @@ def modifier_dossier_securite(
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
-        raise HTTPException(409, "Impossible de modifier le dossier securite d'un ticket ferme ou annule")
+        raise HTTPException(409, "Impossible de modifier le dossier sécurité d'un ticket fermé ou annulé")
     sec = session.get(TicketSecurityDetail, ticket.id)
     if not sec:
-        raise HTTPException(404, "Aucun dossier de securite sur ce ticket")
+        raise HTTPException(404, "Aucun dossier de sécurité sur ce ticket")
 
     if "sous_categorie" in fields_set:
         if sous_categorie is not None and sous_categorie not in SOUS_CATEGORIES_SECURITE:
-            raise HTTPException(422, "Sous-categorie securite invalide")
+            raise HTTPException(422, "Sous-catégorie sécurité invalide")
         sec.sous_categorie = sous_categorie
 
     if "notification_cnil_requise" in fields_set:
@@ -772,13 +772,13 @@ def modifier_dossier_securite(
 
     if "violation_donnees_potentielle" in fields_set and violation_donnees_potentielle is not None:
         if violation_donnees_potentielle and ticket.niveau_securite != "incident":
-            raise HTTPException(409, "Une violation potentielle de donnees ne peut etre declaree que sur un incident confirme")
+            raise HTTPException(409, "Une violation potentielle de données ne peut être déclarée que sur un incident confirmé")
         sec.violation_donnees_potentielle = violation_donnees_potentielle
         if violation_donnees_potentielle and sec.notification_cnil_requise is None:
             sec.notification_cnil_requise = "a_evaluer"
 
     if sec.violation_donnees_potentielle and sec.date_decouverte_violation is None:
-        raise HTTPException(422, "date_decouverte_violation est obligatoire quand une violation potentielle est cochee")
+        raise HTTPException(422, "date_decouverte_violation est obligatoire quand une violation potentielle est cochée")
 
     if "cause_racine" in fields_set:
         sec.cause_racine = nettoyer_texte(cause_racine, 3000, requis=False, champ="cause_racine")
@@ -933,17 +933,17 @@ def envoyer_notification_ticket(
         lien = f"{base}/tickets/{ticket_id}" if base else f"/tickets/{ticket_id}"
         subject = f"[Kikan] Ticket {reference} - {evenement}"
         lignes = [
-            f"Reference : {reference}",
-            f"Evenement : {evenement}",
-            f"Criticite : {criticite}",
+            f"Référence : {reference}",
+            f"Événement : {evenement}",
+            f"Criticité : {criticite}",
             f"Consulter dans Kikan : {lien}",
         ]
         if cloture_jours and cloture_jours > 0:
             lignes.append(
-                f"Sans reponse de votre part sous {cloture_jours} jour(s), ce ticket sera clos automatiquement."
+                f"Sans réponse de votre part sous {cloture_jours} jour(s), ce ticket sera clos automatiquement."
             )
         lignes.append("")
-        lignes.append("Pour votre confidentialite, cet e-mail ne contient aucun detail de la demande.")
+        lignes.append("Pour votre confidentialité, cet e-mail ne contient aucun détail de la demande.")
         body = "\n".join(lignes)
         mailer.send(cfg, [dest], subject, body)
         return True

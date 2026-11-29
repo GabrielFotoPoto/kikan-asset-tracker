@@ -72,7 +72,7 @@ router = APIRouter(
 def calculer(session: Session, scope: Scope, entite_id: int | None = None,
              du: date | None = None, au: date | None = None) -> dict:
     if du and au and du > au:
-        raise HTTPException(422, "La date de debut est posterieure a la date de fin")
+        raise HTTPException(422, "La date de début est postérieure à la date de fin")
     scope, entite = restreindre_entite(session, scope, entite_id)
     assets = session.exec(scope.where(select(Asset), Asset.entite_id)).all()
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
@@ -96,11 +96,11 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
         for (t, m, mo), n in top.most_common(10)
     ]
 
-    par_entite = Counter(entites.get(a.entite_id, "(non rattache)") for a in affecte)
+    par_entite = Counter(entites.get(a.entite_id, "(non rattaché)") for a in affecte)
     services = Counter()
     for a in affecte:
         uid = asset_user.get(a.id)
-        svc = (users[uid].service if uid in users else None) or "(non renseigne)"
+        svc = (users[uid].service if uid in users else None) or "(non renseigné)"
         services[svc] += 1
 
     today = jour_local()
@@ -231,8 +231,8 @@ def _safe_cell(value) -> str:
 
 
 def _libelle_filtres(f: dict) -> str:
-    periode = "toute la periode" if not (f["du"] or f["au"]) else f"du {f['du'] or '...'} au {f['au'] or '...'}"
-    return f"Entite : {f['entite'] or 'toutes'} - Periode : {periode}"
+    periode = "toute la période" if not (f["du"] or f["au"]) else f"du {f['du'] or '...'} au {f['au'] or '...'}"
+    return f"Entité : {f['entite'] or 'toutes'} - Période : {periode}"
 
 
 def _csv(s: dict) -> bytes:
@@ -255,13 +255,13 @@ def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
     story = [
         *header_flowables(template, styles),
         Paragraph("Statistiques du parc", styles["Title"]),
-        Paragraph(escape(f"Edite le {jour} - {_libelle_filtres(s['filtres'])}"), styles["Normal"]),
+        Paragraph(escape(f"Édité le {jour} - {_libelle_filtres(s['filtres'])}"), styles["Normal"]),
         Spacer(1, 4 * mm),
     ]
     for titre, entetes, lignes in _sections(s):
         story.append(Paragraph(titre, styles["Heading3"]))
         if not lignes:
-            story += [Paragraph("Aucune donnee.", styles["Italic"]), Spacer(1, 3 * mm)]
+            story += [Paragraph("Aucune donnée.", styles["Italic"]), Spacer(1, 3 * mm)]
             continue
         table = Table([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
         table.setStyle(style_tableau([
@@ -330,10 +330,10 @@ def calculer_tickets(
     criticite: str | None = None,
 ) -> dict:
     if du and au and du > au:
-        raise HTTPException(422, "La date de debut est posterieure a la date de fin")
+        raise HTTPException(422, "La date de début est postérieure à la date de fin")
     crit_clean = criticite.strip().lower() if criticite else None
     if crit_clean and crit_clean not in tickets_svc.CRITICITES:
-        raise HTTPException(422, "Criticite invalide")
+        raise HTTPException(422, "Criticité invalide")
     nature_clean = nature.strip().lower() if nature else None
 
     scope, entite = restreindre_entite(session, scope, entite_id)

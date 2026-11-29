@@ -64,40 +64,40 @@ def col(nom: str, obligatoire: bool, aide: str) -> dict:
 # Source de verite des fichiers d'import : colonnes, aide affichee dans l'interface, modeles telechargeables.
 SPECS: dict[str, dict] = {
     "entites": {
-        "ordre": 1, "titre": "Entites / filiales",
-        "description": "Les filiales et entites du groupe. Une entite dont le code existe deja est ignoree. L'entite "
-                       "parente doit exister (deja enregistree ou plus haut dans le fichier) et ne pas creer de boucle.",
+        "ordre": 1, "titre": "Entités / filiales",
+        "description": "Les filiales et entités du groupe. Une entité dont le code existe déjà est ignorée. L'entité "
+                       "parente doit exister (déjà enregistrée ou plus haut dans le fichier) et ne pas créer de boucle.",
         "colonnes": [
-            col("code", True, "Code unique de l'entite (ex. FILIALE-A)"),
-            col("nom", True, "Nom affiche"),
-            col("code_parent", False, "Code de l'entite parente (vide pour la racine)"),
-            col("actif", False, "oui ou non (oui par defaut)"),
+            col("code", True, "Code unique de l'entité (ex. FILIALE-A)"),
+            col("nom", True, "Nom affiché"),
+            col("code_parent", False, "Code de l'entité parente (vide pour la racine)"),
+            col("actif", False, "oui ou non (oui par défaut)"),
         ],
         "exemples": [["GROUPE", "Groupe Exemple", "", "oui"], ["SIEGE", "Groupe Exemple (siège)", "GROUPE", "oui"]],
     },
     "applications": {
         "ordre": 2, "titre": "Applications",
-        "description": "Le catalogue des applications. Une application deja presente (meme nom, meme entite) est ignoree.",
+        "description": "Le catalogue des applications. Une application déjà présente (même nom, même entité) est ignorée.",
         "colonnes": [
             col("nom", True, "Nom de l'application"),
             col("description", False, "Description libre"),
-            col("code_entite", False, "Code de l'entite concernee (vide = toutes)"),
-            col("actif", False, "oui ou non (oui par defaut)"),
+            col("code_entite", False, "Code de l'entité concernée (vide = toutes)"),
+            col("actif", False, "oui ou non (oui par défaut)"),
         ],
         "exemples": [["ERP Gestion", "ERP de gestion", "GROUPE", "oui"], ["Messagerie", "Microsoft 365", "GROUPE", "oui"]],
     },
     "utilisateurs": {
-        "ordre": 3, "titre": "Salaries",
-        "description": "Les salaries. Un salarie dont le matricule existe deja est ignore. Les entites doivent exister.",
+        "ordre": 3, "titre": "Salariés",
+        "description": "Les salariés. Un salarié dont le matricule existe déjà est ignoré. Les entités doivent exister.",
         "colonnes": [
-            col("matricule", False, "Matricule unique (recommande : sert de lien avec les autres fichiers)"),
+            col("matricule", False, "Matricule unique (recommandé : sert de lien avec les autres fichiers)"),
             col("nom", True, "Nom"),
-            col("prenom", True, "Prenom"),
+            col("prenom", True, "Prénom"),
             col("email", False, "Adresse e-mail"),
-            col("code_entite", False, "Code de l'entite (doit exister)"),
-            col("service", False, "Service ou departement"),
+            col("code_entite", False, "Code de l'entité (doit exister)"),
+            col("service", False, "Service ou département"),
             col("date_arrivee", False, "Date AAAA-MM-JJ"),
-            col("statut", False, "actif, sorti ou en_depart (actif par defaut)"),
+            col("statut", False, "actif, sorti ou en_depart (actif par défaut)"),
         ],
         "exemples": [
             ["E001", "Durand", "Claude", "claude.durand@exemple.fr", "SIEGE", "Comptabilité", "2026-09-01", "actif"],
@@ -105,19 +105,19 @@ SPECS: dict[str, dict] = {
         ],
     },
     "materiel": {
-        "ordre": 4, "titre": "Materiel",
-        "description": "Les actifs. Un numero de serie deja present est signale en erreur.",
+        "ordre": 4, "titre": "Matériel",
+        "description": "Les actifs. Un numéro de série déjà présent est signalé en erreur.",
         "colonnes": [
             col("identifiant_interne", False, "Identifiant interne unique (sert aux affectations)"),
             col("type", False, "PC portable, Smartphone, ..."),
             col("marque", False, "Marque"),
-            col("modele", False, "Modele"),
-            col("numero_serie", False, "Numero de serie (unique)"),
+            col("modele", False, "Modèle"),
+            col("numero_serie", False, "Numéro de série (unique)"),
             col("date_achat", False, "Date AAAA-MM-JJ"),
             col("fin_garantie", False, "Date AAAA-MM-JJ"),
             col("echeance_renouvellement", False, "Date AAAA-MM-JJ"),
-            col("statut", False, "stock, affecte, rendu... (stock par defaut)"),
-            col("code_entite", False, "Code de l'entite (doit exister)"),
+            col("statut", False, "stock, affecté, rendu... (stock par défaut)"),
+            col("code_entite", False, "Code de l'entité (doit exister)"),
             col("notes", False, "Notes libres"),
         ],
         "exemples": [
@@ -126,23 +126,23 @@ SPECS: dict[str, dict] = {
         ],
     },
     "affectations": {
-        "ordre": 5, "titre": "Affectations (qui detient quoi)",
-        "description": "Un salarie recoit tous ses actifs en une affectation. Salaries et actifs doivent exister, l'actif ne doit pas deja etre affecte.",
+        "ordre": 5, "titre": "Affectations (qui détient quoi)",
+        "description": "Un salarié reçoit tous ses actifs en une affectation. Salariés et actifs doivent exister, l'actif ne doit pas déjà être affecté.",
         "colonnes": [
-            col("matricule_utilisateur", True, "Matricule du salarie (doit exister)"),
+            col("matricule_utilisateur", True, "Matricule du salarié (doit exister)"),
             col("identifiant_interne_actif", True, "Identifiant interne de l'actif (doit exister)"),
             col("date_remise", False, "Date AAAA-MM-JJ"),
         ],
         "exemples": [["E001", "PC-0001", "2026-09-01"], ["E001", "TEL-0001", "2026-09-01"]],
     },
     "acces_applicatifs": {
-        "ordre": 6, "titre": "Acces applicatifs",
-        "description": "Les acces par salarie. Un acces deja present (meme salarie, meme application) est ignore.",
+        "ordre": 6, "titre": "Accès applicatifs",
+        "description": "Les accès par salarié. Un accès déjà présent (même salarié, même application) est ignoré.",
         "colonnes": [
-            col("matricule_utilisateur", True, "Matricule du salarie (doit exister)"),
+            col("matricule_utilisateur", True, "Matricule du salarié (doit exister)"),
             col("application", True, "Nom de l'application (doit exister)"),
-            col("acces", False, "oui ou non (oui par defaut)"),
-            col("note", False, "Precision libre (ex. profil, droits)"),
+            col("acces", False, "oui ou non (oui par défaut)"),
+            col("note", False, "Précision libre (ex. profil, droits)"),
         ],
         "exemples": [["E001", "ERP Gestion", "oui", "Utilisateur standard"], ["E001", "Messagerie", "oui", ""]],
     },
@@ -207,8 +207,8 @@ def _formula_row(rep: "Report", i: int, row: dict) -> bool:
     cols = row.get("__formule")
     if not cols:
         return False
-    rep.error(i, f"formule sans valeur enregistree (colonne : {cols}) : ouvrez le classeur dans Excel, "
-                 "enregistrez-le puis deposez-le de nouveau")
+    rep.error(i, f"formule sans valeur enregistrée (colonne : {cols}) : ouvrez le classeur dans Excel, "
+                 "enregistrez-le puis déposez-le de nouveau")
     return True
 
 
@@ -249,7 +249,7 @@ def _import_entites(rows, session, rep, scope):
             rep.error(i, "code et nom obligatoires")
             continue
         if code in existing:
-            rep.skip(i, f"entite deja presente : {code}")
+            rep.skip(i, f"entité déjà présente : {code}")
             continue
         code_parent = as_str(row.get("code_parent"))
         motif = motif_parent_invalide(code, code_parent, None, par_code)
@@ -278,7 +278,7 @@ def _import_applications(rows, session, rep, scope):
         if not ok:
             continue
         if (nom.lower(), entite_id) in existing:
-            rep.skip(i, f"application deja presente : {nom}")
+            rep.skip(i, f"application déjà présente : {nom}")
             continue
         session.add(Application(nom=nom, description=as_str(row.get("description")),
                                 entite_id=entite_id, actif=as_bool(row.get("actif"))))
@@ -296,11 +296,11 @@ def _import_utilisateurs(rows, session, rep, scope):
             continue
         nom, prenom = as_str(row.get("nom")), as_str(row.get("prenom"))
         if not nom or not prenom:
-            rep.error(i, "nom et prenom obligatoires")
+            rep.error(i, "nom et prénom obligatoires")
             continue
         matricule = as_str(row.get("matricule"))
         if matricule and matricule in existing_mat:
-            rep.skip(i, f"matricule deja present : {matricule}")
+            rep.skip(i, f"matricule déjà présent : {matricule}")
             continue
         ok, entite_id = _entite_ligne(rep, i, row, emap, scope)
         if not ok:
@@ -336,10 +336,10 @@ def _import_materiel(rows, session, rep, scope):
         sn = as_str(row.get("numero_serie"))
         ident = as_str(row.get("identifiant_interne"))
         if sn and sn in existing_sn:
-            rep.error(i, f"numero de serie deja present: {sn}")
+            rep.error(i, f"numéro de série déjà présent: {sn}")
             continue
         if ident and ident in existing_id:
-            rep.error(i, f"identifiant interne deja present: {ident}")
+            rep.error(i, f"identifiant interne déjà présent: {ident}")
             continue
         ok, entite_id = _entite_ligne(rep, i, row, emap, scope)
         if not ok:
@@ -388,14 +388,14 @@ def _import_affectations(rows, session, rep, scope):
             rep.error(i, "matricule_utilisateur et identifiant_interne_actif obligatoires")
             continue
         if mat not in users:
-            rep.error(i, f"salarie inconnu: {mat}")
+            rep.error(i, f"salarié inconnu: {mat}")
             continue
         if ident not in assets:
             rep.error(i, f"actif inconnu: {ident}")
             continue
         asset = assets[ident]
         if asset.statut == AssetStatus.affecte or ident in seen:
-            rep.error(i, f"actif deja affecte: {ident}")
+            rep.error(i, f"actif déjà affecté: {ident}")
             continue
         try:
             d = as_date(row.get("date_remise"))
@@ -421,7 +421,7 @@ def _import_affectations(rows, session, rep, scope):
             session.add(AssignmentAsset(assignment_id=assignment.id, asset_id=asset.id))
             rep.imported += 1
         for ligne, ident in g["lignes"]:
-            rep.created(ligne, f"{ident} remis a {mat}")
+            rep.created(ligne, f"{ident} remis à {mat}")
 
 
 def _import_acces(rows, session, rep, scope):
@@ -439,14 +439,14 @@ def _import_acces(rows, session, rep, scope):
             rep.error(i, "matricule_utilisateur et application obligatoires")
             continue
         if mat not in users:
-            rep.error(i, f"salarie inconnu: {mat}")
+            rep.error(i, f"salarié inconnu: {mat}")
             continue
         if app_nom not in apps:
             rep.error(i, f"application inconnue: {app_nom}")
             continue
         key = (users[mat].id, apps[app_nom].id)
         if key in existing:
-            rep.skip(i, f"acces deja present : {mat} / {app_nom}")
+            rep.skip(i, f"accès déjà présent : {mat} / {app_nom}")
             continue
         session.add(UserApplication(
             user_id=users[mat].id, application_id=apps[app_nom].id,
@@ -521,7 +521,7 @@ async def import_csv(
         raise HTTPException(413, f"Fichier trop volumineux (maximum {MAX_IMPORT_BYTES // 1024 // 1024} Mo)")
     digest = hashlib.sha256(raw).hexdigest()
     if attendu and attendu != digest:
-        raise HTTPException(409, "Le fichier a change depuis la simulation : relancez la simulation.")
+        raise HTTPException(409, "Le fichier a changé depuis la simulation : relancez la simulation.")
     if xlsx_io.is_xlsx(raw) or xlsx_io.is_legacy_office(raw):
         try:
             rows, headers, info = xlsx_io.read_xlsx(raw, MAX_IMPORT_ROWS)
@@ -544,9 +544,9 @@ async def import_csv(
     missing = [c["nom"] for c in spec["colonnes"] if c["obligatoire"] and c["nom"] not in headers]
     if missing:
         raise HTTPException(400, "Colonnes obligatoires absentes : " + ", ".join(missing)
-                            + ". Colonnes trouvees : " + (", ".join(headers) or "aucune"))
+                            + ". Colonnes trouvées : " + (", ".join(headers) or "aucune"))
     if not rows:
-        raise HTTPException(400, "Le fichier ne contient aucune ligne de donnees")
+        raise HTTPException(400, "Le fichier ne contient aucune ligne de données")
 
     rep = Report(kind, dry_run)
     rep.extra = {"sha256": digest, "colonnes_ignorees": [h for h in headers if h and h not in known], **info}
@@ -568,7 +568,7 @@ async def import_csv(
         session.rollback()
         audit(account.username, "import_refuse", target=kind,
               detail=f"lignes={rep.total} erreurs={rep.errors_total} sha256={digest[:12]}")
-        raise HTTPException(409, f"Import refuse : {rep.errors_total} ligne(s) en erreur. "
+        raise HTTPException(409, f"Import refusé : {rep.errors_total} ligne(s) en erreur. "
                                  "Corrigez le fichier puis relancez la simulation.")
     else:
         lot = import_undo.record(session, kind, account.username, digest, tracker, statuts)
@@ -612,7 +612,7 @@ def undo_import(lot_id: int, session: Session = Depends(get_session), account: A
     perimetre du compte (jamais d'annulation partielle)."""
     lot = _lot(session, lot_id)
     if lot.statut != "actif":
-        raise HTTPException(409, "Cet import est deja annule")
+        raise HTTPException(409, "Cet import est déjà annulé")
     if import_undo.hors_perimetre(session, lot, scope):
         audit(account.username, "import_annulation_refusee", target=f"lot/{lot.id}", status=409, detail=f"{lot.kind} : hors perimetre")
         raise HTTPException(409, import_undo.MOTIF_HORS_PERIMETRE)
@@ -620,7 +620,7 @@ def undo_import(lot_id: int, session: Session = Depends(get_session), account: A
     if plan["bloquants"]:
         audit(account.username, "import_annulation_refusee", target=f"lot/{lot.id}", status=409, detail=lot.kind)
         raise HTTPException(409, "Annulation impossible : " + " ; ".join(plan["bloquants"])
-                            + ". Ces elements sont deja utilises : annulez d'abord ce qui en depend, ou conservez-les.")
+                            + ". Ces éléments sont déjà utilisés : annulez d'abord ce qui en dépend, ou conservez-les.")
     result = import_undo.annuler(session, lot, account.username)
     audit(account.username, "import_annule", target=f"lot/{lot.id}", detail=f"{lot.kind} : {result['supprimes']} ligne(s) supprimee(s)")
     return {**result, "id": lot.id}

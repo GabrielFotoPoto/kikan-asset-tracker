@@ -125,7 +125,7 @@ def test_pool_epuise_renvoie_503_avec_retry_after(app_main, caplog):
     reponse = asyncio.run(app_main.pool_timeout_handler(requete, PoolTimeoutError("QueuePool limit reached")))
     assert reponse.status_code == 503
     assert reponse.headers["Retry-After"] == str(app_main.SURCHARGE_RETRY_AFTER_SEC)
-    assert b"surcharge" in reponse.body
+    assert b"surcharg" in reponse.body
     # Journal du conteneur : gabarit de la route, jamais le chemin reel (identifiant externe nominatif possible)
     assert "/v1/users/{id_externe}" in caplog.text and "alice" not in caplog.text
 

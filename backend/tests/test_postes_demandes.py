@@ -52,12 +52,12 @@ def test_motif_refuse(valeur):
 
 def test_message_acceptee_avec_code():
     m = message_traitement(demande(statut="acceptee", code_poste_cree="CHAUFFEUR-PL"))
-    assert m == 'Votre demande de poste "Chauffeur poids lourd" a ete acceptee : poste CHAUFFEUR-PL disponible dans la fiche salarie.'
+    assert m == 'Votre demande de poste "Chauffeur poids lourd" a \u00e9t\u00e9 accept\u00e9e : poste CHAUFFEUR-PL disponible dans la fiche salari\u00e9.'
 
 
 def test_message_refusee_avec_commentaire_sans_motif():
     m = message_traitement(demande(statut="refusee", commentaire="Utiliser Conducteur d'engins"))
-    assert m.endswith("a ete refusee. Commentaire : Utiliser Conducteur d'engins")
+    assert m.endswith("a \u00e9t\u00e9 refus\u00e9e. Commentaire : Utiliser Conducteur d'engins")
     assert "Nouveau site" not in m
 
 

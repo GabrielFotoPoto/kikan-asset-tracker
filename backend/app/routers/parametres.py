@@ -83,7 +83,7 @@ def _register(kind: str, model, usage_label: str) -> None:
         nom = _clean_name(data.nom)
         existant = homonyme(session, model, nom)
         if existant:
-            raise HTTPException(409, f"Deja present : {existant.nom}")
+            raise HTTPException(409, f"Déjà présent : {existant.nom}")
         obj = model(nom=nom, actif=data.actif)
         session.add(obj)
         session.commit()
@@ -96,11 +96,11 @@ def _register(kind: str, model, usage_label: str) -> None:
                     account: Account = Depends(get_current_account)):
         obj = session.get(model, item_id)
         if not obj:
-            raise HTTPException(404, "Element introuvable")
+            raise HTTPException(404, "Élément introuvable")
         nom = _clean_name(data.nom)
         other = homonyme(session, model, nom, obj)
         if other:
-            raise HTTPException(409, f"Deja present : {other.nom}")
+            raise HTTPException(409, f"Déjà présent : {other.nom}")
         old = obj.nom
         fields = changed_fields(obj, {"nom": nom, "actif": data.actif})
         obj.nom, obj.actif = nom, data.actif
@@ -125,10 +125,10 @@ def _register(kind: str, model, usage_label: str) -> None:
                     account: Account = Depends(get_current_account)):
         obj = session.get(model, item_id)
         if not obj:
-            raise HTTPException(404, "Element introuvable")
+            raise HTTPException(404, "Élément introuvable")
         refuse_delete(
-            "cet element", {usage_label: _usage(session, kind, obj.nom)},
-            "Desactivez-le plutot que de le supprimer, ou fusionnez-le avec un autre.",
+            "cet élément", {usage_label: _usage(session, kind, obj.nom)},
+            "Désactivez-le plutôt que de le supprimer, ou fusionnez-le avec un autre.",
         )
         nom = obj.nom
         if kind == "types":
@@ -140,7 +140,7 @@ def _register(kind: str, model, usage_label: str) -> None:
 
 
 _register("types", AssetType, "actif(s)")
-_register("services", Service, "salarie(s)")
+_register("services", Service, "salarié(s)")
 _register("categories-besoin", BesoinCategorie, "besoin(s)")
 
 
@@ -154,14 +154,14 @@ def set_gammes(item_id: int, data: GammesIn, session: Session = Depends(get_sess
     """Gammes proposees aux RH pour une categorie de besoin (ex. Normal, Pro, XL) ; liste vide = aucune gamme."""
     cat = session.get(BesoinCategorie, item_id)
     if not cat:
-        raise HTTPException(404, "Categorie introuvable")
+        raise HTTPException(404, "Catégorie introuvable")
     propres, vus = [], set()
     for g in data.gammes:
         g = re.sub(r"[\x00-\x1f\x7f\s]+", " ", g or "").strip()
         if not g:
             continue
         if len(g) > 40:
-            raise HTTPException(400, "Une gamme ne peut pas depasser 40 caracteres")
+            raise HTTPException(400, "Une gamme ne peut pas dépasser 40 caractères")
         if g.lower() not in vus:
             vus.add(g.lower())
             propres.append(g)
@@ -205,7 +205,7 @@ def set_cout(data: CoutIn, session: Session = Depends(get_session), account: Acc
     marque = re.sub(r"\s+", " ", data.marque or "").strip() or None
     modele = re.sub(r"\s+", " ", data.modele or "").strip() or None
     if bool(marque) != bool(modele):
-        raise HTTPException(400, "Une exception vise un modele precis : indiquez la marque et le modele (ou ni l'un ni l'autre)")
+        raise HTTPException(400, "Une exception vise un modèle précis : indiquez la marque et le modèle (ou ni l'un ni l'autre)")
     cle = (func.lower(CoutRemplacement.type) == type_.nom.lower(),
            func.lower(func.coalesce(CoutRemplacement.marque, "")) == (marque or "").lower(),
            func.lower(func.coalesce(CoutRemplacement.modele, "")) == (modele or "").lower())
@@ -228,7 +228,7 @@ def set_cout(data: CoutIn, session: Session = Depends(get_session), account: Acc
 def delete_cout(cout_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     cout = session.get(CoutRemplacement, cout_id)
     if not cout:
-        raise HTTPException(404, "Cout introuvable")
+        raise HTTPException(404, "Coût introuvable")
     session.delete(cout)
     session.commit()
     audit(account.username, "parametrage", target=f"couts/{cout_id}", detail="suppression : cout de remplacement")
@@ -263,7 +263,7 @@ def _merge(session: Session, account: Account, data: MergeIn, column, extra, lab
     cible = _clean_name(data.cible)
     sources = sorted({s for s in data.sources if s and s.strip()})
     if not sources:
-        raise HTTPException(400, "Aucune valeur a fusionner")
+        raise HTTPException(400, "Aucune valeur à fusionner")
     where = (column.in_(sources), *extra)
     n = count(session, Asset, *where)
     if data.apercu:
@@ -396,10 +396,10 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
     template = pdf_template.load_template(session)
     pdf = build_receipt(
         user={"nom": "Exemple", "prenom": "Alice", "matricule": "E0000"},
-        entite_nom="Entite d'exemple",
-        assets=[{"type": "PC portable", "marque": "Marque", "modele": "Modele", "numero_serie": "SN-EXEMPLE",
+        entite_nom="Entité d'exemple",
+        assets=[{"type": "PC portable", "marque": "Marque", "modele": "Modèle", "numero_serie": "SN-EXEMPLE",
                  "identifiant_interne": "PC-0000"}],
-        title="Apercu - accuse de remise de materiel (document factice, non signe)",
+        title="Aperçu - accusé de remise de matériel (document factice, non signé)",
         signataire="Alice Exemple",
         temoin="apercu",
         template=template,

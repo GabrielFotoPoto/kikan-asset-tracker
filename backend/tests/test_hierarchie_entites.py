@@ -55,7 +55,7 @@ def test_creation_sous_une_parente_existante(code_parent):
 
 
 def test_parente_inconnue_refusee_avec_le_seul_code_saisi():
-    assert motif_parent_invalide("NOUVELLE", "FANTOME", None, ARBRE) == "Entite parente inconnue : FANTOME"
+    assert motif_parent_invalide("NOUVELLE", "FANTOME", None, ARBRE) == "Entit\u00e9 parente inconnue : FANTOME"
 
 
 @pytest.mark.parametrize("own_id", [None, 2])

@@ -114,12 +114,12 @@ def _csv(rows: list[dict]) -> bytes:
 
 def _pdf(rows: list[dict], jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Detentions de materiel")
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Détentions de matériel")
     styles = feuille_de_styles()
     story = [
         *header_flowables(template, styles),
-        Paragraph("Detentions de materiel par salarie", styles["Title"]),
-        Paragraph(f"Edite le {jour} - {len(rows)} ligne(s)", styles["Normal"]),
+        Paragraph("Détentions de matériel par salarié", styles["Title"]),
+        Paragraph(f"Édité le {jour} - {len(rows)} ligne(s)", styles["Normal"]),
         Spacer(1, 6 * mm),
     ]
     data = [[label for _, label in COLUMNS]]

@@ -67,7 +67,7 @@ const carte = (page) => page.locator("section.carte-kikan");
 test("Carte : validation par la personne, double clic sans double ecriture, recu", async ({ page, playwright }) => {
   const { conf, prenom } = await preparerCreation(page, playwright);
   await page.goto(`/confirmations/${conf.id}`);
-  await expect(carte(page)).toContainText("Récapitulatif Kikan - Creation d'un salarie");
+  await expect(carte(page)).toContainText("Récapitulatif Kikan - Création d'un salarié");
   await expect(carte(page)).toContainText(prenom);
   await expect(carte(page)).toContainText("non renseigné");   // les champs vides sont montres
   await expect(carte(page)).toContainText(/Expire dans [45]:\d\d/);
@@ -113,7 +113,7 @@ test("Carte : refus avec signalement, contenu efface", async ({ page, playwright
 test("Carte : chaque valeur du recapitulatif isolee (<bdi>, unicode-bidi: isolate, pas de retour a la ligne force)", async ({ page, playwright }) => {
   const { conf, prenom } = await preparerCreation(page, playwright);
   await page.goto(`/confirmations/${conf.id}`);
-  const valeur = carte(page).getByRole("row").filter({ hasText: "Prenom" }).locator("bdi");
+  const valeur = carte(page).getByRole("row").filter({ hasText: "Prénom" }).locator("bdi");
   await expect(valeur).toHaveText(prenom);
   const style = await valeur.evaluate((e) => ({ bidi: getComputedStyle(e).unicodeBidi, blancs: getComputedStyle(e).whiteSpace, dir: e.dir }));
   expect(style).toEqual({ bidi: "isolate", blancs: "normal", dir: "auto" });
@@ -138,7 +138,7 @@ test("Carte de modification : tableau avant / apres, champs inchanges replies", 
   const conf = await simuler(page, playwright, ext, { ...donnees, email });
 
   await page.goto(`/confirmations/${conf.id}`);
-  await expect(carte(page)).toContainText("Completer une fiche salarie");
+  await expect(carte(page)).toContainText("Compléter une fiche salarié");
   const tableau = carte(page).getByRole("table").first();
   await expect(tableau.getByRole("columnheader", { name: "Avant" })).toBeVisible();
   await expect(tableau.getByRole("columnheader", { name: "Après" })).toBeVisible();
@@ -168,10 +168,10 @@ test("Carte de liaison : seuls les champs vides remplis sont des changements, le
   expect(conf.operation, "salarie retrouve par matricule").toBe("users.lier");
 
   await page.goto(`/confirmations/${conf.id}`);
-  await expect(carte(page)).toContainText("Lier une fiche salarie existante et completer les champs vides");
+  await expect(carte(page)).toContainText("Lier une fiche salarié existante et compléter les champs vides");
   const changes = carte(page).getByRole("table").first();
   await expect(changes.getByRole("row").filter({ hasText: "Identifiant externe" })).toContainText(ext);
-  await expect(changes.getByRole("row").filter({ hasText: "Entite" })).toContainText(ENTITE);   // vide : rempli
+  await expect(changes.getByRole("row").filter({ hasText: "Entité" })).toContainText(ENTITE);   // vide : rempli
   await expect(changes).not.toContainText("E-mail");   // deja renseigne : pas un changement
   await expect(carte(page)).toContainText("champ déjà renseigné, la fiche garde sa valeur");
   const ignoree = carte(page).getByRole("table").nth(1).getByRole("row").filter({ hasText: "E-mail" });
@@ -196,7 +196,7 @@ test("Clic refuse par le serveur (deja traitee ailleurs : 409) : message d'alert
   const reponse = page.waitForResponse((r) => r.url().endsWith(`/confirmations/${conf.id}/valider`));
   await bouton.click();
   expect((await reponse).status(), "second clic").toBe(409);
-  await expect(carte(page).getByRole("alert")).toContainText("deja ete traitee");
+  await expect(carte(page).getByRole("alert")).toContainText("déjà été traitée");
   await expect(carte(page)).toHaveAttribute("data-statut", "validee");
   await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
 });
@@ -209,7 +209,7 @@ test("A valider : liste sans donnee du salarie, badge, puis ouverture de la cart
   await expect(entree).toContainText(/\d/);
   await page.goto("/a-valider");
   const ligne = page.getByRole("row").filter({ has: page.locator(`a[href="/confirmations/${conf.id}"]`) });
-  await expect(ligne).toContainText("Creation d'un salarie");
+  await expect(ligne).toContainText("Création d'un salarié");
   await expect(ligne).toContainText(`Filiale fictive ${PASSAGE}`);
   await expect(page.locator("main")).not.toContainText(prenom);
   const ouvrir = ligne.getByRole("link", { name: /^Ouvrir la demande \S+ : Creation d'un salarie$/ });   // nom contextuel, sans le salarie

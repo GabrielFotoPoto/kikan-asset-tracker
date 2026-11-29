@@ -101,15 +101,15 @@ def refus_entite(portee: Portee, code: str | None, entite_id: int | None) -> str
     de scope.require_in_scope). Sans entite, la donnee ne serait visible que des comptes globaux : seul un compte global peut
     la creer."""
     if code and entite_id is None:
-        return f"entite inconnue: {code}"
+        return f"entité inconnue: {code}"
     if portee.allows(entite_id):
         return None
     if code:
-        return f"entite hors de votre perimetre: {code}"
-    return "code_entite obligatoire: une entite de votre perimetre est requise"
+        return f"entité hors de votre périmètre: {code}"
+    return "code_entite obligatoire: une entité de votre périmètre est requise"
 
 
-REFUS_ENTITE_PORTEE_LIMITEE = "creation d'entite reservee aux comptes a portee globale"
+REFUS_ENTITE_PORTEE_LIMITEE = "création d'entité réservée aux comptes à portée globale"
 
 
 def refus_creation_entite(portee: Portee) -> str | None:

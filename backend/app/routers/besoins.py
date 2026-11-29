@@ -116,7 +116,7 @@ def known_type(session: Session, nom: str) -> str:
     """Nom canonique d'une categorie de besoin active (liste Parametrage) : les RH ne creent pas de categories."""
     found = session.exec(select(BesoinCategorie).where(func.lower(BesoinCategorie.nom) == nom.lower(), BesoinCategorie.actif == True)).first()  # noqa: E712
     if not found:
-        raise HTTPException(400, "Categorie de besoin inconnue : choisissez une categorie de la liste")
+        raise HTTPException(400, "Catégorie de besoin inconnue : choisissez une catégorie de la liste")
     return found.nom
 
 
@@ -128,7 +128,7 @@ def known_gamme(session: Session, type_: str, gamme: str | None) -> str | None:
     for g in (cat.gammes if cat and cat.gammes else []):
         if g.lower() == gamme.lower():
             return g
-    raise HTTPException(400, "Gamme inconnue pour cette categorie : choisissez une gamme de la liste")
+    raise HTTPException(400, "Gamme inconnue pour cette catégorie : choisissez une gamme de la liste")
 
 
 def _out(session: Session, b: Besoin, users: dict[int, User] | None = None) -> dict:
@@ -269,7 +269,7 @@ def set_statut(besoin_id: int, data: StatutIn, session: Session = Depends(get_se
     if account.role == "rh" and b.statut != "demande":
         raise HTTPException(409, PRIS_EN_CHARGE)
     if data.statut == b.statut:
-        raise HTTPException(409, "Le besoin a deja ce statut")
+        raise HTTPException(409, "Le besoin a déjà ce statut")
     b.statut = data.statut
     b.traite_par = account.username
     b.maj_le = datetime.utcnow()
@@ -285,9 +285,9 @@ def settle(session: Session, besoin_ids: list[int], user_id: int, assignment_id:
     for bid in dict.fromkeys(besoin_ids):
         b = session.get(Besoin, bid)
         if not b or b.user_id != user_id:
-            raise HTTPException(400, "Besoin inconnu ou d'un autre salarie")
+            raise HTTPException(400, "Besoin inconnu ou d'un autre salarié")
         if b.statut not in OUVERTS:
-            raise HTTPException(409, f"Le besoin {bid} est deja clos")
+            raise HTTPException(409, f"Le besoin {bid} est déjà clos")
         b.statut, b.assignment_id, b.traite_par, b.maj_le = "satisfait", assignment_id, actor, datetime.utcnow()
         session.add(b)
         n += 1

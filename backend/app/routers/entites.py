@@ -61,7 +61,7 @@ def _check_parent(session: Session, code: str, parent_code: str | None, own_id: 
 def _visible(session: Session, scope: Scope, entite_id: int) -> Entite:
     obj = session.get(Entite, entite_id)
     if not obj or not scope.allows(obj.id):
-        raise HTTPException(404, "Entite introuvable")
+        raise HTTPException(404, "Entité introuvable")
     return obj
 
 
@@ -87,7 +87,7 @@ def create_entite(data: EntiteBase, session: Session = Depends(get_session), sco
     if motif_portee:
         raise HTTPException(403, motif_portee)
     values = _clean(data)
-    taken(session, Entite, Entite.code, values["code"], None, "Code d'entite", ci=False)
+    taken(session, Entite, Entite.code, values["code"], None, "Code d'entité", ci=False)
     _check_parent(session, values["code"], values["code_parent"], None)
     obj = Entite(**values)
     session.add(obj)
@@ -111,7 +111,7 @@ def update_entite(
     values = _clean(data)
     if values["code_parent"] != obj.code_parent:
         _exiger_parent_dans_portee(session, scope, values["code_parent"])
-    taken(session, Entite, Entite.code, values["code"], obj.id, "Code d'entite", ci=False)
+    taken(session, Entite, Entite.code, values["code"], obj.id, "Code d'entité", ci=False)
     _check_parent(session, values["code"], values["code_parent"], obj.id)
     fields = changed_fields(obj, values)
     old_code = obj.code
@@ -133,15 +133,15 @@ def update_entite(
 def delete_entite(entite_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     obj = _visible(session, scope, entite_id)
     refuse_delete(
-        "cette entite",
+        "cette entité",
         {
-            "salarie(s)": count(session, User, User.entite_id == obj.id),
+            "salarié(s)": count(session, User, User.entite_id == obj.id),
             "actif(s)": count(session, Asset, Asset.entite_id == obj.id),
             "application(s)": count(session, Application, Application.entite_id == obj.id),
             "charte(s)": count(session, Policy, Policy.entite_id == obj.id),
-            "entite(s) fille(s)": count(session, Entite, Entite.code_parent == obj.code),
+            "entité(s) fille(s)": count(session, Entite, Entite.code_parent == obj.code),
         },
-        "Desactivez l'entite (actif = non) plutot que de la supprimer.",
+        "Désactivez l'entité (actif = non) plutôt que de la supprimer.",
     )
     session.delete(obj)
     session.commit()

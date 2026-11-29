@@ -32,7 +32,7 @@ def refuse_delete(what: str, usages: dict[str, int], advice: str) -> None:
     """409 explicite si l'element est encore utilise ailleurs ; `usages` : libelle -> nombre."""
     used = [f"{n} {label}" for label, n in usages.items() if n]
     if used:
-        raise HTTPException(409, f"Suppression impossible : {what} est utilise(e) par {', '.join(used)}. {advice}")
+        raise HTTPException(409, f"Suppression impossible : {what} est utilisé(e) par {', '.join(used)}. {advice}")
 
 
 def taken(session: Session, model, field, value, exclude_id: int | None, label: str, *, ci: bool = True) -> None:
@@ -46,7 +46,7 @@ def taken(session: Session, model, field, value, exclude_id: int | None, label: 
     if exclude_id is not None:
         stmt = stmt.where(model.id != exclude_id)
     if session.exec(stmt).first():
-        raise HTTPException(409, f"{label} deja utilise : {value}")
+        raise HTTPException(409, f"{label} déjà utilisé : {value}")
 
 
 def changed_fields(obj, new: dict) -> list[str]:
