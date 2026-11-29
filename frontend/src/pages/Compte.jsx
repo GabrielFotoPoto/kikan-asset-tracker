@@ -46,10 +46,10 @@ export default function Compte() {
 
   return (
     <div>
-      <h2>Mon compte</h2>
+      <h1>Mon compte</h1>
       <div className="card">
         <p>Connecte en tant que <b>{user.username}</b> (role : {user.role}).</p>
-        <h3>Changer le mot de passe</h3>
+        <h2>Changer le mot de passe</h2>
         <MessageErreur>{err}</MessageErreur>
         {msg && <p className="muted">{msg}</p>}
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>

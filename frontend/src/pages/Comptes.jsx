@@ -133,7 +133,7 @@ export default function Comptes() {
 
   return (
     <div>
-      <h2>Comptes</h2>
+      <h1>Comptes</h1>
       <Feedback err={err} msg={msg} />
 
       {secret && (
@@ -158,7 +158,7 @@ export default function Comptes() {
       )}
 
       <div className="card">
-        <h3>Nouveau compte</h3>
+        <h2>Nouveau compte</h2>
         <form className="grid" onSubmit={create}>
           <label>Identifiant<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })}
                                   placeholder="prenom.nom" required /></label>

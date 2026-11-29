@@ -137,7 +137,7 @@ export default function App() {
               <div className="brand">
                 <img className="brand-icon" src={icone} alt="" />
                 <div>
-                  <h1>Kikan</h1>
+                  <div className="brand-nom">Kikan</div>
                   <div className="sub">Mon espace salarie</div>
                 </div>
               </div>
@@ -196,7 +196,7 @@ export default function App() {
             <div className="brand">
               <img className="brand-icon" src={icone} alt="" />
               <div>
-                <h1>Kikan</h1>
+                <div className="brand-nom">Kikan</div>
                 <div className="sub">Suivi des actifs</div>
               </div>
             </div>

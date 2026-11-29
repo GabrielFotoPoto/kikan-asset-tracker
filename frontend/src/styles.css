@@ -80,7 +80,7 @@ a { color: var(--link); text-decoration: none; }
   padding: 20px 14px;
   flex-shrink: 0;
 }
-.sidebar h1 { font-size: 22px; margin: 0 0 4px; }
+.sidebar .brand-nom { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
 .sidebar .sub { font-size: 12px; opacity: 0.75; margin-bottom: 24px; }
 .sidebar nav a {
   display: block;
@@ -91,7 +91,10 @@ a { color: var(--link); text-decoration: none; }
 }
 .sidebar nav a.active, .sidebar nav a:hover { background: rgba(255, 255, 255, 0.15); }
 .main { flex: 1; padding: 28px 32px; max-width: 1100px; }
-h2 { margin-top: 0; }
+/* Un h1 par page (le titre de la page, plus le logo) ; tailles d'avant conservees : h1 de page = ancien h2, etc. */
+.main h1 { font-size: 1.5em; margin: 0 0 0.83em; }
+.main h2 { font-size: 1.17em; margin: 1em 0; }
+.main h3 { font-size: 1em; margin: 1.33em 0; }
 .card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -391,7 +394,7 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .badge.warn { padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 0; background: var(--warn-bg); color: var(--warn); }
 .panneau-confirmation { border-color: var(--brand); }
 .panneau-constat { border-color: var(--warn-line); }
-.panneau-constat h3, .panneau-confirmation h3 { margin-top: 0; margin-bottom: 6px; }
+.panneau-constat h2, .panneau-confirmation h2 { margin-top: 0; margin-bottom: 6px; }
 .constat-bloc { margin-bottom: 12px; }
 .constat-actifs { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .constat-choix { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
@@ -399,7 +402,7 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .constat-consent { flex-direction: row; align-items: flex-start; gap: 8px; margin-bottom: 16px; font-size: 14px; color: var(--ink); }
 .constat-consent input { margin-top: 3px; }
 .bloc-non-restitues { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
-.bloc-non-restitues h4 { margin: 0 0 8px; font-size: 15px; }
+.bloc-non-restitues h3 { margin: 0 0 8px; font-size: 15px; }
 .btn-petit { font-size: 13px; padding: 5px 10px; }
 .entete-parcours { justify-content: space-between; align-items: flex-end; }
 .entete-carte { justify-content: space-between; align-items: center; }

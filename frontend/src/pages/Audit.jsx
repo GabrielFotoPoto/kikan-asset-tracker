@@ -92,12 +92,12 @@ export default function Audit() {
   };
 
   if (user.role !== "informatique") {
-    return <div><h2>Journal d'audit</h2><p className="muted">Reserve au role informatique.</p></div>;
+    return <div><h1>Journal d'audit</h1><p className="muted">Reserve au role informatique.</p></div>;
   }
 
   return (
     <div>
-      <h2>Journal d'audit</h2>
+      <h1>Journal d'audit</h1>
       <Feedback err={err} />
       <div className="card">
         <form className="row" onSubmit={filtrer}>

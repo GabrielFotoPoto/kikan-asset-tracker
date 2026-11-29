@@ -48,7 +48,7 @@ export default function ForcePassword({ user, onDone, onLogout }) {
   return (
     <div className="login-wrap">
       <form className="card login" onSubmit={submit}>
-        <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
+        <h1 className="login-titre">Kikan</h1>
         <p style={{ marginTop: 0 }}>
           Bonjour <b>{user.username}</b>. Votre mot de passe est provisoire : choisissez-en un nouveau pour continuer.
         </p>

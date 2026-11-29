@@ -89,8 +89,8 @@ export default function DepartParcours() {
     }
   }, [clotureOpen]);
 
-  if (err) return <div><h2>Parcours de depart</h2><ErrorState message={err} onRetry={load} /></div>;
-  if (!data) return <div><h2>Parcours de depart</h2><Loading label="Chargement du parcours" /></div>;
+  if (err) return <div><h1>Parcours de depart</h1><ErrorState message={err} onRetry={load} /></div>;
+  if (!data) return <div><h1>Parcours de depart</h1><Loading label="Chargement du parcours" /></div>;
 
   const s = data.salarie;
   const mats = data.materiel_a_recuperer || [];
@@ -166,7 +166,7 @@ export default function DepartParcours() {
     <div>
       <div className="row entete-parcours">
         <div>
-          <h2 className="mb4">Depart de {s.prenom} {s.nom}</h2>
+          <h1 className="mb4">Depart de {s.prenom} {s.nom}</h1>
           <p className="muted m0">
             {[s.service, s.date_sortie ? `sortie prevue le ${formaterDate(s.date_sortie)}` : "aucune date de sortie declaree", `statut ${s.statut}`].filter(Boolean).join(" - ")}
           </p>
@@ -186,7 +186,7 @@ export default function DepartParcours() {
             if (e.key === "Escape" && !busyCloture) fermerCloture();
           }}
         >
-          <h3 id="titre-cloture">Cloturer le depart de {s.prenom} {s.nom} ?</h3>
+          <h2 id="titre-cloture">Cloturer le depart de {s.prenom} {s.nom} ?</h2>
           <p className="muted constat-bloc">
             Ce salarie ne detient plus aucun materiel. La cloture passera definitivement son statut a Sorti.
           </p>
@@ -212,7 +212,7 @@ export default function DepartParcours() {
             if (e.key === "Escape" && !busyConstat) fermerConstat();
           }}
         >
-          <h3 id="titre-constat">Constat de non-restitution (informatique seule)</h3>
+          <h2 id="titre-constat">Constat de non-restitution (informatique seule)</h2>
           <p className="muted constat-bloc">
             Action exceptionnelle constatee pour un salarie parti avec du materiel qui ne sera pas recupere. L'actif passe au statut non restitue et sort des renouvellements.
           </p>
@@ -294,7 +294,7 @@ export default function DepartParcours() {
       <div className="deux-colonnes">
         <div className="card">
           <div className="row entete-carte">
-            <h3 className="m0">Materiel a recuperer ({mats.length})</h3>
+            <h2 className="m0">Materiel a recuperer ({mats.length})</h2>
             {peutConstater && !constatOpen && (
               <button type="button" className="ghost btn-petit" ref={btnConstatRef} onClick={ouvrirConstat}>
                 Constater une non-restitution...
@@ -320,7 +320,7 @@ export default function DepartParcours() {
 
           {user.role === "informatique" && nr.length > 0 && (
             <div className="bloc-non-restitues">
-              <h4>Materiel(s) non restitue(s) ({nr.length})</h4>
+              <h3>Materiel(s) non restitue(s) ({nr.length})</h3>
               <ul className="liste-simple">
                 {nr.map((a) => (
                   <li key={a.id}>

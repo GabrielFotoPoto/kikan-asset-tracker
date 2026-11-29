@@ -98,14 +98,14 @@ export default function MesTickets() {
   return (
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <h2 style={{ margin: 0 }}>Mes tickets</h2>
+        <h1 style={{ margin: 0 }}>Mes tickets</h1>
         <button onClick={() => setShowForm((s) => !s)}>{showForm ? "Fermer" : "+ Ouvrir un ticket"}</button>
       </div>
       <Feedback err={err} />
 
       {showForm && (
         <div className="card">
-          <h3>Ouvrir un ticket</h3>
+          <h2>Ouvrir un ticket</h2>
           <p className="muted">Ne saisissez jamais de mot de passe ni de donnee personnelle non necessaire.</p>
           <form className="grid" onSubmit={submit}>
             <label>Nature de la demande

@@ -28,7 +28,7 @@ const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" 
 function Repartition({ titre, items, cle, label }) {
   return (
     <div className="card">
-      <h3>{titre}</h3>
+      <h2>{titre}</h2>
       {items.length === 0 ? <p className="muted">Aucune echeance.</p> : (
         <div className="table-scroll"><table>
           <thead><tr><th>{label}</th><th>Materiels</th><th>Budget estime</th><th>Sans estimation</th></tr></thead>
@@ -98,7 +98,7 @@ export default function Previsions() {
   );
 
   if (!p) return (
-    <div><h2>Previsions de renouvellement</h2>{filtres}
+    <div><h1>Previsions de renouvellement</h1>{filtres}
       {err ? <ErrorState message={err} onRetry={() => { setErr(null); api.get(query("json")).then(setP).catch((e) => setErr(e.message)); }} /> : <Loading />}</div>
   );
   const t = p.total;
@@ -106,7 +106,7 @@ export default function Previsions() {
 
   return (
     <div>
-      <h2>Previsions de renouvellement</h2>
+      <h1>Previsions de renouvellement</h1>
       <Feedback err={err} />
       {filtres}
       <div className="tiles">
@@ -123,7 +123,7 @@ export default function Previsions() {
       )}
 
       <div className="card">
-        <h3>Par mois</h3>
+        <h2>Par mois</h2>
         <div className="table-scroll"><table>
           <thead><tr><th>Mois</th><th>Materiels</th><th>Budget estime</th><th></th></tr></thead>
           <tbody>
@@ -144,7 +144,7 @@ export default function Previsions() {
       <Repartition titre="Par entite" items={p.par_entite} cle="entite" label="Entite" />
 
       <div className="card">
-        <h3>Detail des materiels a renouveler</h3>
+        <h2>Detail des materiels a renouveler</h2>
         {p.items.length === 0 ? <p className="muted">Aucune echeance sur la periode.</p> : (
           <div className="table-scroll"><table>
             <thead><tr><th>Echeance</th><th>Entite</th><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>Cout estime</th></tr></thead>

@@ -66,7 +66,7 @@ export default function Dashboard() {
 
   return (
     <div>
-      <h2>Tableau de bord</h2>
+      <h1>Tableau de bord</h1>
       <Feedback err={err} />
       {backup?.alerte && (
         <div className="card" role="alert">
@@ -93,7 +93,7 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>Departs a suivre</h3>
+        <h2>Departs a suivre</h2>
         {sortants.length === 0 ? (
           <p className="muted">Aucun depart en cours.</p>
         ) : (

@@ -44,7 +44,7 @@ export default function SsoReturn({ onLogin }) {
   return (
     <div className="login-wrap">
       <div className="card login">
-        <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
+        <h1 className="login-titre">Kikan</h1>
         {err ? (
           <>
             <MessageErreur>{err}</MessageErreur>

@@ -43,17 +43,17 @@ export default function APropos() {
       .finally(() => setVerif(false));
   };
 
-  if (err) return <div><h2>A propos</h2><MessageErreur>{err}</MessageErreur></div>;
-  if (!d) return <div><h2>A propos</h2><p className="muted">Chargement...</p></div>;
+  if (err) return <div><h1>A propos</h1><MessageErreur>{err}</MessageErreur></div>;
+  if (!d) return <div><h1>A propos</h1><p className="muted">Chargement...</p></div>;
 
   return (
     <div>
-      <h2 style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <h1 style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <img src="/icon-192.png" alt="" width={40} height={40} style={{ borderRadius: 8 }} />A propos de {d.application}
-      </h2>
+      </h1>
 
       <div className="card">
-        <h3>Version</h3>
+        <h2>Version</h2>
         {d.developpement ? (
           <p><strong>Version de developpement</strong>{" "}
             <span className="muted">(construction locale : le numero de version n'est renseigne que sur les images publiees)</span></p>
@@ -104,7 +104,7 @@ export default function APropos() {
       </div>
 
       <div className="card">
-        <h3>Licence et auteur</h3>
+        <h2>Licence et auteur</h2>
         <p>{d.copyright}.</p>
         <p>
           Logiciel libre distribue sous licence <strong>{d.licence.nom}</strong>.{" "}
@@ -118,7 +118,7 @@ export default function APropos() {
       </div>
 
       <div className="card">
-        <h3>Composants et licences tierces</h3>
+        <h2>Composants et licences tierces</h2>
         <table>
           <thead><tr><th>Composant</th><th>Role</th><th>Version</th><th>Licence</th></tr></thead>
           <tbody>

@@ -100,7 +100,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
   return (
     <>
       <div className="card">
-        <h3>Periode de revue des droits d'acces</h3>
+        <h2>Periode de revue des droits d'acces</h2>
         <p className="muted" style={{ marginTop: 0 }}>
           Intervalle maximal entre deux revues completes des droits d'acces (ISO 27001, A.5.18), a fixer selon votre SMSI.
           L'echeance se calcule a partir de la cloture de la derniere revue complete (toutes entites, toutes les applications a periode globale), en mois calendaires.
@@ -124,7 +124,7 @@ export default function ParametresRevue({ setErr, setMsg }) {
         </div>
       </div>
       <div className="card">
-        <h3>Historique des modifications</h3>
+        <h2>Historique des modifications</h2>
         <p className="muted" style={{ marginTop: 0 }}>Extrait du journal d'audit (5 dernieres modifications de ce reglage). Le journal complet est dans Administration, Journal d'audit.</p>
         {data.historique.length === 0 ? <p className="muted">Aucune modification : la periode par defaut s'applique.</p> : (
           <table>

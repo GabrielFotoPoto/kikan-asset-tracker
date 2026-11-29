@@ -47,7 +47,7 @@ export default function Stockage() {
   useEffect(() => { if (user.role === "informatique") load(); }, []);
 
   if (user.role !== "informatique") {
-    return <div><h2>Stockage des documents</h2><p className="muted">Reserve au role informatique.</p></div>;
+    return <div><h1>Stockage des documents</h1><p className="muted">Reserve au role informatique.</p></div>;
   }
 
   const run = async (fn) => {
@@ -69,12 +69,12 @@ export default function Stockage() {
 
   return (
     <div>
-      <h2>Stockage des documents</h2>
+      <h1>Stockage des documents</h1>
       <Feedback err={err} />
 
       {status && (
         <div className="card">
-          <h3>Stockage actif : {LABELS[status.active] || status.active}</h3>
+          <h2>Stockage actif : {LABELS[status.active] || status.active}</h2>
           <p className="muted">
             Les PDF scelles sont ranges par annee (AAAA/). La configuration se fait dans le fichier .env
             du serveur (KIKAN_STORAGE_BACKEND et variables associees), jamais dans l'interface.
@@ -111,7 +111,7 @@ export default function Stockage() {
       )}
 
       <div className="card">
-        <h3>Actions</h3>
+        <h2>Actions</h2>
         <div className="row">
           <button onClick={doTest} disabled={busy}>Tester la connexion</button>
           <button className="ghost" onClick={doSync} disabled={busy || pending === 0}>
@@ -152,7 +152,7 @@ export default function Stockage() {
 
       {pj && (
         <div className="card">
-          <h3>Stockage des pieces jointes : {LABELS[pj.active] || pj.active}</h3>
+          <h2>Stockage des pieces jointes : {LABELS[pj.active] || pj.active}</h2>
           <p className="muted">
             Configure independamment par <code>KIKAN_ATTACHMENTS_BACKEND</code> et <code>KIKAN_ATTACHMENTS_*</code> dans le fichier .env
             (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilise : <strong>{fmtMio(pj.volume_octets)}</strong> / <strong>{fmtMio(pj.plafond_octets)}</strong> ({pj.total} fichier(s)).

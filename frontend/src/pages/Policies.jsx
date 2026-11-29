@@ -99,7 +99,7 @@ export default function Policies() {
 
   return (
     <div>
-      <h2>Chartes informatiques</h2>
+      <h1>Chartes informatiques</h1>
       <p className="muted">
         Une charte globale s'applique a toutes les entites ; une entite peut avoir la sienne. A la remise, la charte de
         l'entite du salarie est jointe d'office (sinon celle de l'entite parente, sinon la charte globale). Pour mettre
@@ -109,7 +109,7 @@ export default function Policies() {
 
       {writable && (
         <div className="card">
-          <h3>Deposer une charte</h3>
+          <h2>Deposer une charte</h2>
           <form className="grid" onSubmit={startUpload}>
             <label>Portee
               <select value={entiteId} onChange={(e) => { setEntiteId(e.target.value); setConfirm(null); }}>
@@ -144,7 +144,7 @@ export default function Policies() {
       )}
 
       <div className="card">
-        <h3>Chartes deposees</h3>
+        <h2>Chartes deposees</h2>
         {items.length === 0 && <p className="muted">Aucune charte deposee : les remises sont signees sans charte.</p>}
         {items.length > 0 && (
           <table>
@@ -180,14 +180,14 @@ export default function Policies() {
 
       {previewed && (
         <div className="card">
-          <h3>Apercu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))</h3>
+          <h2>Apercu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))</h2>
           <p className="muted">Empreinte SHA-256 : {previewed.sha256}</p>
           <PolicyViewer policyId={previewed.id} nbPages={previewed.nb_pages} />
         </div>
       )}
 
       <div className="card">
-        <h3>Charte appliquee a chaque entite</h3>
+        <h2>Charte appliquee a chaque entite</h2>
         <table>
           <thead><tr><th>Entite</th><th>Charte jointe a la remise</th></tr></thead>
           <tbody>

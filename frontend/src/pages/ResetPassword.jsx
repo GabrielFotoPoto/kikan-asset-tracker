@@ -47,7 +47,7 @@ export default function ResetPassword() {
   return (
     <div className="login-wrap">
       <div className="card login">
-        <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
+        <h1 className="login-titre">Kikan</h1>
         <p className="muted" style={{ marginTop: 0 }}>Nouveau mot de passe</p>
         {done ? (
           <>

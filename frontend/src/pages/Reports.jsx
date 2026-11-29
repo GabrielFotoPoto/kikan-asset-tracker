@@ -41,7 +41,7 @@ export default function Reports() {
 
   return (
     <div>
-      <h2>Rapports - detentions a l'instant T</h2>
+      <h1>Rapports - detentions a l'instant T</h1>
       <Feedback err={err} />
       <div className="card">
         <div className="row">

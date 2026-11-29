@@ -91,6 +91,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
   return (
     <>
     <div className="card">
+      <h2>Referentiel des postes</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Postes proposes dans la fiche salarie. Liste propre a cette installation : Kikan est livre sans poste.
         Liste fermee : un poste absent de la liste se demande (voir Demandes d'ajout), il n'est jamais cree a la saisie ni par l'API.

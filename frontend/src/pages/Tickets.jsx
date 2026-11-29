@@ -180,7 +180,7 @@ export default function Tickets() {
   return (
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <h2 style={{ margin: 0 }}>Tickets</h2>
+        <h1 style={{ margin: 0 }}>Tickets</h1>
         <button onClick={() => setShowForm((s) => !s)}>{showForm ? "Fermer le formulaire" : "+ Nouveau ticket"}</button>
       </div>
 
@@ -217,7 +217,7 @@ export default function Tickets() {
 
       {showForm && (
         <div className="card">
-          <h3>Nouveau ticket (saisie informatique)</h3>
+          <h2>Nouveau ticket (saisie informatique)</h2>
           <p className="muted">Ne saisissez ni mot de passe ni donnee personnelle non necessaire.</p>
           <form className="grid" onSubmit={submit}>
             <label>Nature

@@ -207,11 +207,11 @@ export default function Users() {
 
   return (
     <div>
-      <h2>Utilisateurs</h2>
+      <h1>Utilisateurs</h1>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h3>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entree)"}</h3>
+        <h2>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entree)"}</h2>
         <form className="grid" onSubmit={submit}>
           <label>Matricule<input ref={premierChamp} value={form.matricule} onChange={(e) => setForm({ ...form, matricule: e.target.value })} /></label>
           <label>Acronyme (3 lettres)
@@ -309,7 +309,7 @@ export default function Users() {
         {portailRes && (
           <div className="card" role="status">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ margin: 0 }}>Comptes portail crees ({portailRes.crees.length})</h3>
+              <h2 style={{ margin: 0 }}>Comptes portail crees ({portailRes.crees.length})</h2>
               <button type="button" className="ghost" onClick={() => setPortailRes(null)}>Fermer</button>
             </div>
             <p className="muted">Les mots de passe provisoires ne sont affiches qu'une seule fois et doivent etre changes a la premiere connexion.</p>

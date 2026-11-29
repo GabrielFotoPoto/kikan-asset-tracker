@@ -108,13 +108,13 @@ export default function Assignments() {
 
   return (
     <div>
-      <h2>Remises de materiel</h2>
+      <h1>Remises de materiel</h1>
       <Feedback err={err} />
       {msg && <p className="muted">{msg}</p>}
 
       {writable && (
       <div className="card">
-        <h3>Nouvelle remise</h3>
+        <h2>Nouvelle remise</h2>
         <form onSubmit={create}>
           <label style={{ maxWidth: 360 }}>Salarie
             <select value={userId} onChange={(e) => setUserId(e.target.value)}>
@@ -155,7 +155,7 @@ export default function Assignments() {
       )}
 
       <div className="card">
-        <h3>Affectations</h3>
+        <h2>Affectations</h2>
         <table>
           <thead><tr>
             {COLONNES.map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}

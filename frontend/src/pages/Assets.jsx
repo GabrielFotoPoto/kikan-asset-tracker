@@ -259,13 +259,13 @@ export default function Assets() {
   return (
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-        <h2>Materiel</h2>
+        <h1>Materiel</h1>
         {user.role === "informatique" && <Link to="/import" style={{ fontSize: "0.9em" }}>Importer un fichier</Link>}
       </div>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h3>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h3>
+        <h2>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
         <form className="grid" onSubmit={submit}>
           <label>Id interne<input ref={premierChamp} value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
           <div className="champ">

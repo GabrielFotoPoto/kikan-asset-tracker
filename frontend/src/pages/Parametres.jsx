@@ -152,7 +152,7 @@ function Gammes({ setErr, setMsg }) {
   };
   return (
     <div className="card">
-      <h3>Gammes proposees aux RH</h3>
+      <h2>Gammes proposees aux RH</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Quand les RH cochent une categorie a l'arrivee d'un salarie, elles peuvent preciser une gamme parmi celles-ci (10 au plus par categorie,
         separees par des virgules). Exemples : <i>Normal, Pro, XL</i> pour un smartphone Apple ; <i>Standard, Haut de gamme</i> pour un PC portable.
@@ -472,7 +472,7 @@ function PdfTemplate({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Logo</h3>
+        <h2>Logo</h2>
         <p className="muted" style={{ marginTop: 0 }}>PNG ou JPEG, 300 Ko et 1000 x 400 pixels au maximum. L'image est controlee et re-encodee par le serveur.</p>
         {logo && <img src={logo} alt="Logo actuel" style={{ maxWidth: 260, maxHeight: 100, display: "block", marginBottom: 10, background: "#fff", border: "1px solid var(--line)" }} />}
         <div className="row">
@@ -482,7 +482,7 @@ function PdfTemplate({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Apercu</h3>
+        <h2>Apercu</h2>
         <p className="muted" style={{ marginTop: 0 }}>Exemplaire factice, non signe, avec le modele enregistre.</p>
         {apercu && <img src={apercu} alt="Apercu de l'accuse" className="policy-page" style={{ maxWidth: 520, margin: "0 0 10px" }} />}
         <button className="ghost" onClick={() => downloadFile("/parametres/pdf/apercu?format=pdf", "apercu.pdf")}>Telecharger l'apercu en PDF</button>
@@ -500,7 +500,7 @@ function Etat({ setErr }) {
   return (
     <div>
       <div className="card">
-        <h3>Certificat de scellement</h3>
+        <h2>Certificat de scellement</h2>
         <table>
           <tbody>
             <tr><td>Sujet</td><td>{c.sujet}</td></tr>
@@ -516,7 +516,7 @@ function Etat({ setErr }) {
         </table>
       </div>
       <div className="card">
-        <h3>Reglages de deploiement</h3>
+        <h2>Reglages de deploiement</h2>
         <table>
           <tbody>
             <tr><td>Signature manuscrite obligatoire</td><td>{etat.signature_manuscrite_obligatoire ? "oui" : "non (simple confirmation acceptee)"}</td></tr>
@@ -578,7 +578,7 @@ function AuthSso({ setErr, setMsg }) {
   return (
     <div>
       <div className="card">
-        <h3>Etat de la connexion Microsoft 365</h3>
+        <h2>Etat de la connexion Microsoft 365</h2>
         <p>
           <span className={data.actif ? "badge ok" : "badge"}>{data.actif ? "SSO active" : "SSO desactive"}</span>{" "}
           <span className={c.configure ? "badge ok" : "badge bad"}>{c.configure ? "environnement configure" : "environnement incomplet"}</span>
@@ -598,7 +598,7 @@ function AuthSso({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Reglages</h3>
+        <h2>Reglages</h2>
         <form className="grid" onSubmit={(e) => { e.preventDefault(); run(() => api.put("/auth/sso/admin/reglages", { ...form, ttl: Number(form.ttl) }), "Reglages enregistres."); }}>
           <label>Connexion par mot de passe (SSO actif)
             <select value={form.mode_local} onChange={set("mode_local")}>
@@ -622,7 +622,7 @@ function AuthSso({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Tests et activation</h3>
+        <h2>Tests et activation</h2>
         <div className="row" style={{ marginBottom: 12 }}>
           <button className="ghost" disabled={!c.configure} onClick={() => run(() => api.post("/auth/sso/admin/tester-config", {}), (r) => `Configuration valide : ${r.cles} cle(s) de signature trouvee(s).`)}>
             Tester la configuration
@@ -701,7 +701,7 @@ function AuthLdap({ setErr, setMsg }) {
 
   return (
     <div className="card">
-      <h3>Annuaire Active Directory local (LDAP / LDAPS)</h3>
+      <h2>Annuaire Active Directory local (LDAP / LDAPS)</h2>
       <p>
         <span className={data.actif ? "badge ok" : "badge"}>{data.actif ? "LDAP active" : "LDAP desactive"}</span>{" "}
         <span className={c.configure ? "badge ok" : "badge bad"}>{c.configure ? "environnement configure" : "environnement incomplet"}</span>
@@ -778,7 +778,7 @@ function Courriel({ setErr, setMsg }) {
   return (
     <div>
       <div className="card">
-        <h3>Serveur de messagerie (SMTP)</h3>
+        <h2>Serveur de messagerie (SMTP)</h2>
         <p className="muted">
           Kikan n'embarque aucun serveur de messagerie : indiquez celui de votre entreprise. Un serveur interne sans
           authentification ni chiffrement est possible (securite « aucune ») ; preferez STARTTLS ou SSL des qu'il les propose.
@@ -807,7 +807,7 @@ function Courriel({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Rappels automatiques</h3>
+        <h2>Rappels automatiques</h2>
         <p className="muted">
           Un recapitulatif par personne et par jour, a l'heure choisie. L'informatique et l'adresse de liste recoivent tout ; une RH
           ne recoit que les salaries de son perimetre. Un rappel deja envoye n'est renvoye qu'a l'echeance de relance.
@@ -833,7 +833,7 @@ function Courriel({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Rapport mensuel</h3>
+        <h2>Rapport mensuel</h2>
         <p className="muted">
           Un recapitulatif du parc, des remises et restitutions du mois, du materiel non restitue et des renouvellements, envoye a
           l'informatique et a l'adresse de liste, avec un lien vers les rapports de Kikan.
@@ -872,7 +872,7 @@ function Courriel({ setErr, setMsg }) {
 
       {apercu && (
         <div className="card">
-          <h3>Apercu des envois</h3>
+          <h2>Apercu des envois</h2>
           {apercu.rappels.length === 0 ? <p className="muted">Aucun rappel a envoyer pour le moment.</p> : (
             <table>
               <thead><tr><th>Destinataire</th><th>Renouvellements</th><th>Departs</th><th>Non restitue</th><th>Besoins</th><th>Purge RGPD</th><th>Revue des acces</th></tr></thead>
@@ -982,7 +982,7 @@ function JetonsApi({ setErr, setMsg }) {
     <div>
       {secret && (
         <div className="card" role="alert">
-          <h3>Jeton « {secret.nom} »</h3>
+          <h2>Jeton « {secret.nom} »</h2>
           <p>Copiez-le maintenant : il ne sera <strong>plus jamais affiche</strong> (Kikan n'en garde que l'empreinte).</p>
           <p><code style={{ wordBreak: "break-all", fontSize: 15 }}>{secret.jeton}</code></p>
           <div className="row">
@@ -993,7 +993,7 @@ function JetonsApi({ setErr, setMsg }) {
       )}
 
       <div className="card">
-        <h3>Jetons d'acces a l'API</h3>
+        <h2>Jetons d'acces a l'API</h2>
         <p className="muted">
           Un jeton permet a un outil externe (inventaire, script...) d'envoyer du materiel et des salaries vers Kikan par
           l'API <code>/api/v1</code>, sans compte humain. Droits et perimetre limites, expiration obligatoire, revocable a tout
@@ -1189,7 +1189,7 @@ function TicketsSettings({ setErr, setMsg }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="card">
-        <h3>Cloture automatique et delais cibles indicatifs</h3>
+        <h2>Cloture automatique et delais cibles indicatifs</h2>
         <p className="muted">Les delais cibles sont en heures calendaires (indicatifs). La cloture automatique (0 = desactivee) ne s'applique jamais aux tickets de securite.</p>
         <form className="grid" onSubmit={saveCfg}>
           <label>Cloture automatique apres resolution (jours, 0 = desactivee)
@@ -1218,7 +1218,7 @@ function TicketsSettings({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Catalogue des natures de tickets</h3>
+        <h2>Catalogue des natures de tickets</h2>
         <table>
           <thead><tr><th>Code</th><th>Libelle</th><th>Auto-securite</th><th>Actif</th></tr></thead>
           <tbody>
@@ -1262,7 +1262,7 @@ export default function Parametres() {
 
   return (
     <div>
-      <h2>Parametrage</h2>
+      <h1>Parametrage</h1>
       <div className="row" style={{ marginBottom: 14 }}>
         {TABS.map(([k, label]) => <button key={k} className={tab === k ? "" : "ghost"} onClick={() => go(k)}>{label}</button>)}
       </div>
