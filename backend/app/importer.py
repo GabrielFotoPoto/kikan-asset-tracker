@@ -15,10 +15,19 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Helpers de parsing CSV pour l'import (reprise de l'existant)."""
+"""Helpers de parsing CSV pour l'import (reprise de l'existant) et regles de perimetre de l'import (fonctions pures)."""
 import csv
 import io
+from collections.abc import Iterable
 from datetime import date
+from typing import Protocol
+
+
+class Portee(Protocol):
+    """Ce que l'import utilise de app.scope.Scope (non importe ici : app.scope charge l'authentification)."""
+    globale: bool
+
+    def allows(self, entite_id: int | None) -> bool: ...
 
 
 def decode_text(raw: bytes) -> tuple[str, str]:
@@ -67,3 +76,24 @@ def as_date(value):
 def as_str(value):
     value = (value or "").strip()
     return value or None
+
+
+def refus_entite(portee: Portee, code: str | None, entite_id: int | None) -> str | None:
+    """Motif de refus d'une ligne d'import selon son entite (colonne code_entite), ou None si la ligne est acceptee.
+
+    La ligne nomme elle-meme son entite : hors du perimetre du compte, elle est refusee avec un motif explicite (comme le 403
+    de scope.require_in_scope). Sans entite, la donnee ne serait visible que des comptes globaux : seul un compte global peut
+    la creer."""
+    if code and entite_id is None:
+        return f"entite inconnue: {code}"
+    if portee.allows(entite_id):
+        return None
+    if code:
+        return f"entite hors de votre perimetre: {code}"
+    return "code_entite obligatoire: une entite de votre perimetre est requise"
+
+
+def contient_hors_perimetre(portee: Portee, entites: Iterable[int | None]) -> bool:
+    """Vrai si une des entites (celle de chaque element d'un lot) est hors du perimetre ; un element sans entite l'est
+    pour un compte limite."""
+    return not portee.globale and any(not portee.allows(e) for e in entites)

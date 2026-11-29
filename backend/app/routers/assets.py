@@ -74,11 +74,12 @@ def catalogue_marques(
     limit: int = Query(default=20, ge=1, le=50),
     detail: bool = False,
     session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
 ):
-    """Marques deja saisies : recherche partielle (casse et accents ignores), plus utilisees d'abord.
+    """Marques deja saisies dans le perimetre du compte : recherche partielle (casse et accents ignores), plus utilisees d'abord.
 
     detail=true renvoie [{nom, count}] ; sinon une simple liste de noms."""
-    items = AssetCatalog(session).suggest_marques(q, limit)
+    items = AssetCatalog(session, scope).suggest_marques(q, limit)
     return items if detail else [i["nom"] for i in items]
 
 
@@ -97,9 +98,10 @@ def catalogue_modeles(
     limit: int = Query(default=20, ge=1, le=50),
     detail: bool = False,
     session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
 ):
-    """Modeles deja saisis, filtres par marque ; ceux deja vus avec ce type passent en premier."""
-    items = AssetCatalog(session).suggest_modeles(marque, type, q, limit)
+    """Modeles deja saisis dans le perimetre du compte, filtres par marque ; ceux deja vus avec ce type passent en premier."""
+    items = AssetCatalog(session, scope).suggest_modeles(marque, type, q, limit)
     return items if detail else [i["nom"] for i in items]
 
 

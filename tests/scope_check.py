@@ -344,9 +344,11 @@ from app.main import app  # noqa: E402
 DATA = ("/users", "/assets", "/assignments", "/lifecycle", "/user-applications", "/applications", "/entites", "/policies",
         "/reports", "/stats", "/besoins", "/search", "/arrivee")
 # Referentiels globaux (listes de parametrage sans entite ni donnee personnelle), identiques pour toutes les entites :
-# - /catalogue : marques, types, modeles de materiel et services des salaries ;
+# - /assets/catalogue/types et /users/catalogue/services : types de materiel et services des salaries ;
 # - /besoins/categories et /besoins/choix : categories de besoin (et leurs gammes) gerees par l'informatique, sans entite.
-REFERENTIELS_GLOBAUX = ("/besoins/categories", "/besoins/choix")
+# Les suggestions de marques et de modeles (/assets/catalogue/marques et /modeles) sont deduites du materiel saisi, avec leur
+# nombre d'usages : elles sont filtrees par perimetre et restent dans l'inventaire.
+REFERENTIELS_GLOBAUX = ("/assets/catalogue/types", "/users/catalogue/services", "/besoins/categories", "/besoins/choix")
 # Garde-fous : sous ces nombres, l'inventaire ne voit plus les routes (ex. changement de FastAPI) et passerait a vide,
 # comme avant le passage a iter_route_contexts (0 route vue).
 INVENTAIRE_MINIMUM = 150
@@ -375,7 +377,7 @@ def lectures_de_donnees(application):
         path, route = contexte.path, contexte.route
         if not hasattr(route, "dependant") or "GET" not in (contexte.methods or ()):
             continue
-        if not path.startswith(DATA) or "/catalogue" in path or path in REFERENTIELS_GLOBAUX:
+        if not path.startswith(DATA) or path in REFERENTIELS_GLOBAUX:
             continue
         lectures.append(path)
         if "scope_dep" not in dependances(route):
@@ -392,13 +394,15 @@ def _auto_test_inventaire():
     routeur = APIRouter(prefix="/users")
     routeur.add_api_route("/filtree", lambda s=Depends(scope_dep): None, methods=["GET"])
     routeur.add_api_route("/ouverte", lambda: None, methods=["GET"])
-    routeur.add_api_route("/catalogue/x", lambda: None, methods=["GET"])
+    routeur.add_api_route("/catalogue/services", lambda: None, methods=["GET"])
+    routeur.add_api_route("/catalogue/marques", lambda: None, methods=["GET"])
     fictive.include_router(routeur)
     fictive.add_api_route("/besoins/choix", lambda: None, methods=["GET"])
     fictive.add_api_route("/hors-donnees", lambda: None, methods=["GET"])
     _, lectures, sans_portee = lectures_de_donnees(fictive)
     show("inventaire : routes des routeurs inclus relevees, route ouverte detectee, referentiels ecartes",
-         sorted(lectures) == ["/users/filtree", "/users/ouverte"] and sans_portee == ["/users/ouverte"],
+         sorted(lectures) == ["/users/catalogue/marques", "/users/filtree", "/users/ouverte"]
+         and sorted(sans_portee) == ["/users/catalogue/marques", "/users/ouverte"],
          (lectures, sans_portee))
 
 

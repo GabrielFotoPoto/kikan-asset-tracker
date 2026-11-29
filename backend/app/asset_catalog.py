@@ -24,11 +24,15 @@ graphie la plus utilisee, ce qui evite de recreer des doublons. Les donnees deja
 import re
 import unicodedata
 from collections import Counter
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .models import Asset
+
+if TYPE_CHECKING:  # pas d'import a l'execution : app.scope charge l'authentification (cle secrete exigee)
+    from .scope import Scope
 
 MAX_LEN = 100
 
@@ -52,16 +56,20 @@ def _best(counter: Counter) -> str:
 
 
 class AssetCatalog:
-    """Instantane du catalogue (une requete) ; sert a la recherche et a la normalisation."""
+    """Instantane du catalogue (une requete) ; sert a la recherche et a la normalisation.
 
-    def __init__(self, session: Session):
+    `scope` : pour les suggestions, seul le materiel du perimetre du compte est lu (marques, modeles et nombres d'usages
+    d'une autre entite ne sont pas reveles). Sans portee (normalisation a l'enregistrement), tout le parc est lu : la graphie
+    retenue reste la meme quelle que soit l'entite."""
+
+    def __init__(self, session: Session, scope: "Scope | None" = None):
         self.marques: dict[str, Counter] = {}
         self.modeles: dict[str, dict[str, Counter]] = {}
         self.types: dict[tuple[str, str], Counter] = {}  # (marque, modele) -> types vus
-        rows = session.exec(
-            select(Asset.marque, Asset.modele, Asset.type, func.count())
-            .group_by(Asset.marque, Asset.modele, Asset.type)
-        ).all()
+        stmt = select(Asset.marque, Asset.modele, Asset.type, func.count()).group_by(Asset.marque, Asset.modele, Asset.type)
+        if scope is not None:
+            stmt = scope.where(stmt, Asset.entite_id)
+        rows = session.exec(stmt).all()
         for marque, modele, typ, n in rows:
             mk = fold(marque)
             if not mk:

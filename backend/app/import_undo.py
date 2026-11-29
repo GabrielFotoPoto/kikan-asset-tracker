@@ -20,7 +20,8 @@
 L'import ne fait que CREER des lignes : annuler revient a supprimer ce que le lot a cree, tant que rien ne s'en sert.
 Chaque import reel enregistre un lot (identifiants des lignes creees, via l'evenement after_flush de la session : seules les lignes
 inserees par l'import sont rattachees au lot, meme si d'autres personnes travaillent en parallele). L'annulation est tout ou rien :
-un seul element utilise ailleurs la refuse, avec la liste de ce qui bloque.
+un seul element utilise ailleurs la refuse, avec la liste de ce qui bloque. Un compte limite a des entites n'annule qu'un lot dont
+tous les elements sont dans son perimetre : sinon l'annulation est refusee en entier, sans detail sur ce qui est hors perimetre.
 """
 from datetime import datetime
 
@@ -28,6 +29,7 @@ from sqlalchemy import event
 from sqlmodel import Session, select
 
 from . import integration
+from .importer import Portee, contient_hors_perimetre
 from .models import (
     AccountScope, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Entite, ExternalLink,
     ImportLot, Policy, Signature, User, UserApplication,
@@ -88,8 +90,38 @@ def _ids(lot: ImportLot, key: str) -> list:
     return (lot.elements or {}).get("ids", {}).get(key, [])
 
 
-def analyser(session: Session, lot: ImportLot) -> dict:
-    """Ce qui serait supprime et ce qui bloque (aucune ecriture)."""
+MOTIF_HORS_PERIMETRE = ("Annulation impossible : cet import contient des elements hors de votre perimetre. "
+                        "Seul un compte dont le perimetre couvre tout l'import peut l'annuler.")
+
+
+def _entites_du_lot(session: Session, lot: ImportLot) -> list[int | None]:
+    """Entite de chaque element du lot encore present (celle du salarie pour un acces ou une affectation)."""
+    def present(model, key):
+        return [o for o in (session.get(model, i) for i in _ids(lot, key)) if o is not None]
+
+    def entite_salarie(user_id):
+        user = session.get(User, user_id)
+        return user.entite_id if user else None
+
+    entites = [entite_salarie(x.user_id) for x in present(UserApplication, "acces")]
+    entites += [entite_salarie(x.user_id) for x in present(Assignment, "affectation")]
+    entites += [a.entite_id for a in (session.get(Asset, aid) for _, aid in _ids(lot, "affectation_actif")) if a is not None]
+    entites += [a.entite_id for a in present(Asset, "actif")]
+    entites += [u.entite_id for u in present(User, "salarie")]
+    entites += [a.entite_id for a in present(Application, "application")]
+    entites += [e.id for e in present(Entite, "entite")]
+    return entites
+
+
+def hors_perimetre(session: Session, lot: ImportLot, portee: Portee) -> bool:
+    """Vrai si un element du lot est hors du perimetre du compte (jamais pour un compte global)."""
+    return not portee.globale and contient_hors_perimetre(portee, _entites_du_lot(session, lot))
+
+
+def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
+    """Ce qui serait supprime et ce qui bloque (aucune ecriture). Lot hors perimetre : rien n'est detaille."""
+    if hors_perimetre(session, lot, portee):
+        return {"annulable": False, "statut": lot.statut, "a_supprimer": {}, "deja_absents": 0, "bloquants": [MOTIF_HORS_PERIMETRE]}
     bloquants: list[str] = []
     a_supprimer: dict[str, int] = {}
     absents = 0
