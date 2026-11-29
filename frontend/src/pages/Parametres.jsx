@@ -24,6 +24,7 @@ import ConfirmButton from "../components/ConfirmButton.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
 import { MOTIF_SOURCE_JETON } from "../motifs.js";
+import { ligneChaine } from "../scellement.js";
 import { AIDE_MODIFICATION, AIDE_REFERENTIELS, DROITS_API, DROITS_PAR_DEFAUT, MODES, cleMode, confirmationMode, libelleDroits } from "../jetons.js";
 import Glpi from "./Glpi.jsx";
 import ParametresPostes from "./ParametresPostes.jsx";
@@ -489,6 +490,7 @@ function Etat({ setErr }) {
   useEffect(() => { api.get("/parametres/etat").then(setEtat).catch((e) => setErr(errorText(e))); }, []);
   if (!etat) return <div className="card"><p className="muted">Chargement...</p></div>;
   const c = etat.certificat;
+  const chaine = ligneChaine(etat.chaine);
   return (
     <div>
       <div className="card">
@@ -497,6 +499,10 @@ function Etat({ setErr }) {
           <tbody>
             <tr><td>Sujet</td><td>{c.sujet}</td></tr>
             <tr><td>Emetteur</td><td>{c.emetteur} {c.auto_signe && <span className="badge">auto-signe</span>}</td></tr>
+            {chaine && (
+              <tr><td>Chaine de certification</td>
+                <td>{chaine.alerte && <span className="badge bad">{chaine.etiquette}</span>} {chaine.texte}</td></tr>
+            )}
             <tr><td>Validite</td><td>du {c.valide_du} au {c.valide_au} ({c.jours_restants} jours restants)</td></tr>
             <tr><td>Empreinte SHA-256</td><td><code style={{ wordBreak: "break-all" }}>{c.empreinte_sha256}</code></td></tr>
             <tr><td>Autorite de temps</td><td>{etat.autorite_de_temps || "non configuree"}</td></tr>
