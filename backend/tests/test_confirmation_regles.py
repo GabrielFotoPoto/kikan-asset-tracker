@@ -19,7 +19,7 @@
 commune, empreinte, recapitulatif, verdict du clic et de l'execution. Sans base de donnees ; le parcours complet (simulation,
 clic, rejeu, concurrence, autre compte, CSRF, audit) est dans tests/confirmation_check.py."""
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -413,6 +413,14 @@ def test_recapitulatif_de_l_arrivee_une_ligne_par_besoin():
     assert besoins[0]["valeur"] == "Portable, gamme Pro, quantit\u00e9 2, souhait\u00e9 le 2026-12-01, commentaire : clavier"
     assert besoins[1]["valeur"] == "Ecran, quantit\u00e9 1"
     assert [l["champ"] for l in lignes[:len(r.CHAMPS["arrivees"])]] == [c for c, _ in r.CHAMPS["arrivees"]]
+
+
+def test_recapitulatif_de_l_arrivee_montre_le_statut_a_la_creation():
+    def statut(date_arrivee):
+        lignes = r.recapitulatif("arrivees.creer", {"id_externe": "E1", "date_arrivee": date_arrivee}, aujourd_hui=date(2026, 12, 1))
+        return next(l["valeur"] for l in lignes if l["champ"] == "statut")
+    assert statut("2026-12-02") == "prevu"
+    assert statut("2026-12-01") == "actif" and statut("2026-11-15") == "actif"
 
 
 def test_recapitulatif_de_l_arrivee_sans_besoin():

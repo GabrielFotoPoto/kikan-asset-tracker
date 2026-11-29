@@ -958,7 +958,7 @@
                 "type": "null"
               }
             ],
-            "description": "3 lettres ; null : valeur par defaut",
+            "description": "3 lettres, jamais vide",
             "title": "Acronyme"
           },
           "code_poste": {
@@ -5731,7 +5731,7 @@
                 }
               }
             },
-            "description": "Matricule ou e-mail deja utilise, ou changement de statut hors prevu et actif"
+            "description": "Matricule ou e-mail deja utilise, ou d'un salarie qui a un compte Kikan (a modifier dans l'interface), ou changement de statut hors prevu et actif"
           },
           "422": {
             "content": {

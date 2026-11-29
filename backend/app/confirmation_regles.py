@@ -26,7 +26,7 @@ import hashlib
 import json
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from .accents import replier
 
@@ -208,6 +208,11 @@ def _ligne_besoin(besoin: dict) -> str:
     return ", ".join(morceaux)
 
 
+def statut_a_la_creation(date_arrivee: str | None, aujourd_hui: date) -> str:
+    """Statut que la fiche aura : prevu si l'arrivee est future, actif sinon (arrivees.statut_a_l_arrivee)."""
+    return "prevu" if date_arrivee and date.fromisoformat(str(date_arrivee)) > aujourd_hui else "actif"
+
+
 def _lignes_besoins(contenu: dict) -> list[dict]:
     """Une ligne par besoin souhaite ; une ligne vide (null) s'il n'y en a aucun."""
     besoins = contenu.get("besoins") or []
@@ -233,7 +238,7 @@ def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
     return lignes
 
 
-def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> list[dict]:
+def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujourd_hui: date | None = None) -> list[dict]:
     """Tous les champs de l'operation, y compris ceux laisses vides (valeur null). avant = valeurs actuelles de l'element
     existant (carte de la personne seulement, jamais renvoyees a l'assistant) : valeur est alors celle que la fiche aura
     REELLEMENT apres l'ecriture ; une valeur proposee qui ne sera pas ecrite est marquee ignoree (avec la proposition).
@@ -253,7 +258,10 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> l
             if ignoree:
                 ligne.update(ignoree=True, propose=propose)
         lignes.append(ligne)
-    return lignes + (_lignes_besoins(contenu) if genre == "arrivees" else [])
+    if genre != "arrivees":
+        return lignes
+    statut = statut_a_la_creation(contenu.get("date_arrivee"), aujourd_hui or date.today())
+    return lignes + [{"champ": "statut", "libelle": "Statut à la création", "valeur": statut}] + _lignes_besoins(contenu)
 
 
 def libelle(operation: str, recap: list[dict] | None = None) -> str:

@@ -344,6 +344,25 @@ s, r = call("PATCH", "/v1/users/zzav-a1", {"nom": "X"}, bearer=ARRIVEE_SEULE)
 show("arrivees_ecriture n'ouvre pas la correction -> 403", s == 403, s)
 s, r = call("PUT", "/v1/users/zzav-a1", {"nom": "AUTRE"}, bearer=COMPLETER)
 show("PUT reste sans ecrasement (nom deja renseigne inchange)", s == 200 and fiche(A1_ID).nom == "FICTIF CORRIGE", (s, r))
+with Session(engine) as ses:   # la fiche est rattachee a un compte Kikan (SSO, LDAP, portail)
+    compte = ses.exec(select(Account).where(Account.username == "sec_av_info")).one()
+    compte.user_id = A1_ID
+    ses.add(compte)
+    ses.commit()
+s1, r1 = call("PATCH", "/v1/users/zzav-a1", {"email": "zzav.autre@exemple.test"}, bearer=OUTIL)
+s2, r2 = call("PATCH", "/v1/users/zzav-a1", {"matricule": "ZZAV009"}, bearer=OUTIL)
+show("fiche rattachee a un compte : e-mail ou matricule non modifiables par l'API (409)", s1 == s2 == 409
+     and fiche(A1_ID).matricule == "ZZAV001" and fiche(A1_ID).email is None, (s1, r1, s2, r2))
+s, r = call("PATCH", "/v1/users/zzav-a1", {"matricule": "ZZAV001", "date_arrivee": AUJOURDHUI}, bearer=OUTIL)
+show("fiche rattachee a un compte : matricule inchange et autres champs acceptes", s == 200 and r["champs"] == ["date_arrivee"],
+     (s, r))
+with Session(engine) as ses:
+    compte = ses.exec(select(Account).where(Account.username == "sec_av_info")).one()
+    compte.user_id = None
+    ses.add(compte)
+    ses.commit()
+s, r = call("PATCH", "/v1/users/zzav-a1", {"acronyme": None}, bearer=OUTIL)
+show("acronyme null -> 422 (jamais vide)", s == 422, (s, r))
 lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_user_correction")]
 texte = " ".join(f"{a.target} {a.detail}" for a in lignes)
 show("audit des corrections : noms des champs, jamais les valeurs", lignes and "nom" in texte and "CORRIGE" not in texte
@@ -373,7 +392,10 @@ CONF = R.get("confirmation") if s == 200 else None
 recap = {c["champ"]: c["valeur"] for c in (CONF or {}).get("recapitulatif", [])}
 show("simulation : confirmation arrivees.creer, recapitulatif normalise avec une ligne par besoin", CONF is not None
      and CONF["operation"] == "arrivees.creer" and recap.get("prenom") == "ZZAV Lea"
-     and recap.get("besoins.0") == "ZZAV Portable, gamme Standard, quantit" + E_AIGU + " 1", (s, R))
+     and recap.get("besoins.0") == "ZZAV Portable, gamme Standard, quantit" + E_AIGU + " 1, souhait" + E_AIGU + " le " + DEMAIN,
+     (s, R))
+show("carte de l'arrivee : valeurs par defaut visibles (acronyme calcule, statut a la creation)",
+     recap.get("acronyme") == "ZFI" and recap.get("statut") == "prevu", recap)
 show("rien ecrit avant le clic", not liens("zzav-c1"))
 s, CARTE = call("GET", f"/confirmations/{CONF['id']}", cookie=JWT["sec_av_rh"]) if CONF else (0, None)
 show("carte : libelle de l'arrivee, besoin visible", s == 200 and CARTE["libelle"] == "Arriv" + E_AIGU + "e d'un salari" + E_AIGU
@@ -389,7 +411,8 @@ show("arrivee ecrite une fois au clic : fiche et besoin", len(lk) == 1 and str(C
      and len(besoins_de(C1_ID)) == 1 and besoins_de(C1_ID)[0].gamme == "Standard", [l.kikan_id for l in lk])
 lignes = [a for a in audit_depuis(debut) if a.action == "api_arrivees_import"]
 show("audit a deux identites (jeton et compte qui a clique), sans donnee du salarie", len(lignes) == 1
-     and lignes[0].confirme_par == "sec_av_rh" and "FICTIF" not in (lignes[0].detail or ""), [a.detail for a in lignes])
+     and lignes[0].confirme_par == "sec_av_rh" and "FICTIF" not in (lignes[0].detail or "")
+     and lignes[0].target == f"users/{C1_ID}", [(a.target, a.detail) for a in lignes])
 
 s, R = call("PATCH", "/v1/users/zzav-c1?dry_run=true", {"nom": "FICTIF NOUVEAU", "statut": "actif"}, bearer=ASSIST, delegation=DEL)
 CONF = R.get("confirmation") if s == 200 else None

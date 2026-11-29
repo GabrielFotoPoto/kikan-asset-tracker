@@ -400,7 +400,7 @@ class CorrectionIn(BaseModel):
     entite_code: str | None = Field(default=None, max_length=100)
     code_poste: str | None = Field(default=None, max_length=100)
     date_arrivee: date | None = None
-    acronyme: str | None = Field(default=None, max_length=10, description="3 lettres ; null : valeur par defaut")
+    acronyme: str | None = Field(default=None, max_length=10, description="3 lettres, jamais vide")
     statut: Literal["prevu", "actif"] | None = Field(default=None, description=(
         "Seulement entre prevu et actif ; le depart et la sortie suivent leur propre parcours (409)"))
 
@@ -744,7 +744,8 @@ def creer_arrivee_v1(data: ArriveeIn, dry_run: bool = False, auth: ApiAuth = Dep
                            "champ facultatif). Statut seulement entre prevu et actif. Jeton assistant : ?dry_run=true seulement, "
                            "puis confirmation."),
               responses=_erreurs({403: ECRITURE_REFUSEE + " ; entite inconnue ou hors perimetre du jeton", 404: INTROUVABLE,
-                                  409: "Matricule ou e-mail deja utilise, ou changement de statut hors prevu et actif",
+                                  409: ("Matricule ou e-mail deja utilise, ou d'un salarie qui a un compte Kikan (a modifier "
+                                        "dans l'interface), ou changement de statut hors prevu et actif"),
                                   422: "Donnees invalides, aucun champ, nom vide, valeur hors referentiel (service, code_poste)",
                                   429: TROP_EN_ATTENTE}),
               openapi_extra=_droit("users_correction"))
@@ -757,6 +758,8 @@ def corriger_user_v1(data: CorrectionIn, id_externe: str = Path(max_length=100),
         raise HTTPException(422, "Aucun champ a corriger")
     if "statut" in champs and champs["statut"] is None:
         raise HTTPException(422, "statut : prevu ou actif")
+    if "acronyme" in champs and champs["acronyme"] is None:
+        raise HTTPException(422, "acronyme : exactement 3 lettres")
     _id_externe_propre(id_externe)
     contenu = _normaliser_assistant(session, auth, "corrections", {"id_externe": id_externe, **champs})
     champs = {k: v for k, v in contenu.items() if k != "id_externe"}

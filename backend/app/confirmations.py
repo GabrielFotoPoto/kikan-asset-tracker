@@ -38,6 +38,7 @@ from . import arrivees, besoins_service, confirmation_regles as regles, integrat
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
+from .docname import acronyme_defaut
 from .models import (Account, ApiDelegation, ApiToken, Asset, AssetType, Confirmation, Entite, RevokedToken, Service, User,
                      utcnow)
 from .scope import compute_scope
@@ -291,6 +292,9 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
             poste = postes.resoudre(session, contenu.get("code_poste"))
             contenu["code_poste"] = poste.code if poste is not None else contenu.get("code_poste")
         if genre == "arrivees":
+            # Valeurs par defaut calculees ici : la carte montre ce que Kikan ecrira, pas un champ vide.
+            if not contenu.get("acronyme") and contenu.get("prenom") and contenu.get("nom"):
+                contenu["acronyme"] = acronyme_defaut(contenu["prenom"], contenu["nom"])
             contenu["besoins"] = [dict(b) for b in contenu.get("besoins") or []]
             for besoin in contenu["besoins"]:
                 refus = _textes_propres(besoin, TEXTES_BESOIN)
@@ -298,6 +302,7 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
                     return contenu, refus
                 besoin["categorie"] = _categorie_lue(session, besoin.get("categorie"))
                 besoin["gamme"] = _gamme_lue(session, besoin["categorie"], besoin.get("gamme"))
+                besoin["date_souhaitee"] = besoin.get("date_souhaitee") or contenu.get("date_arrivee")
     else:
         contenu["type"] = nom_actif(session, AssetType, contenu.get("type")) or contenu.get("type")
         catalogue = AssetCatalog(session)
@@ -573,7 +578,7 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     session.add(conf)
     session.commit()
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
-    audit(acteur, f"api_{genre}_import", target=f"{genre}/{conf.reference}", ip=clic.ip, confirme_par=account.username,
+    audit(acteur, f"api_{genre}_import", target=f"{OBJET[genre]}s/{conf.reference}", ip=clic.ip, confirme_par=account.username,
           detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}")
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")

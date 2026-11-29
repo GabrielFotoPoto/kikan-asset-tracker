@@ -30,7 +30,7 @@ from sqlmodel import Session, select
 from . import besoins_service, integration, postes
 from .catalogs import canonical_service, nom_actif
 from .docname import acronyme_defaut, normaliser_acronyme
-from .models import EmployeeStatus, Entite, ExternalLink, Service, User, utcnow
+from .models import Account, EmployeeStatus, Entite, ExternalLink, Service, User, utcnow
 from .scope import Scope
 
 INTROUVABLE = "Salarié introuvable"
@@ -41,6 +41,10 @@ HOMONYME = ("Un salarié porte déjà ce nom et ce prénom : envoyer homonyme = 
             "fiche existante par PUT /v1/users/{id_externe}")
 NOM_REQUIS = "Le nom et le prénom ne peuvent pas être vides"
 STATUT_FIGE = "Ce statut ne se change pas ici : le départ et la sortie suivent leur propre parcours"
+# Un compte (SSO, LDAP, portail) est rattache a la fiche par son e-mail ou son matricule, recopies a chaque connexion :
+# les changer par machine pourrait rattacher la fiche a une autre identite. Reserve a l'interface.
+IDENTIFIANT_DE_COMPTE = ("E-mail ou matricule d'un salarié qui a un compte Kikan : à modifier dans l'interface, "
+                         "pas par l'API")
 STATUTS_CORRIGEABLES = (EmployeeStatus.prevu, EmployeeStatus.actif)
 LONGUEURS = {"matricule": 50, "nom": 200, "prenom": 200, "email": 200, "service": 100}
 
@@ -184,6 +188,10 @@ def salarie_lie(session: Session, systeme: str, scope: Scope, ext: str, *, verro
     return user
 
 
+def _a_un_compte(session: Session, user: User) -> bool:
+    return session.exec(select(Account.id).where(Account.user_id == user.id)).first() is not None
+
+
 def _nouvelles_valeurs(session: Session, scope: Scope, user: User, champs: dict, strict: bool) -> tuple[dict, list[str]]:
     """Valeur cible de chaque champ envoye (et seulement de ceux-la), controlee comme a la creation."""
     valeurs, ignores = {}, []
@@ -196,6 +204,8 @@ def _nouvelles_valeurs(session: Session, scope: Scope, user: User, champs: dict,
         if champ in champs:
             valeurs[champ] = integration.clean(champs[champ], LONGUEURS[champ])
             _deja_pris(session, champ, valeurs[champ], sauf=user.id)
+            if valeurs[champ] != getattr(user, champ) and _a_un_compte(session, user):
+                raise Refus(409, IDENTIFIANT_DE_COMPTE)
     if "service" in champs:
         valeurs["service"] = _service(session, champs["service"], strict)
     if "code_poste" in champs:
