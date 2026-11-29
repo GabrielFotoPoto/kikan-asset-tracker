@@ -445,6 +445,7 @@ Toutes les routes exigent une session valide (`get_current_account`) et l'en-tê
 | `POST /v1/tickets/{reference}/commentaires` | `tickets_ecriture` (`tickets_interne` si `interne = true`) | |
 | `GET / POST /v1/tickets/{reference}/pieces-jointes` | `tickets_lecture` / `tickets_ecriture` | Mêmes contrôles que le §7 |
 | `GET /v1/tickets/natures` | `tickets_lecture` | Catalogue |
+| `GET /v1/referentiels/natures-ticket` | `referentiels_lecture` | Mêmes natures actives, au format commun des référentiels (code, libellé, alias), avec version, `ETag` et `304` (lot 0b-1, `docs/API.md`) |
 
 ### Sécurité
 - Un jeton est une identité machine, sans salarié derrière : `tickets_lecture` donne accès aux textes libres de tous les tickets de sa portée. C'est un droit sensible, signalé comme tel à la création du jeton.

@@ -23,12 +23,12 @@ Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : 
 from datetime import date, datetime
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, integration, tickets as tickets_svc
+from .. import attachments as att_svc, integration, referentiels, tickets as tickets_svc
 from ..apitoken import MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
@@ -39,7 +39,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.0.0"
+API_V1_VERSION = "1.1.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -117,6 +117,18 @@ class NatureOut(BaseModel):
     code: str
     libelle: str
     signale_securite: bool
+
+
+class ElementReferentiel(BaseModel):
+    code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, nature, entite_code)")
+    libelle: str
+    alias: list[str] = Field(description="Autres graphies acceptees (vide aujourd'hui)")
+
+
+class ReferentielOut(BaseModel):
+    type: str = Field(description="Valeurs : " + ", ".join(referentiels.TYPES))
+    version: str = Field(description="Empreinte de la liste : change a chaque modification ; reprise dans l'en-tete ETag")
+    elements: list[ElementReferentiel] = Field(description="Valeurs actives ; entites : celles du perimetre du jeton seulement")
 
 
 class CommentaireOut(BaseModel):
@@ -247,6 +259,27 @@ def me(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session
     return {"nom": auth.token.nom, "source": auth.token.source, "droits": auth.token.droits.split(","),
             "expire_le": auth.token.expire_le, "perimetre": "global" if auth.scope.globale else codes,
             "api_version": API_V1_VERSION}
+
+
+@router.get("/referentiels/{type}", response_model=ReferentielOut,
+            summary="Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire",
+            description="Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.",
+            responses={**_erreurs({403: DROIT_INSUFFISANT, 404: "Referentiel inconnu"}),
+                       304: {"description": "Liste inchangee depuis l'ETag envoye dans If-None-Match (sans corps)"}},
+            openapi_extra=_droit("referentiels_lecture"))
+def lire_referentiel(request: Request, response: Response,
+                     type: str = Path(description="Valeurs : " + ", ".join(referentiels.TYPES)),
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("referentiels_lecture")
+    elements = referentiels.lister(session, type, auth.scope)
+    if elements is None:
+        raise HTTPException(404, "Referentiel inconnu")
+    version = referentiels.version_liste(type, elements)
+    etag = referentiels.etag(version)
+    if referentiels.etag_correspond(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers={"ETag": etag})
+    response.headers["ETag"] = etag
+    return {"type": type, "version": version, "elements": elements}
 
 
 @router.get("/assets", response_model=list[AssetOut], summary="Lister le materiel du perimetre (pagine)",

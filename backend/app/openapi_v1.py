@@ -68,6 +68,8 @@ REGLES_LLM = (
     "Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ni "
     "d'ecrasement : `resultat` vaut cree, modifie, inchange, lie, conflit ou refuse (motif dans `message`).",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
+    "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
+    "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
     "Erreurs : corps `{\"detail\": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors "
     "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute "
     "(attendre une minute).",

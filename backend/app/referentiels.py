@@ -1,0 +1,86 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Referentiels en lecture pour l'API /v1 (lot 0b-1) : valeurs actives autorisees, avec une version et un ETag.
+
+Une brique (ou un assistant) lit la liste avant d'ecrire, puis la relit avec If-None-Match : 304 tant qu'elle n'a pas change.
+La version est l'empreinte du contenu renvoye : elle change a chaque modification de la liste (ajout, renommage,
+desactivation, ordre) sans colonne de date ni migration, et elle differe d'un perimetre a l'autre pour les entites.
+Aucune donnee personnelle : des noms de listes de parametrage et des codes d'entite seulement.
+"""
+import hashlib
+import json
+from typing import TYPE_CHECKING
+
+from sqlmodel import Session, select
+
+from .models import AssetType, BesoinCategorie, Entite, Service, TicketNature
+
+if TYPE_CHECKING:   # annotation seulement : scope importe la configuration (secret), inutile aux tests unitaires
+    from .scope import Scope
+
+TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites")
+LONGUEUR_VERSION = 20   # caracteres hexadecimaux (80 bits) : largement assez pour distinguer deux etats d'une liste
+
+
+def element(code: str, libelle: str) -> dict:
+    """Element du contrat : code a renvoyer tel quel dans les ecritures, libelle a afficher, autres graphies (vide)."""
+    return {"code": code, "libelle": libelle, "alias": []}
+
+
+def par_nom(rows) -> list[dict]:
+    """Listes souples (services, types, categories) : le nom sert de code ; ordre des menus (alphabetique, sans casse)."""
+    return [element(r.nom, r.nom) for r in sorted(rows, key=lambda r: (r.nom.lower(), r.nom))]
+
+
+def version_liste(type_: str, elements: list[dict]) -> str:
+    """Empreinte stable du contenu (type et elements, dans l'ordre renvoye)."""
+    contenu = json.dumps({"type": type_, "elements": elements}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(contenu.encode("utf-8")).hexdigest()[:LONGUEUR_VERSION]
+
+
+def etag(version: str) -> str:
+    return f'"{version}"'
+
+
+def etag_correspond(if_none_match: str | None, etag_courant: str) -> bool:
+    """Vrai si l'en-tete If-None-Match designe l'etat courant (liste d'ETags, forme faible W/ ou *)."""
+    for valeur in (if_none_match or "").split(","):
+        valeur = valeur.strip()
+        if valeur.startswith("W/"):
+            valeur = valeur[2:]
+        if valeur and (valeur == "*" or valeur == etag_courant):
+            return True
+    return False
+
+
+def lister(session: Session, type_: str, scope: "Scope") -> list[dict] | None:
+    """Elements actifs du referentiel, ou None si le type est inconnu. Entites : celles du perimetre seulement."""
+    if type_ == "services":
+        return par_nom(session.exec(select(Service).where(Service.actif == True)).all())  # noqa: E712
+    if type_ == "types-materiel":
+        return par_nom(session.exec(select(AssetType).where(AssetType.actif == True)).all())  # noqa: E712
+    if type_ == "categories-besoin":
+        return par_nom(session.exec(select(BesoinCategorie).where(BesoinCategorie.actif == True)).all())  # noqa: E712
+    if type_ == "natures-ticket":
+        rows = session.exec(select(TicketNature).where(TicketNature.actif == True)  # noqa: E712
+                            .order_by(TicketNature.ordre, TicketNature.id)).all()
+        return [element(n.code, n.libelle) for n in rows]
+    if type_ == "entites":
+        rows = session.exec(select(Entite).where(Entite.actif == True).order_by(Entite.code)).all()  # noqa: E712
+        return [element(e.code, e.nom) for e in rows if scope.allows(e.id)]
+    return None
