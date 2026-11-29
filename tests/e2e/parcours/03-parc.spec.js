@@ -47,3 +47,35 @@ test("Materiel : ajouter un PC en stock puis le retrouver par la recherche", asy
   expect(cree, "materiel cree visible par l'API").toBeTruthy();
   expect(cree.numero_serie).toBe(SERIE);
 });
+
+test("Materiel : titre d'onglet propre a l'ecran et un seul h1, celui de la page", async ({ page }) => {
+  await page.goto("/materiel");
+  await expect(page).toHaveTitle("Materiel - Kikan");
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("h1")).toHaveText("Materiel");
+});
+
+test("Materiel : un envoi sans identifiant est refuse par l'interface et par le serveur (regle proposee)", async ({ page }) => {
+  await page.goto("/materiel");
+  const ajout = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Ajouter" }) });
+  await remplirSuggestion(ajout, "Type", "PC portable");
+  await ajout.getByRole("button", { name: "Ajouter" }).click();
+  await expect(page.getByRole("alert")).toContainText("Champs obligatoires manquants : numero de serie ou identifiant interne");
+  await expect(ajout.getByLabel("N de serie")).toBeFocused();
+
+  const vide = await page.request.post("/api/assets", { headers: { "X-Kikan-Request": "1" }, data: {} });
+  expect(vide.status()).toBe(422);
+  expect((await vide.json()).detail).toBe("Champs obligatoires manquants : type ; numero de serie ou identifiant interne");
+});
+
+test("Materiel : la suppression en deux temps garde le focus clavier", async ({ page }) => {
+  await page.goto("/materiel");
+  await page.getByPlaceholder("N de serie, marque, modele, id interne").fill(SERIE);
+  const ligne = page.getByRole("row").filter({ hasText: ID_INTERNE });
+  await expect(ligne).toHaveCount(1);
+  await ligne.getByRole("button", { name: "Supprimer" }).click();
+  await expect(ligne.getByRole("button", { name: "Confirmer la suppression" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(ligne.getByRole("button", { name: "Supprimer" })).toBeFocused();
+});
+
