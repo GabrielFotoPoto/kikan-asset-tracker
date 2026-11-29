@@ -15,23 +15,18 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Recherche globale (palette Ctrl+K) : materiel et salaries (lecture, tous roles authentifies).
+"""Recherche transverse de la palette Ctrl K (routers/palette.py, POST /palette) : materiel, salaries et tickets.
 
 Memes regles que les listes : la portee par entite du compte s'applique (scope.py), un element hors portee n'apparait
 jamais et les elements sans entite ne sont visibles que des comptes globaux. La comparaison ignore casse et accents et
 exige tous les termes. Seuls des champs deja visibles dans les listes sont renvoyes (ni notes, ni e-mail). Un resultat
 est limite a `limit` elements par groupe ; les totaux disent combien il y en a en tout.
 """
-from fastapi import APIRouter, Depends, Query
 from sqlmodel import Session, select
 
-from ..asset_catalog import fold
-from ..auth import get_current_account
-from ..db import get_session
-from ..models import Account, Asset, Role, Ticket, User
-from ..scope import Scope, scope_dep
-
-router = APIRouter(prefix="/search", tags=["search"], dependencies=[Depends(get_current_account)])
+from .asset_catalog import fold
+from .models import Asset, Role, Ticket, User
+from .scope import Scope
 
 MIN_CARACTERES = 2
 
@@ -53,18 +48,17 @@ def _trouver(lignes, termes: list[str], champs, etiquette) -> list:
     return [t[2] for t in trouvees]
 
 
-@router.get("")
-def search(
-    q: str = Query(default="", max_length=80),
-    limit: int = Query(default=5, ge=1, le=10),
-    session: Session = Depends(get_session),
-    scope: Scope = Depends(scope_dep),
-    account: Account = Depends(get_current_account),
-):
-    est_it = account.role == Role.informatique
+def termes_de(q: str) -> list[str]:
+    """Termes de recherche : casse et accents ignores ; vide si l'ensemble fait moins de MIN_CARACTERES caracteres."""
     termes = [t for t in fold(q).split(" ") if t]
-    if sum(len(t) for t in termes) < MIN_CARACTERES:
-        res = {"q": q, "materiel": [], "utilisateurs": [], "total_materiel": 0, "total_utilisateurs": 0}
+    return termes if sum(len(t) for t in termes) >= MIN_CARACTERES else []
+
+
+def rechercher(session: Session, scope: Scope, role: str, termes: list[str], limit: int) -> dict:
+    """Materiel et salaries de la portee du compte ; tickets pour l'informatique seulement (un autre role n'a pas la cle)."""
+    est_it = role == Role.informatique
+    if not termes:
+        res = {"materiel": [], "utilisateurs": [], "total_materiel": 0, "total_utilisateurs": 0}
         if est_it:
             res["tickets"] = []
             res["total_tickets"] = 0
@@ -79,7 +73,6 @@ def search(
         ("nom", "prenom", "matricule"),
         lambda u: f"{u.nom or ''} {u.prenom or ''}")
     out = {
-        "q": q,
         "materiel": [
             {"id": a.id, "type": a.type, "marque": a.marque, "modele": a.modele, "numero_serie": a.numero_serie,
              "identifiant_interne": a.identifiant_interne, "statut": a.statut}

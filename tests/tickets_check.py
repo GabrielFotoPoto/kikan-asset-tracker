@@ -24,7 +24,6 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
@@ -197,12 +196,13 @@ def main():
     show("Creation ticket IT", st1 == 201 and t1["reference"].startswith(f"TKT-{date.today().year}-"), str(t1))
     show("Entite figee et materiel copie", t1["entite_id"] == ent_id and t1["materiel_marque"] == "Lenovo" and t1["materiel_modele"] == "ThinkPad T14")
 
-    # 5. Recherche Ctrl+K (/search) : visible IT uniquement, absent pour rh et lecture
-    st, s_it = call("GET", f"/search?q={urllib.parse.quote(t1['reference'])}", token=tok_it)
-    st_r, s_rh = call("GET", f"/search?q={urllib.parse.quote(t1['reference'])}", token=tok_rh)
-    st_l, s_lec = call("GET", f"/search?q={urllib.parse.quote(t1['reference'])}", token=tok_lec)
-    show("Ctrl+K renvoie le ticket a informatique", st == 200 and len(s_it.get("tickets", [])) == 1)
-    show("Ctrl+K ne renvoie pas tickets a rh ni lecture", st_r == 200 and "tickets" not in s_rh and st_l == 200 and "tickets" not in s_lec)
+    # 5. Palette Ctrl K (POST /palette) : tickets visibles par l'informatique uniquement, absents pour rh et lecture
+    st, s_it = call("POST", "/palette", {"q": t1["reference"]}, tok_it)
+    st_r, s_rh = call("POST", "/palette", {"q": t1["reference"]}, tok_rh)
+    st_l, s_lec = call("POST", "/palette", {"q": t1["reference"]}, tok_lec)
+    show("Ctrl+K renvoie le ticket a informatique", st == 200 and len(s_it["resultats"].get("tickets", [])) == 1)
+    show("Ctrl+K ne renvoie pas tickets a rh ni lecture",
+         st_r == 200 and "tickets" not in s_rh["resultats"] and st_l == 200 and "tickets" not in s_lec["resultats"])
 
     # 6. Transitions + MTTA + pause en_attente + reouverture + cloture
     st, t1 = call("POST", f"/tickets/{t1['id']}/statut", {"statut": "en_cours"}, tok_it)

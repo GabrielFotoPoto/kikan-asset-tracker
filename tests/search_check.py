@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Recherche globale (GET /search, palette Ctrl+K) : etancheite de la portee par entite et forme de la reponse.
+"""Palette Ctrl K (POST /palette) : pages et actions filtrees par role, etancheite de la portee par entite de la
+recherche et forme de la reponse. Le terme cherche voyage dans le corps de la requete, jamais dans l'URL.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/search_check.py
@@ -27,7 +28,6 @@ import json
 import os
 import sys
 import urllib.error
-import urllib.parse
 import urllib.request
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -84,9 +84,18 @@ def account(name, role, **scope):
     return s, r
 
 
+def palette(q, token, **params):
+    return j("POST", "/palette", {"q": q, **params}, token=token)
+
+
 def search(q, token, **params):
-    qs = urllib.parse.urlencode({"q": q, **params})
-    return j("GET", "/search?" + qs, token=token)
+    """Partie recherche de la palette : (statut, resultats) ; le corps d'erreur tel quel si le statut n'est pas 200."""
+    s, r = palette(q, token, **params)
+    return s, (r["resultats"] if s == 200 else r)
+
+
+def cles(r, groupe):
+    return {e["cle"] for e in r.get(groupe, [])} if isinstance(r, dict) else set()
 
 
 def seen(rows, wanted):
@@ -129,8 +138,12 @@ IT, R0, RA, RB, LA = (login(n, PW) for n in ("sec_sr_it", "sec_sr_rh0", "sec_sr_
 show("connexions de test", all([IT, R0, RA, RB, LA]))
 
 print("== Acces et validation ==")
-s, b = call("GET", "/search?q=zzsr")
+s, b = call("POST", "/palette", {"q": "zzsr"})
 show("sans jeton : refuse", s in (401, 403), s)
+s, b = call("GET", "/palette?q=zzsr", token=IT)
+show("GET refuse (405) : le terme ne passe jamais dans l'URL", s == 405, s)
+s, r = palette("zzsr", IT, champ_inconnu=1)
+show("champ inconnu dans le corps : 422", s == 422, s)
 s, r = search("z", IT)
 show("moins de 2 caracteres : resultat vide", s == 200 and r["materiel"] == [] and r["utilisateurs"] == [] and r["total_materiel"] == 0, r)
 s, r = search("", IT)
@@ -145,6 +158,27 @@ s, r = search("zzsr", IT, limit=0)
 show("limit a 0 : 422", s == 422, s)
 s, r = search("%' OR 1=1 --", IT)
 show("caracteres SQL : traites comme du texte, aucun resultat", s == 200 and r["materiel"] == [] and r["utilisateurs"] == [], r)
+
+print("== Pages et actions filtrees par role ==")
+RESERVEES_IT = {"action-ticket", "action-materiel", "action-remise", "action-import", "page-tickets", "page-parametres",
+                "page-comptes", "page-import", "page-journal", "page-rgpd", "page-sauvegarde", "page-renouvellements"}
+s, r = palette("", IT)
+show("informatique : actions et pages d'administration proposees",
+     s == 200 and {"action-ticket", "action-import"} <= cles(r, "actions") and "tickets" in r["resultats"], sorted(cles(r, "actions")))
+for who, tok in [("RH globale", R0), ("RH A", RA)]:
+    s, r = palette("", tok)
+    show(who + " : aucune action ni page reservee a l'informatique",
+         s == 200 and not (cles(r, "actions") | cles(r, "pages")) & RESERVEES_IT and cles(r, "actions") == {"action-salarie", "action-depart"},
+         sorted(cles(r, "actions")))
+    show(who + " : pas de groupe tickets dans la recherche", s == 200 and "tickets" not in r["resultats"])
+s, r = palette("import", RA)
+show("RH : chercher une action reservee ne la fait pas apparaitre", s == 200 and not cles(r, "actions") and not cles(r, "pages"), r)
+s, r = palette("", LA)
+show("lecture : aucune action", s == 200 and r["actions"] == [] and "page-materiel" in cles(r, "pages"), sorted(cles(r, "actions")))
+s, r = palette("parametrage", IT)
+show("filtre des pages : casse et accents ignores", s == 200 and cles(r, "pages") == {"page-parametres"}, sorted(cles(r, "pages")))
+s, r = palette("", IT)
+show("entree : ni roles ni synonymes", s == 200 and all(set(e) == {"cle", "libelle", "vers", "section"} for e in r["pages"] + r["actions"]))
 
 print("== Compte global (informatique) ==")
 s, r = search("zzsr-sn", IT)

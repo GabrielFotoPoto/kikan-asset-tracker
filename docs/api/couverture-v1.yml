@@ -249,7 +249,7 @@ routes:
   "PUT /parametres/tickets":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
 
-  # ---- Lecture transverse (stats.py, previsions.py, reports.py, search.py) : lecture seule ----
+  # ---- Lecture transverse (stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /stats":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "GET /stats/tickets":
@@ -258,8 +258,9 @@ routes:
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "GET /reports/holdings":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
-  "GET /search":
+  "POST /palette":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    note: "Remplace GET /search (terme dans le corps, plus dans l'URL). La recherche transverse est à couvrir ; les pages et actions de la palette sont propres à l'interface."
 
   # ---- Referentiels et parametrage (parametres.py, dont les routes generees par _register) ----
   "GET /parametres/types":
