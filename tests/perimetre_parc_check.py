@@ -15,8 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Perimetre sur le parc : suggestions de marques et de modeles, import CSV et annulation d'un lot, refus d'unicite
-(numero de serie, identifiant interne).
+"""Perimetre sur le parc : suggestions de marques et de modeles, import CSV (dont celui des entites) et annulation d'un lot,
+refus d'unicite (numero de serie, identifiant interne).
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/perimetre_parc_check.py
@@ -158,11 +158,11 @@ def importer(kind, lignes, scope, dry_run=False, strict=False):
             return exc.status_code, exc.detail
 
 
-def importer_http(kind, lignes, dry_run=False):
+def importer_http(kind, lignes, dry_run=False, token=None):
     bd = "----kikanZZPP"
     corps = ("--" + bd + CRLF + 'Content-Disposition: form-data; name="file"; filename="zzpp.csv"' + CRLF
              + "Content-Type: text/csv" + CRLF + CRLF + CRLF.join(lignes) + CRLF + "--" + bd + "--" + CRLF).encode("utf-8")
-    return call("POST", "/import/%s%s" % (kind, "?dry_run=true" if dry_run else ""), token=ADM, raw=corps,
+    return call("POST", "/import/%s%s" % (kind, "?dry_run=true" if dry_run else ""), token=token or ADM, raw=corps,
                 ctype="multipart/form-data; boundary=" + bd)
 
 
@@ -331,6 +331,41 @@ s, r = importer("materiel", [ENTETE, "ZZPP-ID-D3I;ZZPP portable;;;ZZPP-SN-B1;ZZP
                 PORTEE_A, dry_run=True)
 show("import limite : doublon d'une autre entite signale avec la seule valeur saisie",
      erreurs(r) == {2: "numero de serie deja present: ZZPP-SN-B1", 3: "identifiant interne deja present: ZZPP-ID-B1"}, erreurs(r))
+
+print("== Import des entites ==")
+
+
+def entite_existe(code):
+    return any(e["code"] == code for e in j("GET", "/entites")[1])
+
+
+REFUS_ENT = "creation d'entite reservee aux comptes a portee globale"
+ENTITES = ["code;nom;code_parent", "ZZPP-NEW-1;ZZPP sous A;ZZPP-A", "ZZPP-NEW-2;ZZPP racine;", "ZZPP-B;ZZPP B renomme;",
+           "ZZPP-A;ZZPP A renomme;"]
+for nom, jeton in (("rh limite", RH_A), ("lecture limite", LEC_A), ("rh global", RH_G)):
+    s, r = importer_http("entites", ENTITES, dry_run=True, token=jeton)
+    show("entites par HTTP, compte %s : import reserve a l'informatique (403)" % nom, s == 403, (s, r))
+for nom, portee in (("limite", PORTEE_A), ("sans perimetre", Scope(False))):
+    s, r = importer("entites", ENTITES, portee, dry_run=True)
+    show("entites, simulation %s : chaque ligne refusee avec le meme motif" % nom,
+         s == 200 and r["imported"] == 0 and r["skipped"] == 0 and erreurs(r) == {i: REFUS_ENT for i in (2, 3, 4, 5)}, (s, r))
+    show("entites, simulation %s : rien ne dit qu'une entite existe deja (ni ignoree, ni nommee)" % nom,
+         isinstance(r, dict) and r["lignes"] == [] and "deja" not in json.dumps(r), r)
+s, r = importer("entites", ENTITES, PORTEE_A, strict=True)
+show("entites, import strict limite : refuse en entier (409)", s == 409, (s, r))
+s, r = importer("entites", ENTITES, PORTEE_A)
+show("entites, import limite : aucune ligne creee, aucun lot", s == 200 and r["imported"] == 0 and "lot_id" not in r, (s, r))
+show("entites, import limite : rien de cree ni de modifie",
+     not entite_existe("ZZPP-NEW-1") and not entite_existe("ZZPP-NEW-2")
+     and {e["code"]: e["nom"] for e in j("GET", "/entites")[1]}.get("ZZPP-B") == "ZZPP-B")
+s, r = importer_http("entites", ["code;nom;code_parent", "ZZPP-ENT-G;ZZPP globale;ZZPP-A", "ZZPP-B;ZZPP B renomme;"])
+LOT_E = r.get("lot_id") if isinstance(r, dict) else None
+show("entites par l'informatique (HTTP, global) : creation, entite existante ignoree (inchange)",
+     s == 200 and r["imported"] == 1 and r["skipped"] == 1 and not r["errors"] and entite_existe("ZZPP-ENT-G") and LOT_E, (s, r))
+s, r = route_lot(undo_import, LOT_E, PORTEE_A)
+show("entites, annulation limitee d'un lot d'entites hors perimetre : refusee (409)", s == 409 and entite_existe("ZZPP-ENT-G"), (s, r))
+s, r = j("POST", "/import/lots/%d/annuler" % LOT_E) if LOT_E else (None, None)
+show("entites, annulation par l'informatique (HTTP, global) : acceptee", s == 200 and not entite_existe("ZZPP-ENT-G"), (s, r))
 
 s, r = j("POST", "/integrations/tokens", {"nom": "ZZPP jeton A", "source": "zzpp", "droits": ["assets_lecture", "assets_ecriture"],
                                           "portee_globale": False, "entites": [EA], "mode_strict": False, "jours": 30})

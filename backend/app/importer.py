@@ -93,6 +93,18 @@ def refus_entite(portee: Portee, code: str | None, entite_id: int | None) -> str
     return "code_entite obligatoire: une entite de votre perimetre est requise"
 
 
+REFUS_ENTITE_PORTEE_LIMITEE = "creation d'entite reservee aux comptes a portee globale"
+
+
+def refus_creation_entite(portee: Portee) -> str | None:
+    """Motif de refus d'une ligne de l'import des entites, ou None si la ligne peut etre traitee.
+
+    Creer une entite elargit le referentiel commun a toutes les entites : seul un compte global le peut, comme la creation
+    d'une entite a l'ecran. Le refus est le meme pour chaque ligne et passe avant la recherche du code : un compte limite
+    n'apprend pas si une entite hors de son perimetre existe deja."""
+    return None if portee.globale else REFUS_ENTITE_PORTEE_LIMITEE
+
+
 def contient_hors_perimetre(portee: Portee, entites: Iterable[int | None]) -> bool:
     """Vrai si une des entites (celle de chaque element d'un lot) est hors du perimetre ; un element sans entite l'est
     pour un compte limite."""

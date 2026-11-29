@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Tests unitaires des regles de perimetre de l'import (app/importer.py) : motif de refus d'une ligne, lot hors perimetre.
+"""Tests unitaires des regles de perimetre de l'import (app/importer.py) : motif de refus d'une ligne, creation d'entite,
+lot hors perimetre.
 
 Sans base de donnees. Portee fictive qui reproduit Scope.allows (app.scope n'est pas importe : il charge l'authentification).
 L'import et l'annulation reels sont couverts par tests/perimetre_parc_check.py sur la pile de test.
@@ -24,7 +25,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from app.importer import contient_hors_perimetre, refus_entite
+from app.importer import REFUS_ENTITE_PORTEE_LIMITEE, contient_hors_perimetre, refus_creation_entite, refus_entite
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,21 @@ def test_compte_sans_perimetre_refuse_tout():
 def test_le_motif_ne_revele_rien_d_autre_que_le_code_saisi():
     motif = refus_entite(LIMITEE, "FILIALE-B", 9)
     assert "9" not in motif
+
+
+# --- refus_creation_entite : import des entites ---
+
+def test_compte_global_peut_creer_des_entites():
+    assert refus_creation_entite(GLOBALE) is None
+
+
+@pytest.mark.parametrize("portee", [LIMITEE, VIDE])
+def test_compte_limite_ou_sans_perimetre_ne_cree_pas_d_entite(portee):
+    assert refus_creation_entite(portee) == REFUS_ENTITE_PORTEE_LIMITEE
+
+
+def test_le_refus_de_creation_d_entite_ne_nomme_aucune_entite():
+    assert REFUS_ENTITE_PORTEE_LIMITEE == "creation d'entite reservee aux comptes a portee globale"
 
 
 # --- contient_hors_perimetre : lot d'import ---
