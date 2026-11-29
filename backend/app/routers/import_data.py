@@ -29,7 +29,7 @@ from ..asset_catalog import AssetCatalog
 from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
 from .. import import_undo, xlsx_io
-from ..importer import as_bool, as_date, as_str, read_csv
+from ..importer import as_bool, as_date, as_str, read_csv, refus_entite
 from ..models import (
     Account,
     Application,
@@ -43,6 +43,7 @@ from ..models import (
     User,
     UserApplication,
 )
+from ..scope import Scope, scope_dep
 
 router = APIRouter(
     prefix="/import", tags=["import"],
@@ -212,7 +213,20 @@ def _entite_map(session: Session) -> dict[str, int]:
     return {e.code: e.id for e in session.exec(select(Entite)).all()}
 
 
-def _import_entites(rows, session, rep):
+def _entite_ligne(rep: "Report", i: int, row: dict, emap: dict[str, int], scope: Scope) -> tuple[bool, int | None]:
+    """(ligne acceptee, id de l'entite) : une entite inconnue ou hors du perimetre du compte met la ligne en erreur."""
+    code = as_str(row.get("code_entite"))
+    entite_id = emap.get(code) if code else None
+    motif = refus_entite(scope, code, entite_id)
+    if motif:
+        rep.error(i, motif)
+        return False, None
+    return True, entite_id
+
+
+# Chaque import recoit la portee du compte. Les entites n'y sont pas soumises : seul l'informatique importe, et sa portee est
+# toujours globale (un compte limite ne cree pas d'entite).
+def _import_entites(rows, session, rep, scope):
     existing = set(_entite_map(session).keys())
     for i, row in enumerate(rows, start=2):
         rep.total += 1
@@ -234,7 +248,7 @@ def _import_entites(rows, session, rep):
         rep.created(i, f"{code} - {nom}")
 
 
-def _import_applications(rows, session, rep):
+def _import_applications(rows, session, rep, scope):
     emap = _entite_map(session)
     existing = {((a.nom or "").lower(), a.entite_id) for a in session.exec(select(Application)).all()}
     for i, row in enumerate(rows, start=2):
@@ -245,10 +259,8 @@ def _import_applications(rows, session, rep):
         if not nom:
             rep.error(i, "nom obligatoire")
             continue
-        code_ent = as_str(row.get("code_entite"))
-        entite_id = emap.get(code_ent) if code_ent else None
-        if code_ent and entite_id is None:
-            rep.error(i, f"entite inconnue: {code_ent}")
+        ok, entite_id = _entite_ligne(rep, i, row, emap, scope)
+        if not ok:
             continue
         if (nom.lower(), entite_id) in existing:
             rep.skip(i, f"application deja presente : {nom}")
@@ -260,7 +272,7 @@ def _import_applications(rows, session, rep):
         rep.created(i, nom)
 
 
-def _import_utilisateurs(rows, session, rep):
+def _import_utilisateurs(rows, session, rep, scope):
     emap = _entite_map(session)
     existing_mat = {u.matricule for u in session.exec(select(User)).all() if u.matricule}
     for i, row in enumerate(rows, start=2):
@@ -275,10 +287,8 @@ def _import_utilisateurs(rows, session, rep):
         if matricule and matricule in existing_mat:
             rep.skip(i, f"matricule deja present : {matricule}")
             continue
-        code_ent = as_str(row.get("code_entite"))
-        entite_id = emap.get(code_ent) if code_ent else None
-        if code_ent and entite_id is None:
-            rep.error(i, f"entite inconnue: {code_ent}")
+        ok, entite_id = _entite_ligne(rep, i, row, emap, scope)
+        if not ok:
             continue
         try:
             statut = EmployeeStatus(as_str(row.get("statut")) or "actif")
@@ -299,7 +309,7 @@ def _import_utilisateurs(rows, session, rep):
         rep.created(i, f"{prenom} {nom}" + (f" ({matricule})" if matricule else ""))
 
 
-def _import_materiel(rows, session, rep):
+def _import_materiel(rows, session, rep, scope):
     emap = _entite_map(session)
     existing_sn = {a.numero_serie for a in session.exec(select(Asset)).all() if a.numero_serie}
     existing_id = {a.identifiant_interne for a in session.exec(select(Asset)).all() if a.identifiant_interne}
@@ -316,10 +326,8 @@ def _import_materiel(rows, session, rep):
         if ident and ident in existing_id:
             rep.error(i, f"identifiant interne deja present: {ident}")
             continue
-        code_ent = as_str(row.get("code_entite"))
-        entite_id = emap.get(code_ent) if code_ent else None
-        if code_ent and entite_id is None:
-            rep.error(i, f"entite inconnue: {code_ent}")
+        ok, entite_id = _entite_ligne(rep, i, row, emap, scope)
+        if not ok:
             continue
         try:
             statut = AssetStatus(as_str(row.get("statut")) or "stock")
@@ -348,9 +356,10 @@ def _import_materiel(rows, session, rep):
                                             as_str(row.get("modele")), sn) if x))
 
 
-def _import_affectations(rows, session, rep):
-    users = {u.matricule: u for u in session.exec(select(User)).all() if u.matricule}
-    assets = {a.identifiant_interne: a for a in session.exec(select(Asset)).all() if a.identifiant_interne}
+def _import_affectations(rows, session, rep, scope):
+    # Hors du perimetre du compte, un salarie ou un actif est "inconnu", comme un element inexistant.
+    users = {u.matricule: u for u in session.exec(scope.users(select(User))).all() if u.matricule}
+    assets = {a.identifiant_interne: a for a in session.exec(scope.where(select(Asset), Asset.entite_id)).all() if a.identifiant_interne}
     # Regroupe par salarie : une affectation par salarie avec tous ses actifs.
     groupes: dict[str, dict] = {}
     seen: set[str] = set()
@@ -400,9 +409,10 @@ def _import_affectations(rows, session, rep):
             rep.created(ligne, f"{ident} remis a {mat}")
 
 
-def _import_acces(rows, session, rep):
-    users = {u.matricule: u for u in session.exec(select(User)).all() if u.matricule}
-    apps = {a.nom: a for a in session.exec(select(Application)).all()}
+def _import_acces(rows, session, rep, scope):
+    users = {u.matricule: u for u in session.exec(scope.users(select(User))).all() if u.matricule}  # hors perimetre : inconnu
+    # Catalogue commun (sans entite) et applications des entites du perimetre, comme la liste des applications.
+    apps = {a.nom: a for a in session.exec(select(Application)).all() if a.entite_id is None or scope.allows(a.entite_id)}
     existing = {(x.user_id, x.application_id) for x in session.exec(select(UserApplication)).all()}
     for i, row in enumerate(rows, start=2):
         rep.total += 1
@@ -489,6 +499,7 @@ async def import_csv(
     attendu: str | None = None,
     session: Session = Depends(get_session),
     account: Account = Depends(get_current_account),
+    scope: Scope = Depends(scope_dep),
 ):
     """Simulation (dry_run) ou import reel.
 
@@ -533,7 +544,7 @@ async def import_csv(
     tracker = None if dry_run else import_undo.Tracker(session)  # lignes creees par cet import (pour pouvoir l'annuler)
     statuts = import_undo.snapshot_statuts(session) if (tracker and kind == "affectations") else None
     try:
-        HANDLERS[kind](rows, session, rep)
+        HANDLERS[kind](rows, session, rep, scope)
         if tracker:
             session.flush()
     finally:
@@ -580,18 +591,23 @@ def list_lots(limit: int = Query(30, ge=1, le=200), session: Session = Depends(g
 
 
 @router.get("/lots/{lot_id}/annulation", dependencies=[Depends(require_roles("informatique"))])
-def simulate_undo(lot_id: int, session: Session = Depends(get_session)):
+def simulate_undo(lot_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     """Ce que l'annulation supprimerait et ce qui l'empeche (aucune ecriture)."""
-    return import_undo.analyser(session, _lot(session, lot_id))
+    return import_undo.analyser(session, _lot(session, lot_id), scope)
 
 
 @router.post("/lots/{lot_id}/annuler", dependencies=[Depends(require_roles("informatique"))])
-def undo_import(lot_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    """Annule un import : supprime ce qu'il a cree, tout ou rien ; refuse si un element est deja utilise ailleurs."""
+def undo_import(lot_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+                scope: Scope = Depends(scope_dep)):
+    """Annule un import : supprime ce qu'il a cree, tout ou rien ; refuse si un element est deja utilise ailleurs ou hors du
+    perimetre du compte (jamais d'annulation partielle)."""
     lot = _lot(session, lot_id)
     if lot.statut != "actif":
         raise HTTPException(409, "Cet import est deja annule")
-    plan = import_undo.analyser(session, lot)
+    if import_undo.hors_perimetre(session, lot, scope):
+        audit(account.username, "import_annulation_refusee", target=f"lot/{lot.id}", status=409, detail=f"{lot.kind} : hors perimetre")
+        raise HTTPException(409, import_undo.MOTIF_HORS_PERIMETRE)
+    plan = import_undo.analyser(session, lot, scope)
     if plan["bloquants"]:
         audit(account.username, "import_annulation_refusee", target=f"lot/{lot.id}", status=409, detail=lot.kind)
         raise HTTPException(409, "Annulation impossible : " + " ; ".join(plan["bloquants"])

@@ -316,7 +316,8 @@ Les comptes **RH** et **lecture** sont **globaux** ou **limités à une ou plusi
 incluses) ; les comptes **informatique** (administrateurs) voient toujours tout. Le filtrage est fait **côté serveur**
 sur chaque lecture et chaque écriture : un élément hors périmètre est « introuvable » (404). Un nouveau compte RH ou
 lecture n'a **aucun périmètre** tant qu'un administrateur n'en définit pas un. Les données sans entité ne sont visibles
-que des comptes globaux ; les listes de suggestions (types, services, marques) et la charte globale restent communes.
+que des comptes globaux ; les listes de types et de services et la charte globale restent communes, tandis que les suggestions
+de marques et de modèles ne reprennent que le matériel du périmètre du compte.
 Les pages d'administration (comptes, paramétrage, stockage, journal d'audit, RGPD, import) sont réservées à l'informatique.
 
 ![Création d'un compte avec choix du périmètre](docs/captures/comptes-perimetre-creation.png)
