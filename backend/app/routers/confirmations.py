@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlmodel import Session
 
 from .. import confirmations
-from ..auth import ALGO, SECRET, SESSION_COOKIE, client_ip, get_current_account
+from ..auth import SESSION_COOKIE, client_ip, decoder_jeton, get_current_account
 from ..db import get_session
 from ..models import Account
 
@@ -55,7 +55,7 @@ def session_navigateur(request: Request, account: Account = Depends(get_current_
     if request.headers.get("authorization") or not jeton:
         raise HTTPException(401, "Action reservee a la session du navigateur")
     try:
-        payload = jwt.decode(jeton, SECRET, algorithms=[ALGO])
+        payload = decoder_jeton(jeton)
     except jwt.PyJWTError:
         raise HTTPException(401, "Session invalide ou expiree")
     if not payload.get("jti"):
