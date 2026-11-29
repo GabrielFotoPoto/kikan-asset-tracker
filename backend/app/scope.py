@@ -140,8 +140,10 @@ def visible_assignment(session: Session, scope: Scope, assignment_id: int) -> As
     return assignment
 
 
+HORS_PERIMETRE = "Entite hors de votre perimetre"
+
+
 def require_in_scope(scope: Scope, entite_id: int | None) -> None:
     """Ecriture : l'entite demandee doit etre dans la portee (403 : la requete nomme elle-meme l'entite)."""
     if not scope.allows(entite_id):
-        raise HTTPException(403, "Entite hors de votre perimetre" if entite_id is not None
-                            else "Une entite de votre perimetre est requise")
+        raise HTTPException(403, HORS_PERIMETRE if entite_id is not None else "Une entite de votre perimetre est requise")

@@ -15,14 +15,20 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Entites / filiales : creation, modification (propagation du code, pas de cycle) et suppression protegee."""
+"""Entites / filiales : creation, modification (propagation du code, pas de cycle) et suppression protegee.
+
+Toutes soumises a la portee du compte (defense en profondeur : seule l'informatique ecrit ici, et sa portee est toujours
+globale) : seul un compte global cree une entite ; hors portee, une entite est introuvable (404) comme une entite inexistante ;
+une nouvelle parente hors portee est interdite (403)."""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
+from ..hierarchie_entites import motif_parent_invalide
+from ..importer import refus_creation_entite
 from ..models import Account, Application, Asset, Entite, EntiteBase, Policy, User
-from ..scope import Scope, scope_dep
+from ..scope import HORS_PERIMETRE, Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
 
 router = APIRouter(
@@ -46,20 +52,28 @@ def _clean(data: EntiteBase) -> dict:
 
 
 def _check_parent(session: Session, code: str, parent_code: str | None, own_id: int | None) -> None:
-    """Le parent doit exister et ne doit pas creer de boucle dans la hierarchie."""
-    if not parent_code:
+    """Le parent doit exister et ne doit pas creer de boucle dans la hierarchie (meme regle que l'import)."""
+    motif = motif_parent_invalide(code, parent_code, own_id, lambda c: _by_code(session, c))
+    if motif:
+        raise HTTPException(400, motif)
+
+
+def _visible(session: Session, scope: Scope, entite_id: int) -> Entite:
+    obj = session.get(Entite, entite_id)
+    if not obj or not scope.allows(obj.id):
+        raise HTTPException(404, "Entite introuvable")
+    return obj
+
+
+def _exiger_parent_dans_portee(session: Session, scope: Scope, parent_code: str | None) -> None:
+    """Compte limite : la nouvelle parente doit etre dans sa portee (403). Une parente inconnue est refusee comme une parente
+    hors portee : le refus ne revele pas si un code existe ailleurs. Sans parente, l'entite sortirait de la portee."""
+    if scope.globale:
         return
-    if parent_code == code:
-        raise HTTPException(400, "Une entite ne peut pas etre son propre parent")
-    current = _by_code(session, parent_code)
-    if current is None:
-        raise HTTPException(400, f"Entite parente inconnue : {parent_code}")
-    seen: set[int] = set()
-    while current is not None and current.id not in seen:
-        if own_id is not None and current.id == own_id:
-            raise HTTPException(400, "Cette parente creerait une boucle dans la hierarchie des entites")
-        seen.add(current.id)
-        current = _by_code(session, current.code_parent)
+    parent = _by_code(session, parent_code)
+    if parent_code and (parent is None or not scope.allows(parent.id)):
+        raise HTTPException(403, HORS_PERIMETRE)
+    require_in_scope(scope, parent.id if parent else None)
 
 
 @router.get("", response_model=list[Entite])
@@ -68,7 +82,10 @@ def list_entites(session: Session = Depends(get_session), scope: Scope = Depends
 
 
 @router.post("", response_model=Entite, status_code=201)
-def create_entite(data: EntiteBase, session: Session = Depends(get_session)):
+def create_entite(data: EntiteBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    motif_portee = refus_creation_entite(scope)
+    if motif_portee:
+        raise HTTPException(403, motif_portee)
     values = _clean(data)
     taken(session, Entite, Entite.code, values["code"], None, "Code d'entite", ci=False)
     _check_parent(session, values["code"], values["code_parent"], None)
@@ -81,21 +98,19 @@ def create_entite(data: EntiteBase, session: Session = Depends(get_session)):
 
 @router.get("/{entite_id}", response_model=Entite)
 def get_entite(entite_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    obj = session.get(Entite, entite_id)
-    if not obj or not scope.allows(obj.id):
-        raise HTTPException(404, "Entite introuvable")
-    return obj
+    return _visible(session, scope, entite_id)
 
 
 @router.put("/{entite_id}", response_model=Entite)
 def update_entite(
     entite_id: int, data: EntiteBase,
     session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+    scope: Scope = Depends(scope_dep),
 ):
-    obj = session.get(Entite, entite_id)
-    if not obj:
-        raise HTTPException(404, "Entite introuvable")
+    obj = _visible(session, scope, entite_id)
     values = _clean(data)
+    if values["code_parent"] != obj.code_parent:
+        _exiger_parent_dans_portee(session, scope, values["code_parent"])
     taken(session, Entite, Entite.code, values["code"], obj.id, "Code d'entite", ci=False)
     _check_parent(session, values["code"], values["code_parent"], obj.id)
     fields = changed_fields(obj, values)
@@ -115,10 +130,8 @@ def update_entite(
 
 
 @router.delete("/{entite_id}", status_code=204)
-def delete_entite(entite_id: int, session: Session = Depends(get_session)):
-    obj = session.get(Entite, entite_id)
-    if not obj:
-        raise HTTPException(404, "Entite introuvable")
+def delete_entite(entite_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    obj = _visible(session, scope, entite_id)
     refuse_delete(
         "cette entite",
         {
