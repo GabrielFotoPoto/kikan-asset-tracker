@@ -10,7 +10,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 
 - **Jetons** : créés par l'informatique dans *Paramétrage, onglet Intégrations*. Chaque jeton a un **nom**, un **système
   d'origine** (identifiant court, ex. `inventaire`), des **droits** (`assets_lecture`, `assets_ecriture`, `users_lecture`,
-  `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
+  `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`, `referentiels_lecture`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
   (730 jours au plus). Il est affiché **une seule fois** ; Kikan n'en conserve que l'empreinte SHA-256. Il est révocable à tout moment.
   `tickets_lecture` est un droit sensible (accès aux textes libres des tickets du périmètre) ; les tickets de sécurité (`signale` ou `incident`) ne renvoient toutefois jamais leur texte libre ni leur dossier `ticket_security_details`.
 - **Un jeton n'ouvre que `/api/v1`.** Les pages de l'application, les comptes, les documents signés et les paramètres lui sont
@@ -61,6 +61,7 @@ Authorization: Bearer kik_...
 | `GET /v1/users?limit=100&offset=0` | `users_lecture` | Salariés du périmètre |
 | `PUT /v1/users/{id_externe}` | `users_ecriture` | Crée ou lie un salarié, complète ses champs vides |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
+| `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites` (voir ci-dessous) |
 | `GET /v1/tickets/natures` | `tickets_lecture` | Catalogue des natures actives |
 | `GET /v1/tickets` | `tickets_lecture` | Tickets du périmètre (filtres `statut`, `nature`, `criticite`, `modifie_depuis`) |
 | `GET /v1/tickets/{reference}` | `tickets_lecture` | Détail d'un ticket et commentaires publics (+ internes si `tickets_interne`) |
@@ -71,6 +72,17 @@ Authorization: Bearer kik_...
 | `POST /v1/tickets/{reference}/pieces-jointes` | `tickets_ecriture` | Dépose une pièce jointe (mêmes contrôles et quotas que l'interface) |
 
 Ajoutez `?dry_run=1` à une écriture pour une **simulation** : le résultat annonce ce qui serait fait, rien n'est écrit.
+
+### Référentiels (`/v1/referentiels/{type}`)
+
+Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, puis envoie le `code` tel quel (`service`, `type`, nature, `entite_code`).
+
+- **Types** : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`. Un autre type répond `404` (`postes` viendra avec le lot 0b-2).
+- **Réponse** : `{"type": "services", "version": "...", "elements": [{"code": "...", "libelle": "...", "alias": []}]}`. Valeurs **actives** seulement. Pour les listes de paramétrage (services, types, catégories), le code est le nom de la valeur ; pour les natures, leur code ; pour les entités, leur code, et **seulement celles du périmètre du jeton** (sous-entités comprises). `alias` est vide aujourd'hui.
+- **Version et ETag** : `version` est l'empreinte du contenu renvoyé ; elle change à chaque modification de la liste (ajout, renommage, désactivation, ordre) et elle est reprise dans l'en-tête `ETag`. Renvoyez-la dans `If-None-Match` : `304` sans corps tant que la liste n'a pas changé. Une liste revenue à un état antérieur retrouve sa version antérieure. Les réponses restent `Cache-Control: no-store` (pas de cache partagé) : c'est le client qui garde l'ETag.
+- **Codes** : `200`, `304`, `401` sans jeton valide, `403` sans le droit `referentiels_lecture` (contrôlé avant le type et avant l'ETag), `404` type inconnu, `429` débit.
+- **Données** : noms de listes de paramétrage et codes d'entité seulement ; aucune donnée personnelle, aucun identifiant interne, aucun compteur d'usage.
+- **Attribuer le droit** : l'écran *Intégrations* ne propose pas encore la case `referentiels_lecture` (évolution de l'interface en attente de validation de sa maquette). En attendant, un compte `informatique` crée le jeton par la route interne `POST /integrations/tokens` (même contrôle des droits, même affichage unique du jeton) ; la liste des jetons affiche le droit sous son nom technique.
 
 ### Tickets (`/v1/tickets*`)
 
@@ -233,7 +245,6 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 
 | Lot | Objet |
 |---|---|
-| `0b-1` | référentiels en lecture et mode strict |
 | `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance |
 | `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, modèle PDF, habillage, chartes |
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot |

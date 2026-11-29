@@ -28,11 +28,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 167
+seuil_a_couvrir: 161
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "0b-1": "Referentiels en lecture (services, types, categories de besoin, natures, entites) et mode strict."
   "0d-1": "Salaries et arrivee : lecture unitaire, correction explicite, parcours d'arrivee."
   "0d-2": "Besoins RH."
   "0d-3": "Sortie : declaration, materiel detenu, parcours, cloture."
@@ -60,7 +59,8 @@ routes:
     a_couvrir: {lot: "0d-1"}
     note: "PUT /v1/users/{id_externe} ne fait que compléter les champs vides : la correction explicite viendra avec PATCH (0d-1)."
   "GET /users/catalogue/services":
-    a_couvrir: {lot: "0b-1"}
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type services."
   "POST /users/suppression-lot":
     a_couvrir: {lot: "1b-suppressions-et-reforme"}
     note: "Risque élevé (suppression en lot) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
@@ -110,7 +110,8 @@ routes:
   "GET /assets/retours-stock":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "GET /assets/catalogue/types":
-    a_couvrir: {lot: "0b-1"}
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type types-materiel."
   "GET /assets/catalogue/marques":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "GET /assets/catalogue/modeles":
@@ -178,9 +179,11 @@ routes:
   "GET /besoins/ouverts/{user_id}":
     a_couvrir: {lot: "0d-2"}
   "GET /besoins/categories":
-    a_couvrir: {lot: "0b-1"}
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type categories-besoin."
   "GET /besoins/choix":
-    a_couvrir: {lot: "0b-1"}
+    a_couvrir: {lot: "0d-2"}
+    note: "Les catégories sont lisibles par GET /v1/referentiels/categories-besoin (0b-1) ; leurs gammes viendront avec les besoins RH (0d-2)."
 
   # ---- Applications (applications.py) ----
   "GET /applications":
@@ -258,7 +261,8 @@ routes:
 
   # ---- Referentiels et parametrage (parametres.py, dont les routes generees par _register) ----
   "GET /parametres/types":
-    a_couvrir: {lot: "0b-1"}
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type types-materiel, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
   "POST /parametres/types":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "PUT /parametres/types/{item_id}":
@@ -267,7 +271,8 @@ routes:
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /parametres/services":
-    a_couvrir: {lot: "0b-1"}
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type services, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
   "POST /parametres/services":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "PUT /parametres/services/{item_id}":
@@ -276,7 +281,8 @@ routes:
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /parametres/categories-besoin":
-    a_couvrir: {lot: "0b-1"}
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type categories-besoin, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
   "POST /parametres/categories-besoin":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "PUT /parametres/categories-besoin/{item_id}":

@@ -168,6 +168,9 @@ docker exec -i kikan-api python - < tests/api_couverture_check.py
 docker exec -i kikan-api sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json
 docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/openapi_v1_check.py
 
+# Référentiels /v1 : droit referentiels_lecture (403), type inconnu (404), périmètre des entités, version, ETag et 304, aucun jeton dans le journal
+docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/referentiels_check.py
+
 # Connecteur GLPI : faux GLPI intégré (voir docs/GLPI.md pour la version contre un vrai GLPI)
 docker compose -f docker-compose.yml -f tests/glpi-test.override.yml up -d api
 docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/glpi_check.py

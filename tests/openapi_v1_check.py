@@ -49,7 +49,8 @@ GUIDES_CANDIDATS = (os.environ.get("KIKAN_GUIDE_LLM_V1", ""), "/tmp/kikan-guide-
 EXPORT_GUIDE = "docker exec -i kikan-api python - --guide < scripts/export_openapi_v1.py > docs/api/guide-llm-v1.md"
 # Le guide doit rester bien plus court que le contrat complet (taille en tokens estimee : caracteres / 4).
 GUIDE_PART_MAX = 0.2
-REGLES_ATTENDUES = ("Authorization: Bearer", "404", "dry_run", "id_externe", "Confirmation humaine", "Hors API", "429")
+REGLES_ATTENDUES = ("Authorization: Bearer", "404", "dry_run", "id_externe", "Confirmation humaine", "Hors API", "429",
+                    "If-None-Match")
 ECRITURES_TICKET_REFUSEES_SI_SECURITE = (("post", "/v1/tickets/{reference}/statut"),
                                          ("post", "/v1/tickets/{reference}/commentaires"),
                                          ("post", "/v1/tickets/{reference}/pieces-jointes"))
@@ -193,7 +194,7 @@ def verifier_guide(doc, texte_contrat):
     absentes = [f"{m.upper()} {c}" for (m, c) in operations_de(doc) if f"- {m.upper()} {c} |" not in guide]
     show("chaque operation /v1 a sa ligne dans le guide", not absentes, absentes)
     manquantes = [r for r in REGLES_ATTENDUES if r not in guide]
-    show("regles transverses presentes (jeton, perimetre 404, dry_run, id_externe, confirmation, exclusions, debit)",
+    show("regles transverses presentes (jeton, perimetre 404, dry_run, id_externe, referentiels, confirmation, exclusions, debit)",
          not manquantes, manquantes)
     droits = [f"{m} {c}" for (m, c), op in operations_de(doc).items()
               if op.get("x-kikan-droit") and f"- {m.upper()} {c} | {op['x-kikan-droit']} |" not in guide]
