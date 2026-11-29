@@ -54,6 +54,7 @@ import Confirmation from "./pages/Confirmation.jsx";
 import Stats from "./pages/Stats.jsx";
 import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
+import { titreDocument } from "./nav.js";
 import Previsions from "./pages/Previsions.jsx";
 import Renouveler from "./pages/Renouveler.jsx";
 import Renouvellements from "./pages/Renouvellements.jsx";
@@ -106,6 +107,11 @@ export default function App() {
     if (porteeChargee.current === user.username) return;
     api.get("/auth/me").then((a) => setPortee(a.portee)).catch(() => {});
   }, [user?.username]);
+
+  // Titre de l'onglet propre a chaque ecran (historique, onglets multiples, lecteurs d'ecran).
+  useEffect(() => {
+    document.title = user && !user.mustChange ? titreDocument(pathname) : "Connexion - Kikan";
+  }, [pathname, user]);
 
   const logout = () => { endSession(); setUser(null); };
 

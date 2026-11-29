@@ -95,6 +95,20 @@ export function fil(pathname) {
   return autre ? autre[1] : [];
 }
 
+// Titre de l'onglet du navigateur (WCAG 2.4.2) : « Page - Kikan », tire du fil d'Ariane ; fiches et portail salarie a part.
+const TITRES_HORS_FIL = [
+  ["/tickets/", "Fiche ticket"],
+  ["/mes-tickets/", "Mon ticket"],
+  ["/mes-tickets", "Mes tickets"],
+  ["/mon-materiel", "Mon materiel"],
+];
+
+export function titreDocument(pathname) {
+  const special = TITRES_HORS_FIL.find(([p]) => (p.endsWith("/") ? pathname.startsWith(p) : pathname === p));
+  const libelle = special ? special[1] : fil(pathname).at(-1)?.label;
+  return libelle ? `${libelle} - Kikan` : "Kikan";
+}
+
 // Actions proposees par la palette ; droit = domaine d'ecriture a avoir (voir canWrite dans auth.jsx).
 export const ACTIONS = [
   { label: "Creer un ticket", to: "/tickets?nouveau=1", droit: "tickets" },
