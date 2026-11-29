@@ -339,15 +339,35 @@ s, r = j("POST", "/integrations/tokens", {"nom": "ZZPP jeton global", "source": 
                                           "portee_globale": True, "mode_strict": False, "jours": 30})
 JETON_G = r.get("jeton") if isinstance(r, dict) else None
 show("jetons d'API prets", bool(JETON_A and JETON_G))
+SN_PRIS, ID_PRIS = "Numero de serie deja utilise", "Identifiant interne deja utilise"
+
+
+def refus_neutre(r, message):
+    """Refus d'unicite : texte neutre identique partout, sans id, entite ni fiche du materiel existant."""
+    return (r.get("resultat"), r.get("id"), r.get("message")) == ("refuse", None, message) and rien_de_b(r)         and set(r) <= {"id_externe", "resultat", "id", "message"}
+
+
 s, r = call("PUT", "/v1/assets/ZZPP-EXT-1", {"type": "ZZPP portable", "numero_serie": "zzpp-sn-b1", "entite_code": "ZZPP-A"}, token=JETON_A)
-show("/v1 jeton limite, numero de serie d'une autre entite : refuse sans id", s == 200 and r["resultat"] == "refuse" and r["id"] is None, (s, r))
-show("/v1 jeton limite : ni entite, ni id, ni fiche du materiel existant", rien_de_b(r) and set(r) <= {"id_externe", "resultat", "id", "message"}, r)
+show("/v1 jeton limite, numero de serie d'une autre entite : message neutre, sans id ni entite", s == 200 and refus_neutre(r, SN_PRIS), (s, r))
 s, r = call("PUT", "/v1/assets/ZZPP-EXT-2", {"type": "ZZPP portable", "identifiant_interne": "ZZPP-ID-B1", "entite_code": "ZZPP-A"},
             token=JETON_A)
-show("/v1 jeton limite, identifiant interne d'une autre entite : refuse sans id ni detail",
-     s == 200 and r["resultat"] == "refuse" and r["id"] is None and rien_de_b(r), (s, r))
+show("/v1 jeton limite, identifiant interne d'une autre entite : message neutre, sans id ni entite", s == 200 and refus_neutre(r, ID_PRIS), (s, r))
+s, r = call("PUT", "/v1/assets/ZZPP-EXT-4", {"type": "ZZPP portable", "identifiant_interne": "ZZPP-ID-A1", "entite_code": "ZZPP-A"},
+            token=JETON_A)
+show("/v1 jeton limite, identifiant interne de son propre perimetre : meme message", s == 200 and refus_neutre(r, ID_PRIS), (s, r))
+s, r = call("PUT", "/v1/assets/ZZPP-EXT-5", {"type": "ZZPP portable", "identifiant_interne": "ZZPP-ID-B1", "entite_code": "ZZPP-B"},
+            token=JETON_G)
+show("/v1 jeton global, identifiant interne deja pris : meme message", s == 200 and refus_neutre(r, ID_PRIS), (s, r))
 s, r = call("PUT", "/v1/assets/ZZPP-EXT-3", {"type": "ZZPP portable", "numero_serie": "zzpp-sn-b1", "entite_code": "ZZPP-B"}, token=JETON_G)
 show("/v1 jeton global : lie au materiel existant, inchange", s == 200 and r["resultat"] == "lie" and r["id"] == B1["id"], (s, r))
+for nom, jeton, entite_code in (("limite", JETON_A, "ZZPP-A"), ("global", JETON_G, "ZZPP-B")):
+    ext = "ZZPP-EXT-MAJ-" + nom
+    s, cree = call("PUT", "/v1/assets/" + ext, {"type": "ZZPP portable", "numero_serie": "ZZPP-SN-MAJ-" + nom, "entite_code": entite_code},
+                   token=jeton)
+    s, r = call("PUT", "/v1/assets/" + ext, {"type": "ZZPP portable", "numero_serie": "zzpp-sn-b1", "entite_code": entite_code}, token=jeton)
+    show("/v1 jeton %s, mise a jour vers un numero de serie deja pris : meme message, id du seul materiel modifie" % nom,
+         cree.get("resultat") == "cree" and (r.get("resultat"), r.get("message"), r.get("id")) == ("refuse", SN_PRIS, cree.get("id"))
+         and r.get("id") != B1["id"], (cree, r))
 
 print()
 print("TOTAL FAIL = %d" % fails)

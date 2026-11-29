@@ -106,8 +106,10 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
 - **Unicité du numéro de série et de l'identifiant interne sur toute la base** : un refus de doublon (`409` sur les routes internes, ligne en erreur à l'import,
   résultat `refuse` sur `/api/v1`) indique à un appelant limité à une entité qu'un matériel portant cette valeur existe ailleurs. Le refus ne
   reprend que la valeur saisie, jamais l'identifiant, l'entité ni la fiche du matériel existant (`tests/perimetre_parc_check.py`). Aujourd'hui,
-  seuls l'informatique (globale) et les jetons d'API peuvent créer du matériel ; un jeton limité reçoit « Correspondance hors perimetre » pour un
-  numéro de série d'une autre entité.
+  seuls l'informatique (globale) et les jetons d'API peuvent créer du matériel. Sur `/api/v1`, le motif est le même texte neutre, que la
+  valeur soit prise dans le périmètre de l'appelant ou ailleurs, sans identifiant ni entité de la fiche existante : « Numero de serie deja
+  utilise », « Identifiant interne deja utilise », et pour un salarié « Matricule deja utilise » ou « E-mail deja utilise »
+  (`tests/perimetre_parc_check.py`, `tests/api_check.py`).
 - **Double clic et appels simultanés** : remise, signature et restitution verrouillent les lignes concernées (`SELECT ... FOR UPDATE`) ; le second appel
   reçoit 409 ou 400 et ne crée ni doublon ni second PDF (`tests/verrous_check.py`).
 - **Service de conversion Word** : LibreOffice traite des fichiers déposés par l'informatique. Il est isolé (aucun réseau externe,
