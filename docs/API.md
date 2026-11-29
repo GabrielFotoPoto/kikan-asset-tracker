@@ -176,7 +176,7 @@ sinon `404`) : `statut` vaut `en_attente`, `validee` (avec `resultat` et `refere
 `empreinte_differente`, `droit_retire`, `perimetre_retire`, `situation_modifiee`). Il n'apprend jamais qui a cliqué ni si la
 personne a signalé l'action. Une reprise après coupure relit ce statut (même `reference`) : jamais de seconde écriture.
 
-**Le clic** (routes internes de la personne, pour la carte de 0c-2 ; session seulement, aucun jeton d'API : `401`) :
+**Le clic** (routes internes de la personne, utilisées par l'interface de 0c-2 ; session seulement, aucun jeton d'API : `401`) :
 
 | Route | Rôle | Réponses |
 |---|---|---|
@@ -193,6 +193,16 @@ non expirée (`410`), non consommée (`409`), empreinte envoyée et recalculée 
 hors périmètre) ; si le résultat n'est pas celui affiché (un matricule pris entre-temps, par exemple), rien n'est écrit (`409`).
 Sauf `409` « déjà traitée » et `410` sur une confirmation déjà expirée, chaque refus **annule** la confirmation (motif ci-dessus) :
 l'assistant doit la préparer à nouveau. Un second clic simultané attend le verrou puis reçoit `409` : une seule écriture.
+
+**Interface (lot 0c-2).** Page `/confirmations/{id}` : carte rendue par Kikan (cadre bleu, bandeau « Recapitulatif Kikan »), tous
+les champs, tableau avant / après pour une modification, bouton dont le libellé dit l'effet (« Valider et creer le salarie »), compte
+à rebours, verrou du double clic côté navigateur en plus du verrou du serveur, refus avec la case « Je n'ai pas demande cette
+action », reçu après validation ; une demande traitée n'affiche que l'opération, l'assistant, l'heure, le numéro et l'empreinte
+courte. Pour un autre compte ou un identifiant inconnu, la même page « Page introuvable ». Liste `/a-valider` et entrée de menu
+avec compteur (`GET /confirmations/compteur`), visible seulement avec une demande en attente ou une délégation active. Journal
+d'audit : colonne et filtre *Confirme par*. Paramétrage, Intégrations : usage *Outil* / *Assistant* et rôles délégants
+(`POST /integrations/tokens`, `PUT /integrations/tokens/{id}/usage`). Un message d'assistant affiché dans Kikan sera toujours du
+texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATEUR.md](GUIDE-UTILISATEUR.md#510-valider-une-action-préparée-par-un-assistant-rh-et-informatique).
 
 **Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
 depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou

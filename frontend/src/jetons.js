@@ -74,3 +74,81 @@ export function confirmationMode(nom, versStrict) {
     danger: true,
   };
 }
+
+// Usage d'un jeton (lot 0c) : un outil ecrit directement ; un assistant agit pour une personne connectee et toute ecriture
+// attend son clic dans Kikan. Outil -> assistant possible, jamais l'inverse ; mode souple interdit a un assistant.
+export const USAGES = {
+  outil: { titre: "Outil automatique (import, inventaire)", aide: "ecrit directement, dans ses droits et son perimetre." },
+  assistant: {
+    titre: "Assistant qui agit pour une personne connectee",
+    aide: "toute ecriture attend la validation de cette personne dans Kikan.",
+  },
+};
+
+export const ROLES_DELEGANTS = [["rh", "Role RH"], ["informatique", "Role informatique"]];
+
+export const AIDE_ASSISTANT = "L'assistant ne voit et ne propose que ce que le jeton et la personne ont le droit de faire, dans leurs deux "
+  + "perimetres. Confirmation valable 5 minutes, delegation 30 minutes au plus (fixes, non reglables). Un jeton ne peut jamais valider.";
+
+export const SOUPLE_INTERDIT = "impossible pour un assistant";
+
+export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistant » ; l'inverse est impossible (creer un nouveau jeton). "
+  + "Les jetons existants restent « outil ».";
+
+// Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel d'un assistant passent par la validation humaine
+// (seules operations confirmables du lot 0c ; voir CONFIRMABLES dans backend/app/confirmation_regles.py).
+// Toute autre ecriture directe est refusee a un assistant par le serveur (apitoken.py).
+const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture"];
+// Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
+const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
+
+export const droitImpossible = (cle, usage) => usage === "assistant" && DROITS_IMPOSSIBLES_ASSISTANT.includes(cle);
+
+// Droits reellement exercables avec cet usage : ceux d'un assistant sans les droits impossibles.
+export const droitsUtilisables = (droits, usage) => (droits || []).filter((d) => !droitImpossible(d, usage));
+
+export function libelleDroit(cle, libelle, usage) {
+  if (usage !== "assistant") return libelle;
+  if (ECRITURES_CONFIRMEES.includes(cle)) return `${libelle} (sous validation humaine)`;
+  return droitImpossible(cle, usage) ? `${libelle} (impossible pour un assistant)` : libelle;
+}
+
+// Passage du formulaire a un autre usage : un assistant perd les droits impossibles (case decochee et desactivee), le mode
+// strict lui est impose et un outil n'a pas de roles delegants.
+export function formulairePourUsage(form, usage) {
+  const versAssistant = usage === "assistant";
+  return {
+    ...form, usage, droits: droitsUtilisables(form.droits, usage),
+    strict: versAssistant ? true : form.strict, roles: versAssistant ? form.roles : [],
+  };
+}
+
+// Bouton "Creer le jeton" : au moins un droit utilisable et, pour un assistant, au moins un role delegant.
+export const creationPossible = (form) => droitsUtilisables(form.droits, form.usage).length > 0
+  && (form.usage !== "assistant" || form.roles.length > 0);
+
+export const CONVERSION_SANS_DROIT = "Ce jeton n'aurait plus aucun droit utilisable par un assistant (l'ecriture des tickets "
+  + "lui est impossible) : creez plutot un nouveau jeton assistant.";
+
+// Passage outil -> assistant d'un jeton existant : refuse s'il ne resterait aucun droit utilisable, sinon les droits
+// impossibles sont signales (ils restent inoperants : le serveur refuse ces ecritures a un assistant).
+export function bilanConversion(droits) {
+  const utilisables = droitsUtilisables(droits, "assistant");
+  const perdus = (droits || []).filter((d) => droitImpossible(d, "assistant"));
+  return { possible: utilisables.length > 0, perdus };
+}
+
+export const libelleRoles = (roles) => (roles || []).map((r) => (r === "rh" ? "RH" : r)).join(", ");
+
+// Fenetre de confirmation du passage outil -> assistant (sens unique).
+export function confirmationUsage(nom, etaitSouple, droitsPerdus = []) {
+  const perdus = droitsPerdus.length
+    ? ` Droit inoperant pour un assistant, qui ne sera plus exerce : ${libelleDroits(droitsPerdus)}.` : "";
+  return {
+    title: `Exiger la validation humaine pour le jeton « ${nom} » ?`,
+    message: `Le jeton devient un assistant : ${USAGES.assistant.aide} Ce passage est definitif (un assistant ne redevient jamais outil)`
+      + (etaitSouple ? " et le mode strict est impose." : ".") + perdus,
+    confirmLabel: "Exiger la validation humaine",
+    danger: false,
+  };
+}

@@ -56,7 +56,9 @@ async function req(path, opts = {}) {
   }
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `Erreur ${res.status}`);
+    const erreur = new Error(text || `Erreur ${res.status}`);
+    erreur.status = res.status;   // code HTTP, pour les pages qui distinguent 404, 409, 410...
+    throw erreur;
   }
   if (res.status === 204) return null;
   const ct = res.headers.get("content-type") || "";

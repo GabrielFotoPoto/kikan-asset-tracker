@@ -1,0 +1,278 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Confirmation prouvee (lot 0c-2) : un assistant prepare une creation de salarie, la personne connectee la valide ou la
+// refuse sur la carte rendue par Kikan. Donnees fictives (prefixe E2E-CF). Le jeton de l'assistant et la delegation ne sont
+// jamais ecrits dans les messages du test.
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiGet, apiPost, seConnecter } from "../lib/session.js";
+
+const ENTITE = `E2E-CF-${PASSAGE}`;
+let assistant = null;   // { id, jeton, delegation } : prepare une fois pour le fichier (meme session admin)
+let numero = 0;
+
+async function preparerAssistant(page) {
+  if (assistant) return assistant;
+  await apiPost(page.request, "/entites", { code: ENTITE, nom: `Filiale fictive ${PASSAGE}` });
+  const jeton = await apiPost(page.request, "/integrations/tokens", {
+    nom: `Assistant fictif ${PASSAGE}`, source: "e2e-assistant", droits: ["users_lecture", "users_ecriture", "referentiels_lecture"],
+    portee_globale: true, mode_strict: true, jours: 1, usage: "assistant", roles_delegants: ["informatique"],
+  });
+  const delegation = await apiPost(page.request, "/delegations", { token_id: jeton.id });
+  assistant = { id: jeton.id, jeton: jeton.jeton, delegation: delegation.delegation };
+  return assistant;
+}
+
+// Simulation par l'assistant (son jeton + la delegation) : Kikan enregistre la demande et renvoie sa confirmation.
+async function simuler(page, playwright, ext, donnees) {
+  const a = await preparerAssistant(page);
+  const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
+  try {
+    const r = await externe.put(`/api/v1/users/${ext}?dry_run=true`, {
+      headers: { Authorization: `Bearer ${a.jeton}`, "X-Kikan-Delegation": a.delegation },
+      data: donnees,
+    });
+    expect(r.status(), "simulation par l'assistant").toBe(200);
+    const corps = await r.json();
+    expect(corps.confirmation, "la simulation renvoie une confirmation").toBeTruthy();
+    return corps.confirmation;
+  } finally {
+    await externe.dispose();
+  }
+}
+
+async function preparerCreation(page, playwright) {
+  numero += 1;
+  const ext = `e2e-cf-${PASSAGE.toLowerCase()}-${numero}`;
+  const prenom = `Lea${PASSAGE}${numero}`;
+  const donnees = { nom: "Fictif", prenom, matricule: `E2E-CF-${PASSAGE}-${numero}`, entite_code: ENTITE, service: null };
+  const conf = await simuler(page, playwright, ext, donnees);
+  return { conf, prenom, ext, donnees };
+}
+
+const ENTETES_CLIC = { "X-Kikan-Request": "1" };
+
+const carte = (page) => page.locator("section.carte-kikan");
+
+test("Carte : validation par la personne, double clic sans double ecriture, recu", async ({ page, playwright }) => {
+  const { conf, prenom } = await preparerCreation(page, playwright);
+  await page.goto(`/confirmations/${conf.id}`);
+  await expect(carte(page)).toContainText("Recapitulatif Kikan - Creation d'un salarie");
+  await expect(carte(page)).toContainText(prenom);
+  await expect(carte(page)).toContainText("non renseigne");   // les champs vides sont montres
+  await expect(carte(page)).toContainText(/Expire dans [45]:\d\d/);
+  await expect(carte(page)).toContainText(conf.empreinte.slice(0, 4));
+
+  await carte(page).getByRole("button", { name: "Valider et creer le salarie" }).dblclick();
+  await expect(carte(page)).toHaveAttribute("data-statut", "validee");
+  await expect(carte(page)).toContainText(/Salarie cree : reference Kikan \d+/);
+  await expect(carte(page)).toContainText("Valide par");
+
+  const journal = await apiGet(page.request, "/audit?action=confirmation_validee&limit=50");
+  const lignes = (Array.isArray(journal) ? journal : journal.items).filter((l) => l.target === `confirmations/${conf.id}`);
+  expect(lignes.length, "une seule ecriture malgre le double clic").toBe(1);
+  expect(lignes[0].confirme_par, "confirme par la personne connectee").toBeTruthy();
+
+  const rejeu = await page.request.post(`/api/confirmations/${conf.id}/valider`, {
+    headers: { "X-Kikan-Request": "1" }, data: { empreinte: conf.empreinte },
+  });
+  expect(rejeu.status(), "second clic : deja traitee").toBe(409);
+
+  await page.reload();
+  await expect(carte(page)).toHaveAttribute("data-statut", "validee");
+  await expect(carte(page)).not.toContainText(prenom);   // contenu efface une fois la demande traitee
+});
+
+test("Carte : refus avec signalement, contenu efface", async ({ page, playwright }) => {
+  const { conf, prenom } = await preparerCreation(page, playwright);
+  await page.goto(`/confirmations/${conf.id}`);
+  await carte(page).getByRole("button", { name: "Refuser" }).click();
+  const fenetre = page.getByRole("alertdialog");
+  await fenetre.getByLabel("Je n'ai pas demande cette action").check();
+  await fenetre.getByRole("button", { name: "Refuser la demande" }).click();
+  await expect(carte(page)).toHaveAttribute("data-statut", "refusee");
+  await expect(carte(page)).toContainText("Rien n'a ete ecrit");
+  await expect(carte(page)).not.toContainText(prenom);
+  await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
+  const journal = await apiGet(page.request, "/audit?action=confirmation_signalee&limit=50");
+  expect((Array.isArray(journal) ? journal : journal.items).some((l) => l.target === `confirmations/${conf.id}`), "refus signale trace").toBeTruthy();
+});
+
+// Le rendu des caracteres invisibles (U+202E, sauts de ligne) est verifie par confirmations.test.js (valeurAffichee) : ici,
+// l'isolation reelle dans le navigateur, sur une valeur ordinaire (le serveur pourra refuser ces caracteres en amont).
+test("Carte : chaque valeur du recapitulatif isolee (<bdi>, unicode-bidi: isolate, pas de retour a la ligne force)", async ({ page, playwright }) => {
+  const { conf, prenom } = await preparerCreation(page, playwright);
+  await page.goto(`/confirmations/${conf.id}`);
+  const valeur = carte(page).getByRole("row").filter({ hasText: "Prenom" }).locator("bdi");
+  await expect(valeur).toHaveText(prenom);
+  const style = await valeur.evaluate((e) => ({ bidi: getComputedStyle(e).unicodeBidi, blancs: getComputedStyle(e).whiteSpace, dir: e.dir }));
+  expect(style).toEqual({ bidi: "isolate", blancs: "normal", dir: "auto" });
+});
+
+test("Carte : a echeance, montree expiree sans bouton (horloge avancee de 5 minutes)", async ({ page, playwright }) => {
+  const { conf } = await preparerCreation(page, playwright);
+  await page.clock.install();
+  await page.goto(`/confirmations/${conf.id}`);
+  await expect(carte(page)).toHaveAttribute("data-statut", "en_attente");
+  await page.clock.fastForward("05:01");
+  await expect(carte(page)).toHaveAttribute("data-statut", "expiree");
+  await expect(carte(page).getByRole("status")).toContainText("Cette demande a expire");   // annonce aux lecteurs d'ecran
+  await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
+});
+
+test("Carte de modification : tableau avant / apres, champs inchanges replies", async ({ page, playwright }) => {
+  const { conf: creation, ext, donnees } = await preparerCreation(page, playwright);
+  const ecrit = await page.request.post(`/api/confirmations/${creation.id}/valider`, { headers: ENTETES_CLIC, data: { empreinte: creation.empreinte } });
+  expect(ecrit.status(), "salarie fictif cree par une premiere validation").toBe(200);
+  const email = `${ext}@exemple.test`;
+  const conf = await simuler(page, playwright, ext, { ...donnees, email });
+
+  await page.goto(`/confirmations/${conf.id}`);
+  await expect(carte(page)).toContainText("Completer une fiche salarie");
+  const tableau = carte(page).getByRole("table").first();
+  await expect(tableau.getByRole("columnheader", { name: "Avant" })).toBeVisible();
+  await expect(tableau.getByRole("columnheader", { name: "Apres" })).toBeVisible();
+  const ligneEmail = tableau.getByRole("row").filter({ hasText: "E-mail" });
+  await expect(ligneEmail).toContainText("non renseigne");
+  await expect(ligneEmail).toContainText(email);
+  await expect(ligneEmail).toHaveClass(/champ-change/);
+  await expect(tableau).not.toContainText(donnees.prenom);   // inchange : replie, pas dans le tableau des changements
+
+  const replies = carte(page).locator("details").filter({ has: page.getByText(/Champs inchanges \(\d+\)/) });
+  await expect(replies).not.toHaveAttribute("open", "");
+  await expect(replies.getByRole("cell", { name: donnees.prenom }).first()).toBeHidden();
+  await replies.getByText(/Champs inchanges/).click();
+  await expect(replies.getByRole("cell", { name: donnees.prenom }).first()).toBeVisible();
+  await expect(carte(page).getByRole("button", { name: "Valider et completer la fiche" })).toBeEnabled();
+});
+
+test("Clic refuse par le serveur (deja traitee ailleurs : 409) : message d'alerte, carte relue, sans bouton", async ({ page, playwright }) => {
+  const { conf } = await preparerCreation(page, playwright);
+  await page.goto(`/confirmations/${conf.id}`);
+  const bouton = carte(page).getByRole("button", { name: "Valider et creer le salarie" });
+  await expect(bouton).toBeEnabled();
+  // La meme personne valide depuis un autre onglet : la carte ouverte ici ne le sait pas encore.
+  const ailleurs = await page.request.post(`/api/confirmations/${conf.id}/valider`, { headers: ENTETES_CLIC, data: { empreinte: conf.empreinte } });
+  expect(ailleurs.status()).toBe(200);
+  const reponse = page.waitForResponse((r) => r.url().endsWith(`/confirmations/${conf.id}/valider`));
+  await bouton.click();
+  expect((await reponse).status(), "second clic").toBe(409);
+  await expect(carte(page).getByRole("alert")).toContainText("deja ete traitee");
+  await expect(carte(page)).toHaveAttribute("data-statut", "validee");
+  await expect(carte(page).getByRole("button", { name: /Valider/ })).toHaveCount(0);
+});
+
+test("A valider : liste sans donnee du salarie, badge, puis ouverture de la carte", async ({ page, playwright }) => {
+  const { conf, prenom } = await preparerCreation(page, playwright);
+  await page.goto("/");
+  const entree = page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: /A valider/ });
+  await expect(entree).toBeVisible();
+  await expect(entree).toContainText(/\d/);
+  await page.goto("/a-valider");
+  const ligne = page.getByRole("row").filter({ has: page.locator(`a[href="/confirmations/${conf.id}"]`) });
+  await expect(ligne).toContainText("Creation d'un salarie");
+  await expect(ligne).toContainText(`Filiale fictive ${PASSAGE}`);
+  await expect(page.locator("main")).not.toContainText(prenom);
+  const ouvrir = ligne.getByRole("link", { name: /^Ouvrir la demande \S+ : Creation d'un salarie$/ });   // nom contextuel, sans le salarie
+  await expect(ouvrir).toHaveText("Ouvrir");
+  await ouvrir.click();
+  await expect(carte(page)).toContainText(prenom);
+});
+
+test("Autre compte : meme page 404 que pour une demande inexistante, pas d'entree A valider", async ({ page, playwright, browser }) => {
+  const { conf } = await preparerCreation(page, playwright);
+  const autre = { username: `info.cf.${PASSAGE.toLowerCase()}`, password: `If-${randomBytes(12).toString("hex")}-Aa1` };
+  await apiPost(page.request, "/auth/accounts", { ...autre, role: "informatique", nom_affiche: "Informatique essai" });
+  const { baseURL } = test.info().project.use;
+  const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+  try {
+    const vue = await contexte.newPage();
+    await seConnecter(vue, autre);
+    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("link", { name: /A valider/ })).toHaveCount(0);
+    await vue.goto(`/confirmations/${conf.id}`);
+    await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+    const pageAutre = await vue.locator("main").innerText();
+    await vue.goto(`/confirmations/${"0".repeat(32)}`);
+    await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+    expect(await vue.locator("main").innerText(), "meme page, au caractere pres").toBe(pageAutre);
+    const clic = await vue.request.post(`/api/confirmations/${conf.id}/valider`, {
+      headers: { "X-Kikan-Request": "1" }, data: { empreinte: conf.empreinte },
+    });
+    expect(clic.status(), "validation par un autre compte").toBe(404);
+  } finally {
+    await contexte.close();
+  }
+});
+
+test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant par la fenetre de confirmation", async ({ page }) => {
+  await page.goto("/parametres");
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  const nomAssistant = `Assistant ecran ${PASSAGE}`;
+  await page.getByLabel("Nom du jeton").fill(nomAssistant);
+  await page.getByLabel("Toute l'organisation").check();
+  const ecrireTickets = page.getByRole("checkbox", { name: /^Ecrire les tickets/ });
+  await ecrireTickets.check();   // coche en outil : doit etre decochee en passant en assistant
+  await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectee/ }).check();
+  await expect(page.getByRole("radio", { name: /Souple/ })).toBeDisabled();
+  await expect(page.getByText("non reglables")).toBeVisible();
+  await expect(ecrireTickets).not.toBeChecked();
+  await expect(ecrireTickets).toBeDisabled();
+  const creer = page.getByRole("button", { name: "Creer le jeton" });
+  await expect(creer).toBeDisabled();   // au moins un role autorise a deleguer
+  await page.getByLabel("Role RH").check();
+  for (const nom of [/^Lire le materiel/, /^Ecrire le materiel/, /^Lire les referentiels/]) await page.getByRole("checkbox", { name: nom }).uncheck();
+  await expect(creer).toBeDisabled();   // aucun droit utilisable par un assistant
+  await page.getByRole("checkbox", { name: /^Lire le materiel/ }).check();
+  await creer.click();
+  await page.getByRole("alert").filter({ hasText: nomAssistant }).getByRole("button", { name: "J'ai note le jeton, fermer" }).click();
+  const ligneAssistant = page.getByRole("row").filter({ hasText: nomAssistant });
+  await expect(ligneAssistant).toContainText("assistant");
+  await expect(ligneAssistant).toContainText("delegue par : RH");
+  await expect(ligneAssistant.getByRole("button", { name: "Passer en souple" })).toHaveCount(0);
+
+  const nomOutil = `Outil ecran ${PASSAGE}`;
+  await page.getByLabel("Nom du jeton").fill(nomOutil);
+  await page.getByLabel("Toute l'organisation").check();
+  await page.getByRole("button", { name: "Creer le jeton" }).click();
+  await page.getByRole("alert").filter({ hasText: nomOutil }).getByRole("button", { name: "J'ai note le jeton, fermer" }).click();
+  const ligneOutil = page.getByRole("row").filter({ hasText: nomOutil });
+  await expect(ligneOutil).toContainText("outil");
+  await ligneOutil.getByRole("button", { name: "Exiger la validation humaine" }).click();
+  const fenetre = page.getByRole("dialog");
+  await expect(fenetre).toContainText("definitif");
+  await fenetre.getByRole("button", { name: "Exiger la validation humaine" }).click();
+  await expect(ligneOutil).toContainText("delegue par : RH");
+  await expect(ligneOutil.getByRole("button", { name: "Exiger la validation humaine" })).toHaveCount(0);
+});
+
+test("Journal d'audit : colonne et filtre Confirme par, refus signale en rouge", async ({ page, playwright }) => {
+  // Une validation et un refus signale, prepares ici pour que le test se suffise a lui-meme.
+  const entetes = { "X-Kikan-Request": "1" };
+  const validee = (await preparerCreation(page, playwright)).conf;
+  expect((await page.request.post(`/api/confirmations/${validee.id}/valider`, { headers: entetes, data: { empreinte: validee.empreinte } })).status()).toBe(200);
+  const signalee = (await preparerCreation(page, playwright)).conf;
+  expect((await page.request.post(`/api/confirmations/${signalee.id}/refuser`, { headers: entetes, data: { signaler: true } })).status()).toBe(200);
+  await page.goto("/journal");
+  await page.getByLabel("Seulement les ecritures confirmees").check();
+  await page.getByRole("button", { name: "Filtrer" }).click();
+  await expect(page).toHaveURL(/confirmees=1/);
+  const tableau = page.getByRole("table");
+  await expect(tableau.getByRole("columnheader", { name: "Confirme par" })).toBeVisible();
+  await expect(tableau).toContainText("confirmation_validee");
+  await expect(tableau).not.toContainText("confirmation_creee");   // une simulation n'est confirmee par personne
+  await page.getByLabel("Seulement les ecritures confirmees").uncheck();
+  await page.getByLabel("Action (debut)").fill("confirmation_signalee");
+  await page.getByRole("button", { name: "Filtrer" }).click();
+  await expect(page.locator("tr.ligne-alerte").filter({ hasText: `confirmations/${signalee.id}` })).toBeVisible();
+});

@@ -42,6 +42,7 @@ contexte de chaque test en échec).
 | `05-jetons.spec.js` | jeton d'intégration : secret affiché une seule fois, accepté par `/api/v1/me`, refusé sans jeton, refusé après révocation |
 | `06-scellement.spec.js` | remise créée, signature tracée à la souris, PDF scellé téléchargé (`/ByteRange`, `ETSI.CAdES.detached`) |
 | `07-droits.spec.js` | compte RH : pas de Paramétrage dans l'interface, `403` sur les postes, les jetons et les comptes, création de jeton refusée |
+| `08-confirmation.spec.js` | confirmation prouvée (lot 0c-2) : un assistant fictif prépare une création de salarié ; validation sur la carte (double clic = une écriture, reçu, contenu effacé), refus signalé, expiration (horloge avancée, état annoncé en `role="status"`), carte de modification (avant / après, champs inchangés repliés), clic refusé par le serveur (`409`, message `role="alert"`), valeurs isolées (`<bdi>`, `unicode-bidi: isolate`), liste « A valider » sans donnée du salarié et lien *Ouvrir* au nom contextuel, autre compte -> même page 404, jeton assistant dans Paramétrage (souple impossible, *Ecrire les tickets* décochée et grisée, création impossible sans droit utilisable, outil -> assistant), journal *Confirme par* |
 
 Une seule connexion par l'interface (`lib/session.setup.js`) ; son cookie sert aux autres parcours. Les tests de connexion et
 de droits ouvrent un navigateur vierge. Les données créées portent un suffixe propre au passage, des adresses en `@exemple.test`
@@ -116,7 +117,7 @@ relecture humaine ; la CI rejoue en revanche les parcours à chaque demande de f
 
 ### Limites connues (non masquées)
 
-- **Première tranche** : 32 vues sur 69 (guide utilisateur et pages simples du README). Restent manuelles, car elles demandent
+- **Première tranche** : 38 vues sur 81 (guide utilisateur et pages simples du README). Restent manuelles, car elles demandent
   un état particulier : portail salarié (`tickets-portail-*`), signature en cours (`guide-signature`, `interface-signature-tablette`),
   échange (`echange-*`), création de ticket avec matériel, besoins vus par une RH (`besoins-saisie-rh`, `rh-perimetre-limite`,
   `compte-sans-perimetre`, `comptes-perimetre-creation`), GLPI, SharePoint, DocuWare, e-mails reçus, alerte de sauvegarde,

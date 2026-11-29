@@ -218,6 +218,45 @@ Les salariés actifs disposant d'un accès portail (compte local, Microsoft 365 
 
 ![Portail salarié - Mon matériel](captures/tickets-portail-materiel.png)
 
+### 5.10 Valider une action préparée par un assistant (RH et informatique)
+
+Un **assistant** (programme d'IA relié à Kikan par un jeton « assistant », voir 7.4) peut lire et **préparer** une action pour vous, par
+exemple la création de la fiche d'un salarié qui arrive. Il **n'écrit jamais rien lui-même** : Kikan enregistre ce qu'il propose et
+attend **votre clic**, sous votre session.
+
+- **A valider** : l'entrée apparaît en haut du menu, avec un compteur, dès qu'une demande vous attend (ou qu'une conversation avec un
+  assistant est ouverte). La liste ne montre que **vos** demandes : opération, entité, assistant, heure de préparation et temps
+  restant. Aucun nom ni champ du salarié n'y figure : le détail s'affiche en ouvrant la demande.
+
+![Liste A valider](captures/confirmation-a-valider.png)
+
+- **La carte** (bouton *Ouvrir*, page `/confirmations/...`) : cadre bleu et bandeau **« Recapitulatif Kikan »**. Son contenu vient de
+  Kikan, jamais du texte de l'assistant. Tous les champs sont affichés, même ceux laissés vides (« non renseigne »). Pour une
+  modification, un tableau **avant / après** surligne les champs qui changent ; les champs inchangés sont repliés. Un caractère
+  invisible glissé dans une valeur (retour à la ligne, inversion du sens d'écriture) est montré tel quel, par exemple `[U+202E]` :
+  une adresse e-mail ou un numéro de série ne peut pas être maquillé à l'écran.
+- **Valider** : le bouton dit ce qu'il fait (« Valider et creer le salarie »). Kikan écrit **exactement** ce récapitulatif au moment du
+  clic, puis la carte devient un **reçu** : référence Kikan, qui a validé et quand, qui a proposé. Un double clic n'écrit qu'une fois.
+- **Délai** : une demande expire **5 minutes** après sa préparation (compte à rebours, en rouge la dernière minute). Passé ce délai, ou
+  si le contenu, vos droits ou votre périmètre ont changé entre-temps, rien n'est écrit : demandez à l'assistant de la préparer à nouveau.
+- **Refuser** : aucun motif à saisir. Cochez **« Je n'ai pas demande cette action »** si vous n'êtes pas à l'origine de la demande :
+  l'informatique est alertée et le refus est tracé.
+- Une demande traitée (validée, refusée, expirée, annulée) **n'affiche plus le détail des champs** : Kikan efface son contenu.
+- Une demande n'existe que pour vous : pour tout autre compte, même informatique, son adresse affiche **« Page introuvable »**, comme une
+  adresse qui n'existe pas.
+
+![Carte de confirmation en attente](captures/confirmation-carte.png)
+
+![Carte de modification : avant / après, champs inchangés repliés](captures/confirmation-modification.png)
+
+![Reçu après validation](captures/confirmation-recu.png)
+
+Côté informatique, le **Journal d'audit** montre les deux identités : *Compte* (`api:<nom de l'assistant>`, qui a proposé) et
+**Confirme par** (le compte qui a cliqué). Filtre *Confirme par* et case *Seulement les ecritures confirmees* ; les tentatives refusées
+et les refus signalés sont en rouge.
+
+![Journal d'audit : colonne Confirme par](captures/confirmation-journal.png)
+
 ## 6. Contrôler et rendre compte
 
 | Page | Pour quoi faire |
@@ -368,6 +407,10 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
   La colonne **Mode** de la liste des jetons affiche `strict` ou `souple` (survolez la pastille pour l'explication). Le mode reste **modifiable** sans recréer le jeton : bouton *Passer en souple* ou *Passer en strict*, puis confirmation. Chaque changement est tracé dans le journal d'audit. Voir [API.md](API.md#mode-strict-des-jetons).
 
+  **Usage du jeton** : *Outil automatique* (import, inventaire : écrit directement, dans ses droits et son périmètre) ou *Assistant qui agit pour une personne connectée* (toute écriture de salarié ou de matériel attend la validation de cette personne, section 5.10). Pour un assistant, cochez les **rôles** (RH, informatique) qui peuvent lui confier une conversation ; le mode *Souple* est impossible et l'écriture des tickets lui est refusée : la case *Ecrire les tickets* se décoche et se grise, et *Creer le jeton* reste inactif s'il ne reste aucun droit utilisable. Les durées sont fixes et affichées : une demande vaut 5 minutes, une délégation 30 minutes au plus. Colonne **Usage** dans la liste ; bouton **Exiger la validation humaine** sur un jeton *outil*, avec confirmation : le passage est **définitif** (un assistant ne redevient jamais outil, créez un nouveau jeton). La fenêtre signale un droit qui deviendrait inopérant (écriture des tickets) ; un jeton qui n'aurait plus aucun droit utilisable n'est pas converti.
+
+![Paramétrage - jeton assistant](captures/parametrage-jeton-assistant.png)
+
 ![Paramétrage - onglet Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
 
 ### 7.5 Postes (informatique)
@@ -400,6 +443,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | Je veux... | Où | Qui |
 |---|---|---|
 | enregistrer l'arrivée d'un salarié | Utilisateurs, formulaire d'entrée | RH |
+| valider ou refuser une action préparée par un assistant | A valider, puis Ouvrir (section 5.10) | RH, informatique |
 | signaler qu'il lui faut un PC ou un téléphone | cases « Matériel souhaité » et gamme, au formulaire d'entrée | RH |
 | remettre un PC et le faire signer | Remises, puis Signer | informatique |
 | renouveler le matériel d'un salarié (remettre du neuf, récupérer l'ancien) | Matériel ou Utilisateurs, bouton Renouveler | informatique |

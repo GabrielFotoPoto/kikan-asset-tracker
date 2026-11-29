@@ -19,7 +19,8 @@
 
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { ACCUEIL, SECTIONS, sectionDe, visible } from "../nav.js";
+import { ACCUEIL, A_VALIDER, SECTIONS, sectionDe, visible } from "../nav.js";
+import { aValiderVisible } from "../confirmations.js";
 import { useCompteurs } from "../compteurs.jsx";
 import { usePalette } from "./Palette.jsx";
 
@@ -61,6 +62,14 @@ export default function NavPrincipale({ role }) {
         <span>Rechercher</span><kbd>{touche}</kbd>
       </button>
       <NavLink to={ACCUEIL.to} end>{ACCUEIL.label}</NavLink>
+      {aValiderVisible(compteurs.confirmations) && (
+        <NavLink to={A_VALIDER.to}>
+          <span>{A_VALIDER.label}</span>
+          {compteurs.confirmations.en_attente > 0 && (
+            <span className="nav-badge alerte" aria-label={`${compteurs.confirmations.en_attente} a valider`}>{compteurs.confirmations.en_attente}</span>
+          )}
+        </NavLink>
+      )}
       {SECTIONS.map((s) => {
         const items = s.items.filter((i) => visible(i, role));
         if (!items.length) return null;

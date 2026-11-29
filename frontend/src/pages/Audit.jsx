@@ -22,6 +22,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { ligneAuditAlerte } from "../confirmations.js";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
 import ThTri from "../components/ThTri.jsx";
@@ -30,7 +31,9 @@ import { useTableau } from "../useTableau.js";
 
 // Colonnes triables. Le journal est append-only et peut compter des milliers d'entrees : tri et pagination se font sur le
 // serveur (GET /audit?limit&offset&tri&sens, nombre total dans X-Total-Count), la page ne charge que les lignes affichees.
-// "Detail" n'est pas triable. Sans tri choisi : les plus recentes d'abord.
+// "Confirme par" et "Detail" ne sont pas triables. Sans tri choisi : les plus recentes d'abord.
+// "Compte" est l'identite technique (api:<jeton> pour un assistant), "Confirme par" la personne qui a valide (lot 0c) ;
+// les tentatives refusees et les demandes signalees sont en rouge.
 const COLONNES = [["ts", "Date (UTC)"], ["actor", "Compte"], ["action", "Action"], ["status", "Statut"], ["ip", "IP"]];
 
 export default function Audit() {
@@ -40,8 +43,12 @@ export default function Audit() {
   // Filtres appliques (dans l'adresse) ; la saisie en cours reste locale jusqu'au bouton Filtrer ou a Entree.
   const compte = params.get("compte") || "";
   const action = params.get("action") || "";
+  const confirmePar = params.get("confirme_par") || "";
+  const confirmees = params.get("confirmees") === "1";
   const [saisieCompte, setSaisieCompte] = useState(compte);
   const [saisieAction, setSaisieAction] = useState(action);
+  const [saisieConfirmePar, setSaisieConfirmePar] = useState(confirmePar);
+  const [saisieConfirmees, setSaisieConfirmees] = useState(confirmees);
   const [rows, setRows] = useState(null);
   const [total, setTotal] = useState(0);
   const [err, setErr] = useState(null);
@@ -54,11 +61,13 @@ export default function Audit() {
     const p = new URLSearchParams({ limit: String(taille), offset: String((page - 1) * taille) });
     if (compte) p.set("actor", compte);
     if (action) p.set("action", action);
+    if (confirmePar) p.set("confirme_par", confirmePar);
+    if (confirmees) p.set("confirmees", "true");
     if (tri) { p.set("tri", tri); p.set("sens", sens); }
     api.getPage("/audit?" + p.toString())
       .then(({ data, total: n }) => { if (numero === demande.current) { setRows(data); setTotal(n); setErr(null); } })
       .catch((e) => { if (numero === demande.current) setErr(errorText(e)); });
-  }, [user.role, compte, action, tri, sens, taille, page]);
+  }, [user.role, compte, action, confirmePar, confirmees, tri, sens, taille, page]);
 
   // Page au-dela de la fin (adresse ancienne ou filtre plus etroit) : retour a la derniere page existante.
   const pag = pagination(total, page, taille);
@@ -72,8 +81,11 @@ export default function Audit() {
       const p = new URLSearchParams(prev);
       const c = saisieCompte.trim();
       const a = saisieAction.trim();
+      const cp = saisieConfirmePar.trim();
       if (c) p.set("compte", c); else p.delete("compte");
       if (a) p.set("action", a); else p.delete("action");
+      if (cp) p.set("confirme_par", cp); else p.delete("confirme_par");
+      if (saisieConfirmees) p.set("confirmees", "1"); else p.delete("confirmees");
       p.delete("page");
       return p;
     }, { replace: true });
@@ -90,7 +102,12 @@ export default function Audit() {
       <div className="card">
         <form className="row" onSubmit={filtrer}>
           <label>Compte<input value={saisieCompte} onChange={(e) => setSaisieCompte(e.target.value)} /></label>
+          <label>Confirme par<input value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder="compte qui a valide" /></label>
           <label>Action (debut)<input value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder="ex: POST, login" /></label>
+          <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "end" }}>
+            <input type="checkbox" style={{ width: "auto" }} checked={saisieConfirmees} onChange={(e) => setSaisieConfirmees(e.target.checked)} />
+            Seulement les ecritures confirmees
+          </label>
           <div style={{ alignSelf: "end" }}><button type="submit">Filtrer</button></div>
         </form>
       </div>
@@ -102,14 +119,17 @@ export default function Audit() {
           <div className="table-scroll">
           <table>
             <thead><tr>
-              {COLONNES.map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
+              {COLONNES.slice(0, 2).map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
+              <th>Confirme par</th>
+              {COLONNES.slice(2).map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
               <th>Detail</th>
             </tr></thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={ligneAuditAlerte(r) ? "ligne-alerte" : undefined}>
                   <td>{(r.ts || "").replace("T", " ").slice(0, 19)}</td>
                   <td>{r.actor}</td>
+                  <td>{r.confirme_par || "-"}</td>
                   <td>{r.action}{r.target ? ` (${r.target})` : ""}</td>
                   <td>{r.status ?? "-"}</td>
                   <td>{r.ip || "-"}</td>

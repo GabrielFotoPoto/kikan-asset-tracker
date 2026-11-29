@@ -21,12 +21,59 @@
 //   preparer async (page) => {...} : action avant la capture (ouvrir une fenetre, saisir une recherche...)
 // Les captures non listees ici (portail salarie, signature en cours, echange, GLPI, SharePoint, DocuWare, e-mails recus,
 // alerte de sauvegarde...) demandent un etat particulier : elles restent manuelles pour l'instant (voir tests/e2e/README.md).
-import { apiGet } from "../lib/session.js";
+import { apiGet, apiPost } from "../lib/session.js";
 
 export async function ticketIncident(page) {
   const { items } = await apiGet(page.request, "/tickets?niveau_securite=incident");
   if (!items?.length) throw new Error("aucun ticket incident dans le jeu de demonstration");
   return `/tickets/${items[0].id}`;
+}
+
+// Confirmation prouvee (lot 0c-2) : un assistant fictif, une delegation de la session admin, puis des demandes preparees
+// comme le ferait l'assistant (jeton + delegation). Donnees fictives ; le jeton n'est jamais ecrit dans une capture.
+let assistantDemo = null;
+let demandes = 0;
+
+async function demandeAssistant(page, prenom, complement = {}, numero = null) {
+  if (!assistantDemo) {
+    const jeton = await apiPost(page.request, "/integrations/tokens", {
+      nom: "Assistant RH fictif", source: "assistant-rh", droits: ["users_lecture", "users_ecriture", "referentiels_lecture"],
+      portee_globale: true, mode_strict: true, jours: 1, usage: "assistant", roles_delegants: ["informatique", "rh"],
+    });
+    const delegation = await apiPost(page.request, "/delegations", { token_id: jeton.id });
+    const entite = (await apiGet(page.request, "/entites")).find((e) => e.code.startsWith("DEMO-") && e.code_parent);
+    assistantDemo = { jeton: jeton.jeton, delegation: delegation.delegation, entite: entite.code };
+  }
+  const n = numero ?? (demandes += 1);
+  const r = await page.request.put(`/api/v1/users/capture-cf-${n}?dry_run=true`, {
+    headers: { Authorization: `Bearer ${assistantDemo.jeton}`, "X-Kikan-Delegation": assistantDemo.delegation },
+    data: { nom: "Fictif", prenom, matricule: `DEMO-CF-${n}`, date_arrivee: "2027-01-04",
+            entite_code: assistantDemo.entite, ...complement },
+  });
+  if (r.status() !== 200) throw new Error(`simulation de l'assistant : ${r.status()}`);
+  return { ...(await r.json()).confirmation, numeroDemo: n };
+}
+
+async function carteEnAttente(page) {
+  return `/confirmations/${(await demandeAssistant(page, "Lea")).id}`;
+}
+
+// Carte de modification : un salarie fictif cree par une premiere validation, puis l'assistant propose de completer sa fiche.
+async function carteModification(page) {
+  const creation = await demandeAssistant(page, "Marc");
+  const r = await page.request.post(`/api/confirmations/${creation.id}/valider`, {
+    headers: { "X-Kikan-Request": "1" }, data: { empreinte: creation.empreinte },
+  });
+  if (r.status() !== 200) throw new Error(`validation de la creation : ${r.status()}`);
+  const n = creation.numeroDemo;
+  const modification = await demandeAssistant(page, "Marc", { email: `marc.fictif${n}@exemple.test` }, n);
+  return `/confirmations/${modification.id}`;
+}
+
+async function listeAValider(page) {
+  await demandeAssistant(page, "Hugo");
+  await demandeAssistant(page, "Nina");
+  return "/a-valider";
 }
 
 export const CAPTURES = [
@@ -73,6 +120,29 @@ export const CAPTURES = [
       await page.keyboard.press("Control+k");
       await page.keyboard.type("Martin");
       await page.waitForTimeout(400);  // resultats de la recherche (requete differee a la frappe)
+    },
+  },
+  // Confirmation prouvee (lot 0c-2)
+  { nom: "confirmation-carte", chemin: carteEnAttente, cadre: "contenu" },
+  {
+    nom: "confirmation-recu", chemin: carteEnAttente, cadre: "contenu",
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Valider et creer le salarie" }).click();
+      await page.locator("section.carte-kikan[data-statut=validee]").waitFor();
+      const fermer = page.getByRole("button", { name: "Fermer la notification" });
+      while (await fermer.count()) await fermer.first().click();
+    },
+  },
+  { nom: "confirmation-modification", chemin: carteModification, cadre: "contenu" },
+  { nom: "confirmation-a-valider", chemin: listeAValider, cadre: "contenu" },
+  { nom: "confirmation-journal", chemin: "/journal?confirmees=1", cadre: "contenu" },
+  {
+    nom: "parametrage-jeton-assistant", chemin: "/parametres", onglet: "Integrations", hauteur: 1500,
+    cadre: ".card:has(h3:text-is(\"Jetons d'acces a l'API\"))",
+    preparer: async (page) => {
+      await page.getByLabel("Nom du jeton").fill("Assistant informatique fictif");
+      await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectee/ }).check();
+      await page.getByLabel("Role informatique").check();
     },
   },
   { nom: "comptes-liste-perimetres", chemin: "/comptes", cadre: "contenu" },
