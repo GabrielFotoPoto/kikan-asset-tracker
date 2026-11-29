@@ -37,6 +37,11 @@ services:
       KIKAN_TRUSTED_PROXIES: ${KIKAN_TRUSTED_PROXIES:-}
       KIKAN_MAX_IMPORT_MB: ${KIKAN_MAX_IMPORT_MB:-5}
       KIKAN_MAX_IMPORT_ROWS: ${KIKAN_MAX_IMPORT_ROWS:-20000}
+      # Connexions a la base (voir .env.example) : pool principal, attente maximale, pool annexe du journal d'audit.
+      KIKAN_DB_POOL_SIZE: ${KIKAN_DB_POOL_SIZE:-5}
+      KIKAN_DB_MAX_OVERFLOW: ${KIKAN_DB_MAX_OVERFLOW:-10}
+      KIKAN_DB_POOL_TIMEOUT: ${KIKAN_DB_POOL_TIMEOUT:-30}
+      KIKAN_DB_ANNEXE_POOL_SIZE: ${KIKAN_DB_ANNEXE_POOL_SIZE:-3}
       # Connexion Microsoft 365 (Entra ID), facultative : activee ensuite dans Parametrage, onglet Authentification.
       KIKAN_PUBLIC_URL: ${KIKAN_PUBLIC_URL:-}
       KIKAN_SSO_TENANT_ID: ${KIKAN_SSO_TENANT_ID:-}

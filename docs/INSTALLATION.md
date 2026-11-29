@@ -255,6 +255,7 @@ Ou procéder manuellement :
 |---|---|---|
 | **502 Bad Gateway** | le serveur web a gardé l'ancienne adresse de l'API après sa recréation | `docker compose restart web` (corrigé depuis la version qui résout l'adresse à chaque requête) |
 | L'API ne démarre pas, « clé de session » | `KIKAN_ENV=production` sans `KIKAN_SECRET_KEY` solide | renseigner une clé de 32 caractères minimum |
+| **503** « Service momentanement surcharge », ou intégrations qui reçoivent `503` avec `Retry-After` | toutes les connexions à la base sont occupées depuis `KIKAN_DB_POOL_TIMEOUT` secondes (rafale d'appels d'API, imports ou PDF longs simultanés) ; le journal du conteneur API indique « Pool de connexions a la base epuise » | attendre et réessayer ; si cela se répète, augmenter `KIKAN_DB_POOL_SIZE` (par exemple 10) dans `.env` en gardant `POOL_SIZE + MAX_OVERFLOW + ANNEXE_POOL_SIZE` sous `max_connections` de PostgreSQL (100), puis `docker compose up -d api` (variables commentées dans `.env.example`) |
 | `POSTGRES_PASSWORD est requis` | `.env` absent ou incomplet | créer `.env` (étape 3) |
 | « Mot de passe oublié ? » n'apparaît pas | e-mails non configurés, ou `KIKAN_PUBLIC_URL` vide | Paramétrage > E-mails, et `.env` |
 | Plus aucun administrateur ne peut se connecter | mot de passe perdu | `docker compose exec api python -m app.reset_admin <identifiant> [--activer]` (mot de passe provisoire affiché une fois) |

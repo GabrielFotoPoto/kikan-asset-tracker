@@ -110,7 +110,7 @@ def _throttle(token_id: int) -> None:
         while q and now - q[0] > 60:
             q.popleft()
         if len(q) >= RATE_PER_MIN:
-            raise HTTPException(429, "Trop de requetes : reessayez dans une minute")
+            raise HTTPException(429, "Trop de requetes : reessayez dans une minute", headers={"Retry-After": "60"})
         q.append(now)
 
 

@@ -235,9 +235,10 @@ def message_traitement(d: PosteDemande) -> str:
 
 def envoyer_mail_traitement(demande_id: int) -> bool:
     """E-mail au compte demandeur si l'envoi est configure et que le compte a une adresse ; tache de fond, jamais bloquante."""
-    from .db import engine   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
+    from .db import engine_annexe   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
     try:
-        with Session(engine) as session:
+        # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
+        with Session(engine_annexe) as session:
             d = session.get(PosteDemande, demande_id)
             if d is None or d.statut == "en_attente" or not d.demande_par_account_id:
                 return False
@@ -251,7 +252,8 @@ def envoyer_mail_traitement(demande_id: int) -> bool:
             corps = "\n".join([message_traitement(d), "", f"Consulter dans Kikan : {base}/utilisateurs" if base else "",
                                "Cet e-mail ne contient aucune donnee de salarie."])
             sujet = f"[Kikan] Demande de poste {'acceptee' if d.statut == 'acceptee' else 'refusee'}"
-            mailer.send(cfg, [compte.email.strip()], sujet, corps)
+            adresse = compte.email.strip()
+        mailer.send(cfg, [adresse], sujet, corps)
         return True
     except Exception as exc:  # noqa: BLE001  (un e-mail en echec ne change pas la decision)
         log.warning("E-mail de demande de poste %s non envoye : %s", demande_id, type(exc).__name__)

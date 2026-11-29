@@ -37,7 +37,7 @@ from sqlmodel import Session, select
 from . import appsettings, mailer
 from .audit import audit
 from .auth import audit_actor
-from .db import engine
+from .db import engine_annexe
 from .detentions import detenteur_actuel_actif
 from .models import (
     Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketNature, TicketSecurityDetail, User, utcnow,
@@ -921,30 +921,31 @@ def envoyer_notification_ticket(
         return False
 
     try:
-        with Session(engine) as session:
+        # Tache de fond : la requete tient encore sa connexion. Lecture courte sur le pool annexe, envoi SMTP sans connexion.
+        with Session(engine_annexe) as session:
             cfg = mailer.load_config(session)
-            if not cfg.actif or not cfg.pret:
-                return False
-            if not _autoriser_envoi(ticket_id, dest, est_it=est_it):
-                return False
+        if not cfg.actif or not cfg.pret:
+            return False
+        if not _autoriser_envoi(ticket_id, dest, est_it=est_it):
+            return False
 
-            base = _base_url()
-            lien = f"{base}/tickets/{ticket_id}" if base else f"/tickets/{ticket_id}"
-            subject = f"[Kikan] Ticket {reference} - {evenement}"
-            lignes = [
-                f"Reference : {reference}",
-                f"Evenement : {evenement}",
-                f"Criticite : {criticite}",
-                f"Consulter dans Kikan : {lien}",
-            ]
-            if cloture_jours and cloture_jours > 0:
-                lignes.append(
-                    f"Sans reponse de votre part sous {cloture_jours} jour(s), ce ticket sera clos automatiquement."
-                )
-            lignes.append("")
-            lignes.append("Pour votre confidentialite, cet e-mail ne contient aucun detail de la demande.")
-            body = "\n".join(lignes)
-            mailer.send(cfg, [dest], subject, body)
+        base = _base_url()
+        lien = f"{base}/tickets/{ticket_id}" if base else f"/tickets/{ticket_id}"
+        subject = f"[Kikan] Ticket {reference} - {evenement}"
+        lignes = [
+            f"Reference : {reference}",
+            f"Evenement : {evenement}",
+            f"Criticite : {criticite}",
+            f"Consulter dans Kikan : {lien}",
+        ]
+        if cloture_jours and cloture_jours > 0:
+            lignes.append(
+                f"Sans reponse de votre part sous {cloture_jours} jour(s), ce ticket sera clos automatiquement."
+            )
+        lignes.append("")
+        lignes.append("Pour votre confidentialite, cet e-mail ne contient aucun detail de la demande.")
+        body = "\n".join(lignes)
+        mailer.send(cfg, [dest], subject, body)
         return True
     except Exception as exc:  # noqa: BLE001
         log.warning("Notification ticket %s non envoyee : %s", reference, type(exc).__name__)

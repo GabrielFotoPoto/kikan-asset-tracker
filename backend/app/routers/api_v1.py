@@ -49,12 +49,20 @@ class Erreur(BaseModel):
     detail: str = Field(description="Message d'erreur en francais, sans donnee personnelle")
 
 
+RETRY_AFTER = {"Retry-After": {"description": "Secondes a attendre avant de reessayer", "schema": {"type": "integer"}}}
+
+
 def _erreurs(codes: dict[int, str] | None = None) -> dict:
-    """Reponses d'erreur documentees : 401 et 429 pour toute route /v1, plus les codes propres a la route."""
+    """Reponses d'erreur documentees : 401, 429 et 503 pour toute route /v1, plus les codes propres a la route."""
     descriptions = {401: "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation "
                          "absente, invalide ou terminee",
-                    429: "Trop de requetes pour ce jeton : reessayez dans une minute", **(codes or {})}
-    return {code: {"model": Erreur, "description": texte} for code, texte in sorted(descriptions.items())}
+                    429: "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+                    503: "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+                    **(codes or {})}
+    reponses = {code: {"model": Erreur, "description": texte} for code, texte in sorted(descriptions.items())}
+    for code in (429, 503):
+        reponses[code]["headers"] = RETRY_AFTER
+    return reponses
 
 
 DROIT_INSUFFISANT = "Droit insuffisant pour ce jeton"

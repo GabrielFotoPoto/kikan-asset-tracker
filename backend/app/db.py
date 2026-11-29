@@ -15,21 +15,56 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import asyncio
 import logging
+import os
 import time
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
+from starlette.concurrency import run_in_threadpool
 from sqlmodel import Session, create_engine
 
 from .config import settings
 
 log = logging.getLogger("kikan.db")
 
-engine = create_engine(settings.database_url, echo=False, pool_pre_ping=True)
+
+
+def entier_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
+    """Entier lu dans l'environnement et borne a [mini, maxi] ; absent ou illisible : la valeur par defaut."""
+    brut = os.environ.get(nom, "").strip()
+    if not brut:
+        return defaut
+    try:
+        valeur = int(brut)
+    except ValueError:
+        log.warning("%s n'est pas un entier : valeur par defaut %d", nom, defaut)
+        return defaut
+    borne = max(mini, min(maxi, valeur))
+    if borne != valeur:
+        log.warning("%s hors de [%d, %d] : %d retenu", nom, mini, maxi, borne)
+    return borne
+
+
+POOL_SIZE = entier_env("KIKAN_DB_POOL_SIZE", 5, 1, 100)
+POOL_MAX_OVERFLOW = entier_env("KIKAN_DB_MAX_OVERFLOW", 10, 0, 100)
+POOL_TIMEOUT_SEC = entier_env("KIKAN_DB_POOL_TIMEOUT", 30, 1, 300)
+ANNEXE_POOL_SIZE = entier_env("KIKAN_DB_ANNEXE_POOL_SIZE", 3, 1, 20)
+
+engine = create_engine(settings.database_url, echo=False, pool_pre_ping=True, pool_size=POOL_SIZE,
+                       max_overflow=POOL_MAX_OVERFLOW, pool_timeout=POOL_TIMEOUT_SEC)
+
+# Connexions courtes ouvertes PENDANT qu'une requete tient deja une connexion du pool principal : journal d'audit (ecrit dans
+# sa propre transaction pour survivre a l'annulation de la requete), lecture de la duree de session. Pris dans le pool
+# principal, ce second emprunt interbloquait le service : N requetes simultanees (N = taille du pool) tenaient chacune une
+# connexion et attendaient toutes la seconde. Ce petit pool separe, borne (sans debordement), ne sert qu'a des operations
+# qui n'attendent rien d'autre : il se libere toujours, sans cycle d'attente possible.
+engine_annexe = create_engine(settings.database_url, echo=False, pool_pre_ping=True, pool_size=ANNEXE_POOL_SIZE,
+                              max_overflow=0, pool_timeout=POOL_TIMEOUT_SEC)
 
 # Racine du backend (contient alembic.ini et migrations/).
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -78,6 +113,26 @@ def init_db(retries: int = 12, delay: float = 3.0) -> None:
         raise last_error
 
 
-def get_session():
-    with Session(engine) as session:
-        yield session
+# Requetes servies en meme temps avec une session : autant que de connexions du pool principal. Sans cette limite, au-dela
+# de 40 requetes simultanees (fils d'execution de FastAPI), tous les fils restaient bloques a attendre une connexion pendant
+# que les requetes qui en tenaient une attendaient un fil pour continuer : interblocage jusqu'a l'expiration du pool. Ici
+# l'attente d'une place se fait dans la boucle d'evenements, sans occuper de fil ; une requete servie trouve toujours une
+# connexion et un fil (voir main.lifespan pour le nombre de fils).
+PLACES_REQUETES = POOL_SIZE + POOL_MAX_OVERFLOW
+_places = asyncio.Semaphore(PLACES_REQUETES)
+
+
+async def get_session():
+    try:
+        async with asyncio.timeout(POOL_TIMEOUT_SEC):
+            await _places.acquire()
+    except TimeoutError:
+        raise PoolTimeoutError(f"Aucune place libre apres {POOL_TIMEOUT_SEC} s ({PLACES_REQUETES} requetes en cours)") from None
+    try:
+        session = Session(engine)
+        try:
+            yield session
+        finally:
+            await run_in_threadpool(session.close)   # rend la connexion (ROLLBACK reseau) hors de la boucle d'evenements
+    finally:
+        _places.release()
