@@ -36,6 +36,7 @@ class TokenIn(BaseModel):
     source: str = Field(default="api", pattern="^[a-z][a-z0-9_-]{1,29}$")
     droits: list[str] = Field(min_length=1)
     portee_globale: bool = False
+    mode_strict: bool = True   # defaut protecteur : une valeur hors referentiel est refusee (souple = ancien comportement)
     entites: list[int] = Field(default_factory=list, max_length=200)
     jours: int = Field(default=90, ge=1, le=730)
 
@@ -51,7 +52,7 @@ class TokenIn(BaseModel):
 def _view(session: Session, t: ApiToken) -> dict:
     ids = sorted(r.entite_id for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id == t.id)).all())
     return {"id": t.id, "nom": t.nom, "prefixe": t.prefixe, "source": t.source, "droits": t.droits.split(","),
-            "portee_globale": t.portee_globale, "entites": ids, "expire_le": t.expire_le, "actif": t.actif,
+            "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": ids, "expire_le": t.expire_le, "actif": t.actif,
             "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_le": t.cree_le,
             "derniere_utilisation": t.derniere_utilisation, "utilisations": t.utilisations}
 
@@ -77,7 +78,7 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
             raise HTTPException(400, "Entite inconnue")
     raw = new_token()
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
-                     droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale,
+                     droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale, mode_strict=data.mode_strict,
                      expire_le=date.today() + timedelta(days=data.jours), cree_par=admin.username)
     session.add(token)
     session.flush()
@@ -85,7 +86,7 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
         session.add(ApiTokenScope(token_id=token.id, entite_id=eid))
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_cree", target=str(token.id), detail=f"{token.nom} ({token.droits})")
+    audit(admin.username, "jeton_api_cree", target=str(token.id), detail=f"{token.nom} ({token.droits}){' strict' if token.mode_strict else ' souple'}")
     return {**_view(session, token), "jeton": raw}   # le jeton n'est montre qu'ici, une seule fois
 
 

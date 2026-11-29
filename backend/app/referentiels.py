@@ -24,6 +24,7 @@ Aucune donnee personnelle : des noms de listes de parametrage et des codes d'ent
 """
 import hashlib
 import json
+import unicodedata
 from typing import TYPE_CHECKING
 
 from sqlmodel import Session, select
@@ -34,6 +35,7 @@ if TYPE_CHECKING:   # annotation seulement : scope importe la configuration (sec
     from .scope import Scope
 
 TYPES = ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites")
+MAX_LIBELLE = 100       # longueur maximale d'une valeur de liste souple (catalogs.MAX_NAME)
 LONGUEUR_VERSION = 20   # caracteres hexadecimaux (80 bits) : largement assez pour distinguer deux etats d'une liste
 
 
@@ -51,6 +53,14 @@ def version_liste(type_: str, elements: list[dict]) -> str:
     """Empreinte stable du contenu (type et elements, dans l'ordre renvoye)."""
     contenu = json.dumps({"type": type_, "elements": elements}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(contenu.encode("utf-8")).hexdigest()[:LONGUEUR_VERSION]
+
+
+def libelle_acceptable(valeur: str | None) -> bool:
+    """Valeur qu'une liste peut contenir : non vide, 100 caracteres au plus, sans caractere de controle (NUL, retour a la ligne...).
+
+    Une valeur refusee ici ne peut jamais etre dans un referentiel : en mode strict, on la refuse sans interroger la base."""
+    texte = valeur.strip() if isinstance(valeur, str) else ""
+    return bool(texte) and len(texte) <= MAX_LIBELLE and not any(unicodedata.category(c) == "Cc" for c in texte)
 
 
 def etag(version: str) -> str:

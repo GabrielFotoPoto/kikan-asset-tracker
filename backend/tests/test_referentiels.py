@@ -24,7 +24,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.referentiels import LONGUEUR_VERSION, TYPES, element, etag, etag_correspond, par_nom, version_liste
+from app.referentiels import (LONGUEUR_VERSION, MAX_LIBELLE, TYPES, element, etag, etag_correspond, libelle_acceptable, par_nom,
+                              version_liste)
 
 E_AIGU = chr(0xE9)
 LISTE = [element("Comptabilite", "Comptabilite"), element("Achats", "Achats")]
@@ -108,3 +109,33 @@ def test_if_none_match_ne_correspond_pas(entete):
 
 def test_if_none_match_tres_long_sans_correspondance():
     assert etag_correspond(", ".join(f'"{i}"' for i in range(5000)), '"v1"') is False
+
+
+# --- libelle_acceptable (mode strict : ce qu'une liste peut contenir) ---
+
+@pytest.mark.parametrize("valeur", ["Comptabilite", "Ressources humaines", "R&D", "Comptabilit" + E_AIGU, "  Achats  ", "a",
+                                    "x" * MAX_LIBELLE, "Service 2", "C'est un test", "<b>gras</b>", "100%", "a; DROP TABLE x",
+                                    "a" + chr(13), chr(10) + "a"])   # espaces de bord retires, comme dans la liste souple
+def test_libelle_acceptable(valeur):
+    assert libelle_acceptable(valeur) is True
+
+
+@pytest.mark.parametrize("valeur", [None, "", "   ", chr(9), "x" * (MAX_LIBELLE + 1), "a" + chr(0) + "b", "a" + chr(7), "a" + chr(10) + "b",
+                                    "a" + chr(0x7F), "a" + chr(0x85) + "b", chr(27) + "[31mrouge"])
+def test_libelle_inacceptable(valeur):
+    assert libelle_acceptable(valeur) is False
+
+
+@pytest.mark.parametrize("valeur", [123, 1.5, ["a"], {"nom": "a"}, b"abc", True])
+def test_libelle_non_chaine_refuse_sans_erreur(valeur):
+    assert libelle_acceptable(valeur) is False
+
+
+def test_libelle_longueur_comptee_apres_retrait_des_espaces():
+    assert libelle_acceptable(" " * 5 + "x" * MAX_LIBELLE + " " * 5) is True
+    assert libelle_acceptable("x" * (MAX_LIBELLE + 1)) is False
+
+
+def test_limite_alignee_sur_les_listes_souples():
+    from app.catalogs import MAX_NAME
+    assert MAX_LIBELLE == MAX_NAME

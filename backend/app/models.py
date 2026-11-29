@@ -470,6 +470,9 @@ class ApiToken(SQLModel, table=True):
     source: str                        # etiquette du systeme d'origine (ex. glpi) : cle des liens d'identifiants externes
     droits: str                        # assets_lecture, assets_ecriture, users_lecture, users_ecriture (separes par des virgules)
     portee_globale: bool = False
+    # Mode strict : une valeur hors referentiel (service, type) est refusee au lieu d'etre ajoutee a la liste. Faux pour les jetons
+    # d'avant la migration 0031 ; vrai par defaut a la creation d'un jeton neuf (routers/integrations.py).
+    mode_strict: bool = False
     expire_le: date
     actif: bool = True
     cree_par: Optional[str] = None

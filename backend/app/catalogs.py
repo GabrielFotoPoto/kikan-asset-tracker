@@ -25,6 +25,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from .models import AssetType, Service
+from .referentiels import libelle_acceptable
 
 MAX_NAME = 100
 
@@ -41,6 +42,14 @@ def ensure_entry(session: Session, model, nom: str | None) -> str | None:
     session.add(model(nom=value, actif=True))
     session.flush()
     return value
+
+
+def valeur_active(session: Session, model, nom: str | None) -> bool:
+    """Mode strict : `nom` est une valeur ACTIVE de la liste (casse ignoree) ; ne cree rien, ne reactive rien."""
+    if not libelle_acceptable(nom):
+        return False
+    value = nom.strip()
+    return session.exec(select(model.id).where(func.lower(model.nom) == value.lower(), model.actif == True)).first() is not None  # noqa: E712
 
 
 def canonical_type(session: Session, nom: str | None) -> str | None:
