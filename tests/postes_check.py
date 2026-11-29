@@ -679,5 +679,75 @@ for nom, corps in {"octet non defini en Windows-1252": {"fichier": b64(b"code;li
     s, r = j("POST", "/parametres/postes/import", corps, ADM)
     show(f"fichier refuse (422), jamais de caractere remplace : {nom}", s == 422 and chr(0xFFFD) not in json.dumps(r), (s, str(r)[:120]))
 
+print("== Jamais le texte brut d'une exception inattendue dans une reponse (CodeQL py/stack-trace-exposure) ==")
+import logging  # noqa: E402
+
+from app import postes as postes_mod, postes_demandes as demandes_mod  # noqa: E402
+from app.routers import postes as postes_routeur  # noqa: E402
+
+DETAIL_INTERNE = "ZZPO_DETAIL_INTERNE /app/secret.py ligne 42"
+
+
+class Capture(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lignes = []
+
+    def emit(self, record):
+        self.lignes.append(record.getMessage())
+
+
+capture = Capture()
+logging.getLogger("kikan.postes").addHandler(capture)
+try:
+    for exc, attendu in [(postes_mod.PosteInvalide("ZZPO motif invalide"), "ZZPO motif invalide"),
+                         (postes_mod.PosteConflit("ZZPO motif conflit"), "ZZPO motif conflit"),
+                         (demandes_mod.DemandeInterdite("ZZPO motif interdit"), "ZZPO motif interdit"),
+                         (demandes_mod.TropDeDemandes(demandes_mod.TROP_DE_DEMANDES), demandes_mod.TROP_DE_DEMANDES)]:
+        show(f"refus prevu ({type(exc).__name__}) : motif renvoye tel quel", postes_mod.motif_affichable(exc) == attendu
+             and str(exc) == attendu, postes_mod.motif_affichable(exc))
+    show("les refus prevus gardent leur famille d'exception",
+         isinstance(demandes_mod.DemandeInterdite("x"), PermissionError) and not isinstance(demandes_mod.DemandeInterdite("x"), ValueError)
+         and isinstance(demandes_mod.TropDeDemandes("x"), ValueError) and isinstance(postes_mod.PosteConflit("x"), ValueError))
+    for exc in (ValueError(DETAIL_INTERNE), RuntimeError(DETAIL_INTERNE)):
+        del capture.lignes[:]
+        motif = postes_mod.motif_affichable(exc)
+        show(f"exception inattendue ({type(exc).__name__}) : message neutre", motif == postes_mod.MOTIF_INATTENDU, motif)
+        show(f"exception inattendue ({type(exc).__name__}) : type au journal, sans le texte de l'exception dans le message",
+             any(type(exc).__name__ in ligne and DETAIL_INTERNE not in ligne for ligne in capture.lignes), capture.lignes)
+
+    codes = [(postes_routeur._erreur(exc).status_code, postes_routeur._erreur(exc).detail) for exc in (
+        demandes_mod.DemandeInterdite("ZZPO interdit"), demandes_mod.TropDeDemandes("ZZPO trop"),
+        postes_mod.PosteConflit("ZZPO conflit"), postes_mod.PosteInvalide("ZZPO invalide"), ValueError(DETAIL_INTERNE))]
+    show("routeur : codes HTTP inchanges (403, 429, 409, 422, 422) et message neutre pour l'inattendu",
+         codes == [(403, "ZZPO interdit"), (429, "ZZPO trop"), (409, "ZZPO conflit"), (422, "ZZPO invalide"),
+                   (422, postes_mod.MOTIF_INATTENDU)], codes)
+
+    creer_reel = postes_mod.creer
+
+    def creer_qui_echoue(session, libelle, code=None, alias=None):
+        if libelle == "ZZPO Panne":
+            raise ValueError(DETAIL_INTERNE)
+        return creer_reel(session, libelle, code, alias)
+
+    postes_mod.creer = creer_qui_echoue
+    try:
+        with Session(engine) as session:
+            rapport = postes_mod.importer(session, NL.join(["code;libelle;alias", "ZZPO-PANNE;ZZPO Panne;",
+                                                            "zzpo invalide;ZZPO Invalide;", "ZZPO-SAIN;ZZPO Sain;"]) + NL, True)
+            session.rollback()
+    finally:
+        postes_mod.creer = creer_reel
+    par_ligne = {x["ligne"]: x for x in rapport["lignes"]}
+    show("import : ligne en erreur inattendue refusee avec un message neutre",
+         par_ligne[2]["resultat"] == "refuse" and par_ligne[2]["message"] == postes_mod.MOTIF_INATTENDU, par_ligne[2])
+    show("import : refus prevu toujours explique", par_ligne[3]["resultat"] == "refuse" and "Code invalide" in par_ligne[3]["message"],
+         par_ligne[3])
+    show("import : les autres lignes continuent", par_ligne[4]["resultat"] == "a_creer", par_ligne[4])
+    show("import : le texte de l'exception n'apparait nulle part dans le rapport", DETAIL_INTERNE not in json.dumps(rapport))
+    show("import : la simulation n'a rien ecrit", poste("ZZPO-SAIN") is None)
+finally:
+    logging.getLogger("kikan.postes").removeHandler(capture)
+
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

@@ -30,6 +30,7 @@ Aucune donnee personnelle : codes, libelles et nombres de salaries seulement.
 import base64
 import binascii
 import hashlib
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -46,14 +47,35 @@ MAX_LIBELLE = 100
 MAX_ALIAS = 50
 MAX_NB_ALIAS = 20
 MOTIF_CODE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,29}$")
+MOTIF_INATTENDU = "Refus inattendu : consultez le journal du serveur"
+
+log = logging.getLogger("kikan.postes")
 
 
-class PosteInvalide(ValueError):
+class RefusPrevu:
+    """A melanger a une exception : refus prevu par Kikan, dont le motif (ecrit par le code, jamais le texte d'une exception
+    tierce) peut etre montre tel quel a l'utilisateur."""
+
+    def __init__(self, motif: str):
+        super().__init__(motif)
+        self.motif = motif
+
+
+class PosteInvalide(RefusPrevu, ValueError):
     """Donnee refusee (422)."""
 
 
-class PosteConflit(ValueError):
+class PosteConflit(RefusPrevu, ValueError):
     """Valeur deja portee par un autre poste, ou etat change entre l'apercu et la confirmation (409)."""
+
+
+def motif_affichable(exc: Exception) -> str:
+    """Message a renvoyer pour un refus : le motif d'un refus prevu, sinon un message neutre (le detail reste au journal du
+    serveur, jamais dans la reponse)."""
+    if isinstance(exc, RefusPrevu):
+        return exc.motif
+    log.error("postes : erreur inattendue (%s)", type(exc).__name__, exc_info=exc)
+    return MOTIF_INATTENDU
 
 
 def a_controle(texte: str) -> bool:
@@ -333,7 +355,7 @@ def importer(session: Session, texte, simulation: bool) -> dict:
             existants.add(poste.code)
             rapport.append({**sortie, "code": poste.code, "resultat": "a_creer" if simulation else "cree"})
         except ValueError as exc:
-            rapport.append({**sortie, "resultat": "refuse", "message": str(exc)})
+            rapport.append({**sortie, "resultat": "refuse", "message": motif_affichable(exc)})
     resume: dict[str, int] = {}
     for r in rapport:
         resume[r["resultat"]] = resume.get(r["resultat"], 0) + 1

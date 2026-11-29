@@ -103,11 +103,13 @@ class RefusIn(BaseModel):
 
 
 def _erreur(exc: Exception) -> HTTPException:
+    """Refus a renvoyer : le motif d'un refus prevu, un message neutre pour toute autre exception (detail au journal)."""
+    motif = postes.motif_affichable(exc)
     if isinstance(exc, postes_demandes.DemandeInterdite):
-        return HTTPException(403, str(exc))
+        return HTTPException(403, motif)
     if isinstance(exc, postes_demandes.TropDeDemandes):
-        return HTTPException(429, str(exc))
-    return HTTPException(409 if isinstance(exc, postes.PosteConflit) else 422, str(exc))
+        return HTTPException(429, motif)
+    return HTTPException(409 if isinstance(exc, postes.PosteConflit) else 422, motif)
 
 
 def _poste(session: Session, poste_id: int) -> Poste:
@@ -233,7 +235,7 @@ def importer(data: ImportIn, session: Session = Depends(get_session), account: A
             raise HTTPException(409, "Le fichier a changé depuis la simulation : simulez de nouveau")
         rapport = postes.importer(session, texte, data.simulation)
     except postes.PosteInvalide as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, exc.motif) from exc
     if encodage:
         rapport["encodage"] = encodage
         mention = mention_encodage(encodage)

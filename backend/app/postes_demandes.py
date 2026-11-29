@@ -47,7 +47,7 @@ CONSERVATION_JOURS = 365   # 12 mois apres traitement, ou apres creation si jama
 STATUTS = ("en_attente", "acceptee", "refusee", "annulee")
 
 
-class DemandeInterdite(PermissionError):
+class DemandeInterdite(postes.RefusPrevu, PermissionError):
     """Traitement refuse a ce compte (sa propre demande) : 403."""
 
 
@@ -55,7 +55,7 @@ class DemandeIntrouvable(LookupError):
     """Demande inconnue ou d'un autre demandeur : 404 identique dans les deux cas."""
 
 
-class TropDeDemandes(ValueError):
+class TropDeDemandes(postes.RefusPrevu, ValueError):
     """Plafond de demandes en attente atteint pour ce demandeur : 429, sans detail."""
 
 
