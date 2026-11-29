@@ -23,6 +23,7 @@ import { ICONE_DEFAUT, brandingChanged, iconUrl } from "../branding.js";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
+import { MOTIF_SOURCE_JETON } from "../motifs.js";
 import { AIDE_MODIFICATION, AIDE_REFERENTIELS, DROITS_API, DROITS_PAR_DEFAUT, MODES, cleMode, confirmationMode, libelleDroits } from "../jetons.js";
 import Glpi from "./Glpi.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -955,7 +956,7 @@ function JetonsApi({ setErr, setMsg }) {
           <div className="grid">
             <label>Nom du jeton<input value={form.nom} minLength={3} maxLength={60} required placeholder="ex. Inventaire GLPI"
                                       onChange={(e) => setForm({ ...form, nom: e.target.value })} /></label>
-            <label>Systeme d'origine (identifiant court)<input value={form.source} pattern="[a-z][a-z0-9_-]{1,29}" required
+            <label>Systeme d'origine (identifiant court)<input value={form.source} pattern={MOTIF_SOURCE_JETON} required
                                       onChange={(e) => setForm({ ...form, source: e.target.value })} /></label>
             <label>Duree de validite (jours, 730 au plus)<input type="number" min="1" max="730" value={form.jours}
                                       onChange={(e) => setForm({ ...form, jours: e.target.value })} /></label>
