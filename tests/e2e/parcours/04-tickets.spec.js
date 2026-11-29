@@ -30,10 +30,10 @@ test("Tickets : creer un ticket interne, voir sa fiche puis le retrouver dans la
 
   // La creation ouvre directement la fiche du ticket.
   await expect(page).toHaveURL(/\/tickets\/\d+$/);
-  await expect(page.getByRole("heading", { level: 2 })).toContainText(TITRE);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(TITRE);
   await expect(page.getByRole("heading", { name: "Informations & qualification" })).toBeVisible();
   await expect(page.getByText("l'ecran du poste scintille")).toBeVisible();
-  const reference = (await page.getByRole("heading", { level: 2 }).innerText()).split(" - ")[0];
+  const reference = (await page.getByRole("heading", { level: 1 }).innerText()).split(" - ")[0];
   expect(reference).toMatch(/^TKT-\d{4}-\d+$/);
 
   // Retour a la liste : le ticket se retrouve par sa reference.

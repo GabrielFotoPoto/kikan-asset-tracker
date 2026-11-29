@@ -18,16 +18,22 @@
 """Connexion refusee : meme reponse et meme travail pour un compte inconnu, un mot de passe faux ou un compte desactive
 (pas d'enumeration des comptes). Sans base de donnees : la session SQL est remplacee par un objet qui renvoie le compte
 voulu, le journal et le limiteur sont neutralises. Donnees fictives uniquement."""
+import os
+import secrets
 import statistics
 import time
 from types import SimpleNamespace
 
-import pytest
-from fastapi import HTTPException
+# app.auth refuse de se charger sans cle de session solide hors developpement (KIKAN_ENV vaut production par defaut,
+# comme dans l'image et dans la CI) : cle jetable propre a ce processus de test, jamais une vraie cle.
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
-from app.auth import hash_password
-from app.models import Account, Role
-from app.routers import auth as route_auth
+import pytest  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
+
+from app.auth import hash_password  # noqa: E402
+from app.models import Account, Role  # noqa: E402
+from app.routers import auth as route_auth  # noqa: E402
 
 MOT_DE_PASSE = "Fictif-Correct-2026"
 EMPREINTE = hash_password(MOT_DE_PASSE)  # calculee une fois : la mesure de temps ne doit compter que la verification

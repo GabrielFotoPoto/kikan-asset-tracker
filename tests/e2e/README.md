@@ -73,7 +73,7 @@ Résultats dans `tests/e2e/sortie/accessibilite/` (jamais versionné, effacé au
 | `captures/` | avec `KIKAN_A11Y_CAPTURES=1` seulement |
 
 Écrans à état particulier également audités : **portail salarié** (`/mes-tickets`, `/mon-materiel`, avec une session de
-salarié créée sur le jeu fictif par `lib/session-demandeur.setup.js`, mot de passe aléatoire jetable), **Renouveler**,
+salarié créée sur le jeu fictif par `lib/session-demandeur.setup.js`, mot de passe aléatoire jetable), **Renouveler**, **A valider**,
 **parcours d'arrivée**, **fenêtre de confirmation** ouverte (aperçu d'une suppression en lot, jamais confirmée), **390 px**
 avec le menu mobile ouvert (application et portail), **320 px** (Matériel) et **thème choisi** dans le menu, contraire à
 celui du système (`themeChoisi`). Champs d'un écran : voir l'en-tête de `accessibilite/ecrans.js`.

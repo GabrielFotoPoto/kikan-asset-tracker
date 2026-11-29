@@ -94,9 +94,9 @@ if s == 409:
 EID = ent["id"]
 
 print("== Creations simultanees : un seul gagnant, les autres recoivent 409 ==")
-ok, conflits, vus = bilan(en_parallele("/assets", [{"marque": "ZZINT", "numero_serie": "ZZINT-SN-1", "entite_id": EID} for _ in range(N)]))
+ok, conflits, vus = bilan(en_parallele("/assets", [{"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "ZZINT-SN-1", "entite_id": EID} for _ in range(N)]))
 show("numero de serie identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
-ok, conflits, vus = bilan(en_parallele("/assets", [{"marque": "ZZINT", "identifiant_interne": "ZZINT-ID-1", "entite_id": EID} for _ in range(N)]))
+ok, conflits, vus = bilan(en_parallele("/assets", [{"type": "ZZINT type", "marque": "ZZINT", "identifiant_interne": "ZZINT-ID-1", "entite_id": EID} for _ in range(N)]))
 show("identifiant interne identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
 ok, conflits, vus = bilan(en_parallele("/users", [{"nom": "ZZInt", "prenom": "ZZUn", "matricule": "ZZINT-M1", "entite_id": EID} for _ in range(N)]))
 show("matricule identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
