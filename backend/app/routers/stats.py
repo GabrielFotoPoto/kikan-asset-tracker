@@ -22,7 +22,6 @@ Le filtre d'entite inclut les sous-entites et ne sort jamais de la portee du com
 l'instant de la requete, restreint a l'entite choisie. La periode (du, au) pilote les mouvements (remises,
 restitutions, achats, par mois) et la fenetre des renouvellements ; sans periode, la fenetre va d'aujourd'hui a 12 mois.
 """
-import csv
 import io
 import statistics
 from collections import Counter
@@ -41,6 +40,7 @@ from sqlmodel import Session, select
 
 from .. import tickets as tickets_svc, xlsx_io
 from ..auth import get_current_account, require_roles
+from ..csv_io import ecrire_csv
 from ..docname import heure_locale, jour_local
 from ..scope import Scope, restreindre_entite, scope_dep
 from ..db import get_session
@@ -237,14 +237,9 @@ def _libelle_filtres(f: dict) -> str:
 
 def _csv(s: dict) -> bytes:
     """Format long : une ligne par valeur (Rubrique ; Libelle ; Valeur), simple a filtrer dans un tableur."""
-    buf = io.StringIO()
-    writer = csv.writer(buf, delimiter=";")
-    writer.writerow(["Rubrique", "Libelle", "Valeur"])
-    for titre, entetes, lignes in _sections(s):
-        for ligne in lignes:
-            writer.writerow([_safe_cell(titre), _safe_cell(" / ".join(str(c) for c in ligne[:-1])), _safe_cell(ligne[-1])])
-    # BOM UTF-8 pour une ouverture correcte dans Excel FR.
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return ecrire_csv([["Rubrique", "Libelle", "Valeur"],
+                       *([_safe_cell(titre), _safe_cell(" / ".join(str(c) for c in ligne[:-1])), _safe_cell(ligne[-1])]
+                         for titre, _entetes, lignes in _sections(s) for ligne in lignes)])
 
 
 def _xlsx(s: dict) -> bytes:
@@ -591,13 +586,9 @@ def _sections_tickets(s: dict) -> list[tuple[str, list[list]]]:
 
 
 def _csv_tickets(s: dict) -> bytes:
-    buf = io.StringIO()
-    writer = csv.writer(buf, delimiter=";")
-    writer.writerow(["Rubrique", "Indicateur", "Valeur"])
-    for titre, lignes in _sections_tickets(s):
-        for libelle, valeur in lignes:
-            writer.writerow([_safe_cell(titre), _safe_cell(libelle), _safe_cell(valeur)])
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return ecrire_csv([["Rubrique", "Indicateur", "Valeur"],
+                       *([_safe_cell(titre), _safe_cell(libelle), _safe_cell(valeur)]
+                         for titre, lignes in _sections_tickets(s) for libelle, valeur in lignes)])
 
 
 def _xlsx_tickets(s: dict) -> bytes:

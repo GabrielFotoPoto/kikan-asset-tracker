@@ -250,6 +250,8 @@ hs = next((u for u in users if u["matricule"] == "ZZIM-H1"), None)
 show("formule et balise HTML : stockees telles quelles, sans erreur 500", s == 200 and hs and hs["prenom"] == "<script>alert(1)</script>", f"HTTP {s}")
 s, csvb, _ = call("GET", "/reports/holdings?format=csv", token=ADM)
 show("l'export CSV neutralise les formules importees", b"=HYPERLINK" not in csvb or b"'=HYPERLINK" in csvb)
+show("l'export CSV des detentions s'ouvre dans Excel : BOM UTF-8, UTF-8 valide, separateur ;",
+     s == 200 and csvb.startswith(BOM) and csvb[3:].decode("utf-8").split(chr(13))[0].count(";") >= 3, csvb[:40])
 
 print("== Journal d'audit ==")
 s, log = j("GET", "/audit?limit=200")

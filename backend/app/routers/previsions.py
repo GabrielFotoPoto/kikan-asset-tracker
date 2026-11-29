@@ -21,7 +21,6 @@ Le budget estime est la somme des couts de remplacement (Parametrage) du materie
 le materiel reforme est ignore. Le materiel dont le cout n'est pas renseigne est compte a part ("sans estimation") et
 n'entre pas dans les totaux. Le cloisonnement par entite s'applique (B2). Aucune donnee de salarie n'est renvoyee.
 """
-import csv
 import io
 from collections import defaultdict
 from datetime import date, timedelta
@@ -38,6 +37,7 @@ from sqlmodel import Session, select
 
 from .. import xlsx_io
 from ..auth import get_current_account
+from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..models import Asset, AssetStatus, CoutRemplacement, Entite
 from ..theme import BLEU_MARQUE
@@ -172,14 +172,12 @@ def _safe_cell(value) -> str:
 
 
 def _csv(p: dict) -> bytes:
-    buf = io.StringIO()
-    writer = csv.writer(buf, delimiter=";")
-    writer.writerow(COLONNES)
-    for ligne in _lignes(p):
-        cout = ligne[7]
-        writer.writerow([_safe_cell(v) for v in ligne[:7]] + ["" if cout is None else f"{cout:.2f}".replace(".", ","), ligne[8]])
-    # BOM UTF-8 pour une ouverture correcte dans Excel FR.
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+    return ecrire_csv([COLONNES, *(_ligne_csv(ligne) for ligne in _lignes(p))])
+
+
+def _ligne_csv(ligne: list) -> list:
+    cout = ligne[7]
+    return [_safe_cell(v) for v in ligne[:7]] + ["" if cout is None else f"{cout:.2f}".replace(".", ","), ligne[8]]
 
 
 def _xlsx(p: dict) -> bytes:

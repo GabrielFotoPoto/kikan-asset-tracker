@@ -16,7 +16,6 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Reporting : detentions a l'instant T, export CSV et PDF."""
-import csv
 import io
 from datetime import date
 
@@ -35,6 +34,7 @@ from ..pdf_template import footer_callback, header_flowables, load_template, men
 from sqlmodel import Session, select
 
 from ..auth import get_current_account
+from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..models import Asset, AssetStatus, Assignment, AssignmentAsset, Entite, User
 
@@ -109,13 +109,7 @@ def _safe_cell(value) -> str:
 
 
 def _csv(rows: list[dict]) -> bytes:
-    buf = io.StringIO()
-    writer = csv.writer(buf, delimiter=";")
-    writer.writerow([label for _, label in COLUMNS])
-    for r in rows:
-        writer.writerow([_safe_cell(r[key]) for key, _ in COLUMNS])
-    # BOM UTF-8 pour une ouverture correcte dans Excel FR.
-    return ("﻿" + buf.getvalue()).encode("utf-8")
+    return ecrire_csv([[label for _, label in COLUMNS], *([_safe_cell(r[key]) for key, _ in COLUMNS] for r in rows)])
 
 
 def _pdf(rows: list[dict], jour: str, template: dict | None = None) -> bytes:

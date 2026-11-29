@@ -20,6 +20,10 @@
 // Fichiers CSV echanges avec le serveur. Un CSV d'Excel peut etre en Windows-1252 : le navigateur ne doit pas le decoder
 // (File.text() lit toujours en UTF-8 et remplace les accents par U+FFFD). On transmet ses octets, le serveur les decode.
 
+// BOM UTF-8 en tete d'un CSV enregistre sur le poste : Excel l'ouvre alors en UTF-8 (accents intacts). Ecrit par son code :
+// le caractere lui-meme est invisible dans le source.
+export const BOM_UTF8 = String.fromCharCode(0xfeff);
+
 const TRANCHE = 0x8000; // String.fromCharCode accepte un nombre limite d'arguments
 
 // Octets d'un fichier (ArrayBuffer ou Uint8Array) en base64, pour les envoyer tels quels dans un corps JSON.

@@ -25,6 +25,7 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
+from ..csv_io import ecrire_csv
 from ..asset_catalog import AssetCatalog
 from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
@@ -473,11 +474,6 @@ def import_specs():
     return [{"kind": k, **v} for k, v in sorted(SPECS.items(), key=lambda kv: kv[1]["ordre"])]
 
 
-def _csv_cell(value: str) -> str:
-    v = value or ""
-    return f'"{v}"' if any(c in v for c in ';"\n') else v
-
-
 def _choices(kind: str) -> dict[str, list[str]]:
     """Listes deroulantes du modele Excel."""
     choices = {"actif": ["oui", "non"], "acces": ["oui", "non"]}
@@ -497,10 +493,8 @@ def import_template(kind: str, format: str = Query("csv", pattern="^(csv|xlsx)$"
     if format == "xlsx":
         return Response(xlsx_io.build_template(spec, _choices(kind)), media_type=xlsx_io.XLSX_MIME,
                         headers={"Content-Disposition": f'attachment; filename="{kind}.xlsx"'})
-    lines = [";".join(c["nom"] for c in spec["colonnes"])]
-    lines += [";".join(_csv_cell(v) for v in ex) for ex in spec["exemples"]]
-    body = "﻿" + "\r\n".join(lines) + "\r\n"
-    return Response(body.encode("utf-8"), media_type="text/csv; charset=utf-8",
+    body = ecrire_csv([[c["nom"] for c in spec["colonnes"]], *spec["exemples"]])
+    return Response(body, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'})
 
 

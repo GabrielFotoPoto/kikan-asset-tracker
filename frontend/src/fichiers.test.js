@@ -19,11 +19,11 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { octetsEnBase64 } from "./fichiers.js";
+import { BOM_UTF8, octetsEnBase64 } from "./fichiers.js";
 
 // Donnees fictives ; accents ecrits en octets pour garder ce fichier en ASCII.
 const OPERATEUR_CP1252 = [0x4f, 0x70, 0xe9, 0x72, 0x61, 0x74, 0x65, 0x75, 0x72]; // "Operateur", e accent aigu en Windows-1252
-const BOM_UTF8 = [0xef, 0xbb, 0xbf];
+const BOM_UTF8_OCTETS = [0xef, 0xbb, 0xbf];
 
 describe("octetsEnBase64", () => {
   it("transmet les octets Windows-1252 sans les decoder", () => {
@@ -32,12 +32,18 @@ describe("octetsEnBase64", () => {
   });
 
   it("garde le BOM UTF-8 (le serveur le retire)", () => {
-    assert.deepEqual([...Buffer.from(octetsEnBase64(new Uint8Array([...BOM_UTF8, 0x41])), "base64")], [...BOM_UTF8, 0x41]);
+    assert.deepEqual([...Buffer.from(octetsEnBase64(new Uint8Array([...BOM_UTF8_OCTETS, 0x41])), "base64")], [...BOM_UTF8_OCTETS, 0x41]);
   });
 
   it("fichier vide et fichier plus grand qu'une tranche", () => {
     assert.equal(octetsEnBase64(new ArrayBuffer(0)), "");
     const grand = new Uint8Array(100_000).map((_, i) => i % 256);
     assert.deepEqual(Buffer.from(octetsEnBase64(grand), "base64"), Buffer.from(grand));
+  });
+});
+
+describe("BOM_UTF8", () => {
+  it("encode en EF BB BF, ce qu'Excel reconnait", () => {
+    assert.deepEqual([...new TextEncoder().encode(BOM_UTF8)], BOM_UTF8_OCTETS);
   });
 });
