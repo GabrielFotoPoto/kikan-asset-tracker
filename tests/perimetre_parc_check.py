@@ -16,7 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Perimetre sur le parc : suggestions de marques et de modeles, import CSV (dont celui des entites) et annulation d'un lot,
-refus d'unicite (numero de serie, identifiant interne).
+creation, modification et suppression d'entites a l'ecran, hierarchie des entites importees, refus d'unicite (numero de
+serie, identifiant interne).
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/perimetre_parc_check.py
@@ -40,8 +41,9 @@ sys.path.insert(0, "/app")
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, AssetBase  # noqa: E402
+from app.models import Account, AssetBase, Entite, EntiteBase  # noqa: E402
 from app.routers.assets import create_asset  # noqa: E402
+from app.routers.entites import create_entite, delete_entite, update_entite  # noqa: E402
 from app.routers.import_data import import_csv, simulate_undo, undo_import  # noqa: E402
 from app.scope import Scope  # noqa: E402
 
@@ -366,6 +368,94 @@ s, r = route_lot(undo_import, LOT_E, PORTEE_A)
 show("entites, annulation limitee d'un lot d'entites hors perimetre : refusee (409)", s == 409 and entite_existe("ZZPP-ENT-G"), (s, r))
 s, r = j("POST", "/import/lots/%d/annuler" % LOT_E) if LOT_E else (None, None)
 show("entites, annulation par l'informatique (HTTP, global) : acceptee", s == 200 and not entite_existe("ZZPP-ENT-G"), (s, r))
+
+print("== Entites a l'ecran ==")
+
+
+def route_entite(route, scope, **kwargs):
+    """Creation, modification ou suppression d'entite dans le processus avec la portee choisie : (code, entite ou detail)."""
+    with Session(engine) as s:
+        kwargs["session"] = s
+        if "account" in inspect.signature(route).parameters:
+            kwargs["account"] = compte_admin(s)
+        try:
+            obj = route(**avec_portee(route, kwargs, scope))
+            return 200, (obj.model_dump() if obj is not None else None)
+        except HTTPException as exc:
+            s.rollback()
+            return exc.status_code, exc.detail
+
+
+def sous_entite(code, parent):
+    s, r = j("POST", "/entites", {"code": code, "nom": code, "code_parent": parent})
+    return r["id"] if s == 201 else next(e["id"] for e in j("GET", "/entites")[1] if e["code"] == code)
+
+
+def fiche_entite(eid):
+    return j("GET", "/entites/%d" % eid)[1]
+
+
+def corps(code, nom, parent):
+    return EntiteBase(code=code, nom=nom, code_parent=parent)
+
+
+EA1, EA_SUP = sous_entite("ZZPP-A1", "ZZPP-A"), sous_entite("ZZPP-A-SUP", "ZZPP-A")
+PORTEE_A_ARBRE = Scope(False, frozenset({EA, EA1, EA_SUP}))
+INTROUVABLE = (404, "Entite introuvable")
+for nom, portee in (("limite", PORTEE_A_ARBRE), ("sans perimetre", Scope(False))):
+    s, r = route_entite(create_entite, portee, data=corps("ZZPP-ECR-1", "ZZPP ecran", "ZZPP-A"))
+    show("ecran, creation %s : refusee (403), meme motif que l'import" % nom, (s, r) == (403, REFUS_ENT), (s, r))
+    s, r = route_entite(create_entite, portee, data=corps("ZZPP-B", "ZZPP doublon", None))
+    show("ecran, creation %s d'un code existant hors perimetre : meme refus, rien ne dit qu'il existe" % nom,
+         (s, r) == (403, REFUS_ENT), (s, r))
+show("ecran, creation limitee : rien de cree", not entite_existe("ZZPP-ECR-1"))
+s, r = route_entite(update_entite, PORTEE_A_ARBRE, entite_id=EB, data=corps("ZZPP-B", "ZZPP B pirate", None))
+s2, r2 = route_entite(update_entite, PORTEE_A_ARBRE, entite_id=10 ** 9, data=corps("ZZPP-X", "ZZPP X", None))
+show("ecran, modification limitee hors perimetre : 404 identique a une entite inexistante",
+     (s, r) == INTROUVABLE and (s2, r2) == INTROUVABLE, ((s, r), (s2, r2)))
+show("ecran, modification limitee hors perimetre : entite inchangee", fiche_entite(EB).get("nom") == "ZZPP-B", fiche_entite(EB))
+s, r = route_entite(delete_entite, PORTEE_A_ARBRE, entite_id=EB)
+s2, r2 = route_entite(delete_entite, PORTEE_A_ARBRE, entite_id=10 ** 9)
+show("ecran, suppression limitee hors perimetre : 404 identique a une entite inexistante",
+     (s, r) == INTROUVABLE and (s2, r2) == INTROUVABLE and entite_existe("ZZPP-B"), ((s, r), (s2, r2)))
+for cible, attendu in (("ZZPP-B", "Entite hors de votre perimetre"), ("ZZPP-FANTOME", "Entite hors de votre perimetre"),
+                       (None, "Une entite de votre perimetre est requise")):
+    s, r = route_entite(update_entite, PORTEE_A_ARBRE, entite_id=EA1, data=corps("ZZPP-A1", "ZZPP-A1", cible))
+    show("ecran, modification limitee vers la parente %s : refusee (403)" % cible, (s, r) == (403, attendu), (s, r))
+show("ecran, modification limitee refusee : parente inchangee", fiche_entite(EA1).get("code_parent") == "ZZPP-A", fiche_entite(EA1))
+s, r = route_entite(update_entite, PORTEE_A_ARBRE, entite_id=EA1, data=corps("ZZPP-A1", "ZZPP A1 renommee", "ZZPP-A"))
+show("ecran, modification limitee dans le perimetre, parente inchangee : acceptee",
+     s == 200 and fiche_entite(EA1).get("nom") == "ZZPP A1 renommee", (s, r))
+s, r = route_entite(delete_entite, PORTEE_A_ARBRE, entite_id=EA_SUP)
+show("ecran, suppression limitee dans le perimetre : acceptee", s == 200 and not entite_existe("ZZPP-A-SUP"), (s, r))
+
+print("== Hierarchie des entites importees ==")
+with Session(engine) as ses:
+    if not ses.exec(select(Entite).where(Entite.code == "ZZPP-ORPH")).first():
+        ses.add(Entite(code="ZZPP-ORPH", nom="ZZPP orpheline", code_parent="ZZPP-BOUCLE"))  # donnee ancienne : parent attendu
+        ses.commit()
+HIERARCHIE = ["code;nom;code_parent", "ZZPP-H1;ZZPP H1;ZZPP-FANTOME", "ZZPP-H2;ZZPP H2;ZZPP-H2", "ZZPP-H3;ZZPP H3;ZZPP-A",
+              "ZZPP-H4;ZZPP H4;ZZPP-H3", "ZZPP-H5;ZZPP H5;ZZPP-H6", "ZZPP-H6;ZZPP H6;", "ZZPP-BOUCLE;ZZPP boucle;ZZPP-ORPH"]
+ERREURS_H = {2: "Entite parente inconnue : ZZPP-FANTOME", 3: "Une entite ne peut pas etre son propre parent",
+             6: "Entite parente inconnue : ZZPP-H6",
+             8: "Cette parente creerait une boucle dans la hierarchie des entites"}
+CODES_H = ("ZZPP-H1", "ZZPP-H2", "ZZPP-H3", "ZZPP-H4", "ZZPP-H5", "ZZPP-H6", "ZZPP-BOUCLE")
+s, r = j("POST", "/entites", {"code": "ZZPP-BOUCLE", "nom": "ZZPP boucle", "code_parent": "ZZPP-ORPH"})
+show("ecran, creation fermant une boucle avec une donnee ancienne : refusee (400)", s == 400 and "boucle" in str(r), (s, r))
+s, r = importer_http("entites", HIERARCHIE, dry_run=True)
+show("import, simulation : parente inconnue, propre parente, parente plus bas dans le fichier et boucle refusees",
+     s == 200 and erreurs(r) == ERREURS_H and r["imported"] == 3, (s, erreurs(r)))
+show("import, simulation : rien de cree", not any(entite_existe(c) for c in CODES_H))
+s, r = importer("entites", HIERARCHIE, Scope(True), strict=True)
+show("import strict avec une parente invalide : refuse en entier (409), rien de cree",
+     s == 409 and not any(entite_existe(c) for c in CODES_H), (s, r))
+s, r = importer_http("entites", HIERARCHIE)
+LOT_H = r.get("lot_id") if isinstance(r, dict) else None
+show("import reel : seules les lignes a parente valide sont creees (dont une parente creee plus haut)",
+     s == 200 and erreurs(r) == ERREURS_H and {c for c in CODES_H if entite_existe(c)} == {"ZZPP-H3", "ZZPP-H4", "ZZPP-H6"},
+     (s, erreurs(r)))
+s, r = j("POST", "/import/lots/%d/annuler" % LOT_H) if LOT_H else (None, None)
+show("import reel : annulation du lot", s == 200 and not any(entite_existe(c) for c in CODES_H), (s, r))
 
 s, r = j("POST", "/integrations/tokens", {"nom": "ZZPP jeton A", "source": "zzpp", "droits": ["assets_lecture", "assets_ecriture"],
                                           "portee_globale": False, "entites": [EA], "mode_strict": False, "jours": 30})

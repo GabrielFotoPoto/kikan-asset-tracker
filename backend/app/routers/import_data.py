@@ -29,6 +29,7 @@ from ..asset_catalog import AssetCatalog
 from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
 from .. import import_undo, xlsx_io
+from ..hierarchie_entites import motif_parent_invalide
 from ..importer import as_bool, as_date, as_str, read_csv, refus_creation_entite, refus_entite
 from ..models import (
     Account,
@@ -63,7 +64,8 @@ def col(nom: str, obligatoire: bool, aide: str) -> dict:
 SPECS: dict[str, dict] = {
     "entites": {
         "ordre": 1, "titre": "Entites / filiales",
-        "description": "Les filiales et entites du groupe. Une entite dont le code existe deja est ignoree.",
+        "description": "Les filiales et entites du groupe. Une entite dont le code existe deja est ignoree. L'entite "
+                       "parente doit exister (deja enregistree ou plus haut dans le fichier) et ne pas creer de boucle.",
         "colonnes": [
             col("code", True, "Code unique de l'entite (ex. FILIALE-A)"),
             col("nom", True, "Nom affiche"),
@@ -225,9 +227,13 @@ def _entite_ligne(rep: "Report", i: int, row: dict, emap: dict[str, int], scope:
 
 
 # Chaque import recoit la portee du compte (defense en profondeur : seul l'informatique importe, et sa portee est toujours
-# globale).
+# globale). L'entite parente suit la regle de la creation a l'ecran ; les lignes deja ajoutees sont visibles (autoflush).
 def _import_entites(rows, session, rep, scope):
     existing = set(_entite_map(session).keys())
+
+    def par_code(code: str) -> Entite | None:
+        return session.exec(select(Entite).where(Entite.code == code)).first()
+
     motif_portee = refus_creation_entite(scope)
     for i, row in enumerate(rows, start=2):
         rep.total += 1
@@ -244,8 +250,12 @@ def _import_entites(rows, session, rep, scope):
         if code in existing:
             rep.skip(i, f"entite deja presente : {code}")
             continue
-        obj = Entite(code=code, nom=nom, code_parent=as_str(row.get("code_parent")),
-                     actif=as_bool(row.get("actif")))
+        code_parent = as_str(row.get("code_parent"))
+        motif = motif_parent_invalide(code, code_parent, None, par_code)
+        if motif:
+            rep.error(i, motif)
+            continue
+        obj = Entite(code=code, nom=nom, code_parent=code_parent, actif=as_bool(row.get("actif")))
         session.add(obj)
         existing.add(code)
         rep.imported += 1
