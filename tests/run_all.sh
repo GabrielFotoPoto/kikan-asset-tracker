@@ -10,6 +10,7 @@
 #   tests/run_all.sh                 # tout, sauf la sauvegarde de bout en bout
 #   tests/run_all.sh --avec-sauvegarde   # + tests/backup_check.py (restauration dans une instance vierge, plus long)
 #   tests/run_all.sh security_check crud_check   # seulement ces suites (mode normal)
+#   tests/run_all.sh pytest_backend              # seulement les tests unitaires du backend (backend/tests, pytest)
 #
 # Prerequis : Docker, un fichier .env (POSTGRES_PASSWORD, KIKAN_ADMIN_PASSWORD, KIKAN_SECRET_KEY) ; la pile db, converter et api
 # est demarree par ce script. Code de sortie 1 si une suite echoue.
@@ -82,6 +83,31 @@ suite() {
   fi
 }
 
+# Tests unitaires du backend (backend/tests, pytest) : dans un conteneur jetable tire de l'image de l'API de test (memes dependances
+# qu'en production), en lecture seule, sans privilege. pytest et ses dependances (backend/requirements-dev.txt, versions figees)
+# s'installent dans son /tmp : l'image et le conteneur de l'API n'en contiennent jamais. Les fichiers passent par l'entree standard.
+PYTEST_DOCKER_OPTS=(--rm -i --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -e PYTHONPATH=/tmp/ut/deps:/app)
+PYTEST_CMD='mkdir /tmp/ut && cd /tmp/ut && tar -xf - && pip install -q --no-cache-dir --disable-pip-version-check --target /tmp/ut/deps -r requirements-dev.txt && python -m pytest -q'
+pytest_backend() {
+  local img out rc bilan pass fail
+  img=$(docker inspect -f '{{.Image}}' "$PFX-api" 2>/dev/null)
+  out=$(tar -C backend -cf - pytest.ini requirements-dev.txt tests | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
+  rc=$?
+  # Derniere ligne de pytest, par exemple "1 failed, 135 passed in 0.70s"
+  bilan=$(printf '%s\n' "$out" | grep -E '(passed|failed|error).* in [0-9.]+s' | tail -1)
+  pass=$(printf '%s\n' "$bilan" | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+')
+  fail=0
+  for n in $(printf '%s\n' "$bilan" | grep -oE '[0-9]+ (failed|errors?)' | grep -oE '^[0-9]+'); do fail=$((fail + n)); done
+  pass=${pass:-0}
+  if [ "$rc" -ne 0 ] && [ "$fail" -eq 0 ]; then fail=1; fi
+  if [ "$pass" -eq 0 ] && [ "$fail" -eq 0 ]; then fail=1; fi
+  SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=%s' 'pytest_backend' "$pass" "$fail")")
+  if [ "$fail" -ne 0 ]; then
+    FAILED=1
+    printf '%s\n' "$out" | grep -E '^FAILED|^ERROR|Error' | head -12
+  fi
+}
+
 echo "== Demarrage de la pile =="
 dc up -d --build db converter api >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 # Limiteurs en memoire (connexion, refus journalises, reinitialisation) : un API neuf a chaque passage, sinon les
@@ -96,7 +122,9 @@ docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/op
 docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-guide-llm-v1.md' < docs/api/guide-llm-v1.md || echo "Copie du guide LLM /v1 impossible" >&2
 
 if [ ${#ONLY[@]} -gt 0 ]; then
-  for s in "${ONLY[@]}"; do suite "$s"; done
+  for s in "${ONLY[@]}"; do
+    if [ "$s" = pytest_backend ]; then pytest_backend; else suite "$s"; fi
+  done
 else
   echo "== Hygiene du depot =="
   if python3 tests/hygiene_check.py >/tmp/hygiene.out 2>&1 || python tests/hygiene_check.py >/tmp/hygiene.out 2>&1; then
@@ -104,6 +132,9 @@ else
   else
     cat /tmp/hygiene.out | grep -E '^FAIL' ; SUMMARY+=("$(printf '%-34s ECHEC' 'hygiene_check')"); FAILED=1
   fi
+
+  echo "== Tests unitaires du backend (pytest) =="
+  pytest_backend
 
   echo "== Suites en configuration normale =="
   for s in "${NORMAL_SUITES[@]}"; do suite "$s"; done

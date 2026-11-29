@@ -69,8 +69,8 @@ print("== Regles d'ecriture ==")
 dashes = [f"{p}:{n}" for p, t in texts.items() if t and p not in SKIP_DASH and p != "LICENSE"
           for n, line in enumerate(t.splitlines(), 1) if EM in line or EN in line]
 show("aucun tiret long (utiliser '-')", not dashes, dashes[:5])
-non_ascii = [p for p in files if p.startswith("tests/") and p.endswith(".py") and texts.get(p) and not texts[p].isascii()]
-show("les tests (tests/*.py) sont en ASCII", not non_ascii, non_ascii)
+non_ascii = [p for p in files if p.startswith(("tests/", "backend/tests/")) and p.endswith(".py") and texts.get(p) and not texts[p].isascii()]
+show("les tests (tests/*.py, backend/tests/*.py) sont en ASCII", not non_ascii, non_ascii)
 
 print("== Chaine d'approvisionnement ==")
 UNPINNED = []
@@ -86,7 +86,7 @@ show("chaque checkout ne conserve pas le jeton du depot (persist-credentials: fa
 
 print("== Licence ==")
 HEADER = "This program is free software"
-need = [p for p in files if re.match(r"^(backend/app|backend/migrations|frontend/src|tests|backup|scripts)/", p)
+need = [p for p in files if re.match(r"^(backend/app|backend/migrations|backend/tests|frontend/src|tests|backup|scripts)/", p)
         and Path(p).suffix in (".py", ".jsx", ".js", ".sh", ".ps1")]
 missing = [p for p in need if texts.get(p) and HEADER not in texts[p][:1500] and "Licence GPLv3" not in texts[p][:1500]]
 show("en-tete de licence dans le code", not missing, missing[:8])
