@@ -41,7 +41,11 @@ export default defineConfig({
   projects: [
     { name: "session", testMatch: /lib\/session\.setup\.js/ },
     { name: "parcours", testMatch: /parcours\/.*\.spec\.js/, dependencies: ["session"], use: { storageState: SESSION_ADMIN } },
-    { name: "captures", testMatch: /captures\/.*\.capture\.js/, dependencies: ["session"], use: { storageState: SESSION_ADMIN } },
-    { name: "accessibilite", testMatch: /accessibilite\/.*\.a11y\.js/, dependencies: ["session"], use: { storageState: SESSION_ADMIN } },
+    { name: "captures", testMatch: /captures\/.*\.capture\.js/, dependencies: ["session", "session-demandeur"],
+      use: { storageState: SESSION_ADMIN } },
+    { name: "session-demandeur", testMatch: /lib\/session-demandeur\.setup\.js/, dependencies: ["session"] },
+    { name: "accessibilite", testMatch: /accessibilite\/.*\.a11y\.js/, dependencies: ["session", "session-demandeur"],
+      teardown: "accessibilite-rapport", use: { storageState: SESSION_ADMIN } },
+    { name: "accessibilite-rapport", testMatch: /accessibilite\/consolider\.teardown\.js/ },
   ],
 });

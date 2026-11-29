@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 
 export const IMPACTS = ["critical", "serious", "moderate", "minor"];
+export const REGLES_WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const LIBELLE_IMPACT = { critical: "critique", serious: "grave", moderate: "moyen", minor: "mineur" };
 const NOEUDS_GARDES = 5;
 const EXTRAIT_HTML = 160;

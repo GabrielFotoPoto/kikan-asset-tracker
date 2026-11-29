@@ -19,10 +19,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { ouvrirEcran } from "../lib/page.js";
+import { SESSION_DEMANDEUR } from "../lib/session.js";
 import { ECRANS } from "./ecrans.js";
-import { IMPACTS, consoliderRapport, dossierRapport, ecrireResultatEcran, resumerResultat } from "./rapport.js";
+import { IMPACTS, REGLES_WCAG, dossierRapport, ecrireResultatEcran, resumerResultat } from "./rapport.js";
 
-const REGLES_WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const THEMES = ["light", "dark"];
 const dossier = dossierRapport(process.env.KIKAN_E2E_SORTIE || "sortie");
 const bloquants = impactsBloquants(process.env.KIKAN_A11Y_BLOQUANT);
@@ -46,9 +46,15 @@ function surveillerSorties(page, origine) {
   return sorties;
 }
 
-test.afterAll(() => {
-  consoliderRapport(dossier, REGLES_WCAG);
-});
+// Le rapport consolide (resume.md, rapport.json) est ecrit par le projet de cloture accessibilite-rapport, une fois
+// tous les ecrans audites, quel que soit le nombre de workers (consolider.teardown.js).
+
+function sessionDe(ecran, sessionAdmin) {
+  if (ecran.sansSession) return { cookies: [], origins: [] };
+  return ecran.session === "demandeur" ? SESSION_DEMANDEUR : sessionAdmin;
+}
+
+const CHOIX_THEME = { light: "clair", dark: "sombre" };
 
 for (const ecran of ECRANS) {
   for (const theme of THEMES) {
@@ -59,17 +65,23 @@ for (const ecran of ECRANS) {
         ignoreHTTPSErrors: true,
         locale: "fr-FR",
         timezoneId: "Europe/Paris",
-        colorScheme: theme,
-        viewport: { width: 1440, height: 900 },
-        storageState: ecran.sansSession ? { cookies: [], origins: [] } : storageState,
+        // Theme choisi dans le menu : le systeme annonce l'autre theme, le choix memorise doit l'emporter.
+        colorScheme: ecran.themeChoisi ? (theme === "dark" ? "light" : "dark") : theme,
+        viewport: ecran.largeur ? { width: ecran.largeur, height: 844 } : { width: 1440, height: 900 },
+        storageState: sessionDe(ecran, storageState),
       });
       try {
         const page = await contexte.newPage();
+        if (ecran.themeChoisi) await page.addInitScript((choix) => localStorage.setItem("kikan_theme", choix), CHOIX_THEME[theme]);
         const sorties = surveillerSorties(page, new URL(baseURL).origin);
         await ouvrirEcran(page, ecran);
-        // Sans choix enregistre, Kikan suit le theme du systeme : on verifie que c'est bien celui demande.
-        expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBeNull();
-        expect(await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)).toBe(theme === "dark");
+        if (ecran.themeChoisi) {
+          expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe(theme);
+        } else {
+          // Sans choix enregistre, Kikan suit le theme du systeme : on verifie que c'est bien celui demande.
+          expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBeNull();
+          expect(await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)).toBe(theme === "dark");
+        }
 
         const resultats = await new AxeBuilder({ page }).withTags(REGLES_WCAG).analyze();
         const resume = resumerResultat({ ecran: ecran.nom, theme, chemin: page.url().replace(baseURL, ""), resultats });

@@ -16,6 +16,7 @@ import { expect } from "@playwright/test";
 
 const sortie = process.env.KIKAN_E2E_SORTIE || "sortie";
 export const SESSION_ADMIN = `${sortie}/.auth/admin.json`;
+export const SESSION_DEMANDEUR = `${sortie}/.auth/demandeur.json`;  // portail salarie (audit d'accessibilite)
 
 export function identifiantsAdmin() {
   const username = process.env.KIKAN_E2E_USER || "admin";

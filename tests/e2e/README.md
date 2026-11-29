@@ -52,7 +52,7 @@ et disparaissent avec la pile.
 ## Audit d'accessibilité (axe-core)
 
 ```bash
-bash tests/e2e/run_e2e.sh --accessibilite                          # 39 écrans x 2 thèmes, rapport seul
+bash tests/e2e/run_e2e.sh --accessibilite                          # 48 écrans x 2 thèmes, rapport seul
 KIKAN_A11Y_CAPTURES=1 bash tests/e2e/run_e2e.sh --accessibilite    # avec une capture pleine page par écran et par thème
 KIKAN_A11Y_BLOQUANT=critical bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets   # échoue sur les violations critiques
 ```
@@ -72,11 +72,21 @@ Résultats dans `tests/e2e/sortie/accessibilite/` (jamais versionné, effacé au
 | `ecrans/<écran>-<thème>.json` | détail : règle, critères WCAG, cinq éléments en exemple (sélecteur, extrait HTML tronqué, correction attendue) |
 | `captures/` | avec `KIKAN_A11Y_CAPTURES=1` seulement |
 
+Écrans à état particulier également audités : **portail salarié** (`/mes-tickets`, `/mon-materiel`, avec une session de
+salarié créée sur le jeu fictif par `lib/session-demandeur.setup.js`, mot de passe aléatoire jetable), **Renouveler**,
+**parcours d'arrivée**, **fenêtre de confirmation** ouverte (aperçu d'une suppression en lot, jamais confirmée), **390 px**
+avec le menu mobile ouvert (application et portail), **320 px** (Matériel) et **thème choisi** dans le menu, contraire à
+celui du système (`themeChoisi`). Champs d'un écran : voir l'en-tête de `accessibilite/ecrans.js`.
+
+Le rapport consolidé est écrit par le projet de clôture `accessibilite-rapport` (`accessibilite/consolider.teardown.js`),
+une fois tous les écrans audités, quel que soit le nombre de workers.
+
 **Bloquant ou non** : `KIKAN_A11Y_BLOQUANT` liste les impacts qui font échouer le test (`critical`, `serious`, `moderate`,
-`minor`, séparés par des virgules) ; défaut `aucun`. Dans la CI, l'audit tourne après les parcours, **sans bloquer** : le
-premier passage relève encore des violations critiques (`label`, `select-name`) qui demandent de toucher aux pages, donc
-une PR de correction à part. Quand elles sont à zéro, passer `KIKAN_A11Y_BLOQUANT=critical` dans la CI pour qu'aucune ne
-revienne, puis `serious` à son tour. L'étape échoue en revanche si l'audit ne peut pas tourner. Le résumé s'affiche dans la
+`minor`, séparés par des virgules) ; défaut `aucun` en local. Dans la CI, l'audit tourne après les parcours avec
+`KIKAN_A11Y_BLOQUANT=critical` : les violations critiques (`label`, `select-name`) ont été ramenées à zéro par les gains
+rapides de #166 et ne doivent pas revenir. Les violations graves (`target-size` notamment) restent rapportées sans bloquer
+pour l'instant ; passer à `critical,serious` quand elles seront corrigées. L'étape échoue aussi si l'audit ne peut pas
+tourner. Le résumé s'affiche dans la
 page du job et le dossier est joint en artefact (`rapport-accessibilite`, 14 jours ; données fictives uniquement).
 
 **Aucun appel extérieur** : axe-core est injecté dans la page et analyse le DOM sur place ; son seul accès réseau possible
@@ -85,7 +95,7 @@ requête part vers une autre origine que la pile de test. Pas de télémétrie, 
 
 **Ce qu'un audit automatique ne voit pas** (environ un tiers des critères seulement est testable ainsi) : navigation au
 clavier et ordre du focus, pertinence des libellés et des messages d'erreur, sens des titres, fenêtres de confirmation,
-écrans à état particulier (portail salarié, signature en cours, parcours d'arrivée et de départ). Ils se vérifient à la main ;
+écrans à état particulier non audités (signature en cours, parcours de départ). Ils se vérifient à la main ;
 la grille de relecture du code est dans le skill de projet `.claude/skills/grille-interface-web/`.
 
 ## Mettre à jour Playwright
