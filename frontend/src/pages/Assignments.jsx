@@ -110,7 +110,8 @@ export default function Assignments() {
     <div>
       <h1>Remises de materiel</h1>
       <Feedback err={err} />
-      {msg && <p className="muted">{msg}</p>}
+      {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
+      <div role="status">{msg && <p className="muted">{msg}</p>}</div>
 
       {writable && (
       <div className="card">

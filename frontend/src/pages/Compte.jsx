@@ -51,7 +51,8 @@ export default function Compte() {
         <p>Connecte en tant que <b>{user.username}</b> (role : {user.role}).</p>
         <h2>Changer le mot de passe</h2>
         <MessageErreur>{err}</MessageErreur>
-        {msg && <p className="muted">{msg}</p>}
+        {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
+        <div role="status">{msg && <p className="muted">{msg}</p>}</div>
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
           <label>Mot de passe actuel<input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} required /></label>
           <label>Nouveau mot de passe (12 caracteres minimum)<input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required /></label>

@@ -68,7 +68,6 @@ export default function Assets() {
   const [types, setTypes] = useState([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
-  const premierChamp = useRef(null);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
 
@@ -91,8 +90,12 @@ export default function Assets() {
     for (const k of [...TEXTES, ...DATES]) f[k] = a[k] || "";
     setForm(f);
     setErr(null); setMsg(null);
-    // Le focus suit le defilement : au clavier, on arrive dans le formulaire au lieu de rester sur la ligne du tableau.
-    requestAnimationFrame(() => { premierChamp.current?.scrollIntoView({ block: "center" }); premierChamp.current?.focus(); });
+    // Le focus suit le defilement : au clavier, on arrive sur le premier champ du formulaire au lieu de rester sur la ligne du tableau.
+    requestAnimationFrame(() => {
+      const premier = document.getElementById("materiel-type");
+      premier?.scrollIntoView({ block: "center" });
+      premier?.focus();
+    });
   };
   const cancel = () => { setEditing(null); setForm(empty); setErr(null); };
 
@@ -102,7 +105,8 @@ export default function Assets() {
     const manque = messageMateriel({ ...form, id_externe: editing?.id_externe });
     if (manque) {
       setErr(manque);
-      document.getElementById(form.type.trim() ? "materiel-serie" : "materiel-type")?.focus();  // premier champ a completer
+      // Premier champ manquant dans l'ordre du formulaire : le type, sinon l'id interne (ou, a defaut, le numero de serie).
+      document.getElementById(form.type.trim() ? "materiel-id-interne" : "materiel-type")?.focus();
       return;
     }
     const payload = { ...form, entite_id: form.entite_id ? Number(form.entite_id) : null };
@@ -275,12 +279,13 @@ export default function Assets() {
         <h2>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
         <p className="muted" id="materiel-obligatoire">Obligatoire : le type, et le numero de serie ou l'id interne.</p>
         <form className="grid" onSubmit={submit} aria-describedby="materiel-obligatoire">
-          <label>Id interne<input ref={premierChamp} value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
           <div className="champ">
             <label htmlFor="materiel-type">Type</label>
             <Autocomplete id="materiel-type" required value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
                           onChange={(v) => setForm({ ...form, type: v })} />
           </div>
+          <label>Id interne<input id="materiel-id-interne" value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
+          <label>N de serie<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
           <div className="champ">
             <label htmlFor="materiel-marque">Marque</label>
             <Autocomplete id="materiel-marque" value={form.marque} nouveau="Nouvelle marque"
@@ -294,7 +299,6 @@ export default function Assets() {
                           fetcher={(q) => api.get(`/assets/catalogue/modeles?detail=true&marque=${encodeURIComponent(form.marque || "")}&type=${encodeURIComponent(form.type || "")}&q=${encodeURIComponent(q)}`)}
                           onChange={(v) => setForm({ ...form, modele: v })} />
           </div>
-          <label>N de serie<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
           <label>Statut
             <select value={form.statut} disabled={lockedStatus} onChange={set("statut")}>
               {lockedStatus ? <option value={form.statut}>{form.statut}</option> : options.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -303,14 +307,6 @@ export default function Assets() {
           <label>Date d'achat<input type="date" value={form.date_achat} onChange={set("date_achat")} /></label>
           <label>Fin de garantie<input type="date" value={form.fin_garantie} onChange={set("fin_garantie")} /></label>
           <label>Echeance renouvellement<input type="date" value={form.echeance_renouvellement} onChange={set("echeance_renouvellement")} /></label>
-          <div className="champ">
-            <span>Retours</span>
-            <span className="row" style={{ gap: 6, alignItems: "center", marginTop: 4 }}>
-              <input type="checkbox" style={{ width: "auto" }} id="retours-stock" checked={filtreRetour}
-                     onChange={(e) => setParam("retour", e.target.checked ? "1" : "")} />
-              <label htmlFor="retours-stock" style={{ margin: 0 }}>Retours en stock ({Object.keys(retours).length})</label>
-            </span>
-          </div>
           <label>Filiale / entite
             <select value={form.entite_id} onChange={set("entite_id")}>
               <option value="">-</option>
@@ -361,6 +357,14 @@ export default function Assets() {
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
             </select>
           </label>
+          <div className="champ">
+            <span>Retours</span>
+            <span className="row" style={{ gap: 6, alignItems: "center", marginTop: 4 }}>
+              <input type="checkbox" style={{ width: "auto" }} id="filtre-retours" checked={filtreRetour}
+                     onChange={(e) => setParam("retour", e.target.checked ? "1" : "")} />
+              <label htmlFor="filtre-retours" style={{ margin: 0 }}>Seulement les retours en stock ({Object.keys(retours).length})</label>
+            </span>
+          </div>
         </div>
         {chips.length > 0 && (
           <div className="row chips">

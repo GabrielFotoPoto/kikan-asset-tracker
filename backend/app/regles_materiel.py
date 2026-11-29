@@ -17,7 +17,7 @@
 
 """Minimum d'informations d'un materiel saisi dans l'interface (routes internes POST et PUT /assets).
 
-REGLE PROPOSEE, A VALIDER par l'utilisateur (gain rapide GR3 de l'audit d'ergonomie, #166) : un type, et de quoi
+REGLE VALIDEE par l'utilisateur (gain rapide GR3 de l'audit d'ergonomie, #166, validee lors de la relecture de #268) : un type, et de quoi
 retrouver l'objet physique (numero de serie ou identifiant interne ; un identifiant externe pose par un import ou par
 l'API compte aussi, pour qu'un materiel importe reste modifiable). L'entite n'est pas exigee : elle reste facultative
 dans le modele et dans les imports. Pour changer la regle, ne toucher qu'a ce module et a ses tests.

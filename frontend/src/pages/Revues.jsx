@@ -308,11 +308,11 @@ function Detail({ id, it, back, setErr, setMsg }) {
               <option value="a_traiter">A traiter</option><option value="anomalies">Anomalies</option><option value="">Tous</option>
               <option value="maintenu">Maintenus</option><option value="a_retirer">A retirer</option>
             </select></label>
-          <input style={{ width: 220 }} placeholder="Rechercher (nom, matricule, application)" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Rechercher dans la revue" style={{ width: 220 }} placeholder="Rechercher (nom, matricule, application)" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {canDecide && open && (
           <div className="row" style={{ marginBottom: 10 }}>
-            <input style={{ width: 260 }} maxLength={200} placeholder="Commentaire (facultatif)" value={comment} onChange={(e) => setComment(e.target.value)} />
+            <input aria-label="Commentaire de la decision (facultatif)" style={{ width: 260 }} maxLength={200} placeholder="Commentaire (facultatif)" value={comment} onChange={(e) => setComment(e.target.value)} />
             <button disabled={!picked.length} onClick={() => decide("maintenu")}>Maintenir ({picked.length})</button>
             <button className="danger" disabled={!picked.length} onClick={() => decide("a_retirer")}>A retirer ({picked.length})</button>
             <button className="ghost" disabled={!picked.length} onClick={() => decide("a_traiter")}>Remettre a traiter</button>
@@ -324,7 +324,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
             <thead><tr>{canDecide && open && <th></th>}<th>Matricule</th><th>Salarie</th><th>Application</th><th>Precision</th><th>Anomalie</th><th>Decision</th><th>Par</th><th>Commentaire</th></tr></thead>
             <tbody>{data.lignes.map((l) => (
               <tr key={l.id}>
-                {canDecide && open && <td><input type="checkbox" style={{ width: "auto" }} checked={picked.includes(l.id)} onChange={() => toggle(l.id)} /></td>}
+                {canDecide && open && <td><input aria-label={`Selectionner ${l.salarie || l.matricule || l.id} - ${l.application}`} type="checkbox" style={{ width: "auto" }} checked={picked.includes(l.id)} onChange={() => toggle(l.id)} /></td>}
                 <td>{l.matricule || "-"}</td><td>{l.salarie || "-"}</td><td>{l.application}</td><td>{l.note || "-"}</td>
                 <td>{l.anomalie ? <span className="badge bad">{l.anomalie}</span> : "-"}</td>
                 <td><span className={BADGE[l.decision]}>{DEC[l.decision]}</span></td><td>{l.decide_par || "-"}</td><td>{l.commentaire || "-"}</td>
@@ -361,7 +361,7 @@ function Retraits({ setErr, setMsg }) {
           <table>
             <thead><tr><th></th><th>Matricule</th><th>Salarie</th><th>Application</th><th>Revue</th><th>Commentaire</th></tr></thead>
             <tbody>{rows.map((r) => (
-              <tr key={r.id}><td><input type="checkbox" style={{ width: "auto" }} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} /></td>
+              <tr key={r.id}><td><input aria-label={`Selectionner ${r.salarie || r.matricule || r.id} - ${r.application}`} type="checkbox" style={{ width: "auto" }} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} /></td>
                 <td>{r.matricule || "-"}</td><td>{r.salarie || "-"}</td><td>{r.application}</td><td>{r.revue}<div className="muted">cloturee le {fmt(r.cloture_le)}</div></td><td>{r.commentaire || "-"}</td></tr>
             ))}</tbody>
           </table>

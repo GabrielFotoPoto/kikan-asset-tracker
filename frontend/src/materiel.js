@@ -18,7 +18,7 @@
  */
 
 // Minimum d'un materiel saisi a la main : meme regle que le serveur (backend/app/regles_materiel.py), qui reste seul
-// juge. Regle proposee, a valider : un type, et un numero de serie ou un identifiant interne (ou un identifiant externe
+// juge. Regle validee (#166) : un type, et un numero de serie ou un identifiant interne (ou un identifiant externe
 // pose par un import, pour qu'un materiel importe reste modifiable).
 const rempli = (v) => typeof v === "string" && v.trim() !== "";
 

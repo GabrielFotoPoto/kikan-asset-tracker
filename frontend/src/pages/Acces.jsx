@@ -248,11 +248,11 @@ export default function Acces() {
                   <tr key={a.id}>
                     <td>{a.nom}</td>
                     <td>
-                      <input type="checkbox" checked={!!cur.acces} disabled={!writable}
+                      <input aria-label={`Acces a ${a.nom}`} type="checkbox" checked={!!cur.acces} disabled={!writable}
                         onChange={(e) => setField(a.id, "acces", e.target.checked)} />
                     </td>
                     <td>
-                      <input value={cur.note} disabled={!writable} placeholder="ex: admin, memes droits que..."
+                      <input aria-label={`Note (niveau) pour ${a.nom}`} value={cur.note} disabled={!writable} placeholder="ex: admin, memes droits que..."
                         onChange={(e) => setField(a.id, "note", e.target.value)} style={{ width: "100%" }} />
                     </td>
                     {writable && <td><button className="ghost" onClick={() => save(a.id)}>Enregistrer</button></td>}

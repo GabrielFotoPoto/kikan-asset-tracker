@@ -290,7 +290,7 @@ export default function Users() {
       )}
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>
-          <input placeholder="Rechercher nom / prenom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
+          <input aria-label="Rechercher un salarie" placeholder="Rechercher nom / prenom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
         </div>
         {canDelete && items.length > 0 && (
           <div className="row" style={{ alignItems: "center", gap: 8, marginBottom: 8 }}>

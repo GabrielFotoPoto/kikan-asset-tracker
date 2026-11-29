@@ -91,7 +91,7 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>{help}</p>
       <form className="row" onSubmit={add} style={{ marginBottom: 12 }}>
-        <input value={nom} maxLength={100} placeholder={`Nouveau ${label.toLowerCase()}`} onChange={(e) => setNom(e.target.value)} required />
+        <input aria-label={`Nouveau ${label.toLowerCase()}`} value={nom} maxLength={100} placeholder={`Nouveau ${label.toLowerCase()}`} onChange={(e) => setNom(e.target.value)} required />
         <button type="submit">Ajouter</button>
       </form>
       <table>
@@ -164,7 +164,7 @@ function Gammes({ setErr, setMsg }) {
           {cats.map((c) => (
             <tr key={c.id}>
               <td>{c.nom}{!c.actif && <span className="muted"> (desactivee)</span>}</td>
-              <td><input style={{ minWidth: "min(100%, 320px)" }} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL" onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} /></td>
+              <td><input aria-label={`Gammes pour ${c.nom}`} style={{ minWidth: "min(100%, 320px)" }} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL" onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} /></td>
               <td><button className="ghost" onClick={() => save(c)}>Enregistrer</button></td>
             </tr>
           ))}
@@ -276,9 +276,9 @@ function Couts({ setErr, setMsg }) {
           <option value="">Type...</option>
           {types.map((t) => <option key={t.id} value={t.nom}>{t.nom}</option>)}
         </select>
-        <input value={f.marque} maxLength={100} placeholder="Marque (exception)" onChange={(e) => setF({ ...f, marque: e.target.value })} />
-        <input value={f.modele} maxLength={100} placeholder="Modele (exception)" onChange={(e) => setF({ ...f, modele: e.target.value })} />
-        <input type="number" min="0" max="1000000" step="0.01" style={{ minWidth: 150 }} value={f.montant} placeholder="Montant (EUR)" onChange={(e) => setF({ ...f, montant: e.target.value })} required />
+        <input aria-label="Marque (exception)" value={f.marque} maxLength={100} placeholder="Marque (exception)" onChange={(e) => setF({ ...f, marque: e.target.value })} />
+        <input aria-label="Modele (exception)" value={f.modele} maxLength={100} placeholder="Modele (exception)" onChange={(e) => setF({ ...f, modele: e.target.value })} />
+        <input aria-label="Montant en euros" type="number" min="0" max="1000000" step="0.01" style={{ minWidth: 150 }} value={f.montant} placeholder="Montant (EUR)" onChange={(e) => setF({ ...f, montant: e.target.value })} required />
         <button type="submit">Enregistrer</button>
       </form>
       {sansCout.length > 0 && (
