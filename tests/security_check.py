@@ -169,6 +169,10 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     show(f"{name}: GET /audit -> 403", s == 403, f"HTTP {s}")
     s, _, _ = call("GET", "/auth/accounts", token=tok)
     show(f"{name}: GET /auth/accounts -> 403", s == 403, f"HTTP {s}")
+    # Reglage de la revue d'acces : hors role informatique, la route ne revele pas son existence (404, comme une route inconnue).
+    for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
+        s, _, _ = call(method, "/parametres/revue-acces", body, tok)
+        show(f"{name}: {method} /parametres/revue-acces -> 404", s == 404, f"HTTP {s}")
 s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)

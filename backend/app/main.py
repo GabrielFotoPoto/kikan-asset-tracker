@@ -60,6 +60,7 @@ from .routers import (
     renouvellements,
     reports,
     sso,
+    revue_periode,
     revues,
     rgpd,
     arrivee,
@@ -189,6 +190,7 @@ app.include_router(lifecycle.router)
 app.include_router(reports.router)
 app.include_router(rgpd.router)
 app.include_router(revues.router)
+app.include_router(revue_periode.router)
 app.include_router(user_apps.router)
 app.include_router(stats.router)
 app.include_router(search.router)

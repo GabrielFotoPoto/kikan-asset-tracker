@@ -245,6 +245,14 @@ Exigence de revue périodique de l'ISO 27001 (A.5.18). Voir le détail dans [REV
 4. **Clôturer** (informatique) une fois tout décidé : les accès « à retirer » passent à « non » dans Kikan, un **rapport PDF scellé** est enregistré, et les retraits deviennent des tâches.
 5. **Retraits à confirmer** : Kikan est un registre ; une fois le droit retiré dans l'application concernée, l'informatique le confirme.
 
+**Période de la revue** : l'encadré **Revue périodique** (onglet Revues) indique la période fixée par votre SMSI, la dernière revue **complète** et la
+prochaine échéance, avec un état (a jour, bientot due, en retard, revue en cours). Seule une revue lancée **sans case cochée** (toutes les entités,
+toutes les applications) repousse l'échéance. L'informatique règle la période (1, 3, 6 ou 12 mois, 12 par défaut) dans **Paramétrage, onglet Revue des
+accès** : une fenêtre de confirmation montre l'avant et l'après, et une référence facultative de la décision SMSI est gardée dans le journal d'audit.
+Détail : [REVUE-ACCES.md](REVUE-ACCES.md#période-de-la-revue-périodique).
+
+![Encadré Revue périodique](captures/revue-periodique.png)
+
 ### 6.2 Prévisions de renouvellement et budget
 
 La page **Prévisions** répond à « combien faudra-t-il prévoir, et quand ? ».
@@ -301,7 +309,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Entités** | le groupe et ses filiales (parent, activation). Une entité utilisée se désactive, elle ne se supprime pas |
 | **Chartes** | déposer la charte (Word, PDF ou Markdown), globale ou par entité. Une nouvelle version **archive** l'ancienne ; les documents déjà signés ne changent pas |
 | **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès. Toujours **simulation d'abord**, puis import réel « tout ou rien ». Un import réalisé peut être **annulé** tant que rien de ce qu'il a créé n'est utilisé |
-| **Paramétrage** | types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
+| **Paramétrage** | types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | créer des comptes nominatifs, choisir le rôle et le **périmètre** (RH, lecture), réinitialiser un mot de passe, désactiver. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
 | **Stockage** | où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets) ; test de connexion ; copie vers un nouveau moteur |
 | **Sauvegarde** | état de la dernière sauvegarde chiffrée ; l'alerte du tableau de bord |
