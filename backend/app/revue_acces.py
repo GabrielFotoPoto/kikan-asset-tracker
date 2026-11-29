@@ -25,7 +25,8 @@
   confirme "retire dans le systeme" une fois l'action faite.
 - Le rapport scelle ne contient que le matricule (jamais le nom) ; la purge RGPD supprime les lignes d'un salarie purge.
 - Revue periodique : la periode (1, 3, 6 ou 12 mois, voir app/revue_periode.py) court a partir de la cloture de la derniere revue
-  complete (toutes entites, toutes applications) ; une revue partielle ne repousse pas l'echeance.
+  complete (toutes entites, toutes les applications qui suivent la periode globale) ; une revue partielle ne repousse pas l'echeance.
+  Une application a periode propre a sa propre echeance, a partir de la derniere revue cloturee qui la couvrait (toutes entites).
 """
 import io
 from datetime import date, datetime, timedelta
@@ -272,10 +273,23 @@ def revue_ouverte(session: Session) -> RevueAcces | None:
     return session.exec(select(RevueAcces).where(RevueAcces.statut == "en_cours")).first()
 
 
+def cloturees(session: Session) -> list[RevueAcces]:
+    return session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).all()
+
+
+def applications_globales(session: Session) -> set[int]:
+    """Applications qui suivent la periode globale (sans periode propre)."""
+    return set(session.exec(select(Application.id).where(Application.revue_periode_mois.is_(None))).all())
+
+
+def est_complete(session: Session, perimetre: dict | None, globales: set[int] | None = None) -> bool:
+    return revue_periode.est_complete(perimetre, applications_globales(session) if globales is None else globales)
+
+
 def derniere_complete(session: Session) -> RevueAcces | None:
-    """Derniere revue cloturee qui couvrait toutes les entites et toutes les applications."""
-    cloturees = session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).all()
-    return next((r for r in cloturees if revue_periode.est_complete(r.perimetre)), None)
+    """Derniere revue cloturee complete : toutes les entites, et toutes les applications qui suivent la periode globale."""
+    globales = applications_globales(session)
+    return next((r for r in cloturees(session) if revue_periode.est_complete(r.perimetre, globales)), None)
 
 
 def prochaine_echeance(session: Session, periode: int) -> date | None:
@@ -283,8 +297,48 @@ def prochaine_echeance(session: Session, periode: int) -> date | None:
     return revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
 
 
-def situation_periodique(session: Session, today: date | None = None) -> dict:
-    """Encadre "Revue periodique" : periode, derniere revue complete, echeance, etat (des dates et des durees, aucune donnee personnelle)."""
+def derniere_couvrante(session: Session, application_id: int, revues: list[RevueAcces] | None = None) -> RevueAcces | None:
+    """Derniere revue cloturee qui couvrait l'application pour toutes les entites."""
+    revues = cloturees(session) if revues is None else revues
+    return next((r for r in revues if revue_periode.couvre_application(r.perimetre, application_id)), None)
+
+
+def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date | None = None) -> list[dict]:
+    """Echeance de chaque application active a periode propre, visible du compte (catalogue commun ou entite de sa portee) :
+    derniere revue cloturee qui la couvrait, prochaine echeance, etat. Des noms d'applications, des dates et des durees."""
+    today = today or date.today()
+    stmt = select(Application).where(Application.revue_periode_mois.is_not(None), Application.actif == True)  # noqa: E712
+    if not scope.globale:
+        stmt = stmt.where(Application.entite_id.is_(None) | Application.entite_id.in_(scope.ids))
+    apps = session.exec(stmt).all()
+    if not apps:
+        return []
+    revues = cloturees(session)
+    ouverte = revue_ouverte(session)
+    avec_acces = set(session.exec(select(UserApplication.application_id).where(UserApplication.acces == True)).all())  # noqa: E712
+    out = []
+    for a in apps:
+        periode = revue_periode.lire_periode_application(a.revue_periode_mois)
+        derniere = derniere_couvrante(session, a.id, revues)
+        prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+        en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, a.id))
+        out.append({"application_id": a.id, "nom": a.nom, "periode_mois": periode, "acces_actifs": a.id in avec_acces,
+                    "derniere_revue": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
+                    "echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours)})
+    return sorted(out, key=lambda x: (x["echeance"] is not None, x["echeance"] or today, x["nom"].lower()))
+
+
+def applications_dues(session: Session, today: date | None = None) -> list[dict]:
+    """Applications a periode propre dont la revue est a lancer (a partir de 7 jours avant l'echeance, ou jamais couvertes),
+    avec des acces actifs, et qu'aucune revue en cours ne couvre."""
+    today = today or date.today()
+    return [a for a in echeances_applications(session, GLOBAL, today)
+            if a["acces_actifs"] and a["etat"] != "en_cours" and revue_periode.rappel_du(a["echeance"], today)]
+
+
+def situation_periodique(session: Session, today: date | None = None, scope: Scope = GLOBAL) -> dict:
+    """Encadre "Revue periodique" : periode, derniere revue complete, echeance, etat, et echeances des applications a periode
+    propre visibles du compte (des noms d'applications, des dates et des durees, aucune donnee personnelle)."""
     today = today or date.today()
     periode = periode_mois(session)
     derniere = derniere_complete(session)
@@ -292,13 +346,14 @@ def situation_periodique(session: Session, today: date | None = None) -> dict:
     prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
     en_cours = None
     if ouverte:
-        complete = revue_periode.est_complete(ouverte.perimetre)
+        complete = est_complete(session, ouverte.perimetre)
         en_cours = {"id": ouverte.id, "titre": ouverte.titre, "echeance": ouverte.echeance, "complete": complete,
                     "echeance_si_cloturee_aujourdhui": revue_periode.ajouter_mois(today, periode) if complete else None}
     return {"periode_mois": periode, "periode_defaut": revue_periode.PERIODE_DEFAUT, "preavis_jours": revue_periode.PREAVIS_JOURS,
             "derniere_complete": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
             "echeance": prochaine, **revue_periode.etat(prochaine, today, ouverte is not None), "revue_en_cours": en_cours,
-            "date_limite_proposee": revue_periode.date_limite_proposee(prochaine, today)}
+            "date_limite_proposee": revue_periode.date_limite_proposee(prochaine, today),
+            "applications": echeances_applications(session, scope, today)}
 
 
 def etat_rappels(session: Session, today: date | None = None) -> dict:
@@ -316,4 +371,5 @@ def etat_rappels(session: Session, today: date | None = None) -> dict:
     retraits_attente = sum(1 for l, r in session.exec(select(RevueLigne, RevueAcces).join(RevueAcces, RevueAcces.id == RevueLigne.revue_id)
                                                        .where(RevueLigne.retrait == "a_faire")).all() if r.cloture_le and r.cloture_le < limite)
     return {"revue_ouverte": bool(ouverte), "a_traiter": a_traiter, "echeance_proche": echeance_proche, "periodique": periodique,
-            "periode_mois": periode, "echeance_periodique": prochaine, "retraits_en_attente": retraits_attente}
+            "periode_mois": periode, "echeance_periodique": prochaine, "retraits_en_attente": retraits_attente,
+            "applications_dues": applications_dues(session, today)}

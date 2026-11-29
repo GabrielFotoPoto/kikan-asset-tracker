@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 171
+seuil_a_couvrir: 173
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -564,6 +564,11 @@ routes:
   "PUT /parametres/revue-acces":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (allonger la période retarde la revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
+  "GET /parametres/revue-acces/applications/{application_id}":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "PUT /parametres/revue-acces/applications/{application_id}":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (allonger la période d'une application retarde sa revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
   "GET /revues/retraits":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
   "POST /revues/retraits/confirmer":

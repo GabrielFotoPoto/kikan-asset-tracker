@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Optional
 
 from pydantic import NaiveDatetime, field_validator
-from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, func, literal_column, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, func, literal_column, text
 from sqlmodel import JSON, Column, Field, SQLModel
 
 
@@ -183,7 +183,11 @@ class ApplicationBase(SQLModel):
 
 class Application(ApplicationBase, table=True):
     __tablename__ = "applications"
+    __table_args__ = (CheckConstraint("revue_periode_mois IN (1, 3, 6, 12)", name="ck_applications_revue_periode_mois"),)
     id: Optional[int] = Field(default=None, primary_key=True)
+    # Periode de revue propre (#238, etape 2) : vide = periode globale. Hors d'ApplicationBase : elle ne se change que par
+    # PUT /parametres/revue-acces/applications/{id} (informatique, confirmation, audit), jamais par le formulaire du catalogue.
+    revue_periode_mois: Optional[int] = None
 
 
 # --- Acces applicatifs (relation plusieurs-a-plusieurs) ---

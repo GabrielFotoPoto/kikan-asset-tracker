@@ -22,6 +22,10 @@ periode et de l'echeance, pour tous les roles, passe par GET /revues/periodique.
 refusee (409) si la valeur a change depuis l'affichage, et tracee dans le journal d'audit (ancienne et nouvelle valeur,
 reference facultative de la decision SMSI). Un allongement est signale aux autres comptes informatique dans leur prochain
 recapitulatif (app/reminders.py).
+
+Etape 2 : periode propre a une application du catalogue (GET/PUT /parametres/revue-acces/applications/{id}), memes regles :
+liste fermee ("globale" = null, ou 1, 3, 6, 12 mois), 409 si la valeur a change, audit, signalement d'un allongement de la
+periode effective.
 """
 from datetime import date, datetime
 
@@ -34,7 +38,7 @@ from .. import appsettings, revue_acces, revue_periode
 from ..audit import audit
 from ..auth import get_current_account, require_roles_or_404
 from ..db import get_session
-from ..models import Account, AuditLog, Setting
+from ..models import Account, Application, AuditLog, Setting
 
 router = APIRouter(prefix="/parametres/revue-acces", tags=["parametres"],
                    dependencies=[Depends(require_roles_or_404("informatique"))])
@@ -92,6 +96,89 @@ def _vue(session: Session) -> dict:
 @router.get("")
 def get_reglage(session: Session = Depends(get_session)):
     return _vue(session)
+
+
+# --- Etape 2 : periode propre a une application ---
+
+class PeriodeApplicationIn(BaseModel):
+    periode_mois: int | None              # None : la periode globale s'applique
+    periode_actuelle: int | None
+    reference: str | None = None
+
+    @field_validator("periode_mois")
+    @classmethod
+    def _periode_autorisee(cls, v: int | None) -> int | None:
+        if v is not None and v not in revue_periode.PERIODES_MOIS:
+            raise ValueError("periode_mois doit valoir null (periode globale), 1, 3, 6 ou 12")
+        return v
+
+    @field_validator("reference")
+    @classmethod
+    def _reference_valide(cls, v: str | None) -> str | None:
+        return revue_periode.nettoyer_reference(v)
+
+
+def _application(session: Session, application_id: int, verrou: bool = False) -> Application:
+    stmt = select(Application).where(Application.id == application_id)
+    app = session.exec(stmt.with_for_update() if verrou else stmt).first()
+    if not app:
+        raise HTTPException(404, "Application introuvable")
+    return app
+
+
+def _vue_application(session: Session, app: Application) -> dict:
+    """Periode propre, derniere revue couvrant l'application et apercu de l'echeance pour chaque choix (globale, 1, 3, 6, 12)."""
+    today = date.today()
+    globale = revue_acces.periode_mois(session)
+    situation = revue_acces.situation_periodique(session, today)
+    ouverte = revue_acces.revue_ouverte(session)
+    couvrante = revue_acces.derniere_couvrante(session, app.id)
+    depart = couvrante.cloture_le.date() if couvrante else None
+    en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, app.id))
+    apercu = {revue_periode.GLOBALE: {"periode_mois": globale, "echeance": situation["echeance"],
+                                      **revue_periode.etat(situation["echeance"], today, situation["revue_en_cours"] is not None)}}
+    for p in revue_periode.PERIODES_MOIS:
+        prochaine = revue_periode.echeance(depart, p)
+        apercu[str(p)] = {"periode_mois": p, "echeance": prochaine, **revue_periode.etat(prochaine, today, en_cours)}
+    return {"application_id": app.id, "nom": app.nom, "periode_mois": revue_periode.lire_periode_application(app.revue_periode_mois),
+            "periode_globale": globale, "periodes": list(revue_periode.PERIODES_MOIS), "reference_max": revue_periode.REFERENCE_MAX,
+            "derniere_revue": {"id": couvrante.id, "titre": couvrante.titre, "cloture_le": couvrante.cloture_le} if couvrante else None,
+            "apercu": apercu}
+
+
+@router.get("/applications/{application_id}")
+def get_reglage_application(application_id: int, session: Session = Depends(get_session)):
+    return _vue_application(session, _application(session, application_id))
+
+
+@router.put("/applications/{application_id}")
+def set_reglage_application(application_id: int, data: PeriodeApplicationIn, session: Session = Depends(get_session),
+                            account: Account = Depends(get_current_account)):
+    # Verrou sur la ligne de l'application : deux enregistrements simultanes ne peuvent pas partir de la meme valeur affichee.
+    app = _application(session, application_id, verrou=True)
+    actuelle = revue_periode.lire_periode_application(app.revue_periode_mois)
+    if data.periode_actuelle != actuelle:
+        libelle = f"{actuelle} mois" if actuelle else "periode globale"
+        raise HTTPException(409, f"La periode de cette application a ete modifiee entre-temps (valeur actuelle : {libelle}) : rechargez la page.")
+    if data.periode_mois == actuelle:
+        return _vue_application(session, app)
+    globale = revue_acces.periode_mois(session)
+    effective_avant = revue_periode.periode_effective(actuelle, globale)
+    effective_apres = revue_periode.periode_effective(data.periode_mois, globale)
+    app.revue_periode_mois = data.periode_mois
+    session.add(app)
+    if effective_apres > effective_avant:
+        appsettings.put(session, revue_periode.CLE_ALLONGEMENT_APPLICATION, revue_periode.valeur_allongement_application(
+            datetime.utcnow(), account.username, app.id, effective_avant, effective_apres))
+    try:
+        session.commit()
+    except IntegrityError as exc:  # premiere ecriture du signalement par deux comptes en meme temps
+        session.rollback()
+        raise HTTPException(409, "La periode a ete modifiee entre-temps : rechargez la page.") from exc
+    session.refresh(app)
+    audit(account.username, revue_periode.ACTION_AUDIT_APPLICATION, target=f"applications/{app.id}",
+          detail=revue_periode.detail_audit_application(actuelle, data.periode_mois, data.reference))
+    return _vue_application(session, app)
 
 
 @router.put("")

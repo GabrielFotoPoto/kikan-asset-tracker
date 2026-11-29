@@ -44,8 +44,10 @@ L'ISO 27001 demande de revoir les droits d'accès **à intervalles réguliers** 
 
 ![Paramétrage, onglet Revue des accès : période et historique](captures/parametrage-revue-acces.png)
 
-- **Revue complète** : seule une revue lancée **sans case cochée** (toutes les entités, toutes les applications) compte pour la revue périodique.
-  Une revue **partielle** (une entité, quelques applications) reste utile mais **ne repousse pas l'échéance**.
+- **Revue complète** : une revue de **toutes les entités** et de **toutes les applications qui suivent la période globale** (aucune case cochée suffit ;
+  cocher au moins toutes ces applications aussi). Les applications qui ont une **période propre** n'en font pas partie (voir ci-dessous). Une revue
+  **partielle** (une entité, quelques applications) reste utile mais **ne repousse pas l'échéance**. Le caractère complet d'une revue est évalué avec le
+  catalogue actuel : une application ajoutée depuis, et non cochée, rend partielle une revue qui cochait toutes les applications une à une.
 - **Échéance** : date de **clôture de la dernière revue complète** + la période, en **mois calendaires** (15/09 + 3 mois = 15/12 ; 31/08 + 6 mois = 28/02,
   le jour manquant est ramené au dernier jour du mois). Sans aucune revue complète clôturée, la revue est à lancer dès maintenant.
 - **Aperçu** : avant d'enregistrer, l'écran donne l'échéance et l'état qui résulteraient de la période choisie.
@@ -69,6 +71,36 @@ chacune **Complete** ou **Partielle** (avec les applications et entités retenue
 
 ![Encadré Revue périodique et colonne Périmètre](captures/revue-periodique.png)
 
+## Période propre à une application
+
+Une application critique peut être revue **plus souvent** que les autres, et une application jugée peu sensible par le SMSI **moins souvent** : la colonne
+**Période de revue** du **catalogue des applications** (page *Accès applicatifs*, rôle informatique) propose **Globale** (par défaut : la période de
+Paramétrage s'applique) ou **1, 3, 6 ou 12 mois**, plus courte ou plus longue que la période globale.
+
+![Catalogue des applications : colonne Période de revue](captures/acces-catalogue-periode-revue.png)
+
+![Fenêtre de confirmation : allongement de la période d'une application](captures/acces-periode-revue-confirmation.png)
+
+- **Revue couvrant une application** : une revue clôturée de **toutes les entités** qui inclut cette application (aucune application cochée, ou elle
+  parmi les cochées). Une revue limitée à une entité ne la couvre pas : elle ne dit rien des accès des autres entités.
+- **Échéance d'une application** : clôture de la **dernière revue qui la couvrait** + sa période propre, en mois calendaires. Elle est à lancer dès
+  maintenant si aucune revue ne l'a jamais couverte.
+- **Sortie du cycle global** : une application à période propre ne compte plus pour la revue complète ; une revue de toutes les entités et de toutes les
+  autres applications repousse donc l'échéance globale. Repasser l'application à *Globale* la remet dans le cycle global.
+- **Mêmes règles que la période globale** : liste fermée (toute autre valeur : 422), fenêtre de confirmation avant / après (période, échéance, état,
+  avertissement en cas d'allongement ou de retard immédiat), **référence facultative de la décision SMSI**, refus **409** si un autre compte a changé la
+  valeur depuis l'affichage, **audit**. Le formulaire du catalogue (nom, description, entité, active) ne change jamais la période.
+- **Droits** : rôle informatique seulement ; pour *rh* et *lecture*, `GET` et `PUT /parametres/revue-acces/applications/{id}` répondent **404** ; un jeton
+  d'API est refusé (401).
+
+Page **Revue des accès**, onglet **Revues** : sous l'encadré *Revue périodique*, le tableau **Échéances par application** liste les applications **actives**
+à période propre **de votre périmètre** (catalogue commun et applications de vos entités) : période, dernière revue la couvrant, prochaine échéance et
+état (*a jour*, *bientot due*, *en retard*, *revue en cours* si la revue en cours la couvre, *aucune revue la couvrant*). Une application sans accès actif
+est signalée (« aucun accès actif ») et ne déclenche pas de rappel. Pour l'informatique, sans revue en cours, le bouton **Préselectionner les applications
+dues dans « Lancer une revue »** coche ces applications (et aucune entité, pour qu'elles soient couvertes) dans le formulaire de lancement.
+
+![Échéances par application et présélection](captures/revue-echeances-applications.png)
+
 ## Rappels par e-mail
 
 Réglage *Paramétrage, E-mails*, case *Revue des droits d'accès* (active par défaut, informatique et adresse de liste ; dates, nombres et noms
@@ -77,15 +109,22 @@ d'applications seulement, jamais de nom de salarié ni de matricule) :
   puis « en retard depuis le JJ/MM/AAAA », relancé chaque semaine jusqu'au lancement. Une revue en cours suspend ce rappel ;
 - une revue en cours dont **l'échéance approche** (7 jours) ou est dépassée avec des accès à traiter ;
 - des **retraits non confirmés** depuis plus d'une semaine ;
+- **applications dues** (période propre) : « revue des droits d'acces due pour 2 application(s) : Paie (en retard depuis le JJ/MM/AAAA), ERP (due le
+  JJ/MM/AAAA, dans 6 jour(s)) (page Revue des acces) », à partir de 7 jours avant l'échéance de chaque application ayant des accès actifs, relancé chaque
+  semaine ; une application couverte par la revue en cours n'y figure pas ;
 - **allongement de la période** : une ligne, une seule fois, dans le récapitulatif suivant des **autres** comptes informatique (pas de leur auteur) :
   « periode de revue des droits d'acces allongee le JJ/MM/AAAA : 3 mois -> 12 mois (journal d'audit) ». Le nom du compte n'y figure pas : il est dans
-  le journal d'audit. Un allongement non signalé dans les 30 jours ne l'est plus.
+  le journal d'audit. Un allongement non signalé dans les 30 jours ne l'est plus. Même règle pour la période **effective** d'une application (la
+  période globale quand elle est sur *Globale*) : « periode de revue des droits d'acces de l'application ERP allongee le JJ/MM/AAAA : 1 mois -> 12 mois
+  (journal d'audit) ».
 
 ## Traçabilité
 
 Le journal d'audit enregistre le lancement, les décisions (nombre et choix), la clôture (empreinte du rapport) et les confirmations de retrait, sans nom
 ni commentaire. Un changement de période est tracé sous l'action `revue_periode_modifiee`, cible `reglage/revue_acces`, détail
-« 12 mois -> 3 mois ; reference : ... » (compte auteur et date comme pour toute action). La conservation suit le réglage du journal d'audit (page RGPD).
+« 12 mois -> 3 mois ; reference : ... » (compte auteur et date comme pour toute action). La période d'une application est tracée sous l'action
+`revue_periode_application_modifiee`, cible `applications/{id}`, détail « globale -> 1 mois ; reference : ... » ou « 1 mois -> globale ». La conservation
+suit le réglage du journal d'audit (page RGPD).
 
 ## Limites à connaître
 
@@ -97,5 +136,6 @@ ni commentaire. Un changement de période est tracé sous l'action `revue_period
 ## Tests
 
 `tests/revue_check.py` (anomalies, rapport, droits, cloisonnement, décisions, clôture scellée, retraits, rappels, purge RGPD ; période : 404 pour *rh* et
-*lecture*, 401 pour un jeton d'API, 422 hors liste, 409, audit, revue complète ou partielle, rappels à J-7 et en retard, signalement d'un allongement),
+*lecture*, 401 pour un jeton d'API, 422 hors liste, 409, audit, revue complète ou partielle, rappels à J-7 et en retard, signalement d'un allongement ;
+période d'application : mêmes contrôles, contrainte de la base, revue couvrante, sortie du cycle global, revue en cours, cloisonnement, rappels),
 `backend/tests/test_revue_periode.py` (mois calendaires, fin de mois, année bissextile, états) et `frontend/src/revuePeriode.test.js` ; voir [SECURITY.md](../SECURITY.md).

@@ -24,7 +24,9 @@ import { canWrite, useAuth } from "../auth.jsx";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { formaterDate } from "../format.js";
-import { badgeEtat, libellePeriode, messageEncadre, texteEcheance } from "../revuePeriode.js";
+import {
+  applicationsDues, badgeEtat, badgeEtatApplication, libellePeriode, messageEncadre, texteEcheance,
+} from "../revuePeriode.js";
 
 const row = { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 };
 const DEC = { a_traiter: "A traiter", maintenu: "Maintenu", a_retirer: "A retirer" };
@@ -121,6 +123,7 @@ function Campagnes({ it, setErr, setMsg }) {
   const [list, setList] = useState([]);
   const [sel, setSel] = useState(null);
   const [periodique, setPeriodique] = useState(null);
+  const [preselection, setPreselection] = useState(null);
   const load = () => Promise.all([api.get("/revues"), api.get("/revues/periodique")])
     .then(([l, p]) => { setList(l); setPeriodique(p); }).catch((e) => setErr(errorText(e)));
   useEffect(() => { load(); }, []);
@@ -129,8 +132,15 @@ function Campagnes({ it, setErr, setMsg }) {
   return (
     <div>
       {periodique && <RevuePeriodique situation={periodique} it={it} />}
+      {periodique && periodique.applications.length > 0 && (
+        <EcheancesApplications applications={periodique.applications} peutPreselectionner={it && !enCours} onPreselection={(ids) => {
+          setPreselection({ ids });
+          setTimeout(() => document.getElementById("lancer-revue")?.scrollIntoView({ behavior: "smooth" }), 0);
+        }} />
+      )}
       {it && periodique && !enCours && (
-        <Lancer dateProposee={periodique.date_limite_proposee} onDone={(id) => { setMsg("Revue lancee."); load(); setSel(id); }} setErr={setErr} />
+        <Lancer dateProposee={periodique.date_limite_proposee} preselection={preselection}
+          onDone={(id) => { setMsg("Revue lancee."); setPreselection(null); load(); setSel(id); }} setErr={setErr} />
       )}
       <div className="card">
         <h3>Revues</h3>
@@ -182,7 +192,41 @@ function RevuePeriodique({ situation: s, it }) {
   );
 }
 
-function Lancer({ dateProposee, onDone, setErr }) {
+// Echeances par application (#238, etape 2) : applications actives a periode propre du perimetre. Des noms d'applications et des dates.
+function EcheancesApplications({ applications, peutPreselectionner, onPreselection }) {
+  const dues = applicationsDues(applications);
+  return (
+    <div className="card" aria-labelledby="echeances-applications">
+      <h3 id="echeances-applications" style={{ marginTop: 0 }}>Echeances par application</h3>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Applications qui ont une periode de revue propre (catalogue des applications, page Acces applicatifs). Une application est couverte par une revue
+        cloturee qui l'incluait pour toutes les entites (aucune application cochee = toutes).
+      </p>
+      <table>
+        <thead><tr><th>Application</th><th>Periode</th><th>Derniere revue la couvrant</th><th>Prochaine echeance</th><th>Etat</th></tr></thead>
+        <tbody>{applications.map((a) => {
+          const b = badgeEtatApplication(a.etat, a.jours_restants);
+          return (
+            <tr key={a.application_id}>
+              <td>{a.nom}{!a.acces_actifs && <div className="muted">aucun acces actif</div>}</td>
+              <td>{libellePeriode(a.periode_mois)}</td>
+              <td>{a.derniere_revue ? `${a.derniere_revue.titre}, ${formaterDate(String(a.derniere_revue.cloture_le).slice(0, 10))}` : "aucune"}</td>
+              <td>{a.echeance ? formaterDate(a.echeance) : "des maintenant"}</td>
+              <td><span className={b.classe}>{b.texte}</span></td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      {peutPreselectionner && dues.length > 0 && (
+        <div className="row" style={{ marginTop: 10 }}>
+          <button type="button" className="ghost" onClick={() => onPreselection(dues)}>Preselectionner les applications dues dans « Lancer une revue » ({dues.length})</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Lancer({ dateProposee, preselection, onDone, setErr }) {
   const [ents, setEnts] = useState([]);
   const [apps, setApps] = useState([]);
   const [titre, setTitre] = useState(`Revue des acces ${new Date().getFullYear()}`);
@@ -190,6 +234,8 @@ function Lancer({ dateProposee, onDone, setErr }) {
   const [entIds, setEntIds] = useState([]);
   const [appIds, setAppIds] = useState([]);
   useEffect(() => { Promise.all([api.get("/entites"), api.get("/applications")]).then(([e, a]) => { setEnts(e); setApps(a); }).catch(() => {}); }, []);
+  // Preselection des applications dues : toutes les entites (sinon la revue ne couvrirait pas ces applications).
+  useEffect(() => { if (preselection) { setAppIds(preselection.ids); setEntIds([]); } }, [preselection]);
   const toggle = (list, set, id) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const go = async (e) => {
     e.preventDefault(); setErr(null);
@@ -208,7 +254,10 @@ function Lancer({ dateProposee, onDone, setErr }) {
         <div className="row">{ents.map((e) => <label key={e.id} style={row}><input type="checkbox" style={{ width: "auto" }} checked={entIds.includes(e.id)} onChange={() => toggle(entIds, setEntIds, e.id)} />{e.nom}</label>)}</div>
         <p className="muted">Applications concernees (aucune cochee = toutes) :</p>
         <div className="row">{apps.map((a) => <label key={a.id} style={row}><input type="checkbox" style={{ width: "auto" }} checked={appIds.includes(a.id)} onChange={() => toggle(appIds, setAppIds, a.id)} />{a.nom}</label>)}</div>
-        <p className="muted">Seule une revue <strong>sans case cochee</strong> (toutes entites, toutes applications) est une revue complete et repousse l'echeance periodique.</p>
+        <p className="muted">
+          Une revue <strong>complete</strong> (toutes les entites, et toutes les applications a periode globale : aucune case cochee suffit) repousse l'echeance periodique.
+          Une application a periode propre est couverte par toute revue de <strong>toutes les entites</strong> qui l'inclut.
+        </p>
         <div className="row" style={{ marginTop: 10 }}><button type="submit" disabled={!titre.trim()}>Lancer la revue</button></div>
       </form>
     </div>

@@ -103,8 +103,9 @@ export default function ParametresRevue({ setErr, setMsg }) {
         <h3>Periode de revue des droits d'acces</h3>
         <p className="muted" style={{ marginTop: 0 }}>
           Intervalle maximal entre deux revues completes des droits d'acces (ISO 27001, A.5.18), a fixer selon votre SMSI.
-          L'echeance se calcule a partir de la cloture de la derniere revue complete (toutes entites, toutes applications), en mois calendaires.
-          Une revue partielle ne la repousse pas. Reserve au role informatique ; chaque modification est tracee dans le journal d'audit.
+          L'echeance se calcule a partir de la cloture de la derniere revue complete (toutes entites, toutes les applications a periode globale), en mois calendaires.
+          Une revue partielle ne la repousse pas. Une application peut avoir sa propre periode, plus courte ou plus longue (catalogue des applications,
+          page Acces applicatifs) : elle sort alors du cycle global. Reserve au role informatique ; chaque modification est tracee dans le journal d'audit.
         </p>
         <div className="row" role="radiogroup" aria-label="Periode de revue" style={{ margin: "8px 0 12px" }}>
           {data.periodes.map((p) => (

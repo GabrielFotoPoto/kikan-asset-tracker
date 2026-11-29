@@ -100,3 +100,34 @@ export function avertissementChangement(ancienne, nouvelle, avant, apres) {
 export function texteEcheance(echeance) {
   return echeance ? formaterDate(echeance) : "des maintenant (aucune revue complete)";
 }
+
+// --- Etape 2 : periode propre a une application ---
+
+const ETATS_DUS = ["en_retard", "bientot_due", "aucune"];
+
+/** Libelle de la periode d'une application : sa periode propre, ou "Globale (N mois)". */
+export function libellePeriodeApplication(propre, globale) {
+  return propre ? libellePeriode(propre) : `Globale (${libellePeriode(globale)})`;
+}
+
+/** Pastille d'etat d'une application : comme badgeEtat, "aucune" signifiant qu'aucune revue cloturee ne l'a couverte. */
+export function badgeEtatApplication(etat, joursRestants) {
+  return etat === "aucune" ? { classe: "badge bad", texte: "aucune revue la couvrant" } : badgeEtat(etat, joursRestants);
+}
+
+/** Applications dont la revue est a lancer (avec des acces actifs, hors revue en cours) : leurs identifiants. */
+export function applicationsDues(applications) {
+  return (applications || []).filter((a) => a.acces_actifs && ETATS_DUS.includes(a.etat)).map((a) => a.application_id);
+}
+
+/** Valeur d'un choix de periode d'application : "globale" ou le nombre de mois, sous forme de texte (cle de l'apercu). */
+export function cleChoix(periode) {
+  return periode ? String(periode) : "globale";
+}
+
+/** Avertissement de la confirmation d'une periode d'application, sur les periodes effectives (globale resolue). */
+export function avertissementApplication(vue, choix) {
+  const avant = vue.apercu[cleChoix(vue.periode_mois)];
+  const apres = vue.apercu[cleChoix(choix)];
+  return avertissementChangement(avant.periode_mois, apres.periode_mois, avant, apres);
+}

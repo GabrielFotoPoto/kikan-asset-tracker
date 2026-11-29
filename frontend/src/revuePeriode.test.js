@@ -19,7 +19,10 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { avertissementChangement, badgeEtat, joursEntre, libellePeriode, messageEncadre, texteEcheance } from "./revuePeriode.js";
+import {
+  applicationsDues, avertissementApplication, avertissementChangement, badgeEtat, badgeEtatApplication, joursEntre, libellePeriode,
+  libellePeriodeApplication, messageEncadre, texteEcheance,
+} from "./revuePeriode.js";
 
 describe("libellePeriode", () => {
   it("12 mois porte la mention 1 an", () => {
@@ -108,5 +111,53 @@ describe("texteEcheance", () => {
   it("date ou des maintenant", () => {
     assert.equal(texteEcheance("2026-12-15"), "15/12/2026");
     assert.equal(texteEcheance(null), "des maintenant (aucune revue complete)");
+  });
+});
+
+describe("libellePeriodeApplication", () => {
+  it("periode propre ou globale avec sa valeur", () => {
+    assert.equal(libellePeriodeApplication(3, 12), "3 mois");
+    assert.equal(libellePeriodeApplication(null, 12), "Globale (12 mois (1 an))");
+    assert.equal(libellePeriodeApplication(null, 6), "Globale (6 mois)");
+  });
+});
+
+describe("badgeEtatApplication", () => {
+  it("aucune revue la couvrant, sinon comme la revue globale", () => {
+    assert.deepEqual(badgeEtatApplication("aucune", null), { classe: "badge bad", texte: "aucune revue la couvrant" });
+    assert.deepEqual(badgeEtatApplication("en_retard", -3), badgeEtat("en_retard", -3));
+  });
+});
+
+describe("applicationsDues", () => {
+  const app = (id, etat, acces = true) => ({ application_id: id, etat, acces_actifs: acces });
+  it("en retard, bientot due ou jamais couverte, avec des acces actifs", () => {
+    assert.deepEqual(applicationsDues([app(1, "en_retard"), app(2, "bientot_due"), app(3, "aucune"), app(4, "a_jour"), app(5, "en_cours"), app(6, "en_retard", false)]), [1, 2, 3]);
+  });
+  it("liste vide ou absente", () => {
+    assert.deepEqual(applicationsDues([]), []);
+    assert.deepEqual(applicationsDues(undefined), []);
+  });
+});
+
+describe("avertissementApplication", () => {
+  const vue = (propre) => ({
+    periode_mois: propre,
+    apercu: {
+      globale: { periode_mois: 12, echeance: "2027-08-21", etat: "a_jour" },
+      1: { periode_mois: 1, echeance: "2026-10-21", etat: "en_retard" },
+      6: { periode_mois: 6, echeance: "2027-02-21", etat: "a_jour" },
+    },
+  });
+  it("passer de 1 mois a la globale (12 mois) est un allongement", () => {
+    assert.equal(avertissementApplication(vue(1), null).niveau, "warn");
+  });
+  it("passer de la globale a 1 mois deja depasse : en retard des l'enregistrement", () => {
+    const a = avertissementApplication(vue(null), 1);
+    assert.equal(a.niveau, "err");
+    assert.match(a.texte, /1 mois/);
+  });
+  it("raccourcir sans retard : aucun avertissement", () => {
+    assert.equal(avertissementApplication(vue(null), 6), null);
   });
 });

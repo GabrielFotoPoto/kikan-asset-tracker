@@ -36,7 +36,7 @@ from . import appsettings, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
 from .mailer import MailConfig, MailError
-from .models import (Account, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus,
+from .models import (Account, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus,
                      ReminderSent, Role, User)
 from .scope import GLOBAL, Scope, compute_scope
 
@@ -167,6 +167,39 @@ def _ligne_periodique(echeance: date | None, periode: int, today: date) -> dict:
             "ligne": "- %s : a lancer (page Revue des acces)" % texte}
 
 
+def _etat_application(a: dict, today: date) -> str:
+    echeance = a["echeance"]
+    if echeance is None:
+        return "%s (aucune revue la couvrant)" % clean(a["nom"])
+    if echeance < today:
+        return "%s (en retard depuis le %s)" % (clean(a["nom"]), _fmt(echeance))
+    jours = (echeance - today).days
+    return "%s (due le %s, %s)" % (clean(a["nom"]), _fmt(echeance), "aujourd'hui" if jours == 0 else "dans %d jour(s)" % jours)
+
+
+def _ligne_applications(dues: list[dict], today: date) -> dict:
+    """Applications a periode propre dont la revue est due (#238, etape 2) : noms d'applications et dates seulement."""
+    cle = ",".join("%d@%s" % (a["application_id"], a["echeance"].isoformat() if a["echeance"] else "aucune") for a in dues)
+    return {"cle": "revue:applications:" + cle, "entite_id": None,
+            "ligne": "- revue des droits d'acces due pour %d application(s) : %s (page Revue des acces)" % (
+                len(dues), ", ".join(_etat_application(a, today) for a in dues))}
+
+
+def _allongement_application_recent(session: Session, today: date) -> dict | None:
+    """Allongement recent de la periode de revue d'une application : comme _allongement_recent, avec le nom de l'application."""
+    a = revue_periode.lire_allongement_application(appsettings.get(session, revue_periode.CLE_ALLONGEMENT_APPLICATION))
+    if a is None or (today - a["le"].date()).days > ALLONGEMENT_SIGNALE_JOURS:
+        return None
+    app = session.get(Application, a["application_id"])
+    if app is None:
+        return None
+    compte = session.exec(select(Account).where(Account.username == a["auteur"])).first()
+    return {"cle": ALLONGEMENT_CLE + "application:" + a["le"].isoformat(timespec="seconds"), "entite_id": None,
+            "exclure": (compte.email or "").strip().lower() if compte else None,
+            "ligne": "- periode de revue des droits d'acces de l'application %s allongee le %s : %d mois -> %d mois (journal d'audit)" % (
+                clean(app.nom), _fmt(a["le"].date()), a["ancienne"], a["nouvelle"])}
+
+
 def _allongement_recent(session: Session, today: date) -> dict | None:
     """Allongement recent de la periode de revue : une ligne, une seule fois, pour les autres comptes informatique (pas son auteur)."""
     a = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
@@ -216,9 +249,11 @@ def collect(session: Session, cfg: MailConfig, today: date) -> dict[str, list[di
             out["revue"].append({"cle": "revue:retraits", "entite_id": None, "ligne": "- %d retrait(s) d'acces a confirmer dans les applications concernees (page Revue des acces)" % st["retraits_en_attente"]})
         if st["periodique"]:
             out["revue"].append(_ligne_periodique(st["echeance_periodique"], st["periode_mois"], today))
-        allongement = _allongement_recent(session, today)
-        if allongement:
-            out["revue"].append(allongement)
+        if st["applications_dues"]:
+            out["revue"].append(_ligne_applications(st["applications_dues"], today))
+        for allongement in (_allongement_recent(session, today), _allongement_application_recent(session, today)):
+            if allongement:
+                out["revue"].append(allongement)
     if cfg.renouv:
         horizon = today + timedelta(days=cfg.renouv_jours)
         for a in session.exec(select(Asset).where(Asset.echeance_renouvellement.is_not(None),
