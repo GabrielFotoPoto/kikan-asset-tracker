@@ -76,6 +76,7 @@ def upgrade() -> None:
         sa.Column("statut", sa.String(length=16), nullable=False),
         sa.Column("motif", sa.String(length=30), nullable=True),
         sa.Column("resultat", sa.String(length=16), nullable=True),
+        sa.Column("objet_id", sa.Integer(), nullable=True),
         sa.Column("reference", sa.String(length=50), nullable=True),
         sa.Column("cree_le", sa.DateTime(), nullable=False),
         sa.Column("expire_le", sa.DateTime(), nullable=False),

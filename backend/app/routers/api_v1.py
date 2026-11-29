@@ -301,6 +301,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
             results.append({"id_externe": item.get("id_externe"), "resultat": "refuse", "message": "Donnees non traitables"})
+    ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
         for r in results:
@@ -311,18 +312,26 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     for r in results:
         summary[r["resultat"]] = summary.get(r["resultat"], 0) + 1
     audit(auth.actor, f"api_{kind}s_{'simulation' if dry_run else 'import'}", detail=", ".join(f"{k}={v}" for k, v in sorted(summary.items())))
-    return {"simulation": dry_run, "resume": summary, "resultats": results}
+    lot = {"simulation": dry_run, "resume": summary, "resultats": results}
+    if dry_run:
+        lot["ids_simules"] = ids_simules   # usage interne (confirmation) ; absent de la reponse (modele de sortie)
+    return lot
 
 
 def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
     """Ecriture unitaire. Jeton assistant (forcement en simulation, voir apitoken) : la simulation enregistre une
     confirmation que seule la personne qui a delegue la conversation peut valider dans Kikan."""
-    resultat = _run(session, auth, genre[:-1], [item], dry_run)["resultats"][0]
+    if auth.assistant and integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
+        return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": "refuse", "id": None,
+                "message": "id_externe invalide : 100 caracteres au plus, sans espace en bordure ni caractere de controle"}
+    lot = _run(session, auth, genre[:-1], [item], dry_run)
+    resultat = lot["resultats"][0]
     if not auth.assistant or resultat["resultat"] not in ("cree", "modifie", "lie"):
         return resultat
     contenu = (UserIn if genre == "users" else AssetIn).model_validate(item).model_dump(mode="json")
     conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
-                                  contenu=contenu, resultat_simule=resultat["resultat"], version_contrat=API_V1_VERSION)
+                                  contenu=contenu, resultat_simule=resultat["resultat"], objet_id=lot["ids_simules"][0],
+                                  version_contrat=API_V1_VERSION)
     resultat["confirmation"] = {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
                                 "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
     return resultat

@@ -176,9 +176,11 @@ def verdict_clic(*, statut: str, expire_le: datetime, maintenant: datetime, jti_
     return OK
 
 
-def verdict_execution(resultat_simule: str, resultat_reel: str, message: str | None) -> Verdict:
-    """Le resultat reel doit etre celui que la personne a vu (creation, completion...) ; sinon rien n'est ecrit."""
-    if resultat_reel == resultat_simule:
+def verdict_execution(resultat_simule: str, resultat_reel: str, message: str | None, *, id_attendu: int | None = None,
+                      id_reel: int | None = None) -> Verdict:
+    """Le resultat reel doit etre celui que la personne a vu (creation, completion...), sur le meme element existant ;
+    sinon rien n'est ecrit."""
+    if resultat_reel == resultat_simule and (id_attendu is None or id_reel == id_attendu):
         return OK
     if resultat_reel == "refuse" and message and "hors perimetre" in message.lower():
         return Verdict(404, "annulee", "perimetre_retire")

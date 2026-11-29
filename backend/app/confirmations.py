@@ -54,6 +54,21 @@ MESSAGES = {
 OBJET = {"users": "user", "assets": "asset"}
 
 
+def _differer(session: Session, *args, **kw) -> None:
+    """Ligne d'audit ecrite seulement apres le commit de ce qu'elle decrit (jamais pour un changement annule)."""
+    session.info.setdefault("audits_confirmation", []).append((args, kw))
+
+
+def _valider_transaction(session: Session) -> None:
+    try:
+        session.commit()
+    except Exception:
+        session.info.pop("audits_confirmation", None)
+        raise
+    for args, kw in session.info.pop("audits_confirmation", []):
+        audit(*args, **kw)
+
+
 def _empreinte_secret(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
@@ -108,7 +123,7 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
                       token_epoch=account.token_epoch, cree_le=maintenant,
                       expire_le=min(maintenant + regles.DUREE_DELEGATION, fin_session))
     session.add(d)
-    session.commit()
+    _valider_transaction(session)
     session.refresh(d)
     audit(account.username, "delegation_creee", target=f"delegations/{d.id}",
           detail=f"jeton {token.nom}, expire {d.expire_le:%H:%M:%S}")
@@ -133,7 +148,7 @@ def terminer_delegation(session: Session, account: Account, delegation_id: int) 
         raise HTTPException(404, "Delegation introuvable")
     if d.terminee_le is None:
         annulees = _terminer_delegation(session, d)
-        session.commit()
+        _valider_transaction(session)
         audit(account.username, "delegation_terminee", target=f"delegations/{d.id}",
               detail=f"{annulees} confirmation(s) en attente annulee(s)")
 
@@ -164,8 +179,9 @@ def _objet_lie(session: Session, genre: str, systeme: str, cible: str):
 
 
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
-             resultat_simule: str, version_contrat: str) -> Confirmation:
-    """Enregistre la confirmation d'une ecriture simulee. Une correction (meme cible, meme delegation) remplace la precedente."""
+             resultat_simule: str, objet_id: int | None, version_contrat: str) -> Confirmation:
+    """Enregistre la confirmation d'une ecriture simulee. Une correction (meme cible, meme delegation) remplace la precedente.
+    objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser le meme."""
     maintenant = utcnow()
     cible = contenu["id_externe"]
     operation = regles.operation_de(genre, resultat_simule)
@@ -178,9 +194,10 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         id=secrets.token_hex(16), token_id=token.id, delegation_id=delegation.id, account_id=account.id, jti=delegation.jti,
         operation=operation, cible=cible, entite_id=entite_de(session, genre, token.source, contenu), contenu=contenu,
         empreinte=regles.empreinte(operation, cible, contenu, version_contrat), version_contrat=version_contrat,
-        resultat=resultat_simule, cree_le=maintenant, expire_le=maintenant + regles.DUREE_CONFIRMATION)
+        resultat=resultat_simule, objet_id=None if resultat_simule == "cree" else objet_id, cree_le=maintenant,
+        expire_le=maintenant + regles.DUREE_CONFIRMATION)
     session.add(conf)
-    session.commit()
+    _valider_transaction(session)
     session.refresh(conf)
     audit(f"api:{token.nom}", "confirmation_creee", target=f"confirmations/{conf.id}",
           detail=f"operation {operation}, pour {account.username}, empreinte {conf.empreinte[:8]}, expire {conf.expire_le:%H:%M:%S}")
@@ -194,9 +211,9 @@ def _terminer(session: Session, conf: Confirmation, statut: str, motif: str | No
     conf.statut, conf.motif, conf.contenu, conf.termine_le = statut, motif, None, utcnow()
     session.add(conf)
     if statut == "expiree":
-        audit("systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
+        _differer(session, "systeme", "confirmation_expiree", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, contenu efface")
     elif statut == "annulee":
-        audit("systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
+        _differer(session, "systeme", "confirmation_annulee", target=f"confirmations/{conf.id}", detail=f"operation {conf.operation}, motif {motif}")
 
 
 def _a_jour(session: Session, conf: Confirmation) -> None:
@@ -204,15 +221,16 @@ def _a_jour(session: Session, conf: Confirmation) -> None:
     if conf.statut != "en_attente":
         return
     maintenant = utcnow()
-    if maintenant >= conf.expire_le:
-        _terminer(session, conf, "expiree")
-    else:
-        d = session.get(ApiDelegation, conf.delegation_id)
-        if d is None or not delegation_active(session, d, maintenant):
-            _terminer(session, conf, "annulee", "delegation_terminee")
-        else:
-            return
-    session.commit()
+    d = session.get(ApiDelegation, conf.delegation_id)
+    if maintenant < conf.expire_le and d is not None and delegation_active(session, d, maintenant):
+        return
+    # Un clic peut etre en cours : attendre son verrou et relire avant de decider, pour ne jamais ecraser "validee".
+    conf = session.exec(select(Confirmation).where(Confirmation.id == conf.id).with_for_update()
+                        .execution_options(populate_existing=True)).first()
+    if conf is not None and conf.statut == "en_attente":
+        _terminer(session, conf, "expiree" if maintenant >= conf.expire_le else "annulee",
+                  None if maintenant >= conf.expire_le else "delegation_terminee")
+    _valider_transaction(session)
 
 
 def _de_ce_compte(session: Session, conf_id: str, account: Account, *, verrou: bool = False) -> Confirmation:
@@ -230,11 +248,12 @@ def _de_ce_compte(session: Session, conf_id: str, account: Account, *, verrou: b
 # --- Vues ---
 
 def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
-    """Valeurs actuelles de l'element lie (modification), dans le perimetre du compte ; None pour une creation."""
-    if conf.operation.endswith(".creer") or token is None:
+    """Valeurs actuelles de l'element que la simulation a designe (fiche liee ou retrouvee), dans le perimetre du compte ;
+    None pour une creation."""
+    if conf.objet_id is None:
         return None
     genre = regles.genre_de(conf.operation)
-    objet = _objet_lie(session, genre, token.source, conf.cible)
+    objet = session.get(User if genre == "users" else Asset, conf.objet_id)
     if objet is None or not compute_scope(session, account).allows(objet.entite_id):
         return None
     entite = session.get(Entite, objet.entite_id) if objet.entite_id else None
@@ -305,7 +324,7 @@ class Clic:
 def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> None:
     if verdict.statut:
         _terminer(session, conf, verdict.statut, verdict.motif)
-        session.commit()
+        _valider_transaction(session)
     message = MESSAGES.get(verdict.motif) or MESSAGES.get(verdict.code, INTROUVABLE)
     raise HTTPException(verdict.code, message)
 
@@ -325,7 +344,8 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         return {"resultat": "refuse", "id": None}
-    verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"))
+    verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
+                                       id_attendu=conf.objet_id, id_reel=resultat.get("id"))
     if verdict.code != 200:
         point.rollback()
         _refuser(session, conf, verdict)
@@ -358,7 +378,7 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
     conf.contenu, conf.termine_le = None, utcnow()
     session.add(conf)
-    session.commit()
+    _valider_transaction(session)
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     audit(acteur, f"api_{genre}_import", target=f"{genre}/{conf.reference}", ip=clic.ip, confirme_par=account.username,
           detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}")
@@ -379,7 +399,7 @@ def refuser(session: Session, conf_id: str, account: Account, *, signaler: bool,
         _refuser(session, conf, regles.Verdict(409))
     token = session.get(ApiToken, conf.token_id)
     _terminer(session, conf, "refusee")
-    session.commit()
+    _valider_transaction(session)
     action = "confirmation_signalee" if signaler else "confirmation_refusee"
     detail = f"operation {conf.operation}, empreinte {conf.empreinte[:8]}"
     audit(f"api:{token.nom}" if token else "api", action, target=f"confirmations/{conf.id}", status=200, ip=ip,
@@ -437,5 +457,5 @@ def purger(session: Session, maintenant: datetime | None = None) -> dict:
     session.flush()
     for d in session.exec(select(ApiDelegation).where(ApiDelegation.expire_le < limite)).all():
         session.delete(d)
-    session.commit()
+    _valider_transaction(session)
     return {"expirees": expirees, "supprimees": supprimees}

@@ -782,6 +782,7 @@ class Confirmation(SQLModel, table=True):
     statut: str = Field(default="en_attente", index=True, max_length=16)
     motif: Optional[str] = Field(default=None, max_length=30)
     resultat: Optional[str] = Field(default=None, max_length=16)
+    objet_id: Optional[int] = None   # element existant designe par la simulation (salarie ou materiel), None pour une creation
     reference: Optional[str] = Field(default=None, max_length=50)
     cree_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     expire_le: NaiveDatetime

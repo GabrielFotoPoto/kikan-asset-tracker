@@ -237,3 +237,10 @@ def test_durees_du_cadrage():
     assert r.DUREE_DELEGATION == timedelta(minutes=30)
     assert r.CONSERVATION == timedelta(hours=24)
     assert set(r.STATUTS) == {"en_attente", "validee", "refusee", "expiree", "annulee"}
+
+
+def test_execution_sur_un_autre_element_existant_annule():
+    """Simulation : completer la fiche 12 ; au clic, la correspondance designe la fiche 13 : rien n'est ecrit."""
+    assert r.verdict_execution("lie", "lie", None, id_attendu=12, id_reel=13) == r.Verdict(409, "annulee", "situation_modifiee")
+    assert r.verdict_execution("lie", "lie", None, id_attendu=12, id_reel=12) == r.OK
+    assert r.verdict_execution("cree", "cree", None, id_attendu=None, id_reel=99) == r.OK

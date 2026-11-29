@@ -452,6 +452,31 @@ s, r = valider(c)
 show("situation changee (matricule pris entre-temps) -> 409, annulee situation_modifiee, rien ecrit", s == 409
      and conf_db(c["id"]).motif == "situation_modifiee" and not salaries("zzcf-matricule"), (s, r))
 
+print("== Fiche existante designee par la simulation (lie) ==")
+with Session(engine) as s_:
+    u1 = User(nom="EXISTANT", prenom="ZZCF Lie", matricule="ZZCF-LIE", entite_id=ENT["ZZCFA"])
+    u2 = User(nom="AUTRE", prenom="ZZCF Lie2", matricule="ZZCF-LIE2", entite_id=ENT["ZZCFA"])
+    s_.add(u1)
+    s_.add(u2)
+    s_.commit()
+    U1, U2 = u1.id, u2.id
+CORPS_LIE = {"matricule": "ZZCF-LIE", "service": None, "entite_code": "ZZCFA"}
+s, r = call("PUT", "/v1/users/zzcf-lie?dry_run=true", CORPS_LIE, bearer=ASSIST, delegation=DEL)
+cl = r.get("confirmation") if s == 200 else None
+show("simulation sur une fiche existante (matricule) -> lie, operation users.completer", cl and r["resultat"] == "lie"
+     and cl["operation"] == "users.completer", (s, r))
+s, carte = call("GET", f"/confirmations/{cl['id']}", bearer=JWT["sec_cf_rh"])
+avant = {c["champ"]: c.get("avant") for c in (carte or {}).get("recapitulatif") or []}
+show("carte : valeurs actuelles de la fiche designee (avant)", s == 200 and avant.get("nom") == "EXISTANT"
+     and avant.get("prenom") == "ZZCF Lie", avant)
+maj(User, U1, matricule="ZZCF-LIE-OLD")
+maj(User, U2, matricule="ZZCF-LIE")
+s, r = valider(cl)
+show("au clic, le matricule designe une autre fiche -> 409 situation_modifiee, aucun lien cree", s == 409
+     and conf_db(cl["id"]).motif == "situation_modifiee" and not salaries("zzcf-lie"), (s, r))
+s, r = call("PUT", "/v1/users/" + "x" * 101 + "?dry_run=true", CORPS, bearer=ASSIST, delegation=DEL)
+show("id_externe de plus de 100 caracteres -> refuse, jamais 500", s == 200 and r["resultat"] == "refuse" and "confirmation" not in r, (s, r))
+
 print("== Double clic simultane ==")
 c = simuler("zzcf-double")
 codes = []

@@ -436,8 +436,12 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
         with Session(engine) as session:
             if not manual:
                 from . import confirmations, postes_demandes, tickets as tickets_svc
+                try:
+                    confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
+                except Exception:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
+                    session.rollback()
+                    log.exception("Echec de la purge des confirmations")
                 tickets_svc.cloturer_tickets_resolus_echus(session)
-                confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
                 purgees = postes_demandes.purger_traitees(session)   # demandes de poste traitees depuis plus de 12 mois
                 if purgees:
                     audit("systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
