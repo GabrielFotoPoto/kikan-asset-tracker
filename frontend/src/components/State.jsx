@@ -46,3 +46,11 @@ export function ErrorState({ title = "Impossible de charger les donnees", messag
     </div>
   );
 }
+
+// Message d'erreur pose dans la page apres une action (connexion, signature...) : annonce tout de suite par les lecteurs
+// d'ecran (role alert). Pour une erreur de chargement de liste, preferer ErrorState ; pour un retour d'action dans une
+// page outillee, Feedback (notification).
+export function MessageErreur({ children, className = "" }) {
+  if (!children) return null;
+  return <p className={("err " + className).trim()} role="alert">{children}</p>;
+}

@@ -17,8 +17,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, setSession } from "../api.js";
+import { messageConnexion } from "../connexion.js";
+import { MessageErreur } from "../components/State.jsx";
 
 // Motifs de refus renvoyes par la connexion Microsoft 365 (?sso_erreur=...).
 const SSO_ERRORS = {
@@ -46,6 +48,7 @@ export default function Login({ onLogin, icone }) {
   const [oubli, setOubli] = useState(false);
   const [ident, setIdent] = useState("");
   const [info, setInfo] = useState(null);
+  const champMotDePasse = useRef(null);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("sso_erreur");
@@ -65,7 +68,9 @@ export default function Login({ onLogin, icone }) {
       setSession(true);
       onLogin({ username: res.username, role: res.role, mustChange: res.must_change_password });
     } catch (ex) {
-      setErr(errorText(ex));
+      setErr(messageConnexion(ex.status, errorText(ex)));
+      setPassword("");
+      champMotDePasse.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -86,7 +91,7 @@ export default function Login({ onLogin, icone }) {
         <img src={icone} alt="" style={{ width: 64, height: 64, objectFit: "contain", alignSelf: "flex-start" }} />
         <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
         <p className="muted" style={{ marginTop: 0 }}>Suivi des actifs - connexion</p>
-        {err && <p className="err">{err}</p>}
+        <MessageErreur>{err}</MessageErreur>
 
         {sso.actif && (
           <button type="button" onClick={() => { window.location.href = "/api/auth/sso/login"; }} style={{ width: "100%", marginBottom: 10 }}>
@@ -102,27 +107,27 @@ export default function Login({ onLogin, icone }) {
               <input value={ident} onChange={(e) => setIdent(e.target.value)} autoFocus required />
             </label>
             <button type="submit" disabled={busy || !!info}>{busy ? "Envoi..." : "Envoyer le lien"}</button>
-            <a href="#" onClick={(e) => { e.preventDefault(); setOubli(false); setErr(null); setInfo(null); }}>Retour a la connexion</a>
+            <button type="button" className="lien" onClick={() => { setOubli(false); setErr(null); setInfo(null); }}>Retour a la connexion</button>
           </form>
         ) : showLocal ? (
           <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {sso.actif && <p className="muted" style={{ margin: "4px 0" }}>Compte de secours (mot de passe)</p>}
             <label>Identifiant
-              <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={!sso.actif} required />
+              <input value={username} autoComplete="username" onChange={(e) => setUsername(e.target.value)} autoFocus={!sso.actif} required />
             </label>
             <label>Mot de passe
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <input ref={champMotDePasse} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </label>
             <button type="submit" disabled={busy} className={sso.actif ? "ghost" : ""} style={{ marginTop: 6 }}>
               {busy ? "Connexion..." : "Se connecter"}
             </button>
             {resetDispo && (
-              <a href="#" style={{ fontSize: "0.9em" }} onClick={(e) => { e.preventDefault(); setOubli(true); setErr(null); }}>Mot de passe oublie ?</a>
+              <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>Mot de passe oublie ?</button>
             )}
           </form>
         ) : (
           <p className="muted" style={{ textAlign: "center" }}>
-            <a href="#" onClick={(e) => { e.preventDefault(); setShowLocal(true); }}>Connexion de secours (mot de passe)</a>
+            <button type="button" className="lien" onClick={() => setShowLocal(true)}>Connexion de secours (mot de passe)</button>
           </p>
         )}
       </div>
