@@ -202,7 +202,7 @@ Objectif : accélérer les saisies suivantes en réutilisant ce qui a déjà ét
 - **Informatique** : gère les **actifs**, conduit la **remise signée à l'arrivée** et **peut
   aussi** conduire la **restitution à la sortie**, paramètre l'outil.
 - **Accès applicatifs** (§6.5) : attribuables par **les RH ou l'informatique**.
-- **Besoins de matériel** : les RH n'expriment qu'un **souhait** (création, depuis le formulaire d'entrée) ; le suivi est à l'informatique, sans accès pour les RH.
+- **Besoins de matériel** : les RH expriment un **souhait** (formulaire d'entrée ou page Besoins de leur périmètre) et le corrigent ou l'annulent tant qu'il est en demande ; le suivi (prise en charge, solde) est à l'informatique.
 - **Lecture seule** *(optionnel, plus tard)* : consultation et export des rapports (RSSI, direction).
 
 > **Portée par entité** (B2, fait) : les comptes RH et lecture sont **globaux** ou **limités à une ou
@@ -811,7 +811,7 @@ Ordre de réalisation : G1, G3, G4a, G2, G6, G4b, G7, puis G5. Chaque lot livre 
 - **Renouvellement** (C6) : décidé par l'**informatique seule** ; l'échéance est indicative (renouvellement avant ou après) ; **une seule opération et un seul document signé** (remise + restitution) ; **signature en une fois** sur la tablette, sans état « en attente » ; devenir de l'ancien matériel **choisi à l'échange** ; **charte au choix, décochée par défaut** ; motif de report **facultatif**.
 - **Licence du logo et du nom** : le code est en GPL-3.0-or-later ; le **logo** et le **nom « Kikan »** ne sont pas couverts (© 2026 Gabriel Chollet, tous droits réservés). Usage autorisé sans modification pour désigner le projet et pour utiliser le logiciel tel quel ; une version modifiée ou dérivée prend un autre nom et un autre logo. Le nom n'est pas déposé comme marque (`docs/logo/LICENCE.md`).
 - **Couleur de marque** (barre latérale, boutons, liens, chiffres, couleur du navigateur, PDF et Excel) : le **bleu du logo, #1D428A** (RVB 29, 66, 138), validé comme référence par l'auteur. La conversion écran du quadri C100 M75 J0 N0 (#024B8F, profil CMJN générique d'Apple) n'a pas été retenue, et la référence Pantone indiquée (« 7387 ») n'a pas pu être rattachée à ce bleu : à confirmer si une valeur Pantone officielle est nécessaire. Le même bleu (constante unique `backend/app/theme.py`, variable CSS `--brand`) sert aux **en-têtes de tableau des PDF et des exports Excel** : l'ancien bleu `#2b4c7e` n'est plus utilisé nulle part.
-- **Besoins de matériel** : les RH expriment un **souhait** (catégorie et gamme), sans accès au suivi (page Besoins, liste, modification, statuts) ; l'informatique choisit le matériel exact (§5bis, §6.0).
+- **Besoins de matériel** : les RH expriment un **souhait** (catégorie et gamme) et lisent, corrigent ou annulent ceux de leur périmètre tant qu'ils sont en demande (2026-11-29), sans les champs du traitement informatique ; l'informatique choisit le matériel exact (§5bis, §6.0).
 - **Apparence** : seule l'**icône** est personnalisable (pas le nom du produit), le **logo Kikan** (carré bleu, K blanc, pastille orange à coche) étant l'icône par défaut ; PNG ou JPEG, même vérification que le logo des PDF ; servie sans session pour la page de connexion (§12).
 - **Budget de renouvellement** (C3) : coût de remplacement **par type** avec exception par modèle (pas de prix d'achat par matériel), saisi par l'informatique ; matériel sans coût compté à part ; devise unique (euro) (§10).
 - Nom : **Kikan** (機器管理).

@@ -127,8 +127,8 @@ s, b = call("GET", "/arrivee/%d" % UA)
 show("sans jeton : refuse", s in (401, 403), s)
 s, r = parcours(999999, IT)
 show("salarie inconnu : 404", s == 404, s)
-s, r = j("GET", "/besoins", token=RA)
-show("prealable : un RH ne peut pas lire le suivi des besoins", s == 403, s)
+s, r = j("GET", "/besoins?user_id=%d" % UB, token=RA)
+show("prealable : un RH lit les besoins de son seul perimetre", s == 200 and r == [], (s, r))
 
 print("== Etapes : salarie sans besoin ==")
 s, r = parcours(UA, RA)
@@ -136,6 +136,7 @@ show("un RH lit le parcours de son salarie", s == 200, s)
 show("etapes : fiche faite, le reste a faire", [e["etat"] for e in r["etapes"]] == ["fait", "a_faire", "a_faire", "a_faire", "a_faire"],
      [e["etat"] for e in r["etapes"]])
 show("etape courante = besoins, prochaine action pour les RH", r["etape_courante"] == "besoins" and r["prochaine_action"]["qui"] == "rh", r["prochaine_action"])
+show("la prochaine action mene a la page Besoins du salarie", r["prochaine_action"]["vers"] == "/besoins?user=%d" % UA, r["prochaine_action"])
 
 print("== Etapes : besoin saisi par les RH ==")
 s, bes = j("POST", "/besoins", {"user_id": UA, "type": CAT}, token=RA)

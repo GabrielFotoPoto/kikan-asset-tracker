@@ -18,10 +18,12 @@
 """Besoins materiels : souhaits exprimes par les RH a l'arrivee d'un salarie, traites et soldes par l'informatique.
 
 Les RH expriment un souhait (une categorie de la liste du Parametrage, par exemple "Smartphone Apple", et sa gamme : Normal, Pro,
-XL...) depuis le formulaire d'entree du salarie : c'est leur seul acces (creation, dans leur perimetre). Le suivi (liste,
-modification, statuts) est reserve a l'informatique, en lecture seule pour le role lecture. L'informatique choisit le materiel
-precis a la remise. Cycle : demande -> en_preparation -> satisfait (par la remise) ; annule. Le statut "satisfait" ne s'obtient que
-par une remise.
+XL...) depuis le formulaire d'entree du salarie ou depuis la page Besoins, dans leur perimetre. Tant que l'informatique ne l'a pas
+pris en charge (statut "demande"), les RH peuvent le corriger ou l'annuler ; ensuite il n'est plus modifiable par eux (409). Ils
+lisent la liste de leur perimetre, sans les champs propres a l'informatique (traite_par, remise). Le suivi (prise en charge,
+retour en demande, modification en preparation) est reserve a l'informatique ; le role lecture lit. L'informatique choisit le
+materiel precis a la remise. Cycle : demande -> en_preparation -> satisfait (par la remise) ; annule. Le statut "satisfait" ne
+s'obtient que par une remise.
 """
 import re
 from datetime import date, datetime
@@ -34,6 +36,7 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
+from ..besoins_regles import OUVERTS, PRIS_EN_CHARGE, STATUTS, controler_correction, pour_role
 from ..db import get_session
 from ..models import Account, Besoin, BesoinCategorie, User
 from ..scope import Scope, scope_dep, visible_user
@@ -43,13 +46,11 @@ router = APIRouter(
     dependencies=[Depends(get_current_account)],
 )
 
-# Acces par route : les RH ne peuvent que creer un souhait (formulaire d'entree) ; le suivi est a l'informatique.
+# Acces par route : les RH saisissent, corrigent et annulent leurs souhaits tant qu'ils sont en demande (controle dans la route) ;
+# les besoins ouverts d'un salarie (creation d'une remise) restent a l'informatique et au role lecture.
+LISTE = Depends(require_roles("informatique", "lecture", "rh"))
 SUIVI_LECTURE = Depends(require_roles("informatique", "lecture"))
-SUIVI_ECRITURE = Depends(writer_guard("informatique"))
-CREATION = Depends(writer_guard("rh", "informatique"))
-
-OUVERTS = ("demande", "en_preparation")
-STATUTS = ("demande", "en_preparation", "satisfait", "annule")
+SAISIE = Depends(writer_guard("rh", "informatique"))
 
 
 def _clean(value: str | None, limit: int) -> str | None:
@@ -166,10 +167,10 @@ def choix(session: Session = Depends(get_session)):
     return [{"nom": c.nom, "gammes": list(c.gammes or [])} for c in rows]
 
 
-@router.get("", dependencies=[SUIVI_LECTURE])
+@router.get("", dependencies=[LISTE])
 def list_besoins(
     statut: str | None = None, entite_id: int | None = None, user_id: int | None = None, type: str | None = None,
-    session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+    session: Session = Depends(get_session), scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account),
 ):
     stmt = select(Besoin, User).join(User, User.id == Besoin.user_id)
     stmt = scope.where(stmt, User.entite_id)
@@ -188,7 +189,7 @@ def list_besoins(
         stmt = stmt.where(func.lower(Besoin.type) == type.lower())
     rows = session.exec(stmt.order_by(Besoin.id.desc())).all()
     users = {u.id: u for _, u in rows}
-    items = [_out(session, b, users) for b, _ in rows]
+    items = [pour_role(account.role, _out(session, b, users)) for b, _ in rows]
     # Les besoins ouverts d'abord, par date d'arrivee ou date souhaitee la plus proche.
     items.sort(key=lambda x: (x["statut"] not in OUVERTS, x["date_souhaitee"] or x["date_arrivee"] or date.max))
     return items
@@ -202,7 +203,7 @@ def open_for_user(user_id: int, session: Session = Depends(get_session), scope: 
     return [_out(session, b) for b in rows]
 
 
-@router.post("", status_code=201, dependencies=[CREATION])
+@router.post("", status_code=201, dependencies=[SAISIE])
 def create_besoin(data: BesoinIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                   account: Account = Depends(get_current_account)):
     user = visible_user(session, scope, data.user_id)
@@ -213,19 +214,14 @@ def create_besoin(data: BesoinIn, session: Session = Depends(get_session), scope
     session.commit()
     session.refresh(b)
     audit(account.username, "besoin_cree", target=str(b.id), detail=f"salarie {user.id}")
-    return _out(session, b)
+    return pour_role(account.role, _out(session, b))
 
 
-def _editable(b: Besoin) -> None:
-    if b.statut not in OUVERTS:
-        raise HTTPException(409, "Ce besoin n'est plus modifiable")
-
-
-@router.put("/{besoin_id}", dependencies=[SUIVI_ECRITURE])
+@router.put("/{besoin_id}", dependencies=[SAISIE])
 def update_besoin(besoin_id: int, data: BesoinUpdate, session: Session = Depends(get_session),
                   scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account)):
     b = _visible(session, scope, besoin_id)
-    _editable(b)
+    controler_correction(b.statut, account.role)
     changed = []
     fields = data.model_fields_set
     if "type" in fields and data.type:
@@ -257,16 +253,21 @@ def update_besoin(besoin_id: int, data: BesoinUpdate, session: Session = Depends
     session.add(b)
     session.commit()
     audit(account.username, "besoin_modifie", target=str(b.id), detail="champs : " + (", ".join(changed) or "aucun changement"))
-    return _out(session, b)
+    return pour_role(account.role, _out(session, b))
 
 
-@router.post("/{besoin_id}/statut", dependencies=[SUIVI_ECRITURE])
+@router.post("/{besoin_id}/statut", dependencies=[SAISIE])
 def set_statut(besoin_id: int, data: StatutIn, session: Session = Depends(get_session),
                scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account)):
-    """Changement de statut. "satisfait" n'est pas accepte ici : il resulte d'une remise."""
+    """Changement de statut. "satisfait" n'est pas accepte ici : il resulte d'une remise. Les RH ne peuvent qu'annuler un
+    besoin encore en demande ; la prise en charge et le retour en demande sont a l'informatique."""
     b = _visible(session, scope, besoin_id)
+    if account.role == "rh" and data.statut != "annule":
+        raise HTTPException(403, "Droits insuffisants pour ce statut : les RH ne peuvent qu'annuler un besoin")
     if b.statut in ("satisfait", "annule"):
         raise HTTPException(409, "Ce besoin est clos")
+    if account.role == "rh" and b.statut != "demande":
+        raise HTTPException(409, PRIS_EN_CHARGE)
     if data.statut == b.statut:
         raise HTTPException(409, "Le besoin a deja ce statut")
     b.statut = data.statut
@@ -275,7 +276,7 @@ def set_statut(besoin_id: int, data: StatutIn, session: Session = Depends(get_se
     session.add(b)
     session.commit()
     audit(account.username, "besoin_statut", target=str(b.id), detail=data.statut)
-    return _out(session, b)
+    return pour_role(account.role, _out(session, b))
 
 
 def settle(session: Session, besoin_ids: list[int], user_id: int, assignment_id: int, actor: str) -> int:

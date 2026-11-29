@@ -17,7 +17,7 @@
 
 """Parcours d'arrivee d'un salarie (lecture, tous roles authentifies) : fiche, besoins, preparation, remise, acces.
 
-Une seule vue pour les RH (qui ne peuvent pas lire le suivi des besoins) et pour l'informatique : l'avancement est
+Une seule vue pour les RH (qui saisissent et corrigent les besoins depuis la page Besoins) et pour l'informatique : l'avancement est
 calcule ici a partir des donnees existantes, sans rien ecrire. La portee par entite s'applique (hors portee : 404).
 Sont renvoyes l'etat de chaque etape, les besoins (type, gamme, quantite, statut) et un journal sans nom de compte ni
 numero de serie ; jamais le materiel precis choisi par l'informatique.
@@ -90,7 +90,7 @@ def parcours(user_id: int, session: Session = Depends(get_session), scope: Scope
     if courante:
         cle = courante["cle"]
         if cle == "besoins":
-            prochaine = {"etape": cle, "qui": "rh", "texte": "Saisir les besoins de materiel du salarie.", "vers": "/utilisateurs"}
+            prochaine = {"etape": cle, "qui": "rh", "texte": "Saisir les besoins de materiel du salarie.", "vers": f"/besoins?user={user_id}"}
         elif cle == "preparation":
             prochaine = {"etape": cle, "qui": "informatique", "texte": "Preparer le materiel demande.", "vers": f"/besoins?user={user_id}"}
         elif cle == "remise" and non_signees:
