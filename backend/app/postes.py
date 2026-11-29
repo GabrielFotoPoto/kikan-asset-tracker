@@ -27,6 +27,8 @@ Regles :
 - on desactive, on ne supprime pas : un poste desactive reste sur les fiches qui le portent.
 Aucune donnee personnelle : codes, libelles et nombres de salaries seulement.
 """
+import base64
+import binascii
 import hashlib
 import re
 import unicodedata
@@ -35,6 +37,7 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .csv_io import EncodageIllisible, decoder_csv
 from .models import Poste, User, utcnow
 
 MAX_CODE = 30
@@ -244,6 +247,8 @@ def actifs(session: Session) -> list[Poste]:
 # --- Import d'une liste de postes (CSV), lot 0b-2 : simulation d'abord, creation seulement ---
 
 IMPORT_MAX_CARACTERES = 200_000
+IMPORT_MAX_OCTETS = 2 * IMPORT_MAX_CARACTERES          # fichier brut, avant decodage
+IMPORT_MAX_BASE64 = 4 * ((IMPORT_MAX_OCTETS + 2) // 3)  # meme fichier transmis en base64
 IMPORT_MAX_LIGNES = 1000
 IMPORT_ENTETE = ("code", "libelle", "alias")
 
@@ -262,8 +267,24 @@ def empreinte_import(texte: str) -> str:
     return hashlib.sha256(texte.encode("utf-8")).hexdigest()
 
 
+def texte_du_fichier(fichier_base64: str) -> tuple[str, str]:
+    """(texte, encodage) du fichier transmis tel quel (octets en base64) : decodage commun des imports CSV (csv_io), qui
+    accepte l'UTF-8 avec ou sans BOM et le Windows-1252 d'Excel, et refuse un fichier illisible plutot que d'abimer les
+    accents."""
+    try:
+        brut = base64.b64decode(fichier_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise PosteInvalide("Fichier mal transmis (base64 invalide)") from exc
+    if len(brut) > IMPORT_MAX_OCTETS:
+        raise PosteInvalide(f"Fichier trop gros : {IMPORT_MAX_OCTETS} octets au plus")
+    try:
+        return decoder_csv(brut)
+    except EncodageIllisible as exc:
+        raise PosteInvalide(f"Fichier illisible : {exc}") from exc
+
+
 def lire_csv(texte) -> list[LigneImport]:
-    """Fichier UTF-8, separateur point-virgule, en-tete code;libelle;alias ; alias separes par des virgules. Lignes vides ignorees.
+    """Texte du fichier (deja decode, voir texte_du_fichier), separateur point-virgule, en-tete code;libelle;alias ; alias separes par des virgules. Lignes vides ignorees.
 
     Ne valide pas les valeurs (c'est le role de creer, ligne par ligne) ; refuse un fichier mal forme (PosteInvalide)."""
     if not isinstance(texte, str) or not texte.strip():

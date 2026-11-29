@@ -27,6 +27,7 @@ from sqlmodel import Session, select
 from .. import postes, postes_demandes
 from ..audit import audit
 from ..auth import get_current_account, require_roles
+from ..csv_io import mention_encodage
 from ..db import get_session
 from ..models import Account, Poste, PosteDemande, utcnow
 
@@ -88,7 +89,10 @@ class AcceptationIn(BaseModel):
 
 class ImportIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    contenu: str = Field(max_length=postes.IMPORT_MAX_CARACTERES, description="Fichier CSV (UTF-8) : code;libelle;alias")
+    fichier: str | None = Field(default=None, max_length=postes.IMPORT_MAX_BASE64,
+                                description="Octets du fichier CSV en base64 (UTF-8 avec ou sans BOM, ou Windows-1252) : code;libelle;alias")
+    contenu: str | None = Field(default=None, max_length=postes.IMPORT_MAX_CARACTERES,
+                                description="Texte du fichier deja decode (a la place de fichier) : code;libelle;alias")
     simulation: bool = True
     empreinte: str | None = Field(default=None, max_length=64, description="Empreinte renvoyee par la simulation (import reel)")
 
@@ -195,13 +199,27 @@ def refuser(demande_id: int, data: RefusIn, taches: BackgroundTasks, session: Se
 def importer(data: ImportIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     """Import d'une liste de postes : simulation d'abord (rien n'est ecrit), puis import reel du meme fichier (409 s'il a change).
 
-    Creation seulement : une ligne dont le code existe deja est ignoree, jamais un poste n'est modifie ni desactive."""
-    if not data.simulation and data.empreinte != postes.empreinte_import(data.contenu):
-        raise HTTPException(409, "Le fichier a change depuis la simulation : simulez de nouveau")
+    Creation seulement : une ligne dont le code existe deja est ignoree, jamais un poste n'est modifie ni desactive.
+    L'ecran envoie le fichier tel quel (fichier) : le serveur le decode, ce que le navigateur ne sait pas faire pour un CSV
+    Windows-1252 d'Excel (il remplacerait les accents par U+FFFD)."""
+    if (data.fichier is None) == (data.contenu is None):
+        raise HTTPException(422, "Transmettre le fichier (fichier) ou son texte (contenu), l'un des deux")
+    encodage = None
     try:
-        rapport = postes.importer(session, data.contenu, data.simulation)
+        if data.fichier is not None:
+            texte, encodage = postes.texte_du_fichier(data.fichier)
+        else:
+            texte = data.contenu
+        if not data.simulation and data.empreinte != postes.empreinte_import(texte):
+            raise HTTPException(409, "Le fichier a change depuis la simulation : simulez de nouveau")
+        rapport = postes.importer(session, texte, data.simulation)
     except postes.PosteInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
+    if encodage:
+        rapport["encodage"] = encodage
+        mention = mention_encodage(encodage)
+        if mention:
+            rapport["mention_encodage"] = mention
     if data.simulation:
         session.rollback()
         return rapport

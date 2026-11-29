@@ -23,6 +23,7 @@ Tous les rôles consultent la page **dans leur périmètre** (comptes limités �
 2. **Décider** (RH dans leur périmètre, informatique) : cocher des lignes puis **Maintenir** ou **À retirer**, avec un commentaire facultatif.
    Un RH ne voit et ne décide que sur les accès des salariés de ses entités ; hors périmètre, la ligne n'existe pas (404). Le rôle *lecture* consulte seulement.
    Une décision se corrige tant que la revue est en cours (*Remettre à traiter*).
+   La recherche des lignes (nom, prénom, matricule, application) ne tient compte ni des accents ni de la casse : « operateur » trouve « Opérateur ».
 3. **Clôturer** (informatique) : possible uniquement quand **toutes** les lignes sont décidées. À la clôture :
    - les accès « à retirer » passent à **non** dans Kikan (la ligne et son historique sont conservés) ;
    - un **rapport PDF scellé** (signature PAdES, comme les remises) est enregistré dans le stockage actif, avec son empreinte SHA-256 ;

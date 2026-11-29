@@ -20,6 +20,7 @@
   python tests/hygiene_check.py
 
 - aucun tiret long (cadratin, demi-cadratin) dans les fichiers texte versionnes : on ecrit "-" ;
+- les fichiers texte versionnes sont en UTF-8 valide, sans BOM invisible ecrit en clair dans le code ;
 - les tests (tests/*.py) restent en ASCII (independants du lanceur) ;
 - en-tete de licence GPLv3 dans le code (backend, frontend, tests, outil de sauvegarde, scripts) ;
 - aucun secret ni fichier sensible versionne (.env, cles privees, jetons) ;
@@ -37,6 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 fails = 0
 EM, EN = chr(0x2014), chr(0x2013)   # cadratin et demi-cadratin (ecrits par code pour que ce fichier reste conforme)
+BOM = chr(0xFEFF)                     # BOM / espace insecable de largeur nulle : invisible dans un editeur
 
 
 def show(name, ok, detail=""):
@@ -56,16 +58,26 @@ def is_text(p: str) -> bool:
     return Path(p).suffix in TEXT_EXT or name in ("Dockerfile", ".gitignore", ".env.example", "LICENSE")
 
 
+mal_encodes: list[str] = []
+
+
 def read(p: str) -> str | None:
     try:
         return (ROOT / p).read_text(encoding="utf-8")
-    except (UnicodeDecodeError, OSError):
+    except UnicodeDecodeError:
+        mal_encodes.append(p)  # un fichier texte illisible en UTF-8 echoue (plus bas), il n'est pas ignore
+        return None
+    except OSError:
         return None
 
 
 texts = {p: read(p) for p in files if is_text(p) and (ROOT / p).is_file()}
 
 print("== Regles d'ecriture ==")
+show("fichiers texte versionnes en UTF-8 valide", not mal_encodes, mal_encodes[:5])
+boms = [p for p, t in texts.items() if t and p.endswith((".py", ".js", ".jsx")) and BOM in t]
+show("aucun BOM (U+FEFF) invisible dans le code : l'ecrire par son code (codecs.BOM_UTF8, String.fromCharCode(0xfeff))",
+     not boms, boms[:5])
 dashes = [f"{p}:{n}" for p, t in texts.items() if t and p not in SKIP_DASH and p != "LICENSE"
           for n, line in enumerate(t.splitlines(), 1) if EM in line or EN in line]
 show("aucun tiret long (utiliser '-')", not dashes, dashes[:5])

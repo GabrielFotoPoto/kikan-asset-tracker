@@ -22,6 +22,9 @@ from collections.abc import Iterable
 from datetime import date
 from typing import Protocol
 
+from .accents import replier
+from .csv_io import decoder_csv, mention_encodage
+
 
 class Portee(Protocol):
     """Ce que l'import utilise de app.scope.Scope (non importe ici : app.scope charge l'authentification)."""
@@ -30,19 +33,11 @@ class Portee(Protocol):
     def allows(self, entite_id: int | None) -> bool: ...
 
 
-def decode_text(raw: bytes) -> tuple[str, str]:
-    """UTF-8 (BOM gere) en priorite, sinon Windows-1252 (export Excel francais)."""
-    try:
-        return raw.decode("utf-8-sig"), "UTF-8"
-    except UnicodeDecodeError:
-        return raw.decode("cp1252", errors="replace"), "Windows-1252"
-
-
 def read_csv(raw: bytes) -> tuple[list[dict], list[str], dict]:
     """Lignes (dict), en-tetes nettoyes et informations de lecture (encodage, separateur)."""
     if b"\x00" in raw[:4096]:
         raise ValueError("fichier binaire, un CSV (texte) est attendu")
-    text, encoding = decode_text(raw)
+    text, encoding = decoder_csv(raw)
     first = next((ligne for ligne in text.splitlines() if ligne.strip()), "")
     delim = ";" if first.count(";") >= first.count(",") else ","
     reader = csv.DictReader(io.StringIO(text), delimiter=delim)
@@ -51,7 +46,28 @@ def read_csv(raw: bytes) -> tuple[list[dict], list[str], dict]:
     for raw_row in reader:
         rows.append({(k or "").strip(): (v.strip() if isinstance(v, str) else v)
                      for k, v in raw_row.items() if k is not None})
-    return rows, headers, {"encodage": encoding, "separateur": delim}
+    info = {"encodage": encoding, "separateur": delim}
+    mention = mention_encodage(encoding)
+    if mention:
+        info["mention_encodage"] = mention
+    return rows, headers, info
+
+
+def aligner_entetes(rows: list[dict], headers: list[str], attendues: Iterable[str]) -> tuple[list[dict], list[str]]:
+    """Rattache chaque en-tete a la colonne attendue de meme nom, sans tenir compte des accents ni de la casse.
+
+    « Libellé », « LIBELLE » et « libelle » designent la meme colonne : les fichiers deja prepares et les macros Excel des
+    utilisateurs restent importables si la graphie des en-tetes change (accents retablis dans l'interface ou les modeles).
+    Une en-tete deja exacte n'est jamais renommee, et deux en-tetes ne sont jamais fusionnees."""
+    par_cle = {replier(nom): nom for nom in attendues}
+    renommage: dict[str, str] = {}
+    for h in headers:
+        cible = par_cle.get(replier(h))
+        if cible and cible != h and cible not in headers and cible not in renommage.values():
+            renommage[h] = cible
+    if not renommage:
+        return rows, headers
+    return ([{renommage.get(k, k): v for k, v in r.items()} for r in rows], [renommage.get(h, h) for h in headers])
 
 
 def read_rows(raw: bytes) -> tuple[list[dict], str]:

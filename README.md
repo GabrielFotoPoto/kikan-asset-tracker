@@ -477,7 +477,10 @@ La page **Paramétrage** (informatique) regroupe :
 
 - **Types d'actifs** et **services** : listes qui alimentent les menus du matériel et des fiches salariés (ajout,
   renommage, activation, suppression si inutilisé). Les listes sont **souples** : une valeur nouvelle saisie ou importée
-  s'ajoute à la liste sans jamais bloquer, et une valeur qui ne diffère que par la casse reprend la graphie de la liste.
+  s'ajoute à la liste sans jamais bloquer, et une valeur qui ne diffère que par la casse ou les accents reprend la graphie
+  de la liste (« telephonie » retrouve « Téléphonie »). L'unicité suit la même règle : ajouter ou renommer une entrée en
+  « Telephonie » quand « Téléphonie » existe est refusé. Des doublons créés avant cette règle restent en place et
+  modifiables (aucune migration) ; un doublon inutilisé se supprime depuis la liste.
   Renommer met à jour tout le matériel ou toutes les fiches concernés.
 - **Coûts de remplacement** : montant estimé en euros par type de matériel, avec exception possible pour un modèle précis ; il chiffre le budget de la page **Prévisions**. Un coût suit le renommage de son type.
 - **Marques et modèles** : outil de **fusion** des variantes (Dell, DELL, Dell Technologies) vers un nom unique, avec
@@ -512,8 +515,11 @@ Page **Import** (informatique) : choix du type de fichier, aide colonne par colo
 3. Les erreurs se téléchargent en CSV pour corriger le fichier source.
 
 L'import **ne fait que créer** : un élément déjà présent (même code d'entité, matricule, application ou accès) est
-ignoré, ce qui permet de rejouer un fichier sans doublon. Format : UTF-8 ou Windows-1252 (export Excel), séparateur
-`;` ou `,` (détectés), dates `AAAA-MM-JJ`, booléens `oui/non`. Ordre conseillé : entités, applications, utilisateurs,
+ignoré, ce qui permet de rejouer un fichier sans doublon. Format : UTF-8 avec ou sans BOM, ou Windows-1252 (les deux
+enregistrements CSV d'Excel ; un fichier lu en Windows-1252 est signalé dans le rapport, un fichier qui n'est ni l'un ni l'autre est
+refusé, jamais lu avec des caractères remplacés par « � »), séparateur `;` ou `,` (détectés), en-têtes reconnues **sans tenir compte des accents ni de la casse** (`Libellé`, `LIBELLE` et `libelle`
+désignent la même colonne : les fichiers déjà préparés et les macros Excel restent importables si la graphie des en-têtes
+change), dates `AAAA-MM-JJ`, booléens `oui/non`. Ordre conseillé : entités, applications, utilisateurs,
 matériel, affectations, accès. Plafonds : `KIKAN_MAX_IMPORT_MB` (5 Mo), `KIKAN_MAX_IMPORT_ROWS` (20 000 lignes).
 Chaque simulation et chaque import sont tracés dans le journal d'audit (type, compteurs, empreinte, sans contenu).
 **Annuler un import** : chaque import réel est enregistré comme un lot (carte *Imports réalisés*, bouton *Annuler cet import*). L'annulation supprime

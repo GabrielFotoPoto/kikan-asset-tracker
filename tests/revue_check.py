@@ -29,6 +29,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 
@@ -181,6 +182,14 @@ s, li = j("GET", f"/revues/{RID}/lignes?anomalies=true", token=RHA)
 show("filtre sur les anomalies (2 lignes)", li["total"] == 2, li.get("total"))
 s, lq = j("GET", f"/revues/{RID}/lignes?q=ZZRVdeux", token=RHA)
 show("recherche par nom (1 ligne)", lq["total"] == 1, lq.get("total"))
+s, lq = j("GET", f"/revues/{RID}/lignes?q=" + urllib.parse.quote(" zzrvD" + chr(0xC9) + "ux "), token=RHA)
+show("recherche sans tenir compte des accents ni de la casse (1 ligne)", s == 200 and lq["total"] == 1, (s, lq.get("total")))
+from sqlalchemy import literal, select as _select  # noqa: E402
+from app.accents import replier, sql_replier  # noqa: E402
+_ACCENTUE = "ZZRV Op" + chr(0xE9) + "rateur " + chr(0xC7) + "a " + chr(0xEA) + chr(0xEF) + chr(0xF4)
+with engine.connect() as _cx:
+    _replie = _cx.execute(_select(sql_replier(literal(_ACCENTUE)))).scalar()
+show("PostgreSQL replie les accents comme Python (meme table)", _replie == replier(_ACCENTUE) == "zzrv operateur ca eio", _replie)
 s, lec = j("GET", f"/revues/{RID}/lignes", token=LECA)
 show("le role lecture consulte la revue de son perimetre", s == 200 and lec["total"] == 4)
 s, lst = j("GET", "/revues", token=RHB)

@@ -208,11 +208,28 @@ WIN = f"code;nom;code_parent;actif\nZZIM-W;{ACCENTS};;oui\n".encode("cp1252")
 s, r = post_import("entites", WIN)
 show("Windows-1252 (Excel) detecte et lu", s == 200 and r["encodage"] == "Windows-1252" and r["imported"] == 1, r.get("encodage"))
 show("accents conserves en base", ACCENTS in {e["nom"] for e in j("GET", "/entites")[1]})
+show("Windows-1252 : mention dans le rapport d'import", "Windows-1252" in (r.get("mention_encodage") or ""), r.get("mention_encodage"))
+ACCENTS_BOM = ACCENTS + " (BOM)"
+BOM = bytes([0xEF, 0xBB, 0xBF])
+s, r = post_import("entites", BOM + f"code,nom,code_parent,actif\nZZIM-U,{ACCENTS_BOM},,oui\n".encode("utf-8"))
+show("UTF-8 avec BOM et virgule : lu en UTF-8, sans mention", s == 200 and r["encodage"] == "UTF-8" and r["separateur"] == ","
+     and r["imported"] == 1 and "mention_encodage" not in r, (s, str(r)[:160]))
+show("UTF-8 avec BOM : accents conserves, BOM retire de la premiere colonne",
+     {"ZZIM-U": ACCENTS_BOM}.items() <= {e["code"]: e["nom"] for e in j("GET", "/entites")[1]}.items())
+s, r = sim("entites", f"code;nom;code_parent;actif\nZZIM-S;{ACCENTS};;oui\n".encode("utf-8"))
+show("UTF-8 sans BOM : lu en UTF-8, sans mention", s == 200 and r["encodage"] == "UTF-8" and "mention_encodage" not in r, r.get("encodage"))
+s, r = sim("entites", b"code;nom;code_parent;actif" + bytes([10]) + b"ZZIM-Z;Op" + bytes([0xE9, 0x81]) + b";;oui" + bytes([10]))
+show("octet non defini en Windows-1252 : refuse (400), jamais de caractere remplace en silence",
+     s == 400 and "encodage" in json.dumps(r) and chr(0xFFFD) not in json.dumps(r), (s, str(r)[:160]))
 COMMA = b"code,nom,code_parent,actif\nZZIM-C,Virgule,,oui\n"
 s, r = sim("entites", COMMA)
 show("separateur virgule detecte", s == 200 and r["separateur"] == "," and r["imported"] == 1)
 s, r = sim("entites", b"code;nom;code_parent;actif;colonne_en_trop\nZZIM-X;X;;oui;truc\n")
 show("colonnes inconnues signalees et ignorees", r["colonnes_ignorees"] == ["colonne_en_trop"] and r["imported"] == 1)
+ENTETES = ("CODE;Nom;Code_Parent;" + chr(0xC2) + "ctif" + chr(10) + "ZZIM-T;Titre;;oui" + chr(10)).encode("cp1252")
+s, r = sim("entites", ENTETES)
+show("en-tetes en capitales ou accentuees reconnues (anciens fichiers, macros Excel)",
+     s == 200 and r["imported"] == 1 and r["colonnes_ignorees"] == [] and r["errors_total"] == 0, (s, str(r)[:160]))
 s, r = sim("entites", b"code;nom;code_parent;actif;colonne_en_trop\nZZIM-Y;Y;;oui;a;b;c\n")
 show("ligne avec trop de cellules : pas d'erreur 500", s == 200, f"HTTP {s}")
 
@@ -237,6 +254,8 @@ hs = next((u for u in users if u["matricule"] == "ZZIM-H1"), None)
 show("formule et balise HTML : stockees telles quelles, sans erreur 500", s == 200 and hs and hs["prenom"] == "<script>alert(1)</script>", f"HTTP {s}")
 s, csvb, _ = call("GET", "/reports/holdings?format=csv", token=ADM)
 show("l'export CSV neutralise les formules importees", b"=HYPERLINK" not in csvb or b"'=HYPERLINK" in csvb)
+show("l'export CSV des detentions s'ouvre dans Excel : BOM UTF-8, UTF-8 valide, separateur ;",
+     s == 200 and csvb.startswith(BOM) and csvb[3:].decode("utf-8").split(chr(13))[0].count(";") >= 3, csvb[:40])
 
 print("== Journal d'audit ==")
 s, log = j("GET", "/audit?limit=200")

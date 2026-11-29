@@ -21,10 +21,11 @@ import { useEffect, useState } from "react";
 import { api, downloadFile, errorText, postForm } from "../api.js";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { BOM_UTF8 } from "../fichiers.js";
 
 // Enregistre un texte (CSV) sur le poste, avec BOM pour une ouverture directe dans Excel.
 function saveCsv(filename, text) {
-  const blob = new Blob(["﻿", text], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob([BOM_UTF8, text], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -153,6 +154,7 @@ export default function Import() {
               ? `Classeur Excel, feuille \u00ab ${r.feuille} \u00bb${r.feuilles_ignorees ? ` (${r.feuilles_ignorees} autre(s) feuille(s) ignoree(s))` : ""}.`
               : `Encodage ${r.encodage}, separateur ${r.separateur === ";" ? "point-virgule" : "virgule"}.`}
           </p>
+          {r.mention_encodage && <p className="warn">{r.mention_encodage}</p>}
           {r.colonnes_ignorees?.length > 0 && (
             <p className="warn">Colonnes non reconnues, ignorees : {r.colonnes_ignorees.join(", ")}.</p>
           )}

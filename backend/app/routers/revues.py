@@ -21,8 +21,6 @@ Lecture : tous les roles, dans leur perimetre. Decisions : RH (dans leur perimet
 Lancement, cloture, rapport scelle et confirmation des retraits : informatique.
 La periode de la revue periodique se regle dans Parametrage (routers/revue_periode.py) ; GET /revues/periodique la donne a tous les roles.
 """
-import csv
-import io
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -30,7 +28,9 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, func, select
 
 from .. import filestore, revue_acces, revue_periode, xlsx_io
+from ..accents import replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
+from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
 from ..scope import Scope, scope_dep
@@ -83,12 +83,8 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
     rows = revue_acces.acces(session, scope, entite_id, application_id)
     jour = date.today().isoformat()
     if format == "csv":
-        buf = io.StringIO()
-        w = csv.writer(buf, delimiter=";")
-        w.writerow([label for _, label in COLONNES])
-        for r in rows:
-            w.writerow([_safe_cell(r[k]) for k, _ in COLONNES])
-        return Response(("﻿" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
+        contenu = ecrire_csv([[label for _, label in COLONNES], *([_safe_cell(r[k]) for k, _ in COLONNES] for r in rows)])
+        return Response(contenu, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.csv"'})
     if format == "xlsx":
         return Response(xlsx_io.build_table("Acces", [label for _, label in COLONNES], [[r[k] for k, _ in COLONNES] for r in rows], {9}),
@@ -166,10 +162,10 @@ def get_lignes(revue_id: int, decision: str | None = Query(None, pattern="^(a_tr
             stmt = stmt.where(RevueLigne.decision == decision)
         if anomalies:
             stmt = stmt.where(RevueLigne.anomalie.is_not(None))
-        if q:
-            like = f"%{q.strip().lower()}%"
-            stmt = stmt.where(func.lower(RevueLigne.application).like(like) | func.lower(func.coalesce(RevueLigne.matricule, "")).like(like)
-                              | func.lower(func.coalesce(User.nom, "")).like(like) | func.lower(func.coalesce(User.prenom, "")).like(like))
+        if q:  # sans tenir compte des accents ni de la casse : "operateur" trouve "Opérateur"
+            like = f"%{replier(q)}%"
+            stmt = stmt.where(sql_replier(RevueLigne.application).like(like) | sql_replier(func.coalesce(RevueLigne.matricule, "")).like(like)
+                              | sql_replier(func.coalesce(User.nom, "")).like(like) | sql_replier(func.coalesce(User.prenom, "")).like(like))
         return stmt
 
     total = session.exec(filtre(select(func.count(RevueLigne.id)).select_from(RevueLigne))).one()
