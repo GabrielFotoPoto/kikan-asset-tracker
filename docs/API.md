@@ -50,6 +50,10 @@ Authorization: Bearer kik_...
 | `conflit` | Non appliqué : modifié dans Kikan depuis la dernière synchronisation, numéro de série ou salarié déjà lié à un autre identifiant externe, homonyme sans décision |
 | `refuse` | Non appliqué : donnée invalide, entité inconnue ou hors périmètre, identifiant interne déjà utilisé… |
 
+Un refus d'unicité donne le même `message` quelle que soit l'entité de la fiche qui porte déjà la valeur, sans son `id` ni son entité :
+`Numero de serie deja utilise`, `Identifiant interne deja utilise` (matériel), `Matricule deja utilise`, `E-mail deja utilise` (salarié,
+valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche est liée). Le jeton n'apprend donc pas dans quelle entité elle se trouve.
+
 ## Points d'entrée
 
 | Méthode et chemin | Droit | Rôle |

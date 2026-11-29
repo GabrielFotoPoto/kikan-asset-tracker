@@ -118,6 +118,10 @@ def _canon_asset_values(session: Session, item: dict) -> dict:
 
 
 HORS_REFERENTIEL = "Valeur hors referentiel : "
+# Refus d'unicite : meme texte que la valeur soit prise dans le perimetre de l'appelant ou ailleurs, sans id ni entite de
+# l'element existant ; un message different selon l'entite revelerait ou se trouve la fiche.
+DEJA_UTILISE = {"numero_serie": "Numero de serie deja utilise", "identifiant_interne": "Identifiant interne deja utilise",
+                "matricule": "Matricule deja utilise", "email": "E-mail deja utilise"}
 
 
 def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, allow_update: bool = True, strict: bool = False) -> dict:
@@ -150,10 +154,10 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
             changes["entite_id"] = entite_id
         serial = changes.get("numero_serie")
         if serial and session.exec(select(Asset).where(func.lower(Asset.numero_serie) == serial.lower(), Asset.id != asset.id)).first():
-            return _result(ext, "refuse", asset.id, "Numero de serie deja utilise par un autre materiel")
+            return _result(ext, "refuse", asset.id, DEJA_UTILISE["numero_serie"])
         interne = changes.get("identifiant_interne")
         if interne and session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == interne.lower(), Asset.id != asset.id)).first():
-            return _result(ext, "refuse", asset.id, "Identifiant interne deja utilise par un autre materiel")
+            return _result(ext, "refuse", asset.id, DEJA_UTILISE["identifiant_interne"])
         if not changes:
             return _result(ext, "inchange", asset.id)
         for f, v in changes.items():
@@ -169,7 +173,7 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
     found = session.exec(select(Asset).where(func.lower(Asset.numero_serie) == serial.lower())).first() if serial else None
     if found is not None:
         if not scope.allows(found.entite_id):
-            return _result(ext, "refuse", message="Correspondance hors perimetre")
+            return _result(ext, "refuse", message=DEJA_UTILISE["numero_serie"])
         other = link_of(session, systeme, "asset", found.id)
         if other is not None:
             return _result(ext, "conflit", found.id, f"Ce numero de serie est deja lie a l'identifiant externe {other.externe_id}")
@@ -178,7 +182,7 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
         return _result(ext, "lie", found.id, "Materiel existant (meme numero de serie) : lie sans modification")
     interne = values["identifiant_interne"]
     if interne and session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == interne.lower())).first():
-        return _result(ext, "refuse", message="Identifiant interne deja utilise")
+        return _result(ext, "refuse", message=DEJA_UTILISE["identifiant_interne"])
 
     asset = Asset(**values, statut=AssetStatus.stock, source=systeme, id_externe=ext, entite_id=entite_id)
     session.add(asset)
@@ -278,7 +282,7 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
         if how == "nom":
             user = None
         else:
-            return _result(ext, "refuse", message="Correspondance hors perimetre")
+            return _result(ext, "refuse", message=DEJA_UTILISE.get(how, "Element hors perimetre"))
     if user is not None and how == "nom":
         choix = item.get("homonyme")  # decision explicite de l'appelant : "lier" a la fiche existante ou "creer" un homonyme
         if choix == "creer":
