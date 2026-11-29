@@ -118,12 +118,12 @@ show("besoin cree", s == 201, bes if s != 201 else "")
 s, r = j("POST", "/users/suppression-lot", {"ids": [u_aff, u_app, u_bes, u3, 99999999], "simulation": False})
 raisons = {x["id"]: x["raison"] for x in r["refuses"]} if s == 200 else {}
 show("salarie avec affectation refuse avec le libelle standard", s == 200 and u_aff in raisons
-     and "affectation(s) de materiel" in raisons[u_aff] and "statut sorti" in raisons[u_aff] and "purge rgpd" in raisons[u_aff].lower(), raisons.get(u_aff))
+     and "affectation(s) de mat\u00e9riel" in raisons[u_aff] and "statut sorti" in raisons[u_aff] and "purge rgpd" in raisons[u_aff].lower(), raisons.get(u_aff))
 show("salarie avec acces applicatif refuse avec le libelle standard", u_app in raisons
-     and "acces applicatif(s)" in raisons[u_app] and "purge rgpd" in raisons[u_app].lower(), raisons.get(u_app))
+     and "acc\u00e8s applicatif(s)" in raisons[u_app] and "purge rgpd" in raisons[u_app].lower(), raisons.get(u_app))
 show("salarie avec besoin refuse avec le libelle standard", u_bes in raisons
-     and "besoin(s) de materiel" in raisons[u_bes] and "purge rgpd" in raisons[u_bes].lower(), raisons.get(u_bes))
-show("identifiant inexistant refuse (Salarie introuvable)", raisons.get(99999999) == "Salarie introuvable", raisons.get(99999999))
+     and "besoin(s) de mat\u00e9riel" in raisons[u_bes] and "purge rgpd" in raisons[u_bes].lower(), raisons.get(u_bes))
+show("identifiant inexistant refuse (Salarie introuvable)", raisons.get(99999999) == "Salari\u00e9 introuvable", raisons.get(99999999))
 show("les refus ne contiennent que id et raison (aucune donnee personnelle)",
      all(set(x.keys()) == {"id", "raison"} and "NomSecret" not in json.dumps(x) and "ZZPrenomSecret" not in json.dumps(x) and "ZZUSL-" not in json.dumps(x)
          for x in r["refuses"]), r["refuses"])
@@ -167,10 +167,10 @@ with Session(engine) as sess:
     fake_admin = Account(username="sec_usl_admin", password_hash="x", role=Role.informatique)
     sim_sc = delete_users_batch(SuppressionLot(ids=[u_ea, u_eb], simulation=True), session=sess, scope=sc_a, account=fake_admin)
     show("perimetre restreint (simulation) : hors perimetre refuse comme introuvable sans rien reveler",
-         sim_sc["supprimes"] == [u_ea] and sim_sc["refuses"] == [{"id": u_eb, "raison": "Salarie introuvable"}], sim_sc)
+         sim_sc["supprimes"] == [u_ea] and sim_sc["refuses"] == [{"id": u_eb, "raison": "Salari\u00e9 introuvable"}], sim_sc)
     app_sc = delete_users_batch(SuppressionLot(ids=[u_ea, u_eb], simulation=False), session=sess, scope=sc_a, account=fake_admin)
     show("perimetre restreint (application) : seul le salarie du perimetre est supprime, hors perimetre intact",
-         app_sc["supprimes"] == [u_ea] and app_sc["refuses"] == [{"id": u_eb, "raison": "Salarie introuvable"}]
+         app_sc["supprimes"] == [u_ea] and app_sc["refuses"] == [{"id": u_eb, "raison": "Salari\u00e9 introuvable"}]
          and not existe(u_ea) and existe(u_eb), app_sc)
 
 print("== Journal (RGPD) ==")

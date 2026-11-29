@@ -109,7 +109,7 @@ class PeriodeApplicationIn(BaseModel):
     @classmethod
     def _periode_autorisee(cls, v: int | None) -> int | None:
         if v is not None and v not in revue_periode.PERIODES_MOIS:
-            raise ValueError("periode_mois doit valoir null (periode globale), 1, 3, 6 ou 12")
+            raise ValueError("periode_mois doit valoir null (période globale), 1, 3, 6 ou 12")
         return v
 
     @field_validator("reference")
@@ -158,8 +158,8 @@ def set_reglage_application(application_id: int, data: PeriodeApplicationIn, ses
     app = _application(session, application_id, verrou=True)
     actuelle = revue_periode.lire_periode_application(app.revue_periode_mois)
     if data.periode_actuelle != actuelle:
-        libelle = f"{actuelle} mois" if actuelle else "periode globale"
-        raise HTTPException(409, f"La periode de cette application a ete modifiee entre-temps (valeur actuelle : {libelle}) : rechargez la page.")
+        libelle = f"{actuelle} mois" if actuelle else "période globale"
+        raise HTTPException(409, f"La période de cette application a été modifiée entre-temps (valeur actuelle : {libelle}) : rechargez la page.")
     if data.periode_mois == actuelle:
         return _vue_application(session, app)
     globale = revue_acces.periode_mois(session)
@@ -174,7 +174,7 @@ def set_reglage_application(application_id: int, data: PeriodeApplicationIn, ses
         session.commit()
     except IntegrityError as exc:  # premiere ecriture du signalement par deux comptes en meme temps
         session.rollback()
-        raise HTTPException(409, "La periode a ete modifiee entre-temps : rechargez la page.") from exc
+        raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
     session.refresh(app)
     audit(account.username, revue_periode.ACTION_AUDIT_APPLICATION, target=f"applications/{app.id}",
           detail=revue_periode.detail_audit_application(actuelle, data.periode_mois, data.reference))
@@ -187,7 +187,7 @@ def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), accoun
     ligne = session.exec(select(Setting).where(Setting.key == revue_periode.CLE_REGLAGE).with_for_update()).first()
     actuelle = revue_periode.lire_periode(ligne.value if ligne else None)
     if data.periode_actuelle != actuelle:
-        raise HTTPException(409, f"La periode a ete modifiee entre-temps (valeur actuelle : {actuelle} mois) : rechargez la page.")
+        raise HTTPException(409, f"La période a été modifiée entre-temps (valeur actuelle : {actuelle} mois) : rechargez la page.")
     if data.periode_mois == actuelle:
         return _vue(session)
     appsettings.put(session, revue_periode.CLE_REGLAGE, str(data.periode_mois))
@@ -198,7 +198,7 @@ def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), accoun
         session.commit()
     except IntegrityError as exc:  # premiere ecriture du reglage par deux comptes en meme temps
         session.rollback()
-        raise HTTPException(409, "La periode a ete modifiee entre-temps : rechargez la page.") from exc
+        raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
     audit(account.username, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
           detail=revue_periode.detail_audit(actuelle, data.periode_mois, data.reference))
     return _vue(session)

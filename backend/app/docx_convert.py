@@ -33,7 +33,7 @@ CONVERTER_URL = os.environ.get("KIKAN_WORD_CONVERTER_URL", "").rstrip("/")
 MAX_ENTRIES = 2000
 MAX_UNCOMPRESSED = 150 * 1024 * 1024
 UNAVAILABLE = ("La conversion des documents Word est indisponible : exportez la charte en PDF depuis Word "
-               "(Fichier, Enregistrer sous, PDF) ou demandez a l'administrateur de demarrer le service de conversion.")
+               "(Fichier, Enregistrer sous, PDF) ou demandez à l'administrateur de démarrer le service de conversion.")
 
 
 def check_docx(raw: bytes) -> None:
@@ -44,12 +44,12 @@ def check_docx(raw: bytes) -> None:
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
         raise CharteError("Document Word illisible ou corrompu.") from exc
     if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED:
-        raise CharteError("Document Word refuse (archive anormalement volumineuse).")
+        raise CharteError("Document Word refusé (archive anormalement volumineuse).")
     names = {i.filename for i in infos}
     if "[Content_Types].xml" not in names or "word/document.xml" not in names:
         raise CharteError("Ce fichier n'est pas un document Word (.docx).")
     if any(n.lower().endswith("vbaproject.bin") for n in names):
-        raise CharteError("Les documents contenant des macros sont refuses : enregistrez-les en .docx sans macro.")
+        raise CharteError("Les documents contenant des macros sont refusés : enregistrez-les en .docx sans macro.")
 
 
 def docx_to_pdf(raw: bytes) -> bytes:
@@ -64,7 +64,7 @@ def docx_to_pdf(raw: bytes) -> bytes:
             pdf = resp.read(60 * 1024 * 1024 + 1)
     except urllib.error.HTTPError as exc:
         if exc.code == 422:
-            raise CharteError("Ce document Word n'a pas pu etre converti : verifiez qu'il s'ouvre dans Word, "
+            raise CharteError("Ce document Word n'a pas pu être converti : vérifiez qu'il s'ouvre dans Word, "
                               "ou exportez-le en PDF.") from exc
         if exc.code == 504:
             raise CharteError("La conversion du document Word a pris trop de temps : exportez-le en PDF.") from exc

@@ -46,7 +46,7 @@ VIDE = PorteeFictive(False)
 
 @pytest.mark.parametrize("portee", [GLOBALE, LIMITEE, VIDE])
 def test_entite_inconnue_refusee_pour_tous(portee):
-    assert refus_entite(portee, "FILIALE-X", None) == "entite inconnue: FILIALE-X"
+    assert refus_entite(portee, "FILIALE-X", None) == "entit\u00e9 inconnue: FILIALE-X"
 
 
 def test_compte_global_accepte_toute_entite_et_l_absence_d_entite():
@@ -60,15 +60,15 @@ def test_compte_limite_accepte_son_perimetre(entite_id):
 
 
 def test_compte_limite_refuse_une_entite_hors_perimetre_avec_son_code():
-    assert refus_entite(LIMITEE, "FILIALE-B", 9) == "entite hors de votre perimetre: FILIALE-B"
+    assert refus_entite(LIMITEE, "FILIALE-B", 9) == "entit\u00e9 hors de votre p\u00e9rim\u00e8tre: FILIALE-B"
 
 
 def test_compte_limite_exige_une_entite():
-    assert refus_entite(LIMITEE, None, None) == "code_entite obligatoire: une entite de votre perimetre est requise"
+    assert refus_entite(LIMITEE, None, None) == "code_entite obligatoire: une entit\u00e9 de votre p\u00e9rim\u00e8tre est requise"
 
 
 def test_compte_sans_perimetre_refuse_tout():
-    assert refus_entite(VIDE, "FILIALE-A", 1) == "entite hors de votre perimetre: FILIALE-A"
+    assert refus_entite(VIDE, "FILIALE-A", 1) == "entit\u00e9 hors de votre p\u00e9rim\u00e8tre: FILIALE-A"
     assert refus_entite(VIDE, None, None) is not None
 
 
@@ -89,7 +89,7 @@ def test_compte_limite_ou_sans_perimetre_ne_cree_pas_d_entite(portee):
 
 
 def test_le_refus_de_creation_d_entite_ne_nomme_aucune_entite():
-    assert REFUS_ENTITE_PORTEE_LIMITEE == "creation d'entite reservee aux comptes a portee globale"
+    assert REFUS_ENTITE_PORTEE_LIMITEE == "cr\u00e9ation d'entit\u00e9 r\u00e9serv\u00e9e aux comptes \u00e0 port\u00e9e globale"
 
 
 # --- contient_hors_perimetre : lot d'import ---

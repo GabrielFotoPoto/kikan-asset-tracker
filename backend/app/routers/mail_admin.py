@@ -63,7 +63,7 @@ class MailConfigIn(BaseModel):
     def strip(cls, v: str) -> str:
         v = (v or "").strip()
         if any(c in v for c in "\r\n\x00"):
-            raise ValueError("caractere interdit")
+            raise ValueError("caractère interdit")
         return v
 
 
@@ -104,11 +104,11 @@ def put_config(data: MailConfigIn, session: Session = Depends(get_session),
     if refus:
         raise HTTPException(400, refus)
     if data.expediteur and not mailer.valid_address(data.expediteur):
-        raise HTTPException(400, "Adresse d'expediteur invalide")
+        raise HTTPException(400, "Adresse d'expéditeur invalide")
     if data.liste and not mailer.valid_address(data.liste):
         raise HTTPException(400, "Adresse de liste invalide")
     if data.actif and (not data.hote or not data.expediteur):
-        raise HTTPException(400, "Le serveur et l'expediteur sont requis pour activer les e-mails")
+        raise HTTPException(400, "Le serveur et l'expéditeur sont requis pour activer les e-mails")
     before = mailer.load_config(session)
     changed = []
     for field, key in KEYS.items():

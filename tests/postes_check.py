@@ -415,7 +415,7 @@ show("la demande n'ajoute rien a la liste", poste("ZZPO-CHAUFFEUR-POIDS-LOURD") 
 s, r = j("POST", "/postes/demandes", {"libelle": "zzpo chauffeur  POIDS lourd"}, INFO2)
 show("doublon d'une demande en attente (sans accents ni casse) : 409", s == 409 and "en attente" in detail(r), (s, r))
 s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Operateur silo"}, RH)
-show("libelle deja porte par un poste actif (alias) : 409", s == 409 and "existe deja" in detail(r), (s, r))
+show("libelle deja porte par un poste actif (alias) : 409", s == 409 and "existe d\u00e9j\u00e0" in detail(r), (s, r))
 for nom, corps in {
     "libelle vide": {"libelle": "  "},
     "libelle de 101 caracteres": {"libelle": "Z" * 101},
@@ -499,7 +499,7 @@ for _ in range(20):
 mail = BOITE[0] if BOITE else None
 corps = mail.get_body(preferencelist=("plain",)).get_content() if mail else ""
 show("e-mail au compte demandeur : sujet et decision", mail is not None and mail["To"] == "sec.po.rh@exemple.test"
-     and mail["Subject"] == "[Kikan] Demande de poste acceptee" and "ZZPO-CHAUFFEUR-PL" in corps, (mail and mail["Subject"], corps[:120]))
+     and mail["Subject"] == "[Kikan] Demande de poste accept\u00e9e" and "ZZPO-CHAUFFEUR-PL" in corps, (mail and mail["Subject"], corps[:120]))
 show("e-mail minimal : ni motif ni nom de salarie", "stockage" not in corps and "Fictif" not in corps, corps[:200])
 lignes = audits(depuis, "poste_demande_acceptee")
 show("audit : acceptation avec le code cree, sans motif", len(lignes) == 1 and "ZZPO-CHAUFFEUR-PL" in lignes[0][2]
@@ -560,7 +560,7 @@ s, r = j("GET", "/postes/demandes/miennes", token=RH)
 mienne = next((d for d in r if d["id"] == D_RH), {}) if s == 200 else {}
 show("rh : ses demandes seulement", s == 200 and all(d["id"] != D_JETON and d["id"] != D_INFO2 for d in r), r)
 show("demande traitee a signaler, message minimal (libelle, decision, code)", mienne.get("a_signaler") is True
-     and mienne.get("message") == 'Votre demande de poste "ZZPO Chauffeur poids lourd" a ete acceptee : poste ZZPO-CHAUFFEUR-PL disponible dans la fiche salarie.',
+     and mienne.get("message") == 'Votre demande de poste "ZZPO Chauffeur poids lourd" a \u00e9t\u00e9 accept\u00e9e : poste ZZPO-CHAUFFEUR-PL disponible dans la fiche salari\u00e9.',
      mienne)
 show("aucune donnee de salarie ni motif dans ce que voit le demandeur", "motif" not in mienne and "Fictif" not in json.dumps(r))
 s, r = j("POST", "/postes/demandes/vues", {}, RH)

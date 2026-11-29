@@ -143,7 +143,7 @@ async def pool_timeout_handler(request: Request, exc: PoolTimeoutError):
     log.warning("Pool de connexions a la base epuise : 503 renvoye (%s %s)", request.method,
                 getattr(request.scope.get("route"), "path", "route inconnue"))
     return JSONResponse(status_code=503, headers={"Retry-After": str(SURCHARGE_RETRY_AFTER_SEC)},
-                        content={"detail": "Service momentanement surcharge : reessayez dans quelques secondes"})
+                        content={"detail": "Service momentanément surchargé : réessayez dans quelques secondes"})
 
 
 @app.exception_handler(IntegrityError)
@@ -151,7 +151,7 @@ async def integrity_error_handler(request: Request, exc: IntegrityError):
     """Filet de securite : deux requetes simultanees peuvent passer le controle applicatif ; l'index unique de la base
     tranche alors, et la perdante recoit un 409 clair au lieu d'une erreur 500. Les autres violations restent des erreurs."""
     if getattr(exc.orig, "pgcode", None) == "23505":
-        return JSONResponse(status_code=409, content={"detail": "Cette valeur est deja utilisee (un autre enregistrement vient de la prendre)"})
+        return JSONResponse(status_code=409, content={"detail": "Cette valeur est déjà utilisée (un autre enregistrement vient de la prendre)"})
     raise exc
 
 

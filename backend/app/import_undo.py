@@ -41,8 +41,8 @@ TRACKED = {
     "acces": UserApplication, "affectation_actif": AssignmentAsset, "affectation": Assignment,
     "actif": Asset, "salarie": User, "application": Application, "entite": Entite,
 }
-LABELS = {"acces": "acces applicatif(s)", "affectation": "affectation(s)", "actif": "actif(s)", "salarie": "salarie(s)",
-          "application": "application(s)", "entite": "entite(s)"}
+LABELS = {"acces": "accès applicatif(s)", "affectation": "affectation(s)", "actif": "actif(s)", "salarie": "salarié(s)",
+          "application": "application(s)", "entite": "entité(s)"}
 
 
 class Tracker:
@@ -90,8 +90,8 @@ def _ids(lot: ImportLot, key: str) -> list:
     return (lot.elements or {}).get("ids", {}).get(key, [])
 
 
-MOTIF_HORS_PERIMETRE = ("Annulation impossible : cet import contient des elements hors de votre perimetre. "
-                        "Seul un compte dont le perimetre couvre tout l'import peut l'annuler.")
+MOTIF_HORS_PERIMETRE = ("Annulation impossible : cet import contient des éléments hors de votre périmètre. "
+                        "Seul un compte dont le périmètre couvre tout l'import peut l'annuler.")
 
 
 def _entites_du_lot(session: Session, lot: ImportLot) -> list[int | None]:
@@ -143,36 +143,36 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
     assignments = existing(Assignment, "affectation")
     a_supprimer["affectation"] = len(assignments)
     ids_aff = {a.id for a in assignments}
-    bloque("affectation(s) deja signee(s) (le PDF scelle existe)",
+    bloque("affectation(s) déjà signée(s) (le PDF scellé existe)",
            sum(1 for a in assignments if count(session, Signature, Signature.assignment_id == a.id)))
-    bloque("affectation(s) deja restituee(s)", sum(1 for a in assignments if a.date_restitution is not None))
+    bloque("affectation(s) déjà restituée(s)", sum(1 for a in assignments if a.date_restitution is not None))
     bloque("affectation(s) avec constat de non-restitution",
            sum(1 for a in assignments if count(session, AssignmentAsset, AssignmentAsset.assignment_id == a.id, AssignmentAsset.non_restitue_le.is_not(None))))
-    bloque("affectation(s) qui ont solde un besoin de materiel",
+    bloque("affectation(s) qui ont soldé un besoin de matériel",
            sum(1 for a in assignments if count(session, Besoin, Besoin.assignment_id == a.id)))
 
     actifs = existing(Asset, "actif")
     a_supprimer["actif"] = len(actifs)
     lies = lambda aid: [x for x in session.exec(select(AssignmentAsset).where(AssignmentAsset.asset_id == aid)).all()
                         if x.assignment_id not in ids_aff]
-    bloque("actif(s) affecte(s) depuis l'import", sum(1 for a in actifs if lies(a.id)))
-    bloque("actif(s) lie(s) a GLPI ou a un systeme externe",
+    bloque("actif(s) affecté(s) depuis l'import", sum(1 for a in actifs if lies(a.id)))
+    bloque("actif(s) lié(s) à GLPI ou à un système externe",
            sum(1 for a in actifs if count(session, ExternalLink, ExternalLink.objet == "asset", ExternalLink.kikan_id == a.id)))
 
     salaries = existing(User, "salarie")
     a_supprimer["salarie"] = len(salaries)
     ids_acces = {x.id for x in acces}
-    bloque("salarie(s) avec des affectations",
+    bloque("salarié(s) avec des affectations",
            sum(1 for u in salaries if any(x.id not in ids_aff for x in session.exec(select(Assignment).where(Assignment.user_id == u.id)).all())))
-    bloque("salarie(s) avec des acces applicatifs",
+    bloque("salarié(s) avec des accès applicatifs",
            sum(1 for u in salaries if any(x.id not in ids_acces for x in session.exec(select(UserApplication).where(UserApplication.user_id == u.id)).all())))
-    bloque("salarie(s) avec des besoins de materiel", sum(1 for u in salaries if count(session, Besoin, Besoin.user_id == u.id)))
-    bloque("salarie(s) lie(s) a GLPI ou a un systeme externe",
+    bloque("salarié(s) avec des besoins de matériel", sum(1 for u in salaries if count(session, Besoin, Besoin.user_id == u.id)))
+    bloque("salarié(s) lié(s) à GLPI ou à un système externe",
            sum(1 for u in salaries if count(session, ExternalLink, ExternalLink.objet == "user", ExternalLink.kikan_id == u.id)))
 
     applications = existing(Application, "application")
     a_supprimer["application"] = len(applications)
-    bloque("application(s) avec des acces attribues",
+    bloque("application(s) avec des accès attribués",
            sum(1 for a in applications if any(x.id not in ids_acces for x in session.exec(select(UserApplication).where(UserApplication.application_id == a.id)).all())))
 
     entites = existing(Entite, "entite")
@@ -181,14 +181,14 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
     ids_sal = {u.id for u in salaries}
     ids_act = {a.id for a in actifs}
     ids_app = {a.id for a in applications}
-    for label, model, field, own in (("salarie(s)", User, User.entite_id, ids_sal), ("actif(s)", Asset, Asset.entite_id, ids_act),
+    for label, model, field, own in (("salarié(s)", User, User.entite_id, ids_sal), ("actif(s)", Asset, Asset.entite_id, ids_act),
                                      ("application(s)", Application, Application.entite_id, ids_app)):
-        bloque(f"entite(s) utilisee(s) par des {label} hors de l'import",
+        bloque(f"entité(s) utilisée(s) par des {label} hors de l'import",
                sum(1 for e in entites if any(x.id not in own for x in session.exec(select(model).where(field == e.id)).all())))
-    bloque("entite(s) qui portent une charte", sum(1 for e in entites if count(session, Policy, Policy.entite_id == e.id)))
-    bloque("entite(s) mere(s) d'entites creees ailleurs",
+    bloque("entité(s) qui portent une charte", sum(1 for e in entites if count(session, Policy, Policy.entite_id == e.id)))
+    bloque("entité(s) mère(s) d'entités créées ailleurs",
            sum(1 for e in entites if any(c.code not in codes_ent for c in session.exec(select(Entite).where(Entite.code_parent == e.code)).all())))
-    bloque("entite(s) dans le perimetre d'un compte ou d'un jeton d'API",
+    bloque("entité(s) dans le périmètre d'un compte ou d'un jeton d'API",
            sum(1 for e in entites if count(session, AccountScope, AccountScope.entite_id == e.id)
                or count(session, ApiTokenScope, ApiTokenScope.entite_id == e.id)))
     del ids_ent

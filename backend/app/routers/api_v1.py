@@ -322,7 +322,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
-            results.append({"id_externe": item.get("id_externe"), "resultat": "refuse", "message": "Donnees non traitables"})
+            results.append({"id_externe": item.get("id_externe"), "resultat": "refuse", "message": "Données non traitables"})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -348,7 +348,7 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
     if auth.assistant:
         if integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
             return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": "refuse", "id": None,
-                    "message": "id_externe invalide : 100 caracteres au plus, sans espace en bordure ni caractere de controle"}
+                    "message": "id_externe invalide : 100 caractères au plus, sans espace en bordure ni caractère de contrôle"}
         item, refus = confirmations.normaliser(session, genre, item)
         if refus:
             return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": "refuse", "id": None,
@@ -607,7 +607,7 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
             )
         ).all()
         if len(matches) != 1:
-            raise HTTPException(422, "Salarie actif introuvable ou ambigu pour cette adresse e-mail")
+            raise HTTPException(422, "Salarié actif introuvable ou ambigu pour cette adresse e-mail")
         return matches[0]
     if data.demandeur_matricule:
         mat = data.demandeur_matricule.strip().lower()
@@ -617,23 +617,23 @@ def _resolve_v1_demandeur(session: Session, auth: ApiAuth, data: TicketPut) -> U
             )
         ).first()
         if not user:
-            raise HTTPException(422, "Salarie actif introuvable dans le perimetre")
+            raise HTTPException(422, "Salarié actif introuvable dans le périmètre")
         return user
     link = integration.get_link(session, auth.systeme, "user", data.demandeur_id_externe.strip())
     user = session.get(User, link.kikan_id) if link else None
     if not user or user.statut != EmployeeStatus.actif or not auth.scope.allows(user.entite_id):
-        raise HTTPException(422, "Salarie actif introuvable dans le perimetre")
+        raise HTTPException(422, "Salarié actif introuvable dans le périmètre")
     return user
 
 
 def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset | None:
     if data.asset_id_externe and data.asset_identifiant:
-        raise HTTPException(422, "Indiquez un seul identifiant de materiel")
+        raise HTTPException(422, "Indiquez un seul identifiant de matériel")
     if data.asset_id_externe:
         link = integration.get_link(session, auth.systeme, "asset", data.asset_id_externe.strip())
         asset = session.get(Asset, link.kikan_id) if link else None
         if not asset or not auth.scope.allows(asset.entite_id):
-            raise HTTPException(422, "Materiel introuvable dans le perimetre")
+            raise HTTPException(422, "Matériel introuvable dans le périmètre")
         return asset
     if data.asset_identifiant:
         ident = data.asset_identifiant.strip().lower()
@@ -641,7 +641,7 @@ def _resolve_v1_asset(session: Session, auth: ApiAuth, data: TicketPut) -> Asset
             auth.scope.where(select(Asset), Asset.entite_id).where(func.lower(Asset.identifiant_interne) == ident)
         ).first()
         if not asset:
-            raise HTTPException(422, "Materiel introuvable dans le perimetre")
+            raise HTTPException(422, "Matériel introuvable dans le périmètre")
         return asset
     return None
 
@@ -678,7 +678,7 @@ def list_tickets(
         stmt = stmt.where(Ticket.nature_code == nature.strip().lower())
     if criticite:
         if criticite not in tickets_svc.CRITICITES:
-            raise HTTPException(422, "Criticite invalide")
+            raise HTTPException(422, "Criticité invalide")
         stmt = stmt.where(Ticket.criticite == criticite)
     if modifie_depuis is not None:
         stmt = stmt.where(Ticket.maj_le >= tickets_svc._to_utc_naive(modifie_depuis))
@@ -726,7 +726,7 @@ def put_ticket_v1(
     auth.need("tickets_ecriture")
     ext_id = (id_externe or "").strip()
     if not ext_id or len(ext_id) > 100:
-        raise HTTPException(422, "id_externe invalide (1 a 100 caracteres)")
+        raise HTTPException(422, "id_externe invalide (1 à 100 caractères)")
 
     existing_link = integration.get_link(session, auth.systeme, "ticket", ext_id)
     if existing_link is not None:
@@ -777,7 +777,7 @@ def put_ticket_v1(
                 if dests:
                     background.add_task(
                         tickets_svc.alerter_securite_en_fond,
-                        ticket.id, ticket.reference, ticket.criticite, "Signalement securite (API)", dests,
+                        ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité (API)", dests,
                     )
         return {
             "simulation": dry_run, "resultat": "modifie", "id": None if dry_run else ticket.id,
@@ -791,7 +791,7 @@ def put_ticket_v1(
     if data.entite_code:
         ent = session.exec(select(Entite).where(func.lower(Entite.code) == data.entite_code.strip().lower())).first()
         if not ent or not auth.scope.allows(ent.id):
-            raise HTTPException(404, "Entite introuvable")
+            raise HTTPException(404, "Entité introuvable")
         ent_override = ent.id
 
     effective_ent = (
@@ -800,7 +800,7 @@ def put_ticket_v1(
         or ent_override
     )
     if not auth.scope.allows(effective_ent):
-        raise HTTPException(404, "Entite hors perimetre du jeton")
+        raise HTTPException(404, "Entité hors périmètre du jeton")
 
     demandeur_verifie = data.canal == "api"
     hors_aff_crea = False
@@ -841,14 +841,14 @@ def put_ticket_v1(
     if user and user.email:
         background.add_task(
             tickets_svc.envoyer_notification_ticket,
-            ticket.id, ticket.reference, ticket.criticite, "Ticket cree", user.email,
+            ticket.id, ticket.reference, ticket.criticite, "Ticket créé", user.email,
         )
     if ticket.niveau_securite == "signale":
         dests = tickets_svc.destinataires_alerte_securite(session)
         if dests:
             background.add_task(
                 tickets_svc.alerter_securite_en_fond,
-                ticket.id, ticket.reference, ticket.criticite, "Signalement securite (API)", dests,
+                ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité (API)", dests,
             )
     return {
         "simulation": False, "resultat": "cree", "id": ticket.id, "reference": ticket.reference,
@@ -858,7 +858,7 @@ def put_ticket_v1(
 
 def _refuser_si_securite(ticket: Ticket) -> None:
     if ticket.niveau_securite in ("signale", "incident"):
-        raise HTTPException(403, "Ticket securite reserve a l'interface informatique")
+        raise HTTPException(403, "Ticket sécurité réservé à l'interface informatique")
 
 
 @router.post("/tickets/{reference}/statut", response_model=TicketOut, summary="Changer le statut d'un ticket",
@@ -880,7 +880,7 @@ def change_ticket_statut_v1(
             cloture_j = tickets_svc.cloture_auto_jours(session)
             background.add_task(
                 tickets_svc.envoyer_notification_ticket,
-                updated.id, updated.reference, updated.criticite, "Ticket resolu", user.email,
+                updated.id, updated.reference, updated.criticite, "Ticket résolu", user.email,
                 cloture_jours=cloture_j if updated.niveau_securite not in ("signale", "incident") else None,
             )
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
@@ -916,14 +916,14 @@ def add_ticket_comment_v1(
             if user and user.email:
                 background.add_task(
                     tickets_svc.envoyer_notification_ticket,
-                    updated.id, updated.reference, updated.criticite, "Nouvelle reponse de l'informatique", user.email,
+                    updated.id, updated.reference, updated.criticite, "Nouvelle réponse de l'informatique", user.email,
                 )
         elif data.auteur_type == "demandeur":
             dests = tickets_svc.destinataires_reponse_salarie(session, updated)
             if dests:
                 background.add_task(
                     tickets_svc.notifier_it_en_fond,
-                    updated.id, updated.reference, updated.criticite, "Nouvelle reponse du salarie", dests,
+                    updated.id, updated.reference, updated.criticite, "Nouvelle réponse du salarié", dests,
                 )
     return {"id": comment.id, "interne": comment.interne, "cree_le": comment.cree_le}
 
@@ -961,7 +961,7 @@ def upload_ticket_attachment_v1(
         raise HTTPException(404, "Ticket introuvable")
     _refuser_si_securite(locked)
     if locked.statut in tickets_svc.STATUTS_FINAUX:
-        raise HTTPException(409, "Impossible d'ajouter une piece jointe a un ticket ferme ou annule")
+        raise HTTPException(409, "Impossible d'ajouter une pièce jointe à un ticket fermé ou annulé")
     max_bytes = att_svc.taille_max_mio(session) * 1024 * 1024
     raw = file.file.read(max_bytes + 1)
     att = att_svc.ajouter_piece_jointe(

@@ -46,7 +46,7 @@ def build_receipt(
     assets: list[dict],
     policy_text: str | None = None,
     charte_info: dict | None = None,
-    title: str = "Accuse de remise de materiel",
+    title: str = "Accusé de remise de matériel",
     kind: str = "remise",
     signature_png: bytes | None = None,
     signataire: str | None = None,
@@ -64,17 +64,17 @@ def build_receipt(
     story.append(Paragraph(title, styles["Title"]))
     story.append(Spacer(1, 6 * mm))
 
-    ligne = f"Salarie : {user.get('prenom', '')} {user.get('nom', '')}"
+    ligne = f"Salarié : {user.get('prenom', '')} {user.get('nom', '')}"
     if user.get("matricule"):
         ligne += f" (matricule {user['matricule']})"
     story.append(Paragraph(escape(ligne), styles["Normal"]))
     if entite_nom:
-        story.append(Paragraph(escape(f"Entite : {entite_nom}"), styles["Normal"]))
+        story.append(Paragraph(escape(f"Entité : {entite_nom}"), styles["Normal"]))
     story.append(Paragraph(f"Date : {(signed_at or datetime.utcnow()):%Y-%m-%d %H:%M} UTC", styles["Normal"]))
     story.append(Spacer(1, 6 * mm))
 
     def tableau_materiel(items: list[dict]) -> Table:
-        data = [["Type", "Marque", "Modele", "N de serie", "Id interne"]]
+        data = [["Type", "Marque", "Modèle", "N de série", "Id interne"]]
         for a in items:
             data.append([
                 a.get("type") or "",
@@ -95,19 +95,19 @@ def build_receipt(
 
     echange = kind == "echange"
     if echange:
-        story.append(Paragraph("Materiel remis", styles["Heading2"]))
+        story.append(Paragraph("Matériel remis", styles["Heading2"]))
     story.append(tableau_materiel(assets))
     story.append(Spacer(1, 8 * mm))
     if echange:
-        story.append(Paragraph("Materiel restitue", styles["Heading2"]))
+        story.append(Paragraph("Matériel restitué", styles["Heading2"]))
         story.append(tableau_materiel(restitues or []))
         story.append(Spacer(1, 8 * mm))
 
     if acces is not None and kind in ("remise", "echange"):
         # Instantane des acces applicatifs accordes au moment de la signature.
-        story.append(Paragraph("Acces applicatifs accordes", styles["Heading2"]))
+        story.append(Paragraph("Accès applicatifs accordés", styles["Heading2"]))
         if acces:
-            rows = [["Application", "Niveau / precision"]] + [[a["application"], a.get("niveau") or "-"] for a in acces]
+            rows = [["Application", "Niveau / précision"]] + [[a["application"], a.get("niveau") or "-"] for a in acces]
             cell = ParagraphStyle("cell", parent=styles["Normal"], fontSize=9, leading=11)
             rows = [rows[0]] + [[Paragraph(escape(c), cell) for c in r] for r in rows[1:]]
             acc_table = Table(rows, repeatRows=1, colWidths=[70 * mm, 95 * mm], hAlign="LEFT")
@@ -120,7 +120,7 @@ def build_receipt(
             ]))
             story.append(acc_table)
         else:
-            story.append(Paragraph("Aucun acces applicatif enregistre a ce jour.", styles["Normal"]))
+            story.append(Paragraph("Aucun accès applicatif enregistré à ce jour.", styles["Normal"]))
         story.append(Spacer(1, 8 * mm))
 
     if policy_text:
@@ -130,12 +130,12 @@ def build_receipt(
                 story.append(Paragraph(escape(para), styles["Normal"]))
         story.append(Spacer(1, 8 * mm))
 
-    prise_connaissance = " et avoir pris connaissance des acces applicatifs qui m'ont ete accordes" if acces is not None and kind in ("remise", "echange") else ""
-    recu = ("avoir recu le materiel remis et avoir restitue l'ancien materiel, tels qu'indiques ci-dessus" if echange
-            else "avoir recu le materiel ci-dessus")
+    prise_connaissance = " et avoir pris connaissance des accès applicatifs qui m'ont été accordés" if acces is not None and kind in ("remise", "echange") else ""
+    recu = ("avoir reçu le matériel remis et avoir restitué l'ancien matériel, tels qu'indiqués ci-dessus" if echange
+            else "avoir reçu le matériel ci-dessus")
     virgule = "," if prise_connaissance else ""
     if kind == "restitution":
-        declaration = "Je reconnais avoir restitue le materiel ci-dessus."
+        declaration = "Je reconnais avoir restitué le matériel ci-dessus."
     elif charte_info:
         declaration = (
             "Je reconnais " + recu + prise_connaissance + virgule + " et accepte la charte informatique "
@@ -151,7 +151,7 @@ def build_receipt(
     block = [
         Paragraph(escape(declaration), styles["Normal"]),
         Spacer(1, 6 * mm),
-        Paragraph("Signature de l'employe :", styles["Normal"]),
+        Paragraph("Signature de l'employé :", styles["Normal"]),
         Spacer(1, 2 * mm),
     ]
     if signature_png:
@@ -165,9 +165,9 @@ def build_receipt(
     when = signed_at or datetime.utcnow()
     if signataire:
         block.append(Paragraph(escape(signataire), styles["Normal"]))
-    block.append(Paragraph(f"Signe le {when:%Y-%m-%d a %H:%M} UTC", styles["Normal"]))
+    block.append(Paragraph(f"Signé le {when:%Y-%m-%d a %H:%M} UTC", styles["Normal"]))
     if temoin:
-        block.append(Paragraph(escape(f"Document conduit par : {temoin} (service informatique, temoin)"),
+        block.append(Paragraph(escape(f"Document conduit par : {temoin} (service informatique, témoin)"),
                                styles["Normal"]))
     story.append(KeepTogether(block))
     story.extend(mentions_flowables(template, styles))

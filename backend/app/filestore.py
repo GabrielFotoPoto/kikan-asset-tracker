@@ -74,7 +74,7 @@ def _motif_erreur(exc: Exception) -> str:
 def safe_key(key: str) -> str:
     """Cle relative sure : pas de '..', pas de chemin absolu, caracteres restreints."""
     if not _KEY_RE.match(key or "") or any(part in (".", "..") for part in key.split("/")):
-        raise StorageError("Cle de stockage invalide")
+        raise StorageError("Clé de stockage invalide")
     return key
 
 
@@ -113,7 +113,7 @@ class LocalBackend:
         except OSError as exc:
             if os.path.exists(tmp):
                 os.remove(tmp)
-            raise StorageError(f"Ecriture locale impossible : {exc.strerror or exc}") from exc
+            raise StorageError(f"Écriture locale impossible : {exc.strerror or exc}") from exc
 
     def read(self, key: str) -> bytes:
         try:
@@ -135,9 +135,9 @@ class LocalBackend:
 
 # Messages lisibles pour les erreurs SMB les plus courantes (reconnues par le nom de la classe).
 _SMB_HINTS = {
-    "LogonFailure": "authentification refusee (identifiant ou mot de passe)",
+    "LogonFailure": "authentification refusée (identifiant ou mot de passe)",
     "BadNetworkName": "partage introuvable",
-    "AccessDenied": "acces refuse sur le partage",
+    "AccessDenied": "accès refusé sur le partage",
     "ObjectPathNotFound": "dossier introuvable",
 }
 
@@ -159,7 +159,7 @@ class SmbBackend:
         # La bibliotheque SMB peut attendre indefiniment (ex. partage inexistant) : delai global impose.
         self.deadline = int(_env("KIKAN_STORAGE_DEADLINE_SEC", str(TIMEOUT * 2)))
         if not (self.server and self.share and self.user):
-            raise StorageError("Partage SMB non configure (KIKAN_SMB_SERVER, KIKAN_SMB_SHARE, KIKAN_SMB_USER)")
+            raise StorageError("Partage SMB non configuré (KIKAN_SMB_SERVER, KIKAN_SMB_SHARE, KIKAN_SMB_USER)")
         if self.base:
             safe_key(self.base.replace("\\", "/"))
         self._registered = False
@@ -169,7 +169,7 @@ class SmbBackend:
         try:
             import smbclient
         except ImportError as exc:  # pragma: no cover
-            raise StorageError("Bibliotheque SMB absente") from exc
+            raise StorageError("Bibliothèque SMB absente") from exc
         with self._lock:
             if not self._registered:
                 username = f"{self.domain}\\{self.user}" if self.domain else self.user
@@ -214,8 +214,8 @@ class SmbBackend:
         worker.join(self.deadline)
         if worker.is_alive():
             self._reset()
-            raise StorageError(f"Partage SMB : {action} sans reponse apres {self.deadline} s "
-                               "(verifier le nom du serveur et du partage)")
+            raise StorageError(f"Partage SMB : {action} sans réponse après {self.deadline} s "
+                               "(vérifier le nom du serveur et du partage)")
         if "error" in box:
             raise box["error"]
         return box.get("value")
@@ -269,13 +269,13 @@ class WebDavBackend:
         user = _env("KIKAN_WEBDAV_USER")
         password = os.environ.get("KIKAN_WEBDAV_PASSWORD", "")
         if not self.base_url:
-            raise StorageError("Partage WebDAV non configure (KIKAN_WEBDAV_URL)")
+            raise StorageError("Partage WebDAV non configuré (KIKAN_WEBDAV_URL)")
         scheme = urllib.parse.urlparse(self.base_url).scheme
         if scheme not in ("http", "https"):
             raise StorageError("KIKAN_WEBDAV_URL doit commencer par http:// ou https://")
         if scheme == "http" and _env("KIKAN_WEBDAV_ALLOW_HTTP", "false").lower() not in ("1", "true", "oui", "yes"):
-            raise StorageError("WebDAV en HTTP refuse (identifiants en clair) : utilisez https:// "
-                               "ou KIKAN_WEBDAV_ALLOW_HTTP=true sur un reseau de confiance")
+            raise StorageError("WebDAV en HTTP refusé (identifiants en clair) : utilisez https:// "
+                               "ou KIKAN_WEBDAV_ALLOW_HTTP=true sur un réseau de confiance")
         if token:
             self._auth = "Bearer " + token
         elif user:
@@ -305,7 +305,7 @@ class WebDavBackend:
             # Faux positif B310 : l'adresse vient de KIKAN_WEBDAV_URL, dont le schema (http ou https seulement) est verifie a la creation.
             with self._opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310
                 if resp.status not in ok:
-                    raise StorageError(f"Partage WebDAV : reponse inattendue ({resp.status})")
+                    raise StorageError(f"Partage WebDAV : réponse inattendue ({resp.status})")
                 return resp.read()
         except urllib.error.HTTPError as exc:
             if exc.code in ok:
@@ -313,14 +313,14 @@ class WebDavBackend:
             if exc.code == 404:
                 raise FileNotFoundError(url) from exc
             if 300 <= exc.code < 400:
-                raise StorageError(f"Partage WebDAV : {method} redirige (HTTP {exc.code}), redirection non suivie "
-                                   "(verifiez KIKAN_WEBDAV_URL : adresse finale, https, sans barre oblique manquante)") from exc
-            raise StorageError(f"Partage WebDAV : {method} refuse (HTTP {exc.code})") from exc
+                raise StorageError(f"Partage WebDAV : {method} redirigé (HTTP {exc.code}), redirection non suivie "
+                                   "(vérifiez KIKAN_WEBDAV_URL : adresse finale, https, sans barre oblique manquante)") from exc
+            raise StorageError(f"Partage WebDAV : {method} refusé (HTTP {exc.code})") from exc
         except (urllib.error.URLError, OSError, ssl.SSLError) as exc:
             reason = getattr(exc, "reason", exc)
             if isinstance(reason, ssl.SSLCertVerificationError):
                 raise StorageError("Partage WebDAV : certificat du serveur non reconnu "
-                                   "(fournir l'autorite avec KIKAN_WEBDAV_CA_BUNDLE)") from exc
+                                   "(fournir l'autorité avec KIKAN_WEBDAV_CA_BUNDLE)") from exc
             raise StorageError(f"Partage WebDAV injoignable ({type(reason).__name__})") from exc
 
     def _ensure_dirs(self, key: str) -> None:
@@ -450,13 +450,13 @@ def make_reference(backend: str, key: str) -> str:
 def parse_reference(ref: str) -> tuple[str, str]:
     """'smb:2026/x.pdf' -> ('smb', '2026/x.pdf'). Ancien format : chemin absolu local."""
     if not ref:
-        raise StorageError("Aucune reference de document")
+        raise StorageError("Aucune référence de document")
     head, sep, tail = ref.partition(":")
     if sep and head in BACKENDS:
         return head, safe_key(tail)
     if ref.startswith(LOCAL_ROOT.rstrip("/") + "/"):  # compatibilite avec les anciennes lignes
         return "local", safe_key(ref[len(LOCAL_ROOT.rstrip("/")) + 1:])
-    raise StorageError("Reference de document non reconnue")
+    raise StorageError("Référence de document non reconnue")
 
 
 def target_for(key: str) -> str:
@@ -484,7 +484,7 @@ def _push_verified(backend_name: str, key: str, data: bytes, meta: dict | None =
     remote = get_backend(backend_name, profile=profile)
     stored = remote.write(key, data, meta) or key
     if sha256_hex(remote.read(stored)) != sha256_hex(data):
-        raise StorageError("Verification du depot echouee (empreinte differente)")
+        raise StorageError("Vérification du dépôt échouée (empreinte différente)")
     return stored
 
 
@@ -552,7 +552,7 @@ def check_attachments() -> dict:
         ok = backend.read(stored) == payload
         backend.delete(stored)
         return {"backend": name, "ok": ok, "latency_ms": int((time.time() - started) * 1000),
-                "detail": "ecriture, lecture et suppression reussies" if ok else "contenu relu different"}
+                "detail": "écriture, lecture et suppression réussies" if ok else "contenu relu différent"}
     except Exception as exc:  # noqa: BLE001
         return {"backend": ATTACHMENTS_BACKEND_RAW, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
@@ -575,7 +575,7 @@ def sync_pending_attachments(session) -> dict:
             _, key = parse_reference(att.storage_ref)
             data = local.read(key)
             if att.sha256 and sha256_hex(data) != att.sha256:
-                raise StorageError("Empreinte du tampon local differente de celle enregistree")
+                raise StorageError("Empreinte du tampon local différente de celle enregistrée")
             stored = _push_verified(target, key, data, {"type": "PieceJointe"}, profile="attachments")
             att.storage_ref = make_reference(target, stored)
             session.add(att)
@@ -635,7 +635,7 @@ def _deplacer(reference: str, cle_cible, *, profile: str = "default") -> tuple[s
     Retourne (reference de la copie, empreinte SHA-256). Les moteurs SharePoint et DocuWare sont exclus : leur suppression releve de la GED."""
     backend, key = parse_reference(reference)
     if backend in DOCUMENT_ONLY:
-        raise StorageError("Document de la GED : deplacement impossible")
+        raise StorageError("Document de la GED : déplacement impossible")
     engine = get_backend(backend, profile=profile)
     data = engine.read(key)
     cible = cle_cible(key)
@@ -643,7 +643,7 @@ def _deplacer(reference: str, cle_cible, *, profile: str = "default") -> tuple[s
     digest = sha256_hex(data)
     if sha256_hex(engine.read(cible)) != digest:
         engine.delete(cible)
-        raise StorageError("Verification du deplacement echouee (empreinte differente)")
+        raise StorageError("Vérification du déplacement échouée (empreinte différente)")
     engine.delete(key)
     return make_reference(backend, cible), digest
 
@@ -671,7 +671,7 @@ def _test_pdf(token: str) -> bytes:
 
     buf = io.BytesIO()
     pdf = canvas.Canvas(buf, invariant=1)
-    pdf.drawString(60, 760, "Kikan - test de depot (a supprimer) " + token)
+    pdf.drawString(60, 760, "Kikan - test de dépôt (à supprimer) " + token)
     pdf.save()
     return buf.getvalue()
 
@@ -727,7 +727,7 @@ def check_active() -> dict:
         ok = backend.read(stored) == payload
         backend.delete(stored)
         return {"backend": name, "ok": ok, "latency_ms": int((time.time() - started) * 1000),
-                "detail": "ecriture, lecture et suppression reussies" if ok else "contenu relu different"}
+                "detail": "écriture, lecture et suppression réussies" if ok else "contenu relu différent"}
     except Exception as exc:  # noqa: BLE001
         return {"backend": name, "ok": False, "latency_ms": int((time.time() - started) * 1000), "detail": _motif_erreur(exc)}
 
@@ -757,7 +757,7 @@ def migrate_to_active(session, dry_run: bool = True) -> dict:
         try:
             data = get_backend(backend).read(key)
             if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
-                raise StorageError("Empreinte de l'ancien document differente de celle enregistree")
+                raise StorageError("Empreinte de l'ancien document différente de celle enregistrée")
             stored = _push_verified(target_for(key), key, data, signature_meta(session, sig))
             sig.ged_reference = make_reference(target_for(key), stored)
             session.add(sig)
@@ -786,7 +786,7 @@ def sync_pending(session) -> dict:
             _, key = parse_reference(sig.ged_reference)
             data = get_backend("local").read(key)
             if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
-                raise StorageError("Empreinte du tampon local differente de celle enregistree")
+                raise StorageError("Empreinte du tampon local différente de celle enregistrée")
             stored = _push_verified(target_for(key), key, data, signature_meta(session, sig))
             sig.ged_reference = make_reference(target_for(key), stored)
             session.add(sig)

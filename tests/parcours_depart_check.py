@@ -233,7 +233,7 @@ show(
     "C1 - etape 3 (restitution) courante et detail annonce 2 materiel(s) restant(s)",
     s == 200 and etat(r_rh, "depart") == "fait" and etat(r_rh, "materiel") == "fait"
     and etat(r_rh, "restitution") == "courante" and r_rh["etape_courante"] == "restitution"
-    and e_restit is not None and "2 materiel(s) restant(s)" in e_restit["detail"]
+    and e_restit is not None and "2 mat\u00e9riel(s) restant(s)" in e_restit["detail"]
     and "sur" not in e_restit["detail"]
     and etat(r_rh, "acces") == "a_venir" and r_rh["acces_restants"] == 1,
     e_restit,
@@ -320,7 +320,7 @@ show(
     "C11a - avant l'echeance : etat a_venir, detail 'Purge possible a partir du <date>' (sans delai de grace)",
     e_purge is not None and e_purge.get("etat") == "a_venir"
     and e_purge.get("date_purge_possible") == attendu_purge
-    and f"Purge possible a partir du {date.fromisoformat(attendu_purge).strftime('%d/%m/%Y')}" == e_purge.get("detail"),
+    and f"Purge possible \u00e0 partir du {date.fromisoformat(attendu_purge).strftime('%d/%m/%Y')}" == e_purge.get("detail"),
     e_purge,
 )
 j("PUT", "/rgpd/retention", {"mois": 12, "delai_grace_jours": 30})
@@ -345,7 +345,7 @@ show(
     "C13a - apres 1re restitution signee : 1 materiel(s) restant(s), toujours en_depart",
     s_r1 == 201 and r_apres_1["salarie"]["statut"] == "en_depart"
     and etat(r_apres_1, "restitution") == "courante"
-    and "1 materiel(s) restant(s)" in e_rest_1.get("detail", "")
+    and "1 mat\u00e9riel(s) restant(s)" in e_rest_1.get("detail", "")
     and len(r_apres_1["materiel_a_recuperer"]) == 1
     and r_apres_1["materiel_a_recuperer"][0]["id"] == a2["id"],
     e_rest_1,
@@ -361,7 +361,7 @@ show(
     and r_apres_2["etape_courante"] is None
     and r_apres_2["prochaine_action"] is None
     and r_apres_2["materiel_a_recuperer"] == []
-    and r_apres_2["reserves"] == ["1 acces a retirer"],
+    and r_apres_2["reserves"] == ["1 acc\u00e8s \u00e0 retirer"],
     (r_apres_2["salarie"]["statut"], r_apres_2["etape_courante"], r_apres_2["reserves"]),
 )
 
@@ -370,10 +370,10 @@ journal = r_apres_2.get("journal", [])
 journal_txt = json.dumps(journal)
 show(
     "C19a - journal contient les restitutions signees et les retours par type, et omet le retrait d'acces sans date stockee",
-    any(x["texte"] == "Restitution signee et scellee" for x in journal)
-    and any(x["texte"] == "Materiel restitue : Ordinateur portable" for x in journal)
-    and any(x["texte"] == "Materiel restitue : Ecran" for x in journal)
-    and not any("Acces applicatif retire" in x["texte"] for x in journal),
+    any(x["texte"] == "Restitution sign\u00e9e et scell\u00e9e" for x in journal)
+    and any(x["texte"] == "Mat\u00e9riel restitu\u00e9 : Ordinateur portable" for x in journal)
+    and any(x["texte"] == "Mat\u00e9riel restitu\u00e9 : Ecran" for x in journal)
+    and not any("Acc\u00e8s applicatif retir\u00e9" in x["texte"] for x in journal),
     journal,
 )
 show(
@@ -399,9 +399,9 @@ show(
     "C12 - salarie en_depart sans materiel : etape 2 sans_objet, etape 3 fait, cloture disponible, prochaine_action autorisee pour RH mais pas pour lecture",
     s == 200 and etat(r_sans, "materiel") == "sans_objet"
     and etat(r_sans, "restitution") == "fait"
-    and etape(r_sans, "restitution")["detail"] == "Aucun materiel"
+    and etape(r_sans, "restitution")["detail"] == "Aucun mat\u00e9riel"
     and etat(r_sans, "sorti") == "a_venir"
-    and etape(r_sans, "sorti")["detail"] == "En attente de cloture"
+    and etape(r_sans, "sorti")["detail"] == "En attente de cl\u00f4ture"
     and "message_attente" not in r_sans
     and r_sans.get("etape_courante") is None
     and r_sans.get("prochaine_action", {}).get("action_id") == "cloturer_depart"

@@ -62,27 +62,27 @@ def parcours(user_id: int, session: Session = Depends(get_session), scope: Scope
         # Remise creee directement par l'informatique, sans besoin saisi : les deux premieres etapes sont sans objet.
         if remises:
             besoins_e = _etape("besoins", "Besoins saisis", "RH", FAIT, "Remise directe, sans besoin saisi")
-            prep_e = _etape("preparation", "Preparation", "Informatique", FAIT, "Materiel remis")
+            prep_e = _etape("preparation", "Préparation", "Informatique", FAIT, "Matériel remis")
         else:
             besoins_e = _etape("besoins", "Besoins saisis", "RH", A_FAIRE, "Aucun besoin saisi")
-            prep_e = _etape("preparation", "Preparation", "Informatique", A_FAIRE, "En attente des besoins")
+            prep_e = _etape("preparation", "Préparation", "Informatique", A_FAIRE, "En attente des besoins")
     else:
         besoins_e = _etape("besoins", "Besoins saisis", "RH", FAIT, f"{len(suivis)} besoin(s)")
         if prets == len(suivis):
-            prep_e = _etape("preparation", "Preparation", "Informatique", FAIT, f"{prets} sur {len(suivis)} pret(s)")
+            prep_e = _etape("preparation", "Préparation", "Informatique", FAIT, f"{prets} sur {len(suivis)} prêt(s)")
         elif prets or en_prep:
-            prep_e = _etape("preparation", "Preparation", "Informatique", EN_COURS, f"{prets} sur {len(suivis)} pret(s)")
+            prep_e = _etape("preparation", "Préparation", "Informatique", EN_COURS, f"{prets} sur {len(suivis)} prêt(s)")
         else:
-            prep_e = _etape("preparation", "Preparation", "Informatique", A_FAIRE, f"{len(suivis)} en attente")
+            prep_e = _etape("preparation", "Préparation", "Informatique", A_FAIRE, f"{len(suivis)} en attente")
     if signees:
-        remise_e = _etape("remise", "Remise signee", "Informatique", FAIT, f"{len(signees)} remise(s) signee(s)")
+        remise_e = _etape("remise", "Remise signée", "Informatique", FAIT, f"{len(signees)} remise(s) signée(s)")
     elif non_signees:
-        remise_e = _etape("remise", "Remise signee", "Informatique", EN_COURS, "Remise creee, a faire signer")
+        remise_e = _etape("remise", "Remise signée", "Informatique", EN_COURS, "Remise créée, à faire signer")
     else:
-        remise_e = _etape("remise", "Remise signee", "Informatique", A_FAIRE, "Pas encore de remise")
-    acces_e = _etape("acces", "Acces accordes", "RH ou Informatique", FAIT if acces else A_FAIRE,
-                     f"{len(acces)} acces" if acces else "Aucun acces accorde")
-    etapes = [_etape("fiche", "Fiche creee", "RH", FAIT, user.statut.value if hasattr(user.statut, "value") else str(user.statut)),
+        remise_e = _etape("remise", "Remise signée", "Informatique", A_FAIRE, "Pas encore de remise")
+    acces_e = _etape("acces", "Accès accordés", "RH ou Informatique", FAIT if acces else A_FAIRE,
+                     f"{len(acces)} accès" if acces else "Aucun accès accordé")
+    etapes = [_etape("fiche", "Fiche créée", "RH", FAIT, user.statut.value if hasattr(user.statut, "value") else str(user.statut)),
               besoins_e, prep_e, remise_e, acces_e]
 
     courante = next((e for e in etapes if e["etat"] != FAIT), None)
@@ -90,29 +90,29 @@ def parcours(user_id: int, session: Session = Depends(get_session), scope: Scope
     if courante:
         cle = courante["cle"]
         if cle == "besoins":
-            prochaine = {"etape": cle, "qui": "rh", "texte": "Saisir les besoins de materiel du salarie.", "vers": f"/besoins?user={user_id}"}
+            prochaine = {"etape": cle, "qui": "rh", "texte": "Saisir les besoins de matériel du salarié.", "vers": f"/besoins?user={user_id}"}
         elif cle == "preparation":
-            prochaine = {"etape": cle, "qui": "informatique", "texte": "Preparer le materiel demande.", "vers": f"/besoins?user={user_id}"}
+            prochaine = {"etape": cle, "qui": "informatique", "texte": "Préparer le matériel demandé.", "vers": f"/besoins?user={user_id}"}
         elif cle == "remise" and non_signees:
             prochaine = {"etape": cle, "qui": "informatique", "texte": "Faire signer la remise.",
                          "vers": f"/signer/remise/{non_signees[0].id}"}
         elif cle == "remise":
-            prochaine = {"etape": cle, "qui": "informatique", "texte": "Creer la remise du materiel.", "vers": "/remises"}
+            prochaine = {"etape": cle, "qui": "informatique", "texte": "Créer la remise du matériel.", "vers": "/remises"}
         else:
-            prochaine = {"etape": cle, "qui": "rh_ou_informatique", "texte": "Accorder les acces applicatifs.", "vers": "/acces"}
+            prochaine = {"etape": cle, "qui": "rh_ou_informatique", "texte": "Accorder les accès applicatifs.", "vers": "/acces"}
 
     journal = []
     for b in besoins:
         journal.append({"quand": _iso(b.cree_le), "texte": f"Besoin saisi : {b.type}"})
         if b.statut != "demande" and b.maj_le and b.maj_le != b.cree_le:
-            libelle = {"en_preparation": "en preparation", "satisfait": "satisfait", "annule": "annule"}.get(b.statut, b.statut)
+            libelle = {"en_preparation": "en préparation", "satisfait": "satisfait", "annule": "annulé"}.get(b.statut, b.statut)
             journal.append({"quand": _iso(b.maj_le), "texte": f"Besoin {libelle} : {b.type}"})
     for a in remises:
-        journal.append({"quand": _iso(a.date_remise), "texte": "Remise creee"})
+        journal.append({"quand": _iso(a.date_remise), "texte": "Remise créée"})
         if a.id in signatures:
-            journal.append({"quand": _iso(signatures[a.id]), "texte": "Remise signee et scellee"})
+            journal.append({"quand": _iso(signatures[a.id]), "texte": "Remise signée et scellée"})
     for r in acces:
-        journal.append({"quand": _iso(r.date_maj), "texte": f"Acces accorde : {apps.get(r.application_id, '?')}"})
+        journal.append({"quand": _iso(r.date_maj), "texte": f"Accès accordé : {apps.get(r.application_id, '?')}"})
     journal = sorted((j for j in journal if j["quand"]), key=lambda j: j["quand"], reverse=True)[:12]
 
     return {

@@ -28,8 +28,8 @@ def saisie(**champs):
 
 
 def test_envoi_entierement_vide_refuse():
-    assert champs_manquants(saisie()) == ["type", "numero de serie ou identifiant interne"]
-    assert message_refus(saisie()) == "Champs obligatoires manquants : type ; numero de serie ou identifiant interne"
+    assert champs_manquants(saisie()) == ["type", "num\u00e9ro de s\u00e9rie ou identifiant interne"]
+    assert message_refus(saisie()) == "Champs obligatoires manquants : type ; num\u00e9ro de s\u00e9rie ou identifiant interne"
 
 
 @pytest.mark.parametrize("identifiant", [
@@ -44,11 +44,11 @@ def test_type_et_un_identifiant_suffisent(identifiant):
 
 def test_espaces_seuls_comptent_comme_vides():
     assert champs_manquants(saisie(type="  ", numero_serie=" ", identifiant_interne="\t")) == [
-        "type", "numero de serie ou identifiant interne"]
+        "type", "num\u00e9ro de s\u00e9rie ou identifiant interne"]
 
 
 def test_marque_et_modele_ne_remplacent_pas_un_identifiant():
-    assert champs_manquants(saisie(type="Ecran", marque="Fictive", modele="M1")) == ["numero de serie ou identifiant interne"]
+    assert champs_manquants(saisie(type="Ecran", marque="Fictive", modele="M1")) == ["num\u00e9ro de s\u00e9rie ou identifiant interne"]
 
 
 def test_entite_non_exigee():

@@ -259,12 +259,12 @@ _, p_final_it = parcours(u1["id"], IT_GL)
 _, p_final_rh = parcours(u1["id"], RH_A)
 _, p_final_lec = parcours(u1["id"], LEC_A)
 
-res_attendues = ["1 acces a retirer", "2 materiel(s) non restitue(s)"]
+res_attendues = ["1 acc\u00e8s \u00e0 retirer", "2 mat\u00e9riel(s) non restitu\u00e9(s)"]
 show(
     "C1bis-4d - parcours termine avec reserve (2 materiels non restitues et 1 acces)",
     p_final_it["salarie"]["statut"] == "sorti"
     and etat(p_final_it, "restitution") == "fait"
-    and etape(p_final_it, "restitution")["detail"] == "Non restitue (constat)"
+    and etape(p_final_it, "restitution")["detail"] == "Non restitu\u00e9 (constat)"
     and etat(p_final_it, "sorti") == "fait"
     and sorted(p_final_it["reserves"]) == sorted(res_attendues)
     and p_final_it["etape_courante"] is None
@@ -326,8 +326,8 @@ s_del, r_del = j("DELETE", f"/assets/{a1['id']}", token=IT_GL)
 s_dlot, r_dlot = j("POST", "/assets/suppression-lot", {"ids": [a1["id"]], "simulation": True}, token=IT_GL)
 show(
     "C1bis-5d - suppression d'un actif non_restitue refusee (409) sans conseil de le reformer, en unitaire et en lot",
-    s_del == 409 and "reforme" not in str(r_del.get("detail", "")).lower() and "non restitue" in str(r_del.get("detail", "")).lower()
-    and s_dlot == 200 and "reforme" not in str(r_dlot).lower() and "Non restitue" in str(r_dlot),
+    s_del == 409 and "r\u00e9form" not in str(r_del.get("detail", "")).lower() and "non restitu\u00e9" in str(r_del.get("detail", "")).lower()
+    and s_dlot == 200 and "r\u00e9form" not in str(r_dlot).lower() and "Non restitu\u00e9" in str(r_dlot),
     (s_del, r_del, s_dlot, r_dlot),
 )
 
@@ -414,8 +414,8 @@ show(
     "Cas limite 1 - mix constat et restitution : etape 3 = 'Restitue (signe) et non restitue (constat)', salarie sorti",
     p_mix["salarie"]["statut"] == "sorti"
     and etat(p_mix, "restitution") == "fait"
-    and etape(p_mix, "restitution")["detail"] == "Restitue (signe) et non restitue (constat)"
-    and "1 materiel(s) non restitue(s)" in p_mix["reserves"],
+    and etape(p_mix, "restitution")["detail"] == "Restitu\u00e9 (sign\u00e9) et non restitu\u00e9 (constat)"
+    and "1 mat\u00e9riel(s) non restitu\u00e9(s)" in p_mix["reserves"],
     (etape(p_mix, "restitution")["detail"], p_mix["reserves"]),
 )
 
@@ -477,8 +477,8 @@ def _renouv_12m(txt):
 
 show(
     "C1bis-5g - rapport mensuel : actif non_restitue compte dans Parc et exclu des renouvellements a 12 mois",
-    "non restitues : " in body_apres
-    and "non restitues : 0" not in body_apres
+    "non restitu\u00e9s : " in body_apres
+    and "non restitu\u00e9s : 0" not in body_apres
     and _renouv_12m(body_apres) == _renouv_12m(body_avant) - 1,
     (_renouv_12m(body_avant), _renouv_12m(body_apres)),
 )

@@ -60,7 +60,7 @@ def update_ldap_settings(
     if data.attribut not in ldap_auth.ATTRIBUTS_AUTORISES:
         raise HTTPException(422, "Attribut de correspondance invalide (mail, userPrincipalName ou sAMAccountName)")
     if data.actif and not ldap_auth.configured():
-        raise HTTPException(409, "Activation impossible : configuration LDAP incomplete dans l'environnement")
+        raise HTTPException(409, "Activation impossible : configuration LDAP incomplète dans l'environnement")
     before = ldap_auth.read_settings(session)
     groupe = data.groupe_dn.strip()
     appsettings.put(session, ldap_auth.KEY_ACTIF, "1" if data.actif else "0")

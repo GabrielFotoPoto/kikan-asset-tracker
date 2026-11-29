@@ -124,7 +124,7 @@ print("== Anomalies ==")
 s, an = j("GET", "/revues/anomalies")
 mine = ZZ(an["anomalies"])
 show("anomalies : salarie sorti et application desactivee", s == 200 and {(x["matricule"], x["anomalie"]) for x in mine}
-     == {("ZZRV-sortiA", "salarie sorti"), ("ZZRV-a1", "application desactivee")}, [(x["matricule"], x["anomalie"]) for x in mine])
+     == {("ZZRV-sortiA", "salari\u00e9 sorti"), ("ZZRV-a1", "application d\u00e9sactiv\u00e9e")}, [(x["matricule"], x["anomalie"]) for x in mine])
 s, an = j("GET", "/revues/anomalies", token=RHA)
 show("un RH ne voit que les anomalies de son perimetre", {x["matricule"] for x in ZZ(an["anomalies"])} == {"ZZRV-sortiA", "ZZRV-a1"})
 s, an = j("GET", "/revues/anomalies", token=RHB)
@@ -216,7 +216,7 @@ show("compteurs : 2 maintenus, 2 a retirer, 1 a traiter", (one["maintenu"], one[
 s, r = j("POST", f"/revues/{RID}/cloturer", token=RHA)
 show("un RH ne cloture pas (403)", s == 403, s)
 s, r = j("POST", f"/revues/{RID}/cloturer")
-show("cloture refusee tant qu'une ligne reste a traiter (409)", s == 409 and "1 acces" in json.dumps(r), r)
+show("cloture refusee tant qu'une ligne reste a traiter (409)", s == 409 and "1 acc\u00e8s" in str(r), r)
 s, _ = j("GET", f"/revues/{RID}/rapport")
 show("pas de rapport avant la cloture (404)", s == 404, s)
 s, r = j("POST", f"/revues/{RID}/decisions", {"ids": [byb[("ZZRV-b1", "ZZRV-ERP")]], "decision": "maintenu"}, RHB)
@@ -272,7 +272,7 @@ with Session(engine) as ss:
          and st["retraits_en_attente"] == 0, st)
     items = reminders.collect(ss, cfg, date.today())["revue"]
     show("seul le rappel periodique est du a ce stade", [x["cle"] for x in items] == ["revue:periodique:aucune"], items)
-    show("rappel periodique sans revue complete : texte", "aucune revue complete des droits d'acces cloturee (periode : 12 mois)" in items[0]["ligne"], items)
+    show("rappel periodique sans revue complete : texte", "aucune revue compl\u00e8te des droits d'acc\u00e8s cl\u00f4tur\u00e9e (p\u00e9riode : 12 mois)" in items[0]["ligne"], items)
 s, rev2 = j("POST", "/revues", {"titre": "ZZRV echeance proche", "echeance": str(date.today() + timedelta(days=2)), "application_ids": [apps["ZZRV-ERP"]["id"]]})
 show("seconde revue lancee (acces maintenus restants)", s == 201 and rev2["total"] >= 3, rev2)
 with Session(engine) as ss:
@@ -434,7 +434,7 @@ with Session(engine) as ss:
 
     show("J-8 : pas encore de rappel periodique", periodiques(ech3 - timedelta(days=8)) == [])
     it7 = periodiques(ech3 - timedelta(days=7))
-    show("J-7 : revue periodique due le JJ/MM/AAAA (periode : 3 mois)", len(it7) == 1 and ("due le %s (periode : 3 mois)" % ech3.strftime("%d/%m/%Y")) in it7[0]["ligne"]
+    show("J-7 : revue periodique due le JJ/MM/AAAA (periode : 3 mois)", len(it7) == 1 and ("due le %s (p\u00e9riode : 3 mois)" % ech3.strftime("%d/%m/%Y")) in it7[0]["ligne"]
          and it7[0]["cle"] == "revue:periodique:" + ech3.isoformat(), it7)
     itr = periodiques(ech3 + timedelta(days=3))
     show("apres l'echeance : en retard depuis le JJ/MM/AAAA", len(itr) == 1 and ("en retard depuis le %s" % ech3.strftime("%d/%m/%Y")) in itr[0]["ligne"], itr)
@@ -447,15 +447,15 @@ with Session(engine) as ss:
     cfg.revue = True
     allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE)]
     show("allongement 3 -> 12 mois : une ligne, sans le nom du compte", len(allong) == 1
-         and "allongee le %s : 3 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "allong\u00e9e le %s : 3 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
     corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
-    show("allongement signale aux autres comptes informatique, pas a son auteur", "allongee" in corps.get("sec-rv-info2@example.test", "")
-         and "allongee" not in corps.get("sec-rv-info1@example.test", ""), sorted(corps))
+    show("allongement signale aux autres comptes informatique, pas a son auteur", "allong\u00e9e" in corps.get("sec-rv-info2@example.test", "")
+         and "allong\u00e9e" not in corps.get("sec-rv-info1@example.test", ""), sorted(corps))
     ss.add(ReminderSent(kind="revue", cle=allong[0]["cle"], destinataire="sec-rv-info2@example.test", envoye_le=datetime.now() - timedelta(days=10)))
     ss.commit()
     corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
-    show("allongement signale une seule fois (pas de relance hebdomadaire)", "allongee" not in corps.get("sec-rv-info2@example.test", ""))
+    show("allongement signale une seule fois (pas de relance hebdomadaire)", "allong\u00e9e" not in corps.get("sec-rv-info2@example.test", ""))
     st = revue_acces.etat_rappels(ss)
     show("12 mois, derniere revue complete il y a 100 jours : pas de rappel periodique", st["periodique"] is False, st)
 
@@ -600,11 +600,11 @@ with Session(engine) as ss:
     cfg.revue = True
     allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE + "application:")]
     show("allongement effectif 1 -> 12 mois : une ligne avec le nom de l'application, sans le nom du compte", len(allong) == 1
-         and "de l'application ZZRV-ERP allongee le %s : 1 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "de l'application ZZRV-ERP allong\u00e9e le %s : 1 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
     corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
     show("allongement d'application signale aux autres comptes informatique, pas a son auteur",
-         "application ZZRV-ERP allongee" in corps.get("sec-rv-info2@example.test", "") and "application ZZRV-ERP allongee" not in corps.get("sec-rv-info1@example.test", ""),
+         "application ZZRV-ERP allong\u00e9e" in corps.get("sec-rv-info2@example.test", "") and "application ZZRV-ERP allong\u00e9e" not in corps.get("sec-rv-info1@example.test", ""),
          sorted(corps))
 s, log = j("GET", "/audit?limit=50")
 log = log if isinstance(log, list) else log.get("items", [])

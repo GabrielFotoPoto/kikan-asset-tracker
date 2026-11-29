@@ -50,7 +50,7 @@ def probleme_hote(hote: str) -> str | None:
     except ValueError:
         ip = None
     if ip is not None:
-        return "Adresse de serveur non autorisee" if adresse_interdite(ip) else None
+        return "Adresse de serveur non autorisée" if adresse_interdite(ip) else None
     try:
         infos = socket.getaddrinfo(hote, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
@@ -58,7 +58,7 @@ def probleme_hote(hote: str) -> str | None:
     for info in infos:
         try:
             if adresse_interdite(ipaddress.ip_address(info[4][0].split("%")[0])):
-                return "Adresse de serveur non autorisee (le nom pointe vers une adresse reservee)"
+                return "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)"
         except ValueError:
             continue
     return None

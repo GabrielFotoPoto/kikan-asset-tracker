@@ -58,20 +58,20 @@ def is_legacy_office(raw: bytes) -> bool:
 
 def check_archive(raw: bytes) -> None:
     if is_legacy_office(raw):
-        raise XlsxError("Format Excel ancien (.xls) ou classeur protege par mot de passe : enregistrez-le en .xlsx "
+        raise XlsxError("Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx "
                         "sans mot de passe, ou en CSV.")
     try:
         infos = zipfile.ZipFile(io.BytesIO(raw)).infolist()
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
         raise XlsxError("Classeur Excel illisible ou corrompu.") from exc
     if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED:
-        raise XlsxError("Classeur refuse (archive anormalement volumineuse).")
+        raise XlsxError("Classeur refusé (archive anormalement volumineuse).")
     names = {i.filename for i in infos}
     if "[Content_Types].xml" not in names or "xl/workbook.xml" not in names:
         raise XlsxError("Ce fichier n'est pas un classeur Excel (.xlsx).")
     lowered = [n.lower() for n in names]
     if any(n.endswith("vbaproject.bin") for n in lowered):
-        raise XlsxError("Les classeurs avec macros sont refuses : enregistrez-les en .xlsx sans macro, ou en CSV.")
+        raise XlsxError("Les classeurs avec macros sont refusés : enregistrez-les en .xlsx sans macro, ou en CSV.")
     if any(n.startswith("xl/externallinks/") for n in lowered):
         raise XlsxError("Le classeur contient des liens vers d'autres fichiers : collez les valeurs puis enregistrez-le.")
 
@@ -119,7 +119,7 @@ def read_xlsx(raw: bytes, max_rows: int) -> tuple[list[dict], list[str], dict]:
         while headers and not headers[-1]:
             headers.pop()  # colonnes vides en bout de ligne
         if not any(headers):
-            raise XlsxError("La premiere ligne de la feuille doit contenir les en-tetes de colonnes.")
+            raise XlsxError("La première ligne de la feuille doit contenir les en-têtes de colonnes.")
         rows, numbers = [], []
         for n, (rv, rf) in enumerate(zip(rows_v, rows_f), start=2):
             if len(rows) > max_rows:

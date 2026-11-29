@@ -98,7 +98,7 @@ def sanitize_logo(value: str) -> tuple[bytes, dict]:
     clean.save(out, "PNG", optimize=True)
     data = out.getvalue()
     if len(data) > 600_000:
-        raise LogoError("Image trop volumineuse apres traitement")
+        raise LogoError("Image trop volumineuse après traitement")
     return data, {"largeur": width, "hauteur": height, "octets": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 

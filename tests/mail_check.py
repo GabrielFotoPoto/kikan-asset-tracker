@@ -442,7 +442,7 @@ j("POST", "/besoins", {"user_id": far["id"], "type": "ZZML categorie"})
 show("besoins crees pour les tests de rappel", s == 201, b_soon)
 s, r = run()
 bi = mails_for("it@exemple.test")
-show("l'informatique recoit le rappel des besoins", len(bi) == 1 and "Besoins de materiel" in body(bi[0]) and "NomBS1" in body(bi[0])
+show("l'informatique recoit le rappel des besoins", len(bi) == 1 and "Besoins de mat\u00e9riel" in body(bi[0]) and "NomBS1" in body(bi[0])
      and "2 x ZZML categorie" in body(bi[0]), body(bi[0])[:200] if bi else r)
 show("pas de rappel pour une arrivee lointaine", "NomBS2" not in body(bi[0]) if bi else False)
 show("l'adresse de liste le recoit aussi", len(mails_for("liste@exemple.test")) == 1)
@@ -494,7 +494,7 @@ recips_p = {m["To"] for m in INBOX}
 show("portail : reponse salarie sur ticket non assigne notifie les comptes IT actifs",
      s_tp == 201 and s_cp == 201 and {"it@exemple.test", "it2@exemple.test"} <= recips_p
      and "it_off@exemple.test" not in recips_p and "rha@exemple.test" not in recips_p
-     and all("Nouvelle reponse du salarie" in (m["Subject"] or "") and "SECRET_CONTENU_PORTAIL" not in body(m) for m in INBOX),
+     and all("Nouvelle r\u00e9ponse du salari\u00e9" in (m["Subject"] or "") and "SECRET_CONTENU_PORTAIL" not in body(m) for m in INBOX),
      recips_p)
 
 # 2) API /v1 : reponse salarie (auteur_type=demandeur) sur ticket non assigne -> tous les comptes IT actifs notifies
@@ -519,7 +519,7 @@ recips_v1 = {m["To"] for m in INBOX}
 show("/v1 : reponse demandeur sur ticket non assigne notifie les comptes IT actifs",
      s_tv1 == 200 and s_cv1 == 201 and {"it@exemple.test", "it2@exemple.test"} <= recips_v1
      and "it_off@exemple.test" not in recips_v1 and "rha@exemple.test" not in recips_v1
-     and all("Nouvelle reponse du salarie" in (m["Subject"] or "") and "SECRET_CONTENU_V1" not in body(m) for m in INBOX),
+     and all("Nouvelle r\u00e9ponse du salari\u00e9" in (m["Subject"] or "") and "SECRET_CONTENU_V1" not in body(m) for m in INBOX),
      recips_v1)
 
 # 3) API /v1 : ticket assigne a un compte IT actif -> seul l'assigne est notifie

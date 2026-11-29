@@ -65,7 +65,7 @@ test("Materiel : un envoi sans identifiant est refuse par l'interface et par le 
 
   const vide = await page.request.post("/api/assets", { headers: { "X-Kikan-Request": "1" }, data: {} });
   expect(vide.status()).toBe(422);
-  expect((await vide.json()).detail).toBe("Champs obligatoires manquants : type ; numero de serie ou identifiant interne");
+  expect((await vide.json()).detail).toBe("Champs obligatoires manquants : type ; numéro de série ou identifiant interne");
 });
 
 test("Materiel : le type vient en premier ; sans type, le focus va sur le type", async ({ page }) => {

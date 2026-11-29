@@ -81,7 +81,7 @@ S = filestore.SmbBackend
 expect("configuration normale (SMB 3 chiffre)", S, SMB, True)
 expect("mauvais mot de passe refuse, message clair", S, SMB, False, contains="authentification", KIKAN_SMB_PASSWORD="mauvais")
 expect("partage inexistant : refuse dans le delai (plus de blocage)", S, SMB, False, max_seconds=16, KIKAN_SMB_SHARE="inexistant")
-expect("configuration incomplete refusee", S, SMB, False, contains="non configure", KIKAN_SMB_SERVER=None)
+expect("configuration incomplete refusee", S, SMB, False, contains="non configur\u00e9", KIKAN_SMB_SERVER=None)
 expect("chemin de base dangereux refuse", S, SMB, False, contains="invalide", KIKAN_SMB_PATH="../etc")
 expect("serveur inconnu refuse", S, SMB, False, max_seconds=16, KIKAN_SMB_SERVER="serveur-inexistant.invalid")
 # Apres un delai depasse, le backend doit rester utilisable (connexions reinitialisees).
@@ -90,7 +90,7 @@ expect("apres un echec, la configuration normale refonctionne", S, SMB, True)
 print("== WebDAV ==")
 W = filestore.WebDavBackend
 expect("configuration normale (HTTPS + autorite)", W, DAV, True)
-expect("HTTP sans autorisation explicite refuse", W, DAV, False, contains="http refuse", KIKAN_WEBDAV_URL="http://kikan-test-webdav:8443")
+expect("HTTP sans autorisation explicite refuse", W, DAV, False, contains="http refus\u00e9", KIKAN_WEBDAV_URL="http://kikan-test-webdav:8443")
 expect("mauvais mot de passe refuse", W, DAV, False, contains="401", KIKAN_WEBDAV_PASSWORD="mauvais")
 expect("certificat inconnu : message explicite", W, DAV, False, contains="certificat", KIKAN_WEBDAV_CA_BUNDLE=None)
 expect("ancienne option VERIFY_TLS=false ignoree : certificat inconnu toujours refuse", W, DAV, False,

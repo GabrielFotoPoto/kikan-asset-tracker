@@ -77,12 +77,12 @@ def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admi
     clean = lambda items: [" ".join(x.split()) for x in items if x.strip()]  # noqa: E731
     computers, phones = clean(data.types_computer), clean(data.types_phone)
     if {x.lower() for x in computers} & {x.lower() for x in phones}:
-        raise HTTPException(400, "Un type ne peut pas etre a la fois ordinateur et telephone")
+        raise HTTPException(400, "Un type ne peut pas être à la fois ordinateur et téléphone")
     if any("|" in x or len(x) > 100 for x in computers + phones):
         raise HTTPException(400, "Nom de type invalide")
     kikan_ids = {e.id for e in session.exec(select(Entite)).all()}
     if any(v not in kikan_ids for v in data.entites.values()) or (data.entite_kikan is not None and data.entite_kikan not in kikan_ids):
-        raise HTTPException(400, "Entite Kikan inconnue")
+        raise HTTPException(400, "Entité Kikan inconnue")
     if any(k not in glpi.CHAMPS_DEFAUT or v not in glpi.CHAMPS_GLPI for k, v in data.champs.items()):
         raise HTTPException(400, "Correspondance de champ invalide")
     values = {"glpi_champs": json.dumps(data.champs), "glpi_actif": "1" if data.actif else "0", "glpi_url": url, "glpi_verifier_cert": "1" if data.verifier_cert else "0",
@@ -100,7 +100,7 @@ def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admi
 def _ready(session: Session) -> glpi.GlpiConfig:
     cfg = glpi.load_config(session)
     if not cfg.actif:
-        raise HTTPException(409, "Le connecteur GLPI n'est pas active (Parametrage, Integrations)")
+        raise HTTPException(409, "Le connecteur GLPI n'est pas activé (Paramétrage, Intégrations)")
     return cfg
 
 
@@ -172,7 +172,7 @@ class ImportIn(BaseModel):
 @router.post("/import/appliquer")
 def import_apply(data: ImportIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     if not data.actifs and not data.salaries:
-        raise HTTPException(400, "Rien n'est selectionne")
+        raise HTTPException(400, "Rien n'est sélectionné")
     cfg, _, snap = _read(session)   # les donnees sont relues dans GLPI : le client ne fournit que le choix des elements
     outcome = glpi.import_apply(session, cfg, snap, [s.model_dump() for s in data.actifs], [s.model_dump() for s in data.salaries])
     _run(session, "import", admin, outcome)

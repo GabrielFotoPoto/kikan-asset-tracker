@@ -94,7 +94,7 @@ def test_hote_vide_sans_avis(hote):
 @pytest.mark.parametrize("hote", ["169.254.169.254", " 169.254.169.254 ", "[fe80::1]", "fe80::1%eth0", "0.0.0.0",  # nosec B104
                                   "[::ffff:169.254.169.254]"])
 def test_ip_interdite_refusee(hote):
-    assert probleme_hote(hote) == "Adresse de serveur non autorisee"
+    assert probleme_hote(hote) == "Adresse de serveur non autoris\u00e9e"
 
 
 @pytest.mark.parametrize("hote", ["10.0.0.5", " 192.168.1.10 ", "[2001:db8::1]", "127.0.0.1"])
@@ -112,7 +112,7 @@ def test_nom_vers_adresse_privee_accepte(monkeypatch):
 
 def test_nom_vers_adresse_interdite_refuse(monkeypatch):
     faux_dns(monkeypatch, "169.254.169.254")
-    assert probleme_hote("metadonnees.exemple.test") == "Adresse de serveur non autorisee (le nom pointe vers une adresse reservee)"
+    assert probleme_hote("metadonnees.exemple.test") == "Adresse de serveur non autoris\u00e9e (le nom pointe vers une adresse r\u00e9serv\u00e9e)"
 
 
 def test_une_seule_adresse_interdite_parmi_plusieurs_suffit(monkeypatch):

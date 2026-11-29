@@ -39,7 +39,7 @@ from ..scope import Scope, scope_dep, visible_user
 router = APIRouter(prefix="/parcours", tags=["parcours"], dependencies=[Depends(get_current_account)])
 
 FAIT, COURANTE, A_VENIR, SANS_OBJET = "fait", "courante", "a_venir", "sans_objet"
-DETAIL_ATTENTE_CLOTURE = "En attente de cloture"
+DETAIL_ATTENTE_CLOTURE = "En attente de clôture"
 
 
 def _charger_donnees_depart(session: Session, user_id: int):
@@ -112,10 +112,10 @@ def _construire_etat_depart(
 
 
 DETAILS_RESTITUTION = {
-    (False, False): "Aucun materiel",
-    (True, False): "Restitue (signe)",
-    (False, True): "Non restitue (constat)",
-    (True, True): "Restitue (signe) et non restitue (constat)",
+    (False, False): "Aucun matériel",
+    (True, False): "Restitué (signé)",
+    (False, True): "Non restitué (constat)",
+    (True, True): "Restitué (signé) et non restitué (constat)",
 }
 
 
@@ -126,34 +126,34 @@ def _detail_restitution(restitue: bool, non_restitue: bool) -> str:
 def _etapes_materiel_et_sortie(user: User, etat: EtatDepart) -> tuple[dict, dict, dict]:
     """Construit les etapes 2 (materiel), 3 (restitution) et 5 (sorti) lorsque le depart est declare."""
     if etat.nb_restants > 0:
-        mat_e = _etape("materiel", "Materiel a recuperer", "Automatique", FAIT, f"{etat.nb_restants} materiel(s) a recuperer")
+        mat_e = _etape("materiel", "Matériel à récupérer", "Automatique", FAIT, f"{etat.nb_restants} matériel(s) à récupérer")
         retard_jours = (
             (etat.today - user.date_sortie).days
             if (etat.statut_val == EmployeeStatus.en_depart.value and user.date_sortie and user.date_sortie < etat.today)
             else None
         )
-        detail_r = f"{etat.nb_restants} materiel(s) restant(s)"
+        detail_r = f"{etat.nb_restants} matériel(s) restant(s)"
         if retard_jours:
             detail_r += f" - en retard de {retard_jours} jour(s)"
-        restit_e = _etape("restitution", "Materiel recupere", "RH ou informatique", COURANTE, detail_r, retard_jours=retard_jours)
+        restit_e = _etape("restitution", "Matériel récupéré", "RH ou informatique", COURANTE, detail_r, retard_jours=retard_jours)
         sorti_e = _etape(
-            "sorti", "Salarie sorti", "Automatique",
+            "sorti", "Salarié sorti", "Automatique",
             FAIT if etat.est_sorti else A_VENIR,
             "Sorti" if etat.est_sorti else "En attente de restitution",
         )
         return mat_e, restit_e, sorti_e
 
     mat_e = (
-        _etape("materiel", "Materiel a recuperer", "Automatique", FAIT, "Liste etablie")
+        _etape("materiel", "Matériel à récupérer", "Automatique", FAIT, "Liste établie")
         if (etat.a_eu_restitution or etat.a_eu_non_restitue)
-        else _etape("materiel", "Materiel a recuperer", "Automatique", SANS_OBJET, "Aucun materiel detenu")
+        else _etape("materiel", "Matériel à récupérer", "Automatique", SANS_OBJET, "Aucun matériel détenu")
     )
     detail_restit = _detail_restitution(etat.a_eu_restitution, etat.a_eu_non_restitue)
-    restit_e = _etape("restitution", "Materiel recupere", "RH ou informatique", FAIT, detail_restit)
+    restit_e = _etape("restitution", "Matériel récupéré", "RH ou informatique", FAIT, detail_restit)
     sorti_e = (
-        _etape("sorti", "Salarie sorti", "Automatique", FAIT, "Sorti")
+        _etape("sorti", "Salarié sorti", "Automatique", FAIT, "Sorti")
         if etat.est_sorti
-        else _etape("sorti", "Salarie sorti", "Automatique", A_VENIR, DETAIL_ATTENTE_CLOTURE)
+        else _etape("sorti", "Salarié sorti", "Automatique", A_VENIR, DETAIL_ATTENTE_CLOTURE)
     )
     return mat_e, restit_e, sorti_e
 
@@ -162,24 +162,24 @@ def _etapes_depart(user: User, etat: EtatDepart) -> list[dict]:
     """Construit les 5 etapes communes (1 a 5) du parcours de depart."""
     if not etat.depart_declare:
         return [
-            _etape("depart", "Depart declare", "RH ou informatique", COURANTE, "Aucun depart declare"),
-            _etape("materiel", "Materiel a recuperer", "Automatique", A_VENIR,
-                   f"{etat.nb_restants} materiel(s) detenu(s)" if etat.nb_restants else "Aucun materiel detenu"),
-            _etape("restitution", "Materiel recupere", "RH ou informatique", A_VENIR, "En attente du depart"),
-            _etape("acces", "Acces applicatifs retires", "RH ou informatique", A_VENIR,
-                   f"{etat.nb_acces} acces a retirer" if etat.nb_acces else "Aucun acces actif"),
-            _etape("sorti", "Salarie sorti", "Automatique", A_VENIR, "En attente du depart"),
+            _etape("depart", "Départ déclaré", "RH ou informatique", COURANTE, "Aucun départ déclaré"),
+            _etape("materiel", "Matériel à récupérer", "Automatique", A_VENIR,
+                   f"{etat.nb_restants} matériel(s) détenu(s)" if etat.nb_restants else "Aucun matériel détenu"),
+            _etape("restitution", "Matériel récupéré", "RH ou informatique", A_VENIR, "En attente du départ"),
+            _etape("acces", "Accès applicatifs retirés", "RH ou informatique", A_VENIR,
+                   f"{etat.nb_acces} accès à retirer" if etat.nb_acces else "Aucun accès actif"),
+            _etape("sorti", "Salarié sorti", "Automatique", A_VENIR, "En attente du départ"),
         ]
 
     depart_e = _etape(
-        "depart", "Depart declare", "RH ou informatique", FAIT,
-        f"Sortie le {user.date_sortie.strftime('%d/%m/%Y')}" if user.date_sortie else "Depart declare",
+        "depart", "Départ déclaré", "RH ou informatique", FAIT,
+        f"Sortie le {user.date_sortie.strftime('%d/%m/%Y')}" if user.date_sortie else "Départ déclaré",
     )
     mat_e, restit_e, sorti_e = _etapes_materiel_et_sortie(user, etat)
     acces_e = _etape(
-        "acces", "Acces applicatifs retires", "RH ou informatique",
+        "acces", "Accès applicatifs retirés", "RH ou informatique",
         FAIT if etat.nb_acces == 0 else A_VENIR,
-        "Aucun acces actif" if etat.nb_acces == 0 else f"{etat.nb_acces} acces a retirer",
+        "Aucun accès actif" if etat.nb_acces == 0 else f"{etat.nb_acces} accès à retirer",
     )
     return [depart_e, mat_e, restit_e, acces_e, sorti_e]
 
@@ -187,9 +187,9 @@ def _etapes_depart(user: User, etat: EtatDepart) -> list[dict]:
 def _etape_purge(session: Session, user: User, today: date) -> dict:
     """Construit l'etape 6 (informative, toujours a_venir), reservee au role informatique."""
     if not user.date_sortie:
-        return _etape("purge", "Purge RGPD possible", "Informatique", A_VENIR, "Apres la date de sortie et la duree de retention")
+        return _etape("purge", "Purge RGPD possible", "Informatique", A_VENIR, "Après la date de sortie et la durée de rétention")
     date_purge = add_months(user.date_sortie, retention_mois(session))
-    prep = "depuis le" if date_purge <= today else "a partir du"
+    prep = "depuis le" if date_purge <= today else "à partir du"
     return _etape(
         "purge", "Purge RGPD possible", "Informatique", A_VENIR,
         f"Purge possible {prep} {date_purge.strftime('%d/%m/%Y')}",
@@ -211,7 +211,7 @@ def _prochaine_action(
             return {
                 "etape": cle,
                 "qui": "rh_ou_informatique",
-                "texte": "Declarer le depart du salarie.",
+                "texte": "Déclarer le départ du salarié.",
                 "vers": f"/sorties?user={user_id}",
                 "autorise": autorise,
             }
@@ -219,7 +219,7 @@ def _prochaine_action(
             return {
                 "etape": cle,
                 "qui": "rh_ou_informatique",
-                "texte": "Recuperer le materiel et faire signer la restitution.",
+                "texte": "Récupérer le matériel et faire signer la restitution.",
                 "vers": f"/signer/restitution/{user_id}",
                 "autorise": autorise,
             }
@@ -227,7 +227,7 @@ def _prochaine_action(
         return {
             "etape": "sorti",
             "qui": "rh_ou_informatique",
-            "texte": "Cloturer le depart du salarie.",
+            "texte": "Clôturer le départ du salarié.",
             "vers": None,
             "action_id": "cloturer_depart",
             "autorise": autorise,
@@ -244,13 +244,13 @@ def _journal_depart(
     """Construit le journal des faits dont la date est reellement stockee (jamais deduite de maj_le ou date_maj)."""
     journal = []
     for sig in sigs_restit:
-        journal.append({"quand": _iso(sig.horodatage), "texte": "Restitution signee et scellee"})
+        journal.append({"quand": _iso(sig.horodatage), "texte": "Restitution signée et scellée"})
     for sig in sigs_echange:
-        journal.append({"quand": _iso(sig.horodatage), "texte": "Echange signe et scelle"})
+        journal.append({"quand": _iso(sig.horodatage), "texte": "Échange signé et scellé"})
     for link, asset in retours:
-        journal.append({"quand": _iso(link.date_retour), "texte": f"Materiel restitue : {asset.type or 'materiel'}"})
+        journal.append({"quand": _iso(link.date_retour), "texte": f"Matériel restitué : {asset.type or 'matériel'}"})
     for link, asset in non_restitues:
-        journal.append({"quand": _iso(link.non_restitue_le), "texte": f"Constat de non-restitution : {asset.type or 'materiel'}"})
+        journal.append({"quand": _iso(link.non_restitue_le), "texte": f"Constat de non-restitution : {asset.type or 'matériel'}"})
     return sorted((j for j in journal if j["quand"]), key=lambda j: j["quand"], reverse=True)[:12]
 
 
@@ -270,9 +270,9 @@ def _reserves_depart(etat: EtatDepart, nb_non_restitues: int) -> list[str]:
         return []
     reserves = []
     if etat.nb_acces > 0:
-        reserves.append(f"{etat.nb_acces} acces a retirer")
+        reserves.append(f"{etat.nb_acces} accès à retirer")
     if etat.a_eu_non_restitue:
-        reserves.append(f"{nb_non_restitues} materiel(s) non restitue(s)")
+        reserves.append(f"{nb_non_restitues} matériel(s) non restitué(s)")
     return reserves
 
 

@@ -79,7 +79,7 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
               session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     """Rapport "qui a acces a quoi", dans le perimetre (filtres : entite, application ; export CSV ou Excel)."""
     if entite_id is not None and not scope.allows(entite_id):
-        raise HTTPException(404, "Entite introuvable")
+        raise HTTPException(404, "Entité introuvable")
     rows = revue_acces.acces(session, scope, entite_id, application_id)
     jour = date.today().isoformat()
     if format == "csv":
@@ -103,7 +103,7 @@ def _perimetre_libelle(perimetre: dict | None, complete: bool, entites: dict, ap
     """Chaine vide pour une revue complete ; sinon les applications et entites retenues, par exemple : ERP, toutes entites."""
     perimetre = perimetre or {}
     apps = ", ".join(applications.get(i, f"#{i}") for i in perimetre.get("applications", [])) or "toutes applications"
-    ents = ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entites"
+    ents = ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entités"
     return "" if complete else f"{apps}, {ents}"
 
 
@@ -192,11 +192,11 @@ def post_cloturer(revue_id: int, session: Session = Depends(get_session), accoun
 def get_rapport(revue_id: int, session: Session = Depends(get_session)):
     r = _revue(session, revue_id)
     if not r.rapport_ref:
-        raise HTTPException(404, "Le rapport n'existe qu'une fois la revue cloturee")
+        raise HTTPException(404, "Le rapport n'existe qu'une fois la revue clôturée")
     try:
         data = filestore.read_document(r.rapport_ref)
     except filestore.StorageError as exc:
-        raise HTTPException(503, f"Rapport momentanement indisponible : {exc}") from exc
+        raise HTTPException(503, f"Rapport momentanément indisponible : {exc}") from exc
     if filestore.sha256_hex(data) != r.rapport_empreinte:
-        raise HTTPException(409, "Le rapport stocke ne correspond plus a son empreinte : document altere")
+        raise HTTPException(409, "Le rapport stocké ne correspond plus à son empreinte : document altéré")
     return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{r.id}.pdf"'})

@@ -35,7 +35,7 @@ def test_borne_accepte_jusqu_a_la_limite_et_rend_la_valeur(valeur):
 
 
 def test_borne_refuse_au_dela_de_la_limite():
-    with pytest.raises(ValueError, match=r"^nom : 5 caracteres maximum$"):
+    with pytest.raises(ValueError, match=r"^nom : 5 caract\u00e8res maximum$"):
         _borne("abcdef", "nom", LIMITES)
 
 
@@ -63,7 +63,7 @@ def test_borne_limite_nulle_ou_absente_ne_borne_pas(limite):
 
 def test_salarie_nom_a_200_caracteres_maximum():
     assert len(UserBase(nom="N" * 200, prenom="Camille").nom) == 200
-    with pytest.raises(ValidationError, match="nom : 200 caracteres maximum"):
+    with pytest.raises(ValidationError, match="nom : 200 caract\u00e8res maximum"):
         UserBase(nom="N" * 201, prenom="Camille")
 
 
@@ -71,7 +71,7 @@ def test_salarie_nom_a_200_caracteres_maximum():
 def test_salarie_bornes_des_autres_champs(champ, limite):
     valeurs = {"nom": "Martin", "prenom": "Camille"}
     assert getattr(UserBase(**{**valeurs, champ: "a" * limite}), champ) == "a" * limite
-    with pytest.raises(ValidationError, match=f"{champ} : {limite} caracteres maximum"):
+    with pytest.raises(ValidationError, match=f"{champ} : {limite} caract\u00e8res maximum"):
         UserBase(**{**valeurs, champ: "a" * (limite + 1)})
 
 
@@ -84,11 +84,11 @@ def test_salarie_acronyme_normalise_ou_refuse():
 
 def test_entite_code_a_50_caracteres_maximum():
     assert EntiteBase(code="C" * 50, nom="Filiale fictive").code == "C" * 50
-    with pytest.raises(ValidationError, match="code : 50 caracteres maximum"):
+    with pytest.raises(ValidationError, match="code : 50 caract\u00e8res maximum"):
         EntiteBase(code="C" * 51, nom="Filiale fictive")
 
 
 def test_application_description_a_2000_caracteres_maximum():
     assert len(ApplicationBase(nom="Appli fictive", description="d" * 2000).description) == 2000
-    with pytest.raises(ValidationError, match="description : 2000 caracteres maximum"):
+    with pytest.raises(ValidationError, match="description : 2000 caract\u00e8res maximum"):
         ApplicationBase(nom="Appli fictive", description="d" * 2001)

@@ -83,13 +83,13 @@ def resolve_entite(session: Session, scope: Scope, item: dict) -> tuple[int | No
     elif item.get("entite_code"):
         entite = session.exec(select(Entite).where(Entite.code == item["entite_code"])).first()
     if (item.get("entite_id") is not None or item.get("entite_code")) and entite is None:
-        return None, "Entite inconnue"
+        return None, "Entité inconnue"
     if entite is not None:
         if not scope.allows(entite.id):
-            return None, "Entite hors perimetre"
+            return None, "Entité hors périmètre"
         return entite.id, None
     if not scope.globale:
-        return None, "Une entite est requise"
+        return None, "Une entité est requise"
     return None, None
 
 
@@ -120,8 +120,8 @@ def _canon_asset_values(session: Session, item: dict) -> dict:
 HORS_REFERENTIEL = "Valeur hors referentiel : "
 # Refus d'unicite : meme texte que la valeur soit prise dans le perimetre de l'appelant ou ailleurs, sans id ni entite de
 # l'element existant ; un message different selon l'entite revelerait ou se trouve la fiche.
-DEJA_UTILISE = {"numero_serie": "Numero de serie deja utilise", "identifiant_interne": "Identifiant interne deja utilise",
-                "matricule": "Matricule deja utilise", "email": "E-mail deja utilise"}
+DEJA_UTILISE = {"numero_serie": "Numéro de série déjà utilisé", "identifiant_interne": "Identifiant interne déjà utilisé",
+                "matricule": "Matricule déjà utilisé", "email": "E-mail déjà utilisé"}
 
 
 def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, allow_update: bool = True, strict: bool = False) -> dict:
@@ -144,11 +144,11 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
     if link is not None:
         asset = session.get(Asset, link.kikan_id)
         if asset is None or not scope.allows(asset.entite_id):
-            return _result(ext, "refuse", message="Element hors perimetre")
+            return _result(ext, "refuse", message="Élément hors périmètre")
         if not allow_update:
             return _result(ext, "inchange", asset.id)
         if link.empreinte and link.empreinte != asset_fp(asset):
-            return _result(ext, "conflit", asset.id, "Modifie dans Kikan depuis la derniere synchronisation : non ecrase")
+            return _result(ext, "conflit", asset.id, "Modifié dans Kikan depuis la dernière synchronisation : non écrasé")
         changes = {f: v for f, v in values.items() if v is not None and getattr(asset, f) != v}
         if entite_id is not None and asset.entite_id != entite_id:
             changes["entite_id"] = entite_id
@@ -176,10 +176,10 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
             return _result(ext, "refuse", message=DEJA_UTILISE["numero_serie"])
         other = link_of(session, systeme, "asset", found.id)
         if other is not None:
-            return _result(ext, "conflit", found.id, f"Ce numero de serie est deja lie a l'identifiant externe {other.externe_id}")
+            return _result(ext, "conflit", found.id, f"Ce numéro de série est déjà lié à l'identifiant externe {other.externe_id}")
         session.add(ExternalLink(systeme=systeme, objet="asset", kikan_id=found.id, externe_id=ext, empreinte=asset_fp(found)))
         session.flush()
-        return _result(ext, "lie", found.id, "Materiel existant (meme numero de serie) : lie sans modification")
+        return _result(ext, "lie", found.id, "Matériel existant (même numéro de série) : lié sans modification")
     interne = values["identifiant_interne"]
     if interne and session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == interne.lower())).first():
         return _result(ext, "refuse", message=DEJA_UTILISE["identifiant_interne"])
@@ -282,18 +282,18 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
         if how == "nom":
             user = None
         else:
-            return _result(ext, "refuse", message=DEJA_UTILISE.get(how, "Element hors perimetre"))
+            return _result(ext, "refuse", message=DEJA_UTILISE.get(how, "Élément hors périmètre"))
     if user is not None and how == "nom":
         choix = item.get("homonyme")  # decision explicite de l'appelant : "lier" a la fiche existante ou "creer" un homonyme
         if choix == "creer":
             user = None
         elif choix != "lier" and not link_by_name:
-            return _result(ext, "conflit", user.id, "Un salarie porte deja ce nom et ce prenom : choisissez homonyme = lier ou creer")
+            return _result(ext, "conflit", user.id, "Un salarié porte déjà ce nom et ce prénom : choisissez homonyme = lier ou créer")
     if user is not None:
         if link is None:
             other = link_of(session, systeme, "user", user.id)
             if other is not None:
-                return _result(ext, "conflit", user.id, f"Ce salarie est deja lie a l'identifiant externe {other.externe_id}")
+                return _result(ext, "conflit", user.id, f"Ce salarié est déjà lié à l'identifiant externe {other.externe_id}")
             session.add(ExternalLink(systeme=systeme, objet="user", kikan_id=user.id, externe_id=ext))
         filled, ignored = _fill_user(session, user, item, entite_id, code_poste)
         ignored = poste_ignore + ignored
@@ -301,13 +301,13 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
         if link is None and filled:
             status = "lie"
         session.flush()
-        msg = ("Salarie existant (" + (how or "") + ") lie ; champs completes : " + ", ".join(filled)) if link is None and filled else None
+        msg = ("Salarié existant (" + (how or "") + ") lié ; champs complétés : " + ", ".join(filled)) if link is None and filled else None
         return _result(ext, status, user.id, msg, ignored)
     if not create:
-        return _result(ext, "refuse", message="Creation non autorisee")
+        return _result(ext, "refuse", message="Création non autorisée")
     nom, prenom = clean(item.get("nom")), clean(item.get("prenom"))
     if not nom or not prenom:
-        return _result(ext, "refuse", message="Nom et prenom requis")
+        return _result(ext, "refuse", message="Nom et prénom requis")
     arrivee = item.get("date_arrivee") if isinstance(item.get("date_arrivee"), date) else None
     service = canonical_service(session, clean(item.get("service"), 100))
     user = User(matricule=clean(item.get("matricule"), 50), nom=nom, prenom=prenom, email=clean(item.get("email")), service=service,

@@ -191,7 +191,7 @@ def _validate_hosts(hosts: list[str], *, expose_detail: bool = False) -> list[st
         err = netguard.probleme_hote(h)
         if err:
             if expose_detail:
-                raise HTTPException(400, f"Hote LDAP refuse ({h}) : {err}")
+                raise HTTPException(400, f"Hote LDAP refusé ({h}) : {err}")
             log.warning("Hote LDAP refuse par netguard : %s", err)
             continue
         valid.append(h)
@@ -278,7 +278,7 @@ def test_connection() -> dict:
     """Teste la connexion de service (bind + lecture base DN) sans jamais exposer le secret."""
     summary = config_summary()
     if not summary["configure"]:
-        raise HTTPException(409, "Configuration LDAP incomplete : " + ", ".join(summary["manque"]))
+        raise HTTPException(409, "Configuration LDAP incomplète : " + ", ".join(summary["manque"]))
     hosts = _validate_hosts(summary["hosts"], expose_detail=True)
     base_dn = _base_dn()
     last_err = "injoignable"
@@ -287,7 +287,7 @@ def test_connection() -> dict:
         try:
             conn = _open_connection(host, _bind_dn(), _bind_password())
             if not conn.bound:
-                last_err = "bind compte de service refuse"
+                last_err = "bind compte de service refusé"
                 continue
             ok = conn.search(search_base=base_dn, search_filter="(objectClass=*)", search_scope=BASE, attributes=["dn"])
             if not ok:
@@ -302,7 +302,7 @@ def test_connection() -> dict:
                     conn.unbind()
                 except Exception:  # noqa: BLE001
                     pass
-    raise HTTPException(502, f"Annuaire LDAP injoignable ou refuse ({last_err})")
+    raise HTTPException(502, f"Annuaire LDAP injoignable ou refusé ({last_err})")
 
 
 def authenticate(

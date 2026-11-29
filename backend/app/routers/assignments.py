@@ -99,7 +99,7 @@ def _destinataire_remise(session: Session, scope: Scope, user_id: int) -> User:
     user = visible_user(session, scope, user_id)
     session.exec(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)).first()
     if user.statut == EmployeeStatus.sorti:
-        raise HTTPException(409, "Ce salarie est sorti : aucun materiel ne peut lui etre remis")
+        raise HTTPException(409, "Ce salarié est sorti : aucun matériel ne peut lui être remis")
     return user
 
 
@@ -111,9 +111,9 @@ def create_assignment(data: AssignmentCreate, session: Session = Depends(get_ses
     for bid in dict.fromkeys(data.besoin_ids):  # verifie les besoins avant de creer quoi que ce soit
         b = session.get(Besoin, bid)
         if not b or b.user_id != user.id:
-            raise HTTPException(400, "Besoin inconnu ou d'un autre salarie")
+            raise HTTPException(400, "Besoin inconnu ou d'un autre salarié")
         if b.statut not in OUVERTS:
-            raise HTTPException(409, f"Le besoin {bid} est deja clos")
+            raise HTTPException(409, f"Le besoin {bid} est déjà clos")
     if not data.asset_ids:
         raise HTTPException(400, "Au moins un actif est requis")
 
@@ -127,19 +127,19 @@ def create_assignment(data: AssignmentCreate, session: Session = Depends(get_ses
         if not asset:
             raise HTTPException(404, f"Actif {aid} introuvable")
         if asset.statut == AssetStatus.affecte:
-            raise HTTPException(409, f"Actif {aid} deja affecte")
+            raise HTTPException(409, f"Actif {aid} déjà affecté")
         if asset.statut == AssetStatus.reforme:
-            raise HTTPException(409, f"Actif {aid} reforme : il ne peut pas etre remis")
+            raise HTTPException(409, f"Actif {aid} réformé : il ne peut pas être remis")
         if asset.statut == AssetStatus.non_restitue:
             etiq = asset.identifiant_interne if (scope.allows(asset.entite_id) and asset.identifiant_interne) else "selectionne"
-            raise HTTPException(409, f"Materiel {etiq} non restitue : il ne peut pas etre remis")
+            raise HTTPException(409, f"Matériel {etiq} non restitué : il ne peut pas être remis")
         assets.append(asset)
 
     policy_id = None
     if data.policy_id is not None:
         chosen = session.get(Policy, data.policy_id)
         if not chosen or chosen.statut != "active" or not chosen.fichier_ref:
-            raise HTTPException(400, "Charte inconnue ou archivee")
+            raise HTTPException(400, "Charte inconnue ou archivée")
         policy_id = chosen.id
     elif not data.sans_charte:
         applicable = resolve_policy(session, user.entite_id)  # entite, parents, puis charte globale
@@ -224,7 +224,7 @@ def detenteur(asset_id: int, session: Session = Depends(get_session), scope: Sco
                AssignmentAsset.date_retour.is_(None))
     ).first()
     if row is None or not scope.allows(row[1]) or not scope.allows(row[0].entite_id):
-        raise HTTPException(404, "Ce materiel n'est detenu par aucun salarie")
+        raise HTTPException(404, "Ce matériel n'est détenu par aucun salarié")
     user = row[0]
     return {"user_id": user.id, "salarie": f"{user.prenom} {user.nom}".strip()}
 
@@ -257,26 +257,26 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
     et scelle, un seul numero. Tout ou rien : rien ne change tant que la signature n'est pas enregistree."""
     user = visible_user(session, scope, data.user_id)
     if user.statut != EmployeeStatus.actif:
-        raise HTTPException(409, "L'echange concerne un salarie en poste (statut actif)")
+        raise HTTPException(409, "L'échange concerne un salarié en poste (statut actif)")
 
     nouveaux_ids = list(dict.fromkeys(data.nouveaux_ids))
     destinations: dict[int, str] = {}
     for ancien in data.anciens:
         if destinations.setdefault(ancien.asset_id, ancien.destination) != ancien.destination:
-            raise HTTPException(400, f"Deux devenirs differents pour le materiel {ancien.asset_id}")
+            raise HTTPException(400, f"Deux devenirs différents pour le matériel {ancien.asset_id}")
     if set(nouveaux_ids) & set(destinations):
-        raise HTTPException(400, "Un meme materiel ne peut pas etre remis et restitue dans le meme echange")
+        raise HTTPException(400, "Un même matériel ne peut pas être remis et restitué dans le même échange")
     for bid in dict.fromkeys(data.besoin_ids):  # verifie les besoins avant de modifier quoi que ce soit
         b = session.get(Besoin, bid)
         if not b or b.user_id != user.id:
-            raise HTTPException(400, "Besoin inconnu ou d'un autre salarie")
+            raise HTTPException(400, "Besoin inconnu ou d'un autre salarié")
         if b.statut not in OUVERTS:
-            raise HTTPException(409, f"Le besoin {bid} est deja clos")
+            raise HTTPException(409, f"Le besoin {bid} est déjà clos")
 
     # Verrous : le salarie d'abord, puis tout le materiel concerne dans l'ordre des identifiants (pas d'interblocage).
     session.exec(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)).first()
     if user.statut != EmployeeStatus.actif:  # relu apres le verrou : un depart enregistre entre-temps est vu
-        raise HTTPException(409, "L'echange concerne un salarie en poste (statut actif)")
+        raise HTTPException(409, "L'échange concerne un salarié en poste (statut actif)")
     ids = sorted(set(nouveaux_ids) | set(destinations))
     locked = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(ids)).order_by(Asset.id).with_for_update()).all()}
     nouveaux: list[Asset] = []
@@ -285,12 +285,12 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         if not asset:
             raise HTTPException(404, f"Actif {aid} introuvable")
         if asset.statut == AssetStatus.affecte:
-            raise HTTPException(409, f"Actif {aid} deja affecte")
+            raise HTTPException(409, f"Actif {aid} déjà affecté")
         if asset.statut == AssetStatus.reforme:
-            raise HTTPException(409, f"Actif {aid} reforme : il ne peut pas etre remis")
+            raise HTTPException(409, f"Actif {aid} réformé : il ne peut pas être remis")
         if asset.statut == AssetStatus.non_restitue:
             etiq = asset.identifiant_interne if (scope.allows(asset.entite_id) and asset.identifiant_interne) else "selectionne"
-            raise HTTPException(409, f"Materiel {etiq} non restitue : il ne peut pas etre remis")
+            raise HTTPException(409, f"Matériel {etiq} non restitué : il ne peut pas être remis")
         nouveaux.append(asset)
     detenus = _detenus(session, user.id)
     anciens: list[Asset] = []
@@ -298,7 +298,7 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         if aid not in locked:
             raise HTTPException(404, f"Actif {aid} introuvable")
         if aid not in detenus:
-            raise HTTPException(409, f"Le materiel {aid} n'est pas detenu par ce salarie")
+            raise HTTPException(409, f"Le matériel {aid} n'est pas détenu par ce salarié")
         anciens.append(locked[aid])
 
     policy = None
@@ -306,11 +306,11 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         if data.policy_id is not None:
             policy = session.get(Policy, data.policy_id)
             if not policy or policy.statut != "active" or not policy.fichier_ref:
-                raise HTTPException(400, "Charte inconnue ou archivee")
+                raise HTTPException(400, "Charte inconnue ou archivée")
         else:
             policy = resolve_policy(session, user.entite_id)
             if not policy:
-                raise HTTPException(400, "Aucune charte ne s'applique a ce salarie")
+                raise HTTPException(400, "Aucune charte ne s'applique à ce salarié")
     try:
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
@@ -324,7 +324,7 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         acces_items = acces_remise.snapshot(session, user.id)
         acces_fp = acces_remise.fingerprint(acces_items)
         if data.acces_empreinte and data.acces_empreinte != acces_fp:
-            raise HTTPException(409, "Les acces applicatifs ont change depuis l'affichage : rechargez l'ecran avant de signer")
+            raise HTTPException(409, "Les accès applicatifs ont changé depuis l'affichage : rechargez l'écran avant de signer")
 
     now = datetime.utcnow()
     assignment = Assignment(user_id=user.id, policy_id=policy.id if policy else None, cree_par=account.username,
@@ -347,7 +347,7 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
             # Remis en stock, l'ancien materiel vient d'etre remplace : son echeance ne doit pas le faire reapparaitre
             # comme a renouveler (rendu et reforme en sortent deja). La trace va dans l'historique des reports.
             session.add(EcheanceReport(asset_id=asset.id, ancienne=asset.echeance_renouvellement, nouvelle=None,
-                                       motif="Echange de materiel : remis en stock", par=account.username))
+                                       motif="Échange de matériel : remis en stock", par=account.username))
             asset.echeance_renouvellement = None
         session.add(asset)
         for link in detenus[asset.id][1]:
@@ -375,13 +375,13 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         policy_text=policy.texte if policy and not charte_pdf else None,
         charte_info={"titre": policy.titre, "version": policy.version, "sha256": policy.sha256,
                      "nb_pages": policy.nb_pages} if charte_pdf else None,
-        title="Accuse d'echange de materiel", kind="echange",
+        title="Accusé d'échange de matériel", kind="echange",
         signature_png=signature_png, signataire=signataire, temoin=account.username, signed_at=now,
         template=template, acces=acces_items,
     )
     if charte_pdf:
         pdf = append_annex(pdf, charte_pdf)
-    sealed = seal_pdf(pdf, reason="Echange de materiel", name=signataire)
+    sealed = seal_pdf(pdf, reason="Échange de matériel", name=signataire)
     reference = store_document(nom_document(session, user, now), sealed,
                                meta_for("Echange", heure_locale(now).year, assignment.id, entite, user, now))
     signature = Signature(
@@ -494,7 +494,7 @@ def sign_assignment(
     # Verrou sur l'affectation : une seconde validation simultanee attend la fin de la premiere, puis recoit 409.
     session.exec(select(Assignment).where(Assignment.id == assignment_id).with_for_update()).first()
     if _already_signed(session, assignment_id):
-        raise HTTPException(409, "Cette remise est deja signee")
+        raise HTTPException(409, "Cette remise est déjà signée")
     try:
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
@@ -526,7 +526,7 @@ def sign_assignment(
         acces_items = acces_remise.snapshot(session, user.id)
         acces_fp = acces_remise.fingerprint(acces_items)
         if data.acces_empreinte and data.acces_empreinte != acces_fp:
-            raise HTTPException(409, "Les acces applicatifs ont change depuis l'affichage : rechargez l'ecran avant de signer")
+            raise HTTPException(409, "Les accès applicatifs ont changé depuis l'affichage : rechargez l'écran avant de signer")
     now = datetime.utcnow()
     pdf = build_receipt(
         user=user_d,
@@ -545,7 +545,7 @@ def sign_assignment(
     )
     if charte_pdf:
         pdf = append_annex(pdf, charte_pdf)
-    sealed = seal_pdf(pdf, reason="Remise de materiel", name=signataire)
+    sealed = seal_pdf(pdf, reason="Remise de matériel", name=signataire)
     empreinte = hashlib.sha256(sealed).hexdigest()
 
     # Rangement par annee (AAAA/...) sur le stockage actif (volume, partage SMB ou WebDAV).
@@ -597,12 +597,12 @@ def get_document(assignment_id: int, type: str = Query("remise", pattern="^(remi
 
     sig = next((x for x in sigs if kind(x) == type), None)
     if not sig or not sig.ged_reference:
-        raise HTTPException(404, "Document scelle introuvable")
+        raise HTTPException(404, "Document scellé introuvable")
     data = read_document(sig.ged_reference)
     # Detection d'alteration du stockage : l'empreinte enregistree a la signature doit correspondre.
     if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
         audit("systeme", "document_altere", target=sig.ged_reference, status=500)
-        raise HTTPException(500, "Integrite du document non verifiee (empreinte differente)")
+        raise HTTPException(500, "Intégrité du document non vérifiée (empreinte différente)")
     # Nom propose au telechargement : celui du fichier range (AAAA_MM_JJ_NOM_PRENOM_ACR_NNN.pdf), sinon l'ancien nom.
     stored = sig.ged_reference.rsplit("/", 1)[-1]
     filename = stored if re.fullmatch(r"[A-Za-z0-9_.\-]+\.pdf", stored) else f"{type}_{assignment_id}.pdf"

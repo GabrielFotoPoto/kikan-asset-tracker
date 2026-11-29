@@ -279,7 +279,7 @@ refused("bombe XML (entites imbriquees) refusee", rewrite_zip(good, edit={"xl/wo
 show("   ... refusee rapidement", time.time() - t0 < 10, f"{time.time() - t0:.1f} s")
 refused("feuille vide", wb_bytes([]), needle="vide")
 refused("en-tetes seuls, aucune ligne de donnees", wb_bytes([["code", "nom"]]), needle="aucune ligne")
-refused("premiere ligne sans en-tetes", wb_bytes([[None, None], ["a", "b"]]), needle="en-tetes")
+refused("premiere ligne sans en-tetes", wb_bytes([[None, None], ["a", "b"]]), needle="en-t\u00eates")
 big = wb_bytes([["code", "nom"]] + [[f"ZZXL-N{i}", "n"] for i in range(20001)])
 s, r = sim("entites", big)
 show("plus de 20000 lignes -> 413", s == 413, f"HTTP {s}")

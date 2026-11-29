@@ -105,7 +105,7 @@ def restreindre_entite(session: Session, scope: Scope, entite_id: int | None) ->
         return scope, None
     entite = session.get(Entite, entite_id)
     if not entite or not scope.allows(entite_id):
-        raise HTTPException(404, "Entite introuvable")
+        raise HTTPException(404, "Entité introuvable")
     choisie = expand_scope(session, {entite_id})
     return (choisie if scope.globale else Scope(False, scope.ids & choisie.ids)), entite
 
@@ -140,10 +140,10 @@ def visible_assignment(session: Session, scope: Scope, assignment_id: int) -> As
     return assignment
 
 
-HORS_PERIMETRE = "Entite hors de votre perimetre"
+HORS_PERIMETRE = "Entité hors de votre périmètre"
 
 
 def require_in_scope(scope: Scope, entite_id: int | None) -> None:
     """Ecriture : l'entite demandee doit etre dans la portee (403 : la requete nomme elle-meme l'entite)."""
     if not scope.allows(entite_id):
-        raise HTTPException(403, HORS_PERIMETRE if entite_id is not None else "Une entite de votre perimetre est requise")
+        raise HTTPException(403, HORS_PERIMETRE if entite_id is not None else "Une entité de votre périmètre est requise")

@@ -117,17 +117,17 @@ def _check_asset(session: Session, data: AssetBase, own_id: int | None) -> None:
     refus = regles_materiel.message_refus(data)
     if refus:
         raise HTTPException(422, refus)
-    taken(session, Asset, Asset.numero_serie, data.numero_serie, own_id, "Numero de serie")
+    taken(session, Asset, Asset.numero_serie, data.numero_serie, own_id, "Numéro de série")
     taken(session, Asset, Asset.identifiant_interne, data.identifiant_interne, own_id, "Identifiant interne")
     if data.entite_id is not None and not session.get(Entite, data.entite_id):
-        raise HTTPException(400, "Entite inconnue")
+        raise HTTPException(400, "Entité inconnue")
 
 
 @router.post("", response_model=Asset, status_code=201)
 def create_asset(data: AssetBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     require_in_scope(scope, data.entite_id)
     if data.statut in (AssetStatus.affecte, AssetStatus.rendu, AssetStatus.non_restitue):
-        raise HTTPException(409, "Le statut affecte, rendu ou non restitue s'obtient par les parcours dedies")
+        raise HTTPException(409, "Le statut affecté, rendu ou non restitué s'obtient par les parcours dédiés")
     _check_asset(session, data, None)
     data.type = canonical_type(session, data.type)
     _canonical_names(session, data)
@@ -166,11 +166,11 @@ def update_asset(
     # Les statuts affecte, rendu et non restitue viennent des parcours dedies, pas d'une saisie manuelle.
     if new["statut"] != obj.statut:
         if obj.statut == AssetStatus.affecte:
-            raise HTTPException(409, "Cet actif est affecte : il se libere par la restitution du salarie")
+            raise HTTPException(409, "Cet actif est affecté : il se libère par la restitution du salarié")
         if obj.statut == AssetStatus.non_restitue:
-            raise HTTPException(409, "Cet actif est non restitue : son statut ne peut pas etre modifie manuellement")
+            raise HTTPException(409, "Cet actif est non restitué : son statut ne peut pas être modifié manuellement")
         if new["statut"] in (AssetStatus.affecte, AssetStatus.rendu, AssetStatus.non_restitue):
-            raise HTTPException(409, "Le statut affecte, rendu ou non restitue s'obtient par les parcours dedies")
+            raise HTTPException(409, "Le statut affecté, rendu ou non restitué s'obtient par les parcours dédiés")
     fields = changed_fields(obj, new)
     for key, value in new.items():
         setattr(obj, key, value)
@@ -210,11 +210,11 @@ def reform_assets_batch(
         if not obj or not scope.allows(obj.entite_id):
             refuses.append({"id": asset_id, "raison": "Actif introuvable"})
         elif obj.statut == AssetStatus.affecte:
-            refuses.append({"id": asset_id, "raison": "Affecte : il se libere par la restitution du salarie", "identifiant": obj.identifiant_interne})
+            refuses.append({"id": asset_id, "raison": "Affecté : il se libère par la restitution du salarié", "identifiant": obj.identifiant_interne})
         elif obj.statut == AssetStatus.reforme:
-            refuses.append({"id": asset_id, "raison": "Deja reforme", "identifiant": obj.identifiant_interne})
+            refuses.append({"id": asset_id, "raison": "Déjà réformé", "identifiant": obj.identifiant_interne})
         elif obj.statut == AssetStatus.non_restitue:
-            refuses.append({"id": asset_id, "raison": "Non restitue : son statut est fige", "identifiant": obj.identifiant_interne})
+            refuses.append({"id": asset_id, "raison": "Non restitué : son statut est figé", "identifiant": obj.identifiant_interne})
         else:
             reformables.append(obj)
     ids_ok = [o.id for o in reformables]
@@ -262,8 +262,8 @@ def delete_assets_batch(
         if not obj or not scope.allows(obj.entite_id):
             refuses.append({"id": asset_id, "raison": "Actif introuvable"})
         elif count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id):
-            raison = ("Non restitue : conserve dans l'inventaire" if obj.statut == AssetStatus.non_restitue
-                      else "Deja remis : passez-le au statut reforme")
+            raison = ("Non restitué : conservé dans l'inventaire" if obj.statut == AssetStatus.non_restitue
+                      else "Déjà remis : passez-le au statut réformé")
             refuses.append({"id": asset_id, "raison": raison, "identifiant": obj.identifiant_interne})
         else:
             supprimables.append(obj)
@@ -296,8 +296,8 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
     refuse_delete(
         "cet actif",
         {"affectation(s)": count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)},
-        ("Un materiel non restitue se conserve dans l'inventaire (son statut est fige)." if obj.statut == AssetStatus.non_restitue
-         else "Un actif deja remis se conserve : passez-le au statut reforme."),
+        ("Un matériel non restitué se conserve dans l'inventaire (son statut est figé)." if obj.statut == AssetStatus.non_restitue
+         else "Un actif déjà remis se conserve : passez-le au statut réformé."),
     )
     for report in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id == obj.id)).all():
         session.delete(report)   # l'historique des reports d'echeance d'un actif jamais remis part avec lui

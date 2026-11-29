@@ -127,7 +127,7 @@ def test_ac_expiree(pki):
     expiree = _certificat("AC Intermediaire ZZ", pki["cle_inter"], "AC Racine ZZ", pki["cle_racine"], ac=True,
                           debut=MAINTENANT - 400 * UN_JOUR, fin=MAINTENANT - UN_JOUR)
     etat = signing.analyser_chaine(pki["sceau"], _pem(expiree, pki["racine"]), MAINTENANT)
-    assert etat.etat == "invalide" and "periode de validite" in etat.message
+    assert etat.etat == "invalide" and "p\u00e9riode de validit\u00e9" in etat.message
 
 
 @pytest.mark.parametrize("contenu", [b"", b"ceci n'est pas un certificat", b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"])
@@ -140,14 +140,14 @@ def test_cle_privee_refusee_sans_la_citer(pki):
     cle_pem = pki["cle_sceau"].private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                              serialization.NoEncryption())
     etat = signing.analyser_chaine(pki["sceau"], _pem(pki["inter"]) + cle_pem, MAINTENANT)
-    assert etat.etat == "invalide" and "cle privee" in etat.message
+    assert etat.etat == "invalide" and "cl\u00e9 priv\u00e9e" in etat.message
     assert "BEGIN" not in etat.message and cle_pem.decode()[40:80] not in etat.message
 
 
 def test_certificat_auto_signe_avec_chaine(pki):
     auto = _certificat("Kikan Seal", _cle())
     etat = signing.analyser_chaine(auto, _pem(pki["racine"]), MAINTENANT)
-    assert etat.etat == "invalide" and "auto-signe" in etat.message
+    assert etat.etat == "invalide" and "auto-sign\u00e9" in etat.message
 
 
 # --- etat_chaine et seal_pdf : dossier de certificats temporaire ---

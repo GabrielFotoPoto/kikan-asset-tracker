@@ -48,7 +48,7 @@ def champs_manquants(data: Saisie) -> list[str]:
     if not _rempli(data.type):
         manquants.append("type")
     if not any(_rempli(getattr(data, champ)) for champ in ACTIONNABLES):
-        manquants.append("numero de serie ou identifiant interne")
+        manquants.append("numéro de série ou identifiant interne")
     return manquants
 
 

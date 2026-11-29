@@ -36,8 +36,8 @@ from .models import Account
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.reset_admin", description=__doc__.split("\n")[0])
-    parser.add_argument("identifiant", help="identifiant du compte (insensible a la casse)")
-    parser.add_argument("--activer", action="store_true", help="reactive aussi le compte s'il est desactive")
+    parser.add_argument("identifiant", help="identifiant du compte (insensible à la casse)")
+    parser.add_argument("--activer", action="store_true", help="réactive aussi le compte s'il est désactivé")
     args = parser.parse_args(argv)
     with Session(engine) as session:
         account = session.exec(select(Account).where(func.lower(Account.username) == args.identifiant.strip().lower())).first()
@@ -45,10 +45,10 @@ def main(argv: list[str] | None = None) -> int:
             print("Compte introuvable : %s" % args.identifiant, file=sys.stderr)
             return 1
         if account.source_auth == "sso":
-            print("Ce compte est gere par Microsoft 365 : pas de mot de passe local a reinitialiser.", file=sys.stderr)
+            print("Ce compte est géré par Microsoft 365 : pas de mot de passe local à réinitialiser.", file=sys.stderr)
             return 1
         if not account.actif and not args.activer:
-            print("Ce compte est desactive : relancez avec --activer pour le reactiver.", file=sys.stderr)
+            print("Ce compte est désactivé : relancez avec --activer pour le réactiver.", file=sys.stderr)
             return 1
         provisional = generate_temp_password()
         account.hashed_password = hash_password(provisional)

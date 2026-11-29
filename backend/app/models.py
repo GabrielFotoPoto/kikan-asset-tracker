@@ -35,7 +35,7 @@ def _borne(value, champ: str, limites: dict):
     """Refuse (422) une chaine plus longue que la limite du champ ; None et non-chaines passent."""
     limite = limites.get(champ)
     if isinstance(value, str) and limite and len(value) > limite:
-        raise ValueError(f"{champ} : {limite} caracteres maximum")
+        raise ValueError(f"{champ} : {limite} caractères maximum")
     return value
 
 

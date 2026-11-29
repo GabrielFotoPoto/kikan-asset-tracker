@@ -270,11 +270,11 @@ def test_homonyme_est_une_consigne_jamais_un_champ_change():
 
 def test_libelle_de_la_carte_selon_l_effet_reel():
     remplit = r.recapitulatif("users.lier", SALARIE_PROPOSE, avant=SALARIE_ACTUEL)
-    assert r.libelle("users.lier", remplit) == "Lier une fiche salarie existante et completer les champs vides"
+    assert r.libelle("users.lier", remplit) == "Lier une fiche salari\u00e9 existante et compl\u00e9ter les champs vides"
     rien = r.recapitulatif("users.lier", {**SALARIE_PROPOSE, "service": None, "entite_code": None, "date_arrivee": None},
                            avant=SALARIE_ACTUEL)
-    assert r.libelle("users.lier", rien) == "Lier une fiche salarie existante, sans la modifier"
-    assert r.libelle("assets.lier", None) == "Lier un materiel existant, sans le modifier"
+    assert r.libelle("users.lier", rien) == "Lier une fiche salari\u00e9 existante, sans la modifier"
+    assert r.libelle("assets.lier", None) == "Lier un mat\u00e9riel existant, sans le modifier"
     assert r.libelle("users.creer", None) == r.OPERATIONS["users.creer"]
     assert r.libelle("inconnue", None) == "inconnue"
 
@@ -331,11 +331,11 @@ def test_execution_identique_a_la_simulation():
 
 
 def test_execution_hors_perimetre_404():
-    assert r.verdict_execution("cree", "refuse", "Entite hors perimetre") == r.Verdict(404, "annulee", "perimetre_retire")
-    assert r.verdict_execution("modifie", "refuse", "Element hors perimetre") == r.Verdict(404, "annulee", "perimetre_retire")
+    assert r.verdict_execution("cree", "refuse", "Entit\u00e9 hors p\u00e9rim\u00e8tre") == r.Verdict(404, "annulee", "perimetre_retire")
+    assert r.verdict_execution("modifie", "refuse", "\u00c9l\u00e9ment hors p\u00e9rim\u00e8tre") == r.Verdict(404, "annulee", "perimetre_retire")
 
 
-@pytest.mark.parametrize("reel,message", [("lie", None), ("refuse", "Matricule deja utilise"), ("conflit", "x"), ("inchange", None)])
+@pytest.mark.parametrize("reel,message", [("lie", None), ("refuse", "Matricule d\u00e9j\u00e0 utilis\u00e9"), ("conflit", "x"), ("inchange", None)])
 def test_execution_differente_annule_sans_ecrire(reel, message):
     assert r.verdict_execution("cree", reel, message) == r.Verdict(409, "annulee", "situation_modifiee")
 

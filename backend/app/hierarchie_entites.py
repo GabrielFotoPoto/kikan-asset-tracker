@@ -27,8 +27,8 @@ class EntiteHierarchie(Protocol):
     code_parent: str | None
 
 
-PROPRE_PARENT = "Une entite ne peut pas etre son propre parent"
-BOUCLE = "Cette parente creerait une boucle dans la hierarchie des entites"
+PROPRE_PARENT = "Une entité ne peut pas être son propre parent"
+BOUCLE = "Cette parente créerait une boucle dans la hiérarchie des entités"
 
 
 def motif_parent_invalide(
@@ -44,7 +44,7 @@ def motif_parent_invalide(
         return PROPRE_PARENT
     current = par_code(code_parent)
     if current is None:
-        return f"Entite parente inconnue : {code_parent}"
+        return f"Entité parente inconnue : {code_parent}"
     seen: set[int | None] = set()
     while current is not None and current.id not in seen:
         if current.code_parent == code or (own_id is not None and current.id == own_id):

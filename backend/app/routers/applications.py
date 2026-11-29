@@ -48,13 +48,13 @@ def _check_application(session: Session, data: ApplicationBase, own_id: int | No
     if not nom:
         raise HTTPException(400, "Le nom est obligatoire")
     if data.entite_id is not None and not session.get(Entite, data.entite_id):
-        raise HTTPException(400, "Entite inconnue")
+        raise HTTPException(400, "Entité inconnue")
     same_scope = (Application.entite_id == data.entite_id) if data.entite_id is not None else Application.entite_id.is_(None)
     stmt = select(Application).where(func.lower(Application.nom) == nom.lower(), same_scope)
     if own_id is not None:
         stmt = stmt.where(Application.id != own_id)
     if session.exec(stmt).first():
-        raise HTTPException(409, f"Application deja presente : {nom}")
+        raise HTTPException(409, f"Application déjà présente : {nom}")
 
 
 @router.post("", response_model=Application, status_code=201)
@@ -102,8 +102,8 @@ def delete_application(application_id: int, session: Session = Depends(get_sessi
         raise HTTPException(404, "Application introuvable")
     refuse_delete(
         "cette application",
-        {"acces attribue(s)": count(session, UserApplication, UserApplication.application_id == obj.id)},
-        "Desactivez l'application (actif = non) plutot que de la supprimer.",
+        {"accès attribué(s)": count(session, UserApplication, UserApplication.application_id == obj.id)},
+        "Désactivez l'application (actif = non) plutôt que de la supprimer.",
     )
     session.delete(obj)
     session.commit()

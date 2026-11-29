@@ -53,12 +53,12 @@ _maj_cache: dict = {"ts": 0.0, "version_locale": None, "data": None}
 # Les licences sont celles declarees par chaque projet (relevees dans l'image) ; a revoir quand une dependance change.
 COMPOSANTS = [
     ("FastAPI", "Interface de programmation (API)", "MIT", "fastapi"),
-    ("SQLModel", "Modeles de donnees", "MIT", "sqlmodel"),
-    ("SQLAlchemy", "Acces a la base de donnees", "MIT", "SQLAlchemy"),
+    ("SQLModel", "Modèles de données", "MIT", "sqlmodel"),
+    ("SQLAlchemy", "Accès à la base de données", "MIT", "SQLAlchemy"),
     ("Alembic", "Migrations de la base", "MIT", "alembic"),
-    ("Pydantic", "Validation des donnees", "MIT", "pydantic"),
+    ("Pydantic", "Validation des données", "MIT", "pydantic"),
     ("Uvicorn", "Serveur d'application", "BSD-3-Clause", "uvicorn"),
-    ("ReportLab", "Generation des PDF", "BSD-3-Clause", "reportlab"),
+    ("ReportLab", "Génération des PDF", "BSD-3-Clause", "reportlab"),
     ("pyHanko", "Scellement PAdES des PDF", "MIT", "pyhanko"),
     ("pypdf", "Lecture et assemblage de PDF", "BSD-3-Clause", "pypdf"),
     ("Pillow", "Traitement des images", "MIT-CMU", "pillow"),
@@ -68,7 +68,7 @@ COMPOSANTS = [
     ("bcrypt", "Hachage des mots de passe", "Apache-2.0", "bcrypt"),
     ("psycopg2", "Pilote PostgreSQL", "LGPL avec exceptions", "psycopg2-binary"),
     ("smbprotocol", "Stockage sur partage SMB", "MIT", "smbprotocol"),
-    ("PostgreSQL", "Base de donnees", "PostgreSQL License", None),
+    ("PostgreSQL", "Base de données", "PostgreSQL License", None),
     ("nginx", "Serveur web et HTTPS", "BSD-2-Clause", None),
     ("LibreOffice", "Conversion des chartes Word", "MPL-2.0", None),
     ("age", "Chiffrement des sauvegardes", "BSD-3-Clause", None),
@@ -97,7 +97,7 @@ def a_propos():
         "developpement": dev,
         "date_publication": (os.environ.get("KIKAN_RELEASE_DATE", "").strip() or None) if not dev else None,
         "python": platform.python_version(),
-        "licence": {"nom": "GNU General Public License v3.0 ou ulterieure", "spdx": "GPL-3.0-or-later",
+        "licence": {"nom": "GNU Général Public License v3.0 ou ultérieure", "spdx": "GPL-3.0-or-later",
                     "texte": f"{DEPOT}/blob/main/LICENSE"},
         "auteur": "Gabriel Chollet",
         "copyright": "Copyright (C) 2026 Gabriel Chollet",
@@ -133,7 +133,7 @@ def _interroger_github() -> dict:
     url = os.environ.get("KIKAN_UPDATE_CHECK_URL", API_RELEASE_DEFAUT).strip() or API_RELEASE_DEFAUT
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in LOOPBACK and not IS_PROD):
-        raise ValueError("adresse de verification non HTTPS")
+        raise ValueError("adresse de vérification non HTTPS")
     ca = (os.environ.get("KIKAN_UPDATE_CA_BUNDLE") or os.environ.get("KIKAN_SSO_CA_BUNDLE") or "").strip() or None
     proxy = (os.environ.get("KIKAN_UPDATE_PROXY") or os.environ.get("KIKAN_SSO_PROXY") or "").strip()
     ctx = ssl.create_default_context(cafile=ca)
@@ -150,10 +150,10 @@ def _interroger_github() -> dict:
     with opener.open(req, timeout=5) as resp:
         raw = resp.read(262_144 + 1)
     if len(raw) > 262_144:
-        raise ValueError("reponse trop volumineuse")
+        raise ValueError("réponse trop volumineuse")
     data = json.loads(raw)
     if not isinstance(data, dict):
-        raise ValueError("reponse inattendue")
+        raise ValueError("réponse inattendue")
     return data
 
 
@@ -197,7 +197,7 @@ def verifier_mise_a_jour(forcer: bool = Query(False)):
         tag = str(rel.get("tag_name") or "").strip().lstrip("v")
         v_dist = _parse_semver(tag)
         if not v_dist:
-            raise ValueError("numero de version distant invalide")
+            raise ValueError("numéro de version distant invalide")
         v_loc = _parse_semver(ver)
         dispo = bool(v_loc and v_dist > v_loc)
         pub = str(rel.get("published_at") or "").strip()
@@ -213,7 +213,7 @@ def verifier_mise_a_jour(forcer: bool = Query(False)):
             "url_release": html_url,
         }
     except (urllib.error.URLError, OSError, ssl.SSLError, ValueError) as exc:
-        res = {**base, "erreur": f"Verification impossible ({type(exc).__name__})."}
+        res = {**base, "erreur": f"Vérification impossible ({type(exc).__name__})."}
 
     with _maj_lock:
         _maj_cache.update(ts=time.time(), version_locale=ver, data=res)

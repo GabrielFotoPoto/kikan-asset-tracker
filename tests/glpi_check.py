@@ -487,7 +487,7 @@ res_inv = {x["id_externe"]: x for x in r["resultats"]}
 show("otherserial libre : cree avec le numero d'inventaire", res_inv["Computer:%d" % pc_inv_a]["resultat"] == "cree"
      and j("GET", "/assets/%d" % res_inv["Computer:%d" % pc_inv_a]["id"])[1]["identifiant_interne"] == "ZZGL-INV-DUP", res_inv["Computer:%d" % pc_inv_a])
 show("otherserial en doublon : refuse sans suffixe", res_inv["Computer:%d" % pc_inv_b]["resultat"] == "refuse"
-     and "deja utilise" in (res_inv["Computer:%d" % pc_inv_b].get("message") or "").lower(), res_inv["Computer:%d" % pc_inv_b])
+     and "d\u00e9j\u00e0 utilis\u00e9" in (res_inv["Computer:%d" % pc_inv_b].get("message") or "").lower(), res_inv["Computer:%d" % pc_inv_b])
 
 s, r = j("PUT", "/glpi/config", {**CONF, "champs": {"identifiant_interne": "name"}})
 show("reglage champs identifiant_interne = name enregistre", s == 200 and r["config"]["champs"] == {"identifiant_interne": "name"}, r["config"].get("champs"))

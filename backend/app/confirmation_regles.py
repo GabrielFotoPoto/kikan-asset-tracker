@@ -28,6 +28,8 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .accents import replier
+
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
 CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
@@ -55,21 +57,21 @@ SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture"}
 
 OPERATIONS = {
-    "users.creer": "Creation d'un salarie",
-    "users.completer": "Completer une fiche salarie",
-    "users.lier": "Lier une fiche salarie existante et completer les champs vides",
-    "assets.creer": "Creation d'un materiel",
-    "assets.modifier": "Modification d'un materiel",
-    "assets.lier": "Lier un materiel existant, sans le modifier",
+    "users.creer": "Création d'un salarié",
+    "users.completer": "Compléter une fiche salarié",
+    "users.lier": "Lier une fiche salarié existante et compléter les champs vides",
+    "assets.creer": "Création d'un matériel",
+    "assets.modifier": "Modification d'un matériel",
+    "assets.lier": "Lier un matériel existant, sans le modifier",
 }
 CHAMPS = {
-    "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prenom"), ("matricule", "Matricule"),
-              ("email", "E-mail"), ("service", "Service"), ("code_poste", "Poste"), ("entite_code", "Entite"),
-              ("date_arrivee", "Date d'arrivee"), ("homonyme", "Si homonyme")),
-    "assets": (("id_externe", "Identifiant externe"), ("type", "Type"), ("marque", "Marque"), ("modele", "Modele"),
-               ("numero_serie", "Numero de serie"), ("identifiant_interne", "Identifiant interne"), ("entite_code", "Entite"),
+    "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
+              ("email", "E-mail"), ("service", "Service"), ("code_poste", "Poste"), ("entite_code", "Entité"),
+              ("date_arrivee", "Date d'arrivée"), ("homonyme", "Si homonyme")),
+    "assets": (("id_externe", "Identifiant externe"), ("type", "Type"), ("marque", "Marque"), ("modele", "Modèle"),
+               ("numero_serie", "Numéro de série"), ("identifiant_interne", "Identifiant interne"), ("entite_code", "Entité"),
                ("date_achat", "Date d'achat"), ("fin_garantie", "Fin de garantie"),
-               ("echeance_renouvellement", "Echeance de renouvellement"), ("notes", "Notes")),
+               ("echeance_renouvellement", "Échéance de renouvellement"), ("notes", "Notes")),
 }
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
@@ -157,7 +159,7 @@ def numero(confirmation_id: str) -> str:
 # "lien" : l'element est lie tel quel, seul son identifiant externe change ; "ecraser" : toute valeur proposee non vide remplace.
 EFFETS = {"users.lier": "remplir", "users.completer": "remplir", "assets.lier": "lien", "assets.modifier": "ecraser"}
 CONSIGNES = frozenset({"homonyme"})   # choix transmis a l'ecriture, jamais un champ de la fiche
-LIER_SANS_MODIFIER = "Lier une fiche salarie existante, sans la modifier"
+LIER_SANS_MODIFIER = "Lier une fiche salarié existante, sans la modifier"
 
 
 def _texte(valeur) -> str | None:
@@ -244,7 +246,7 @@ def verdict_execution(resultat_simule: str, resultat_reel: str, message: str | N
     sinon rien n'est ecrit."""
     if resultat_reel == resultat_simule and (id_attendu is None or id_reel == id_attendu):
         return OK
-    if resultat_reel == "refuse" and message and "hors perimetre" in message.lower():
+    if resultat_reel == "refuse" and message and "hors perimetre" in replier(message):  # accents et casse ignores
         return Verdict(404, "annulee", "perimetre_retire")
     return Verdict(409, "annulee", "situation_modifiee")
 

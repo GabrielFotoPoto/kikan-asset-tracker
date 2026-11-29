@@ -79,23 +79,23 @@ def _texte(valeur, champ: str, maximum: int) -> str:
     if not isinstance(valeur, str):
         raise PosteInvalide(f"{champ} : texte attendu")
     if a_controle(valeur):
-        raise PosteInvalide(f"{champ} : caracteres de controle refuses")
+        raise PosteInvalide(f"{champ} : caractères de contrôle refusés")
     texte = " ".join(valeur.split())
     if not texte:
         raise PosteInvalide(f"{champ} : obligatoire")
     if len(texte) > maximum:
-        raise PosteInvalide(f"{champ} : {maximum} caracteres maximum")
+        raise PosteInvalide(f"{champ} : {maximum} caractères maximum")
     return texte
 
 
 def nettoyer_libelle(valeur) -> str:
-    return _texte(valeur, "Libelle", MAX_LIBELLE)
+    return _texte(valeur, "Libellé", MAX_LIBELLE)
 
 
 def nettoyer_code(valeur) -> str:
     code = _texte(valeur, "Code", MAX_CODE).upper()
     if not MOTIF_CODE.match(code):
-        raise PosteInvalide("Code invalide : majuscules, chiffres et - seulement, 30 caracteres au plus")
+        raise PosteInvalide("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus")
     return code
 
 
@@ -130,11 +130,11 @@ def verifier_unicite(session: Session, *, poste_id: int | None, code: str, libel
     autres = session.exec(select(Poste).where(Poste.id != poste_id) if poste_id else select(Poste)).all()
     for autre in autres:
         if autre.code == code:
-            raise PosteConflit(f"Code deja utilise par le poste {autre.code}")
+            raise PosteConflit(f"Code déjà utilisé par le poste {autre.code}")
         if actif and autre.actif:
             communs = candidats & noms(autre.code, autre.libelle, autre.alias)
             if communs:
-                raise PosteConflit(f"\"{sorted(communs)[0]}\" est deja porte par le poste {autre.code}")
+                raise PosteConflit(f"\"{sorted(communs)[0]}\" est déjà porté par le poste {autre.code}")
 
 
 def nombre_salaries(session: Session, code: str) -> int:
@@ -156,7 +156,7 @@ def creer(session: Session, libelle, code=None, alias=None) -> Poste:
     libelle = nettoyer_libelle(libelle)
     code = nettoyer_code(code) if isinstance(code, str) and code.strip() else proposer_code(libelle)
     if not MOTIF_CODE.match(code):
-        raise PosteInvalide("Code impossible a proposer depuis ce libelle : saisissez-le")
+        raise PosteInvalide("Code impossible à proposer depuis ce libellé : saisissez-le")
     alias = nettoyer_alias(alias)
     verifier_unicite(session, poste_id=None, code=code, libelle=libelle, alias=alias)
     poste = Poste(code=code, libelle=libelle, alias=alias, actif=True)
@@ -206,7 +206,7 @@ def changer_code(session: Session, poste: Poste, nouveau, salaries_annonces: int
     salaries_annonces : nombre montre a la personne qui confirme ; s'il a change depuis, rien n'est fait (409)."""
     changement = preparer_changement_code(session, poste, nouveau)
     if salaries_annonces is not None and salaries_annonces != changement.salaries:
-        raise PosteConflit(f"Le nombre de salaries concernes a change ({changement.salaries}) : confirmez de nouveau")
+        raise PosteConflit(f"Le nombre de salariés concernés a changé ({changement.salaries}) : confirmez de nouveau")
     poste.alias = alias_apres_changement(poste.alias, changement.ancien, changement.nouveau)
     poste.code, poste.maj_le = changement.nouveau, utcnow()
     session.add(poste)
@@ -235,7 +235,7 @@ def code_saisi(session: Session, valeur, actuel: str | None) -> str | None:
         return actuel
     poste = resoudre(session, valeur)
     if poste is None:
-        raise PosteInvalide("Poste inconnu ou desactive : choisissez un poste de la liste (Parametrage > Postes)")
+        raise PosteInvalide("Poste inconnu ou désactivé : choisissez un poste de la liste (Paramétrage > Postes)")
     return poste.code
 
 
@@ -291,11 +291,11 @@ def lire_csv(texte) -> list[LigneImport]:
     if not isinstance(texte, str) or not texte.strip():
         raise PosteInvalide("Fichier vide")
     if len(texte) > IMPORT_MAX_CARACTERES:
-        raise PosteInvalide(f"Fichier trop gros : {IMPORT_MAX_CARACTERES} caracteres au plus")
+        raise PosteInvalide(f"Fichier trop gros : {IMPORT_MAX_CARACTERES} caractères au plus")
     lignes = texte.lstrip("\ufeff").splitlines()
     entete = tuple(cle(c) for c in lignes[0].split(";"))
     if entete != IMPORT_ENTETE:
-        raise PosteInvalide("En-tete attendue : code;libelle;alias")
+        raise PosteInvalide("En-tête attendue : code;libelle;alias")
     resultat = []
     for numero, brut in enumerate(lignes[1:], start=2):
         if not brut.strip():
@@ -325,7 +325,7 @@ def importer(session: Session, texte, simulation: bool) -> dict:
             continue
         code = ligne.code.upper() if ligne.code else proposer_code(ligne.libelle)
         if code in existants:
-            rapport.append({**sortie, "resultat": "ignore", "message": "deja present, ignore"})
+            rapport.append({**sortie, "resultat": "ignore", "message": "déjà présent, ignoré"})
             continue
         try:
             with session.begin_nested():

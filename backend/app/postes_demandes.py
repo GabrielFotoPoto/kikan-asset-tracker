@@ -69,10 +69,10 @@ def nettoyer_texte_court(valeur, champ: str) -> str | None:
     if not isinstance(valeur, str):
         raise postes.PosteInvalide(f"{champ} : texte attendu")
     if postes.a_controle(valeur):
-        raise postes.PosteInvalide(f"{champ} : caracteres de controle refuses")
+        raise postes.PosteInvalide(f"{champ} : caractères de contrôle refusés")
     texte = " ".join(valeur.split())
     if len(texte) > MAX_MOTIF:
-        raise postes.PosteInvalide(f"{champ} : {MAX_MOTIF} caracteres maximum")
+        raise postes.PosteInvalide(f"{champ} : {MAX_MOTIF} caractères maximum")
     return texte or None
 
 
@@ -116,9 +116,9 @@ def creer(session: Session, libelle, motif, *, account_id: int | None = None, to
     motif = nettoyer_texte_court(motif, "Motif")
     existant = _poste_existant(session, libelle)
     if existant is not None:
-        raise postes.PosteConflit(f"Ce poste existe deja : {existant.libelle} ({existant.code})")
+        raise postes.PosteConflit(f"Ce poste existe déjà : {existant.libelle} ({existant.code})")
     if _demande_en_attente(session, libelle) is not None:
-        raise postes.PosteConflit("Une demande est deja en attente pour ce libelle")
+        raise postes.PosteConflit("Une demande est déjà en attente pour ce libellé")
     demande = PosteDemande(libelle_propose=libelle, motif=motif, demande_par_account_id=account_id, demande_par_token_id=token_id)
     session.add(demande)
     session.flush()
@@ -127,7 +127,7 @@ def creer(session: Session, libelle, motif, *, account_id: int | None = None, to
 
 def _a_traiter(demande: PosteDemande, account: Account) -> None:
     if demande.statut != "en_attente":
-        raise postes.PosteConflit("Demande deja traitee")
+        raise postes.PosteConflit("Demande déjà traitée")
     if demande.demande_par_account_id is not None and demande.demande_par_account_id == account.id:
         raise DemandeInterdite("Vous ne pouvez pas traiter votre propre demande : un autre compte informatique doit le faire")
 
@@ -163,7 +163,7 @@ def annuler(session: Session, demande_id: int, account: Account) -> PosteDemande
     if demande is None:
         raise DemandeIntrouvable("Demande introuvable")
     if demande.statut != "en_attente":
-        raise postes.PosteConflit("Demande deja traitee")
+        raise postes.PosteConflit("Demande déjà traitée")
     maintenant = utcnow()
     demande.statut, demande.traite_par_account_id, demande.traite_le = "annulee", account.id, maintenant
     demande.vu_le = maintenant   # retiree par le demandeur lui-meme : rien a lui signaler
@@ -209,11 +209,11 @@ def vues_validateur(session: Session, demandes: list[PosteDemande], account: Acc
     vues = []
     for d in demandes:
         if d.demande_par_token_id:
-            par = "jeton : " + jetons.get(d.demande_par_token_id, "supprime")
+            par = "jeton : " + jetons.get(d.demande_par_token_id, "supprimé")
             if d.demande_par_account_id:
-                par += " pour " + comptes.get(d.demande_par_account_id, "compte supprime")
+                par += " pour " + comptes.get(d.demande_par_account_id, "compte supprimé")
         else:
-            par = comptes.get(d.demande_par_account_id, "compte supprime")
+            par = comptes.get(d.demande_par_account_id, "compte supprimé")
         vues.append({**vue_demandeur(d), "motif": d.motif, "demande_par": par,
                      "la_mienne": d.demande_par_account_id is not None and d.demande_par_account_id == account.id,
                      "traite_par": comptes.get(d.traite_par_account_id) if d.traite_par_account_id else None})
@@ -225,11 +225,11 @@ def vues_validateur(session: Session, demandes: list[PosteDemande], account: Acc
 def message_traitement(d: PosteDemande) -> str:
     """Texte minimal (notification et e-mail) : libelle, decision, commentaire eventuel ; aucune donnee de salarie."""
     if d.statut == "acceptee":
-        texte = f"Votre demande de poste \"{d.libelle_propose}\" a ete acceptee : poste {d.code_poste_cree} disponible dans la fiche salarie."
+        texte = f"Votre demande de poste \"{d.libelle_propose}\" a été acceptée : poste {d.code_poste_cree} disponible dans la fiche salarié."
     elif d.statut == "annulee":
-        return f"Vous avez annule votre demande de poste \"{d.libelle_propose}\"."
+        return f"Vous avez annulé votre demande de poste \"{d.libelle_propose}\"."
     else:
-        texte = f"Votre demande de poste \"{d.libelle_propose}\" a ete refusee."
+        texte = f"Votre demande de poste \"{d.libelle_propose}\" a été refusée."
     return texte + (f" Commentaire : {d.commentaire}" if d.commentaire else "")
 
 
@@ -250,8 +250,8 @@ def envoyer_mail_traitement(demande_id: int) -> bool:
                 return False
             base = (mailer.public_url() or "").strip().rstrip("/")
             corps = "\n".join([message_traitement(d), "", f"Consulter dans Kikan : {base}/utilisateurs" if base else "",
-                               "Cet e-mail ne contient aucune donnee de salarie."])
-            sujet = f"[Kikan] Demande de poste {'acceptee' if d.statut == 'acceptee' else 'refusee'}"
+                               "Cet e-mail ne contient aucune donnée de salarié."])
+            sujet = f"[Kikan] Demande de poste {'acceptée' if d.statut == 'acceptee' else 'refusée'}"
             adresse = compte.email.strip()
         mailer.send(cfg, [adresse], sujet, corps)
         return True

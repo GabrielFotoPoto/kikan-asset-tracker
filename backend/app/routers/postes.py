@@ -230,7 +230,7 @@ def importer(data: ImportIn, session: Session = Depends(get_session), account: A
         else:
             texte = data.contenu
         if not data.simulation and data.empreinte != postes.empreinte_import(texte):
-            raise HTTPException(409, "Le fichier a change depuis la simulation : simulez de nouveau")
+            raise HTTPException(409, "Le fichier a changé depuis la simulation : simulez de nouveau")
         rapport = postes.importer(session, texte, data.simulation)
     except postes.PosteInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -308,7 +308,7 @@ def changer_code(poste_id: int, data: CodeIn, session: Session = Depends(get_ses
             ch = postes.preparer_changement_code(session, poste, data.code)
             return {"apercu": True, "ancien": ch.ancien, "nouveau": ch.nouveau, "salaries": ch.salaries}
         if data.salaries is None:
-            raise postes.PosteInvalide("Confirmation requise : indiquez le nombre de salaries annonce par l'apercu")
+            raise postes.PosteInvalide("Confirmation requise : indiquez le nombre de salariés annonce par l'aperçu")
         ch = postes.changer_code(session, poste, data.code, data.salaries)
     except ValueError as exc:
         raise _erreur(exc) from exc

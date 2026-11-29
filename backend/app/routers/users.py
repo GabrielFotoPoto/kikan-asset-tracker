@@ -86,7 +86,7 @@ def list_users(
 
 def _check_entite(session: Session, entite_id: int | None) -> None:
     if entite_id is not None and not session.get(Entite, entite_id):
-        raise HTTPException(400, "Entite inconnue")
+        raise HTTPException(400, "Entité inconnue")
 
 
 @router.post("", response_model=User, status_code=201)
@@ -133,9 +133,9 @@ def update_user(
     # Le depart passe par la page Sorties (restitution du materiel) ; un salarie sorti n'est pas reactive.
     if new["statut"] != obj.statut:
         if obj.statut == EmployeeStatus.sorti:
-            raise HTTPException(409, "Un salarie sorti ne peut pas etre reactive")
+            raise HTTPException(409, "Un salarié sorti ne peut pas être réactivé")
         if new["statut"] in (EmployeeStatus.en_depart, EmployeeStatus.sorti):
-            raise HTTPException(409, "Le depart se declare depuis la page Sorties (restitution du materiel)")
+            raise HTTPException(409, "Le départ se déclare depuis la page Sorties (restitution du matériel)")
     fields = changed_fields(obj, new)
     for key, value in new.items():
         setattr(obj, key, value)
@@ -154,9 +154,9 @@ class SuppressionLot(BaseModel):
 
 def _usages_user(session: Session, user_id: int) -> dict[str, int]:
     return {
-        "affectation(s) de materiel": count(session, Assignment, Assignment.user_id == user_id),
-        "acces applicatif(s)": count(session, UserApplication, UserApplication.user_id == user_id),
-        "besoin(s) de materiel": count(session, Besoin, Besoin.user_id == user_id),
+        "affectation(s) de matériel": count(session, Assignment, Assignment.user_id == user_id),
+        "accès applicatif(s)": count(session, UserApplication, UserApplication.user_id == user_id),
+        "besoin(s) de matériel": count(session, Besoin, Besoin.user_id == user_id),
     }
 
 
@@ -182,15 +182,15 @@ def delete_users_batch(
     for user_id in ids:
         obj = locked.get(user_id)
         if not obj or not scope.allows(obj.entite_id):
-            refuses.append({"id": user_id, "raison": "Salarie introuvable"})
+            refuses.append({"id": user_id, "raison": "Salarié introuvable"})
             continue
         used = [f"{n} {label}" for label, n in _usages_user(session, obj.id).items() if n]
         if used:
             refuses.append({
                 "id": user_id,
-                "raison": f"Suppression impossible : ce salarie est utilise(e) par {', '.join(used)}. "
-                          "Un salarie avec historique se conserve (statut sorti via la page Sorties) ; "
-                          "son effacement definitif releve de la purge RGPD.",
+                "raison": f"Suppression impossible : ce salarié est utilisé(e) par {', '.join(used)}. "
+                          "Un salarié avec historique se conserve (statut sorti via la page Sorties) ; "
+                          "son effacement définitif relève de la purge RGPD.",
             })
         else:
             supprimables.append(obj)
@@ -228,10 +228,10 @@ def delete_user(user_id: int, session: Session = Depends(get_session)):
     if not obj:
         raise HTTPException(404, "Utilisateur introuvable")
     refuse_delete(
-        "ce salarie",
+        "ce salarié",
         _usages_user(session, obj.id),
-        "Un salarie avec historique se conserve (statut sorti via la page Sorties) ; "
-        "son effacement definitif releve de la purge RGPD.",
+        "Un salarié avec historique se conserve (statut sorti via la page Sorties) ; "
+        "son effacement définitif relève de la purge RGPD.",
     )
     from .. import purge as purge_svc, tickets as tickets_svc
     from ..auth import supprimer_compte_salarie

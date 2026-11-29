@@ -150,7 +150,7 @@ show("import reel identique a la simulation", s == 200 and real["imported"] == r
 show("entites creees en base", {"ZZIM-A", "ZZIM-B"} <= codes("/entites", "code"))
 s, again = sim("entites", EN)
 show("reimport du meme fichier : tout est ignore (idempotent)", again["imported"] == 0 and again["skipped"] == 2
-     and all(x["action"] == "ignorer" and "deja" in x["message"] for x in again["lignes"]))
+     and all(x["action"] == "ignorer" and "d\u00e9j\u00e0" in x["message"] for x in again["lignes"]))
 
 print("== Tout ou rien (strict) ==")
 APPS = (b"nom;description;code_entite;actif\nZZIM-App1;ok;ZZIM-A;oui\nZZIM-App2;mauvaise entite;ZZIM-NOPE;oui\n"

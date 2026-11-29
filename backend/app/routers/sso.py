@@ -73,10 +73,10 @@ def public_config(session: Session = Depends(get_session)):
 def login_start(request: Request, session: Session = Depends(get_session)):
     """Redirige vers Microsoft (le navigateur est ensuite renvoye sur /callback)."""
     if not sso_policy.is_active(session):
-        raise HTTPException(404, "Connexion Microsoft 365 non activee")
+        raise HTTPException(404, "Connexion Microsoft 365 non activée")
     ip = client_ip(request)
     if sso_login_limiter.retry_after(ip, "sso-login"):
-        raise HTTPException(429, "Trop de tentatives, reessayez plus tard")
+        raise HTTPException(429, "Trop de tentatives, réessayez plus tard")
     sso_login_limiter.fail(ip, "sso-login")
     try:
         url, state = sso.new_flow("login")
@@ -327,14 +327,14 @@ def exchange(data: Ticket, request: Request, response: Response, session: Sessio
     """Echange le ticket a usage unique (60 s) contre la session Kikan."""
     ip = client_ip(request)
     if login_limiter.retry_after(ip, "sso-ticket"):
-        raise HTTPException(429, "Trop de tentatives, reessayez plus tard")
+        raise HTTPException(429, "Trop de tentatives, réessayez plus tard")
     username = sso.pop_ticket(data.ticket)
     if not sso_policy.is_active(session):
-        raise HTTPException(401, "Ticket invalide ou expire")
+        raise HTTPException(401, "Ticket invalide ou expiré")
     account = session.exec(select(Account).where(func.lower(Account.username) == username.lower())).first() if username else None
     if not account or not account.actif:
         login_limiter.fail(ip, "sso-ticket")
-        raise HTTPException(401, "Ticket invalide ou expire")
+        raise HTTPException(401, "Ticket invalide ou expiré")
     login_limiter.success(ip, "sso-ticket")
     from ..auth import audit_actor
     token = create_access_token(account.username, account.role.value, account.token_epoch, act=audit_actor(account))
@@ -394,7 +394,7 @@ def admin_settings(data: Reglages, session: Session = Depends(get_session),
             raise HTTPException(422, "Date d'expiration invalide (AAAA-MM-JJ)")
     for rname in (data.role_it, data.role_rh, data.role_demandeur):
         if not re.fullmatch(r"[A-Za-z0-9._ -]{1,100}", rname + ""):
-            raise HTTPException(422, "Nom de role invalide")
+            raise HTTPException(422, "Nom de rôle invalide")
     cfg = sso_policy.read(session)
     if cfg["actif"] and data.mode_local == "secours" and sso_policy.breakglass_count(session) < 1:
         raise HTTPException(409, "Mode secours impossible : aucun compte local de secours actif")
@@ -419,13 +419,13 @@ def admin_settings(data: Reglages, session: Session = Depends(get_session),
 def admin_test_config():
     """Verifie que la decouverte et les cles de signature de Microsoft sont joignables avec cette configuration."""
     if not sso.configured():
-        raise HTTPException(409, "Configuration incomplete : " + ", ".join(sso.config_summary()["manque"] or ["autorite"]))
+        raise HTTPException(409, "Configuration incomplète : " + ", ".join(sso.config_summary()["manque"] or ["autorite"]))
     try:
         sso.reset_caches()
         doc = sso.discovery(force=True)
         keys = sso._fetch(doc["jwks_uri"]).get("keys", [])
     except sso.SsoError as exc:
-        raise HTTPException(502, f"Microsoft injoignable ou configuration refusee ({exc.code} : {exc.detail})") from exc
+        raise HTTPException(502, f"Microsoft injoignable ou configuration refusée ({exc.code} : {exc.detail})") from exc
     return {"ok": True, "emetteur": doc["issuer"], "cles": len(keys)}
 
 

@@ -62,8 +62,8 @@ SESSION_ERRORS = {
     "ERROR_APP_TOKEN_PARAMETERS_MISSING": "GLPI exige un jeton d'application : renseignez KIKAN_GLPI_APP_TOKEN",
     "ERROR_WRONG_APP_TOKEN_PARAMETER": "Le jeton d'application GLPI (KIKAN_GLPI_APP_TOKEN) est invalide",
     "ERROR_GLPI_LOGIN_USER_TOKEN": "Le jeton utilisateur GLPI (KIKAN_GLPI_USER_TOKEN) est invalide",
-    "ERROR_NOT_ALLOWED_IP": "L'adresse IP de Kikan n'est pas autorisee par le client API de GLPI",
-    "ERROR_API_DISABLED": "L'API REST de GLPI est desactivee (Configuration, General, API)",
+    "ERROR_NOT_ALLOWED_IP": "L'adresse IP de Kikan n'est pas autorisée par le client API de GLPI",
+    "ERROR_API_DISABLED": "L'API REST de GLPI est désactivée (Configuration, Général, API)",
 }
 
 
@@ -136,7 +136,7 @@ def url_problem(url: str) -> str | None:
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return "Adresse invalide : http(s)://serveur attendu"
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        return "L'adresse ne doit contenir ni identifiants ni parametres"
+        return "L'adresse ne doit contenir ni identifiants ni paramètres"
     if parsed.scheme == "http" and IS_PROD and os.environ.get("KIKAN_GLPI_ALLOW_HTTP") != "1":
         return "HTTPS est exige en production (les jetons ne doivent pas circuler en clair)"
     return netguard.probleme_hote(parsed.hostname)
@@ -155,7 +155,7 @@ class GlpiClient:
         if problem:
             raise GlpiError(problem)
         if not user_token():
-            raise GlpiError("Le jeton utilisateur GLPI (KIKAN_GLPI_USER_TOKEN) n'est pas defini")
+            raise GlpiError("Le jeton utilisateur GLPI (KIKAN_GLPI_USER_TOKEN) n'est pas défini")
         self.cfg = cfg
         self.base = base_url(cfg.url)
         self.session_token: str | None = None
@@ -187,13 +187,13 @@ class GlpiClient:
         except urllib.error.HTTPError as exc:
             status, raw = exc.code, exc.read(2_000_000)
         except ssl.SSLError as exc:
-            raise GlpiError("Echec TLS avec GLPI (certificat ou protocole)") from exc
+            raise GlpiError("Échec TLS avec GLPI (certificat ou protocole)") from exc
         except (urllib.error.URLError, OSError, socket.timeout) as exc:
             raise GlpiError("GLPI injoignable (%s)" % type(getattr(exc, "reason", exc)).__name__) from exc
         try:
             parsed = json.loads(raw) if raw else None
         except ValueError:
-            raise GlpiError("Reponse inattendue de GLPI (pas du JSON : adresse du serveur correcte ?)") from None
+            raise GlpiError("Réponse inattendue de GLPI (pas du JSON : adresse du serveur correcte ?)") from None
         return status, parsed
 
     def __enter__(self) -> "GlpiClient":
@@ -202,9 +202,9 @@ class GlpiClient:
         if code in SESSION_ERRORS:
             raise GlpiError(SESSION_ERRORS[code])
         if status == 401 or status == 403:
-            raise GlpiError("GLPI a refuse la connexion : jeton utilisateur ou jeton d'application invalide, ou adresse IP non autorisee")
+            raise GlpiError("GLPI a refusé la connexion : jeton utilisateur ou jeton d'application invalide, ou adresse IP non autorisée")
         if status != 200 or not isinstance(body, dict) or "session_token" not in body:
-            raise GlpiError("GLPI a refuse l'ouverture de session (API REST activee ?)")
+            raise GlpiError("GLPI a refusé l'ouverture de session (API REST activée ?)")
         self.session_token = body["session_token"]
         return self
 
@@ -243,7 +243,7 @@ class GlpiClient:
         parsed = self.request("POST", f"/{itemtype}", {"input": values})
         item = parsed[0] if isinstance(parsed, list) and parsed else parsed
         if not isinstance(item, dict) or "id" not in item:
-            raise GlpiError("GLPI : creation de %s refusee" % itemtype)
+            raise GlpiError("GLPI : création de %s refusée" % itemtype)
         return int(item["id"])
 
     def update(self, itemtype: str, item_id: int, values: dict) -> None:
@@ -389,7 +389,7 @@ def _asset_item(cfg: GlpiConfig, it: dict, entite_kikan: int | None) -> dict | N
     kikan_type = type_for(cfg, it["itemtype"])
     if not kikan_type:
         return None
-    note = "Importe de GLPI"
+    note = "Importé de GLPI"
     if it["utilisateur"]:
         note += " (utilisateur GLPI : %s)" % it["utilisateur"]
     return {"id_externe": it["externe_id"], "type": kikan_type, "marque": it["fabricant"], "modele": it["modele"], "numero_serie": it["serial"],
@@ -409,7 +409,7 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
             with session.begin_nested():
                 res = integration.upsert_user(session, SYSTEME, GLOBAL, item)
         except Exception:  # noqa: BLE001
-            res = {"id_externe": u["externe_id"], "resultat": "refuse", "message": "Donnees non traitables"}
+            res = {"id_externe": u["externe_id"], "resultat": "refuse", "message": "Données non traitables"}
         results.append({"objet": "salarie", **res})
     for sel in actifs:
         it = snap.items.get(sel.get("externe_id"))
@@ -421,13 +421,13 @@ def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list
         if item is not None and cfg.champs["identifiant_interne"] == "name" and not _serial_connu(session, it):
             item["identifiant_interne"] = interne_libre(session, it["nom"])
         if item is None:
-            results.append({"objet": "actif", "id_externe": it["externe_id"], "resultat": "refuse", "message": "Type Kikan non configure pour ce type GLPI"})
+            results.append({"objet": "actif", "id_externe": it["externe_id"], "resultat": "refuse", "message": "Type Kikan non configuré pour ce type GLPI"})
             continue
         try:
             with session.begin_nested():
                 res = integration.upsert_asset(session, SYSTEME, GLOBAL, item, allow_update=False)
         except Exception:  # noqa: BLE001
-            res = {"id_externe": it["externe_id"], "resultat": "refuse", "message": "Donnees non traitables"}
+            res = {"id_externe": it["externe_id"], "resultat": "refuse", "message": "Données non traitables"}
         results.append({"objet": "actif", **res})
     session.commit()
     return summarize(results)
@@ -536,27 +536,27 @@ def export_apply(session: Session, cfg: GlpiConfig, client: GlpiClient, snap: Sn
     for uid in user_ids:
         user = session.get(User, uid)
         if user is None or user.statut == EmployeeStatus.sorti:
-            results.append({"objet": "salarie", "id_externe": None, "id": uid, "resultat": "refuse", "message": "Salarie inconnu ou sorti"})
+            results.append({"objet": "salarie", "id_externe": None, "id": uid, "resultat": "refuse", "message": "Salarié inconnu ou sorti"})
             continue
         entite_glpi = next((int(g) for g, k in cfg.entites.items() if k == user.entite_id), cfg.entite_glpi)
         link = integration.link_of(session, SYSTEME, "user", user.id)
         glpi_user = snap.users.get(link.externe_id) if link else None
         if link and glpi_user is None:
             results.append({"objet": "salarie", "id_externe": link.externe_id, "id": user.id, "resultat": "erreur",
-                            "message": "Lie a un utilisateur GLPI introuvable ou inactif : a verifier dans GLPI"})
+                            "message": "Lié à un utilisateur GLPI introuvable ou inactif : à vérifier dans GLPI"})
             continue
         try:
             if glpi_user is None:
                 glpi_user, how = find_glpi_user(snap, user)
                 if glpi_user is not None and integration.get_link(session, SYSTEME, "user", glpi_user["externe_id"]):
                     results.append({"objet": "salarie", "id_externe": glpi_user["externe_id"], "id": user.id, "resultat": "conflit",
-                                    "message": "Cet utilisateur GLPI (%s) est deja lie a une autre fiche Kikan" % how})
+                                    "message": "Cet utilisateur GLPI (%s) est déjà lié à une autre fiche Kikan" % how})
                     continue
                 if glpi_user is not None:
                     session.add(ExternalLink(systeme=SYSTEME, objet="user", kikan_id=user.id, externe_id=glpi_user["externe_id"]))
                     session.flush()
                     results.append({"objet": "salarie", "id_externe": glpi_user["externe_id"], "id": user.id, "resultat": "lie",
-                                    "message": "Utilisateur GLPI existant (%s) lie sans modification" % how})
+                                    "message": "Utilisateur GLPI existant (%s) lié sans modification" % how})
                 else:
                     login = login_for(user, taken)
                     values = {"name": login, "realname": user.nom, "firstname": user.prenom, "is_active": 1, "entities_id": entite_glpi}
@@ -586,7 +586,7 @@ def export_apply(session: Session, cfg: GlpiConfig, client: GlpiClient, snap: Sn
                 results.append({"objet": "actif", "id": a.id, "resultat": "ignore", "message": "Type non suivi dans GLPI"})
                 continue
             if not a.numero_serie:
-                results.append({"objet": "actif", "id": a.id, "resultat": "ignore", "message": "Numero de serie absent : non exporte"})
+                results.append({"objet": "actif", "id": a.id, "resultat": "ignore", "message": "Numéro de série absent : non exporté"})
                 continue
             if integration.link_of(session, SYSTEME, "asset", a.id):
                 results.append({"objet": "actif", "id": a.id, "resultat": "inchange"})
@@ -595,22 +595,22 @@ def export_apply(session: Session, cfg: GlpiConfig, client: GlpiClient, snap: Sn
                 existing = by_serial.get(a.numero_serie.lower())
                 if existing is not None and integration.get_link(session, SYSTEME, "asset", existing["externe_id"]):
                     results.append({"objet": "actif", "id": a.id, "id_externe": existing["externe_id"], "resultat": "conflit",
-                                    "message": "Ce materiel GLPI est deja lie a un autre materiel Kikan"})
+                                    "message": "Ce matériel GLPI est déjà lié à un autre matériel Kikan"})
                     continue
                 if existing is not None:
                     session.add(ExternalLink(systeme=SYSTEME, objet="asset", kikan_id=a.id, externe_id=existing["externe_id"], empreinte=integration.asset_fp(a)))
                     session.flush()
-                    msg = "Existe deja dans GLPI (meme numero de serie) : lie"
+                    msg = "Existe déjà dans GLPI (même numéro de série) : lié"
                     if not existing["users_id"]:
                         client.update(existing["itemtype"], existing["glpi_id"], {"users_id": glpi_user["glpi_id"]})
                         existing["users_id"] = glpi_user["glpi_id"]
-                        msg += ", utilisateur renseigne"
+                        msg += ", utilisateur renseigné"
                     elif existing["users_id"] != glpi_user["glpi_id"]:
-                        msg += " (affecte a un autre utilisateur dans GLPI : non modifie)"
+                        msg += " (affecté à un autre utilisateur dans GLPI : non modifié)"
                     results.append({"objet": "actif", "id": a.id, "id_externe": existing["externe_id"], "resultat": "lie", "message": msg})
                     continue
                 values = {"name": a.identifiant_interne or " ".join(x for x in (a.marque, a.modele) if x) or a.numero_serie, "serial": a.numero_serie,
-                          "users_id": glpi_user["glpi_id"], "entities_id": entite_glpi, "comment": "Cree par Kikan"}
+                          "users_id": glpi_user["glpi_id"], "entities_id": entite_glpi, "comment": "Créé par Kikan"}
                 if a.identifiant_interne:
                     values["otherserial"] = a.identifiant_interne
                 if a.marque:

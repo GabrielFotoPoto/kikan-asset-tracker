@@ -45,7 +45,7 @@ def status():
     except (OSError, ValueError):
         data = None
     if not data:
-        return {**base, "configure": False, "alerte": True, "message": "Aucune sauvegarde enregistree : voir docs/SAUVEGARDE.md"}
+        return {**base, "configure": False, "alerte": True, "message": "Aucune sauvegarde enregistrée : voir docs/SAUVEGARDE.md"}
     success = _parse(data.get("dernier_succes"))
     age = round((datetime.utcnow() - success).total_seconds() / 3600, 1) if success else None
     failure = data.get("dernier_echec")

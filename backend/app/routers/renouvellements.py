@@ -119,14 +119,14 @@ def reporter(asset_id: int, data: ReportIn, session: Session = Depends(get_sessi
     """Reporte ou avance l'echeance de renouvellement d'un materiel (ou la supprime). Historique conserve, motif facultatif."""
     asset = session.exec(select(Asset).where(Asset.id == asset_id).with_for_update()).first()
     if not asset or not scope.allows(asset.entite_id):
-        raise HTTPException(404, "Materiel introuvable")
+        raise HTTPException(404, "Matériel introuvable")
     if asset.statut not in A_RENOUVELER:
-        raise HTTPException(409, "Ce materiel n'est plus a renouveler (rendu ou reforme)")
+        raise HTTPException(409, "Ce matériel n'est plus à renouveler (rendu ou réformé)")
     if data.nouvelle is not None and data.nouvelle < date.today():
-        raise HTTPException(400, "La nouvelle echeance ne peut pas etre dans le passe")
+        raise HTTPException(400, "La nouvelle échéance ne peut pas être dans le passé")
     ancienne = asset.echeance_renouvellement
     if data.nouvelle == ancienne:
-        raise HTTPException(409, "Cette echeance est deja celle du materiel")
+        raise HTTPException(409, "Cette échéance est déjà celle du matériel")
     asset.echeance_renouvellement = data.nouvelle
     session.add(asset)
     session.add(EcheanceReport(asset_id=asset.id, ancienne=ancienne, nouvelle=data.nouvelle, motif=data.motif, par=account.username))

@@ -64,11 +64,11 @@ def _anomalie(u: User, a: Application, today: date) -> str | None:
     """Raison pour laquelle un acces actif pose probleme (None si rien a signaler)."""
     raisons = []
     if u.statut == EmployeeStatus.sorti:
-        raisons.append("salarie sorti")
+        raisons.append("salarié sorti")
     elif u.statut == EmployeeStatus.en_depart and u.date_sortie and u.date_sortie < today:
-        raisons.append("date de sortie depassee")
+        raisons.append("date de sortie dépassée")
     if not a.actif:
-        raisons.append("application desactivee")
+        raisons.append("application désactivée")
     return ", ".join(raisons) or None
 
 
@@ -117,14 +117,14 @@ def acces(session: Session, scope: Scope, entite_id: int | None = None, applicat
 
 def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int]) -> RevueAcces:
     if revue_ouverte(session):
-        raise HTTPException(409, "Une revue est deja en cours : cloturez-la avant d'en lancer une autre.")
+        raise HTTPException(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
     perimetre: Scope = expand_scope(session, set(entite_ids)) if entite_ids else GLOBAL
     stmt = _acces_actifs(session, perimetre)
     if application_ids:
         stmt = stmt.where(UserApplication.application_id.in_(application_ids))
     rows = session.exec(stmt.order_by(User.nom, User.prenom, Application.nom)).all()
     if not rows:
-        raise HTTPException(400, "Aucun acces actif a revoir pour ce perimetre.")
+        raise HTTPException(400, "Aucun accès actif à revoir pour ce périmètre.")
     revue = RevueAcces(titre=titre, echeance=echeance, cree_par=account.username,
                        perimetre={"entites": sorted(set(entite_ids)), "applications": sorted(set(application_ids))})
     session.add(revue)
@@ -150,9 +150,9 @@ def compteurs(session: Session, revue_id: int, scope: Scope) -> dict:
 
 def decider(session: Session, account: Account, scope: Scope, revue: RevueAcces, ids: list[int], decision: str, commentaire: str | None) -> int:
     if revue.statut != "en_cours":
-        raise HTTPException(409, "Cette revue est cloturee : les decisions ne se modifient plus.")
+        raise HTTPException(409, "Cette revue est clôturée : les décisions ne se modifient plus.")
     if decision not in DECISIONS:
-        raise HTTPException(400, "Decision inconnue")
+        raise HTTPException(400, "Décision inconnue")
     wanted = set(ids)
     lignes = [l for l in session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id, RevueLigne.id.in_(wanted))).all()
               if scope.allows(l.entite_id)]
@@ -175,26 +175,26 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
     petit = ParagraphStyle("petit", parent=styles["Normal"], fontSize=7, leading=8.5)
     template = load_template(session)
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title=f"Revue des droits d'acces n{revue.id}", leftMargin=12 * mm, rightMargin=12 * mm)
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title=f"Revue des droits d'accès n{revue.id}", leftMargin=12 * mm, rightMargin=12 * mm)
     c = {"maintenu": 0, "a_retirer": 0}
     for l in lignes:
         c[l.decision] = c.get(l.decision, 0) + 1
     perimetre = revue.perimetre or {}
-    entites = ", ".join(noms.get(i, str(i)) for i in perimetre.get("entites", [])) or "toutes les entites"
+    entites = ", ".join(noms.get(i, str(i)) for i in perimetre.get("entites", [])) or "toutes les entités"
     story = [
         *header_flowables(template, styles),
-        Paragraph(f"Revue des droits d'acces n{revue.id} : {revue.titre}", styles["Title"]),
-        Paragraph(f"Perimetre : {entites}. Lancee le {revue.cree_le:%d/%m/%Y} par {revue.cree_par}, cloturee le {datetime.utcnow():%d/%m/%Y}.", styles["Normal"]),
-        Paragraph(f"{len(lignes)} acces revus : {c['maintenu']} maintenu(s), {c['a_retirer']} a retirer, "
-                  f"{sum(1 for l in lignes if l.anomalie)} anomalie(s) signalee(s) au lancement.", styles["Normal"]),
-        Paragraph("Les personnes sont designees par leur matricule. Les acces a retirer passent a \"non\" dans Kikan a la cloture ; le retrait dans "
-                  "l'application concernee est suivi et confirme separement.", petit),
+        Paragraph(f"Revue des droits d'accès n{revue.id} : {revue.titre}", styles["Title"]),
+        Paragraph(f"Périmètre : {entites}. Lancée le {revue.cree_le:%d/%m/%Y} par {revue.cree_par}, clôturée le {datetime.utcnow():%d/%m/%Y}.", styles["Normal"]),
+        Paragraph(f"{len(lignes)} accès revus : {c['maintenu']} maintenu(s), {c['a_retirer']} à retirer, "
+                  f"{sum(1 for l in lignes if l.anomalie)} anomalie(s) signalée(s) au lancement.", styles["Normal"]),
+        Paragraph("Les personnes sont désignées par leur matricule. Les accès à retirer passent à \"non\" dans Kikan à la clôture ; le retrait dans "
+                  "l'application concernée est suivi et confirmé séparément.", petit),
         Spacer(1, 5 * mm),
     ]
-    data = [["Matricule", "Application", "Entite", "Anomalie", "Decision", "Relu par", "Le", "Commentaire"]]
+    data = [["Matricule", "Application", "Entité", "Anomalie", "Décision", "Relu par", "Le", "Commentaire"]]
     for l in lignes:
         data.append([l.matricule or f"id-{l.user_id}", Paragraph(l.application, petit), Paragraph(noms.get(l.entite_id, "-"), petit),
-                     Paragraph(l.anomalie or "-", petit), "maintenu" if l.decision == "maintenu" else "A RETIRER",
+                     Paragraph(l.anomalie or "-", petit), "maintenu" if l.decision == "maintenu" else "À RETIRER",
                      l.decide_par or "-", f"{l.decide_le:%d/%m/%Y}" if l.decide_le else "-", Paragraph((l.commentaire or "-")[:120], petit)])
     table = Table(data, repeatRows=1, colWidths=[24 * mm, 38 * mm, 32 * mm, 36 * mm, 22 * mm, 24 * mm, 20 * mm, 70 * mm])
     table.setStyle(style_tableau([
@@ -214,15 +214,15 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
 
 def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
     if revue.statut != "en_cours":
-        raise HTTPException(409, "Cette revue est deja cloturee.")
+        raise HTTPException(409, "Cette revue est déjà clôturée.")
     lignes = session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id).order_by(RevueLigne.id)).all()
     restant = sum(1 for l in lignes if l.decision == "a_traiter")
     if restant:
-        raise HTTPException(409, f"{restant} acces restent a traiter : toutes les lignes doivent etre decidees avant la cloture.")
+        raise HTTPException(409, f"{restant} accès restent à traiter : toutes les lignes doivent être décidées avant la clôture.")
     noms = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     now = datetime.utcnow()
     # Le PDF est scelle et depose AVANT toute ecriture en base : si le stockage echoue, rien n'a change.
-    sealed = seal_pdf(_rapport_pdf(session, revue, lignes, noms), reason=f"Revue des droits d'acces n{revue.id}")
+    sealed = seal_pdf(_rapport_pdf(session, revue, lignes, noms), reason=f"Revue des droits d'accès n{revue.id}")
     key = f"{now.year}/{now:%Y_%m_%d}_REVUE-ACCES_{revue.id:03d}.pdf"
     ref = store_document(key, sealed, meta_for("Revue des acces", now.year, numero=revue.id, when=now))
     retires = 0

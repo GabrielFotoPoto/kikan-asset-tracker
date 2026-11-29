@@ -314,7 +314,7 @@ if c:
     show("3b carte de liaison d'un materiel : seul l'identifiant externe change (rien d'autre n'est ecrit)",
          s == 200 and changes == ["id_externe"], changes)
     show("3b carte de liaison d'un materiel : libelle explicite", s == 200
-         and carte["libelle"] == "Lier un materiel existant, sans le modifier", carte and carte.get("libelle"))
+         and carte["libelle"] == "Lier un mat\u00e9riel existant, sans le modifier", carte and carte.get("libelle"))
 s, r = call("PUT", "/v1/users/zzgn-outil-u1", {"nom": "FICTIF", "prenom": "ZZGN Lien", "matricule": "ZZGN-M1", "entite_code": "ZZGNA"},
             bearer=AUTRE)
 s, r = simuler_user("zzgn-lien-u1", {"nom": "FICTIF", "prenom": "ZZGN Lien", "matricule": "ZZGN-M1", "entite_code": "ZZGNA"})
