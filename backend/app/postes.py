@@ -27,6 +27,7 @@ Regles :
 - on desactive, on ne supprime pas : un poste desactive reste sur les fiches qui le portent.
 Aucune donnee personnelle : codes, libelles et nombres de salaries seulement.
 """
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -238,3 +239,80 @@ def actifs(session: Session) -> list[Poste]:
     """Postes actifs, dans l'ordre des menus (libelle sans accents ni casse)."""
     rows = session.exec(select(Poste).where(Poste.actif == True)).all()  # noqa: E712
     return sorted(rows, key=lambda p: (cle(p.libelle), p.code))
+
+
+# --- Import d'une liste de postes (CSV), lot 0b-2 : simulation d'abord, creation seulement ---
+
+IMPORT_MAX_CARACTERES = 200_000
+IMPORT_MAX_LIGNES = 1000
+IMPORT_ENTETE = ("code", "libelle", "alias")
+
+
+@dataclass
+class LigneImport:
+    numero: int          # numero de ligne dans le fichier (l'en-tete est la ligne 1)
+    code: str
+    libelle: str
+    alias: list[str]
+    erreur: str | None = None   # ligne mal formee (nombre de colonnes)
+
+
+def empreinte_import(texte: str) -> str:
+    """Empreinte du fichier simule : l'import reel est refuse si le fichier a change depuis la simulation."""
+    return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+
+
+def lire_csv(texte) -> list[LigneImport]:
+    """Fichier UTF-8, separateur point-virgule, en-tete code;libelle;alias ; alias separes par des virgules. Lignes vides ignorees.
+
+    Ne valide pas les valeurs (c'est le role de creer, ligne par ligne) ; refuse un fichier mal forme (PosteInvalide)."""
+    if not isinstance(texte, str) or not texte.strip():
+        raise PosteInvalide("Fichier vide")
+    if len(texte) > IMPORT_MAX_CARACTERES:
+        raise PosteInvalide(f"Fichier trop gros : {IMPORT_MAX_CARACTERES} caracteres au plus")
+    lignes = texte.lstrip("\ufeff").splitlines()
+    entete = tuple(cle(c) for c in lignes[0].split(";"))
+    if entete != IMPORT_ENTETE:
+        raise PosteInvalide("En-tete attendue : code;libelle;alias")
+    resultat = []
+    for numero, brut in enumerate(lignes[1:], start=2):
+        if not brut.strip():
+            continue
+        colonnes = [c.strip() for c in brut.split(";")]
+        if len(colonnes) > 3:
+            resultat.append(LigneImport(numero, colonnes[0], colonnes[1], [], "3 colonnes attendues (code;libelle;alias)"))
+            continue
+        code, libelle, alias = (colonnes + ["", ""])[:3]
+        resultat.append(LigneImport(numero, code, libelle, [a.strip() for a in alias.split(",") if a.strip()]))
+    if len(resultat) > IMPORT_MAX_LIGNES:
+        raise PosteInvalide(f"Trop de lignes : {IMPORT_MAX_LIGNES} au plus")
+    return resultat
+
+
+def importer(session: Session, texte, simulation: bool) -> dict:
+    """Cree les postes nouveaux ; un code deja present (poste actif ou desactive) est ignore : l'import ne modifie ni ne
+    desactive jamais un poste. Chaque ligne est controlee comme une creation a la main (code, libelle, alias, unicite, y compris
+    entre lignes du fichier). En simulation, rien n'est ecrit (l'appelant annule la transaction)."""
+    lignes = lire_csv(texte)
+    existants = set(session.exec(select(Poste.code)).all())
+    rapport = []
+    for ligne in lignes:
+        sortie = {"ligne": ligne.numero, "code": ligne.code, "libelle": ligne.libelle}
+        if ligne.erreur:
+            rapport.append({**sortie, "resultat": "refuse", "message": ligne.erreur})
+            continue
+        code = ligne.code.upper() if ligne.code else proposer_code(ligne.libelle)
+        if code in existants:
+            rapport.append({**sortie, "resultat": "ignore", "message": "deja present, ignore"})
+            continue
+        try:
+            with session.begin_nested():
+                poste = creer(session, ligne.libelle, ligne.code or None, ligne.alias)
+            existants.add(poste.code)
+            rapport.append({**sortie, "code": poste.code, "resultat": "a_creer" if simulation else "cree"})
+        except ValueError as exc:
+            rapport.append({**sortie, "resultat": "refuse", "message": str(exc)})
+    resume: dict[str, int] = {}
+    for r in rapport:
+        resume[r["resultat"]] = resume.get(r["resultat"], 0) + 1
+    return {"simulation": simulation, "empreinte": empreinte_import(texte), "resume": resume, "lignes": rapport}

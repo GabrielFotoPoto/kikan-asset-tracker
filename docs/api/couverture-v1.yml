@@ -29,7 +29,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 167
+seuil_a_couvrir: 168
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -293,7 +293,7 @@ routes:
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "PUT /parametres/categories-besoin/{item_id}/gammes":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-  # Postes (lot 0b-2, routers/postes.py) : liste fermee geree par le role informatique. Routes nouvelles : seuil monte de 161 a 167
+  # Postes (lot 0b-2, routers/postes.py) : liste fermee geree par le role informatique. Routes nouvelles : seuil monte de 161 a 168
   # (decision de l'utilisateur du 2026-11-29), a couvrir en 1a avec la confirmation humaine prouvee de 0c.
   "GET /parametres/postes":
     v1: "GET /v1/referentiels/{type}"
@@ -309,6 +309,9 @@ routes:
   "POST /postes/demandes/vues":
     v1: "GET /v1/referentiels/postes/demandes/{demande_id}"
     note: "Acquittement de la notification dans l'application ; un jeton n'est pas notifié, il relit le statut de sa demande."
+  "POST /parametres/postes/import":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Import CSV de la liste initiale (création seulement, simulation d'abord) ; par API, avec la confirmation humaine de 0c."
   "GET /parametres/postes/demandes":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "POST /parametres/postes/demandes/{demande_id}/accepter":
