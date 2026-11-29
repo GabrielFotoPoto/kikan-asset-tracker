@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, func, select
 
 from .. import filestore, revue_acces, revue_periode, xlsx_io
+from ..accents import replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
 from ..db import get_session
@@ -161,10 +162,10 @@ def get_lignes(revue_id: int, decision: str | None = Query(None, pattern="^(a_tr
             stmt = stmt.where(RevueLigne.decision == decision)
         if anomalies:
             stmt = stmt.where(RevueLigne.anomalie.is_not(None))
-        if q:
-            like = f"%{q.strip().lower()}%"
-            stmt = stmt.where(func.lower(RevueLigne.application).like(like) | func.lower(func.coalesce(RevueLigne.matricule, "")).like(like)
-                              | func.lower(func.coalesce(User.nom, "")).like(like) | func.lower(func.coalesce(User.prenom, "")).like(like))
+        if q:  # sans tenir compte des accents ni de la casse : "operateur" trouve "Opérateur"
+            like = f"%{replier(q)}%"
+            stmt = stmt.where(sql_replier(RevueLigne.application).like(like) | sql_replier(func.coalesce(RevueLigne.matricule, "")).like(like)
+                              | sql_replier(func.coalesce(User.nom, "")).like(like) | sql_replier(func.coalesce(User.prenom, "")).like(like))
         return stmt
 
     total = session.exec(filtre(select(func.count(RevueLigne.id)).select_from(RevueLigne))).one()
