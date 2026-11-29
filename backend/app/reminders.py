@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import appsettings, mailer, purge, revue_acces
+from . import appsettings, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
 from .mailer import MailConfig, MailError
@@ -47,6 +47,8 @@ MAX_MAILS_PER_CYCLE = 100
 MAX_LINES = 50
 RELANCE_RENOUV_J = 30
 RELANCE_DEPART_J = 7
+ALLONGEMENT_SIGNALE_JOURS = 30          # au-dela, un allongement non encore signale ne l'est plus (le journal d'audit reste)
+ALLONGEMENT_CLE = "revue:allongement:"  # signale une seule fois par destinataire
 
 
 def clean(value) -> str:
@@ -153,6 +155,30 @@ def _dpo_alerts(session: Session, now: datetime | None = None) -> list[dict]:
     return items
 
 
+def _ligne_periodique(echeance: date | None, periode: int, today: date) -> dict:
+    """Revue periodique a lancer : 7 jours avant l'echeance, puis en retard (cle propre a l'echeance : une nouvelle periode relance)."""
+    if echeance is None:
+        texte = "aucune revue complete des droits d'acces cloturee (periode : %d mois)" % periode
+    elif echeance >= today:
+        texte = "revue periodique des droits d'acces due le %s (periode : %d mois)" % (_fmt(echeance), periode)
+    else:
+        texte = "revue periodique des droits d'acces en retard depuis le %s (periode : %d mois)" % (_fmt(echeance), periode)
+    return {"cle": "revue:periodique:%s" % (echeance.isoformat() if echeance else "aucune"), "entite_id": None,
+            "ligne": "- %s : a lancer (page Revue des acces)" % texte}
+
+
+def _allongement_recent(session: Session, today: date) -> dict | None:
+    """Allongement recent de la periode de revue : une ligne, une seule fois, pour les autres comptes informatique (pas son auteur)."""
+    a = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
+    if a is None or (today - a["le"].date()).days > ALLONGEMENT_SIGNALE_JOURS:
+        return None
+    compte = session.exec(select(Account).where(Account.username == a["auteur"])).first()
+    return {"cle": ALLONGEMENT_CLE + a["le"].isoformat(timespec="seconds"), "entite_id": None,
+            "exclure": (compte.email or "").strip().lower() if compte else None,
+            "ligne": "- periode de revue des droits d'acces allongee le %s : %d mois -> %d mois (journal d'audit)" % (
+                _fmt(a["le"].date()), a["ancienne"], a["nouvelle"])}
+
+
 def collect(session: Session, cfg: MailConfig, today: date) -> dict[str, list[dict]]:
     """Elements a signaler, par type : {cle, entite_id, ligne}."""
     out: dict[str, list[dict]] = {
@@ -182,14 +208,17 @@ def collect(session: Session, cfg: MailConfig, today: date) -> dict[str, list[di
                                        clean(u.prenom), clean(u.nom), clean(u.matricule) or "sans matricule", b.quantite,
                                        clean(b.type) + (" (" + clean(b.gamme) + ")" if b.gamme else ""), _fmt(due), " (date depassee)" if late else "",
                                        "en preparation" if b.statut == "en_preparation" else "a traiter")})
-    if cfg.revue:  # revue des droits d'acces : echeance, retraits a confirmer, revue annuelle (informatique ; nombres seulement)
+    if cfg.revue:  # revue des droits d'acces : echeance, retraits, revue periodique, allongement (informatique ; dates et nombres seulement)
         st = revue_acces.etat_rappels(session, today)
         if st["echeance_proche"]:
             out["revue"].append({"cle": "revue:echeance", "entite_id": None, "ligne": "- %d acces restent a traiter dans la revue en cours : echeance proche ou depassee (page Revue des acces)" % st["a_traiter"]})
         if st["retraits_en_attente"]:
             out["revue"].append({"cle": "revue:retraits", "entite_id": None, "ligne": "- %d retrait(s) d'acces a confirmer dans les applications concernees (page Revue des acces)" % st["retraits_en_attente"]})
-        if st["annuelle"]:
-            out["revue"].append({"cle": "revue:annuelle", "entite_id": None, "ligne": "- aucune revue des droits d'acces cloturee depuis plus d'un an : a lancer (page Revue des acces)"})
+        if st["periodique"]:
+            out["revue"].append(_ligne_periodique(st["echeance_periodique"], st["periode_mois"], today))
+        allongement = _allongement_recent(session, today)
+        if allongement:
+            out["revue"].append(allongement)
     if cfg.renouv:
         horizon = today + timedelta(days=cfg.renouv_jours)
         for a in session.exec(select(Asset).where(Asset.echeance_renouvellement.is_not(None),
@@ -251,8 +280,10 @@ def digests(session: Session, cfg: MailConfig, now: datetime) -> list[Digest]:
             for it in items[kind]:
                 if kind not in ("securite_dpo", "renouv", "purge", "revue") and not rcp.scope.allows(it["entite_id"]):
                     continue
+                if it.get("exclure") and it["exclure"] == rcp.email:
+                    continue
                 last = sent.get((kind, it["cle"], rcp.email))
-                if last is not None and now - last < period[kind]:
+                if last is not None and (now - last < period[kind] or it["cle"].startswith(ALLONGEMENT_CLE)):
                     continue
                 lines.append(it["ligne"])
                 marks.append((kind, it["cle"]))

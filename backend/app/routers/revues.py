@@ -19,6 +19,7 @@
 
 Lecture : tous les roles, dans leur perimetre. Decisions : RH (dans leur perimetre) et informatique.
 Lancement, cloture, rapport scelle et confirmation des retraits : informatique.
+La periode de la revue periodique se regle dans Parametrage (routers/revue_periode.py) ; GET /revues/periodique la donne a tous les roles.
 """
 import csv
 import io
@@ -28,10 +29,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlmodel import Session, func, select
 
-from .. import filestore, revue_acces, xlsx_io
+from .. import filestore, revue_acces, revue_periode, xlsx_io
 from ..auth import get_current_account, require_roles, writer_guard
 from ..db import get_session
-from ..models import Account, RevueAcces, RevueLigne, User
+from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
 from ..scope import Scope, scope_dep
 from .reports import _safe_cell
 
@@ -95,14 +96,32 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
     return {"date": jour, "count": len(rows), "rows": rows}
 
 
+@router.get("/periodique")
+def get_periodique(session: Session = Depends(get_session)):
+    """Revue periodique : periode, derniere revue complete, prochaine echeance et etat (des dates et des durees, tous les roles)."""
+    return revue_acces.situation_periodique(session)
+
+
+def _perimetre_libelle(perimetre: dict | None, entites: dict, applications: dict) -> str:
+    """Chaine vide pour une revue complete ; sinon les applications et entites retenues, par exemple : ERP, toutes entites."""
+    perimetre = perimetre or {}
+    apps = ", ".join(applications.get(i, f"#{i}") for i in perimetre.get("applications", [])) or "toutes applications"
+    ents = ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entites"
+    return "" if revue_periode.est_complete(perimetre) else f"{apps}, {ents}"
+
+
 @router.get("")
 def list_revues(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
+    applications = {a.id: a.nom for a in session.exec(select(Application)).all()}
     out = []
     for r in session.exec(select(RevueAcces).order_by(RevueAcces.id.desc())).all():
         c = revue_acces.compteurs(session, r.id, scope)
         if c["total"] or scope.globale:
             out.append({"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "cree_par": r.cree_par, "echeance": r.echeance,
-                        "cloture_le": r.cloture_le, "cloture_par": r.cloture_par, "rapport": bool(r.rapport_ref), **c})
+                        "cloture_le": r.cloture_le, "cloture_par": r.cloture_par, "rapport": bool(r.rapport_ref),
+                        "complete": revue_periode.est_complete(r.perimetre),
+                        "perimetre_libelle": _perimetre_libelle(r.perimetre, entites, applications), **c})
     return out
 
 

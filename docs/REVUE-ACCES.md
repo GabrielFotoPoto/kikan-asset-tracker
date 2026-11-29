@@ -37,17 +37,55 @@ Il se télécharge depuis la revue clôturée (informatique) ; Kikan vérifie so
 
 *Captures réalisées avec le jeu de données de démonstration.*
 
+## Période de la revue périodique
+
+L'ISO 27001 demande de revoir les droits d'accès **à intervalles réguliers** ; l'intervalle est fixé par votre SMSI. Kikan le règle dans
+**Paramétrage, onglet Revue des accès** (rôle informatique seulement) : **1, 3, 6 ou 12 mois**, **12 mois par défaut** (le comportement d'avant ce réglage).
+
+![Paramétrage, onglet Revue des accès : période et historique](captures/parametrage-revue-acces.png)
+
+- **Revue complète** : seule une revue lancée **sans case cochée** (toutes les entités, toutes les applications) compte pour la revue périodique.
+  Une revue **partielle** (une entité, quelques applications) reste utile mais **ne repousse pas l'échéance**.
+- **Échéance** : date de **clôture de la dernière revue complète** + la période, en **mois calendaires** (15/09 + 3 mois = 15/12 ; 31/08 + 6 mois = 28/02,
+  le jour manquant est ramené au dernier jour du mois). Sans aucune revue complète clôturée, la revue est à lancer dès maintenant.
+- **Aperçu** : avant d'enregistrer, l'écran donne l'échéance et l'état qui résulteraient de la période choisie.
+- **Confirmation** : *Enregistrer* ouvre une fenêtre avant / après (période, prochaine échéance, état). Raccourcir peut rendre la revue **en retard
+  immédiatement** (avertissement rouge) ; allonger la retarde (avertissement orange). L'échéance est recalculée tout de suite ; une revue en cours
+  n'est pas modifiée (sa date limite reste la même).
+- **Référence de la décision SMSI** (facultative, 100 caractères au plus, sans nom de personne) : conservée **uniquement dans le journal d'audit**.
+- **Conflit** : si un autre compte a changé la valeur depuis l'affichage, l'enregistrement est refusé (409) et l'écran se recharge avec la valeur à jour.
+- **Historique** : l'onglet montre les 5 dernières modifications (date, compte, ancienne et nouvelle valeur, référence), extraites du journal d'audit.
+
+  ![Fenêtre de confirmation : avant / après et référence SMSI](captures/parametrage-revue-acces-confirmation.png)
+
+- **Droits** : pour les rôles *rh* et *lecture*, l'onglet n'existe pas (le Paramétrage leur est déjà fermé) et la route `/parametres/revue-acces` répond **404**,
+  comme une route inconnue. Un jeton d'API est refusé (401), comme sur toute route interne : aucun droit de jeton ne permet de changer la période.
+
+Sur la page **Revue des accès**, onglet **Revues**, l'encadré **Revue périodique** (tous les rôles : une durée et des dates, aucune donnée personnelle)
+donne la période, la dernière revue complète, la prochaine échéance et l'état : **a jour**, **bientot due** (7 jours ou moins), **en retard** (avec le nombre
+de jours), **revue en cours**, ou **aucune revue complete**. En retard, un bouton *Lancer la revue* (informatique) descend au formulaire. Au lancement, la
+**date limite est proposée** : l'échéance si elle est à venir, sinon aujourd'hui + 30 jours (toujours modifiable). La liste des revues indique pour
+chacune **Complete** ou **Partielle** (avec les applications et entités retenues).
+
+![Encadré Revue périodique et colonne Périmètre](captures/revue-periodique.png)
+
 ## Rappels par e-mail
 
-Réglage *Paramétrage, E-mails* (actif par défaut, relance hebdomadaire, informatique, nombres seulement) :
+Réglage *Paramétrage, E-mails*, case *Revue des droits d'accès* (active par défaut, informatique et adresse de liste ; dates, nombres et noms
+d'applications seulement, jamais de nom de salarié ni de matricule) :
+- **revue périodique à lancer** : « revue periodique des droits d'acces due le JJ/MM/AAAA (periode : N mois) », à partir de **7 jours avant l'échéance**,
+  puis « en retard depuis le JJ/MM/AAAA », relancé chaque semaine jusqu'au lancement. Une revue en cours suspend ce rappel ;
 - une revue en cours dont **l'échéance approche** (7 jours) ou est dépassée avec des accès à traiter ;
 - des **retraits non confirmés** depuis plus d'une semaine ;
-- **aucune revue clôturée depuis plus d'un an** : la revue annuelle est à lancer.
+- **allongement de la période** : une ligne, une seule fois, dans le récapitulatif suivant des **autres** comptes informatique (pas de leur auteur) :
+  « periode de revue des droits d'acces allongee le JJ/MM/AAAA : 3 mois -> 12 mois (journal d'audit) ». Le nom du compte n'y figure pas : il est dans
+  le journal d'audit. Un allongement non signalé dans les 30 jours ne l'est plus.
 
 ## Traçabilité
 
 Le journal d'audit enregistre le lancement, les décisions (nombre et choix), la clôture (empreinte du rapport) et les confirmations de retrait, sans nom
-ni commentaire.
+ni commentaire. Un changement de période est tracé sous l'action `revue_periode_modifiee`, cible `reglage/revue_acces`, détail
+« 12 mois -> 3 mois ; reference : ... » (compte auteur et date comme pour toute action). La conservation suit le réglage du journal d'audit (page RGPD).
 
 ## Limites à connaître
 
@@ -58,4 +96,6 @@ ni commentaire.
 
 ## Tests
 
-`tests/revue_check.py` (anomalies, rapport, droits, cloisonnement, décisions, clôture scellée, retraits, rappels, purge RGPD) ; voir [SECURITY.md](../SECURITY.md).
+`tests/revue_check.py` (anomalies, rapport, droits, cloisonnement, décisions, clôture scellée, retraits, rappels, purge RGPD ; période : 404 pour *rh* et
+*lecture*, 401 pour un jeton d'API, 422 hors liste, 409, audit, revue complète ou partielle, rappels à J-7 et en retard, signalement d'un allongement),
+`backend/tests/test_revue_periode.py` (mois calendaires, fin de mois, année bissextile, états) et `frontend/src/revuePeriode.test.js` ; voir [SECURITY.md](../SECURITY.md).

@@ -24,6 +24,8 @@
   et les retraits deviennent une liste de taches : Kikan est un registre, il ne coupe pas le droit dans l'application concernee ; l'informatique
   confirme "retire dans le systeme" une fois l'action faite.
 - Le rapport scelle ne contient que le matricule (jamais le nom) ; la purge RGPD supprime les lignes d'un salarie purge.
+- Revue periodique : la periode (1, 3, 6 ou 12 mois, voir app/revue_periode.py) court a partir de la cloture de la derniere revue
+  complete (toutes entites, toutes applications) ; une revue partielle ne repousse pas l'echeance.
 """
 import io
 from datetime import date, datetime, timedelta
@@ -36,6 +38,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlmodel import Session, select
 
+from . import appsettings, revue_periode
 from .audit import audit
 from .filestore import meta_for, sha256_hex, store_document
 from .models import (
@@ -47,7 +50,6 @@ from .theme import BLEU_MARQUE
 from .signing import seal_pdf
 
 DECISIONS = ("a_traiter", "maintenu", "a_retirer")
-RELANCE_ANNUELLE_JOURS = 365
 ECHEANCE_PREAVIS_JOURS = 7
 RETRAIT_DELAI_JOURS = 7
 
@@ -112,7 +114,7 @@ def acces(session: Session, scope: Scope, entite_id: int | None = None, applicat
 # --- Campagnes ---
 
 def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int]) -> RevueAcces:
-    if session.exec(select(RevueAcces).where(RevueAcces.statut == "en_cours")).first():
+    if revue_ouverte(session):
         raise HTTPException(409, "Une revue est deja en cours : cloturez-la avant d'en lancer une autre.")
     perimetre: Scope = expand_scope(session, set(entite_ids)) if entite_ids else GLOBAL
     stmt = _acces_actifs(session, perimetre)
@@ -262,17 +264,56 @@ def confirmer_retraits(session: Session, account: Account, ids: list[int]) -> in
     return n
 
 
-def etat_rappels(session: Session, today: date | None = None) -> dict:
-    """Compteurs pour les rappels e-mail et le tableau de bord (nombres seulement)."""
+def periode_mois(session: Session) -> int:
+    return revue_periode.lire_periode(appsettings.get(session, revue_periode.CLE_REGLAGE))
+
+
+def revue_ouverte(session: Session) -> RevueAcces | None:
+    return session.exec(select(RevueAcces).where(RevueAcces.statut == "en_cours")).first()
+
+
+def derniere_complete(session: Session) -> RevueAcces | None:
+    """Derniere revue cloturee qui couvrait toutes les entites et toutes les applications."""
+    cloturees = session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).all()
+    return next((r for r in cloturees if revue_periode.est_complete(r.perimetre)), None)
+
+
+def prochaine_echeance(session: Session, periode: int) -> date | None:
+    derniere = derniere_complete(session)
+    return revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+
+
+def situation_periodique(session: Session, today: date | None = None) -> dict:
+    """Encadre "Revue periodique" : periode, derniere revue complete, echeance, etat (des dates et des durees, aucune donnee personnelle)."""
     today = today or date.today()
-    ouverte = session.exec(select(RevueAcces).where(RevueAcces.statut == "en_cours")).first()
+    periode = periode_mois(session)
+    derniere = derniere_complete(session)
+    ouverte = revue_ouverte(session)
+    prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+    en_cours = None
+    if ouverte:
+        complete = revue_periode.est_complete(ouverte.perimetre)
+        en_cours = {"id": ouverte.id, "titre": ouverte.titre, "echeance": ouverte.echeance, "complete": complete,
+                    "echeance_si_cloturee_aujourdhui": revue_periode.ajouter_mois(today, periode) if complete else None}
+    return {"periode_mois": periode, "periode_defaut": revue_periode.PERIODE_DEFAUT, "preavis_jours": revue_periode.PREAVIS_JOURS,
+            "derniere_complete": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
+            "echeance": prochaine, **revue_periode.etat(prochaine, today, ouverte is not None), "revue_en_cours": en_cours,
+            "date_limite_proposee": revue_periode.date_limite_proposee(prochaine, today)}
+
+
+def etat_rappels(session: Session, today: date | None = None) -> dict:
+    """Compteurs pour les rappels e-mail et le tableau de bord (nombres et dates seulement)."""
+    today = today or date.today()
+    ouverte = revue_ouverte(session)
     a_traiter = len(session.exec(select(RevueLigne).where(RevueLigne.revue_id == ouverte.id, RevueLigne.decision == "a_traiter")).all()) if ouverte else 0
     echeance_proche = bool(ouverte and ouverte.echeance and a_traiter and today >= ouverte.echeance - timedelta(days=ECHEANCE_PREAVIS_JOURS))
-    derniere = session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).first()
+    periode = periode_mois(session)
+    prochaine = prochaine_echeance(session, periode)
     a_des_acces = session.exec(select(UserApplication.id).where(UserApplication.acces == True).limit(1)).first() is not None  # noqa: E712
-    annuelle = bool(not ouverte and a_des_acces and (derniere is None or derniere.cloture_le < datetime.combine(today, datetime.min.time()) - timedelta(days=RELANCE_ANNUELLE_JOURS)))
+    # Une revue en cours suspend le rappel periodique : son propre rappel d'echeance prend le relais.
+    periodique = bool(not ouverte and a_des_acces and revue_periode.rappel_du(prochaine, today))
     limite = datetime.combine(today, datetime.min.time()) - timedelta(days=RETRAIT_DELAI_JOURS)
     retraits_attente = sum(1 for l, r in session.exec(select(RevueLigne, RevueAcces).join(RevueAcces, RevueAcces.id == RevueLigne.revue_id)
                                                        .where(RevueLigne.retrait == "a_faire")).all() if r.cloture_le and r.cloture_le < limite)
-    return {"revue_ouverte": bool(ouverte), "a_traiter": a_traiter, "echeance_proche": echeance_proche, "annuelle": annuelle,
-            "retraits_en_attente": retraits_attente}
+    return {"revue_ouverte": bool(ouverte), "a_traiter": a_traiter, "echeance_proche": echeance_proche, "periodique": periodique,
+            "periode_mois": periode, "echeance_periodique": prochaine, "retraits_en_attente": retraits_attente}

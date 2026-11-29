@@ -188,6 +188,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
 .ok-msg { color: var(--ok-ink); font-size: 13px; }
 .badge.bad { background: var(--danger-bg); color: var(--danger); }
+.badge.info { background: var(--info-bg); color: var(--soft-ink); border: 1px solid var(--info-line); }
+.note-info { background: var(--info-bg); border: 1px solid var(--info-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--soft-ink); }
+.note-err { background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--err-ink); }
 .danger { background: var(--danger-fill); color: #fff; }
 .danger:hover { background: var(--danger-fill-hover); }
 .ac-wrap { position: relative; display: flex; flex-direction: column; gap: 2px; }

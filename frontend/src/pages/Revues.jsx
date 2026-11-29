@@ -18,10 +18,13 @@
  */
 
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, downloadFile, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { formaterDate } from "../format.js";
+import { badgeEtat, libellePeriode, messageEncadre, texteEcheance } from "../revuePeriode.js";
 
 const row = { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 };
 const DEC = { a_traiter: "A traiter", maintenu: "Maintenu", a_retirer: "A retirer" };
@@ -117,22 +120,29 @@ function AccesRapport({ setErr }) {
 function Campagnes({ it, setErr, setMsg }) {
   const [list, setList] = useState([]);
   const [sel, setSel] = useState(null);
-  const load = () => api.get("/revues").then(setList).catch((e) => setErr(errorText(e)));
+  const [periodique, setPeriodique] = useState(null);
+  const load = () => Promise.all([api.get("/revues"), api.get("/revues/periodique")])
+    .then(([l, p]) => { setList(l); setPeriodique(p); }).catch((e) => setErr(errorText(e)));
   useEffect(() => { load(); }, []);
   if (sel) return <Detail id={sel} it={it} back={() => { setSel(null); load(); }} setErr={setErr} setMsg={setMsg} />;
+  const enCours = periodique?.revue_en_cours;
   return (
     <div>
-      {it && <Lancer onDone={(id) => { setMsg("Revue lancee."); load(); setSel(id); }} setErr={setErr} />}
+      {periodique && <RevuePeriodique situation={periodique} it={it} />}
+      {it && periodique && !enCours && (
+        <Lancer dateProposee={periodique.date_limite_proposee} onDone={(id) => { setMsg("Revue lancee."); load(); setSel(id); }} setErr={setErr} />
+      )}
       <div className="card">
         <h3>Revues</h3>
         {list.length === 0 ? <p className="muted">Aucune revue pour le moment.</p> : (
           <table>
-            <thead><tr><th>Revue</th><th>Etat</th><th>Echeance</th><th>Acces</th><th>A traiter</th><th>Maintenus</th><th>A retirer</th><th></th></tr></thead>
+            <thead><tr><th>Revue</th><th>Etat</th><th>Perimetre</th><th>Echeance</th><th>Acces</th><th>A traiter</th><th>Maintenus</th><th>A retirer</th><th></th></tr></thead>
             <tbody>{list.map((r) => (
               <tr key={r.id}>
                 <td>{r.titre}<div className="muted">lancee le {fmt(r.cree_le)} par {r.cree_par}</div></td>
-                <td>{r.statut === "cloturee" ? <span className="badge ok">cloturee</span> : <span className="badge">en cours</span>}</td>
-                <td>{r.echeance || "-"}</td><td>{r.total}</td><td>{r.a_traiter}</td><td>{r.maintenu}</td><td>{r.a_retirer}</td>
+                <td>{r.statut === "cloturee" ? <span className="badge ok">cloturee le {formaterDate(String(r.cloture_le).slice(0, 10))}</span> : <span className="badge">en cours</span>}</td>
+                <td>{r.complete ? <span className="badge ok">Complete</span> : <><span className="badge warn">Partielle</span><div className="muted">{r.perimetre_libelle}</div></>}</td>
+                <td>{formaterDate(r.echeance)}</td><td>{r.total}</td><td>{r.a_traiter}</td><td>{r.maintenu}</td><td>{r.a_retirer}</td>
                 <td><button className="ghost" onClick={() => setSel(r.id)}>Ouvrir</button></td>
               </tr>
             ))}</tbody>
@@ -143,11 +153,40 @@ function Campagnes({ it, setErr, setMsg }) {
   );
 }
 
-function Lancer({ onDone, setErr }) {
+// Encadre "Revue periodique" (#238) : periode, derniere revue complete, prochaine echeance, etat. Des dates et des durees, tous les roles.
+function RevuePeriodique({ situation: s, it }) {
+  const badge = badgeEtat(s.etat, s.jours_restants);
+  const message = messageEncadre(s);
+  const classe = { info: "note-info", warn: "warn", err: "note-err" };
+  return (
+    <div className="card" aria-labelledby="revue-periodique">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <h3 id="revue-periodique" style={{ margin: 0 }}>Revue periodique</h3>
+        <span className={badge.classe}>{badge.texte}</span>
+      </div>
+      <dl style={{ display: "grid", gridTemplateColumns: "minmax(160px, 220px) 1fr", gap: "6px 12px", fontSize: 13, margin: "10px 0" }}>
+        <dt className="muted">Periode (selon le SMSI)</dt>
+        <dd style={{ margin: 0 }}><strong>{libellePeriode(s.periode_mois)}</strong>{it && <> <Link to="/parametres?onglet=revue-acces">modifier dans Parametrage</Link></>}</dd>
+        <dt className="muted">Derniere revue complete</dt>
+        <dd style={{ margin: 0 }}>{s.derniere_complete ? `${s.derniere_complete.titre}, cloturee le ${formaterDate(String(s.derniere_complete.cloture_le).slice(0, 10))}` : "aucune"}</dd>
+        <dt className="muted">Prochaine echeance</dt>
+        <dd style={{ margin: 0 }}><strong>{texteEcheance(s.echeance)}</strong></dd>
+      </dl>
+      {message && (
+        <div className={classe[message.niveau]}>
+          {message.texte}
+          {it && message.lancer && <> <button type="button" onClick={() => document.getElementById("lancer-revue")?.scrollIntoView({ behavior: "smooth" })}>Lancer la revue</button></>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Lancer({ dateProposee, onDone, setErr }) {
   const [ents, setEnts] = useState([]);
   const [apps, setApps] = useState([]);
   const [titre, setTitre] = useState(`Revue des acces ${new Date().getFullYear()}`);
-  const [echeance, setEcheance] = useState("");
+  const [echeance, setEcheance] = useState(dateProposee || "");
   const [entIds, setEntIds] = useState([]);
   const [appIds, setAppIds] = useState([]);
   useEffect(() => { Promise.all([api.get("/entites"), api.get("/applications")]).then(([e, a]) => { setEnts(e); setApps(a); }).catch(() => {}); }, []);
@@ -158,17 +197,18 @@ function Lancer({ onDone, setErr }) {
     catch (ex) { setErr(errorText(ex)); }
   };
   return (
-    <div className="card">
+    <div className="card" id="lancer-revue">
       <h3>Lancer une revue</h3>
       <form onSubmit={go}>
         <div className="grid">
           <label>Titre<input value={titre} maxLength={120} onChange={(e) => setTitre(e.target.value)} /></label>
-          <label>Date limite (facultatif)<input type="date" value={echeance} onChange={(e) => setEcheance(e.target.value)} /></label>
+          <label>Date limite (facultatif, proposee d'apres l'echeance periodique)<input type="date" value={echeance} onChange={(e) => setEcheance(e.target.value)} /></label>
         </div>
         <p className="muted">Entites concernees (aucune cochee = toutes, sous-entites comprises) :</p>
         <div className="row">{ents.map((e) => <label key={e.id} style={row}><input type="checkbox" style={{ width: "auto" }} checked={entIds.includes(e.id)} onChange={() => toggle(entIds, setEntIds, e.id)} />{e.nom}</label>)}</div>
         <p className="muted">Applications concernees (aucune cochee = toutes) :</p>
         <div className="row">{apps.map((a) => <label key={a.id} style={row}><input type="checkbox" style={{ width: "auto" }} checked={appIds.includes(a.id)} onChange={() => toggle(appIds, setAppIds, a.id)} />{a.nom}</label>)}</div>
+        <p className="muted">Seule une revue <strong>sans case cochee</strong> (toutes entites, toutes applications) est une revue complete et repousse l'echeance periodique.</p>
         <div className="row" style={{ marginTop: 10 }}><button type="submit" disabled={!titre.trim()}>Lancer la revue</button></div>
       </form>
     </div>

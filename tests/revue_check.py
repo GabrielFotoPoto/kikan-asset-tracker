@@ -15,7 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Revue des droits d'acces (C2) : rapport, anomalies, campagne, decisions, perimetre par entite, cloture scellee, retraits, rappels.
+"""Revue des droits d'acces (C2) : rapport, anomalies, campagne, decisions, perimetre par entite, cloture scellee, retraits, rappels,
+periode de la revue periodique (#238 : reglage, droits, 409, audit, revue complete ou partielle, echeance, rappels).
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/revue_check.py
@@ -78,9 +79,16 @@ def account(name, role, **scope):
 
 
 from sqlmodel import Session, select  # noqa: E402
-from app import mailer, reminders, revue_acces  # noqa: E402
+from app import mailer, reminders, revue_acces, revue_periode  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import RevueLigne  # noqa: E402
+from app.models import ReminderSent, RevueAcces, RevueLigne, Setting  # noqa: E402
+
+with Session(engine) as ss:  # periode par defaut au depart (pile de test reutilisee)
+    for cle in (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT):
+        reglage = ss.get(Setting, cle)
+        if reglage:
+            ss.delete(reglage)
+    ss.commit()
 
 print("== Organisation de test ==")
 ent = {}
@@ -146,10 +154,11 @@ for name, tok in (("RH", RHA), ("lecture", LECA)):
 s, _ = call("GET", "/revues")[0], None
 show("liste des revues sans jeton -> 401", s == 401, s)
 
-print("== Rappel annuel avant toute revue ==")
+print("== Rappel periodique avant toute revue ==")
 with Session(engine) as ss:
     st = revue_acces.etat_rappels(ss)
-    show("revue annuelle a lancer (acces existants, aucune revue cloturee)", st["annuelle"] is True and st["revue_ouverte"] is False, st)
+    show("revue periodique a lancer (acces existants, aucune revue complete cloturee)", st["periodique"] is True and st["revue_ouverte"] is False
+         and st["echeance_periodique"] is None and st["periode_mois"] == 12, st)
 
 print("== Lancement de la campagne ==")
 s, rev = j("POST", "/revues", body)
@@ -249,9 +258,11 @@ with Session(engine) as ss:
     cfg = mailer.load_config(ss)
     show("le rappel de revue est actif par defaut", cfg.revue is True)
     st = revue_acces.etat_rappels(ss)
-    show("revue annuelle : plus a lancer apres une cloture recente", st["annuelle"] is False and st["retraits_en_attente"] == 0, st)
+    show("une revue partielle cloturee ne repousse pas l'echeance (#238)", st["periodique"] is True and st["echeance_periodique"] is None
+         and st["retraits_en_attente"] == 0, st)
     items = reminders.collect(ss, cfg, date.today())["revue"]
-    show("aucun rappel de revue a ce stade", items == [], items)
+    show("seul le rappel periodique est du a ce stade", [x["cle"] for x in items] == ["revue:periodique:aucune"], items)
+    show("rappel periodique sans revue complete : texte", "aucune revue complete des droits d'acces cloturee (periode : 12 mois)" in items[0]["ligne"], items)
 s, rev2 = j("POST", "/revues", {"titre": "ZZRV echeance proche", "echeance": str(date.today() + timedelta(days=2)), "application_ids": [apps["ZZRV-ERP"]["id"]]})
 show("seconde revue lancee (acces maintenus restants)", s == 201 and rev2["total"] >= 3, rev2)
 with Session(engine) as ss:
@@ -283,6 +294,177 @@ show("la purge ne bute pas sur ses lignes de revue", s == 200 and r["count"] == 
 with Session(engine) as ss:
     apres = len(ss.exec(select(RevueLigne).where(RevueLigne.user_id == users["sortiA"]["id"])).all())
 show("les lignes de revue du salarie purge sont supprimees", apres == 0, apres)
+
+print("== Periode de la revue periodique (#238) : lecture et droits ==")
+P = "/parametres/revue-acces"
+s, reg = j("GET", P)
+show("reglage : 12 mois par defaut, liste fermee 1/3/6/12", s == 200 and reg["situation"]["periode_mois"] == 12 and reg["periodes"] == [1, 3, 6, 12], reg)
+for name, tok in (("RH", RHA), ("RH sans perimetre", RH0), ("lecture", LECA)):
+    s1, r1 = j("GET", P, token=tok)
+    s2, r2 = j("PUT", P, {"periode_mois": 1, "periode_actuelle": 12}, tok)
+    show(f"{name} : reglage introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found"}, (s1, s2, r1))
+s, _, _ = call("GET", P)
+show("reglage sans jeton -> 401", s == 401, s)
+from app.apitoken import DROITS  # noqa: E402
+s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton complet", "source": "zzrv-test", "droits": list(DROITS), "portee_globale": True, "jours": 1})
+if s in (200, 201) and isinstance(tk, dict) and tk.get("jeton"):
+    s1, _ = j("GET", P, token=tk["jeton"])
+    s2, _ = j("PUT", P, {"periode_mois": 1, "periode_actuelle": 12}, tk["jeton"])
+    show("aucun droit de jeton d'API n'ouvre le reglage (401)", s1 == 401 and s2 == 401, (s1, s2))
+    j("POST", f"/integrations/tokens/{tk['id']}/revoquer", {})
+else:
+    show("jeton d'API de test cree", False, (s, tk))
+for name, tok in (("RH", RHA), ("lecture", LECA), ("informatique", ADM)):
+    s, per = j("GET", "/revues/periodique", token=tok)
+    show(f"{name} : encadre Revue periodique lisible", s == 200 and per["periode_mois"] == 12 and "etat" in per, per)
+blob = json.dumps(per)
+show("encadre : aucun nom ni matricule", "ZZRVun" not in blob and "ZZRV-a1" not in blob and "Essai" not in blob)
+
+print("== Periode : revue en cours, revue complete, revue partielle ==")
+show("revue partielle en cours : etat en_cours, ne repoussera pas l'echeance", per["etat"] == "en_cours" and per["revue_en_cours"]["complete"] is False
+     and per["revue_en_cours"]["echeance_si_cloturee_aujourdhui"] is None, per)
+with Session(engine) as ss:
+    st = revue_acces.etat_rappels(ss)
+    show("une revue en cours suspend le rappel periodique", st["periodique"] is False and st["revue_ouverte"] is True, st)
+    for l in ss.exec(select(RevueLigne).where(RevueLigne.revue_id == rev2["id"])).all():
+        ss.delete(l)
+    ss.delete(ss.get(RevueAcces, rev2["id"]))
+    ss.commit()
+s, per = j("GET", "/revues/periodique")
+today = date.today()
+show("aucune revue complete : etat aucune, date limite proposee a J+30", per["etat"] == "aucune" and per["echeance"] is None and per["derniere_complete"] is None
+     and per["date_limite_proposee"] == str(today + timedelta(days=30)), per)
+now = datetime.utcnow()
+cloture_complete = now - timedelta(days=100)
+ajout = []
+with Session(engine) as ss:
+    for titre, perimetre, cloture in (("ZZRV complete", {"entites": [], "applications": []}, cloture_complete),
+                                      ("ZZRV partielle recente", {"entites": [EA], "applications": []}, now - timedelta(days=5))):
+        r = RevueAcces(titre=titre, cree_par="sec_rv_test", perimetre=perimetre, statut="cloturee", cloture_le=cloture, cloture_par="sec_rv_test")
+        ss.add(r)
+        ss.commit()
+        ajout.append(r.id)
+ID_COMPLETE, ID_PARTIELLE = ajout
+ech12 = revue_periode.ajouter_mois(cloture_complete.date(), 12)
+s, per = j("GET", "/revues/periodique")
+show("echeance = cloture de la derniere revue COMPLETE + 12 mois (la partielle plus recente ne compte pas)",
+     per["derniere_complete"]["id"] == ID_COMPLETE and per["echeance"] == str(ech12) and per["etat"] == "a_jour", per)
+show("date limite proposee = l'echeance a venir", per["date_limite_proposee"] == str(ech12), per)
+s, lst = j("GET", "/revues")
+par_id = {r["id"]: r for r in lst}
+show("liste des revues : colonne Complete / Partielle", par_id[ID_COMPLETE]["complete"] is True and par_id[ID_COMPLETE]["perimetre_libelle"] == ""
+     and par_id[ID_PARTIELLE]["complete"] is False and par_id[ID_PARTIELLE]["perimetre_libelle"] == "toutes applications, ZZRV-A"
+     and par_id[RID]["complete"] is False and "ZZRV-ERP" in par_id[RID]["perimetre_libelle"], [(r["id"], r["complete"], r["perimetre_libelle"]) for r in lst[:4]])
+with Session(engine) as ss:
+    r = RevueAcces(titre="ZZRV complete en cours", cree_par="sec_rv_test", perimetre={"entites": [], "applications": []})
+    ss.add(r)
+    ss.commit()
+    ID_EN_COURS = r.id
+s, per = j("GET", "/revues/periodique")
+show("revue complete en cours : sa cloture repousserait l'echeance a aujourd'hui + periode", per["etat"] == "en_cours" and per["revue_en_cours"]["complete"] is True
+     and per["revue_en_cours"]["echeance_si_cloturee_aujourdhui"] == str(revue_periode.ajouter_mois(today, 12)), per)
+with Session(engine) as ss:
+    ss.delete(ss.get(RevueAcces, ID_EN_COURS))
+    ss.commit()
+
+print("== Periode : modification, confirmation, conflit, audit ==")
+for body, quoi in (({"periode_mois": 2, "periode_actuelle": 12}, "periode hors liste"), ({"periode_mois": 24, "periode_actuelle": 12}, "24 mois"),
+                   ({"periode_mois": "abc", "periode_actuelle": 12}, "texte"), ({"periode_mois": 3}, "valeur affichee absente"),
+                   ({"periode_mois": 3, "periode_actuelle": 12, "reference": "x" * 101}, "reference de 101 caracteres"),
+                   ({"periode_mois": 3, "periode_actuelle": 12, "reference": "PSSI" + chr(10) + "v4"}, "caractere de controle dans la reference")):
+    s, r = j("PUT", P, body)
+    show(f"refuse (422) : {quoi}", s == 422, (s, r))
+s, reg = j("GET", P)
+show("rien n'a change apres les refus", reg["situation"]["periode_mois"] == 12, reg["situation"]["periode_mois"])
+show("apercu avant enregistrement : echeance et etat pour chaque periode",
+     reg["apercu"]["3"]["echeance"] == str(revue_periode.ajouter_mois(cloture_complete.date(), 3))
+     and reg["apercu"]["3"]["etat"] == "en_retard" and reg["apercu"]["12"]["etat"] == "a_jour", reg["apercu"])
+s, log0 = j("GET", "/audit?limit=1")
+log0 = log0 if isinstance(log0, list) else log0.get("items", [])
+max_id = max([x["id"] for x in log0] or [0])
+s, reg = j("PUT", P, {"periode_mois": 3, "periode_actuelle": 12, "reference": "  ZZRV PSSI v4, section 5.18 "})
+ech3 = revue_periode.ajouter_mois(cloture_complete.date(), 3)
+show("12 -> 3 mois : enregistre, echeance recalculee tout de suite (en retard)", s == 200 and reg["situation"]["periode_mois"] == 3
+     and reg["situation"]["echeance"] == str(ech3) and reg["situation"]["etat"] == "en_retard", reg.get("situation"))
+with Session(engine) as ss:
+    show("raccourcir ne prepare aucun signalement d'allongement", ss.get(Setting, revue_periode.CLE_ALLONGEMENT) is None)
+s, r = j("PUT", P, {"periode_mois": 6, "periode_actuelle": 12})
+show("valeur changee entre-temps : refus 409, valeur intacte", s == 409 and "3 mois" in json.dumps(r) and j("GET", P)[1]["situation"]["periode_mois"] == 3, (s, r))
+s, log = j("GET", "/audit?limit=50")
+log = log if isinstance(log, list) else log.get("items", [])
+mod = sorted([x for x in log if x["id"] > max_id and x.get("action") == "revue_periode_modifiee"], key=lambda x: x["id"])
+show("audit : une seule entree, ancienne et nouvelle valeur, reference SMSI", len(mod) == 1
+     and mod[0]["detail"] == "12 mois -> 3 mois ; reference : ZZRV PSSI v4, section 5.18" and mod[0]["target"] == "reglage/revue_acces" and mod[0]["actor"], mod)
+show("historique de l'ecran : derniere modification en tete", reg["historique"][0]["ancienne"] == 12 and reg["historique"][0]["nouvelle"] == 3
+     and reg["historique"][0]["reference"] == "ZZRV PSSI v4, section 5.18", reg["historique"][:1])
+s, reg = j("PUT", P, {"periode_mois": 3, "periode_actuelle": 3})
+s, log = j("GET", "/audit?limit=50")
+log = log if isinstance(log, list) else log.get("items", [])
+show("meme valeur : aucune nouvelle entree d'audit", s == 200 and len([x for x in log if x["id"] > max_id and x.get("action") == "revue_periode_modifiee"]) == 1)
+INFO1 = account("sec_rv_info1", "informatique", email="sec-rv-info1@example.test")
+account("sec_rv_info2", "informatique", email="sec-rv-info2@example.test")
+actuelle = 3
+for p in (1, 6, 12):
+    s, reg = j("PUT", P, {"periode_mois": p, "periode_actuelle": actuelle}, INFO1)
+    show(f"periode autorisee : {p} mois (autre compte informatique)", s == 200 and reg["situation"]["periode_mois"] == p
+         and reg["situation"]["echeance"] == str(revue_periode.ajouter_mois(cloture_complete.date(), p)), reg.get("situation"))
+    actuelle = p
+h = reg["historique"]
+show("historique : 5 dernieres modifications au plus, la plus recente en tete", 4 <= len(h) <= 5 and (h[0]["ancienne"], h[0]["nouvelle"], h[0]["compte"]) == (6, 12, "sec_rv_info1")
+     and (h[1]["ancienne"], h[1]["nouvelle"]) == (1, 6), h)
+
+print("== Periode : rappels par e-mail ==")
+s, reg = j("PUT", P, {"periode_mois": 3, "periode_actuelle": 12})
+with Session(engine) as ss:
+    cfg = mailer.load_config(ss)
+    cfg.revue = True
+
+    def periodiques(jour):
+        return [x for x in reminders.collect(ss, cfg, jour)["revue"] if x["cle"].startswith("revue:periodique:")]
+
+    show("J-8 : pas encore de rappel periodique", periodiques(ech3 - timedelta(days=8)) == [])
+    it7 = periodiques(ech3 - timedelta(days=7))
+    show("J-7 : revue periodique due le JJ/MM/AAAA (periode : 3 mois)", len(it7) == 1 and ("due le %s (periode : 3 mois)" % ech3.strftime("%d/%m/%Y")) in it7[0]["ligne"]
+         and it7[0]["cle"] == "revue:periodique:" + ech3.isoformat(), it7)
+    itr = periodiques(ech3 + timedelta(days=3))
+    show("apres l'echeance : en retard depuis le JJ/MM/AAAA", len(itr) == 1 and ("en retard depuis le %s" % ech3.strftime("%d/%m/%Y")) in itr[0]["ligne"], itr)
+    texte = " | ".join(x["ligne"] for x in reminders.collect(ss, cfg, ech3 + timedelta(days=3))["revue"])
+    show("rappels de revue : aucun nom, matricule ni compte", "ZZRV" not in texte and "Essai" not in texte and "sec_rv" not in texte, texte)
+
+s, reg = j("PUT", P, {"periode_mois": 12, "periode_actuelle": 3}, INFO1)
+with Session(engine) as ss:
+    cfg = mailer.load_config(ss)
+    cfg.revue = True
+    allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE)]
+    show("allongement 3 -> 12 mois : une ligne, sans le nom du compte", len(allong) == 1
+         and "allongee le %s : 3 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
+    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
+    show("allongement signale aux autres comptes informatique, pas a son auteur", "allongee" in corps.get("sec-rv-info2@example.test", "")
+         and "allongee" not in corps.get("sec-rv-info1@example.test", ""), sorted(corps))
+    ss.add(ReminderSent(kind="revue", cle=allong[0]["cle"], destinataire="sec-rv-info2@example.test", envoye_le=datetime.now() - timedelta(days=10)))
+    ss.commit()
+    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
+    show("allongement signale une seule fois (pas de relance hebdomadaire)", "allongee" not in corps.get("sec-rv-info2@example.test", ""))
+    st = revue_acces.etat_rappels(ss)
+    show("12 mois, derniere revue complete il y a 100 jours : pas de rappel periodique", st["periodique"] is False, st)
+
+print("== Periode : nettoyage ==")
+with Session(engine) as ss:
+    for rid in (ID_COMPLETE, ID_PARTIELLE):
+        ss.delete(ss.get(RevueAcces, rid))
+    for r in ss.exec(select(ReminderSent).where(ReminderSent.destinataire.in_(["sec-rv-info1@example.test", "sec-rv-info2@example.test"]))).all():
+        ss.delete(r)
+    for cle in (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT):
+        reglage = ss.get(Setting, cle)
+        if reglage:
+            ss.delete(reglage)
+    ss.commit()
+s, reg = j("GET", P)
+show("periode revenue a la valeur par defaut", reg["situation"]["periode_mois"] == 12)
+for compte in j("GET", "/auth/accounts")[1]:  # comptes informatique de test desactives : plus de rappels pour eux dans les autres suites
+    if compte["username"] in ("sec_rv_info1", "sec_rv_info2"):
+        j("PUT", f"/auth/accounts/{compte['id']}", {"actif": False})
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

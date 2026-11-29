@@ -335,8 +335,9 @@ Les pages d'administration (comptes, paramétrage, stockage, journal d'audit, RG
 Page **Revue des accès** : anomalies (accès actif d'un salarié sorti ou d'une application désactivée, affichées aussi sur le tableau de bord), rapport
 « qui a accès à quoi » exportable (Excel, CSV), et **campagnes de revue** à la demande : l'informatique lance, les **RH décident dans leur périmètre**
 (maintenir ou retirer), l'informatique clôture. À la clôture, les accès à retirer passent à « non » (historique conservé), un **rapport PDF scellé** est
-enregistré et les retraits sont suivis jusqu'à leur confirmation dans l'application concernée. Rappel par e-mail (échéance, retraits en attente, revue
-annuelle). Détail : [docs/REVUE-ACCES.md](docs/REVUE-ACCES.md).
+enregistré et les retraits sont suivis jusqu'à leur confirmation dans l'application concernée. **Période de la revue périodique** réglable (1, 3, 6 ou
+12 mois, 12 par défaut) : seule une revue complète repousse l'échéance. Rappel par e-mail (revue périodique à lancer, échéance, retraits en attente,
+allongement de la période). Détail : [docs/REVUE-ACCES.md](docs/REVUE-ACCES.md).
 
 ## Besoins de matériel
 

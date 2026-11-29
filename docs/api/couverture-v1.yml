@@ -29,7 +29,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 168
+seuil_a_couvrir: 171
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -549,6 +549,15 @@ routes:
   "GET /revues/anomalies":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement et clôture avec confirmation 0c, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies ; seule la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
+  # Periode de la revue periodique (#238, routers/revue_periode.py et GET /revues/periodique) : routes nouvelles, seuil monte de
+  # 168 a 171 (meme regle que les postes en 0b-2), a couvrir en 1f avec la confirmation humaine prouvee de 0c.
+  "GET /revues/periodique":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "GET /parametres/revue-acces":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+  "PUT /parametres/revue-acces":
+    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Risque élevé (allonger la période retarde la revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
   "GET /revues/retraits":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
   "POST /revues/retraits/confirmer":

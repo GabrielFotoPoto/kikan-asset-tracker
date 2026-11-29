@@ -448,6 +448,18 @@ def require_roles(*roles: str):
     return dep
 
 
+def require_roles_or_404(*roles: str):
+    """Comme require_roles, mais un compte hors droits recoit 404 : la route ne revele pas son existence."""
+    allowed = set(roles)
+
+    def dep(account: Account = Depends(get_current_account)) -> Account:
+        if account.role not in allowed:
+            raise HTTPException(404, "Not Found")
+        return account
+
+    return dep
+
+
 def ensure_bootstrap_account() -> None:
     """Cree le premier compte informatique si aucun compte n'existe.
 

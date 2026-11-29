@@ -28,6 +28,7 @@ import { ligneChaine } from "../scellement.js";
 import { AIDE_MODIFICATION, AIDE_REFERENTIELS, DROITS_API, DROITS_PAR_DEFAUT, MODES, cleMode, confirmationMode, libelleDroits } from "../jetons.js";
 import Glpi from "./Glpi.jsx";
 import ParametresPostes from "./ParametresPostes.jsx";
+import ParametresRevue from "./ParametresRevue.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 
 const TABS = [
@@ -38,6 +39,7 @@ const TABS = [
   ["couts", "Couts de remplacement"],
   ["marques", "Marques et modeles"],
   ["tickets", "Tickets"],
+  ["revue-acces", "Revue des acces"],
   ["mail", "E-mails"],
   ["integrations", "Integrations"],
   ["apparence", "Apparence"],
@@ -820,7 +822,8 @@ function Courriel({ setErr, setMsg }) {
         <label style={row}><input type="checkbox" style={{ width: "auto" }} checked={f.purge} onChange={set("purge")} />
           Purge RGPD en retard ou non terminee (informatique), relance toutes les <input type="number" min="1" max="12" style={num} value={f.purge_sem} onChange={setN("purge_sem")} /> semaine(s)</label>
         <label style={row}><input type="checkbox" style={{ width: "auto" }} checked={f.revue} onChange={set("revue")} />
-          Revue des droits d'acces : echeance proche, retraits a confirmer, revue annuelle a lancer (informatique, relance chaque semaine)</label>
+          Revue des droits d'acces : revue periodique a lancer (7 jours avant l'echeance, puis en retard), echeance de la revue en cours, retraits a confirmer,
+          allongement de la periode (informatique, relance chaque semaine ; periode reglee dans l'onglet Revue des acces)</label>
         <label style={row}>Heure d'envoi :
           <input type="number" min="0" max="23" style={num} value={f.heure} onChange={setN("heure")} /> h (heure du serveur)</label>
       </div>
@@ -1173,7 +1176,11 @@ function TicketsSettings({ setErr, setMsg }) {
 }
 
 export default function Parametres() {
-  const [tab, setTab] = useState(() => (new URLSearchParams(window.location.search).get("sso_test") ? "auth" : "types"));
+  const [tab, setTab] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("sso_test")) return "auth";
+    return TABS.some(([k]) => k === params.get("onglet")) ? params.get("onglet") : "types";
+  });
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const go = (t) => { setTab(t); setErr(null); setMsg(null); };
@@ -1205,6 +1212,7 @@ export default function Parametres() {
       {tab === "couts" && <Couts setErr={setErr} setMsg={setMsg} />}
       {tab === "marques" && <MergeTool setErr={setErr} setMsg={setMsg} />}
       {tab === "tickets" && <TicketsSettings setErr={setErr} setMsg={setMsg} />}
+      {tab === "revue-acces" && <ParametresRevue setErr={setErr} setMsg={setMsg} />}
       {tab === "pdf" && <PdfTemplate setErr={setErr} setMsg={setMsg} />}
       {tab === "mail" && <Courriel setErr={setErr} setMsg={setMsg} />}
       {tab === "integrations" && <Integrations setErr={setErr} setMsg={setMsg} />}
