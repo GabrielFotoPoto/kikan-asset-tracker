@@ -1,0 +1,246 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Tests unitaires des regles de la confirmation prouvee (app/confirmation_regles.py, lot 0c-1) : droits effectifs, portee
+commune, empreinte, recapitulatif, verdict du clic et de l'execution. Sans base de donnees ; le parcours complet (simulation,
+clic, rejeu, concurrence, autre compte, CSRF, audit) est dans tests/confirmation_check.py."""
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+import pytest
+
+from app import confirmation_regles as r
+
+T0 = datetime(2026, 11, 29, 14, 0, 0)
+EMP = "a" * 64
+TOUS = ",".join(sorted(r.ROLE_DROITS["informatique"]))
+
+
+@dataclass(frozen=True)
+class Portee:   # meme forme que scope.Scope (globale, ids, ancestors), sans importer le module (secret exige)
+    globale: bool
+    ids: frozenset = frozenset()
+    ancestors: frozenset = frozenset()
+
+
+def clic(**kw):
+    base = dict(statut="en_attente", expire_le=T0 + timedelta(minutes=5), maintenant=T0, jti_confirmation="j1", jti_session="j1",
+                delegation_active=True, empreinte_stockee=EMP, empreinte_envoyee=EMP, empreinte_recalculee=EMP, droit_present=True)
+    return r.verdict_clic(**{**base, **kw})
+
+
+# --- Droits effectifs : jeton inter role, et le role doit etre autorise a deleguer ---
+
+def test_rh_n_obtient_jamais_l_ecriture_du_materiel_ni_les_tickets():
+    effectifs = r.droits_effectifs(TOUS, "rh", "rh")
+    assert "assets_ecriture" not in effectifs
+    assert not {d for d in effectifs if d.startswith("tickets")}
+    assert {"users_lecture", "users_ecriture", "referentiels_lecture"} <= effectifs
+
+
+def test_droits_effectifs_jamais_plus_que_le_jeton():
+    assert r.droits_effectifs("users_lecture", "informatique", "informatique") == {"users_lecture"}
+
+
+def test_role_non_autorise_a_deleguer_aucun_droit():
+    assert r.droits_effectifs(TOUS, "informatique", "rh") == frozenset()
+    assert r.droits_effectifs(TOUS, "rh", "informatique") == frozenset()
+
+
+@pytest.mark.parametrize("role", ["lecture", "demandeur", None, ""])
+def test_roles_hors_liste_aucun_droit_meme_si_declares(role):
+    assert r.droits_effectifs(TOUS, role, "rh,informatique,lecture,demandeur") == frozenset()
+
+
+def test_droits_effectifs_acceptent_un_ensemble():
+    assert r.droits_effectifs({"users_ecriture", "assets_ecriture"}, "rh", "rh") == {"users_ecriture"}
+
+
+def test_roles_de_ignore_les_vides():
+    assert r.roles_de(None) == frozenset()
+    assert r.roles_de("rh,,informatique") == {"rh", "informatique"}
+
+
+# --- Portee commune ---
+
+def test_portee_commune_globale_et_limitee():
+    limitee = Portee(False, frozenset({1, 2}), frozenset({9}))
+    assert r.intersection_portee(Portee(True), limitee) is limitee
+    assert r.intersection_portee(limitee, Portee(True)) is limitee
+
+
+def test_portee_commune_intersection_des_entites():
+    a = Portee(False, frozenset({1, 2, 3}), frozenset({9, 8}))
+    b = Portee(False, frozenset({2, 3, 4}), frozenset({9}))
+    commune = r.intersection_portee(a, b)
+    assert commune.ids == {2, 3} and commune.ancestors == {9} and not commune.globale
+
+
+def test_portee_disjointe_vide():
+    assert r.intersection_portee(Portee(False, frozenset({1})), Portee(False, frozenset({2}))).ids == frozenset()
+
+
+# --- Parametre dry_run : refus par defaut ---
+
+@pytest.mark.parametrize("valeur", ["1", "true", "TRUE", "on", "yes", " y ", "t"])
+def test_dry_run_vrai(valeur):
+    assert r.est_vrai(valeur)
+
+
+@pytest.mark.parametrize("valeur", [None, "", "0", "false", "non", "2", "truee"])
+def test_dry_run_faux_ou_inconnu(valeur):
+    assert not r.est_vrai(valeur)
+
+
+def test_seules_les_ecritures_unitaires_sont_confirmables():
+    assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}")}
+    assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
+
+
+# --- Empreinte ---
+
+def test_empreinte_deterministe_et_independante_de_l_ordre_des_cles():
+    a = r.empreinte("users.creer", "E1", {"nom": "FICTIF", "prenom": "Lea"}, "1.5.0")
+    b = r.empreinte("users.creer", "E1", {"prenom": "Lea", "nom": "FICTIF"}, "1.5.0")
+    assert a == b and len(a) == 64 and int(a, 16) >= 0
+
+
+@pytest.mark.parametrize("change", [
+    dict(operation="users.completer"), dict(cible="E2"), dict(contenu={"nom": "FICTIF", "prenom": "Leo"}), dict(version="1.6.0"),
+    dict(contenu={"nom": "FICTIF", "prenom": "Lea", "email": None}),
+])
+def test_empreinte_change_si_un_element_change(change):
+    base = dict(operation="users.creer", cible="E1", contenu={"nom": "FICTIF", "prenom": "Lea"}, version="1.5.0")
+    autre = {**base, **change}
+    assert r.empreinte(base["operation"], base["cible"], base["contenu"], base["version"]) != \
+        r.empreinte(autre["operation"], autre["cible"], autre["contenu"], autre["version"])
+
+
+def test_forme_courte_et_numero():
+    emp = "3f9a1c427be0" + "0" * 48 + "d815"
+    assert r.forme_courte(emp) == "3f9a 1c42 ... d815"
+    assert r.numero("8f2c" + "0" * 28) == "CNF-8F2C"
+
+
+# --- Operations et recapitulatif ---
+
+def test_operation_selon_le_resultat_simule():
+    assert r.operation_de("users", "cree") == "users.creer"
+    assert r.operation_de("users", "lie") == "users.completer"
+    assert r.operation_de("users", "modifie") == "users.completer"
+    assert r.operation_de("assets", "cree") == "assets.creer"
+    assert r.operation_de("assets", "modifie") == "assets.modifier"
+    assert set(r.OPERATIONS) == {"users.creer", "users.completer", "assets.creer", "assets.modifier"}
+    assert r.genre_de("assets.modifier") == "assets"
+
+
+def test_recapitulatif_montre_tous_les_champs_meme_vides():
+    lignes = r.recapitulatif("users.creer", {"id_externe": "E1", "nom": "FICTIF", "prenom": "Lea", "email": ""})
+    assert [l["champ"] for l in lignes] == [c for c, _ in r.CHAMPS["users"]]
+    par_champ = {l["champ"]: l for l in lignes}
+    assert par_champ["nom"]["valeur"] == "FICTIF"
+    assert par_champ["email"]["valeur"] is None and par_champ["matricule"]["valeur"] is None
+    assert all("avant" not in l for l in lignes)   # jamais les valeurs actuelles dans la reponse a l'assistant
+
+
+def test_recapitulatif_avant_apres_pour_la_carte():
+    lignes = r.recapitulatif("assets.modifier", {"id_externe": "A1", "type": "PC", "marque": "Fictive"},
+                             avant={"type": "PC", "marque": None})
+    par_champ = {l["champ"]: l for l in lignes}
+    assert par_champ["marque"] == {"champ": "marque", "libelle": "Marque", "valeur": "Fictive", "avant": None}
+    assert par_champ["type"]["avant"] == "PC"
+
+
+# --- Verdict du clic ---
+
+def test_clic_nominal():
+    assert clic() == r.OK
+
+
+def test_rejeu_apres_validation_409_sans_changement():
+    assert clic(statut="validee") == r.Verdict(409)
+
+
+@pytest.mark.parametrize("statut", ["refusee", "annulee"])
+def test_clic_sur_une_confirmation_terminee_409(statut):
+    assert clic(statut=statut) == r.Verdict(409)
+
+
+def test_expiration_410_et_passage_a_expiree():
+    assert clic(maintenant=T0 + timedelta(minutes=5)) == r.Verdict(410, "expiree")
+    assert clic(statut="expiree") == r.Verdict(410)
+
+
+def test_autre_session_annule():
+    assert clic(jti_session="j2") == r.Verdict(409, "annulee", "session_fermee")
+    assert clic(jti_session=None) == r.Verdict(409, "annulee", "session_fermee")
+
+
+def test_delegation_terminee_annule():
+    assert clic(delegation_active=False) == r.Verdict(409, "annulee", "delegation_terminee")
+
+
+def test_empreinte_envoyee_differente_annule():
+    assert clic(empreinte_envoyee="b" * 64) == r.Verdict(409, "annulee", "empreinte_differente")
+
+
+def test_contenu_stocke_altere_annule():
+    assert clic(empreinte_recalculee="c" * 64) == r.Verdict(409, "annulee", "empreinte_differente")
+
+
+def test_droit_retire_403():
+    assert clic(droit_present=False) == r.Verdict(403, "annulee", "droit_retire")
+
+
+def test_ordre_des_controles_expiration_avant_le_reste():
+    assert clic(maintenant=T0 + timedelta(hours=1), jti_session="x", droit_present=False).code == 410
+
+
+# --- Verdict de l'execution ---
+
+def test_execution_identique_a_la_simulation():
+    assert r.verdict_execution("cree", "cree", None) == r.OK
+
+
+def test_execution_hors_perimetre_404():
+    assert r.verdict_execution("cree", "refuse", "Entite hors perimetre") == r.Verdict(404, "annulee", "perimetre_retire")
+    assert r.verdict_execution("modifie", "refuse", "Element hors perimetre") == r.Verdict(404, "annulee", "perimetre_retire")
+
+
+@pytest.mark.parametrize("reel,message", [("lie", None), ("refuse", "Matricule deja utilise"), ("conflit", "x"), ("inchange", None)])
+def test_execution_differente_annule_sans_ecrire(reel, message):
+    assert r.verdict_execution("cree", reel, message) == r.Verdict(409, "annulee", "situation_modifiee")
+
+
+def test_statut_lu():
+    assert r.statut_lu("en_attente", T0, T0) == "expiree"
+    assert r.statut_lu("en_attente", T0 + timedelta(seconds=1), T0) == "en_attente"
+    assert r.statut_lu("validee", T0, T0 + timedelta(days=1)) == "validee"
+
+
+def test_durees_du_cadrage():
+    assert r.DUREE_CONFIRMATION == timedelta(minutes=5)
+    assert r.DUREE_DELEGATION == timedelta(minutes=30)
+    assert r.CONSERVATION == timedelta(hours=24)
+    assert set(r.STATUTS) == {"en_attente", "validee", "refusee", "expiree", "annulee"}
+
+
+def test_execution_sur_un_autre_element_existant_annule():
+    """Simulation : completer la fiche 12 ; au clic, la correspondance designe la fiche 13 : rien n'est ecrit."""
+    assert r.verdict_execution("lie", "lie", None, id_attendu=12, id_reel=13) == r.Verdict(409, "annulee", "situation_modifiee")
+    assert r.verdict_execution("lie", "lie", None, id_attendu=12, id_reel=12) == r.OK
+    assert r.verdict_execution("cree", "cree", None, id_attendu=None, id_reel=99) == r.OK

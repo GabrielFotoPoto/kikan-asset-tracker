@@ -27,11 +27,12 @@ log = logging.getLogger("kikan.audit")
 
 
 def audit(actor: str, action: str, *, target: str | None = None, status: int | None = None,
-          ip: str | None = None, detail: str | None = None) -> None:
+          ip: str | None = None, detail: str | None = None, confirme_par: str | None = None) -> None:
+    """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant."""
     try:
         with Session(engine) as session:
             session.add(AuditLog(actor=actor, action=action, target=target,
-                                 status=status, ip=ip, detail=detail))
+                                 status=status, ip=ip, detail=detail, confirme_par=confirme_par))
             session.commit()
     except Exception:  # noqa: BLE001  (ne jamais faire echouer la requete a cause du journal)
         log.exception("Echec d'ecriture du journal d'audit")

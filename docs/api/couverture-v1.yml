@@ -15,8 +15,9 @@
 #                                                        (attestation humaine, valeur de preuve) ;
 #                                     portail-salarie    libre-service du salarie connecte ;
 #                                     technique          sonde de sante ;
-#                                     acces-machine      creation d'un jeton d'API ou changement de son mode : une IA ne fabrique
-#                                                        jamais de nouvel acces machine et n'elargit pas celui d'un jeton ;
+#                                     acces-machine      creation d'un jeton d'API, changement de son mode ou de son usage, delegation
+#                                                        d'une conversation : une IA ne fabrique jamais de nouvel acces machine,
+#                                                        n'elargit pas celui d'un jeton et ne se delegue rien ;
 #   a_couvrir: {lot}                  dette declaree, a couvrir dans le lot indique, qui doit figurer dans "lots" ci-dessous.
 # Une cle "note" facultative precise un equivalent partiel, un choix de classement ou le risque de la route.
 #
@@ -491,6 +492,11 @@ routes:
       categorie: acces-machine
       motif: "Changement du mode d'un jeton d'API (strict ou souple) : passer en souple autorise un outil à ajouter des valeurs aux listes, donc élargit un accès machine. Une IA ne le fait jamais ; seul un humain du rôle informatique le fait dans l'interface (Paramétrage, Intégrations), après confirmation."
     note: "Risque élevé (élargissement d'un accès machine) : réservé au rôle informatique côté serveur (403 pour les autres rôles, 401 pour tout jeton d'API, 404 pour un jeton inconnu), seul le champ mode_strict est accepté, chaque changement est tracé (jeton_api_mode_modifie, ancien et nouveau mode, jamais le jeton). Ajouté le 2026-11-29 (lot 0b-1, écran des jetons)."
+  "PUT /integrations/tokens/{token_id}/usage":
+    exclusion:
+      categorie: acces-machine
+      motif: "Passage d'un jeton outil en assistant (validation humaine exigée pour toute écriture) : seul un humain du rôle informatique règle l'usage d'un accès machine, dans l'interface. Sens unique (jamais assistant vers outil), mode strict imposé."
+    note: "Lot 0c-1 : réservé au rôle informatique côté serveur (403 pour les autres rôles, 401 pour tout jeton d'API, 404 pour un jeton inconnu, 409 pour un jeton révoqué ou un élargissement des rôles), tracé (jeton_api_usage_modifie)."
   "POST /integrations/tokens/{token_id}/revoquer":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (révocation d'un jeton) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Action défensive (couper un accès machine), donc couverte, contrairement à la création d'un jeton qui est exclue."
@@ -632,6 +638,36 @@ routes:
   "GET /apropos":
     a_couvrir: {lot: "1h-exploitation"}
     note: "Version, licence et liens de la page À propos : couverte pour qu'un LLM puisse lire la version de Kikan (lecture seule, sans donnée personnelle). Tranché par l'utilisateur le 2026-11-28."
+
+  # ---- Confirmation prouvee (confirmations.py, lot 0c-1) : la decision humaine ne passe jamais par une machine ----
+  "GET /confirmations":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Liste « A valider » de la personne connectée : ses propres confirmations en attente, sans donnée de salarié. Un assistant suit les siennes par GET /v1/confirmations/{confirmation_id}."
+  "GET /confirmations/compteur":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Badge « A valider » de la personne connectée (confirmations en attente, délégations actives)."
+  "GET /confirmations/{confirmation_id}":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Carte rendue par Kikan au délégant (récapitulatif stocké, empreinte) : c'est ce que la personne valide. L'assistant lit seulement le statut par GET /v1/confirmations/{confirmation_id}."
+  "POST /confirmations/{confirmation_id}/valider":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Clic de validation : décision humaine à valeur de preuve (session du navigateur, en-tête anti-CSRF, empreinte affichée). Aucun jeton ne valide jamais (401)."
+  "POST /confirmations/{confirmation_id}/refuser":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Refus par la personne, avec signalement facultatif « je n'ai pas demandé cette action » : décision humaine."
+  "POST /delegations":
+    exclusion:
+      categorie: acces-machine
+      motif: "Une personne connectée confie une conversation à un jeton assistant : une machine ne se délègue jamais elle-même un accès au nom d'une personne."
+  "POST /delegations/{delegation_id}/terminer":
+    exclusion:
+      categorie: acces-machine
+      motif: "« Mettre fin » à une délégation : action de la personne connectée, depuis sa session."
 
   # ---- Technique (main.py) ----
   "GET /health":

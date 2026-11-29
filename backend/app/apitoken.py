@@ -29,12 +29,15 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session, select
 
+from . import confirmation_regles as regles
+from .confirmations import delegation_valide
+from .auth import MUTATING
 from .db import get_session
-from .models import ApiToken, ApiTokenScope
-from .scope import GLOBAL, Scope, expand_scope
+from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
+from .scope import GLOBAL, Scope, compute_scope, expand_scope
 
 PREFIX = "kik_"
 DROITS = (
@@ -57,13 +60,27 @@ def digest(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+DELEGATION_INVALIDE = "Delegation absente, invalide ou terminee (en-tete X-Kikan-Delegation) : jeton assistant"
+CONFIRMATION_REQUISE = ("confirmation_requise : un jeton assistant n'ecrit jamais directement ; simuler une ecriture unitaire "
+                        "(PUT /v1/users/{id_externe} ou PUT /v1/assets/{id_externe}) avec ?dry_run=true, puis la personne "
+                        "valide dans Kikan")
+
+
 @dataclass
 class ApiAuth:
+    """Jeton authentifie. Pour un jeton assistant : droits et perimetre = intersection du jeton et du compte qui delegue."""
     token: ApiToken
     scope: Scope
+    droits: frozenset
+    delegation: ApiDelegation | None = None
+    account: Account | None = None
+
+    @property
+    def assistant(self) -> bool:
+        return bool(self.token.confirmation_requise)
 
     def has(self, droit: str) -> bool:
-        return droit in self.token.droits.split(",")
+        return droit in self.droits
 
     def need(self, droit: str) -> None:
         if not self.has(droit):
@@ -95,7 +112,23 @@ def _throttle(token_id: int) -> None:
         q.append(now)
 
 
-def api_auth(request: Request, session: Session = Depends(get_session)) -> ApiAuth:
+def _refuser_ecriture_directe(request: Request) -> None:
+    """Jeton assistant : seules passent la simulation d'une ecriture confirmable et la demande d'ajout de poste. Toute autre
+    ecriture /v1, presente ou future, est refusee ici (refus par defaut, sans dependre de chaque route)."""
+    if request.method not in MUTATING:
+        return
+    cle = (request.method, getattr(request.scope.get("route"), "path", None))
+    if cle in regles.SANS_CONFIRMATION:
+        return
+    if cle in regles.CONFIRMABLES and regles.est_vrai(request.query_params.get("dry_run")):
+        return
+    raise HTTPException(403, CONFIRMATION_REQUISE)
+
+
+def api_auth(request: Request, session: Session = Depends(get_session),
+             x_kikan_delegation: str | None = Header(
+                 default=None, alias="X-Kikan-Delegation",
+                 description="Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)")) -> ApiAuth:
     header = request.headers.get("authorization", "")
     raw = header[7:].strip() if header.lower().startswith("bearer ") else ""
     if not raw.startswith(PREFIX):
@@ -108,4 +141,13 @@ def api_auth(request: Request, session: Session = Depends(get_session)) -> ApiAu
     token.utilisations += 1
     session.add(token)
     session.commit()
-    return ApiAuth(token, token_scope(session, token))
+    if not token.confirmation_requise:
+        return ApiAuth(token, token_scope(session, token), frozenset(token.droits.split(",")))
+    trouvee = delegation_valide(session, token, x_kikan_delegation)
+    if trouvee is None:
+        raise HTTPException(401, DELEGATION_INVALIDE)
+    _refuser_ecriture_directe(request)
+    delegation, account = trouvee
+    droits = regles.droits_effectifs(token.droits, getattr(account.role, "value", account.role), token.roles_delegants)
+    portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
+    return ApiAuth(token, portee, droits, delegation, account)

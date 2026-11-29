@@ -28,7 +28,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, integration, postes, postes_demandes, referentiels, tickets as tickets_svc
+from .. import (attachments as att_svc, confirmation_regles as regles, confirmations, integration, postes, postes_demandes,
+               referentiels, tickets as tickets_svc)
 from ..apitoken import MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
@@ -39,7 +40,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.4.0"
+API_V1_VERSION = "1.5.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -50,12 +51,15 @@ class Erreur(BaseModel):
 
 def _erreurs(codes: dict[int, str] | None = None) -> dict:
     """Reponses d'erreur documentees : 401 et 429 pour toute route /v1, plus les codes propres a la route."""
-    descriptions = {401: "Jeton d'API absent, invalide, revoque ou expire",
+    descriptions = {401: "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation "
+                         "absente, invalide ou terminee",
                     429: "Trop de requetes pour ce jeton : reessayez dans une minute", **(codes or {})}
     return {code: {"model": Erreur, "description": texte} for code, texte in sorted(descriptions.items())}
 
 
 DROIT_INSUFFISANT = "Droit insuffisant pour ce jeton"
+ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, "
+                    "par lot ou non confirmable)")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 TICKET_SECURITE = ("Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : "
                    "ecriture reservee a l'interface informatique")
@@ -73,6 +77,9 @@ class MeOut(BaseModel):
     expire_le: date
     perimetre: Literal["global"] | list[str] = Field(description="\"global\" ou liste des codes d'entite autorises")
     api_version: str = Field(description="Version du contrat /v1 (semver)")
+    usage: Literal["outil", "assistant"] = Field(description=(
+        "outil : ecrit directement ; assistant : toute ecriture est simulee puis validee par la personne dans Kikan. "
+        "Pour un assistant, droits et perimetre sont deja limites a ceux de la personne qui a delegue la conversation"))
 
 
 class AssetOut(BaseModel):
@@ -100,12 +107,41 @@ class UserOut(BaseModel):
     code_poste: str | None = Field(description="Code du poste (GET /v1/referentiels/postes), null si aucun")
 
 
+class ChampRecapitulatif(BaseModel):
+    champ: str
+    libelle: str
+    valeur: str | None = Field(description="Valeur normalisee, null si non renseignee")
+
+
+class ConfirmationProposeeOut(BaseModel):
+    id: str = Field(description="Identifiant de la confirmation : relire GET /v1/confirmations/{id} pour connaitre la decision")
+    statut: Literal["en_attente"]
+    operation: str = Field(description="Valeurs : " + ", ".join(regles.OPERATIONS))
+    empreinte: str = Field(description="SHA-256 de l'operation et du contenu normalise : la personne valide exactement ce contenu")
+    expire_le: datetime = Field(description="UTC ; sans clic avant cette heure, la confirmation expire et rien n'est ecrit")
+    recapitulatif: list[ChampRecapitulatif] = Field(description="Tous les champs de l'operation tels que Kikan les montrera")
+
+
+class ConfirmationStatutOut(BaseModel):
+    id: str
+    operation: str = Field(description="Valeurs : " + ", ".join(regles.OPERATIONS))
+    statut: Literal["en_attente", "validee", "refusee", "expiree", "annulee"] = Field(description=(
+        "validee : ecrit par Kikan au clic ; refusee : decision de la personne ; expiree : pas de clic a temps ; annulee : "
+        "remplacee, conversation terminee, droit retire, contenu ou situation change (voir motif). Rien n'est ecrit sauf validee"))
+    motif: str | None = Field(description="Annulee seulement. Valeurs : " + ", ".join(regles.MOTIFS_ANNULATION))
+    expire_le: datetime
+    resultat: Literal["cree", "modifie", "lie"] | None = Field(description="Validee seulement : resultat de l'ecriture")
+    reference: str | None = Field(description="Validee seulement : identifiant Kikan de l'element ecrit (meme valeur a chaque relecture)")
+
+
 class ResultatElement(BaseModel):
     id_externe: str | None
     resultat: Literal["cree", "modifie", "inchange", "lie", "conflit", "refuse"]
     id: int | None = Field(description="Identifiant Kikan, null en simulation ou si refuse")
     message: str | None = Field(default=None, description="Present seulement si utile (motif de refus ou de conflit)")
     champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'un resultat cree, modifie ou lie : confirmation a faire valider par la personne"))
 
 
 class LotOut(BaseModel):
@@ -262,9 +298,10 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     for item in items:
         try:
             with session.begin_nested():
-                results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict))
+                results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
             results.append({"id_externe": item.get("id_externe"), "resultat": "refuse", "message": "Donnees non traitables"})
+    ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
         for r in results:
@@ -275,15 +312,37 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
     for r in results:
         summary[r["resultat"]] = summary.get(r["resultat"], 0) + 1
     audit(auth.actor, f"api_{kind}s_{'simulation' if dry_run else 'import'}", detail=", ".join(f"{k}={v}" for k, v in sorted(summary.items())))
-    return {"simulation": dry_run, "resume": summary, "resultats": results}
+    lot = {"simulation": dry_run, "resume": summary, "resultats": results}
+    if dry_run:
+        lot["ids_simules"] = ids_simules   # usage interne (confirmation) ; absent de la reponse (modele de sortie)
+    return lot
+
+
+def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
+    """Ecriture unitaire. Jeton assistant (forcement en simulation, voir apitoken) : la simulation enregistre une
+    confirmation que seule la personne qui a delegue la conversation peut valider dans Kikan."""
+    if auth.assistant and integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
+        return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": "refuse", "id": None,
+                "message": "id_externe invalide : 100 caracteres au plus, sans espace en bordure ni caractere de controle"}
+    lot = _run(session, auth, genre[:-1], [item], dry_run)
+    resultat = lot["resultats"][0]
+    if not auth.assistant or resultat["resultat"] not in ("cree", "modifie", "lie"):
+        return resultat
+    contenu = (UserIn if genre == "users" else AssetIn).model_validate(item).model_dump(mode="json")
+    conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
+                                  contenu=contenu, resultat_simule=resultat["resultat"], objet_id=lot["ids_simules"][0],
+                                  version_contrat=API_V1_VERSION)
+    resultat["confirmation"] = {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
+                                "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
+    return resultat
 
 
 @router.get("/me", response_model=MeOut, summary="Identite, droits et perimetre du jeton", responses=_erreurs())
 def me(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     codes = sorted(e.code for e in session.exec(select(Entite)).all() if auth.scope.allows(e.id))
-    return {"nom": auth.token.nom, "source": auth.token.source, "droits": auth.token.droits.split(","),
+    return {"nom": auth.token.nom, "source": auth.token.source, "droits": sorted(auth.droits),
             "expire_le": auth.token.expire_le, "perimetre": "global" if auth.scope.globale else codes,
-            "api_version": API_V1_VERSION}
+            "api_version": API_V1_VERSION, "usage": "assistant" if auth.assistant else "outil"}
 
 
 @router.get("/referentiels/{type}", response_model=ReferentielOut,
@@ -336,6 +395,16 @@ def lire_demande_poste(demande_id: int, auth: ApiAuth = Depends(api_auth), sessi
     return postes_demandes.vue_demandeur(demande)
 
 
+@router.get("/confirmations/{confirmation_id}", response_model=ConfirmationStatutOut,
+            summary="Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic)",
+            description=("Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; "
+                         "une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture."),
+            responses=_erreurs({404: "Confirmation introuvable, d'un autre jeton ou d'une autre conversation"}))
+def lire_confirmation(confirmation_id: str = Path(max_length=32), auth: ApiAuth = Depends(api_auth),
+                      session: Session = Depends(get_session)):
+    return confirmations.vue_assistant(session, confirmation_id, auth.token, auth.delegation)
+
+
 @router.get("/assets", response_model=list[AssetOut], summary="Lister le materiel du perimetre (pagine)",
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_lecture"))
 def list_assets(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
@@ -368,7 +437,7 @@ def list_users(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=
 
 @router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,
              summary="Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)",
-             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_ecriture"))
+             responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("assets_ecriture"))
 def put_assets(data: AssetBatch, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
     return _run(session, auth, "asset", [i.model_dump() for i in data.items], dry_run)
@@ -376,18 +445,18 @@ def put_assets(data: AssetBatch, dry_run: bool = False, auth: ApiAuth = Depends(
 
 @router.put("/assets/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
             summary="Creer ou mettre a jour un materiel (idempotent par id_externe)",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_ecriture"))
+            responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("assets_ecriture"))
 def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
     item = data.model_dump()
     item["id_externe"] = id_externe
-    return _run(session, auth, "asset", [item], dry_run)["resultats"][0]
+    return _ecrire_unitaire(session, auth, "assets", item, dry_run)
 
 
 @router.post("/users/_batch", response_model=LotOut, response_model_exclude_unset=True,
              summary="Creer ou mettre a jour des salaries par lot (100 au plus, idempotent par id_externe)",
-             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_ecriture"))
+             responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("users_ecriture"))
 def put_users(data: UserBatch, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("users_ecriture")
     return _run(session, auth, "user", [i.model_dump() for i in data.items], dry_run)
@@ -395,13 +464,13 @@ def put_users(data: UserBatch, dry_run: bool = False, auth: ApiAuth = Depends(ap
 
 @router.put("/users/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
             summary="Creer ou mettre a jour un salarie (idempotent par id_externe)",
-            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_ecriture"))
+            responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("users_ecriture"))
 def put_user(id_externe: str, data: UserPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
              session: Session = Depends(get_session)):
     auth.need("users_ecriture")
     item = data.model_dump()
     item["id_externe"] = id_externe
-    return _run(session, auth, "user", [item], dry_run)["resultats"][0]
+    return _ecrire_unitaire(session, auth, "users", item, dry_run)
 
 
 # --- Tickets (/v1/tickets*, lot G7) ---

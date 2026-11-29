@@ -17,12 +17,14 @@
 
 """Administration des integrations : jetons d'API (informatique uniquement)."""
 from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, select
 
 from ..apitoken import DROITS, digest, new_token
+from ..confirmation_regles import ROLES_DELEGANTS, roles_de
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
@@ -39,6 +41,9 @@ class TokenIn(BaseModel):
     mode_strict: bool = True   # defaut protecteur : une valeur hors referentiel est refusee (souple = ancien comportement)
     entites: list[int] = Field(default_factory=list, max_length=200)
     jours: int = Field(default=90, ge=1, le=730)
+    # Usage (lot 0c) : "outil" ecrit directement ; "assistant" agit pour une personne connectee et toute ecriture attend son clic.
+    usage: Literal["outil", "assistant"] = "outil"
+    roles_delegants: list[Literal["rh", "informatique"]] = Field(default_factory=list, max_length=len(ROLES_DELEGANTS))
 
     @field_validator("nom")
     @classmethod
@@ -47,6 +52,33 @@ class TokenIn(BaseModel):
         if len(v) < 3:
             raise ValueError("nom trop court")
         return v
+
+
+class UsageIn(BaseModel):
+    """Passage outil -> assistant (sens unique) : roles autorises a confier une conversation a ce jeton."""
+    model_config = ConfigDict(extra="forbid")
+    usage: Literal["assistant"]
+    roles_delegants: list[Literal["rh", "informatique"]] = Field(min_length=1, max_length=len(ROLES_DELEGANTS))
+
+
+SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne cree jamais de valeur de liste"
+
+
+def _verifier_usage(usage: str, roles: list[str], mode_strict: bool) -> str | None:
+    """Roles delegants normalises (texte), ou 422 si l'usage et les roles ou le mode ne vont pas ensemble."""
+    if usage == "outil":
+        if roles:
+            raise HTTPException(422, "Un jeton outil n'a pas de roles delegants")
+        return None
+    if not roles:
+        raise HTTPException(422, "Un assistant exige au moins un role autorise a lui confier une conversation")
+    if not mode_strict:
+        raise HTTPException(422, SOUPLE_INTERDIT)
+    return ",".join(sorted(set(roles)))
+
+
+def libelle_usage(t: ApiToken) -> str:
+    return f"assistant ({t.roles_delegants})" if t.confirmation_requise else "outil"
 
 
 class ModeIn(BaseModel):
@@ -63,6 +95,7 @@ def _view(session: Session, t: ApiToken) -> dict:
     ids = sorted(r.entite_id for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id == t.id)).all())
     return {"id": t.id, "nom": t.nom, "prefixe": t.prefixe, "source": t.source, "droits": t.droits.split(","),
             "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": ids, "expire_le": t.expire_le, "actif": t.actif,
+            "usage": "assistant" if t.confirmation_requise else "outil", "roles_delegants": sorted(roles_de(t.roles_delegants)),
             "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_le": t.cree_le,
             "derniere_utilisation": t.derniere_utilisation, "utilisations": t.utilisations}
 
@@ -86,17 +119,20 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
         found = {e.id for e in session.exec(select(Entite).where(Entite.id.in_(data.entites))).all()}
         if found != set(data.entites):
             raise HTTPException(400, "Entite inconnue")
+    roles = _verifier_usage(data.usage, data.roles_delegants, data.mode_strict)
     raw = new_token()
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
                      droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale, mode_strict=data.mode_strict,
-                     expire_le=date.today() + timedelta(days=data.jours), cree_par=admin.username)
+                     expire_le=date.today() + timedelta(days=data.jours), cree_par=admin.username,
+                     confirmation_requise=data.usage == "assistant", roles_delegants=roles)
     session.add(token)
     session.flush()
     for eid in sorted(set(data.entites)):
         session.add(ApiTokenScope(token_id=token.id, entite_id=eid))
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_cree", target=str(token.id), detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}")
+    audit(admin.username, "jeton_api_cree", target=str(token.id),
+          detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}, {libelle_usage(token)}")
     return {**_view(session, token), "jeton": raw}   # le jeton n'est montre qu'ici, une seule fois
 
 
@@ -125,6 +161,8 @@ def change_token_mode(token_id: int, data: ModeIn, session: Session = Depends(ge
         raise HTTPException(409, "Jeton revoque : son mode ne se modifie plus")
     if token.mode_strict == data.mode_strict:
         return _view(session, token)
+    if token.confirmation_requise and not data.mode_strict:
+        raise HTTPException(422, SOUPLE_INTERDIT)
     ancien = token.mode_strict
     token.mode_strict = data.mode_strict
     session.add(token)
@@ -132,4 +170,29 @@ def change_token_mode(token_id: int, data: ModeIn, session: Session = Depends(ge
     session.refresh(token)
     audit(admin.username, "jeton_api_mode_modifie", target=str(token.id),
           detail=f"{token.nom} : {libelle_mode(ancien)} -> {libelle_mode(token.mode_strict)}")
+    return _view(session, token)
+
+
+@router.put("/tokens/{token_id}/usage")
+def change_token_usage(token_id: int, data: UsageIn, session: Session = Depends(get_session),
+                       admin: Account = Depends(require_roles("informatique"))):
+    """Exiger la validation humaine : un jeton outil devient assistant (toute ecriture attend le clic de la personne qui
+    delegue). Sens unique : un assistant ne redevient jamais outil (creer un nouveau jeton). Le mode strict est impose."""
+    token = session.get(ApiToken, token_id)
+    if not token:
+        raise HTTPException(404, "Jeton introuvable")
+    if not token.actif:
+        raise HTTPException(409, "Jeton revoque : son usage ne se modifie plus")
+    roles = ",".join(sorted(set(data.roles_delegants)))
+    if token.confirmation_requise:
+        if token.roles_delegants == roles:
+            return _view(session, token)
+        raise HTTPException(409, "Ce jeton est deja un assistant : pour changer ses roles, creer un nouveau jeton")
+    etait_souple = not token.mode_strict
+    token.confirmation_requise, token.roles_delegants, token.mode_strict = True, roles, True
+    session.add(token)
+    session.commit()
+    session.refresh(token)
+    audit(admin.username, "jeton_api_usage_modifie", target=str(token.id),
+          detail=f"{token.nom} : outil -> {libelle_usage(token)}" + (", mode strict impose" if etait_souple else ""))
     return _view(session, token)

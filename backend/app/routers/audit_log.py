@@ -44,6 +44,8 @@ def list_audit(
     session: Session = Depends(get_session),
     actor: str | None = None,
     action: str | None = Query(default=None, description="filtre sur le debut de l'action"),
+    confirme_par: str | None = Query(default=None, description="compte qui a valide une ecriture proposee par un assistant"),
+    confirmees: bool = Query(default=False, description="seulement les lignes confirmees par une personne (lot 0c)"),
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, description="nombre de lignes a sauter (pagination)"),
     tri: Literal["id", "ts", "actor", "action", "status", "ip"] = Query(default="id", description="colonne de tri"),
@@ -56,6 +58,10 @@ def list_audit(
         conditions.append(AuditLog.actor == actor)
     if action:
         conditions.append(col(AuditLog.action).startswith(action))
+    if confirme_par:
+        conditions.append(AuditLog.confirme_par == confirme_par)
+    if confirmees:
+        conditions.append(col(AuditLog.confirme_par).is_not(None))
     response.headers["X-Total-Count"] = str(count(session, AuditLog, *conditions))
     colonne = TRIS[tri]
     ordre = colonne.asc() if sens == "asc" else colonne.desc()
