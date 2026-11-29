@@ -156,6 +156,14 @@ Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contie
   ne correspond pas au droit exigé par le code, si le `403` des tickets de sécurité n'est pas documenté, ou si le document contient
   un exemple, une URL, une adresse e-mail ou IP. Il compare aussi les champs réels de `GET /v1/me` et `GET /v1/tickets/natures`
   au contrat.
+- **Guide compact pour LLM** : [`docs/api/guide-llm-v1.md`](api/guide-llm-v1.md), dérivé du même contrat par
+  `docker exec -i kikan-api python - --guide < scripts/export_openapi_v1.py > docs/api/guide-llm-v1.md`. Il donne en tête les
+  règles transverses (jeton, périmètre et `404`, `dry_run`, `id_externe` idempotent, erreurs, tickets de sécurité, confirmation
+  humaine à venir, routes exclues), puis chaque objet une fois, puis **une ligne par route** (méthode, chemin, droit, entrée,
+  sortie, codes d'erreur, rôle) et les valeurs possibles. À donner à un assistant à la place du contrat complet : environ
+  **2 000 tokens au lieu d'environ 20 000** (estimation : caractères divisés par 4, affichée par le test). `tests/openapi_v1_check.py`
+  échoue s'il n'est pas à jour (« relancez l'export »), s'il manque une route, un droit ou une règle, ou s'il dépasse 20 % du
+  contrat.
 - **Documentation interactive** : en développement, l'API expose `/docs`, `/redoc` et `/openapi.json`. En **production**, ces trois
   adresses répondent `404` (vérifié par `tests/openapi_v1_check.py`, rejoué en mode production par `tests/run_all.sh`) : le
   fichier commité fait alors foi.

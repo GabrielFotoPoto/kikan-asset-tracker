@@ -375,7 +375,8 @@ retient le matériel exact selon le stock, le prépare puis le remet. Les RH n'o
   des salariés ou des tickets vers Kikan avec un **jeton** (affiché une seule fois, empreinte seule conservée, expiration obligatoire, droits et
   périmètre limités, débit limité). Idempotente, avec simulation (`?dry_run=1`) et lots ; **jamais de suppression, jamais d'écrasement**,
   les éléments déjà connus (même numéro de série, matricule ou e-mail) sont **liés** et non dupliqués. Contrat OpenAPI versionné,
-  généré depuis le code et joint à chaque version : [docs/api/openapi-v1.json](docs/api/openapi-v1.json) (détail des champs et des droits).
+  généré depuis le code et joint à chaque version : [docs/api/openapi-v1.json](docs/api/openapi-v1.json) (détail des champs et des droits) ;
+  guide compact pour un assistant (LLM), une ligne par route, dix fois plus court : [docs/api/guide-llm-v1.md](docs/api/guide-llm-v1.md).
 - **Connecteur GLPI** (documentation : [docs/GLPI.md](docs/GLPI.md)) : à la demande, Kikan **importe** ce qui existe dans GLPI après votre
   sélection (ordinateurs et téléphones avec leur **numéro de série**, utilisateurs) et **exporte** vers GLPI les salariés et leur
   matériel affecté avec les numéros de série (de quoi créer ensuite des tickets d'assistance). La source de vérité des salariés reste

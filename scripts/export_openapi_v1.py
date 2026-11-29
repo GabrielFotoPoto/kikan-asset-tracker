@@ -15,12 +15,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Exporte le contrat OpenAPI de l'API /v1 sur la sortie standard (docs/api/openapi-v1.json).
+"""Exporte le contrat OpenAPI de l'API /v1 (ou, avec --guide, le guide compact pour LLM) sur la sortie standard.
 
 Le document est genere depuis le code (backend/app/openapi_v1.py) : chemins /v1 seuls, cles triees, version du contrat
 API_V1_VERSION. A relancer apres toute modification d'une route /v1, puis commiter le fichier :
 
   docker exec -i kikan-api python - < scripts/export_openapi_v1.py > docs/api/openapi-v1.json
+  docker exec -i kikan-api python - --guide < scripts/export_openapi_v1.py > docs/api/guide-llm-v1.md
 
 Le script s'execute dans le conteneur API (dependances de l'application presentes, chemin /app).
 """
@@ -28,6 +29,6 @@ import sys
 
 sys.path.insert(0, "/app")
 
-from app.openapi_v1 import texte_v1  # noqa: E402
+from app.openapi_v1 import guide_llm_v1, texte_v1  # noqa: E402
 
-sys.stdout.buffer.write(texte_v1().encode("utf-8"))
+sys.stdout.buffer.write((guide_llm_v1() if "--guide" in sys.argv[1:] else texte_v1()).encode("utf-8"))

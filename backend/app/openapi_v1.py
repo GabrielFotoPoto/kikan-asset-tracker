@@ -15,9 +15,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Contrat OpenAPI de l'API /v1 (docs/api/openapi-v1.json), genere depuis le code.
+"""Contrat OpenAPI de l'API /v1 (docs/api/openapi-v1.json) et guide compact pour LLM (docs/api/guide-llm-v1.md).
 
-Partage par scripts/export_openapi_v1.py (ecriture du fichier) et tests/openapi_v1_check.py (fichier a jour).
+Les deux fichiers sont generes depuis le code ; partage par scripts/export_openapi_v1.py (ecriture des fichiers) et
+tests/openapi_v1_check.py (fichiers a jour).
 Le document ne decrit que les chemins /v1, porte la version du contrat (API_V1_VERSION) et non celle de l'application,
 et ne contient ni serveur, ni exemple : il est identique d'une installation a l'autre.
 """
@@ -54,3 +55,166 @@ def document_v1() -> dict:
 def texte_v1() -> str:
     """Texte exact du fichier commite : cles triees, indentation fixe, fin de ligne finale."""
     return json.dumps(document_v1(), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+# --- Guide compact pour LLM (docs/api/guide-llm-v1.md), derive du meme document ---
+
+REGLES_LLM = (
+    "Jeton : en-tete `Authorization: Bearer kik_...` ; chaque route exige le droit indique ; `GET /v1/me` donne les droits, "
+    "le perimetre et `api_version`.",
+    "Perimetre : un objet hors du perimetre du jeton repond 404 (refuse dans un lot) ; son existence n'est jamais revelee.",
+    "Simulation : `?dry_run=true` sur une ecriture ; la reponse annonce le resultat, rien n'est ecrit (`id` null). "
+    "Simuler d'abord, ecrire ensuite.",
+    "Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ni "
+    "d'ecrasement : `resultat` vaut cree, modifie, inchange, lie, conflit ou refuse (motif dans `message`).",
+    "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
+    "Erreurs : corps `{\"detail\": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors "
+    "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute "
+    "(attendre une minute).",
+    "Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; "
+    "les laisser a l'interface informatique.",
+    "Confirmation humaine : a venir (lot 0c) pour les ecritures a risque ; aujourd'hui aucune route /v1 ne l'exige.",
+    "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
+    "(docs/api/couverture-v1.yml, statut exclusion).",
+)
+SCHEMAS_TECHNIQUES = ("Erreur", "HTTPValidationError", "ValidationError")
+
+
+def _nom_ref(ref: str) -> str:
+    return ref.rsplit("/", 1)[-1]
+
+
+def _type_court(schema: dict) -> str:
+    """Type lisible et court : str, int, bool, date, [T], T? (peut etre null), valeurs d'une enumeration."""
+    if "$ref" in schema:
+        return _nom_ref(schema["$ref"])
+    if "anyOf" in schema:
+        types = [s for s in schema["anyOf"] if s.get("type") != "null"]
+        return "|".join(_type_court(s) for s in types) + ("?" if len(types) < len(schema["anyOf"]) else "")
+    if "enum" in schema:
+        return "|".join(str(v) for v in schema["enum"])
+    if "const" in schema:
+        return str(schema["const"])
+    t = schema.get("type")
+    if t == "array":
+        return "[" + _type_court(schema.get("items", {})) + "]"
+    if t == "object" and "additionalProperties" in schema:
+        return "{str:" + _type_court(schema["additionalProperties"]) + "}"
+    if t == "string" and (schema.get("format") == "binary" or "contentMediaType" in schema):
+        return "fichier"
+    if t == "string" and schema.get("format") in ("date", "date-time"):
+        return schema["format"]
+    return {"string": "str", "integer": "int", "boolean": "bool", "number": "num"}.get(t, t or "?")
+
+
+def _refs(noeud) -> set:
+    """Noms des schemas references (recursivement) sous un noeud du document."""
+    if isinstance(noeud, dict):
+        trouves = {_nom_ref(noeud["$ref"])} if "$ref" in noeud else set()
+        for valeur in noeud.values():
+            trouves |= _refs(valeur)
+        return trouves
+    if isinstance(noeud, list):
+        return set().union(*(_refs(v) for v in noeud)) if noeud else set()
+    return set()
+
+
+def _fermeture(noms: set, schemas: dict) -> set:
+    vus, a_voir = set(), set(noms)
+    while a_voir:
+        nom = a_voir.pop()
+        if nom not in vus and nom in schemas:
+            vus.add(nom)
+            a_voir |= _refs(schemas[nom])
+    return vus
+
+
+def _objet(schemas: dict, nom: str, entree: bool) -> str:
+    """Champs d'un schema : nom:type, * = requis (entree seulement), =defaut si utile."""
+    schema = schemas[nom]
+    requis = set(schema.get("required", ())) if entree else set()
+    morceaux = []
+    for champ, sous in schema.get("properties", {}).items():
+        defaut = f"={json.dumps(sous['default'])}" if entree and sous.get("default") not in (None, False) else ""
+        morceaux.append(f"{champ}{'*' if champ in requis else ''}:{_type_court(sous)}{defaut}")
+    return ", ".join(morceaux)
+
+
+def _parametres(op: dict) -> str:
+    morceaux = []
+    for p in op.get("parameters", []):
+        if p.get("in") == "path":
+            continue
+        s = p.get("schema", {})
+        defaut = f"={json.dumps(s['default'])}" if "default" in s else ""
+        bornes = f" ({s['minimum']}-{s['maximum']})" if "minimum" in s and "maximum" in s else ""
+        morceaux.append(f"?{p['name']}:{_type_court(s)}{defaut}{bornes}")
+    return " ".join(morceaux)
+
+
+def _corps(op: dict) -> str:
+    for media, contenu in op.get("requestBody", {}).get("content", {}).items():
+        texte = _type_court(contenu.get("schema", {}))
+        return ("multipart " if media == "multipart/form-data" else "") + texte
+    return ""
+
+
+def _sortie(op: dict) -> str:
+    succes = sorted(c for c in op["responses"] if c.startswith("2"))
+    if not succes:
+        return "-"
+    schema = op["responses"][succes[0]].get("content", {}).get("application/json", {}).get("schema", {})
+    return f"{succes[0]} {_type_court(schema)}"
+
+
+def guide_llm_v1(doc: dict | None = None) -> str:
+    """Guide Markdown compact derive du contrat : regles transverses, objets, une ligne par route, valeurs possibles.
+
+    Par defaut, le document en memoire (champs dans l'ordre des modeles, plus lisible que l'ordre trie du fichier)."""
+    doc = doc or document_v1()
+    schemas = doc["components"]["schemas"]
+    operations = [(chemin, methode, op) for chemin in sorted(doc["paths"])
+                  for methode, op in sorted(doc["paths"][chemin].items())]
+    entrees = _fermeture(set().union(*(_refs(op.get("requestBody", {})) for _, _, op in operations)), schemas)
+    sorties = _fermeture(set().union(*(_refs({c: r for c, r in op["responses"].items() if c.startswith("2")})
+                                         for _, _, op in operations)), schemas)
+    lignes = [
+        f"# Kikan API v1 : guide compact pour LLM (contrat {doc['info']['version']})",
+        "",
+        "Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. "
+        "Detail : openapi-v1.json ; explications : docs/API.md.",
+        "",
+        "## Regles",
+        "",
+        *[f"- {r}" for r in REGLES_LLM],
+        "",
+        "## Objets",
+        "",
+        "Entrees (* = requis, =valeur par defaut) :",
+        *[f"- {nom} : {_objet(schemas, nom, entree=True)}" for nom in sorted(entrees)
+          if nom not in SCHEMAS_TECHNIQUES and not nom.startswith("Body_")],
+        "",
+        "Sorties (tous les champs sont presents ; ? = peut etre null) :",
+        *[f"- {nom} : {_objet(schemas, nom, entree=False)}" for nom in sorted(sorties) if nom not in SCHEMAS_TECHNIQUES],
+        "",
+        "## Routes",
+        "",
+        "METHODE chemin | droit | entree | sortie | erreurs : role",
+        "",
+    ]
+    for chemin, methode, op in operations:
+        entree = " ".join(x for x in (_parametres(op), _corps(op)) if x) or "-"
+        if entree.startswith("multipart Body_"):
+            entree = "multipart " + _objet(schemas, entree.split(" ", 1)[1], entree=True)
+        erreurs = " ".join(c for c in sorted(op["responses"]) if not c.startswith("2"))
+        role = op.get("summary", "") + (f". {op['description']}" if op.get("description") else "")
+        lignes.append(f"- {methode.upper()} {chemin} | {op.get('x-kikan-droit', 'tout jeton')} | {entree} | {_sortie(op)} | "
+                      f"{erreurs} : {role}")
+    valeurs = {}
+    for nom in sorted(sorties):
+        for champ, sous in schemas[nom].get("properties", {}).items():
+            if sous.get("description", "").startswith("Valeurs : "):
+                valeurs.setdefault((champ, sous["description"][len("Valeurs : "):]), []).append(nom)
+    lignes += ["", "## Valeurs possibles", ""]
+    lignes += [f"- {champ} ({', '.join(noms)}) : {liste}" for (champ, liste), noms in sorted(valeurs.items())]
+    return "\n".join(lignes) + "\n"

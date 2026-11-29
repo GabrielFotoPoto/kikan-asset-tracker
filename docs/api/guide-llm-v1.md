@@ -1,0 +1,71 @@
+# Kikan API v1 : guide compact pour LLM (contrat 1.0.0)
+
+Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
+
+## Regles
+
+- Jeton : en-tete `Authorization: Bearer kik_...` ; chaque route exige le droit indique ; `GET /v1/me` donne les droits, le perimetre et `api_version`.
+- Perimetre : un objet hors du perimetre du jeton repond 404 (refuse dans un lot) ; son existence n'est jamais revelee.
+- Simulation : `?dry_run=true` sur une ecriture ; la reponse annonce le resultat, rien n'est ecrit (`id` null). Simuler d'abord, ecrire ensuite.
+- Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ni d'ecrasement : `resultat` vaut cree, modifie, inchange, lie, conflit ou refuse (motif dans `message`).
+- Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.
+- Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute (attendre une minute).
+- Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
+- Confirmation humaine : a venir (lot 0c) pour les ecritures a risque ; aujourd'hui aucune route /v1 ne l'exige.
+- Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
+
+## Objets
+
+Entrees (* = requis, =valeur par defaut) :
+- AssetBatch : items*:[AssetIn]
+- AssetIn : id_externe*:str, type*:str, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?, entite_code:str?, notes:str?
+- AssetPut : id_externe:str?, type*:str, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?, entite_code:str?, notes:str?
+- TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
+- TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
+- TicketStatutIn : statut*:str
+- UserBatch : items*:[UserIn]
+- UserIn : id_externe*:str, matricule:str?, nom:str?, prenom:str?, email:str?, service:str?, date_arrivee:date?, entite_code:str?, homonyme:str?
+- UserPut : id_externe:str?, matricule:str?, nom:str?, prenom:str?, email:str?, service:str?, date_arrivee:date?, entite_code:str?, homonyme:str?
+
+Sorties (tous les champs sont presents ; ? = peut etre null) :
+- AssetOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:str, entite_code:str?
+- CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
+- CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
+- LotOut : simulation:bool, resume:{str:int}, resultats:[ResultatElement]
+- MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str
+- NatureOut : code:str, libelle:str, signale_securite:bool
+- PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
+- ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?
+- TicketDetailOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?, commentaires:[CommentaireOut]
+- TicketEcritureOut : simulation:bool, resultat:cree|modifie|inchange, id:int?, reference:str?, id_externe:str, canal:str, demandeur_verifie:bool
+- TicketOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?
+- UserOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?
+
+## Routes
+
+METHODE chemin | droit | entree | sortie | erreurs : role
+
+- GET /v1/assets | assets_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [AssetOut] | 401 403 422 429 : Lister le materiel du perimetre (pagine)
+- POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)
+- PUT /v1/assets/{id_externe} | assets_ecriture | ?dry_run:bool=false AssetPut | 200 ResultatElement | 401 403 422 429 : Creer ou mettre a jour un materiel (idempotent par id_externe)
+- GET /v1/me | tout jeton | - | 200 MeOut | 401 429 : Identite, droits et perimetre du jeton
+- GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 : Lister les tickets du perimetre (pagine, filtres)
+- GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 429 : Natures de ticket actives
+- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange.
+- GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 : Lire un ticket et ses commentaires
+- POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 : Ajouter un commentaire (interne : droit tickets_interne en plus)
+- GET /v1/tickets/{reference}/pieces-jointes | tickets_lecture | - | 200 [PieceJointeOut] | 401 403 404 422 429 : Lister les pieces jointes d'un ticket (liste vide pour un ticket de securite)
+- POST /v1/tickets/{reference}/pieces-jointes | tickets_ecriture | multipart file*:fichier | 201 PieceJointeOut | 401 403 404 409 413 422 429 : Joindre un fichier a un ticket
+- POST /v1/tickets/{reference}/statut | tickets_ecriture | TicketStatutIn | 200 TicketOut | 401 403 404 409 422 429 : Changer le statut d'un ticket
+- GET /v1/users | users_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [UserOut] | 401 403 422 429 : Lister les salaries du perimetre (pagine)
+- POST /v1/users/_batch | users_ecriture | ?dry_run:bool=false UserBatch | 200 LotOut | 401 403 422 429 : Creer ou mettre a jour des salaries par lot (100 au plus, idempotent par id_externe)
+- PUT /v1/users/{id_externe} | users_ecriture | ?dry_run:bool=false UserPut | 200 ResultatElement | 401 403 422 429 : Creer ou mettre a jour un salarie (idempotent par id_externe)
+
+## Valeurs possibles
+
+- canal (TicketDetailOut, TicketOut) : portail, it, api, email
+- criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
+- niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
+- statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
+- statut (UserOut) : prevu, actif, en_depart, sorti
+- statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue

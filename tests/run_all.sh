@@ -93,6 +93,7 @@ wait_api || { dc logs --tail 60 api; exit 1; }
 docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-couverture-v1.yml' < docs/api/couverture-v1.yml || echo "Copie du fichier de couverture /v1 impossible" >&2
 # openapi_v1_check compare docs/api/openapi-v1.json a l'export du code : meme passage par le /tmp du conteneur.
 docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-openapi-v1.json' < docs/api/openapi-v1.json || echo "Copie du contrat OpenAPI /v1 impossible" >&2
+docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-guide-llm-v1.md' < docs/api/guide-llm-v1.md || echo "Copie du guide LLM /v1 impossible" >&2
 
 if [ ${#ONLY[@]} -gt 0 ]; then
   for s in "${ONLY[@]}"; do suite "$s"; done
