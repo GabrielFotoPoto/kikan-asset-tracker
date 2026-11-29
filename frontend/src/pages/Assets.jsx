@@ -28,6 +28,7 @@ import { Feedback, useNotify } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
 import ThTri from "../components/ThTri.jsx";
+import { messageMateriel } from "../materiel.js";
 import { fold, paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -98,6 +99,12 @@ export default function Assets() {
   const submit = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
+    const manque = messageMateriel({ ...form, id_externe: editing?.id_externe });
+    if (manque) {
+      setErr(manque);
+      document.getElementById(form.type.trim() ? "materiel-serie" : "materiel-type")?.focus();  // premier champ a completer
+      return;
+    }
     const payload = { ...form, entite_id: form.entite_id ? Number(form.entite_id) : null };
     for (const k of [...DATES, ...TEXTES]) if (payload[k] === "") payload[k] = null;
     // Champs non affiches dans le formulaire : conserves tels quels a la modification.
@@ -266,11 +273,12 @@ export default function Assets() {
       {writable && (
       <div className="card">
         <h2>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
-        <form className="grid" onSubmit={submit}>
+        <p className="muted" id="materiel-obligatoire">Obligatoire : le type, et le numero de serie ou l'id interne.</p>
+        <form className="grid" onSubmit={submit} aria-describedby="materiel-obligatoire">
           <label>Id interne<input ref={premierChamp} value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
           <div className="champ">
             <label htmlFor="materiel-type">Type</label>
-            <Autocomplete id="materiel-type" value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
+            <Autocomplete id="materiel-type" required value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
                           onChange={(v) => setForm({ ...form, type: v })} />
           </div>
           <div className="champ">
@@ -286,7 +294,7 @@ export default function Assets() {
                           fetcher={(q) => api.get(`/assets/catalogue/modeles?detail=true&marque=${encodeURIComponent(form.marque || "")}&type=${encodeURIComponent(form.type || "")}&q=${encodeURIComponent(q)}`)}
                           onChange={(v) => setForm({ ...form, modele: v })} />
           </div>
-          <label>N de serie<input value={form.numero_serie} onChange={set("numero_serie")} /></label>
+          <label>N de serie<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
           <label>Statut
             <select value={form.statut} disabled={lockedStatus} onChange={set("statut")}>
               {lockedStatus ? <option value={form.statut}>{form.statut}</option> : options.map((s) => <option key={s} value={s}>{s}</option>)}

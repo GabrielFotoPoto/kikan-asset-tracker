@@ -30,6 +30,7 @@ from ..db import get_session
 from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, AssignmentAsset, EcheanceReport, Entite
 from ..scope import Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
+from .. import regles_materiel
 
 router = APIRouter(
     prefix="/assets", tags=["assets"],
@@ -113,6 +114,9 @@ def _canonical_names(session: Session, data: AssetBase) -> None:
 
 
 def _check_asset(session: Session, data: AssetBase, own_id: int | None) -> None:
+    refus = regles_materiel.message_refus(data)
+    if refus:
+        raise HTTPException(422, refus)
     taken(session, Asset, Asset.numero_serie, data.numero_serie, own_id, "Numero de serie")
     taken(session, Asset, Asset.identifiant_interne, data.identifiant_interne, own_id, "Identifiant interne")
     if data.entite_id is not None and not session.get(Entite, data.entite_id):
