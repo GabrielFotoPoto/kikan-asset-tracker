@@ -1,0 +1,15 @@
+# Dependances de DEVELOPPEMENT seulement (tests unitaires du backend) : jamais installees dans l'image de production
+# (backend/Dockerfile n'installe que requirements.txt). Toutes les versions sont figees, dependances de pytest comprises ;
+# chaque version a ete publiee au moins 7 jours avant son adoption.
+#   pytest     MIT                          https://github.com/pytest-dev/pytest
+#   pluggy     MIT                          https://github.com/pytest-dev/pluggy
+#   iniconfig  MIT                          https://github.com/pytest-dev/iniconfig
+#   packaging  Apache-2.0 OR BSD-2-Clause   https://github.com/pypa/packaging
+#   Pygments   BSD-2-Clause                 https://github.com/pygments/pygments
+#   colorama   BSD-3-Clause (Windows seul)  https://github.com/tartley/colorama
+pytest==9.2.0
+pluggy==1.7.0
+iniconfig==2.3.1
+packaging==26.3
+Pygments==2.21.0
+colorama==0.4.6; sys_platform == "win32"

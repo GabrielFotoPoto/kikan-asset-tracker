@@ -90,6 +90,9 @@ jobs:
       - name: Dependances Python (pip-audit)
         run: |
           docker run --rm -v "$PWD/backend/requirements.txt:/r.txt:ro" -v "$PWD/tests/audit_deps.py:/a.py:ro" python:3.12-slim python /a.py
+      - name: Dependances Python de developpement (pip-audit, pytest)
+        run: |
+          docker run --rm -v "$PWD/backend/requirements-dev.txt:/r.txt:ro" -v "$PWD/tests/audit_deps.py:/a.py:ro" python:3.12-slim python /a.py
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "24"
@@ -123,6 +126,25 @@ jobs:
       - name: Tests de la logique des listes
         working-directory: frontend
         run: node --test src/*.test.js
+
+  unitaires:
+    name: Tests unitaires du backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # Dependances de l'application et de developpement, versions figees ; fonctions pures, sans base ni reseau (backend/tests).
+      - name: Installation
+        working-directory: backend
+        run: pip install --disable-pip-version-check -r requirements.txt -r requirements-dev.txt
+      - name: pytest
+        working-directory: backend
+        run: python -m pytest
 
   tests:
     name: Suites de tests (pile complete)

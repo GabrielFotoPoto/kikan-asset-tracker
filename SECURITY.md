@@ -134,6 +134,11 @@ docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api p
 
 # Audit des dépendances Python (le même contrôle existe côté front avec `npm audit`)
 docker run --rm -v "$PWD/backend/requirements.txt:/r.txt:ro" -v "$PWD/tests/audit_deps.py:/a.py:ro" python:3.12-slim python /a.py
+# ... et des dépendances de test (pytest), jamais installées dans l'image de production
+docker run --rm -v "$PWD/backend/requirements-dev.txt:/r.txt:ro" -v "$PWD/tests/audit_deps.py:/a.py:ro" python:3.12-slim python /a.py
+
+# Tests unitaires du backend (pytest, sans base ni réseau) : nommage des PDF, bornes de longueur, garde des serveurs sortants (netguard)
+bash tests/run_all.sh pytest_backend
 
 # Intégrité des données : unicité garantie par la base (créations simultanées, casse, valeurs vides), longueurs maximales
 docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD='...' kikan-api python - < tests/integrite_check.py

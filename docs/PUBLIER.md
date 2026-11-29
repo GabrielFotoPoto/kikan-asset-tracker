@@ -6,10 +6,11 @@
 
 | Travail | Contenu |
 |---|---|
-| Hygiène du dépôt | pas de tiret long, tests en ASCII, en-têtes de licence, aucun secret ni fichier sensible versionné, code Python compilable, YAML et JSON valides (`tests/hygiene_check.py`) |
-| Audit des dépendances | `pip-audit` (Python) et `npm audit` (front, niveau élevé) |
+| Hygiène du dépôt | pas de tiret long, tests en ASCII (`tests/`, `backend/tests/`), en-têtes de licence, aucun secret ni fichier sensible versionné, code Python compilable, YAML et JSON valides (`tests/hygiene_check.py`) |
+| Audit des dépendances | `pip-audit` (Python : `backend/requirements.txt`, puis `backend/requirements-dev.txt`, dépendances de test) et `npm audit` (front, niveau élevé) |
+| Tests unitaires du backend | `pytest` sur `backend/tests/` (fonctions pures, sans base ni réseau : nommage des PDF, bornes de longueur, garde des serveurs sortants), avec `backend/requirements.txt` et `backend/requirements-dev.txt` (versions figées, jamais dans l'image de production) |
 | Compilation du front | `npm ci` puis `npm run build`, puis les tests de la logique des listes (`node --test src/*.test.js`, tri et pagination) |
-| Suites de tests | la pile complète (base, convertisseur, API) puis **toutes les suites** : sécurité, fonctionnel, signatures, chartes, import, comptes, cloisonnement, e-mails, API, couverture de l'API `/v1` (toute route déclarée dans `docs/api/couverture-v1.yml`), contrat OpenAPI `/v1` à jour (`docs/api/openapi-v1.json`, `tests/openapi_v1_check.py`) et documentation de l'API masquée en mode production, GLPI (faux GLPI), SharePoint et DocuWare (faux services), SSO (faux fournisseur) (`tests/run_all.sh`) |
+| Suites de tests | la pile complète (base, convertisseur, API) puis **toutes les suites** : tests unitaires du backend (pytest, dans un conteneur jetable tiré de l'image de l'API), sécurité, fonctionnel, signatures, chartes, import, comptes, cloisonnement, e-mails, API, couverture de l'API `/v1` (toute route déclarée dans `docs/api/couverture-v1.yml`), contrat OpenAPI `/v1` à jour (`docs/api/openapi-v1.json`, `tests/openapi_v1_check.py`) et documentation de l'API masquée en mode production, GLPI (faux GLPI), SharePoint et DocuWare (faux services), SSO (faux fournisseur) (`tests/run_all.sh`) |
 | Contrat API v1 | compare `docs/api/openapi-v1.json` à celui de la branche cible (ou du commit précédent sur `main`) avec **oasdiff** : une rupture (champ retiré, type changé, route retirée) sans montée de la version **majeure** du contrat (`API_V1_VERSION`) échoue, tout autre changement de l'API sans montée de la version **mineure** échoue, une version qui recule échoue ; la garde est d'abord testée sur des copies fabriquées du document (`scripts/contrat_api_v1.py`, image Docker `tufin/oasdiff` v1.39.0 figée par empreinte) |
 | Sauvegarde et restauration | restauration dans une instance vierge, mauvaise clé, archive altérée, partage Samba (`tests/backup_check.py`) |
 | Images Docker | construction des quatre images (api, web, convertisseur, sauvegarde) et analyse Trivy (information, ne bloque pas) |
@@ -22,7 +23,8 @@ est fixé à `kikan` (`COMPOSE_PROJECT_NAME`) pour les étapes de sauvegarde et 
 `kiktest` (voir ci-dessous).
 
 **En local** : `bash tests/run_all.sh` (tout), `bash tests/run_all.sh --avec-sauvegarde` (plus la sauvegarde de bout en bout),
-`bash tests/run_all.sh security_check crud_check` (certaines suites), `python tests/hygiene_check.py` (hygiène seule). Uniquement sur une
+`bash tests/run_all.sh security_check crud_check` (certaines suites), `bash tests/run_all.sh pytest_backend` (tests unitaires du backend seuls ; sans Docker :
+`cd backend && python -m pytest`, après `pip install -r requirements.txt -r requirements-dev.txt`), `python tests/hygiene_check.py` (hygiène seule). Uniquement sur une
 **pile de test séparée** que le script crée lui-même (projet Docker `kiktest` : conteneurs `kiktest-*`, volumes, réseau et port 8081 propres,
 secrets repris de `.env` sans le reste) : les tests créent puis effacent des données `ZZ...` et des réglages (e-mails, GLPI...), et ne touchent jamais à
 votre instance ni à votre `.env`. Pour la supprimer : `docker compose -p kiktest down -v`. `KIKAN_TEST_PREFIX` et `KIKAN_TEST_API_PORT` changent le nom et
