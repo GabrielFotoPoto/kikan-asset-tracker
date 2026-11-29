@@ -12,14 +12,65 @@
 
 // Ecrans audites par axe-core, chacun en theme clair puis sombre, sur le jeu de demonstration fictif.
 // Champs : nom (fichier du rapport), chemin (adresse, ou fonction async (page) => adresse), onglet (bouton de la zone
-// principale), sansSession (ecran vu avant connexion). Ecrans non couverts (etat particulier) : portail salarie, signature
-// en cours, parcours d'arrivee et de depart, fenetres de confirmation ; voir tests/e2e/README.md.
+// principale), sansSession (ecran vu avant connexion), session ("demandeur" : portail salarie), largeur (fenetre etroite,
+// en px), preparer (async (page) => {...} : ouvrir une fenetre...), themeChoisi (theme impose par le selecteur du menu,
+// contraire a celui du systeme), simuler (async (page) => {...} : reponses simulees posees avant le chargement, voir
+// simulations.js). Ecrans non couverts (etat particulier) : signature en cours, parcours de depart ;
+// voir tests/e2e/README.md.
 import { ticketIncident } from "../captures/catalogue.js";
+import { apiGet } from "../lib/session.js";
+import { simulerGlpi, simulerRetraits, simulerRevueEnCours } from "./simulations.js";
 
 const ONGLETS_PARAMETRAGE = [
   "Types d'actifs", "Categories de besoin", "Services", "Postes", "Couts de remplacement", "Marques et modeles", "Tickets",
   "Revue des acces", "E-mails", "Integrations", "Apparence", "Modele de PDF", "Authentification", "Etat du scellement",
 ];
+
+// Fiche d'arrivee d'un salarie prevu du jeu de demonstration (a defaut, le premier salarie).
+async function arriveePrevue(page) {
+  const salaries = await apiGet(page.request, "/users");
+  const cible = salaries.find((u) => u.statut === "prevu") || salaries[0];
+  if (!cible) throw new Error("aucun salarie dans le jeu de demonstration");
+  return `/arrivee/${cible.id}`;
+}
+
+// Fenetre de confirmation commune ouverte (apercu de suppression en lot, jamais confirme : le contexte est ferme apres).
+// Toute la page est cochee : une seule ligne peut etre un materiel deja remis, refuse sans fenetre.
+async function apercuSuppressionLot(page) {
+  await page.getByRole("checkbox", { name: "Selectionner les lignes de la page" }).check();
+  await page.getByRole("button", { name: "Supprimer la selection..." }).click();
+  await page.getByRole("alertdialog").waitFor();
+}
+
+// Tableaux a champs par ligne : remplis pour que chaque champ ait un nom accessible verifie (#268).
+async function accesDunSalarie(page) {
+  await page.getByRole("combobox", { name: "Salarie", exact: true }).selectOption({ index: 1 });
+  await page.getByRole("heading", { name: "Applications", exact: true }).waitFor();
+}
+
+async function compteEnModification(page) {
+  const lier = page.getByRole("button", { name: "Lier a Microsoft 365" });
+  if (await lier.count()) await lier.last().click();
+  await page.getByRole("button", { name: "Modifier", exact: true }).first().click();
+}
+
+async function revueOuverte(page) {
+  await page.getByRole("button", { name: "Ouvrir", exact: true }).first().click();
+  await page.getByRole("heading", { name: /Revue fictive/ }).waitFor();
+}
+
+async function glpiLu(page) {
+  await page.getByRole("button", { name: "Tester la connexion" }).click();
+  await page.getByRole("heading", { name: "Correspondance des entites" }).waitFor();
+  await page.getByRole("button", { name: "Lire GLPI" }).click();
+  await page.getByRole("checkbox", { name: "Importer a.exemple" }).waitFor();
+  await page.getByRole("button", { name: "Preparer l'export" }).click();
+  await page.getByRole("checkbox", { name: "Exporter Alice Exemple" }).waitFor();
+}
+
+async function ouvrirMenuMobile(page) {
+  await page.getByRole("button", { name: "Menu" }).click();
+}
 
 function nomFichier(texte) {
   return texte.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -52,4 +103,21 @@ export const ECRANS = [
   { nom: "journal", chemin: "/journal" },
   { nom: "mon-compte", chemin: "/compte" },
   { nom: "a-propos", chemin: "/a-propos" },
+  { nom: "a-valider", chemin: "/a-valider" },
+  // Ecrans a etat particulier (#166, lot des gains rapides)
+  { nom: "renouveler", chemin: "/renouveler" },
+  { nom: "arrivee", chemin: arriveePrevue },
+  { nom: "dialogue-suppression-lot", chemin: "/materiel", preparer: apercuSuppressionLot },
+  { nom: "tableau-de-bord-390px-menu", chemin: "/", largeur: 390, preparer: ouvrirMenuMobile },
+  { nom: "materiel-320px", chemin: "/materiel", largeur: 320 },
+  { nom: "tableau-de-bord-theme-choisi", chemin: "/", themeChoisi: true },
+  { nom: "portail-mes-tickets", chemin: "/mes-tickets", session: "demandeur" },
+  { nom: "portail-mon-materiel", chemin: "/mon-materiel", session: "demandeur" },
+  // Tableaux a champs par ligne, remplis (donnees de demonstration ou reponses simulees fictives)
+  { nom: "acces-salarie", chemin: "/acces", preparer: accesDunSalarie },
+  { nom: "comptes-modification", chemin: "/comptes", preparer: compteEnModification },
+  { nom: "revue-en-cours", chemin: "/revues", onglet: "Revues", simuler: simulerRevueEnCours, preparer: revueOuverte },
+  { nom: "revue-retraits", chemin: "/revues", onglet: "Retraits a confirmer", simuler: simulerRetraits },
+  { nom: "parametrage-glpi-apercus", chemin: "/parametres", onglet: "Integrations", simuler: simulerGlpi, preparer: glpiLu },
+  { nom: "portail-390px-menu", chemin: "/mes-tickets", session: "demandeur", largeur: 390, preparer: ouvrirMenuMobile },
 ];

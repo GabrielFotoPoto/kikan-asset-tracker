@@ -1,0 +1,43 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SECTIONS, titreDocument } from "./nav.js";
+
+test("titre de l'onglet : page puis Kikan", () => {
+  assert.equal(titreDocument("/"), "Tableau de bord - Kikan");
+  assert.equal(titreDocument("/materiel"), "Materiel - Kikan");
+  assert.equal(titreDocument("/parametres"), "Parametrage - Kikan");
+  assert.equal(titreDocument("/journal"), "Journal d'audit - Kikan");
+});
+
+test("pages hors menu et fiches", () => {
+  assert.equal(titreDocument("/renouveler"), "Renouveler - Kikan");
+  assert.equal(titreDocument("/arrivee/12"), "Parcours d'arrivee - Kikan");
+  assert.equal(titreDocument("/signer/remise/3"), "Signature - Kikan");
+  assert.equal(titreDocument("/tickets/42"), "Fiche ticket - Kikan");
+  assert.equal(titreDocument("/compte"), "Mon compte - Kikan");
+  assert.equal(titreDocument("/a-valider"), "A valider - Kikan");
+  assert.equal(titreDocument("/confirmations/9"), "Confirmation - Kikan");
+});
+
+test("portail salarie", () => {
+  assert.equal(titreDocument("/mes-tickets"), "Mes tickets - Kikan");
+  assert.equal(titreDocument("/mes-tickets/7"), "Mon ticket - Kikan");
+  assert.equal(titreDocument("/mon-materiel"), "Mon materiel - Kikan");
+});
+
+test("chaque entree du menu a un titre distinct", () => {
+  const titres = SECTIONS.flatMap((s) => s.items.map((i) => titreDocument(i.to)));
+  assert.equal(new Set(titres).size, titres.length);
+  assert.ok(titres.every((t) => t.endsWith(" - Kikan") && t !== " - Kikan"));
+});
+
+test("chemin inconnu : Kikan seul", () => {
+  assert.equal(titreDocument("/inconnu"), "Kikan");
+});

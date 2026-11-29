@@ -66,13 +66,13 @@ export default function Dashboard() {
 
   return (
     <div>
-      <h2>Tableau de bord</h2>
+      <h1>Tableau de bord</h1>
       <Feedback err={err} />
       {backup?.alerte && (
         <div className="card" role="alert">
           <strong>Sauvegarde a verifier.</strong>{" "}
           {backup.configure ? (backup.dernier_echec ? "La derniere tentative a echoue." : `La derniere sauvegarde reussie date de ${backup.age_heures} h.`) : "Aucune sauvegarde enregistree."}{" "}
-          <Link to="/sauvegarde">Voir le detail</Link>
+          <Link className="lien-texte" to="/sauvegarde">Voir le detail</Link>
         </div>
       )}
       {maj?.disponible && (
@@ -93,7 +93,7 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h3>Departs a suivre</h3>
+        <h2>Departs a suivre</h2>
         {sortants.length === 0 ? (
           <p className="muted">Aucun depart en cours.</p>
         ) : (

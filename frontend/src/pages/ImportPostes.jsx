@@ -52,7 +52,7 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
   const n = aCreer(rapport);
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>Importer une liste de postes (CSV)</h3>
+      <h2 style={{ marginTop: 0 }}>Importer une liste de postes (CSV)</h2>
       <p className="muted">
         Pour la premiere installation. Fichier CSV d'Excel (UTF-8 ou Windows-1252), separateur point-virgule, une ligne d'en-tete <code>code;libelle;alias</code>.
         Alias separes par des virgules ; un code vide est propose depuis le libelle. Une ligne dont le code existe deja est ignoree :

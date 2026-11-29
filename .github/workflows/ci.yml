@@ -103,6 +103,11 @@ jobs:
         run: |
           npm ci
           npm audit --omit=dev --audit-level=high
+      # Outillage des tests navigateur (Playwright, axe-core) : dependances de developpement, auditees sur le fichier de
+      # verrouillage seul (rien n'est installe ni execute).
+      - name: Dependances des tests navigateur (npm audit)
+        working-directory: tests/e2e
+        run: npm audit --audit-level=high
 
   frontend:
     name: Compilation du front
@@ -192,10 +197,12 @@ jobs:
           name: rapport-playwright
           path: tests/e2e/sortie/
           retention-days: 7
-      # Audit axe-core (WCAG 2.2 A/AA, clair et sombre) sur le jeu de demonstration fictif. Non bloquant tant que des
-      # violations critiques restent a corriger (KIKAN_A11Y_BLOQUANT=aucun par defaut) : passer a "critical" quand elles
-      # sont a zero. L'etape echoue quand meme si l'audit ne peut pas tourner ou si une requete sort de la pile de test.
-      - name: Accessibilite (axe-core, rapport)
+      # Audit axe-core (WCAG 2.2 A/AA, clair et sombre) sur le jeu de demonstration fictif. Bloquant sur les violations
+      # critiques (ramenees a zero par les gains rapides de #166) ; les violations graves restent rapportees sans bloquer
+      # pour l'instant. L'etape echoue aussi si l'audit ne peut pas tourner ou si une requete sort de la pile de test.
+      - name: Accessibilite (axe-core, critiques bloquantes)
+        env:
+          KIKAN_A11Y_BLOQUANT: critical
         run: bash tests/e2e/run_e2e.sh --accessibilite
       - name: Resume de l'audit d'accessibilite
         if: always()

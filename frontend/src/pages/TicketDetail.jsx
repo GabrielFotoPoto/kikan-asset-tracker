@@ -248,7 +248,7 @@ export default function TicketDetail() {
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
         <div>
           <Link to="/tickets">&larr; Retour aux tickets</Link>
-          <h2 style={{ margin: "6px 0 2px" }}>{ticket.reference} - {ticket.titre}</h2>
+          <h1 style={{ margin: "6px 0 2px" }}>{ticket.reference} - {ticket.titre}</h1>
           <div className="row">
             <span className="badge">{libelleStatutTicket(ticket.statut)}</span>
             <span className={`badge ${ticket.criticite === "critique" || ticket.criticite === "haute" ? "bad" : ""}`}>
@@ -283,7 +283,7 @@ export default function TicketDetail() {
       )}
 
       <div className="card">
-        <h3>Informations & qualification</h3>
+        <h2>Informations & qualification</h2>
         <div className="grid">
           <div><span className="muted">Salarie :</span> <strong>{ticket.user_nom || "Interne IT"}</strong></div>
           <div><span className="muted">Entite :</span> {ticket.entite_nom || "-"}</div>
@@ -312,13 +312,13 @@ export default function TicketDetail() {
       </div>
 
       <div className="card">
-        <h3>Description</h3>
+        <h2>Description</h2>
         <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{ticket.description || <span className="muted">Aucune description.</span>}</p>
       </div>
 
       <div className="card" style={ticket.niveau_securite !== "aucun" ? { borderColor: "var(--danger)" } : undefined}>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>Securite et dossier d'investigation (IT uniquement)</h3>
+          <h2 style={{ margin: 0 }}>Securite et dossier d'investigation (IT uniquement)</h2>
           <span className={`badge ${ticket.niveau_securite === "signale" || ticket.niveau_securite === "incident" ? "bad" : ""}`}>
             Niveau : {libelleSecuriteTicket(ticket.niveau_securite)}
           </span>
@@ -411,10 +411,10 @@ export default function TicketDetail() {
 
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h3>
+          <h2 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h2>
           {!estFinal && (ticket.pieces_jointes || []).length < 5 && (
-            <label className="ghost" style={{ cursor: "pointer" }}>
-              <input type="file" onChange={onUpload} disabled={uploading} style={{ display: "none" }}
+            <label className="depot-fichier">
+              <input type="file" className="visually-hidden" onChange={onUpload} disabled={uploading}
                 accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log" />
               <span className="chip">{uploading ? "Envoi..." : "+ Ajouter un fichier"}</span>
             </label>
@@ -449,7 +449,7 @@ export default function TicketDetail() {
       </div>
 
       <div className="card">
-        <h3>Echanges et notes internes</h3>
+        <h2>Echanges et notes internes</h2>
         {(ticket.commentaires || []).length === 0 ? (
           <p className="muted">Aucun commentaire pour le moment.</p>
         ) : (
@@ -473,6 +473,7 @@ export default function TicketDetail() {
               <button type="button" className={interne ? "" : "ghost"} onClick={() => setInterne(true)}>Note interne IT</button>
             </div>
             <textarea rows={3} value={contenu} onChange={(e) => setContenu(e.target.value)} maxLength={4000}
+              aria-label={interne ? "Note interne" : "Reponse publique"}
               placeholder={interne ? "Note interne (invisible du salarie, aucun e-mail envoye)..." : "Reponse publique (texte brut)..."} required />
             <div className="row">
               <button type="submit">{interne ? "Enregistrer la note interne" : "Publier la reponse"}</button>

@@ -36,6 +36,7 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 - **Mot de passe oublié ?** (si le lien est proposé, comptes locaux) : saisissez votre identifiant ; un lien valable 30 minutes, à usage unique, est envoyé à l'adresse e-mail de votre compte.
   Sinon, demandez à l'informatique de réinitialiser votre mot de passe (page *Comptes*).
 - **Changer son mot de passe** : menu **Mon compte** (comptes locaux uniquement). Vos autres sessions ouvertes sont alors fermées.
+- Un identifiant inconnu, un mot de passe faux ou un compte désactivé donnent le même message, « Identifiant ou mot de passe incorrect. » : l'écran ne révèle jamais si un compte existe.
 - La durée d'une session est réglable (4 heures par défaut) ; passé ce délai, il suffit de se reconnecter. Après 5 échecs de connexion, elle est suspendue 15 minutes.
 
 ## 4. Se repérer
@@ -86,7 +87,7 @@ Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
 
 L'**acronyme** à trois lettres (proposé à partir du prénom et du nom, modifiable) sert à nommer les PDF du salarié.
 
-Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N affichés*, jusqu'à 500) : *Supprimer la sélection* affiche un récapitulatif avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD).
+Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N affichés*, jusqu'à 500) : *Supprimer la sélection* ouvre une fenêtre de confirmation avec le récapitulatif avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD).
 
 #### Ajouter ou corriger les besoins d'un arrivant (RH)
 
@@ -120,10 +121,11 @@ Page **Matériel** (ou **Importer un fichier** en haut à droite pour reprendre 
 
 - Les champs **Type**, **Marque** et **Modèle** proposent des suggestions pendant la saisie (insensibles à la casse et aux accents) ; une valeur nouvelle est acceptée.
 - Un matériel porte un **identifiant interne**, un **numéro de série**, des dates (achat, fin de garantie, **échéance de renouvellement**), un statut et une entité.
+- **Obligatoire** : le **type** (premier champ du formulaire), et le **numéro de série** ou l'**identifiant interne**. Un formulaire incomplet est refusé, à l'écran comme par le serveur, avec la liste de ce qui manque ; l'entité reste facultative. Les imports (fichier, GLPI, API `/v1`) gardent leurs propres règles.
 - L'identifiant interne et le numéro de série sont **uniques**, majuscules et minuscules confondues (une valeur vide n'est pas comparée). Il en va de même du **matricule** d'un salarié et du **code** d'une entité : un doublon est refusé avec un message clair, même si deux personnes saisissent la même valeur au même instant. Les champs texte ont une longueur maximale (par exemple 200 caractères pour un nom, 2 000 pour une note) ; un texte trop long est refusé.
 - Les statuts **affecté**, **rendu** et **non restitué** viennent des remises, restitutions et constats de départ : on ne les saisit pas directement. Un matériel qui a déjà été remis ne se supprime pas ; on le passe en **réformé** (un matériel non restitué ne peut être ni réaffecté ni réformé tant qu'il n'est pas retrouvé).
-- **Sélection multiple** : une case par ligne, *Cocher les N résultats* (jusqu'à 500) et le filtre de type *Tous sauf ce type*. *Supprimer la sélection* affiche d'abord un récapitulatif (ce qui serait supprimé, ce qui est refusé et pourquoi) ; *Réformer la sélection* fonctionne de la même façon.
-- **Retours en stock** : un matériel qui a déjà été remis, puis restitué et remis en stock, porte la pastille *Déjà remis, retour du …*. Le filtre *Retours en stock* les isole pour décider, matériel par matériel ou en lot, de les remettre en circulation ou de les réformer. Ce repérage est calculé à partir de l'historique des remises : il n'y a rien à saisir, et la pastille disparaît quand le matériel repart ou est réformé.
+- **Sélection multiple** : une case par ligne, *Cocher les N résultats* (jusqu'à 500) et le filtre de type *Tous sauf ce type*. *Supprimer la sélection* ouvre d'abord une fenêtre de confirmation avec le récapitulatif (ce qui serait supprimé, ce qui est refusé et pourquoi) ; *Réformer la sélection* fonctionne de la même façon.
+- **Retours en stock** : un matériel qui a déjà été remis, puis restitué et remis en stock, porte la pastille *Déjà remis, retour du …*. La case *Seulement les retours en stock*, dans la barre de filtres de la liste (visible par tous les rôles qui voient le matériel), les isole pour décider, matériel par matériel ou en lot, de les remettre en circulation ou de les réformer. Ce repérage est calculé à partir de l'historique des remises : il n'y a rien à saisir, et la pastille disparaît quand le matériel repart ou est réformé.
 
 ### 5.4 Remettre du matériel (informatique)
 
@@ -218,7 +220,7 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 
 ### 5.9 Portail salarié : Mes tickets et Mon matériel (demandeur)
 
-Les salariés actifs disposant d'un accès portail (compte local, Microsoft 365 ou Active Directory local) arrivent dans un espace simplifié, limité à **Mes tickets**, **Mon matériel**, **Mon compte** et **À propos**.
+Les salariés actifs disposant d'un accès portail (compte local, Microsoft 365 ou Active Directory local) arrivent dans un espace simplifié, limité à **Mes tickets**, **Mon matériel**, **Mon compte** et **À propos**. Sur un téléphone, le menu s'ouvre par le bouton **Menu** en haut de l'écran.
 
 ![Portail salarié - Mes tickets](captures/tickets-portail-demandeur.png)
 

@@ -23,10 +23,12 @@ import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback, useNotify } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
 import ThTri from "../components/ThTri.jsx";
+import { messageMateriel } from "../materiel.js";
 import { fold, paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -88,13 +90,25 @@ export default function Assets() {
     for (const k of [...TEXTES, ...DATES]) f[k] = a[k] || "";
     setForm(f);
     setErr(null); setMsg(null);
-    window.scrollTo({ top: 0 });
+    // Le focus suit le defilement : au clavier, on arrive sur le premier champ du formulaire au lieu de rester sur la ligne du tableau.
+    requestAnimationFrame(() => {
+      const premier = document.getElementById("materiel-type");
+      premier?.scrollIntoView({ block: "center" });
+      premier?.focus();
+    });
   };
   const cancel = () => { setEditing(null); setForm(empty); setErr(null); };
 
   const submit = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
+    const manque = messageMateriel({ ...form, id_externe: editing?.id_externe });
+    if (manque) {
+      setErr(manque);
+      // Premier champ manquant dans l'ordre du formulaire : le type, sinon l'id interne (ou, a defaut, le numero de serie).
+      document.getElementById(form.type.trim() ? "materiel-id-interne" : "materiel-type")?.focus();
+      return;
+    }
     const payload = { ...form, entite_id: form.entite_id ? Number(form.entite_id) : null };
     for (const k of [...DATES, ...TEXTES]) if (payload[k] === "") payload[k] = null;
     // Champs non affiches dans le formulaire : conserves tels quels a la modification.
@@ -127,27 +141,37 @@ export default function Assets() {
   // Selection multiple (informatique) : portee sur toute la liste filtree, pas seulement la page affichee.
   // La suppression passe toujours par un apercu (simulation) qui liste ce qui serait supprime ou refuse.
   const [sel, setSel] = useState(() => new Set());
-  const [lot, setLot] = useState(null);
   const [lotBusy, setLotBusy] = useState(false);
+  const confirm = useConfirm();
   const basculer = (id) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const cocher = (liste, valeur) => setSel((cur) => { const n = new Set(cur); liste.forEach((a) => (valeur ? n.add(a.id) : n.delete(a.id))); return n; });
-  // action : "suppression" ou "reforme" (mise au rebut) ; les deux passent par un apercu (simulation) avant d'agir.
+  // action : "suppression" ou "reforme" (mise au rebut) ; les deux passent par un apercu (simulation) affiche dans la
+  // fenetre de confirmation commune (focus piege, Echap, focus rendu au declencheur) avant d'agir.
   const ROUTES_LOT = { suppression: "/assets/suppression-lot", reforme: "/assets/reforme-lot" };
-  const apercuLot = async (action) => {
+  const lancerLot = async (action) => {
     setErr(null); setMsg(null); setLotBusy(true);
     try {
-      const r = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: true });
-      setLot({ ...r, action, ok: action === "reforme" ? r.reformes : r.supprimes });
-    } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
-  };
-  const appliquerLot = async () => {
-    const { action } = lot;
-    setErr(null); setMsg(null); setLotBusy(true);
-    try {
+      const apercu = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: true });
+      const ok = action === "reforme" ? apercu.reformes : apercu.supprimes;
+      const verbe = action === "reforme" ? "reformer" : "supprimer";
+      if (ok.length === 0) {
+        setErr(`Aucun materiel a ${verbe} : ${apercu.refuses.map((x) => `${x.identifiant || `n ${x.id}`} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        return;
+      }
+      const valide = await confirm({
+        title: `${action === "reforme" ? "Reformer" : "Supprimer"} ${ok.length} materiel(s) ?`,
+        message: action === "reforme"
+          ? "Le materiel passe au statut reforme et sort des previsions et des rappels ; son historique de remise est conserve. Un materiel actuellement remis est refuse."
+          : "Cette suppression est definitive. Un materiel deja remis n'est jamais supprime : passez-le au statut reforme.",
+        details: <ApercuLot apercu={apercu} />,
+        confirmLabel: `Confirmer : ${verbe} ${ok.length} materiel(s)`,
+        danger: true,
+      });
+      if (!valide) return;
       const r = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: false });
       const n = (action === "reforme" ? r.reformes : r.supprimes).length;
       setMsg(`${n} materiel(s) ${action === "reforme" ? "reforme(s)" : "supprime(s)"}${r.refuses.length ? `, ${r.refuses.length} refuse(s)` : ""}.`);
-      setSel(new Set()); setLot(null); load();
+      setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
 
@@ -246,31 +270,35 @@ export default function Assets() {
   return (
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-        <h2>Materiel</h2>
+        <h1>Materiel</h1>
         {user.role === "informatique" && <Link to="/import" style={{ fontSize: "0.9em" }}>Importer un fichier</Link>}
       </div>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h3>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h3>
-        <form className="grid" onSubmit={submit}>
-          <label>Id interne<input value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
-          <label>Type
-            <Autocomplete value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
+        <h2>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
+        <p className="muted" id="materiel-obligatoire">Obligatoire : le type, et le numero de serie ou l'id interne.</p>
+        <form className="grid" onSubmit={submit} aria-describedby="materiel-obligatoire">
+          <div className="champ">
+            <label htmlFor="materiel-type">Type</label>
+            <Autocomplete id="materiel-type" required value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
                           onChange={(v) => setForm({ ...form, type: v })} />
-          </label>
-          <label>Marque
-            <Autocomplete value={form.marque} nouveau="Nouvelle marque"
+          </div>
+          <label>Id interne<input id="materiel-id-interne" value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
+          <label>N de serie<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
+          <div className="champ">
+            <label htmlFor="materiel-marque">Marque</label>
+            <Autocomplete id="materiel-marque" value={form.marque} nouveau="Nouvelle marque"
                           fetcher={(q) => api.get(`/assets/catalogue/marques?detail=true&q=${encodeURIComponent(q)}`)}
                           onChange={(v) => setForm({ ...form, marque: v })} />
-          </label>
-          <label>Modele
-            <Autocomplete value={form.modele} nouveau="Nouveau modele"
+          </div>
+          <div className="champ">
+            <label htmlFor="materiel-modele">Modele</label>
+            <Autocomplete id="materiel-modele" value={form.modele} nouveau="Nouveau modele"
                           placeholder={form.marque ? "Modeles de cette marque" : "Choisissez d'abord la marque"}
                           fetcher={(q) => api.get(`/assets/catalogue/modeles?detail=true&marque=${encodeURIComponent(form.marque || "")}&type=${encodeURIComponent(form.type || "")}&q=${encodeURIComponent(q)}`)}
                           onChange={(v) => setForm({ ...form, modele: v })} />
-          </label>
-          <label>N de serie<input value={form.numero_serie} onChange={set("numero_serie")} /></label>
+          </div>
           <label>Statut
             <select value={form.statut} disabled={lockedStatus} onChange={set("statut")}>
               {lockedStatus ? <option value={form.statut}>{form.statut}</option> : options.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -279,13 +307,6 @@ export default function Assets() {
           <label>Date d'achat<input type="date" value={form.date_achat} onChange={set("date_achat")} /></label>
           <label>Fin de garantie<input type="date" value={form.fin_garantie} onChange={set("fin_garantie")} /></label>
           <label>Echeance renouvellement<input type="date" value={form.echeance_renouvellement} onChange={set("echeance_renouvellement")} /></label>
-          <label>Retours
-            <span className="row" style={{ gap: 6, alignItems: "center", marginTop: 4 }}>
-              <input type="checkbox" style={{ width: "auto" }} id="retours-stock" checked={filtreRetour}
-                     onChange={(e) => setParam("retour", e.target.checked ? "1" : "")} />
-              <label htmlFor="retours-stock" style={{ margin: 0 }}>Retours en stock ({Object.keys(retours).length})</label>
-            </span>
-          </label>
           <label>Filiale / entite
             <select value={form.entite_id} onChange={set("entite_id")}>
               <option value="">-</option>
@@ -318,8 +339,9 @@ export default function Assets() {
               {FILTRES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
-          <label>Type
-            <select value={filtreType} onChange={(e) => setParam("type", e.target.value)}>
+          <div className="champ">
+            <label htmlFor="filtre-type">Type</label>
+            <select id="filtre-type" value={filtreType} onChange={(e) => setParam("type", e.target.value)}>
               <option value="">tous</option>
               {typesDispos.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -328,13 +350,21 @@ export default function Assets() {
                      onChange={(e) => setParam("typesauf", e.target.checked ? "1" : "")} />
               <label htmlFor="type-sauf" style={{ margin: 0 }}>Tous sauf ce type</label>
             </span>
-          </label>
+          </div>
           <label>Filiale / entite
             <select value={filtreEntite} onChange={(e) => setParam("entite", e.target.value)}>
               <option value="">toutes</option>
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
             </select>
           </label>
+          <div className="champ">
+            <span>Retours</span>
+            <span className="row" style={{ gap: 6, alignItems: "center", marginTop: 4 }}>
+              <input type="checkbox" style={{ width: "auto" }} id="filtre-retours" checked={filtreRetour}
+                     onChange={(e) => setParam("retour", e.target.checked ? "1" : "")} />
+              <label htmlFor="filtre-retours" style={{ margin: 0 }}>Seulement les retours en stock ({Object.keys(retours).length})</label>
+            </span>
+          </div>
         </div>
         {chips.length > 0 && (
           <div className="row chips">
@@ -356,39 +386,11 @@ export default function Assets() {
             </button>
             {selNb > 0 && <>
               <strong>{selNb} selectionne(s)</strong>
-              <button type="button" className="ghost" onClick={() => { setSel(new Set()); setLot(null); }}>Vider la selection</button>
-              <button type="button" className="ghost" onClick={() => apercuLot("reforme")} disabled={lotBusy || selNb > 500}>Reformer la selection...</button>
-              <button type="button" onClick={() => apercuLot("suppression")} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
-              {selNb > 500 && <span className="err">500 materiels au plus par suppression.</span>}
+              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la selection</button>
+              <button type="button" className="ghost" onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > 500}>Reformer la selection...</button>
+              <button type="button" className="ghost" onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
+              {selNb > 500 && <span className="err" role="alert">500 materiels au plus par suppression.</span>}
             </>}
-          </div>
-        )}
-        {lot && (
-          <div className="card" role="alertdialog" aria-label="Recapitulatif de la suppression">
-            <h3>{lot.action === "reforme" ? "Reformer" : "Supprimer"} {lot.ok.length} materiel(s) ?</h3>
-            <p className="muted">{lot.action === "reforme"
-              ? "Le materiel passe au statut reforme et sort des previsions et des rappels ; son historique de remise est conserve. Un materiel actuellement remis est refuse."
-              : "Cette suppression est definitive. Un materiel deja remis n'est jamais supprime : passez-le au statut reforme."}</p>
-            {lot.refuses.length > 0 && (
-              <div>
-                <strong>{lot.refuses.length} refuse(s) :</strong>
-                <ul>{lot.refuses.map((r) => <li key={r.id}>{r.identifiant ? `${r.identifiant} (n ${r.id})` : `n ${r.id}`} : {r.raison}</li>)}</ul>
-              </div>
-            )}
-            {lot.apercu.length > 0 && (
-              <div className="table-scroll" style={{ maxHeight: 260, overflowY: "auto" }}>
-                <table>
-                  <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>N serie</th></tr></thead>
-                  <tbody>{lot.apercu.map((a) => (
-                    <tr key={a.id}><td>{a.identifiant || "-"}</td><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td>{a.numero_serie || "-"}</td></tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
-            <div className="row" style={{ marginTop: 8 }}>
-              {lot.ok.length > 0 && <ConfirmButton confirmLabel={`Confirmer : ${lot.action === "reforme" ? "reformer" : "supprimer"} ${lot.ok.length} materiel(s)`} onConfirm={appliquerLot}>{lot.action === "reforme" ? "Reformer" : "Supprimer"} {lot.ok.length} materiel(s)</ConfirmButton>}
-              <button type="button" className="ghost" onClick={() => setLot(null)}>Annuler</button>
-            </div>
           </div>
         )}
         {items === null ? <Loading label="Chargement du materiel" />
@@ -458,5 +460,29 @@ export default function Assets() {
           )}
       </div>
     </div>
+  );
+}
+
+// Contenu de la fenetre de confirmation d'une action en lot : refus motives et liste de ce qui sera touche.
+function ApercuLot({ apercu }) {
+  return (
+    <>
+      {apercu.refuses.length > 0 && (
+        <div>
+          <strong>{apercu.refuses.length} refuse(s) :</strong>
+          <ul>{apercu.refuses.map((r) => <li key={r.id}>{r.identifiant ? `${r.identifiant} (n ${r.id})` : `n ${r.id}`} : {r.raison}</li>)}</ul>
+        </div>
+      )}
+      {apercu.apercu.length > 0 && (
+        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Materiel concerne">
+          <table>
+            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>N serie</th></tr></thead>
+            <tbody>{apercu.apercu.map((a) => (
+              <tr key={a.id}><td>{a.identifiant || "-"}</td><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td>{a.numero_serie || "-"}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }

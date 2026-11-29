@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
@@ -56,6 +56,7 @@ export default function Users() {
   const [demandePoste, setDemandePoste] = useState(false);  // fenetre « Demander un nouveau poste »
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
+  const premierChamp = useRef(null);
   // ?q= : la palette de recherche mene ici avec le salarie cherche deja filtre.
   const [params, setParams] = useSearchParams();
   const { tri, sens, taille, page, setParam, changerTri, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
@@ -93,7 +94,8 @@ export default function Users() {
     });
     setFiltrePoste("");
     setErr(null); setMsg(null);
-    window.scrollTo({ top: 0 });
+    // Le focus suit le defilement : au clavier, on arrive dans le formulaire au lieu de rester sur la ligne du tableau.
+    requestAnimationFrame(() => { premierChamp.current?.scrollIntoView({ block: "center" }); premierChamp.current?.focus(); });
   };
   const cancel = () => { setEditing(null); setForm(empty); setBesoins({}); setFiltrePoste(""); setErr(null); };
   const toggleBesoin = (t) => setBesoins((cur) => {
@@ -155,7 +157,6 @@ export default function Users() {
   // Selection multiple (informatique) : survit au changement de page et de tri.
   // La suppression passe toujours par un apercu (simulation) qui liste ce qui serait supprime ou refuse.
   const [sel, setSel] = useState(() => new Set());
-  const [lot, setLot] = useState(null);
   const [lotBusy, setLotBusy] = useState(false);
   const [portailRes, setPortailRes] = useState(null);
   const basculer = (id) => setSel((cur) => basculerId(cur, id));
@@ -177,20 +178,27 @@ export default function Users() {
       setSel(new Set());
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
-  const apercuLot = async () => {
+  // Suppression en lot : apercu (simulation) puis fenetre de confirmation commune avant d'agir.
+  const supprimerLot = async () => {
     setErr(null); setMsg(null); setLotBusy(true);
     try {
-      const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: true });
-      setLot({ ...r, ok: r.supprimes });
-    } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
-  };
-  const appliquerLot = async () => {
-    setErr(null); setMsg(null); setLotBusy(true);
-    try {
+      const apercu = await api.post("/users/suppression-lot", { ids: [...sel], simulation: true });
+      if (apercu.supprimes.length === 0) {
+        setErr(`Aucun salarie a supprimer : ${apercu.refuses.map((x) => `n ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        return;
+      }
+      const valide = await confirm({
+        title: `Supprimer ${apercu.supprimes.length} salarie(s) ?`,
+        message: "Cette suppression est definitive. Un salarie avec historique se conserve (statut sorti via la page Sorties) ; son effacement definitif releve de la purge RGPD.",
+        details: <ApercuSuppression apercu={apercu} />,
+        confirmLabel: `Confirmer : supprimer ${apercu.supprimes.length} salarie(s)`,
+        danger: true,
+      });
+      if (!valide) return;
       const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: false });
       setMsg(`${r.supprimes.length} salarie(s) supprime(s)${r.refuses.length ? `, ${r.refuses.length} refuse(s)` : ""}.`);
       if (editing && r.supprimes.includes(editing.id)) cancel();
-      setSel(new Set()); setLot(null); load();
+      setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
   const selNb = sel.size;
@@ -199,13 +207,13 @@ export default function Users() {
 
   return (
     <div>
-      <h2>Utilisateurs</h2>
+      <h1>Utilisateurs</h1>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h3>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entree)"}</h3>
+        <h2>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entree)"}</h2>
         <form className="grid" onSubmit={submit}>
-          <label>Matricule<input value={form.matricule} onChange={(e) => setForm({ ...form, matricule: e.target.value })} /></label>
+          <label>Matricule<input ref={premierChamp} value={form.matricule} onChange={(e) => setForm({ ...form, matricule: e.target.value })} /></label>
           <label>Acronyme (3 lettres)
             <input value={form.acronyme} maxLength={3} placeholder={acronymePropose(form.prenom, form.nom)}
                    onChange={(e) => setForm({ ...form, acronyme: e.target.value.toUpperCase() })} />
@@ -219,10 +227,11 @@ export default function Users() {
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
             </select>
           </label>
-          <label>Service
-            <Autocomplete value={form.service} items={services} nouveau="Nouveau service"
+          <div className="champ">
+            <label htmlFor="salarie-service">Service</label>
+            <Autocomplete id="salarie-service" value={form.service} items={services} nouveau="Nouveau service"
                           onChange={(v) => setForm({ ...form, service: v })} />
-          </label>
+          </div>
           <div className="champ-poste">
             <span>Poste</span>
             {postes.some((p) => p.actif) || form.code_poste ? (
@@ -281,7 +290,7 @@ export default function Users() {
       )}
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>
-          <input placeholder="Rechercher nom / prenom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
+          <input aria-label="Rechercher un salarie" placeholder="Rechercher nom / prenom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
         </div>
         {canDelete && items.length > 0 && (
           <div className="row" style={{ alignItems: "center", gap: 8, marginBottom: 8 }}>
@@ -290,17 +299,17 @@ export default function Users() {
             </button>
             {selNb > 0 && <>
               <strong>{selNb} selectionne(s)</strong>
-              <button type="button" className="ghost" onClick={() => { setSel(new Set()); setLot(null); }}>Vider la selection</button>
+              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la selection</button>
               <button type="button" className="ghost" onClick={creerComptesPortailLot} disabled={lotBusy || selNb > 200}>Creer comptes portail</button>
-              <button type="button" onClick={apercuLot} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
-              {selNb > 500 && <span className="err">500 salaries au plus par suppression.</span>}
+              <button type="button" className="ghost" onClick={supprimerLot} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
+              {selNb > 500 && <span className="err" role="alert">500 salaries au plus par suppression.</span>}
             </>}
           </div>
         )}
         {portailRes && (
           <div className="card" role="status">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <h3 style={{ margin: 0 }}>Comptes portail crees ({portailRes.crees.length})</h3>
+              <h2 style={{ margin: 0 }}>Comptes portail crees ({portailRes.crees.length})</h2>
               <button type="button" className="ghost" onClick={() => setPortailRes(null)}>Fermer</button>
             </div>
             <p className="muted">Les mots de passe provisoires ne sont affiches qu'une seule fois et doivent etre changes a la premiere connexion.</p>
@@ -317,32 +326,6 @@ export default function Users() {
             {portailRes.ignores?.length > 0 && (
               <p className="muted" style={{ marginTop: 8 }}>{portailRes.ignores.length} salarie(s) ignore(s) (compte deja existant ou salarie non actif).</p>
             )}
-          </div>
-        )}
-        {lot && (
-          <div className="card" role="alertdialog" aria-label="Recapitulatif de la suppression">
-            <h3>Supprimer {lot.ok.length} salarie(s) ?</h3>
-            <p className="muted">Cette suppression est definitive. Un salarie avec historique se conserve (statut sorti via la page Sorties) ; son effacement definitif releve de la purge RGPD.</p>
-            {lot.refuses.length > 0 && (
-              <div>
-                <strong>{lot.refuses.length} refuse(s) :</strong>
-                <ul>{lot.refuses.map((r) => <li key={r.id}>n {r.id} : {r.raison}</li>)}</ul>
-              </div>
-            )}
-            {lot.apercu.length > 0 && (
-              <div className="table-scroll" style={{ maxHeight: 260, overflowY: "auto" }}>
-                <table>
-                  <thead><tr><th>Matricule</th><th>Nom</th><th>Prenom</th></tr></thead>
-                  <tbody>{lot.apercu.map((u) => (
-                    <tr key={u.id}><td>{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
-            <div className="row" style={{ marginTop: 8 }}>
-              {lot.ok.length > 0 && <ConfirmButton confirmLabel={`Confirmer : supprimer ${lot.ok.length} salarie(s)`} onConfirm={appliquerLot}>Supprimer {lot.ok.length} salarie(s)</ConfirmButton>}
-              <button type="button" className="ghost" onClick={() => setLot(null)}>Annuler</button>
-            </div>
           </div>
         )}
         <table>
@@ -381,5 +364,29 @@ export default function Users() {
         <Pagination pag={pag} taille={taille} objet="salarie(s)" onTaille={changerTaille} onPage={changerPage} />
       </div>
     </div>
+  );
+}
+
+// Contenu de la fenetre de confirmation de la suppression en lot : refus motives et salaries supprimes.
+function ApercuSuppression({ apercu }) {
+  return (
+    <>
+      {apercu.refuses.length > 0 && (
+        <div>
+          <strong>{apercu.refuses.length} refuse(s) :</strong>
+          <ul>{apercu.refuses.map((r) => <li key={r.id}>n {r.id} : {r.raison}</li>)}</ul>
+        </div>
+      )}
+      {apercu.apercu.length > 0 && (
+        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernees">
+          <table>
+            <thead><tr><th>Matricule</th><th>Nom</th><th>Prenom</th></tr></thead>
+            <tbody>{apercu.apercu.map((u) => (
+              <tr key={u.id}><td>{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }

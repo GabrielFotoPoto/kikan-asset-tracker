@@ -44,7 +44,7 @@ export default function Revues() {
   const tabs = [["anomalies", "Anomalies"], ["acces", "Qui a acces a quoi"], ["revues", "Revues"], ...(it ? [["retraits", "Retraits a confirmer"]] : [])];
   return (
     <div>
-      <h2>Revue des acces</h2>
+      <h1>Revue des acces</h1>
       <p className="muted">
         Controle periodique des droits d'acces aux applications (ISO 27001, A.5.18) : reperer les acces qui ne devraient plus exister, faire valider
         chaque acces par les RH de l'entite, puis conserver un rapport scelle de la revue.
@@ -67,7 +67,7 @@ function Anomalies({ setErr }) {
   if (!data) return <p className="muted">Chargement...</p>;
   return (
     <div className="card">
-      <h3>Acces a verifier ({data.count})</h3>
+      <h2>Acces a verifier ({data.count})</h2>
       <p className="muted">Acces actifs d'un salarie sorti ou dont la date de sortie est depassee, ou vers une application desactivee. Sur votre perimetre.</p>
       {data.count === 0 ? <p className="muted">Aucune anomalie.</p> : (
         <table>
@@ -143,7 +143,7 @@ function Campagnes({ it, setErr, setMsg }) {
           onDone={(id) => { setMsg("Revue lancee."); setPreselection(null); load(); setSel(id); }} setErr={setErr} />
       )}
       <div className="card">
-        <h3>Revues</h3>
+        <h2>Revues</h2>
         {list.length === 0 ? <p className="muted">Aucune revue pour le moment.</p> : (
           <table>
             <thead><tr><th>Revue</th><th>Etat</th><th>Perimetre</th><th>Echeance</th><th>Acces</th><th>A traiter</th><th>Maintenus</th><th>A retirer</th><th></th></tr></thead>
@@ -171,7 +171,7 @@ function RevuePeriodique({ situation: s, it }) {
   return (
     <div className="card" aria-labelledby="revue-periodique">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 id="revue-periodique" style={{ margin: 0 }}>Revue periodique</h3>
+        <h2 id="revue-periodique" style={{ margin: 0 }}>Revue periodique</h2>
         <span className={badge.classe}>{badge.texte}</span>
       </div>
       <dl style={{ display: "grid", gridTemplateColumns: "minmax(160px, 220px) 1fr", gap: "6px 12px", fontSize: 13, margin: "10px 0" }}>
@@ -197,7 +197,7 @@ function EcheancesApplications({ applications, peutPreselectionner, onPreselecti
   const dues = applicationsDues(applications);
   return (
     <div className="card" aria-labelledby="echeances-applications">
-      <h3 id="echeances-applications" style={{ marginTop: 0 }}>Echeances par application</h3>
+      <h2 id="echeances-applications" style={{ marginTop: 0 }}>Echeances par application</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Applications qui ont une periode de revue propre (catalogue des applications, page Acces applicatifs). Une application est couverte par une revue
         cloturee qui l'incluait pour toutes les entites (aucune application cochee = toutes).
@@ -244,7 +244,7 @@ function Lancer({ dateProposee, preselection, onDone, setErr }) {
   };
   return (
     <div className="card" id="lancer-revue">
-      <h3>Lancer une revue</h3>
+      <h2>Lancer une revue</h2>
       <form onSubmit={go}>
         <div className="grid">
           <label>Titre<input value={titre} maxLength={120} onChange={(e) => setTitre(e.target.value)} /></label>
@@ -291,7 +291,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
     <div>
       <p><button className="ghost" onClick={back}>&lt; Retour aux revues</button></p>
       <div className="card">
-        <h3>{rev.titre} {open ? <span className="badge">en cours</span> : <span className="badge ok">cloturee</span>}</h3>
+        <h2>{rev.titre} {open ? <span className="badge">en cours</span> : <span className="badge ok">cloturee</span>}</h2>
         <p className="muted">Lancee le {fmt(rev.cree_le)} par {rev.cree_par}{rev.echeance ? `, a terminer avant le ${rev.echeance}` : ""}{rev.cloture_le ? `. Cloturee le ${fmt(rev.cloture_le)} par ${rev.cloture_par}` : ""}.</p>
         <p>{rev.total} acces dans votre perimetre : <strong>{rev.a_traiter}</strong> a traiter, {rev.maintenu} maintenu(s), {rev.a_retirer} a retirer, {rev.anomalies} anomalie(s).</p>
         <div className="row">
@@ -308,11 +308,11 @@ function Detail({ id, it, back, setErr, setMsg }) {
               <option value="a_traiter">A traiter</option><option value="anomalies">Anomalies</option><option value="">Tous</option>
               <option value="maintenu">Maintenus</option><option value="a_retirer">A retirer</option>
             </select></label>
-          <input style={{ width: 220 }} placeholder="Rechercher (nom, matricule, application)" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Rechercher dans la revue" style={{ width: 220 }} placeholder="Rechercher (nom, matricule, application)" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {canDecide && open && (
           <div className="row" style={{ marginBottom: 10 }}>
-            <input style={{ width: 260 }} maxLength={200} placeholder="Commentaire (facultatif)" value={comment} onChange={(e) => setComment(e.target.value)} />
+            <input aria-label="Commentaire de la decision (facultatif)" style={{ width: 260 }} maxLength={200} placeholder="Commentaire (facultatif)" value={comment} onChange={(e) => setComment(e.target.value)} />
             <button disabled={!picked.length} onClick={() => decide("maintenu")}>Maintenir ({picked.length})</button>
             <button className="danger" disabled={!picked.length} onClick={() => decide("a_retirer")}>A retirer ({picked.length})</button>
             <button className="ghost" disabled={!picked.length} onClick={() => decide("a_traiter")}>Remettre a traiter</button>
@@ -324,7 +324,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
             <thead><tr>{canDecide && open && <th></th>}<th>Matricule</th><th>Salarie</th><th>Application</th><th>Precision</th><th>Anomalie</th><th>Decision</th><th>Par</th><th>Commentaire</th></tr></thead>
             <tbody>{data.lignes.map((l) => (
               <tr key={l.id}>
-                {canDecide && open && <td><input type="checkbox" style={{ width: "auto" }} checked={picked.includes(l.id)} onChange={() => toggle(l.id)} /></td>}
+                {canDecide && open && <td><input aria-label={`Selectionner ${l.salarie || l.matricule || l.id} - ${l.application}`} type="checkbox" style={{ width: "auto" }} checked={picked.includes(l.id)} onChange={() => toggle(l.id)} /></td>}
                 <td>{l.matricule || "-"}</td><td>{l.salarie || "-"}</td><td>{l.application}</td><td>{l.note || "-"}</td>
                 <td>{l.anomalie ? <span className="badge bad">{l.anomalie}</span> : "-"}</td>
                 <td><span className={BADGE[l.decision]}>{DEC[l.decision]}</span></td><td>{l.decide_par || "-"}</td><td>{l.commentaire || "-"}</td>
@@ -350,7 +350,7 @@ function Retraits({ setErr, setMsg }) {
   };
   return (
     <div className="card">
-      <h3>Retraits a effectuer dans les applications ({rows.length})</h3>
+      <h2>Retraits a effectuer dans les applications ({rows.length})</h2>
       <p className="muted">Kikan est un registre : ces acces sont passes a "non" ici, mais le droit doit encore etre retire dans l'application concernee. Confirmez une fois l'action faite.</p>
       {rows.length === 0 ? <p className="muted">Aucun retrait en attente.</p> : (
         <>
@@ -361,7 +361,7 @@ function Retraits({ setErr, setMsg }) {
           <table>
             <thead><tr><th></th><th>Matricule</th><th>Salarie</th><th>Application</th><th>Revue</th><th>Commentaire</th></tr></thead>
             <tbody>{rows.map((r) => (
-              <tr key={r.id}><td><input type="checkbox" style={{ width: "auto" }} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} /></td>
+              <tr key={r.id}><td><input aria-label={`Selectionner ${r.salarie || r.matricule || r.id} - ${r.application}`} type="checkbox" style={{ width: "auto" }} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} /></td>
                 <td>{r.matricule || "-"}</td><td>{r.salarie || "-"}</td><td>{r.application}</td><td>{r.revue}<div className="muted">cloturee le {fmt(r.cloture_le)}</div></td><td>{r.commentaire || "-"}</td></tr>
             ))}</tbody>
           </table>

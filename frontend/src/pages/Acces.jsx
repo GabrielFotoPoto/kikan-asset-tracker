@@ -171,12 +171,12 @@ export default function Acces() {
 
   return (
     <div>
-      <h2>Acces applicatifs</h2>
+      <h1>Acces applicatifs</h1>
       <Feedback err={err} msg={msg} />
 
       {isIT && (
         <div className="card">
-          <h3>Catalogue des applications</h3>
+          <h2>Catalogue des applications</h2>
           <form className="grid" onSubmit={submitApp}>
             <label>Nom<input value={appForm.nom} onChange={(e) => setAppForm({ ...appForm, nom: e.target.value })} required /></label>
             <label>Description<input value={appForm.description} onChange={(e) => setAppForm({ ...appForm, description: e.target.value })} /></label>
@@ -237,7 +237,7 @@ export default function Acces() {
 
       {userId && (
         <div className="card">
-          <h3>Applications</h3>
+          <h2>Applications</h2>
           {apps.length === 0 && <p className="muted">Aucune application dans le catalogue.</p>}
           <table>
             <thead><tr><th>Application</th><th>Acces</th><th>Note (niveau)</th>{writable && <th></th>}</tr></thead>
@@ -248,11 +248,11 @@ export default function Acces() {
                   <tr key={a.id}>
                     <td>{a.nom}</td>
                     <td>
-                      <input type="checkbox" checked={!!cur.acces} disabled={!writable}
+                      <input aria-label={`Acces a ${a.nom}`} type="checkbox" checked={!!cur.acces} disabled={!writable}
                         onChange={(e) => setField(a.id, "acces", e.target.checked)} />
                     </td>
                     <td>
-                      <input value={cur.note} disabled={!writable} placeholder="ex: admin, memes droits que..."
+                      <input aria-label={`Note (niveau) pour ${a.nom}`} value={cur.note} disabled={!writable} placeholder="ex: admin, memes droits que..."
                         onChange={(e) => setField(a.id, "note", e.target.value)} style={{ width: "100%" }} />
                     </td>
                     {writable && <td><button className="ghost" onClick={() => save(a.id)}>Enregistrer</button></td>}

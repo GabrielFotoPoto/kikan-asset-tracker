@@ -76,11 +76,11 @@ export default function Entites() {
 
   return (
     <div>
-      <h2>Entites / filiales</h2>
+      <h1>Entites / filiales</h1>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h3>{editing ? `Modifier : ${editing.nom}` : "Ajouter"}</h3>
+        <h2>{editing ? `Modifier : ${editing.nom}` : "Ajouter"}</h2>
         <form className="grid" onSubmit={submit}>
           <label>Code<input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
           <label>Nom<input value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} required /></label>

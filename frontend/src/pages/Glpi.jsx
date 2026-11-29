@@ -45,7 +45,7 @@ function Outcome({ outcome }) {
   const notable = outcome.resultats.filter((r) => ["conflit", "refuse", "erreur", "lie", "ignore"].includes(r.resultat) && r.message);
   return (
     <div className="card">
-      <h3>Resultat</h3>
+      <h2>Resultat</h2>
       <p>{Object.entries(outcome.resume).map(([k, v]) => `${k.replace("_", " : ")} = ${v}`).join(" ; ") || "Rien a faire."}</p>
       {notable.length > 0 && (
         <ul>{notable.map((r, i) => <li key={i}>{r.objet} {r.id_externe || r.id || ""} - {RESULTATS[r.resultat] || r.resultat} : {r.message}</li>)}</ul>
@@ -179,7 +179,7 @@ export default function Glpi({ setErr, setMsg }) {
   return (
     <div>
       <div className="card">
-        <h3>GLPI</h3>
+        <h2>GLPI</h2>
         <p className="muted">
           Kikan lit et alimente GLPI par son API REST : import de ce qui existe dans GLPI (apres votre selection) et export des salaries et de
           leur materiel (numeros de serie compris), ce qui permettra ensuite de creer des tickets. Seuls les <strong>ordinateurs</strong> et les
@@ -219,12 +219,12 @@ export default function Glpi({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Correspondance des champs</h3>
+        <h2>Correspondance des champs</h2>
         <p className="muted">Champ GLPI qui alimente chaque champ Kikan a l'import. Enregistre des le changement. Un identifiant interne deja utilise par un autre materiel est refuse a l'import.</p>
         <table>
           <thead><tr><th>Champ Kikan</th><th>Champ GLPI</th></tr></thead>
           <tbody><tr><td>Identifiant interne</td>
-            <td><select value={f.champs?.identifiant_interne || "name"} onChange={(e) => mapChamp("identifiant_interne", e.target.value)}>
+            <td><select value={f.champs?.identifiant_interne || "name"} aria-label="Champ GLPI de l'identifiant interne" onChange={(e) => mapChamp("identifiant_interne", e.target.value)}>
               <option value="name">Nom (nom du PC)</option>
               <option value="otherserial">Numero d'inventaire</option>
               <option value="serial">Numero de serie</option>
@@ -234,13 +234,13 @@ export default function Glpi({ setErr, setMsg }) {
 
       {glpiEntites.length > 0 && (
         <div className="card">
-          <h3>Correspondance des entites</h3>
+          <h2>Correspondance des entites</h2>
           <p className="muted">Facultatif. Entite Kikan associee a chaque entite GLPI (import) ; l'inverse sert a l'export. Enregistre des le changement.</p>
           <table>
             <thead><tr><th>Entite GLPI</th><th>Entite Kikan</th></tr></thead>
             <tbody>{glpiEntites.map((g) => (
               <tr key={g.id}><td>{g.nom} <span className="muted">(n° {g.id})</span></td>
-                <td><select value={f.entites[String(g.id)] || ""} onChange={(e) => mapEntite(g.id, e.target.value)}>
+                <td><select aria-label={`Entite Kikan pour ${g.nom}`} value={f.entites[String(g.id)] || ""} onChange={(e) => mapEntite(g.id, e.target.value)}>
                   <option value="">- (entite par defaut)</option>
                   {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
                 </select></td></tr>
@@ -251,7 +251,7 @@ export default function Glpi({ setErr, setMsg }) {
 
       {data.config.actif && (
         <div className="card">
-          <h3>Importer depuis GLPI</h3>
+          <h2>Importer depuis GLPI</h2>
           <p className="muted">Kikan lit GLPI et vous propose les ordinateurs, telephones et utilisateurs. Rien n'est cree sans votre selection ; le materiel importe arrive en stock.</p>
           <div className="row"><button onClick={preview} disabled={busy}>Lire GLPI</button></div>
           {imp && (
@@ -261,19 +261,19 @@ export default function Glpi({ setErr, setMsg }) {
                   <option value="">Selon les reglages (correspondance ou entite par defaut)</option>
                   {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
                 </select></label>
-              <h4>Materiel ({filtresActifs ? `${actifsVisibles.length} affiches sur ` : ""}{imp.actifs.length}, {nA} selectionne(s))</h4>
+              <h3>Materiel ({filtresActifs ? `${actifsVisibles.length} affiches sur ` : ""}{imp.actifs.length}, {nA} selectionne(s))</h3>
               {imp.actifs.length > 0 && (
                 <div>
                   <div className="row">
-                    <input style={{ width: "auto", minWidth: 220 }} value={fa.q} onChange={(e) => setFa({ ...fa, q: e.target.value })} placeholder="Rechercher (nom, serie, modele, utilisateur...)" />
-                    <select style={{ width: "auto" }} value={fa.type} onChange={(e) => setFa({ ...fa, type: e.target.value })}>
+                    <input aria-label="Rechercher dans le materiel GLPI" style={{ width: "auto", minWidth: 220 }} value={fa.q} onChange={(e) => setFa({ ...fa, q: e.target.value })} placeholder="Rechercher (nom, serie, modele, utilisateur...)" />
+                    <select aria-label="Type de materiel GLPI" style={{ width: "auto" }} value={fa.type} onChange={(e) => setFa({ ...fa, type: e.target.value })}>
                       <option value="">Tous les types</option><option value="Computer">Ordinateurs</option><option value="Phone">Telephones</option>
                     </select>
-                    <select style={{ width: "auto" }} value={fa.etat} onChange={(e) => setFa({ ...fa, etat: e.target.value })}>
+                    <select aria-label="Etat d'import du materiel" style={{ width: "auto" }} value={fa.etat} onChange={(e) => setFa({ ...fa, etat: e.target.value })}>
                       <option value="">Tous les etats d'import</option>
                       {Object.entries(ETATS_IMPORT).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
                     </select>
-                    <select style={{ width: "auto" }} value={fa.fab} onChange={(e) => setFa({ ...fa, fab: e.target.value })}>
+                    <select aria-label="Fabricant" style={{ width: "auto" }} value={fa.fab} onChange={(e) => setFa({ ...fa, fab: e.target.value })}>
                       <option value="">Tous les fabricants</option>
                       {fabricants.map((x) => <option key={x} value={x}>{x}</option>)}
                     </select>
@@ -292,7 +292,7 @@ export default function Glpi({ setErr, setMsg }) {
                   <thead><tr><th></th><th>Type</th><th>Nom</th><th>ID interne propose</th><th>Numero de serie</th><th>Fabricant, modele</th><th>Utilisateur GLPI</th><th>Etat</th></tr></thead>
                   <tbody>{actifsVisibles.map((a) => (
                     <tr key={a.externe_id}>
-                      <td><input type="checkbox" disabled={!a.importable} checked={!!pickA[a.externe_id]} onChange={(e) => setPickA({ ...pickA, [a.externe_id]: e.target.checked })} /></td>
+                      <td><input aria-label={`Importer ${a.nom || a.serial || a.externe_id}`} type="checkbox" disabled={!a.importable} checked={!!pickA[a.externe_id]} onChange={(e) => setPickA({ ...pickA, [a.externe_id]: e.target.checked })} /></td>
                       <td>{a.itemtype === "Computer" ? "Ordinateur" : "Telephone"}{!a.type_kikan && <div className="err">type Kikan non configure</div>}</td>
                       <td>{a.nom}</td><td>{a.id_interne_propose || "-"}</td><td>{a.serial || "-"}</td><td>{[a.fabricant, a.modele].filter(Boolean).join(" ") || "-"}</td><td>{a.utilisateur || "-"}</td>
                       <td><Badge table={ETATS_IMPORT} k={a.etat_import} /></td>
@@ -300,17 +300,17 @@ export default function Glpi({ setErr, setMsg }) {
                   ))}</tbody>
                 </table>
               )}
-              <h4>Salaries ({filtresSalariesActifs ? `${salariesVisibles.length} affiches sur ` : ""}{imp.salaries.length}, {nU} selectionne(s))</h4>
+              <h3>Salaries ({filtresSalariesActifs ? `${salariesVisibles.length} affiches sur ` : ""}{imp.salaries.length}, {nU} selectionne(s))</h3>
               <p className="muted">Une fiche Kikan existante n'est jamais ecrasee : seuls ses champs vides sont completes.</p>
               {imp.salaries.length > 0 && (
                 <div>
                   <div className="row">
-                    <input style={{ width: "auto", minWidth: 220 }} value={fu.q} onChange={(e) => setFu({ ...fu, q: e.target.value })} placeholder="Rechercher (identifiant, nom, e-mail, matricule...)" />
-                    <select style={{ width: "auto" }} value={fu.etat} onChange={(e) => setFu({ ...fu, etat: e.target.value })}>
+                    <input aria-label="Rechercher dans les salaries GLPI" style={{ width: "auto", minWidth: 220 }} value={fu.q} onChange={(e) => setFu({ ...fu, q: e.target.value })} placeholder="Rechercher (identifiant, nom, e-mail, matricule...)" />
+                    <select aria-label="Etat d'import des salaries" style={{ width: "auto" }} value={fu.etat} onChange={(e) => setFu({ ...fu, etat: e.target.value })}>
                       <option value="">Tous les etats d'import</option>
                       {ETATS_IMPORT_U.map((k) => <option key={k} value={k}>{ETATS_IMPORT[k][0]}</option>)}
                     </select>
-                    <select style={{ width: "auto" }} value={fu.entite} onChange={(e) => setFu({ ...fu, entite: e.target.value })}>
+                    <select aria-label="Entite GLPI" style={{ width: "auto" }} value={fu.entite} onChange={(e) => setFu({ ...fu, entite: e.target.value })}>
                       <option value="">Toutes les entites GLPI</option>
                       {entitesU.map((x) => <option key={x} value={x}>{x}</option>)}
                     </select>
@@ -329,11 +329,11 @@ export default function Glpi({ setErr, setMsg }) {
                   <thead><tr><th></th><th>Identifiant GLPI</th><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Etat</th><th></th></tr></thead>
                   <tbody>{salariesVisibles.map((u) => (
                     <tr key={u.externe_id}>
-                      <td><input type="checkbox" disabled={!u.importable} checked={!!pickU[u.externe_id]} onChange={(e) => setPickU({ ...pickU, [u.externe_id]: e.target.checked })} /></td>
+                      <td><input aria-label={`Importer ${u.login}`} type="checkbox" disabled={!u.importable} checked={!!pickU[u.externe_id]} onChange={(e) => setPickU({ ...pickU, [u.externe_id]: e.target.checked })} /></td>
                       <td>{u.login}</td><td>{[u.prenom, u.nom].filter(Boolean).join(" ") || "-"}</td><td>{u.email || "-"}</td><td>{u.matricule || "-"}</td>
                       <td><Badge table={ETATS_IMPORT} k={u.etat_import} /></td>
                       <td>{u.etat_import === "homonyme" && (
-                        <select style={{ width: "auto" }} value={homonyme[u.externe_id] || ""} onChange={(e) => { setHomonyme({ ...homonyme, [u.externe_id]: e.target.value }); setPickU({ ...pickU, [u.externe_id]: !!e.target.value }); }}>
+                        <select aria-label={`Homonyme ${u.login} : decision`} style={{ width: "auto" }} value={homonyme[u.externe_id] || ""} onChange={(e) => { setHomonyme({ ...homonyme, [u.externe_id]: e.target.value }); setPickU({ ...pickU, [u.externe_id]: !!e.target.value }); }}>
                           <option value="">Ne pas importer</option>
                           <option value="lier">C'est la meme personne : lier</option>
                           <option value="creer">Autre personne : creer une fiche</option>
@@ -352,7 +352,7 @@ export default function Glpi({ setErr, setMsg }) {
 
       {data.config.actif && (
         <div className="card">
-          <h3>Exporter vers GLPI</h3>
+          <h2>Exporter vers GLPI</h2>
           <p className="muted">
             Kikan cree dans GLPI les salaries choisis (avec leur matricule, leur e-mail et le profil indique) et leur materiel affecte, avec
             les numeros de serie. Un utilisateur ou un materiel deja present dans GLPI est lie, jamais modifie ni duplique.
@@ -365,7 +365,7 @@ export default function Glpi({ setErr, setMsg }) {
                 <thead><tr><th></th><th>Salarie</th><th>Matricule</th><th>Dans GLPI</th><th>Materiel affecte</th></tr></thead>
                 <tbody>{exp.salaries.map((u) => (
                   <tr key={u.id}>
-                    <td><input type="checkbox" disabled={!u.a_traiter || ["conflit", "lien_perdu"].includes(u.etat_export)} checked={!!pickX[u.id]} onChange={(e) => setPickX({ ...pickX, [u.id]: e.target.checked })} /></td>
+                    <td><input aria-label={`Exporter ${[u.prenom, u.nom].filter(Boolean).join(" ") || u.matricule || u.id}`} type="checkbox" disabled={!u.a_traiter || ["conflit", "lien_perdu"].includes(u.etat_export)} checked={!!pickX[u.id]} onChange={(e) => setPickX({ ...pickX, [u.id]: e.target.checked })} /></td>
                     <td>{u.prenom} {u.nom}<div className="muted">{u.email || "sans e-mail"}</div></td><td>{u.matricule || "-"}</td>
                     <td><Badge table={ETATS_EXPORT} k={u.etat_export} /></td>
                     <td>{u.actifs.length === 0 ? "-" : u.actifs.map((a) => (
@@ -386,7 +386,7 @@ export default function Glpi({ setErr, setMsg }) {
 
       {history.length > 0 && (
         <div className="card">
-          <h3>Historique</h3>
+          <h2>Historique</h2>
           <table>
             <thead><tr><th>Date</th><th>Sens</th><th>Par</th><th>Resume</th></tr></thead>
             <tbody>{history.map((h) => (

@@ -131,9 +131,9 @@ export default function Renouveler() {
   if (done) {
     return (
       <div>
-        <h2>Renouvellement du materiel</h2>
+        <h1>Renouvellement du materiel</h1>
         <div className="card">
-          <h3>Echange signe et scelle</h3>
+          <h2>Echange signe et scelle</h2>
           <p className="muted">
             Signature enregistree pour {recap.salarie.prenom} {recap.salarie.nom}
             {done.methode === "confirmation" ? " (simple confirmation, sans signature manuscrite)." : "."} Le nouveau materiel est affecte, l'ancien est rendu comme indique.
@@ -153,7 +153,7 @@ export default function Renouveler() {
 
   return (
     <div>
-      <h2>Renouveler le materiel d'un salarie</h2>
+      <h1>Renouveler le materiel d'un salarie</h1>
       <p className="muted">
         Le nouveau materiel est remis et l'ancien restitue en une seule operation, avec un seul document signe. L'echeance de renouvellement n'est
         qu'un repere : vous renouvelez quand vous le decidez, avant comme apres.
@@ -172,8 +172,8 @@ export default function Renouveler() {
       {recap && etape === "preparer" && (
         <>
           <div className="row" style={{ alignItems: "flex-start" }}>
-            <div className="card" style={{ flex: 1, minWidth: 320 }}>
-              <h3>Materiel a recuperer</h3>
+            <div className="card" style={{ flex: 1, minWidth: "min(100%, 320px)" }}>
+              <h2>Materiel a recuperer</h2>
               {recap.detenus.length === 0 && <p className="muted">Ce salarie ne detient aucun materiel.</p>}
               {recap.detenus.map((a) => (
                 <div key={a.id} style={{ marginBottom: 8 }}>
@@ -191,8 +191,8 @@ export default function Renouveler() {
               ))}
             </div>
 
-            <div className="card" style={{ flex: 1, minWidth: 320 }}>
-              <h3>Nouveau materiel a remettre</h3>
+            <div className="card" style={{ flex: 1, minWidth: "min(100%, 320px)" }}>
+              <h2>Nouveau materiel a remettre</h2>
               <SelectionMateriel items={stock} choisis={nouveaux} onBasculer={basculerNouveau} onVider={() => setNouveaux([])} />
             </div>
           </div>
@@ -231,16 +231,16 @@ export default function Renouveler() {
       {recap && etape === "signer" && (
         <>
           <div className="card">
-            <h3>{s.prenom} {s.nom}</h3>
+            <h2>{s.prenom} {s.nom}</h2>
             <p className="muted">{[s.matricule && `Matricule ${s.matricule}`, s.entite, s.service].filter(Boolean).join(" - ")}</p>
-            <h4>Materiel remis</h4>
+            <h3>Materiel remis</h3>
             <Tableau lignes={remis} />
-            <h4>Materiel restitue</h4>
+            <h3>Materiel restitue</h3>
             <Tableau lignes={choisis} />
           </div>
           {recap.acces_remise && (
             <div className="card">
-              <h3>Acces applicatifs accordes</h3>
+              <h2>Acces applicatifs accordes</h2>
               {recap.acces_remise.liste.length === 0 ? <p className="muted">Aucun acces applicatif enregistre a ce jour.</p> : (
                 <table>
                   <thead><tr><th>Application</th><th>Niveau / precision</th></tr></thead>
@@ -252,7 +252,7 @@ export default function Renouveler() {
           )}
           {charte && recap.charte && (
             <div className="card">
-              <h3>{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}{recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h3>
+              <h2>{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}{recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h2>
               <p className="muted">Faites defiler pour lire la charte avant de signer. Elle sera jointe au document signe.</p>
               {recap.charte.nb_pages && <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />}
             </div>

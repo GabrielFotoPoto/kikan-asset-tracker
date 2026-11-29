@@ -91,6 +91,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
   return (
     <>
     <div className="card">
+      <h2>Referentiel des postes</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Postes proposes dans la fiche salarie. Liste propre a cette installation : Kikan est livre sans poste.
         Liste fermee : un poste absent de la liste se demande (voir Demandes d'ajout), il n'est jamais cree a la saisie ni par l'API.
@@ -115,7 +116,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       </form>
       <div className="row" style={{ marginBottom: 8, alignItems: "center" }}>
         <input type="search" value={recherche} placeholder="Rechercher (libelle, code, alias)" aria-label="Rechercher un poste"
-          style={{ minWidth: 320 }} onChange={(e) => setRecherche(e.target.value)} />
+          style={{ minWidth: "min(100%, 320px)" }} onChange={(e) => setRecherche(e.target.value)} />
         <label className="check">
           <input type="checkbox" checked={avecDesactives} onChange={(e) => setAvecDesactives(e.target.checked)} />
           <span>Afficher les postes desactives</span>

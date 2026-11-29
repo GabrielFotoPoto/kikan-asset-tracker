@@ -47,8 +47,8 @@ export default function Arrivant() {
   };
   useEffect(() => { setData(null); load(); }, [id]);
 
-  if (err) return <div><h2>Parcours d'arrivee</h2><ErrorState message={err} onRetry={load} /></div>;
-  if (!data) return <div><h2>Parcours d'arrivee</h2><Loading label="Chargement du parcours" /></div>;
+  if (err) return <div><h1>Parcours d'arrivee</h1><ErrorState message={err} onRetry={load} /></div>;
+  if (!data) return <div><h1>Parcours d'arrivee</h1><Loading label="Chargement du parcours" /></div>;
 
   const s = data.salarie;
 
@@ -56,7 +56,7 @@ export default function Arrivant() {
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
         <div>
-          <h2 style={{ marginBottom: 4 }}>Arrivee de {s.prenom} {s.nom}</h2>
+          <h1 style={{ marginBottom: 4 }}>Arrivee de {s.prenom} {s.nom}</h1>
           <p className="muted" style={{ margin: 0 }}>
             {[s.matricule && `Matricule ${s.matricule}`, s.service, s.date_arrivee && `arrive le ${s.date_arrivee}`].filter(Boolean).join(" - ")}
           </p>
@@ -68,7 +68,7 @@ export default function Arrivant() {
 
       <div className="deux-colonnes">
         <div className="card">
-          <h3>Materiel demande</h3>
+          <h2>Materiel demande</h2>
           {data.besoins.length === 0 ? <p className="muted">Aucun besoin saisi pour ce salarie.</p> : (
             <ul className="liste-simple">
               {data.besoins.map((b) => (

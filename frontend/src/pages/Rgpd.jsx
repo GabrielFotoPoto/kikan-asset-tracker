@@ -158,7 +158,7 @@ export default function Rgpd() {
   };
   const copy = () => navigator.clipboard?.writeText(ged.map((d) => `${d.moteur}\t${d.reference}\t${d.echeance}`).join("\n")).then(() => setMsg("Liste copiee."));
 
-  if (!writable) return <div><h2>Retention RGPD</h2><p className="muted">Reserve au role informatique.</p></div>;
+  if (!writable) return <div><h1>Retention RGPD</h1><p className="muted">Reserve au role informatique.</p></div>;
 
   const quarantaine = docs.filter((d) => d.statut === "quarantaine");
   const attente = docs.filter((d) => d.statut === "a_deplacer");
@@ -167,7 +167,7 @@ export default function Rgpd() {
 
   return (
     <div>
-      <h2>Retention RGPD</h2>
+      <h1>Retention RGPD</h1>
       <p className="muted">
         Un salarie sorti est conserve jusqu'a sa date de sortie + la duree de conservation. La purge supprime ses donnees de Kikan ; ses PDF scelles
         vont dans le dossier A_PURGER du partage (quarantaine) puis sont supprimes apres le delai de grace. SharePoint et DocuWare : Kikan liste les
@@ -176,7 +176,7 @@ export default function Rgpd() {
       <Feedback err={err} msg={msg} />
 
       <div className="card">
-        <h3>Reglages</h3>
+        <h2>Reglages</h2>
         <div className="row">
           <label style={row}>Conservation apres sortie
             <input type="number" min="0" max="240" value={reg.mois} onChange={(e) => setReg({ ...reg, mois: e.target.value })} style={num} /> mois</label>
@@ -197,7 +197,7 @@ export default function Rgpd() {
 
       {etat && (etat.candidats > 0 || echus > 0 || etat.ged_echus > 0 || etat.a_deplacer > 0 || etat.tickets_clos > 0 || etat.tickets_stats > 0 || etat.audit > 0) && (
         <div className="card">
-          <h3>A traiter</h3>
+          <h2>A traiter</h2>
           <ul>
             {etat.candidats > 0 && <li>{etat.candidats} salarie(s) a purger.</li>}
             {etat.tickets_clos > 0 && <li>{etat.tickets_clos} ticket(s) clos a anonymiser.</li>}
@@ -211,10 +211,10 @@ export default function Rgpd() {
       )}
 
       <div className="card">
-        <h3>1. Salaries a purger</h3>
+        <h2>1. Salaries a purger</h2>
         <div className="row" style={{ marginBottom: 12 }}>
           <button className="ghost" onClick={doPreview}>Previsualiser</button>
-          {preview && preview.count > 0 && <button onClick={doPurge}>Purger ({preview.count})</button>}
+          {preview && preview.count > 0 && <button className="ghost" onClick={doPurge}>Purger ({preview.count})</button>}
           {preview && preview.tickets_clos_count > 0 && <button className="ghost" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})</button>}
           {preview && preview.tickets_stats_count > 0 && <button className="ghost" onClick={doPurgeStatsTickets}>Supprimer stats tickets echues ({preview.tickets_stats_count})</button>}
           {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <button className="ghost" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})</button>}
@@ -234,7 +234,7 @@ export default function Rgpd() {
         )}
         {preview && preview.tickets_clos_count > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h4>Tickets clos a anonymiser ({preview.tickets_clos_count})</h4>
+            <h3>Tickets clos a anonymiser ({preview.tickets_clos_count})</h3>
             <table>
               <thead><tr><th>Reference</th><th>Statut</th><th>Cloture le</th><th>Echeance</th></tr></thead>
               <tbody>
@@ -247,7 +247,7 @@ export default function Rgpd() {
         )}
         {preview && preview.tickets_stats_count > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h4>Statistiques tickets anonymes echues ({preview.tickets_stats_count})</h4>
+            <h3>Statistiques tickets anonymes echues ({preview.tickets_stats_count})</h3>
             <table>
               <thead><tr><th>Reference</th><th>Mois de creation</th><th>Echeance</th></tr></thead>
               <tbody>
@@ -260,7 +260,7 @@ export default function Rgpd() {
         )}
         {preview && (
           <div style={{ marginTop: 14 }}>
-            <h4>Journal d'audit</h4>
+            <h3>Journal d'audit</h3>
             {preview.retention_audit_mois === 0 ? (
               <p className="muted">Conservation illimitee (0) : aucune entree a purger.</p>
             ) : preview.audit_count === 0 ? (
@@ -275,11 +275,11 @@ export default function Rgpd() {
       </div>
 
       <div className="card">
-        <h3>2. Quarantaine du partage (dossier A_PURGER)</h3>
+        <h2>2. Quarantaine du partage (dossier A_PURGER)</h2>
         {quarantaine.length === 0 ? <p className="muted">Aucun document en quarantaine.</p> : (
           <>
             <div className="row" style={{ marginBottom: 12 }}>
-              <button disabled={echus === 0} onClick={suppr}>Supprimer definitivement les documents echus ({echus})</button>
+              <button className="ghost" disabled={echus === 0} onClick={suppr}>Supprimer definitivement les documents echus ({echus})</button>
             </div>
             <table>
               <thead><tr><th>Type</th><th>Emplacement</th><th>Suppression possible le</th><th></th></tr></thead>
@@ -303,7 +303,7 @@ export default function Rgpd() {
       </div>
 
       <div className="card">
-        <h3>3. Documents a faire supprimer par l'equipe de la GED</h3>
+        <h2>3. Documents a faire supprimer par l'equipe de la GED</h2>
         {ged.length === 0 ? <p className="muted">Aucun document en attente.</p> : (
           <>
             <div className="row" style={{ marginBottom: 12 }}>

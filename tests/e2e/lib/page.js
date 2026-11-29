@@ -20,12 +20,18 @@ export async function stabiliser(page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-// Ouvre un ecran du catalogue : adresse (ou fonction qui la calcule), puis onglet eventuel de la zone principale.
-export async function ouvrirEcran(page, { chemin, onglet }) {
+// Ouvre un ecran du catalogue : reponses simulees eventuelles (posees avant le chargement), adresse (ou fonction qui la
+// calcule), onglet eventuel de la zone principale, puis preparation eventuelle (ouvrir une fenetre, le menu mobile...).
+export async function ouvrirEcran(page, { chemin, onglet, preparer, simuler }) {
+  if (simuler) await simuler(page);
   await page.goto(typeof chemin === "function" ? await chemin(page) : chemin);
   await stabiliser(page);
   if (onglet) {
     await page.locator("main.main").getByRole("button", { name: onglet, exact: true }).click();
+    await stabiliser(page);
+  }
+  if (preparer) {
+    await preparer(page);
     await stabiliser(page);
   }
 }

@@ -23,13 +23,22 @@ test("sans session, une page protegee affiche le formulaire de connexion", async
   await expect(page.getByRole("heading", { name: "Parametrage" })).toHaveCount(0);
 });
 
-test("un mauvais mot de passe est refuse sans ouvrir de session", async ({ page }) => {
+test("un mauvais mot de passe est refuse sans ouvrir de session, avec un message annonce et juste", async ({ page }) => {
   const { username } = identifiantsAdmin();
   await seConnecter(page, { username, password: "pas-le-bon-mot-de-passe" });
-  await expect(page.locator(".err")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("Identifiant ou mot de passe incorrect.");
+  await expect(page.getByText(/session expiree/i)).toHaveCount(0);
+  await expect(page.getByLabel("Mot de passe")).toBeFocused();
+  await expect(page.getByLabel("Mot de passe")).toHaveValue("");
   await expect(page.getByRole("heading", { name: "Tableau de bord" })).toHaveCount(0);
+  await expect(page).toHaveTitle("Connexion - Kikan");
   const me = await page.request.get("/api/auth/me");
   expect(me.status()).toBe(401);
+});
+
+test("un compte inconnu recoit exactement le meme message (pas d'enumeration)", async ({ page }) => {
+  await seConnecter(page, { username: "inconnu.e2e@exemple.test", password: "pas-le-bon-mot-de-passe" });
+  await expect(page.getByRole("alert")).toHaveText("Identifiant ou mot de passe incorrect.");
 });
 
 test("connexion puis deconnexion : la session est fermee cote serveur", async ({ page }) => {

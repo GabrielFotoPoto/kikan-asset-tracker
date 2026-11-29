@@ -94,9 +94,9 @@ if s == 409:
 EID = ent["id"]
 
 print("== Creations simultanees : un seul gagnant, les autres recoivent 409 ==")
-ok, conflits, vus = bilan(en_parallele("/assets", [{"marque": "ZZINT", "numero_serie": "ZZINT-SN-1", "entite_id": EID} for _ in range(N)]))
+ok, conflits, vus = bilan(en_parallele("/assets", [{"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "ZZINT-SN-1", "entite_id": EID} for _ in range(N)]))
 show("numero de serie identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
-ok, conflits, vus = bilan(en_parallele("/assets", [{"marque": "ZZINT", "identifiant_interne": "ZZINT-ID-1", "entite_id": EID} for _ in range(N)]))
+ok, conflits, vus = bilan(en_parallele("/assets", [{"type": "ZZINT type", "marque": "ZZINT", "identifiant_interne": "ZZINT-ID-1", "entite_id": EID} for _ in range(N)]))
 show("identifiant interne identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
 ok, conflits, vus = bilan(en_parallele("/users", [{"nom": "ZZInt", "prenom": "ZZUn", "matricule": "ZZINT-M1", "entite_id": EID} for _ in range(N)]))
 show("matricule identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
@@ -104,28 +104,28 @@ ok, conflits, vus = bilan(en_parallele("/entites", [{"code": "ZZINT-E1", "nom": 
 show("code d'entite identique x%d : 1 creation" % N, ok == 1 and conflits == N - 1, vus)
 
 print("== Casse et valeurs vides ==")
-s, r = j("POST", "/assets", {"marque": "ZZINT", "numero_serie": "zzint-sn-1", "entite_id": EID})
+s, r = j("POST", "/assets", {"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "zzint-sn-1", "entite_id": EID})
 show("numero de serie en minuscules : 409 (insensible a la casse)", s == 409, s)
 s, r = j("POST", "/users", {"nom": "ZZInt", "prenom": "ZZDeux", "matricule": "zzint-m1", "entite_id": EID})
 show("matricule en minuscules : 409", s == 409, s)
-codes = [j("POST", "/assets", {"marque": "ZZINT", "numero_serie": "", "identifiant_interne": "", "entite_id": EID})[0] for _ in range(3)]
+codes = [j("POST", "/assets", {"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "", "identifiant_interne": "ZZINT-VIDE-%d" % i, "entite_id": EID})[0] for i in range(3)]
 show("plusieurs numeros de serie vides : acceptes", codes == [201, 201, 201], codes)
-codes = [j("POST", "/assets", {"marque": "ZZINT", "entite_id": EID})[0] for _ in range(2)]
+codes = [j("POST", "/assets", {"type": "ZZINT type", "marque": "ZZINT", "identifiant_interne": "ZZINT-ABS-%d" % i, "entite_id": EID})[0] for i in range(2)]
 show("plusieurs numeros de serie absents : acceptes", codes == [201, 201], codes)
 codes = [j("POST", "/users", {"nom": "ZZInt", "prenom": "ZZVide", "matricule": "", "entite_id": EID})[0] for _ in range(2)]
 show("plusieurs matricules vides : acceptes", codes == [201, 201], codes)
 
 print("== Modification : prendre la valeur d'un autre ==")
-s, a1 = j("POST", "/assets", {"marque": "ZZINT", "numero_serie": "ZZINT-SN-2", "entite_id": EID})
-s, r = j("PUT", "/assets/%d" % a1["id"], {"marque": "ZZINT", "numero_serie": "ZZINT-SN-1", "entite_id": EID})
+s, a1 = j("POST", "/assets", {"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "ZZINT-SN-2", "entite_id": EID})
+s, r = j("PUT", "/assets/%d" % a1["id"], {"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "ZZINT-SN-1", "entite_id": EID})
 show("PUT vers le numero de serie d'un autre actif : 409", s == 409, s)
-s, r = j("PUT", "/assets/%d" % a1["id"], {"marque": "ZZINT", "numero_serie": "ZZINT-SN-2", "notes": "ok", "entite_id": EID})
+s, r = j("PUT", "/assets/%d" % a1["id"], {"type": "ZZINT type", "marque": "ZZINT", "numero_serie": "ZZINT-SN-2", "notes": "ok", "entite_id": EID})
 show("PUT en gardant son propre numero de serie : 200", s == 200, s)
 
 print("== Longueurs maximales (422) ==")
 LIM_ASSET = {"identifiant_interne": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100, "notes": 2000}
 for champ, lim in LIM_ASSET.items():
-    base = {"marque": "ZZINT", "entite_id": EID}
+    base = {"type": "ZZINT type", "marque": "ZZINT", "entite_id": EID, "identifiant_interne": "ZZINT-LIM-" + champ}
     s_ok, _ = j("POST", "/assets", {**base, champ: ("ZZ" + "x" * lim)[:lim] if champ != "numero_serie" else "ZZINT-L-" + "x" * (lim - 8)})
     s_ko, _ = j("POST", "/assets", {**base, champ: "ZZ" + "x" * lim})
     show("actif.%s : %d accepte, %d refuse" % (champ, lim, lim + 2), s_ok == 201 and s_ko == 422, (s_ok, s_ko))

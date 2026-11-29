@@ -225,7 +225,7 @@ print("== 7. Texte hostile dans les PDF ==")
 s, b, _ = call("POST", "/users", {"nom": "<b>gras", "prenom": "<font size=-5>x", "statut": "actif",
                                    "matricule": "ZZPDF"}, adm)
 uid2 = json.loads(b)["id"] if s == 201 else None
-s, b, _ = call("POST", "/assets", {"marque": "<img src='/etc/passwd' width='5' height='5'/>",
+s, b, _ = call("POST", "/assets", {"type": "ZZPDF type", "marque": "<img src='/etc/passwd' width='5' height='5'/>",
                                     "modele": "<a href='http://evil'>x</a>", "numero_serie": "ZZPDF-SN",
                                     "statut": "stock"}, adm)
 aid2 = json.loads(b)["id"] if s == 201 else None

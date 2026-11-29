@@ -14,6 +14,7 @@
 // Lancer par : tests/e2e/run_e2e.sh --captures   (filtrer : tests/e2e/run_e2e.sh --captures -- --grep guide-)
 import { test } from "@playwright/test";
 import { ouvrirEcran } from "../lib/page.js";
+import { SESSION_DEMANDEUR } from "../lib/session.js";
 import { CAPTURES } from "./catalogue.js";
 
 const sortie = process.env.KIKAN_E2E_SORTIE || "sortie";
@@ -33,12 +34,11 @@ for (const c of CAPTURES) {
       timezoneId: "Europe/Paris",
       colorScheme: c.theme || "light",
       viewport: { width: c.largeur || 1440, height: c.hauteur || 900 },
-      storageState: c.sansSession ? { cookies: [], origins: [] } : storageState,
+      storageState: c.sansSession ? { cookies: [], origins: [] } : c.session === "demandeur" ? SESSION_DEMANDEUR : storageState,
     });
     try {
       const page = await contexte.newPage();
-      await ouvrirEcran(page, c);
-      if (c.preparer) await c.preparer(page);
+      await ouvrirEcran(page, c);  // preparation comprise (c.preparer)
       await cible(page, c.cadre).screenshot({ path: `${sortie}/captures/${c.nom}.png`, animations: "disabled", caret: "hide" });
     } finally {
       await contexte.close();

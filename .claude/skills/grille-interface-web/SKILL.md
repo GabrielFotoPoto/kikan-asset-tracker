@@ -36,7 +36,9 @@ Argument : fichiers ou motif à relire (ex. `frontend/src/pages/Parametres.jsx`)
 - **Styles en ligne** : `style={{...}}` est à éviter dans le code nouveau (préférer une classe de `styles.css`) ; leur
   disparition permettra de retirer `'unsafe-inline'` de `style-src`.
 - **Actions destructrices** : utiliser `ConfirmButton` / `ConfirmDialog` (composants existants), libellé du bouton qui dit
-  ce qui sera supprimé.
+  ce qui sera supprimé. Un seul style : le déclencheur est un bouton discret (`ghost`), le rouge (`danger`) n'apparaît
+  qu'au moment de la confirmation. Action sur une ligne : `ConfirmButton` ; action en lot ou irréversible (RGPD, purge) :
+  `useConfirm({ danger: true })` avec un aperçu de ce qui sera touché, et `requireText` si rien ne peut être récupéré.
 - **Grands tableaux** : la virtualisation n'est pas demandée ; Kikan pagine (`useTableau`, `Pagination`, `ThTri`).
 - **Données personnelles** : un constat ne doit jamais recopier une donnée réelle ; les exemples viennent du jeu de
   démonstration fictif (`scripts/demo.sh`).

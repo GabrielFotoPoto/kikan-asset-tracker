@@ -61,7 +61,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
 
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>Demandes d'ajout <span className="badge">{attente.length} en attente</span></h3>
+      <h2 style={{ marginTop: 0 }}>Demandes d'ajout <span className="badge">{attente.length} en attente</span></h2>
       {miennes > 0 && <p className="muted">dont {miennes} de vous (un autre compte informatique doit la traiter)</p>}
       <p className="muted">
         Une demande n'ajoute rien tant qu'elle n'est pas acceptee. Accepter cree le poste (actif). On ne traite pas sa propre demande.
@@ -82,7 +82,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
                   {d.la_mienne ? (
                     <span className="muted">Votre demande : un autre compte informatique doit la traiter.</span>
                   ) : action && action.id === d.id ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 280 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: "min(100%, 280px)" }}>
                       {action.type === "accepter" && (
                         <>
                           <label>Libelle<input value={action.libelle} maxLength={MAX_LIBELLE}
@@ -116,7 +116,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
           </tbody>
         </table>
       )}
-      <h4>Traitees (12 derniers mois)</h4>
+      <h3>Traitees (12 derniers mois)</h3>
       {traitees.length === 0 ? <p className="muted">Aucune demande traitee.</p> : (
         <table>
           <thead><tr><th>Recue le</th><th>Libelle propose</th><th>Demandee par</th><th>Statut</th><th>Traitee par</th><th>Le</th><th>Commentaire</th></tr></thead>

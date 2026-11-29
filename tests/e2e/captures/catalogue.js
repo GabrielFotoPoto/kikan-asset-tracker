@@ -19,7 +19,8 @@
 //   theme    "light" (defaut) ou "dark"
 //   sansSession  page vue avant connexion
 //   preparer async (page) => {...} : action avant la capture (ouvrir une fenetre, saisir une recherche...)
-// Les captures non listees ici (portail salarie, signature en cours, echange, GLPI, SharePoint, DocuWare, e-mails recus,
+//   session  "demandeur" : portail salarie (session creee par lib/session-demandeur.setup.js)
+// Les captures non listees ici (signature en cours, echange, GLPI, SharePoint, DocuWare, e-mails recus,
 // alerte de sauvegarde...) demandent un etat particulier : elles restent manuelles pour l'instant (voir tests/e2e/README.md).
 import { apiGet, apiPost } from "../lib/session.js";
 
@@ -76,7 +77,15 @@ async function listeAValider(page) {
   return "/a-valider";
 }
 
+async function ouvrirFormulaireTicket(page) {
+  await page.getByRole("button", { name: "+ Ouvrir un ticket" }).click();
+}
+
 export const CAPTURES = [
+  // Portail salarie (guide utilisateur, section 5.9), en theme sombre comme les captures d'origine
+  { nom: "tickets-portail-demandeur", chemin: "/mes-tickets", session: "demandeur", theme: "dark", hauteur: 960 },
+  { nom: "tickets-portail-nouveau", chemin: "/mes-tickets", session: "demandeur", theme: "dark", hauteur: 960, preparer: ouvrirFormulaireTicket },
+  { nom: "tickets-portail-materiel", chemin: "/mon-materiel", session: "demandeur", theme: "dark", hauteur: 960 },
   // Guide utilisateur
   { nom: "guide-connexion", chemin: "/", sansSession: true, cadre: ".login-wrap .card" },
   { nom: "icone-connexion", chemin: "/", sansSession: true, cadre: ".login-wrap .card" },

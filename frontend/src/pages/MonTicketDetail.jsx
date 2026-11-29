@@ -99,7 +99,7 @@ export default function MonTicketDetail() {
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
         <div>
           <Link to="/mes-tickets">&larr; Retour a Mes tickets</Link>
-          <h2 style={{ margin: "6px 0 2px" }}>{ticket.reference} - {ticket.titre}</h2>
+          <h1 style={{ margin: "6px 0 2px" }}>{ticket.reference} - {ticket.titre}</h1>
           <div className="row">
             <span className="badge">{libelleStatutTicket(ticket.statut)}</span>
             {ticket.signalement_securite && <span className="badge">Signalement de securite pris en compte</span>}
@@ -119,16 +119,16 @@ export default function MonTicketDetail() {
       <Feedback err={err} msg={msg} />
 
       <div className="card">
-        <h3>Description</h3>
+        <h2>Description</h2>
         <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{ticket.description || <span className="muted">Aucune description.</span>}</p>
       </div>
 
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h3>
+          <h2 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h2>
           {!estFinal && (ticket.pieces_jointes || []).length < 5 && (
-            <label style={{ cursor: "pointer" }}>
-              <input type="file" onChange={onUpload} disabled={uploading} style={{ display: "none" }}
+            <label className="depot-fichier">
+              <input type="file" className="visually-hidden" onChange={onUpload} disabled={uploading}
                 accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log" />
               <span className="chip">{uploading ? "Envoi..." : "+ Ajouter un fichier"}</span>
             </label>
@@ -155,7 +155,7 @@ export default function MonTicketDetail() {
       </div>
 
       <div className="card">
-        <h3>Echanges</h3>
+        <h2>Echanges</h2>
         {(ticket.commentaires || []).length === 0 ? <p className="muted">Aucun echange pour le moment.</p> : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
             {ticket.commentaires.map((c) => (
@@ -172,7 +172,7 @@ export default function MonTicketDetail() {
         {!estFinal && (
           <form onSubmit={publier} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <textarea rows={3} value={contenu} onChange={(e) => setContenu(e.target.value)} maxLength={4000}
-              placeholder="Ajouter une precision..." required />
+              aria-label="Ajouter une precision au ticket" placeholder="Ajouter une precision..." required />
             <div className="row"><button type="submit">Envoyer</button></div>
           </form>
         )}

@@ -88,7 +88,7 @@ export default function Besoins() {
 
   return (
     <div>
-      <h2>Besoins de materiel</h2>
+      <h1>Besoins de materiel</h1>
       <p className="muted">
         Les RH expriment un souhait a l'arrivee d'un salarie (categorie de materiel et gamme) depuis le formulaire d'entree ou ici, et peuvent
         le corriger ou l'annuler tant qu'il est en demande ; l'informatique choisit le materiel precis, le prepare puis le remet depuis la
@@ -98,7 +98,7 @@ export default function Besoins() {
 
       {writable && (
         <div className="card">
-          <h3>{editing ? "Modifier un besoin" : "Declarer un besoin"}</h3>
+          <h2>{editing ? "Modifier un besoin" : "Declarer un besoin"}</h2>
           <form onSubmit={submit}>
             <div className="grid">
               <label>Salarie

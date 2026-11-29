@@ -59,7 +59,7 @@ export default function Renouvellements() {
   const t = data?.totaux;
   return (
     <div>
-      <h2>Renouvellements</h2>
+      <h1>Renouvellements</h1>
       <p className="muted">
         Vous decidez quand renouveler : l'echeance n'est qu'un repere. Renouvelez avant ou apres, ou reportez l'echeance d'un materiel qui peut encore servir.
         Le renouvellement remet le nouveau materiel et recupere l'ancien en une seule operation, avec un seul document signe.

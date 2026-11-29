@@ -19,6 +19,7 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
+import { MessageErreur } from "../components/State.jsx";
 
 // Page ouverte depuis le lien recu par e-mail (/reinitialisation?token=...) : choix d'un nouveau mot de passe.
 export default function ResetPassword() {
@@ -46,7 +47,7 @@ export default function ResetPassword() {
   return (
     <div className="login-wrap">
       <div className="card login">
-        <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
+        <h1 className="login-titre">Kikan</h1>
         <p className="muted" style={{ marginTop: 0 }}>Nouveau mot de passe</p>
         {done ? (
           <>
@@ -60,7 +61,7 @@ export default function ResetPassword() {
           </>
         ) : (
           <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {err && <p className="err">{err}</p>}
+            <MessageErreur>{err}</MessageErreur>
             <label>Nouveau mot de passe
               <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus required autoComplete="new-password" />
             </label>

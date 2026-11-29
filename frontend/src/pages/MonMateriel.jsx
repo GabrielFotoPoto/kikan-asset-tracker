@@ -38,7 +38,7 @@ export default function MonMateriel() {
 
   return (
     <div>
-      <h2>Mon materiel</h2>
+      <h1>Mon materiel</h1>
       <p className="muted">Liste en lecture seule du materiel qui vous est actuellement affecte.</p>
       <Feedback err={err} />
       <div className="card">

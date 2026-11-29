@@ -91,7 +91,7 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>{help}</p>
       <form className="row" onSubmit={add} style={{ marginBottom: 12 }}>
-        <input value={nom} maxLength={100} placeholder={`Nouveau ${label.toLowerCase()}`} onChange={(e) => setNom(e.target.value)} required />
+        <input aria-label={`Nouveau ${label.toLowerCase()}`} value={nom} maxLength={100} placeholder={`Nouveau ${label.toLowerCase()}`} onChange={(e) => setNom(e.target.value)} required />
         <button type="submit">Ajouter</button>
       </form>
       <table>
@@ -101,10 +101,10 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
             <tr key={it.id}>
               <td>
                 {editing && editing.id === it.id
-                  ? <input value={editing.nom} maxLength={100} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} />
+                  ? <input value={editing.nom} maxLength={100} aria-label={`Nom de ${it.nom}`} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} />
                   : it.nom}
               </td>
-              <td><input type="checkbox" checked={it.actif} onChange={(e) => save(it, { actif: e.target.checked })} /></td>
+              <td><input type="checkbox" aria-label={`Actif : ${it.nom}`} checked={it.actif} onChange={(e) => save(it, { actif: e.target.checked })} /></td>
               <td>{it.utilise}</td>
               <td>
                 <div className="row">
@@ -152,7 +152,7 @@ function Gammes({ setErr, setMsg }) {
   };
   return (
     <div className="card">
-      <h3>Gammes proposees aux RH</h3>
+      <h2>Gammes proposees aux RH</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Quand les RH cochent une categorie a l'arrivee d'un salarie, elles peuvent preciser une gamme parmi celles-ci (10 au plus par categorie,
         separees par des virgules). Exemples : <i>Normal, Pro, XL</i> pour un smartphone Apple ; <i>Standard, Haut de gamme</i> pour un PC portable.
@@ -164,7 +164,7 @@ function Gammes({ setErr, setMsg }) {
           {cats.map((c) => (
             <tr key={c.id}>
               <td>{c.nom}{!c.actif && <span className="muted"> (desactivee)</span>}</td>
-              <td><input style={{ minWidth: 320 }} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL" onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} /></td>
+              <td><input aria-label={`Gammes pour ${c.nom}`} style={{ minWidth: "min(100%, 320px)" }} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL" onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} /></td>
               <td><button className="ghost" onClick={() => save(c)}>Enregistrer</button></td>
             </tr>
           ))}
@@ -214,7 +214,7 @@ function Apparence({ setErr, setMsg }) {
         sur un fond clair ; la page de connexion l'affiche sans connexion, ne mettez donc rien de confidentiel dans l'image.
       </p>
       <div className="row" style={{ alignItems: "center", marginBottom: 12 }}>
-        <input type="file" accept="image/png,image/jpeg" onChange={pick} />
+        <input type="file" accept="image/png,image/jpeg" aria-label="Icone de l'application (PNG ou JPEG)" onChange={pick} />
         {url && <ConfirmButton onConfirm={remove}>Supprimer l'icone</ConfirmButton>}
       </div>
       <div className="row" style={{ alignItems: "center", gap: 24 }}>
@@ -226,7 +226,7 @@ function Apparence({ setErr, setMsg }) {
         </div>
         <div>
           <div className="muted">Connexion</div>
-          <img src={apercu} alt="Icone actuelle sur la page de connexion" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #d7dde6", borderRadius: 8, background: "#fff" }} />
+          <img src={apercu} alt="Icone actuelle sur la page de connexion" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)" }} />
         </div>
       </div>
       {!url && <p className="muted">Aucune icone personnalisee : le logo Kikan par defaut est utilise.</p>}
@@ -272,13 +272,13 @@ function Couts({ setErr, setMsg }) {
         Enregistrer a nouveau le meme type (ou le meme modele) remplace le montant.
       </p>
       <form className="row" onSubmit={save} style={{ marginBottom: 12 }}>
-        <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} required>
+        <select value={f.type} aria-label="Type de materiel" onChange={(e) => setF({ ...f, type: e.target.value })} required>
           <option value="">Type...</option>
           {types.map((t) => <option key={t.id} value={t.nom}>{t.nom}</option>)}
         </select>
-        <input value={f.marque} maxLength={100} placeholder="Marque (exception)" onChange={(e) => setF({ ...f, marque: e.target.value })} />
-        <input value={f.modele} maxLength={100} placeholder="Modele (exception)" onChange={(e) => setF({ ...f, modele: e.target.value })} />
-        <input type="number" min="0" max="1000000" step="0.01" style={{ minWidth: 150 }} value={f.montant} placeholder="Montant (EUR)" onChange={(e) => setF({ ...f, montant: e.target.value })} required />
+        <input aria-label="Marque (exception)" value={f.marque} maxLength={100} placeholder="Marque (exception)" onChange={(e) => setF({ ...f, marque: e.target.value })} />
+        <input aria-label="Modele (exception)" value={f.modele} maxLength={100} placeholder="Modele (exception)" onChange={(e) => setF({ ...f, modele: e.target.value })} />
+        <input aria-label="Montant en euros" type="number" min="0" max="1000000" step="0.01" style={{ minWidth: 150 }} value={f.montant} placeholder="Montant (EUR)" onChange={(e) => setF({ ...f, montant: e.target.value })} required />
         <button type="submit">Enregistrer</button>
       </form>
       {sansCout.length > 0 && (
@@ -293,7 +293,7 @@ function Couts({ setErr, setMsg }) {
               <td>{c.modele ? `${c.marque} ${c.modele}` : <span className="muted">tout le type</span>}</td>
               <td>{eur.format(c.montant)}</td>
               <td>{c.utilise}</td>
-              <td><button className="ghost" onClick={() => remove(c)}>Supprimer</button></td>
+              <td><ConfirmButton confirmLabel="Confirmer la suppression du cout" onConfirm={() => remove(c)}>Supprimer</ConfirmButton></td>
             </tr>
           ))}
           {couts.length === 0 && <tr><td colSpan={5} className="muted">Aucun cout renseigne.</td></tr>}
@@ -356,7 +356,7 @@ function MergeTool({ setErr, setMsg }) {
         <button className={mode === "marques" ? "" : "ghost"} onClick={() => { setMode("marques"); setMarque(""); }}>Marques</button>
         <button className={mode === "modeles" ? "" : "ghost"} onClick={() => setMode("modeles")}>Modeles</button>
         {mode === "modeles" && (
-          <select value={marque} onChange={(e) => setMarque(e.target.value)}>
+          <select value={marque} aria-label="Marque dont regrouper les modeles" onChange={(e) => setMarque(e.target.value)}>
             <option value="">Choisir la marque...</option>
             {marques.map((m) => <option key={m.nom} value={m.nom}>{m.nom} ({m.count})</option>)}
           </select>
@@ -380,7 +380,7 @@ function MergeTool({ setErr, setMsg }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.nom}>
-              <td><input type="checkbox" checked={picked.includes(r.nom)} onChange={() => toggle(r.nom)} /></td>
+              <td><input type="checkbox" aria-label={`Selectionner ${r.nom}`} checked={picked.includes(r.nom)} onChange={() => toggle(r.nom)} /></td>
               <td>{r.nom}</td><td>{r.count}</td>
             </tr>
           ))}
@@ -472,17 +472,17 @@ function PdfTemplate({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Logo</h3>
+        <h2>Logo</h2>
         <p className="muted" style={{ marginTop: 0 }}>PNG ou JPEG, 300 Ko et 1000 x 400 pixels au maximum. L'image est controlee et re-encodee par le serveur.</p>
-        {logo && <img src={logo} alt="Logo actuel" style={{ maxWidth: 260, maxHeight: 100, display: "block", marginBottom: 10, background: "#fff", border: "1px solid #d7dde6" }} />}
+        {logo && <img src={logo} alt="Logo actuel" style={{ maxWidth: 260, maxHeight: 100, display: "block", marginBottom: 10, background: "#fff", border: "1px solid var(--line)" }} />}
         <div className="row">
-          <input type="file" accept="image/png,image/jpeg" onChange={upload} />
+          <input type="file" accept="image/png,image/jpeg" aria-label="Logo des documents PDF (PNG ou JPEG)" onChange={upload} />
           {logo && <ConfirmButton onConfirm={removeLogo}>Supprimer le logo</ConfirmButton>}
         </div>
       </div>
 
       <div className="card">
-        <h3>Apercu</h3>
+        <h2>Apercu</h2>
         <p className="muted" style={{ marginTop: 0 }}>Exemplaire factice, non signe, avec le modele enregistre.</p>
         {apercu && <img src={apercu} alt="Apercu de l'accuse" className="policy-page" style={{ maxWidth: 520, margin: "0 0 10px" }} />}
         <button className="ghost" onClick={() => downloadFile("/parametres/pdf/apercu?format=pdf", "apercu.pdf")}>Telecharger l'apercu en PDF</button>
@@ -500,7 +500,7 @@ function Etat({ setErr }) {
   return (
     <div>
       <div className="card">
-        <h3>Certificat de scellement</h3>
+        <h2>Certificat de scellement</h2>
         <table>
           <tbody>
             <tr><td>Sujet</td><td>{c.sujet}</td></tr>
@@ -516,7 +516,7 @@ function Etat({ setErr }) {
         </table>
       </div>
       <div className="card">
-        <h3>Reglages de deploiement</h3>
+        <h2>Reglages de deploiement</h2>
         <table>
           <tbody>
             <tr><td>Signature manuscrite obligatoire</td><td>{etat.signature_manuscrite_obligatoire ? "oui" : "non (simple confirmation acceptee)"}</td></tr>
@@ -578,7 +578,7 @@ function AuthSso({ setErr, setMsg }) {
   return (
     <div>
       <div className="card">
-        <h3>Etat de la connexion Microsoft 365</h3>
+        <h2>Etat de la connexion Microsoft 365</h2>
         <p>
           <span className={data.actif ? "badge ok" : "badge"}>{data.actif ? "SSO active" : "SSO desactive"}</span>{" "}
           <span className={c.configure ? "badge ok" : "badge bad"}>{c.configure ? "environnement configure" : "environnement incomplet"}</span>
@@ -598,7 +598,7 @@ function AuthSso({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Reglages</h3>
+        <h2>Reglages</h2>
         <form className="grid" onSubmit={(e) => { e.preventDefault(); run(() => api.put("/auth/sso/admin/reglages", { ...form, ttl: Number(form.ttl) }), "Reglages enregistres."); }}>
           <label>Connexion par mot de passe (SSO actif)
             <select value={form.mode_local} onChange={set("mode_local")}>
@@ -622,7 +622,7 @@ function AuthSso({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Tests et activation</h3>
+        <h2>Tests et activation</h2>
         <div className="row" style={{ marginBottom: 12 }}>
           <button className="ghost" disabled={!c.configure} onClick={() => run(() => api.post("/auth/sso/admin/tester-config", {}), (r) => `Configuration valide : ${r.cles} cle(s) de signature trouvee(s).`)}>
             Tester la configuration
@@ -701,7 +701,7 @@ function AuthLdap({ setErr, setMsg }) {
 
   return (
     <div className="card">
-      <h3>Annuaire Active Directory local (LDAP / LDAPS)</h3>
+      <h2>Annuaire Active Directory local (LDAP / LDAPS)</h2>
       <p>
         <span className={data.actif ? "badge ok" : "badge"}>{data.actif ? "LDAP active" : "LDAP desactive"}</span>{" "}
         <span className={c.configure ? "badge ok" : "badge bad"}>{c.configure ? "environnement configure" : "environnement incomplet"}</span>
@@ -778,7 +778,7 @@ function Courriel({ setErr, setMsg }) {
   return (
     <div>
       <div className="card">
-        <h3>Serveur de messagerie (SMTP)</h3>
+        <h2>Serveur de messagerie (SMTP)</h2>
         <p className="muted">
           Kikan n'embarque aucun serveur de messagerie : indiquez celui de votre entreprise. Un serveur interne sans
           authentification ni chiffrement est possible (securite « aucune ») ; preferez STARTTLS ou SSL des qu'il les propose.
@@ -807,7 +807,7 @@ function Courriel({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Rappels automatiques</h3>
+        <h2>Rappels automatiques</h2>
         <p className="muted">
           Un recapitulatif par personne et par jour, a l'heure choisie. L'informatique et l'adresse de liste recoivent tout ; une RH
           ne recoit que les salaries de son perimetre. Un rappel deja envoye n'est renvoye qu'a l'echeance de relance.
@@ -833,7 +833,7 @@ function Courriel({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Rapport mensuel</h3>
+        <h2>Rapport mensuel</h2>
         <p className="muted">
           Un recapitulatif du parc, des remises et restitutions du mois, du materiel non restitue et des renouvellements, envoye a
           l'informatique et a l'adresse de liste, avec un lien vers les rapports de Kikan.
@@ -872,7 +872,7 @@ function Courriel({ setErr, setMsg }) {
 
       {apercu && (
         <div className="card">
-          <h3>Apercu des envois</h3>
+          <h2>Apercu des envois</h2>
           {apercu.rappels.length === 0 ? <p className="muted">Aucun rappel a envoyer pour le moment.</p> : (
             <table>
               <thead><tr><th>Destinataire</th><th>Renouvellements</th><th>Departs</th><th>Non restitue</th><th>Besoins</th><th>Purge RGPD</th><th>Revue des acces</th></tr></thead>
@@ -982,7 +982,7 @@ function JetonsApi({ setErr, setMsg }) {
     <div>
       {secret && (
         <div className="card" role="alert">
-          <h3>Jeton « {secret.nom} »</h3>
+          <h2>Jeton « {secret.nom} »</h2>
           <p>Copiez-le maintenant : il ne sera <strong>plus jamais affiche</strong> (Kikan n'en garde que l'empreinte).</p>
           <p><code style={{ wordBreak: "break-all", fontSize: 15 }}>{secret.jeton}</code></p>
           <div className="row">
@@ -993,7 +993,7 @@ function JetonsApi({ setErr, setMsg }) {
       )}
 
       <div className="card">
-        <h3>Jetons d'acces a l'API</h3>
+        <h2>Jetons d'acces a l'API</h2>
         <p className="muted">
           Un jeton permet a un outil externe (inventaire, script...) d'envoyer du materiel et des salaries vers Kikan par
           l'API <code>/api/v1</code>, sans compte humain. Droits et perimetre limites, expiration obligatoire, revocable a tout
@@ -1189,7 +1189,7 @@ function TicketsSettings({ setErr, setMsg }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="card">
-        <h3>Cloture automatique et delais cibles indicatifs</h3>
+        <h2>Cloture automatique et delais cibles indicatifs</h2>
         <p className="muted">Les delais cibles sont en heures calendaires (indicatifs). La cloture automatique (0 = desactivee) ne s'applique jamais aux tickets de securite.</p>
         <form className="grid" onSubmit={saveCfg}>
           <label>Cloture automatique apres resolution (jours, 0 = desactivee)
@@ -1218,7 +1218,7 @@ function TicketsSettings({ setErr, setMsg }) {
       </div>
 
       <div className="card">
-        <h3>Catalogue des natures de tickets</h3>
+        <h2>Catalogue des natures de tickets</h2>
         <table>
           <thead><tr><th>Code</th><th>Libelle</th><th>Auto-securite</th><th>Actif</th></tr></thead>
           <tbody>
@@ -1226,8 +1226,8 @@ function TicketsSettings({ setErr, setMsg }) {
               <tr key={n.id}>
                 <td><code>{n.code}</code></td>
                 <td>{n.libelle}</td>
-                <td><input type="checkbox" checked={n.signale_securite} onChange={(e) => toggleNature(n, { signale_securite: e.target.checked })} /></td>
-                <td><input type="checkbox" checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={`Auto-securite : ${n.libelle}`} checked={n.signale_securite} onChange={(e) => toggleNature(n, { signale_securite: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={`Actif : ${n.libelle}`} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} /></td>
               </tr>
             ))}
           </tbody>
@@ -1262,7 +1262,7 @@ export default function Parametres() {
 
   return (
     <div>
-      <h2>Parametrage</h2>
+      <h1>Parametrage</h1>
       <div className="row" style={{ marginBottom: 14 }}>
         {TABS.map(([k, label]) => <button key={k} className={tab === k ? "" : "ghost"} onClick={() => go(k)}>{label}</button>)}
       </div>

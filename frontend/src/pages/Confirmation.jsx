@@ -48,7 +48,7 @@ export default function Confirmation() {
   if (!carte) return <Loading label="Chargement de la demande" />;
   return (
     <div>
-      <h2>Confirmation {carte.numero}</h2>
+      <h1>Confirmation {carte.numero}</h1>
       <p className="muted">
         Une action preparee par un assistant qui agit pour vous attend votre decision. Le recapitulatif ci-dessous est celui que Kikan
         a enregistre : c'est exactement ce qui sera ecrit si vous validez. <Link to="/a-valider">Toutes vos demandes a valider</Link>

@@ -42,6 +42,16 @@ export async function endSession() {
   try { await fetch(BASE + "/auth/logout", { method: "POST", headers: CSRF }); } catch { /* ignore */ }
 }
 
+// Erreur de l'API : garde le code HTTP pour que l'appelant choisisse son message (ex. connexion refusee).
+function erreurApi(status, text) {
+  const e = new Error(text || `Erreur ${status}`);
+  e.status = status;   // code HTTP, pour les pages qui distinguent 401, 404, 409, 410...
+  return e;
+}
+
+// Sur ces routes, un 401 veut dire « identifiants refuses », pas « session expiree » : la session n'existe pas encore.
+const ROUTES_SANS_SESSION = ["/auth/login"];
+
 // avecTotal : renvoie aussi le nombre total d'elements (en-tete X-Total-Count) pour les listes paginees par le serveur.
 async function req(path, opts = {}) {
   const { avecTotal, ...init } = opts;
@@ -49,17 +59,12 @@ async function req(path, opts = {}) {
 
   const res = await fetch(BASE + path, { ...init, headers });
 
-  if (res.status === 401) {
+  if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
     setSession(false);
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error("Session expiree, reconnectez-vous.");
+    throw erreurApi(401, "Session expiree, reconnectez-vous.");
   }
-  if (!res.ok) {
-    const text = await res.text();
-    const erreur = new Error(text || `Erreur ${res.status}`);
-    erreur.status = res.status;   // code HTTP, pour les pages qui distinguent 404, 409, 410...
-    throw erreur;
-  }
+  if (!res.ok) throw erreurApi(res.status, await res.text());
   if (res.status === 204) return null;
   const ct = res.headers.get("content-type") || "";
   const data = ct.includes("application/json") ? await res.json() : res;

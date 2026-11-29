@@ -173,23 +173,23 @@ function StatsTickets({ entites }) {
       </div>
 
       <div className="card">
-        <h3>1. Activite et backlog</h3>
+        <h2>1. Activite et backlog</h2>
         <p className="muted">
           Fermes : {a.fermes} - Annules : {a.annules} - Stock ouvert : {a.stock_ouvert.total}
         </p>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <h4>Stock ouvert par criticite</h4>
+          <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
+            <h3>Stock ouvert par criticite</h3>
             <Bars items={stockCrit} value="count" label={(i) => i.label} />
           </div>
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <h4>Stock ouvert par anciennete</h4>
+          <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
+            <h3>Stock ouvert par anciennete</h3>
             <Bars items={stockAnc} value="count" label={(i) => i.label} />
           </div>
         </div>
         {a.evolution_mensuelle.length > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h4>Evolution mensuelle</h4>
+            <h3>Evolution mensuelle</h3>
             <table>
               <thead><tr><th>Mois</th><th>Crees</th><th>Resolus</th></tr></thead>
               <tbody>
@@ -202,14 +202,14 @@ function StatsTickets({ entites }) {
         )}
         {a.par_canal.length > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h4>Repartition par canal</h4>
+            <h3>Repartition par canal</h3>
             <Bars items={a.par_canal} value="count" label={(i) => libelleCanalTicket(i.canal)} />
           </div>
         )}
       </div>
 
       <div className="card">
-        <h3>2. Reactivite et qualite</h3>
+        <h2>2. Reactivite et qualite</h2>
         <div className="tiles">
           <div className="card tile"><div className="n">{fmtH(r.mtta_heures.mediane)}</div><div className="l">MTTA mediane (moy. {fmtH(r.mtta_heures.moyenne)})</div></div>
           <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net median (moy. {fmtH(r.mttr_heures.moyenne)})</div></div>
@@ -218,12 +218,12 @@ function StatsTickets({ entites }) {
       </div>
 
       <div className="card">
-        <h3>3. Fiabilite du parc materiel</h3>
-        <h4>Repartition par nature</h4>
+        <h2>3. Fiabilite du parc materiel</h2>
+        <h3>Repartition par nature</h3>
         {f.par_nature.length === 0 ? <p className="muted">Aucun ticket sur la periode.</p> : (
           <Bars items={f.par_nature} value="count" label={(i) => i.libelle} />
         )}
-        <h4 style={{ marginTop: 14 }}>Modeles les plus touches (pannes materiel)</h4>
+        <h3 style={{ marginTop: 14 }}>Modeles les plus touches (pannes materiel)</h3>
         {f.top_materiels.length === 0 ? <p className="muted">Aucune panne materiel sur la periode.</p> : (
           <table>
             <thead><tr><th>Type</th><th>Marque</th><th>Modele</th><th>Incidents</th><th>Parc</th><th>Taux</th></tr></thead>
@@ -241,7 +241,7 @@ function StatsTickets({ entites }) {
       </div>
 
       <div className="card">
-        <h3>4. Pilotage securite</h3>
+        <h2>4. Pilotage securite</h2>
         <div className="tiles">
           <div className="card tile"><div className="n">{sec.signales_total}</div><div className="l">Signales (dem. {sec.par_origine.demandeur} / IT {sec.par_origine.informatique})</div></div>
           <div className="card tile"><div className="n">{sec.escalades_incident}</div><div className="l">Escalades en incident</div></div>
@@ -253,7 +253,7 @@ function StatsTickets({ entites }) {
         </p>
         {sec.par_sous_categorie.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <h4>Repartition par sous-categorie</h4>
+            <h3>Repartition par sous-categorie</h3>
             <Bars items={sec.par_sous_categorie} value="count" label={(i) => SOUS_CAT_LABELS[i.sous_categorie] || i.sous_categorie} />
           </div>
         )}
@@ -312,7 +312,7 @@ export default function Stats() {
   if (tab === "tickets") {
     return (
       <div>
-        <h2>Statistiques</h2>
+        <h1>Statistiques</h1>
         {tabBar}
         <StatsTickets entites={entites} />
       </div>
@@ -334,7 +334,7 @@ export default function Stats() {
         <label>au
           <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
         </label>
-        {(du || au) && <button onClick={() => { setDu(""); setAu(""); }}>Effacer la periode</button>}
+        {(du || au) && <button className="ghost" onClick={() => { setDu(""); setAu(""); }}>Effacer la periode</button>}
         <button onClick={() => dl("csv")}>Exporter CSV</button>
         <button onClick={() => dl("xlsx")}>Exporter Excel</button>
         <button onClick={() => dl("pdf")}>Exporter PDF</button>
@@ -347,7 +347,7 @@ export default function Stats() {
   );
 
   if (!s) return (
-    <div><h2>Statistiques</h2>{tabBar}{filtres}
+    <div><h1>Statistiques</h1>{tabBar}{filtres}
       {err ? <ErrorState message={err} onRetry={() => { setErr(null); api.get(query("json")).then(setS).catch((e) => setErr(e.message)); }} /> : <Loading />}</div>
   );
   const ren = s.renouvellements;
@@ -355,7 +355,7 @@ export default function Stats() {
 
   return (
     <div>
-      <h2>Statistiques du parc</h2>
+      <h1>Statistiques du parc</h1>
       {tabBar}
       <Feedback err={err} />
       {filtres}
@@ -368,7 +368,7 @@ export default function Stats() {
 
       {mv && (
         <div className="card">
-          <h3>Mouvements de la periode</h3>
+          <h2>Mouvements de la periode</h2>
           <p>{mv.remis} materiel(s) remis - {mv.restitues} restitue(s) - {mv.achetes} achete(s)</p>
           {mv.par_mois.length > 0 && (
             <table>
@@ -384,25 +384,25 @@ export default function Stats() {
       )}
 
       <div className="card">
-        <h3>Modeles les plus distribues</h3>
+        <h2>Modeles les plus distribues</h2>
         {s.top_modeles.length === 0 ? <p className="muted">Aucun actif affecte.</p> :
           <Bars items={s.top_modeles} value="count" label={(i) => `${i.type} ${i.marque} ${i.modele}`} />}
       </div>
 
       <div className="card">
-        <h3>Repartition par entite</h3>
+        <h2>Repartition par entite</h2>
         {s.par_entite.length === 0 ? <p className="muted">-</p> :
           <Bars items={s.par_entite} value="count" label={(i) => i.entite} />}
       </div>
 
       <div className="card">
-        <h3>Repartition par service</h3>
+        <h2>Repartition par service</h2>
         {s.par_service.length === 0 ? <p className="muted">-</p> :
           <Bars items={s.par_service} value="count" label={(i) => i.service} />}
       </div>
 
       <div className="card">
-        <h3>Renouvellements du {ren.du} au {ren.au}</h3>
+        <h2>Renouvellements du {ren.du} au {ren.au}</h2>
         {ren.count === 0 ? <p className="muted">Aucun.</p> : (
           <table>
             <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>Echeance</th></tr></thead>

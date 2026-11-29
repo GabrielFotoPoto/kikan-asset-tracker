@@ -32,11 +32,11 @@ export default function Sauvegarde() {
 
   return (
     <div>
-      <h2>Sauvegarde</h2>
+      <h1>Sauvegarde</h1>
       <Feedback err={err} />
       {s && (
         <div className="card">
-          <h3>Derniere sauvegarde {s.alerte ? <span className="badge bad">a verifier</span> : <span className="badge ok">a jour</span>}</h3>
+          <h2>Derniere sauvegarde {s.alerte ? <span className="badge bad">a verifier</span> : <span className="badge ok">a jour</span>}</h2>
           {!s.configure ? (
             <p className="err">{s.message}</p>
           ) : (

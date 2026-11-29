@@ -20,13 +20,16 @@
 import { usePalette } from "./Palette.jsx";
 
 // Boutons de la barre du haut sur petit ecran (masques sur grand ecran par le CSS) : recherche et menu.
-export default function BarreMobile({ ouvert, onBasculer }) {
+// recherche={false} : gabarit sans palette Ctrl+K (portail salarie).
+export default function BarreMobile({ ouvert, onBasculer, recherche = true }) {
   const { ouvrir } = usePalette();
   return (
     <div className="sidebar-actions">
-      <button type="button" className="icone" aria-label="Rechercher" onClick={ouvrir}>
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-      </button>
+      {recherche && (
+        <button type="button" className="icone" aria-label="Rechercher" onClick={ouvrir}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        </button>
+      )}
       <button type="button" className="icone" aria-label="Menu" aria-expanded={ouvert} aria-controls="menu-principal" onClick={onBasculer}>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
       </button>

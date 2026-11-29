@@ -17,16 +17,31 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-// Action destructive en deux temps : un premier clic arme le bouton, un second confirme.
-export default function ConfirmButton({ children, confirmLabel = "Confirmer la suppression", onConfirm }) {
+// Action destructive en deux temps : un premier clic (bouton discret) arme le bouton, un second (rouge) confirme.
+// Le bouton d'origine disparait quand il est arme : le focus passe sur la confirmation, puis revient au declencheur
+// apres l'action ou l'annulation, s'il existe encore (sans cela il retombe en haut de la page pour le clavier et les lecteurs d'ecran).
+export default function ConfirmButton({ children, confirmLabel = "Confirmer la suppression", onConfirm, disabled }) {
   const [armed, setArmed] = useState(false);
-  if (!armed) return <button className="ghost" onClick={() => setArmed(true)}>{children}</button>;
+  const confirmation = useRef(null);
+  const declencheur = useRef(null);
+  const rendreFocus = useRef(false);
+
+  useEffect(() => {
+    if (armed) confirmation.current?.focus();
+    else if (rendreFocus.current) { rendreFocus.current = false; declencheur.current?.focus(); }
+  }, [armed]);
+
+  const annuler = () => { rendreFocus.current = true; setArmed(false); };
+
+  if (!armed) {
+    return <button type="button" ref={declencheur} className="ghost" disabled={disabled} onClick={() => setArmed(true)}>{children}</button>;
+  }
   return (
-    <span className="row">
-      <button className="danger" onClick={() => { setArmed(false); onConfirm(); }}>{confirmLabel}</button>
-      <button className="ghost" onClick={() => setArmed(false)}>Annuler</button>
+    <span className="row" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); annuler(); } }}>
+      <button type="button" ref={confirmation} className="danger" onClick={() => { rendreFocus.current = true; setArmed(false); onConfirm(); }}>{confirmLabel}</button>
+      <button type="button" className="ghost" onClick={annuler}>Annuler</button>
     </span>
   );
 }

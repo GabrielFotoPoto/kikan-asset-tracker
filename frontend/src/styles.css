@@ -32,7 +32,7 @@
   --link: light-dark(#1d428a, #8fb0f0);
   --sidebar: light-dark(#1d428a, #121a2b);
   --line: light-dark(#dde3ea, #2a3446);
-  --ok: light-dark(#1f7a4d, #2a8a58);
+  --ok: light-dark(#1f7a4d, #24804f); /* fond sous texte blanc : 5,3:1 et 4,9:1 (l'ancien #2a8a58 sombre : 4,3) */
   --ok-ink: light-dark(#17603a, #9be0bb);
   --ok-bg: light-dark(#e3f4e8, #12291c);
   --warn: light-dark(#8a5100, #f0c27a); /* 6,4:1 sur blanc (l'ancien #b26a00 n'en faisait que 4,2) */
@@ -70,6 +70,8 @@ body {
   color: var(--ink);
 }
 a { color: var(--link); text-decoration: none; }
+/* Lien place dans une phrase : souligne, il ne se distingue pas par la seule couleur (WCAG 1.4.1). */
+.main p a, a.lien-texte { text-decoration: underline; text-underline-offset: 2px; }
 .layout { display: flex; min-height: 100vh; }
 .sidebar {
   width: 220px;
@@ -78,7 +80,7 @@ a { color: var(--link); text-decoration: none; }
   padding: 20px 14px;
   flex-shrink: 0;
 }
-.sidebar h1 { font-size: 22px; margin: 0 0 4px; }
+.sidebar .brand-nom { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
 .sidebar .sub { font-size: 12px; opacity: 0.75; margin-bottom: 24px; }
 .sidebar nav a {
   display: block;
@@ -89,7 +91,10 @@ a { color: var(--link); text-decoration: none; }
 }
 .sidebar nav a.active, .sidebar nav a:hover { background: rgba(255, 255, 255, 0.15); }
 .main { flex: 1; padding: 28px 32px; max-width: 1100px; }
-h2 { margin-top: 0; }
+/* Un h1 par page (le titre de la page, plus le logo) ; tailles d'avant conservees : h1 de page = ancien h2, etc. */
+.main h1 { font-size: 1.5em; margin: 0 0 0.83em; }
+.main h2 { font-size: 1.17em; margin: 1em 0; }
+.main h3 { font-size: 1em; margin: 1.33em 0; }
 .card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -125,6 +130,9 @@ input, select, textarea {
 .skip-link:focus { left: 8px; }
 #contenu:focus { outline: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Depot de fichier : le champ natif est masque visuellement mais reste atteignable au clavier ; le libelle montre le focus. */
+.depot-fichier { cursor: pointer; }
+.depot-fichier:focus-within .chip { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (pointer: coarse) {
   button, input, select, textarea { min-height: 44px; }
 }
@@ -145,11 +153,15 @@ button:hover { opacity: 0.92; }
 
 .account { margin-top: 28px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.2); }
 .account .who { font-weight: 600; }
+.account .who + .theme-switch { margin-top: 10px; }
 .account .role { font-size: 12px; opacity: 0.75; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
 .account button { width: 100%; }
 
 .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .login { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 12px; }
+.login button.lien { align-self: flex-start; }
+.login-titre { color: var(--link); margin: 0 0 4px; } /* --brand sombre sur la carte sombre : 2,7:1 */
+.lien-petit { font-size: 0.9em; }
 
 @media (max-width: 720px) {
   .layout { flex-direction: column; }
@@ -172,17 +184,24 @@ button:hover { opacity: 0.92; }
 }
 .sigpad-hint {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  color: var(--line); font-size: 28px; pointer-events: none; user-select: none;
+  color: #5b6b7f; font-size: 28px; pointer-events: none; user-select: none; /* zone toujours blanche : 5,4:1 */
 }
 .check { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); }
 /* Champ Poste de la fiche salarie : filtre et liste fermee empiles, presentes comme un champ (label) */
 .champ-poste { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+/* Champ dont le libelle ne peut pas englober la saisie (liste de suggestions, case associee) : label htmlFor + id */
+.champ { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+.apercu-lot { max-height: 260px; overflow-y: auto; }
 /* Bouton d'action presente comme un lien (ouvre une fenetre sans quitter la page) */
-button.lien { background: none; border: 0; padding: 0; min-height: 0; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
+/* Cible d'au moins 24 px (WCAG 2.5.8), 44 px au doigt comme les autres boutons */
+button.lien { background: none; border: 0; padding: 0; min-height: 24px; min-width: 24px; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
+@media (pointer: coarse) {
+  button.lien { min-height: 44px; }
+}
 .check input { width: 22px; height: 22px; }
 .charte { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 13px; color: var(--muted); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-.policy-viewer { overflow: auto; border: 1px solid var(--border, #d7dde6); border-radius: 8px; background: var(--page-bg); padding: 10px; }
+.policy-viewer { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--page-bg); padding: 10px; }
 .policy-page { display: block; width: 100%; max-width: 820px; margin: 0 auto 10px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
 .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
@@ -219,7 +238,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .toast-close:hover { background: rgba(0, 0, 0, 0.08); opacity: 1; }
 
 /* Fenetre de confirmation (components/ConfirmDialog.jsx) */
-dialog.confirm { border: 0; border-radius: 14px; padding: 0; width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.4); }
+dialog.confirm { border: 0; border-radius: 14px; padding: 0; background: var(--card); width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.4); }
 dialog.confirm::backdrop { background: rgba(20, 27, 38, 0.55); }
 dialog.confirm form { padding: 22px 26px; display: flex; flex-direction: column; gap: 12px; }
 dialog.confirm h2 { margin: 0; font-size: 19px; }
@@ -287,7 +306,7 @@ a.tile:hover { border-color: var(--brand); box-shadow: 0 2px 10px rgba(29, 66, 1
 .fil-item { display: inline-flex; gap: 8px; }
 
 /* Palette de recherche Ctrl+K (components/Palette.jsx) */
-dialog.palette { border: 0; border-radius: 14px; padding: 0; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 80px); margin: 56px auto auto; color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.35); overflow: hidden; }
+dialog.palette { border: 0; border-radius: 14px; padding: 0; background: var(--card); width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 80px); margin: 56px auto auto; color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.35); overflow: hidden; }
 dialog.palette[open] { display: flex; flex-direction: column; }
 dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .palette-champ { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); color: var(--muted); }
@@ -379,7 +398,7 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .badge.warn { padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 0; background: var(--warn-bg); color: var(--warn); }
 .panneau-confirmation { border-color: var(--brand); }
 .panneau-constat { border-color: var(--warn-line); }
-.panneau-constat h3, .panneau-confirmation h3 { margin-top: 0; margin-bottom: 6px; }
+.panneau-constat h2, .panneau-confirmation h2 { margin-top: 0; margin-bottom: 6px; }
 .constat-bloc { margin-bottom: 12px; }
 .constat-actifs { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .constat-choix { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
@@ -387,7 +406,7 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .constat-consent { flex-direction: row; align-items: flex-start; gap: 8px; margin-bottom: 16px; font-size: 14px; color: var(--ink); }
 .constat-consent input { margin-top: 3px; }
 .bloc-non-restitues { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
-.bloc-non-restitues h4 { margin: 0 0 8px; font-size: 15px; }
+.bloc-non-restitues h3 { margin: 0 0 8px; font-size: 15px; }
 .btn-petit { font-size: 13px; padding: 5px 10px; }
 .entete-parcours { justify-content: space-between; align-items: flex-end; }
 .entete-carte { justify-content: space-between; align-items: center; }
@@ -426,3 +445,8 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 tr.ligne-alerte td { color: var(--danger); }
 .page-introuvable { text-align: center; padding: 48px 16px; }
 .page-introuvable .code { font-size: 48px; font-weight: 700; color: var(--muted); margin: 0; }
+
+/* Mouvement reduit : pas d'animation ni de defilement anime quand le systeme le demande. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

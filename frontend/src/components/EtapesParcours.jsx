@@ -56,7 +56,7 @@ export function EtapesParcours({ etapes = [], etapeCourante = null }) {
 export function JournalParcours({ journal = [] }) {
   return (
     <div className="card">
-      <h3>Journal du parcours</h3>
+      <h2>Journal du parcours</h2>
       {journal.length === 0 ? <p className="muted">Rien pour l'instant.</p> : (
         <ol className="journal">
           {journal.map((j, i) => (

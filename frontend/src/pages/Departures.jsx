@@ -69,13 +69,14 @@ export default function Departures() {
 
   return (
     <div>
-      <h2>Sorties et restitutions</h2>
+      <h1>Sorties et restitutions</h1>
       <Feedback err={err} />
-      {msg && <p className="muted">{msg}</p>}
+      {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
+      <div role="status">{msg && <p className="muted">{msg}</p>}</div>
 
       {writable && (
       <div className="card">
-        <h3>Declarer un depart</h3>
+        <h2>Declarer un depart</h2>
         <form className="row" onSubmit={declarer}>
           <label>Salarie
             <select value={depId} onChange={(e) => setDepId(e.target.value)}>
@@ -92,7 +93,7 @@ export default function Departures() {
       )}
 
       <div className="card">
-        <h3>Departs en cours - materiel a recuperer</h3>
+        <h2>Departs en cours - materiel a recuperer</h2>
         {partants.length === 0 ? (
           <Empty title="Aucun depart en cours" hint="Les departs declares apparaitront ici avec le materiel a recuperer." />
         ) : (

@@ -19,6 +19,7 @@
 
 import { useState } from "react";
 import { api, errorText, setSession } from "../api.js";
+import { MessageErreur } from "../components/State.jsx";
 
 // Ecran affiche seul tant que le mot de passe est provisoire : rien d'autre n'est accessible avant.
 export default function ForcePassword({ user, onDone, onLogout }) {
@@ -47,11 +48,11 @@ export default function ForcePassword({ user, onDone, onLogout }) {
   return (
     <div className="login-wrap">
       <form className="card login" onSubmit={submit}>
-        <h1 style={{ color: "var(--brand)", margin: "0 0 4px" }}>Kikan</h1>
+        <h1 className="login-titre">Kikan</h1>
         <p style={{ marginTop: 0 }}>
           Bonjour <b>{user.username}</b>. Votre mot de passe est provisoire : choisissez-en un nouveau pour continuer.
         </p>
-        {err && <p className="err">{err}</p>}
+        <MessageErreur>{err}</MessageErreur>
         <label>Mot de passe provisoire
           <input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoFocus required />
         </label>

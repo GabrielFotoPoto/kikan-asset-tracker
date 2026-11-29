@@ -133,7 +133,7 @@ export default function Comptes() {
 
   return (
     <div>
-      <h2>Comptes</h2>
+      <h1>Comptes</h1>
       <Feedback err={err} msg={msg} />
 
       {secret && (
@@ -158,7 +158,7 @@ export default function Comptes() {
       )}
 
       <div className="card">
-        <h3>Nouveau compte</h3>
+        <h2>Nouveau compte</h2>
         <form className="grid" onSubmit={create}>
           <label>Identifiant<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })}
                                   placeholder="prenom.nom" required /></label>
@@ -190,11 +190,11 @@ export default function Comptes() {
               return (
                 <tr key={a.id}>
                   <td>{a.username}{me && <span className="badge" style={{ marginLeft: 6 }}>vous</span>}</td>
-                  <td>{edit ? <input value={editing.nom_affiche} onChange={(e) => setEditing({ ...editing, nom_affiche: e.target.value })} /> : (a.nom_affiche || "-")}</td>
-                  <td>{edit ? <input value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /> : (a.email || "-")}</td>
+                  <td>{edit ? <input aria-label={`Nom de ${a.username}`} value={editing.nom_affiche} onChange={(e) => setEditing({ ...editing, nom_affiche: e.target.value })} /> : (a.nom_affiche || "-")}</td>
+                  <td>{edit ? <input aria-label={`E-mail de ${a.username}`} value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /> : (a.email || "-")}</td>
                   <td>
                     {edit ? (
-                      <select value={editing.role} disabled={a.sso_lie} title={a.sso_lie ? "Role gere par Microsoft 365" : ""} onChange={(e) => setEditing({ ...editing, role: e.target.value })}>
+                      <select aria-label={`Role de ${a.username}`} value={editing.role} disabled={a.sso_lie} title={a.sso_lie ? "Role gere par Microsoft 365" : ""} onChange={(e) => setEditing({ ...editing, role: e.target.value })}>
                         {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                     ) : (ROLES.find(([v]) => v === a.role)?.[1] || a.role)}
@@ -210,7 +210,7 @@ export default function Comptes() {
                   </td>
                   <td>
                     {a.source_auth === "sso" || a.source_auth === "ldap" ? "-" : (
-                      <input type="checkbox" checked={a.secours} title="Compte de secours : connexion par mot de passe autorisee quand le SSO est actif"
+                      <input aria-label={`Compte de secours : ${a.username}`} type="checkbox" checked={a.secours} title="Compte de secours : connexion par mot de passe autorisee quand le SSO est actif"
                              onChange={(e) => update(a, { secours: e.target.checked }, `Compte ${a.username} : secours ${e.target.checked ? "active" : "retire"}.`)} />
                     )}
                   </td>
@@ -232,7 +232,7 @@ export default function Comptes() {
                           {a.source_auth === "local" && <ConfirmButton confirmLabel="Confirmer la reinitialisation" onConfirm={() => reset(a)}>Reinitialiser le mot de passe</ConfirmButton>}
                           {a.source_auth === "local" && !a.sso_lie && (linking && linking.id === a.id ? (
                             <span className="row">
-                              <input value={linking.upn} placeholder="prenom.nom@domaine" onChange={(e) => setLinking({ ...linking, upn: e.target.value })} />
+                              <input aria-label={`Compte Microsoft 365 a lier a ${a.username}`} value={linking.upn} placeholder="prenom.nom@domaine" onChange={(e) => setLinking({ ...linking, upn: e.target.value })} />
                               <button onClick={async () => { await link(a, linking.upn); setLinking(null); }}>Lier</button>
                               <button className="ghost" onClick={() => setLinking(null)}>Annuler</button>
                             </span>

@@ -90,7 +90,7 @@ export default function Import() {
 
   return (
     <div>
-      <h2>Import CSV</h2>
+      <h1>Import CSV</h1>
       <p className="muted">
         Reprise de l'existant. Le fichier est d'abord <b>simule</b> : rien n'est ecrit tant que vous ne confirmez pas.
         L'import ne fait que creer ; un element deja present est ignore. S'il reste une erreur, rien n'est importe.
@@ -98,7 +98,7 @@ export default function Import() {
       <Feedback err={err} />
 
       <div className="card">
-        <h3>1. Type de fichier</h3>
+        <h2>1. Type de fichier</h2>
         <p className="muted" style={{ marginTop: 0 }}>Ordre conseille (chaque etape depend des precedentes) :</p>
         <div className="row" style={{ marginBottom: 8 }}>
           {specs.map((s) => (
@@ -134,15 +134,16 @@ export default function Import() {
       </div>
 
       <div className="card">
-        <h3>2. Fichier et simulation</h3>
+        <h2>2. Fichier et simulation</h2>
         <input key={fileKey} type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy}
+               aria-label="Fichier a importer (XLSX ou CSV)"
                onChange={(e) => simulate(e.target.files[0] || null)} />
         {busy && !final && <p className="muted">Simulation en cours...</p>}
       </div>
 
       {r && (
         <div className="card">
-          <h3>{final ? "3. Import termine" : "3. Resultat de la simulation"}</h3>
+          <h2>{final ? "3. Import termine" : "3. Resultat de la simulation"}</h2>
           <div className="row" style={{ marginBottom: 10 }}>
             <span className="badge">Lignes lues : {r.total}</span>
             <span className="badge ok">{final ? "Creees" : "A creer"} : {r.imported}</span>
@@ -161,7 +162,7 @@ export default function Import() {
 
           {r.errors_total > 0 && (
             <>
-              <h4>Erreurs a corriger dans le fichier</h4>
+              <h3>Erreurs a corriger dans le fichier</h3>
               <table>
                 <thead><tr><th>Ligne</th><th>Probleme</th></tr></thead>
                 <tbody>{r.errors.map((e, i) => <tr key={i}><td>{e.ligne}</td><td>{e.message}</td></tr>)}</tbody>
@@ -229,7 +230,7 @@ function ImportsRecents({ refresh }) {
   const fmt = (d) => String(d || "").replace("T", " ").slice(0, 16);
   return (
     <div className="card">
-      <h3>Imports realises</h3>
+      <h2>Imports realises</h2>
       <p className="muted">Un import peut etre annule tant que rien de ce qu'il a cree n'est utilise ailleurs (salarie avec du materiel, actif remis, entite utilisee...). L'annulation est tout ou rien.</p>
       <Feedback err={err} msg={msg} />
       <table>
