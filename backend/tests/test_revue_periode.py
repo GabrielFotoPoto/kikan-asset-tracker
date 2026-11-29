@@ -110,3 +110,60 @@ def test_allongement_aller_retour():
     assert rp.lire_allongement(None) is None
     assert rp.lire_allongement("") is None
     assert rp.lire_allongement("pas une date|x|3|12") is None
+
+
+# --- Etape 2 : periode propre a une application ---
+
+@pytest.mark.parametrize("valeur, attendu", [(None, None), (1, 1), (3, 3), (6, 6), (12, 12), (2, None), (24, None), (0, None)])
+def test_periode_application_liste_fermee_sinon_globale(valeur, attendu):
+    assert rp.lire_periode_application(valeur) == attendu
+
+
+@pytest.mark.parametrize("propre, globale, attendu", [(None, 12, 12), (None, 3, 3), (1, 12, 1), (12, 3, 12)])
+def test_periode_effective_propre_sinon_globale_plus_courte_ou_plus_longue(propre, globale, attendu):
+    assert rp.periode_effective(propre, globale) == attendu
+
+
+@pytest.mark.parametrize("perimetre, attendu", [
+    (None, True), ({"entites": [], "applications": []}, True), ({"entites": [], "applications": [7, 9]}, True),
+    ({"entites": [], "applications": [9]}, False), ({"entites": [1], "applications": []}, False),
+    ({"entites": [1], "applications": [7]}, False),
+])
+def test_revue_couvrant_une_application_toutes_entites(perimetre, attendu):
+    assert rp.couvre_application(perimetre, 7) is attendu
+
+
+def test_revue_complete_exclut_les_applications_a_periode_propre():
+    globales = {1, 2}
+    assert rp.est_complete({"entites": [], "applications": []}, globales)
+    assert rp.est_complete({"entites": [], "applications": [1, 2]}, globales)
+    assert rp.est_complete({"entites": [], "applications": [1, 2, 3]}, globales)
+    assert not rp.est_complete({"entites": [], "applications": [1]}, globales)
+    assert not rp.est_complete({"entites": [4], "applications": [1, 2]}, globales)
+
+
+def test_revue_complete_sans_liste_globale_seulement_sans_rien_de_coche():
+    assert rp.est_complete({"entites": [], "applications": []})
+    assert not rp.est_complete({"entites": [], "applications": [1]})
+
+
+def test_toutes_les_applications_a_periode_propre_toute_revue_toutes_entites_est_complete():
+    assert rp.est_complete({"entites": [], "applications": [5]}, set())
+
+
+@pytest.mark.parametrize("ancienne, nouvelle, reference, attendu", [
+    (None, 3, None, "globale -> 3 mois"), (3, None, "PSSI v4", "3 mois -> globale ; reference : PSSI v4"), (1, 12, None, "1 mois -> 12 mois"),
+])
+def test_detail_audit_application(ancienne, nouvelle, reference, attendu):
+    assert rp.detail_audit_application(ancienne, nouvelle, reference) == attendu
+
+
+def test_allongement_application_aller_retour():
+    le = datetime(2026, 11, 29, 10, 5, 0)
+    valeur = rp.valeur_allongement_application(le, "info|2", 42, 3, 12)
+    assert rp.lire_allongement_application(valeur) == {"le": le, "application_id": 42, "ancienne": 3, "nouvelle": 12, "auteur": "info|2"}
+
+
+@pytest.mark.parametrize("valeur", [None, "", "x|y", "2026-11-29T10:00:00|abc|3|12|info", "pas-une-date|1|3|12|info"])
+def test_allongement_application_illisible(valeur):
+    assert rp.lire_allongement_application(valeur) is None

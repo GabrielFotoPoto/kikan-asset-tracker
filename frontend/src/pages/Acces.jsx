@@ -21,9 +21,20 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { formaterDate } from "../format.js";
+import { avertissementApplication, badgeEtatApplication, cleChoix, libellePeriode, libellePeriodeApplication } from "../revuePeriode.js";
 
 const emptyApp = { nom: "", description: "", entite_id: "", actif: true };
+const PERIODES = [1, 3, 6, 12];
+
+function BadgeApplication({ etat }) {
+  const b = badgeEtatApplication(etat.etat, etat.jours_restants);
+  return <span className={b.classe}>{b.texte}</span>;
+}
+
+const echeanceTexte = (e) => (e ? formaterDate(e) : "des maintenant");
 
 export default function Acces() {
   const { user } = useAuth();
@@ -34,6 +45,8 @@ export default function Acces() {
   const [appForm, setAppForm] = useState(emptyApp);
   const [appEditing, setAppEditing] = useState(null);
   const isIT = user.role === "informatique";
+  const confirm = useConfirm();
+  const [periodeGlobale, setPeriodeGlobale] = useState(null);
   const [userId, setUserId] = useState("");
   const [state, setState] = useState({}); // application_id -> {acces, note, id}
   const [err, setErr] = useState(null);
@@ -43,6 +56,7 @@ export default function Acces() {
     Promise.all([api.get("/users"), api.get("/applications"), api.get("/entites")])
       .then(([u, a, e]) => { setUsers(u); setApps(a); setEntites(e); })
       .catch((e) => setErr(e.message));
+    if (isIT) api.get("/revues/periodique").then((p) => setPeriodeGlobale(p.periode_mois)).catch((e) => setErr(errorText(e)));
   }, []);
 
   const loadAcces = async (uid) => {
@@ -90,6 +104,56 @@ export default function Acces() {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
+  // Periode de revue propre a une application (#238, etape 2) : apercu, confirmation avant / apres, reference SMSI, 409 si change.
+  const changerPeriode = async (a, valeur) => {
+    setErr(null); setMsg(null);
+    const choix = valeur === "globale" ? null : Number(valeur);
+    let vue;
+    try { vue = await api.get(`/parametres/revue-acces/applications/${a.id}`); } catch (e) { setErr(errorText(e)); return; }
+    if (choix === vue.periode_mois) return;
+    const avant = vue.apercu[cleChoix(vue.periode_mois)];
+    const apres = vue.apercu[cleChoix(choix)];
+    const alerte = avertissementApplication(vue, choix);
+    const derniere = vue.derniere_revue ? `${vue.derniere_revue.titre}, cloturee le ${formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10))}` : "aucune";
+    const saisie = { reference: "" };
+    const ok = await confirm({
+      title: `Periode de revue de ${a.nom} : ${libellePeriodeApplication(vue.periode_mois, vue.periode_globale)} -> ${libellePeriodeApplication(choix, vue.periode_globale)} ?`,
+      message: (
+        <ul className="muted" style={{ paddingLeft: 18, margin: "6px 0" }}>
+          <li>Periode propre : l'echeance part de la derniere revue cloturee qui couvrait cette application pour toutes les entites ({derniere}).</li>
+          <li>Une application a periode propre sort du cycle global : une revue complete n'a plus besoin de la cocher.</li>
+          <li>Globale : l'application suit la periode reglee dans Parametrage et la revue complete.</li>
+        </ul>
+      ),
+      details: (
+        <>
+          <table style={{ marginBottom: 8 }}>
+            <thead><tr><th></th><th>Avant</th><th>Apres</th></tr></thead>
+            <tbody>
+              <tr><td>Periode</td><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
+              <tr><td>Prochaine echeance</td><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
+              <tr><td>Etat</td><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
+            </tbody>
+          </table>
+          {alerte && <p className={alerte.niveau === "err" ? "err" : "warn"}>{alerte.texte}</p>}
+          <label>
+            <span>Reference de la decision SMSI (facultatif, {vue.reference_max} caracteres au plus)</span>
+            <input maxLength={vue.reference_max} placeholder="ex. PSSI v4, section 5.18" autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }} />
+            <span className="muted">Ne pas indiquer de nom de personne. Cette reference est conservee dans le journal d'audit.</span>
+          </label>
+        </>
+      ),
+      confirmLabel: "Confirmer le changement",
+      danger: alerte?.niveau === "err",
+    });
+    if (!ok) return;
+    try {
+      const d = await api.put(`/parametres/revue-acces/applications/${a.id}`, { periode_mois: choix, periode_actuelle: vue.periode_mois, reference: saisie.reference.trim() || null });
+      setMsg(`Periode de revue de ${a.nom} enregistree : ${libellePeriodeApplication(d.periode_mois, d.periode_globale)}. Prochaine echeance : ${echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance)}.`);
+    } catch (e) { setErr(errorText(e)); } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
+    await reloadApps();
+  };
+
   const setField = (appId, field, value) =>
     setState((s) => ({ ...s, [appId]: { ...(s[appId] || { acces: false, note: "" }), [field]: value } }));
 
@@ -130,11 +194,18 @@ export default function Acces() {
           </form>
           {apps.length > 0 && (
             <table style={{ marginTop: 12 }}>
-              <thead><tr><th>Application</th><th>Description</th><th>Entite</th><th>Active</th><th></th></tr></thead>
+              <thead><tr><th>Application</th><th>Description</th><th>Entite</th><th>Active</th><th>Periode de revue</th><th></th></tr></thead>
               <tbody>
                 {apps.map((a) => (
                   <tr key={a.id}>
                     <td>{a.nom}</td><td>{a.description || "-"}</td><td>{entiteNom(a.entite_id)}</td><td>{a.actif ? "oui" : "non"}</td>
+                    <td>
+                      <select aria-label={`Periode de revue de ${a.nom}`} style={{ width: "auto" }} value={cleChoix(a.revue_periode_mois)}
+                        disabled={periodeGlobale === null} onChange={(e) => changerPeriode(a, e.target.value)}>
+                        <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
+                        {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
+                      </select>
+                    </td>
                     <td>
                       <div className="row">
                         <button className="ghost" onClick={() => startEditApp(a)}>Modifier</button>
@@ -145,6 +216,12 @@ export default function Acces() {
                 ))}
               </tbody>
             </table>
+          )}
+          {apps.length > 0 && (
+            <p className="muted">
+              « Globale » suit la periode de revue reglee dans Parametrage, Revue des acces{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
+              Une periode propre, plus courte ou plus longue, remplace la periode globale pour cette application ; chaque changement est confirme et trace dans le journal d'audit.
+            </p>
           )}
         </div>
       )}

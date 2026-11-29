@@ -18,8 +18,12 @@
 """Periode de la revue des droits d'acces (ISO 27001, A.5.18) : calculs purs, sans base de donnees.
 
 - Periode : 1, 3, 6 ou 12 mois (liste fermee), 12 par defaut.
-- Seule une revue complete (toutes entites, toutes applications) repousse l'echeance ; l'echeance part de sa date de cloture,
-  en mois calendaires (31/08 + 6 mois = 28/02).
+- Periode propre a une application (etape 2) : "globale" (vide) ou 1, 3, 6, 12 mois, plus courte ou plus longue que la periode
+  globale ; elle remplace la periode globale pour cette application, qui sort alors du cycle global.
+- Revue complete (cycle global) : toutes les entites, et toutes les applications qui suivent la periode globale (aucune
+  application cochee, ou au moins toutes celles-la). Revue couvrant une application : toutes les entites, et cette application
+  (aucune application cochee, ou elle parmi les cochees). Seule une revue complete, ou couvrante pour une application a periode
+  propre, repousse l'echeance ; l'echeance part de sa date de cloture, en mois calendaires (31/08 + 6 mois = 28/02).
 - Rappel a partir de 7 jours avant l'echeance.
 - La reference de la decision SMSI (facultative, 100 caracteres) n'est conservee que dans le journal d'audit.
 """
@@ -36,6 +40,9 @@ CLE_REGLAGE = "revue_acces_periode_mois"
 CLE_ALLONGEMENT = "revue_acces_allongement"   # dernier allongement, a signaler aux autres comptes informatique
 ACTION_AUDIT = "revue_periode_modifiee"
 CIBLE_AUDIT = "reglage/revue_acces"
+CLE_ALLONGEMENT_APPLICATION = "revue_acces_allongement_application"
+ACTION_AUDIT_APPLICATION = "revue_periode_application_modifiee"
+GLOBALE = "globale"
 
 _CONTROLE = re.compile(r"[\x00-\x1f\x7f]")
 _DETAIL = re.compile(r"^(\d+) mois -> (\d+) mois(?: ; reference : (.*))?$")
@@ -61,10 +68,31 @@ def ajouter_mois(depart: date, mois: int) -> date:
     return date(annee, mois_arrivee, min(depart.day, calendar.monthrange(annee, mois_arrivee)[1]))
 
 
-def est_complete(perimetre: dict | None) -> bool:
-    """Revue complete : aucune entite ni application cochee au lancement (= tout)."""
+def lire_periode_application(valeur: int | None) -> int | None:
+    """Periode propre stockee -> periode valide, ou None (periode globale) pour toute valeur vide ou inattendue."""
+    return valeur if valeur in PERIODES_MOIS else None
+
+
+def periode_effective(propre: int | None, globale: int) -> int:
+    return lire_periode_application(propre) or globale
+
+
+def couvre_application(perimetre: dict | None, application_id: int) -> bool:
+    """Revue couvrant une application : toutes les entites, et cette application (aucune cochee = toutes)."""
     perimetre = perimetre or {}
-    return not perimetre.get("entites") and not perimetre.get("applications")
+    applications = perimetre.get("applications") or []
+    return not perimetre.get("entites") and (not applications or application_id in applications)
+
+
+def est_complete(perimetre: dict | None, applications_globales: set[int] | None = None) -> bool:
+    """Revue complete du cycle global : toutes les entites, et toutes les applications qui suivent la periode globale (aucune
+    application cochee, ou au moins toutes celles-la). Sans la liste de ces applications, seule une revue sans rien de coche
+    l'est."""
+    perimetre = perimetre or {}
+    applications = perimetre.get("applications") or []
+    if perimetre.get("entites"):
+        return False
+    return not applications or (applications_globales is not None and set(applications_globales) <= set(applications))
 
 
 def echeance(derniere_complete: date | None, periode: int) -> date | None:
@@ -114,6 +142,15 @@ def detail_audit(ancienne: int, nouvelle: int, reference: str | None) -> str:
     return f"{ancienne} mois -> {nouvelle} mois" + (f" ; reference : {reference}" if reference else "")
 
 
+def _libelle_audit(periode: int | None) -> str:
+    return f"{periode} mois" if periode else GLOBALE
+
+
+def detail_audit_application(ancienne: int | None, nouvelle: int | None, reference: str | None) -> str:
+    """Periode propre d'une application, ancienne et nouvelle valeur ("globale" = pas de periode propre)."""
+    return f"{_libelle_audit(ancienne)} -> {_libelle_audit(nouvelle)}" + (f" ; reference : {reference}" if reference else "")
+
+
 def lire_detail_audit(detail: str | None) -> dict | None:
     """Relit le detail ecrit par detail_audit (historique de l'ecran de reglage) ; None si le format est inconnu."""
     m = _DETAIL.match(detail or "")
@@ -134,5 +171,21 @@ def lire_allongement(valeur: str | None) -> dict | None:
     try:
         return {"le": datetime.fromisoformat(parts[0]), "auteur": "|".join(parts[1:-2]),
                 "ancienne": int(parts[-2]), "nouvelle": int(parts[-1])}
+    except ValueError:
+        return None
+
+
+def valeur_allongement_application(le: datetime, auteur: str, application_id: int, ancienne: int, nouvelle: int) -> str:
+    """Dernier allongement de la periode effective d'une application (mois), a signaler aux autres comptes informatique."""
+    return f"{le.isoformat(timespec='seconds')}|{application_id}|{ancienne}|{nouvelle}|{auteur}"
+
+
+def lire_allongement_application(valeur: str | None) -> dict | None:
+    parts = (valeur or "").split("|")
+    if len(parts) < 5:
+        return None
+    try:
+        return {"le": datetime.fromisoformat(parts[0]), "application_id": int(parts[1]), "ancienne": int(parts[2]),
+                "nouvelle": int(parts[3]), "auteur": "|".join(parts[4:])}
     except ValueError:
         return None

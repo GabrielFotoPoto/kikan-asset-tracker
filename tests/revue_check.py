@@ -16,7 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Revue des droits d'acces (C2) : rapport, anomalies, campagne, decisions, perimetre par entite, cloture scellee, retraits, rappels,
-periode de la revue periodique (#238 : reglage, droits, 409, audit, revue complete ou partielle, echeance, rappels).
+periode de la revue periodique (#238 : reglage, droits, 409, audit, revue complete ou partielle, echeance, rappels) et periode propre
+a une application (#238, etape 2 : droits, 409, audit, echeances par application, sortie du cycle global, cloisonnement, rappels).
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/revue_check.py
@@ -84,7 +85,7 @@ from app.db import engine  # noqa: E402
 from app.models import ReminderSent, RevueAcces, RevueLigne, Setting  # noqa: E402
 
 with Session(engine) as ss:  # periode par defaut au depart (pile de test reutilisee)
-    for cle in (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT):
+    for cle in (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT, revue_periode.CLE_ALLONGEMENT_APPLICATION):
         reglage = ss.get(Setting, cle)
         if reglage:
             ss.delete(reglage)
@@ -97,7 +98,7 @@ for code in ("ZZRV-A", "ZZRV-B"):
     ent[code] = r["id"]
 EA, EB = ent["ZZRV-A"], ent["ZZRV-B"]
 apps = {}
-for nom in ("ZZRV-ERP", "ZZRV-Ancien"):
+for nom in ("ZZRV-ERP", "ZZRV-Ancien", "ZZRV-GED"):
     s, r = j("POST", "/applications", {"nom": nom, "description": "essai", "actif": True})
     apps[nom] = r
 users = {}
@@ -449,13 +450,167 @@ with Session(engine) as ss:
     st = revue_acces.etat_rappels(ss)
     show("12 mois, derniere revue complete il y a 100 jours : pas de rappel periodique", st["periodique"] is False, st)
 
+print("== Etape 2 : periode par application, lecture et droits ==")
+ERP, GED, ANCIEN = apps["ZZRV-ERP"]["id"], apps["ZZRV-GED"]["id"], apps["ZZRV-Ancien"]["id"]
+PA = lambda aid: f"{P}/applications/{aid}"  # noqa: E731
+s, cat = j("GET", "/applications")
+show("catalogue : periode de revue vide (globale) par defaut", s == 200 and {a["nom"]: a["revue_periode_mois"] for a in cat if a["nom"].startswith("ZZRV-")}
+     == {"ZZRV-ERP": None, "ZZRV-Ancien": None, "ZZRV-GED": None}, [(a["nom"], a.get("revue_periode_mois")) for a in cat])
+for name, tok in (("RH", RHA), ("RH sans perimetre", RH0), ("lecture", LECA)):
+    s1, r1 = j("GET", PA(ERP), token=tok)
+    s2, r2 = j("PUT", PA(ERP), {"periode_mois": 1, "periode_actuelle": None}, tok)
+    show(f"{name} : periode d'une application introuvable en lecture et en ecriture (404)", s1 == 404 and s2 == 404 and r1 == {"detail": "Not Found"}, (s1, s2, r1))
+s, tk = j("POST", "/integrations/tokens", {"nom": "ZZRV jeton etape 2", "source": "zzrv-test", "droits": list(DROITS), "portee_globale": True, "jours": 1})
+s1, _ = j("GET", PA(ERP), token=tk.get("jeton"))
+s2, _ = j("PUT", PA(ERP), {"periode_mois": 1, "periode_actuelle": None}, tk.get("jeton"))
+show("aucun droit de jeton d'API n'ouvre la periode d'une application (401)", s1 == 401 and s2 == 401, (s1, s2))
+j("POST", f"/integrations/tokens/{tk.get('id')}/revoquer", {})
+s, r = j("GET", PA(10 ** 9))
+show("informatique : application inconnue -> 404", s == 404, (s, r))
+s, vue = j("GET", PA(ERP))
+s_per, per = j("GET", "/revues/periodique")
+show("apercu : derniere revue couvrant l'ERP pour toutes les entites (la partielle d'une entite ne compte pas)",
+     s == 200 and vue["periode_mois"] is None and vue["periode_globale"] == 12 and vue["derniere_revue"]["id"] == RID, vue.get("derniere_revue"))
+cloture_rid = date.fromisoformat(str(vue["derniere_revue"]["cloture_le"])[:10])
+show("apercu : echeance pour chaque choix (globale = echeance du cycle global, sinon cloture + N mois)",
+     vue["apercu"]["globale"]["echeance"] == per["echeance"] and vue["apercu"]["1"]["echeance"] == str(revue_periode.ajouter_mois(cloture_rid, 1))
+     and vue["apercu"]["12"]["echeance"] == str(revue_periode.ajouter_mois(cloture_rid, 12)), vue["apercu"])
+
+print("== Etape 2 : modification, conflit, audit ==")
+for body, quoi in (({"periode_mois": 2, "periode_actuelle": None}, "periode hors liste"), ({"periode_mois": 24, "periode_actuelle": None}, "24 mois"),
+                   ({"periode_mois": "abc", "periode_actuelle": None}, "texte"), ({"periode_mois": 3}, "valeur affichee absente"),
+                   ({"periode_mois": 3, "periode_actuelle": None, "reference": "x" * 101}, "reference de 101 caracteres")):
+    s, r = j("PUT", PA(ERP), body)
+    show(f"application, refuse (422) : {quoi}", s == 422, (s, r))
+s, log0 = j("GET", "/audit?limit=1")
+log0 = log0 if isinstance(log0, list) else log0.get("items", [])
+max_id = max([x["id"] for x in log0] or [0])
+s, vue = j("PUT", PA(ERP), {"periode_mois": 1, "periode_actuelle": None, "reference": " ZZRV PSSI 5.18 critique "})
+show("ERP : globale -> 1 mois (plus courte que la globale) enregistree", s == 200 and vue["periode_mois"] == 1, vue)
+with Session(engine) as ss:
+    show("raccourcir ne prepare aucun signalement d'allongement", ss.get(Setting, revue_periode.CLE_ALLONGEMENT_APPLICATION) is None)
+s, r = j("PUT", PA(ERP), {"periode_mois": 6, "periode_actuelle": None})
+show("valeur changee entre-temps : 409, valeur intacte", s == 409 and "1 mois" in json.dumps(r) and j("GET", PA(ERP))[1]["periode_mois"] == 1, (s, r))
+j("PUT", f"/applications/{ERP}", {"nom": "ZZRV-ERP", "description": "essai", "actif": True, "revue_periode_mois": 12})
+show("le formulaire du catalogue ne change pas la periode (champ ignore)", j("GET", PA(ERP))[1]["periode_mois"] == 1)
+s, log = j("GET", "/audit?limit=50")
+log = log if isinstance(log, list) else log.get("items", [])
+mod = [x for x in log if x["id"] > max_id and x.get("action") == "revue_periode_application_modifiee"]
+show("audit : une entree, ancienne et nouvelle valeur, reference SMSI, cible application", len(mod) == 1
+     and mod[0]["detail"] == "globale -> 1 mois ; reference : ZZRV PSSI 5.18 critique" and mod[0]["target"] == f"applications/{ERP}", mod)
+with Session(engine) as ss:
+    from sqlalchemy import text as sql  # noqa: E402
+    try:
+        ss.execute(sql("UPDATE applications SET revue_periode_mois = 5 WHERE id = :i"), {"i": ERP})
+        ss.commit()
+        show("base : contrainte CHECK refuse 5 mois", False)
+    except Exception:  # noqa: BLE001
+        ss.rollback()
+        show("base : contrainte CHECK refuse 5 mois", True)
+
+print("== Etape 2 : echeances par application ==")
+s, per = j("GET", "/revues/periodique")
+par_app = {a["nom"]: a for a in per["applications"]}
+ech_erp = revue_periode.ajouter_mois(cloture_rid, 1)
+show("echeances : seules les applications actives a periode propre", s == 200 and "ZZRV-ERP" in par_app and "ZZRV-GED" not in par_app and "ZZRV-Ancien" not in par_app,
+     list(par_app))
+show("ERP : derniere revue la couvrant + 1 mois", par_app["ZZRV-ERP"]["periode_mois"] == 1 and par_app["ZZRV-ERP"]["derniere_revue"]["id"] == RID
+     and par_app["ZZRV-ERP"]["echeance"] == str(ech_erp) and par_app["ZZRV-ERP"]["acces_actifs"] is True, par_app["ZZRV-ERP"])
+with Session(engine) as ss:
+    cfg = mailer.load_config(ss)
+    cfg.revue = True
+
+    def lignes_apps(jour):
+        return [x for x in reminders.collect(ss, cfg, jour)["revue"] if x["cle"].startswith("revue:applications:")]
+
+    show("ERP, J-8 : pas de rappel par application", lignes_apps(ech_erp - timedelta(days=8)) == [])
+    l7 = lignes_apps(ech_erp - timedelta(days=7))
+    show("ERP, J-7 : rappel avec le nom de l'application et la date", len(l7) == 1 and "due pour 1 application(s) : ZZRV-ERP (due le %s, dans 7 jour(s))"
+         % ech_erp.strftime("%d/%m/%Y") in l7[0]["ligne"] and l7[0]["cle"] == "revue:applications:%d@%s" % (ERP, ech_erp.isoformat()), l7)
+    lr = lignes_apps(ech_erp + timedelta(days=3))
+    show("ERP, apres l'echeance : en retard depuis le JJ/MM/AAAA", len(lr) == 1 and "ZZRV-ERP (en retard depuis le %s)" % ech_erp.strftime("%d/%m/%Y") in lr[0]["ligne"], lr)
+    show("rappel par application : aucun nom de salarie, matricule ni compte", "ZZRVun" not in lr[0]["ligne"] and "ZZRV-a1" not in lr[0]["ligne"]
+         and "Essai" not in lr[0]["ligne"] and "sec_rv" not in lr[0]["ligne"], lr)
+    ouverte = RevueAcces(titre="ZZRV ERP en cours", cree_par="sec_rv_test", perimetre={"entites": [], "applications": [ERP]})
+    ss.add(ouverte)
+    ss.commit()
+    show("revue en cours couvrant l'ERP : rappel de l'ERP suspendu", lignes_apps(ech_erp + timedelta(days=3)) == [])
+    ouverte.perimetre = {"entites": [EA], "applications": [ERP]}
+    ss.add(ouverte)
+    ss.commit()
+    show("revue en cours d'une seule entite : ne couvre pas l'ERP, le rappel continue", len(lignes_apps(ech_erp + timedelta(days=3))) == 1)
+    ouverte.perimetre = {"entites": [], "applications": []}
+    ss.add(ouverte)
+    ss.commit()
+    ID_OUVERTE = ouverte.id
+s, per = j("GET", "/revues/periodique")
+show("revue complete en cours : etat en_cours pour l'ERP", {a["nom"]: a["etat"] for a in per["applications"]}.get("ZZRV-ERP") == "en_cours", per["applications"])
+with Session(engine) as ss:
+    ss.delete(ss.get(RevueAcces, ID_OUVERTE))
+    ss.commit()
+
+print("== Etape 2 : sortie du cycle global ==")
+with Session(engine) as ss:
+    from app.models import Application  # noqa: E402
+    tous_sauf_ged = sorted(a for a in ss.exec(select(Application.id)).all() if a != GED)
+    hors_ged = RevueAcces(titre="ZZRV sans GED", cree_par="sec_rv_test", perimetre={"entites": [], "applications": tous_sauf_ged},
+                          statut="cloturee", cloture_le=datetime.utcnow() - timedelta(days=2), cloture_par="sec_rv_test")
+    ss.add(hors_ged)
+    ss.commit()
+    ID_HORS_GED = hors_ged.id
+s, per = j("GET", "/revues/periodique")
+show("GED a periode globale : une revue sans la GED n'est pas complete", per["derniere_complete"]["id"] != ID_HORS_GED, per["derniere_complete"])
+s, vue = j("PUT", PA(GED), {"periode_mois": 6, "periode_actuelle": None})
+s, per = j("GET", "/revues/periodique")
+show("GED a 6 mois : elle sort du cycle global, la meme revue devient complete (echeance globale + 12 mois)", s == 200
+     and per["derniere_complete"]["id"] == ID_HORS_GED and per["echeance"] == str(revue_periode.ajouter_mois((datetime.utcnow() - timedelta(days=2)).date(), 12)), per)
+par_app = {a["nom"]: a for a in per["applications"]}
+show("GED : couverte par la revue complete d'il y a 100 jours (aucune application cochee = toutes), echeance + 6 mois",
+     par_app["ZZRV-GED"]["derniere_revue"]["id"] == ID_COMPLETE and par_app["ZZRV-GED"]["echeance"] == str(revue_periode.ajouter_mois(cloture_complete.date(), 6))
+     and par_app["ZZRV-GED"]["acces_actifs"] is False, par_app.get("ZZRV-GED"))
+show("echeances triees de la plus proche a la plus lointaine", [a["echeance"] for a in per["applications"]] == sorted(a["echeance"] for a in per["applications"]),
+     [(a["nom"], a["echeance"]) for a in per["applications"]])
+with Session(engine) as ss:
+    show("GED sans acces actif : absente des applications dues", all(a["application_id"] != GED for a in revue_acces.applications_dues(ss)))
+s, lst = j("GET", "/revues")
+show("liste des revues : la revue sans la GED est complete", {r["id"]: r["complete"] for r in lst}.get(ID_HORS_GED) is True)
+
+print("== Etape 2 : cloisonnement et allongement ==")
+s, paie = j("POST", "/applications", {"nom": "ZZRV-Paie-A", "description": "essai", "entite_id": EA, "actif": True})
+j("PUT", PA(paie["id"]), {"periode_mois": 3, "periode_actuelle": None})
+noms = lambda tok: {a["nom"] for a in j("GET", "/revues/periodique", token=tok)[1]["applications"]}  # noqa: E731
+show("RH de l'entite A : voit l'application de son entite et le catalogue commun", {"ZZRV-Paie-A", "ZZRV-ERP"} <= noms(RHA))
+show("RH de l'entite B : ne voit pas l'application de l'entite A", "ZZRV-Paie-A" not in noms(RHB) and "ZZRV-ERP" in noms(RHB))
+show("lecture limitee : echeances lisibles", "ZZRV-ERP" in noms(LECA))
+blob = json.dumps(j("GET", "/revues/periodique", token=RHA)[1])
+show("echeances : aucun nom ni matricule de salarie", "ZZRVun" not in blob and "ZZRV-a1" not in blob and "Essai" not in blob)
+s, vue = j("PUT", PA(ERP), {"periode_mois": None, "periode_actuelle": 1}, INFO1)
+show("ERP : 1 mois -> globale (12 mois) par un autre compte informatique", s == 200 and vue["periode_mois"] is None, vue)
+with Session(engine) as ss:
+    cfg = mailer.load_config(ss)
+    cfg.revue = True
+    allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE + "application:")]
+    show("allongement effectif 1 -> 12 mois : une ligne avec le nom de l'application, sans le nom du compte", len(allong) == 1
+         and "de l'application ZZRV-ERP allongee le %s : 1 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
+    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
+    show("allongement d'application signale aux autres comptes informatique, pas a son auteur",
+         "application ZZRV-ERP allongee" in corps.get("sec-rv-info2@example.test", "") and "application ZZRV-ERP allongee" not in corps.get("sec-rv-info1@example.test", ""),
+         sorted(corps))
+s, log = j("GET", "/audit?limit=50")
+log = log if isinstance(log, list) else log.get("items", [])
+show("audit : retour a la periode globale", any(x.get("action") == "revue_periode_application_modifiee" and x["detail"] == "1 mois -> globale" for x in log))
+with Session(engine) as ss:
+    ss.delete(ss.get(RevueAcces, ID_HORS_GED))
+    ss.commit()
+
 print("== Periode : nettoyage ==")
 with Session(engine) as ss:
     for rid in (ID_COMPLETE, ID_PARTIELLE):
         ss.delete(ss.get(RevueAcces, rid))
     for r in ss.exec(select(ReminderSent).where(ReminderSent.destinataire.in_(["sec-rv-info1@example.test", "sec-rv-info2@example.test"]))).all():
         ss.delete(r)
-    for cle in (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT):
+    for cle in (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT, revue_periode.CLE_ALLONGEMENT_APPLICATION):
         reglage = ss.get(Setting, cle)
         if reglage:
             ss.delete(reglage)

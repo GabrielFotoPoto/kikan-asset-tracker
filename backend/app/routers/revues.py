@@ -97,31 +97,33 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
 
 
 @router.get("/periodique")
-def get_periodique(session: Session = Depends(get_session)):
-    """Revue periodique : periode, derniere revue complete, prochaine echeance et etat (des dates et des durees, tous les roles)."""
-    return revue_acces.situation_periodique(session)
+def get_periodique(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Revue periodique : periode, derniere revue complete, prochaine echeance et etat, echeances des applications a periode propre
+    du perimetre (des noms d'applications, des dates et des durees, tous les roles)."""
+    return revue_acces.situation_periodique(session, scope=scope)
 
 
-def _perimetre_libelle(perimetre: dict | None, entites: dict, applications: dict) -> str:
+def _perimetre_libelle(perimetre: dict | None, complete: bool, entites: dict, applications: dict) -> str:
     """Chaine vide pour une revue complete ; sinon les applications et entites retenues, par exemple : ERP, toutes entites."""
     perimetre = perimetre or {}
     apps = ", ".join(applications.get(i, f"#{i}") for i in perimetre.get("applications", [])) or "toutes applications"
     ents = ", ".join(entites.get(i, f"#{i}") for i in perimetre.get("entites", [])) or "toutes entites"
-    return "" if revue_periode.est_complete(perimetre) else f"{apps}, {ents}"
+    return "" if complete else f"{apps}, {ents}"
 
 
 @router.get("")
 def list_revues(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     applications = {a.id: a.nom for a in session.exec(select(Application)).all()}
+    globales = revue_acces.applications_globales(session)
     out = []
     for r in session.exec(select(RevueAcces).order_by(RevueAcces.id.desc())).all():
         c = revue_acces.compteurs(session, r.id, scope)
         if c["total"] or scope.globale:
+            complete = revue_periode.est_complete(r.perimetre, globales)
             out.append({"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "cree_par": r.cree_par, "echeance": r.echeance,
                         "cloture_le": r.cloture_le, "cloture_par": r.cloture_par, "rapport": bool(r.rapport_ref),
-                        "complete": revue_periode.est_complete(r.perimetre),
-                        "perimetre_libelle": _perimetre_libelle(r.perimetre, entites, applications), **c})
+                        "complete": complete, "perimetre_libelle": _perimetre_libelle(r.perimetre, complete, entites, applications), **c})
     return out
 
 
