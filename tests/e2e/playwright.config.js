@@ -42,5 +42,6 @@ export default defineConfig({
     { name: "session", testMatch: /lib\/session\.setup\.js/ },
     { name: "parcours", testMatch: /parcours\/.*\.spec\.js/, dependencies: ["session"], use: { storageState: SESSION_ADMIN } },
     { name: "captures", testMatch: /captures\/.*\.capture\.js/, dependencies: ["session"], use: { storageState: SESSION_ADMIN } },
+    { name: "accessibilite", testMatch: /accessibilite\/.*\.a11y\.js/, dependencies: ["session"], use: { storageState: SESSION_ADMIN } },
   ],
 });

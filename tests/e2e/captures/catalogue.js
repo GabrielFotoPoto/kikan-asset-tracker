@@ -23,7 +23,7 @@
 // alerte de sauvegarde...) demandent un etat particulier : elles restent manuelles pour l'instant (voir tests/e2e/README.md).
 import { apiGet } from "../lib/session.js";
 
-async function ticketIncident(page) {
+export async function ticketIncident(page) {
   const { items } = await apiGet(page.request, "/tickets?niveau_securite=incident");
   if (!items?.length) throw new Error("aucun ticket incident dans le jeu de demonstration");
   return `/tickets/${items[0].id}`;
