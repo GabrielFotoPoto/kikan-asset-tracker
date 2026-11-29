@@ -18,9 +18,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
-import { useAuth } from "../auth.jsx";
+import { canWrite, useAuth } from "../auth.jsx";
 import { EncartProchaineAction, EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
 
@@ -78,6 +78,9 @@ export default function Arrivant() {
                 </li>
               ))}
             </ul>
+          )}
+          {canWrite(user.role, "besoins") && s.statut !== "sorti" && (
+            <p style={{ marginBottom: 0 }}><Link to={`/besoins?user=${s.id}`}>Ajouter ou corriger les besoins</Link></p>
           )}
         </div>
         <JournalParcours journal={data.journal} />

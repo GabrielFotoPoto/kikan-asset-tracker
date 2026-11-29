@@ -27,7 +27,8 @@ export function useAuth() {
 
 // Droits d'ecriture par domaine, alignes sur le backend.
 export function canWrite(role, domain) {
-  if (domain === "users" || domain === "revues") return role === "rh" || role === "informatique";
-  // besoins (suivi : les RH expriment leur souhait depuis le formulaire d'entree), entites, materiel, remises, import, applications : informatique
+  // besoins : les RH saisissent et corrigent les souhaits (en demande) de leur perimetre ; le suivi reste a l'informatique.
+  if (domain === "users" || domain === "revues" || domain === "besoins") return role === "rh" || role === "informatique";
+  // entites, materiel, remises, import, applications : informatique
   return role === "informatique";
 }

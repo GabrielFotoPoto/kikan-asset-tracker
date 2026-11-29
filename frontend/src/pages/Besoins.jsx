@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
+import { peutAnnuler, peutCorriger } from "../besoins.js";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty } from "../components/State.jsx";
@@ -30,7 +31,8 @@ const BADGE = { demande: "badge", en_preparation: "badge", satisfait: "badge ok"
 const empty = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", date_souhaitee: "" };
 const row = { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 };
 
-// Besoins de materiel : souhaits exprimes par les RH a l'entree d'un salarie (categorie et gamme), suivis par l'informatique, soldes par la remise.
+// Besoins de materiel : souhaits exprimes par les RH a l'entree d'un salarie (categorie et gamme), corriges par eux tant qu'ils sont en
+// demande, suivis par l'informatique, soldes par la remise. Les RH ne voient que leur perimetre (filtre par le serveur).
 export default function Besoins() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -68,7 +70,7 @@ export default function Besoins() {
       commentaire: form.commentaire || null, date_souhaitee: form.date_souhaitee || null,
     };
     if (editing) {
-      run(async () => { await api.put(`/besoins/${editing}`, payload); setEditing(null); setForm(empty); }, "Besoin modifie.");
+      run(async () => { await api.put(`/besoins/${editing}`, payload); setEditing(null); setForm({ ...empty, user_id: forUser }); }, "Besoin modifie.");
     } else {
       if (!form.user_id || !form.type) { setErr("Choisissez un salarie et un type de materiel."); return; }
       run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...empty, user_id: form.user_id }); }, "Besoin enregistre.");
@@ -82,15 +84,15 @@ export default function Besoins() {
   };
   const gammes = choix.find((c) => c.nom === form.type)?.gammes || [];
   const statut = (b, s, ok) => run(() => api.post(`/besoins/${b.id}/statut`, { statut: s }), ok);
-  const editable = (b) => b.statut === "demande" || (it && b.statut === "en_preparation");
   const selectedUser = users.find((u) => String(u.id) === String(form.user_id));
 
   return (
     <div>
       <h2>Besoins de materiel</h2>
       <p className="muted">
-        Les RH expriment un souhait a l'arrivee d'un salarie (categorie de materiel et gamme) depuis le formulaire d'entree ; l'informatique
-        choisit le materiel precis, le prepare puis le remet depuis la page Remises, ce qui solde automatiquement le besoin.
+        Les RH expriment un souhait a l'arrivee d'un salarie (categorie de materiel et gamme) depuis le formulaire d'entree ou ici, et peuvent
+        le corriger ou l'annuler tant qu'il est en demande ; l'informatique choisit le materiel precis, le prepare puis le remet depuis la
+        page Remises, ce qui solde automatiquement le besoin.
       </p>
       <Feedback err={err} msg={msg} />
 
@@ -133,7 +135,7 @@ export default function Besoins() {
             </label>
             <div className="row" style={{ marginTop: 10 }}>
               <button type="submit">{editing ? "Enregistrer" : "Ajouter le besoin"}</button>
-              {editing && <button type="button" className="ghost" onClick={() => { setEditing(null); setForm(empty); }}>Annuler</button>}
+              {editing && <button type="button" className="ghost" onClick={() => { setEditing(null); setForm({ ...empty, user_id: forUser }); }}>Annuler</button>}
             </div>
           </form>
         </div>
@@ -168,13 +170,13 @@ export default function Besoins() {
                   {writable && (
                     <td>
                       <div className="row">
-                        {editable(b) && <button className="ghost" onClick={() => startEdit(b)}>Modifier</button>}
+                        {peutCorriger(b, user.role) && <button className="ghost" onClick={() => startEdit(b)}>Modifier</button>}
                         {it && b.statut === "demande" && <button className="ghost" onClick={() => statut(b, "en_preparation", "Besoin mis en preparation.")}>Prendre en charge</button>}
                         {it && b.statut === "en_preparation" && <button className="ghost" onClick={() => statut(b, "demande", "Besoin remis en demande.")}>Remettre en demande</button>}
                         {it && b.statut !== "satisfait" && b.statut !== "annule" && (
                           <button onClick={() => navigate(`/remises?user=${b.user_id}`)}>Remettre le materiel</button>
                         )}
-                        {(b.statut === "demande" || (it && b.statut === "en_preparation")) && (
+                        {peutAnnuler(b, user.role) && (
                           <ConfirmButton confirmLabel="Confirmer l'annulation" onConfirm={() => statut(b, "annule", "Besoin annule.")}>Annuler</ConfirmButton>
                         )}
                       </div>

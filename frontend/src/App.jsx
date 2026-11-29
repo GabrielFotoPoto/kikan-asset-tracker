@@ -216,7 +216,7 @@ export default function App() {
             <Route path="/utilisateurs" element={<Users />} />
             <Route path="/materiel" element={<Assets />} />
             <Route path="/acces" element={<Acces />} />
-            <Route path="/besoins" element={user.role === "rh" ? <Navigate to="/" /> : <Besoins />} />
+            <Route path="/besoins" element={<Besoins />} />
             <Route path="/tickets" element={user.role === "informatique" ? <Tickets /> : <Navigate to="/" />} />
             <Route path="/tickets/:id" element={user.role === "informatique" ? <TicketDetail /> : <Navigate to="/" />} />
             <Route path="/remises" element={<Assignments />} />

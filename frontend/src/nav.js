@@ -33,7 +33,7 @@ export const SECTIONS = [
   ] },
   { id: "parc", label: "Parc", items: [
     { to: "/materiel", label: "Materiel" },
-    { to: "/besoins", label: "Besoins", sauf: ["rh"], badge: "besoins" },
+    { to: "/besoins", label: "Besoins", badge: "besoins" },
     { to: "/renouvellements", label: "Renouvellements", roles: IT, badge: "retard", alerte: true },
     { to: "/previsions", label: "Previsions" },
   ] },

@@ -203,7 +203,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 ![Signature en mode tablette](docs/captures/interface-signature-tablette.png)
 
 - **Parcours « Nouvel arrivant »** : bouton **Parcours** de la liste des utilisateurs (salariés prévus ou actifs). Cinq étapes (fiche, besoins, préparation, remise signée, accès),
-  la prochaine action et un journal, **identiques pour les RH et l'informatique** (`GET /arrivee/{id}`) : les RH, qui ne peuvent pas lire le suivi des besoins, y voient
+  la prochaine action et un journal, **identiques pour les RH et l'informatique** (`GET /arrivee/{id}`) : les RH y voient
   l'avancement sans jamais voir le matériel choisi ni un numéro de série. Une remise créée directement, sans besoin saisi, rend les deux premières étapes sans objet.
 
 ![Parcours d'arrivée d'un salarié](docs/captures/interface-parcours-arrivee.png)
@@ -217,7 +217,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 | Rôle | Droits |
 |---|---|
 | **informatique** | Tout : tickets, incidents de sécurité, matériel, remises, restitutions, signatures, entités, import, paramétrage, RGPD, comptes, journal d'audit. |
-| **rh** | Cycle de vie des salariés (entrées, départs, **souhaits de matériel** à l'entrée), restitutions, accès applicatifs. Pas d'accès à la page Besoins ni aux tickets. Lecture du reste. |
+| **rh** | Cycle de vie des salariés (entrées, départs, **souhaits de matériel** à l'entrée, correction des besoins en demande de leur périmètre), restitutions, accès applicatifs. Pas d'accès aux tickets. Lecture du reste. |
 | **lecture** | Consultation et export uniquement (hors module tickets). |
 | **demandeur** | Portail salarié uniquement : ses propres tickets (ouverture, commentaires publics, pièces jointes) et son matériel affecté en lecture seule. Refus par défaut sur le reste de l'API. |
 
@@ -344,7 +344,9 @@ allongement de la période). Détail : [docs/REVUE-ACCES.md](docs/REVUE-ACCES.md
 Les **RH** expriment un **souhait** à l'arrivée d'un salarié, depuis le formulaire d'entrée : elles cochent une catégorie (par exemple
 « PC portable avec pavé numérique », « Smartphone Apple ») et, si la catégorie en propose, précisent la **gamme** (Standard ou Haut de
 gamme pour un PC ; Normal, Pro ou XL pour un smartphone Apple). Elles ne choisissent **pas** le matériel définitif : l'**informatique**
-retient le matériel exact selon le stock, le prépare puis le remet. Les RH n'ont **pas accès** à la page Besoins (ni au suivi).
+retient le matériel exact selon le stock, le prépare puis le remet. Sur la page **Besoins**, limitée à leur périmètre, les RH ajoutent un besoin
+oublié, le corrigent ou l'annulent **tant qu'il est en demande** ; la prise en charge et le solde restent à l'informatique, et les RH ne voient
+ni le compte informatique qui traite ni la remise.
 
 - **Un besoin** : un salarié, une catégorie (liste du Paramétrage : les RH ne créent pas de catégories), une **gamme** facultative parmi celles
   de la catégorie, une quantité, des précisions courtes et une date souhaitée (par défaut, la date d'arrivée).

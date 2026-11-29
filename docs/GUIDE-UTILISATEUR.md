@@ -18,7 +18,7 @@ partis et l'anonymisation des anciens tickets se font par une **purge RGPD** enc
 | Rôle | Pour qui | Ce qu'il peut faire |
 |---|---|---|
 | **informatique** | l'équipe informatique | tout : matériel, remises, restitutions, signatures, **tickets et statistiques de tickets**, entités, import, paramétrage, comptes (dont comptes portail salariés), stockage, sauvegarde, RGPD, journal d'audit |
-| **rh** | le service RH | entrées et départs des salariés, **souhaits de matériel** à l'entrée (sans la page Besoins), accès applicatifs, décisions de la revue des accès ; lecture du reste (sans accès au module Tickets) |
+| **rh** | le service RH | entrées et départs des salariés, **souhaits de matériel** à l'entrée, puis ajout et correction sur la page **Besoins** de leur périmètre tant que l'informatique ne les a pas pris en charge, accès applicatifs, décisions de la revue des accès ; lecture du reste (sans accès au module Tickets) |
 | **lecture** | contrôle, direction | consulter et exporter, sans rien modifier (sans accès au module Tickets) |
 | **demandeur** | tout salarié actif | **portail salarié** uniquement : ouvrir et suivre **ses propres tickets** (*Mes tickets*), consulter **son matériel affecté** (*Mon matériel*), gérer *Mon compte* et consulter *À propos*. Aucun accès au reste de Kikan (refus par défaut) |
 
@@ -82,15 +82,28 @@ Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
    Les catégories et leurs gammes sont gérées par l'informatique (Paramétrage).
 
    ![Matériel souhaité et gamme, à l'entrée d'un salarié](captures/besoins-saisie-rh.png)
-3. **Ajouter**. **Modifier** corrige la fiche. Les RH n'ont pas de page Besoins : une erreur dans un souhait se signale à l'informatique, qui la corrige.
+3. **Ajouter**. **Modifier** corrige la fiche. Pour ajouter un besoin oublié ou corriger un souhait après la création, voir *Ajouter ou corriger les besoins d'un arrivant (RH)* ci-dessous.
 
 L'**acronyme** à trois lettres (proposé à partir du prénom et du nom, modifiable) sert à nommer les PDF du salarié.
 
 Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N affichés*, jusqu'à 500) : *Supprimer la sélection* affiche un récapitulatif avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD).
 
+#### Ajouter ou corriger les besoins d'un arrivant (RH)
+
+Depuis le **parcours d'arrivée** du salarié (bouton *Parcours* de la liste, ou *Saisir les besoins* dans la prochaine action), le lien
+**Ajouter ou corriger les besoins** ouvre la page **Besoins** filtrée sur cet arrivant, le salarié déjà choisi dans le formulaire
+(le bouton *Besoins* de la liste des salariés y mène aussi).
+
+- **Ajouter le besoin** : catégorie, gamme, quantité, date souhaitée (par défaut la date d'arrivée) et précisions facultatives.
+- **Modifier** et **Annuler** (en deux temps) restent possibles **tant que le besoin est en demande**. Dès que l'informatique l'a
+  pris en charge (« en préparation »), il n'est plus modifiable par les RH : demandez la correction à l'informatique.
+- Vous ne voyez que les besoins des salariés de **votre périmètre** ; ni le compte informatique qui les traite, ni la remise qui les solde.
+
+![Page Besoins vue par un compte RH, filtrée sur un arrivant](captures/besoins-rh.png)
+
 ### 5.2 Suivre les besoins de matériel (informatique)
 
-Page **Besoins** (informatique ; lecture seule pour le rôle lecture ; **pas d'accès pour les RH**) : un besoin passe par **demande**, **en préparation**, **satisfait** (ou **annulé**). La **gamme** souhaitée figure sous le matériel.
+Page **Besoins** (informatique ; lecture seule pour le rôle lecture ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **demande**, **en préparation**, **satisfait** (ou **annulé**). La **gamme** souhaitée figure sous le matériel.
 
 ![Besoins à traiter, avec la gamme souhaitée](captures/besoins-file-informatique.png)
 
