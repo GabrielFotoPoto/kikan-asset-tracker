@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.4.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.5.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -14,7 +14,8 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, `message` "Valeur hors referentiel : service") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). Envoyer seulement des codes lus dans le referentiel.
 - Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute (attendre une minute).
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
-- Confirmation humaine : a venir (lot 0c) pour les ecritures a risque ; aujourd'hui aucune route /v1 ne l'exige.
+- Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. Droits et perimetre = ceux du jeton ET de cette personne.
+- Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. `PUT /v1/users/{id_externe}` ou `PUT /v1/assets/{id_externe}` avec `?dry_run=true` renvoie `confirmation` (`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire `GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire.
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
@@ -33,17 +34,20 @@ Entrees (* = requis, =valeur par defaut) :
 
 Sorties (tous les champs sont presents ; ? = peut etre null) :
 - AssetOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:str, entite_code:str?
+- ChampRecapitulatif : champ:str, libelle:str, valeur:str?
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
+- ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
+- ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, reference:str?
 - DemandePosteDetailOut : id:int, libelle_propose:str, statut:en_attente|acceptee|refusee, cree_le:date-time, traite_le:date-time?, code_poste:str?, commentaire:str?
 - DemandePosteOut : id:int, statut:en_attente
 - ElementReferentiel : code:str, libelle:str, alias:[str]
 - LotOut : simulation:bool, resume:{str:int}, resultats:[ResultatElement]
-- MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str
+- MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str, usage:outil|assistant
 - NatureOut : code:str, libelle:str, signale_securite:bool
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
-- ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?
+- ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - TicketDetailOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?, commentaires:[CommentaireOut]
 - TicketEcritureOut : simulation:bool, resultat:cree|modifie|inchange, id:int?, reference:str?, id_externe:str, canal:str, demandeur_verifie:bool
 - TicketOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?
@@ -56,12 +60,13 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/assets | assets_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [AssetOut] | 401 403 422 429 : Lister le materiel du perimetre (pagine)
 - POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)
 - PUT /v1/assets/{id_externe} | assets_ecriture | ?dry_run:bool=false AssetPut | 200 ResultatElement | 401 403 422 429 : Creer ou mettre a jour un materiel (idempotent par id_externe)
-- GET /v1/me | tout jeton | - | 200 MeOut | 401 429 : Identite, droits et perimetre du jeton
+- GET /v1/confirmations/{confirmation_id} | tout jeton | - | 200 ConfirmationStatutOut | 401 404 422 429 : Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic). Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture.
+- GET /v1/me | tout jeton | - | 200 MeOut | 401 422 429 : Identite, droits et perimetre du jeton
 - POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
 - GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit)
 - GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
 - GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 : Lister les tickets du perimetre (pagine, filtres)
-- GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 429 : Natures de ticket actives
+- GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 : Natures de ticket actives
 - PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange.
 - GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 : Lire un ticket et ses commentaires
 - POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 : Ajouter un commentaire (interne : droit tickets_interne en plus)
@@ -77,6 +82,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - canal (TicketDetailOut, TicketOut) : portail, it, api, email
 - criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
 - niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
+- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, assets.creer, assets.modifier
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
 - statut (UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue

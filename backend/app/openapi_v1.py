@@ -36,6 +36,8 @@ DESCRIPTION = (
     "existence. Ecritures "
     "idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. "
     "Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). "
+    "Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation "
+    "unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. "
     "Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. "
     "Mode d'emploi : docs/API.md."
 )
@@ -83,7 +85,14 @@ REGLES_LLM = (
     "(attendre une minute).",
     "Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; "
     "les laisser a l'interface informatique.",
-    "Confirmation humaine : a venir (lot 0c) pour les ecritures a risque ; aujourd'hui aucune route /v1 ne l'exige.",
+    "Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation "
+    "emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. "
+    "Droits et perimetre = ceux du jeton ET de cette personne.",
+    "Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. "
+    "`PUT /v1/users/{id_externe}` ou `PUT /v1/assets/{id_externe}` avec `?dry_run=true` renvoie `confirmation` "
+    "(`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire "
+    "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "
+    "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )
@@ -153,7 +162,7 @@ def _objet(schemas: dict, nom: str, entree: bool) -> str:
 def _parametres(op: dict) -> str:
     morceaux = []
     for p in op.get("parameters", []):
-        if p.get("in") == "path":
+        if p.get("in") in ("path", "header"):   # en-tete X-Kikan-Delegation : decrit une fois dans les regles
             continue
         s = p.get("schema", {})
         defaut = f"={json.dumps(s['default'])}" if "default" in s else ""

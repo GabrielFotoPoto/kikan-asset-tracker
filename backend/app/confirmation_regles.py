@@ -1,0 +1,190 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Regles de la confirmation prouvee cote serveur (lot 0c-1) : fonctions pures, sans base de donnees.
+
+Un jeton "assistant" (confirmation_requise) agit pour une personne connectee qui lui a confie la conversation (delegation).
+Il ne fait que proposer : sa simulation enregistre une confirmation, et c'est le clic de cette personne, dans Kikan, qui
+ecrit. Ce module decide sans effet de bord : droits effectifs, empreinte du contenu, recapitulatif, verdict du clic.
+Teste par backend/tests/test_confirmation_regles.py ; le parcours complet est dans tests/confirmation_check.py.
+"""
+import dataclasses
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+DUREE_CONFIRMATION = timedelta(minutes=5)
+DUREE_DELEGATION = timedelta(minutes=30)
+CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
+
+ROLES_DELEGANTS = ("rh", "informatique")
+# Droits d'API derives du role du compte qui delegue (table versionnee, testee) : un assistant ne fait jamais plus que la
+# personne pour qui il agit. Le role informatique a tous les droits ; rh n'ecrit pas le materiel et ne voit pas les tickets.
+ROLE_DROITS = {
+    "informatique": frozenset({
+        "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
+        "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
+    }),
+    "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande"}),
+}
+
+STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
+MOTIFS_ANNULATION = ("remplacee", "delegation_terminee", "session_fermee", "empreinte_differente", "droit_retire",
+                     "perimetre_retire", "situation_modifiee")
+
+# Ecritures /v1 qu'un jeton assistant peut proposer (simulation obligatoire) : (methode, chemin de la route) -> genre.
+CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets"}
+# Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
+SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
+DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture"}
+
+OPERATIONS = {
+    "users.creer": "Creation d'un salarie",
+    "users.completer": "Completer une fiche salarie",
+    "assets.creer": "Creation d'un materiel",
+    "assets.modifier": "Modification d'un materiel",
+}
+CHAMPS = {
+    "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prenom"), ("matricule", "Matricule"),
+              ("email", "E-mail"), ("service", "Service"), ("code_poste", "Poste"), ("entite_code", "Entite"),
+              ("date_arrivee", "Date d'arrivee"), ("homonyme", "Si homonyme")),
+    "assets": (("id_externe", "Identifiant externe"), ("type", "Type"), ("marque", "Marque"), ("modele", "Modele"),
+               ("numero_serie", "Numero de serie"), ("identifiant_interne", "Identifiant interne"), ("entite_code", "Entite"),
+               ("date_achat", "Date d'achat"), ("fin_garantie", "Fin de garantie"),
+               ("echeance_renouvellement", "Echeance de renouvellement"), ("notes", "Notes")),
+}
+_VRAI = {"1", "true", "t", "on", "yes", "y"}
+
+
+def est_vrai(valeur: str | None) -> bool:
+    """Valeur vraie d'un parametre de requete (memes valeurs que FastAPI) ; absente ou autre = faux (refus par defaut)."""
+    return (valeur or "").strip().lower() in _VRAI
+
+
+def roles_de(texte: str | None) -> frozenset:
+    return frozenset(r for r in (texte or "").split(",") if r)
+
+
+def droits_effectifs(droits_jeton: str | set | frozenset, role: str | None, roles_delegants: str | None) -> frozenset:
+    """Droits du jeton inter droits du role du compte ; vide si ce role ne peut pas deleguer a ce jeton."""
+    jeton = set(droits_jeton.split(",")) if isinstance(droits_jeton, str) else set(droits_jeton)
+    if not role or role not in roles_de(roles_delegants) or role not in ROLES_DELEGANTS:
+        return frozenset()
+    return frozenset(jeton & ROLE_DROITS.get(role, frozenset()))
+
+
+def intersection_portee(a, b):
+    """Portee commune a deux portees (scope.Scope) : celle du jeton et celle du compte qui delegue."""
+    if a.globale:
+        return b
+    if b.globale:
+        return a
+    return dataclasses.replace(a, ids=frozenset(a.ids & b.ids), ancestors=frozenset(a.ancestors & b.ancestors))
+
+
+def operation_de(genre: str, resultat_simule: str) -> str:
+    if genre == "users":
+        return "users.creer" if resultat_simule == "cree" else "users.completer"
+    return "assets.creer" if resultat_simule == "cree" else "assets.modifier"
+
+
+def genre_de(operation: str) -> str:
+    return operation.split(".", 1)[0]
+
+
+def contenu_canonique(contenu: dict) -> str:
+    return json.dumps(contenu, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def empreinte(operation: str, cible: str, contenu: dict, version_contrat: str) -> str:
+    """SHA-256 du JSON canonique de l'operation, de sa cible, du contenu normalise et de la version du contrat /v1."""
+    canon = contenu_canonique({"operation": operation, "cible": cible, "contenu": contenu, "contrat": version_contrat})
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def forme_courte(empreinte_hex: str) -> str:
+    """Empreinte lisible par une personne (carte et journal) : 8 premiers et 4 derniers caracteres."""
+    return f"{empreinte_hex[:4]} {empreinte_hex[4:8]} ... {empreinte_hex[-4:]}"
+
+
+def numero(confirmation_id: str) -> str:
+    """Numero affiche (CNF-8F2C) : simple reperage, la securite repose sur l'identifiant complet et le compte."""
+    return "CNF-" + confirmation_id[:4].upper()
+
+
+def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> list[dict]:
+    """Tous les champs de l'operation, y compris ceux laisses vides (valeur null) ; avant = valeurs actuelles de la fiche liee
+    (carte de la personne seulement, jamais renvoyees a l'assistant)."""
+    lignes = []
+    for champ, libelle in CHAMPS[genre_de(operation)]:
+        valeur = contenu.get(champ)
+        ligne = {"champ": champ, "libelle": libelle, "valeur": None if valeur in (None, "") else str(valeur)}
+        if avant is not None:
+            ancien = avant.get(champ)
+            ligne["avant"] = None if ancien in (None, "") else str(ancien)
+        lignes.append(ligne)
+    return lignes
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Issue d'un clic : code HTTP, nouveau statut (None = inchange) et motif d'annulation eventuel."""
+    code: int
+    statut: str | None = None
+    motif: str | None = None
+
+
+OK = Verdict(200)
+
+
+def verdict_clic(*, statut: str, expire_le: datetime, maintenant: datetime, jti_confirmation: str, jti_session: str | None,
+                 delegation_active: bool, empreinte_stockee: str, empreinte_envoyee: str, empreinte_recalculee: str,
+                 droit_present: bool) -> Verdict:
+    """Controles du clic, dans l'ordre (le compte a deja ete verifie : sinon 404 sans rien changer).
+
+    409 deja traitee ; 410 expiree ; 409 + annulee si la session, la delegation ou l'empreinte ne correspondent plus ;
+    403 + annulee si le droit a ete retire. Le perimetre et le resultat de l'execution sont controles ensuite."""
+    if statut == "expiree":
+        return Verdict(410)
+    if statut != "en_attente":
+        return Verdict(409)
+    if maintenant >= expire_le:
+        return Verdict(410, "expiree")
+    if not jti_session or jti_session != jti_confirmation:
+        return Verdict(409, "annulee", "session_fermee")
+    if not delegation_active:
+        return Verdict(409, "annulee", "delegation_terminee")
+    if empreinte_envoyee != empreinte_stockee or empreinte_recalculee != empreinte_stockee:
+        return Verdict(409, "annulee", "empreinte_differente")
+    if not droit_present:
+        return Verdict(403, "annulee", "droit_retire")
+    return OK
+
+
+def verdict_execution(resultat_simule: str, resultat_reel: str, message: str | None) -> Verdict:
+    """Le resultat reel doit etre celui que la personne a vu (creation, completion...) ; sinon rien n'est ecrit."""
+    if resultat_reel == resultat_simule:
+        return OK
+    if resultat_reel == "refuse" and message and "hors perimetre" in message.lower():
+        return Verdict(404, "annulee", "perimetre_retire")
+    return Verdict(409, "annulee", "situation_modifiee")
+
+
+def statut_lu(statut: str, expire_le: datetime, maintenant: datetime) -> str:
+    """Statut a montrer : une confirmation en attente dont le delai est passe est expiree (meme avant la purge)."""
+    return "expiree" if statut == "en_attente" and maintenant >= expire_le else statut

@@ -37,6 +37,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 
 ```
 Authorization: Bearer kik_...
+X-Kikan-Delegation: kdg_...      (jeton assistant seulement, voir plus bas)
 ```
 
 ## Résultat par élément
@@ -58,7 +59,8 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 
 | Méthode et chemin | Droit | Rôle |
 |---|---|---|
-| `GET /v1/me` | tout jeton | Nom, système, droits, expiration et périmètre du jeton, version du contrat (`api_version`) |
+| `GET /v1/me` | tout jeton | Nom, système, droits, expiration et périmètre du jeton (effectifs pour un assistant), version du contrat (`api_version`), `usage` (`outil` ou `assistant`) |
+| `GET /v1/confirmations/{confirmation_id}` | tout jeton (assistant) | Statut d'une confirmation proposée par ce jeton dans cette conversation : `en_attente`, `validee` (avec `reference`), `refusee`, `expiree`, `annulee` (voir [Jeton assistant](#jeton-assistant-et-confirmation-humaine-contrat-150-lot-0c-1)) |
 | `GET /v1/assets?limit=100&offset=0` | `assets_lecture` | Matériel du périmètre (500 par page au plus) |
 | `PUT /v1/assets/{id_externe}` | `assets_ecriture` | Crée, lie ou met à jour un matériel |
 | `POST /v1/assets/_batch` | `assets_ecriture` | Idem, jusqu'à 100 matériels |
@@ -115,6 +117,96 @@ Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integr
 - réservée au rôle `informatique`, contrôlée côté serveur : `403` pour les autres rôles (même pour un jeton inconnu, pour ne pas révéler son existence), `401` pour tout jeton d'API (un jeton ne change ni son mode ni celui d'un autre : il n'ouvre que `/v1`), `404` pour un jeton inconnu, `409` pour un jeton révoqué ;
 - un changement est tracé dans le journal (`jeton_api_mode_modifie` : nom du jeton, ancien et nouveau mode ; jamais le jeton ni son empreinte) ; renvoyer le mode actuel ne change rien et n'écrit rien au journal ;
 - elle ne fait pas partie de `/v1` (exclusion `acces-machine` de `docs/api/couverture-v1.yml`) : le contrat `/v1` ne change pas. Le connecteur GLPI n'est pas concerné (il n'utilise pas de jeton). Bonne pratique d'un outil ou d'un assistant : lire `GET /v1/referentiels/{type}` et n'envoyer que des `code` qui y figurent.
+
+### Jeton assistant et confirmation humaine (contrat 1.5.0, lot 0c-1)
+
+Un **jeton assistant** sert à un assistant (un modèle de langage, un par profil : RH, informatique) qui agit **pour une personne
+connectée**. Il ne fait que **proposer** : toute écriture attend le **clic de cette personne dans Kikan**, sur une carte rendue par
+Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide jamais, même un jeton qui a tous les droits.
+
+**Usage du jeton** (`usage` dans la liste des jetons et dans `GET /v1/me`) :
+
+- `outil` (tous les jetons existants, défaut) : comportement inchangé, il écrit directement dans ses droits et son périmètre ;
+- `assistant` : choisi à la création (`"usage": "assistant", "roles_delegants": ["rh"]` dans `POST /integrations/tokens`) ou par
+  passage d'un outil existant (`PUT /integrations/tokens/{token_id}/usage`, corps `{"usage": "assistant", "roles_delegants": [...]}`,
+  rôle `informatique`, tracé `jeton_api_usage_modifie`). **Sens unique** : un assistant ne redevient jamais outil (`422`), ses rôles
+  ne s'élargissent pas (`409`) : créer un nouveau jeton. **Mode souple interdit** (`422`) : le passage impose le mode strict.
+  `roles_delegants` (`rh`, `informatique`) : rôles des personnes qui peuvent confier une conversation à ce jeton (un assistant RH
+  n'est pas utilisable par un compte informatique, et inversement).
+
+**Délégation de conversation.** La personne connectée confie la conversation au jeton : `POST /delegations` `{"token_id": 12}`
+(route interne, **session du navigateur seulement** : cookie de session et en-tête `X-Kikan-Request: 1` ; un jeton présenté en
+`Authorization` est refusé `401`, sans en-tête anti-CSRF `403`). Réponse `201 {"id", "delegation": "kdg_...", "expire_le"}` : le
+secret n'est montré qu'ici et Kikan n'en garde que l'empreinte. Durée : **30 minutes au plus**, jamais au-delà de la session ; la
+délégation cesse à la déconnexion, à la révocation des sessions du compte ou par « Mettre fin » (`POST /delegations/{id}/terminer`,
+`204`, ses confirmations en attente sont annulées). Un jeton qui n'est pas un assistant utilisable par ce rôle répond `404`, comme
+un jeton inconnu. Ce n'est pas le jeton de session de la personne (pas de « token passthrough ») et il ne sert à rien sans le jeton.
+
+**Appels `/v1` d'un jeton assistant** : chaque requête porte `Authorization: Bearer kik_...` **et** `X-Kikan-Delegation: kdg_...` ;
+sans délégation valide, de ce jeton, `401`. Les **droits effectifs** sont l'intersection des droits du jeton et de ceux du rôle de la
+personne (`rh` : `assets_lecture`, `users_lecture`, `users_ecriture`, `referentiels_lecture`, `postes_demande` ; `informatique` :
+tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
+`GET /v1/me` renvoie ces droits et ce périmètre effectifs.
+
+**Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par
+`confirmation_requise`. Seules deux écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}` et
+`PUT /v1/assets/{id_externe}`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
+refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables. Exception : `POST /v1/referentiels/postes/demandes`
+reste permis, car c'est déjà une demande que l'informatique valide.
+
+La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du résultat habituel, un objet `confirmation` :
+
+```json
+{"id_externe": "rh-0412", "resultat": "cree", "id": null,
+ "confirmation": {"id": "8f2c...", "statut": "en_attente", "operation": "users.creer",
+                  "empreinte": "3f9a1c42...d815", "expire_le": "2026-11-29T13:07:11",
+                  "recapitulatif": [{"champ": "nom", "libelle": "Nom", "valeur": "FICTIF"}, "..."]}}
+```
+
+- `operation` : `users.creer`, `users.completer`, `assets.creer` ou `assets.modifier` ;
+- `empreinte` : SHA-256 du JSON canonique de l'opération, de sa cible (`id_externe`), du contenu normalisé et de la version du
+  contrat ; la personne valide exactement ce contenu ;
+- **5 minutes** pour cliquer ; une nouvelle simulation de la même cible dans la même conversation **remplace** la précédente
+  (annulée, motif `remplacee`) ;
+- un résultat `inchange`, `conflit` ou `refuse` ne crée aucune confirmation.
+
+L'assistant dit à la personne de valider la carte dans Kikan, puis relit `GET /v1/confirmations/{id}` (même jeton, même délégation ;
+sinon `404`) : `statut` vaut `en_attente`, `validee` (avec `resultat` et `reference`, l'identifiant Kikan de l'élément écrit),
+`refusee` (décision de la personne), `expiree` ou `annulee` (`motif` : `remplacee`, `delegation_terminee`, `session_fermee`,
+`empreinte_differente`, `droit_retire`, `perimetre_retire`, `situation_modifiee`). Il n'apprend jamais qui a cliqué ni si la
+personne a signalé l'action. Une reprise après coupure relit ce statut (même `reference`) : jamais de seconde écriture.
+
+**Le clic** (routes internes de la personne, pour la carte de 0c-2 ; session seulement, aucun jeton d'API : `401`) :
+
+| Route | Rôle | Réponses |
+|---|---|---|
+| `GET /confirmations` | Liste « A valider » : ses propres confirmations en attente (opération, entité, assistant, heures ; **aucune donnée du salarié**) | `200` |
+| `GET /confirmations/compteur` | Badge : `{"en_attente": n, "delegations_actives": n}` | `200` |
+| `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |
+| `POST /confirmations/{id}/valider` | Clic, corps `{"empreinte": "<empreinte affichée>"}` ; renvoie le reçu (`reference`, `valide_par`, `valide_le`) | `200`, `401`, `403`, `404`, `409`, `410` |
+| `POST /confirmations/{id}/refuser` | Refus sans motif saisi ; `{"signaler": true}` = « Je n'ai pas demandé cette action » : alerte par e-mail à l'informatique | `200`, `403`, `404`, `409`, `410` |
+
+Au clic, Kikan verrouille la ligne (`SELECT ... FOR UPDATE`, usage unique) puis relit tout : compte = délégant (sinon `404`,
+identique à un identifiant inconnu, quel que soit le rôle, même informatique), même session (`jti`), délégation active,
+non expirée (`410`), non consommée (`409`), empreinte envoyée et recalculée identiques à celle stockée, droits du jeton et du rôle
+**maintenant** (`403` si retirés), puis exécute l'opération stockée en mode strict dans le périmètre commun **maintenant** (`404`
+hors périmètre) ; si le résultat n'est pas celui affiché (un matricule pris entre-temps, par exemple), rien n'est écrit (`409`).
+Sauf `409` « déjà traitée » et `410` sur une confirmation déjà expirée, chaque refus **annule** la confirmation (motif ci-dessus) :
+l'assistant doit la préparer à nouveau. Un second clic simultané attend le verrou puis reçoit `409` : une seule écriture.
+
+**Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
+depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou
+`api_assets_import` (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
+`confirmation_expiree`, `confirmation_annulee`, `confirmation_acces_refuse`, `delegation_creee`, `delegation_terminee`. Le détail
+ne contient que l'opération, l'empreinte courte, la référence et des comptes, jamais une valeur saisie ni un nom de salarié.
+`GET /audit` accepte `confirme_par=<compte>` et `confirmees=true` (seulement les lignes confirmées). Un champ `confirme_par`
+envoyé par une brique dans un corps `/v1` est refusé (`422`).
+
+**Données (RGPD).** Le contenu d'une confirmation (identité du futur salarié, par exemple) n'existe que tant qu'elle est en
+attente : il est **effacé** à la validation, au refus, à l'annulation et à l'expiration (planificateur toutes les 5 minutes, et à
+la lecture) ; la ligne restante (opération, `id_externe`, empreinte, statut, référence, comptes) est supprimée **24 heures** après
+sa création, les délégations 24 heures après leur expiration. La purge RGPD d'un salarié n'a rien à effacer ici. La suppression
+d'un compte ou d'un jeton supprime ses délégations et confirmations.
 
 ### Tickets (`/v1/tickets*`)
 
@@ -181,7 +273,7 @@ et les erreurs documentées (`401`, `403`, dont le refus d'écriture sur un tick
 Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contient ni serveur, ni exemple, ni adresse, et il est
 **joint à chaque version GitHub**.
 
-- **Version du contrat** : `info.version` du fichier (aujourd'hui `1.0.0`), aussi renvoyée par `GET /v1/me` (`api_version`). Elle
+- **Version du contrat** : `info.version` du fichier (aujourd'hui `1.5.0`), aussi renvoyée par `GET /v1/me` (`api_version`). Elle
   est distincte de la version de l'application et suit le versionnement sémantique : version **majeure** pour une rupture (champ
   retiré, type changé, route retirée), **mineure** pour un ajout compatible, **corrective** pour la documentation seule.
   La constante est `API_V1_VERSION` dans `backend/app/routers/api_v1.py`.
@@ -204,8 +296,8 @@ Il est **généré depuis le code**, ne décrit que les chemins `/v1`, ne contie
   au contrat.
 - **Guide compact pour LLM** : [`docs/api/guide-llm-v1.md`](api/guide-llm-v1.md), dérivé du même contrat par
   `docker exec -i kikan-api python - --guide < scripts/export_openapi_v1.py > docs/api/guide-llm-v1.md`. Il donne en tête les
-  règles transverses (jeton, périmètre et `404`, `dry_run`, `id_externe` idempotent, erreurs, tickets de sécurité, confirmation
-  humaine à venir, routes exclues), puis chaque objet une fois, puis **une ligne par route** (méthode, chemin, droit, entrée,
+  règles transverses (jeton, périmètre et `404`, `dry_run`, `id_externe` idempotent, erreurs, tickets de sécurité, jeton
+  assistant et confirmation humaine, routes exclues), puis chaque objet une fois, puis **une ligne par route** (méthode, chemin, droit, entrée,
   sortie, codes d'erreur, rôle) et les valeurs possibles. À donner à un assistant à la place du contrat complet : environ
   **2 000 tokens au lieu d'environ 20 000** (estimation : caractères divisés par 4, affichée par le test). `tests/openapi_v1_check.py`
   échoue s'il n'est pas à jour (« relancez l'export »), s'il manque une route, un droit ou une règle, ou s'il dépasse 20 % du

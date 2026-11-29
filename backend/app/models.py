@@ -517,6 +517,11 @@ class ApiToken(SQLModel, table=True):
     # Mode strict : une valeur hors referentiel (service, type) est refusee au lieu d'etre ajoutee a la liste. Faux pour les jetons
     # d'avant la migration 0031 ; vrai par defaut a la creation d'un jeton neuf (routers/integrations.py).
     mode_strict: bool = False
+    # Usage "assistant" (lot 0c) : toute ecriture attend le clic de la personne qui a delegue la conversation (confirmation
+    # prouvee cote serveur). Faux pour les jetons d'avant la migration 0034 (usage "outil", aucune rupture) ; passage
+    # outil -> assistant possible, jamais l'inverse. roles_delegants : roles autorises a confier une conversation (rh, informatique).
+    confirmation_requise: bool = False
+    roles_delegants: Optional[str] = Field(default=None, max_length=50)
     expire_le: date
     actif: bool = True
     cree_par: Optional[str] = None
@@ -606,6 +611,8 @@ class AuditLog(SQLModel, table=True):
     status: Optional[int] = None
     ip: Optional[str] = None
     detail: Optional[str] = None
+    # Ecriture confirmee (lot 0c) : compte qui a clique, rempli uniquement par Kikan depuis la session ; actor = api:<jeton>.
+    confirme_par: Optional[str] = Field(default=None, index=True)
 
 
 # --- Gestion de tickets native (lot G1) ---
@@ -731,3 +738,51 @@ class Attachment(SQLModel, table=True):
         default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True),
     )
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+# --- Confirmation prouvee cote serveur (lot 0c) ---
+
+class ApiDelegation(SQLModel, table=True):
+    """Delegation d'une conversation a un jeton assistant : liee au compte, a sa session (jti, version de session) et a un
+    seul jeton. Le secret (en-tete X-Kikan-Delegation) n'est stocke que sous forme d'empreinte SHA-256. 30 minutes au plus,
+    jamais au-dela de la session ; terminee par la personne, la deconnexion ou l'expiration. Purgee 24 h apres expiration."""
+    __tablename__ = "api_delegations"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    secret_hash: str = Field(index=True, unique=True, max_length=64)
+    token_id: int = Field(sa_column=Column(Integer, ForeignKey("api_tokens.id", ondelete="CASCADE"), index=True, nullable=False))
+    account_id: int = Field(sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="CASCADE"), index=True, nullable=False))
+    jti: str = Field(max_length=64)
+    token_epoch: int = 0
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    expire_le: NaiveDatetime = Field(index=True)
+    terminee_le: Optional[NaiveDatetime] = None
+
+
+class Confirmation(SQLModel, table=True):
+    """Ecriture proposee par un jeton assistant, en attente du clic de la personne qui a delegue la conversation.
+
+    Identifiant aleatoire (128 bits). contenu : operation normalisee (peut contenir des donnees de salarie), efface des que la
+    confirmation n'est plus en attente ; le reste (operation, cible = id_externe, empreinte, statut, reference) ne contient
+    aucune donnee personnelle. Ligne purgee 24 h apres sa creation (confirmations.purger).
+    statut : en_attente | validee | refusee | expiree | annulee (motif : remplacee, delegation_terminee, session_fermee,
+    empreinte_differente, droit_retire, perimetre_retire, situation_modifiee)."""
+    __tablename__ = "confirmations"
+    id: str = Field(primary_key=True, max_length=32)
+    token_id: int = Field(sa_column=Column(Integer, ForeignKey("api_tokens.id", ondelete="CASCADE"), index=True, nullable=False))
+    delegation_id: int = Field(sa_column=Column(Integer, ForeignKey("api_delegations.id", ondelete="CASCADE"), index=True, nullable=False))
+    account_id: int = Field(sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="CASCADE"), index=True, nullable=False))
+    jti: str = Field(max_length=64)
+    operation: str = Field(max_length=40)
+    cible: str = Field(max_length=100)
+    entite_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("entite.id", ondelete="SET NULL"), index=True, nullable=True))
+    contenu: Optional[dict] = Field(default=None, sa_column=Column(JSON))
+    empreinte: str = Field(max_length=64)
+    version_contrat: str = Field(max_length=20)
+    statut: str = Field(default="en_attente", index=True, max_length=16)
+    motif: Optional[str] = Field(default=None, max_length=30)
+    resultat: Optional[str] = Field(default=None, max_length=16)
+    reference: Optional[str] = Field(default=None, max_length=50)
+    cree_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
+    expire_le: NaiveDatetime
+    termine_le: Optional[NaiveDatetime] = None
