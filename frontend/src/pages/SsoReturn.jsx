@@ -31,7 +31,7 @@ export default function SsoReturn({ onLogin }) {
     done.current = true;
     const ticket = new URLSearchParams(window.location.search).get("ticket");
     window.history.replaceState(null, "", "/sso");  // le ticket ne reste pas dans l'historique
-    if (!ticket) { setErr("Connexion Microsoft 365 incomplete."); return; }
+    if (!ticket) { setErr("Connexion Microsoft 365 incomplète."); return; }
     api.post("/auth/sso/exchange", { ticket })
       .then((res) => {
         setSession(true);
@@ -48,7 +48,7 @@ export default function SsoReturn({ onLogin }) {
         {err ? (
           <>
             <MessageErreur>{err}</MessageErreur>
-            <a href="/">Retour a la connexion</a>
+            <a href="/">Retour à la connexion</a>
           </>
         ) : <p className="muted">Connexion en cours...</p>}
       </div>

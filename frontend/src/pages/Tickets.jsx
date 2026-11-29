@@ -201,13 +201,13 @@ export default function Tickets() {
             <div style={{ fontSize: 22, fontWeight: 700 }}>{compteurs.en_attente}</div>
           </div>
           <div className="card" style={{ flex: "1 1 150px", marginBottom: 0 }}>
-            <div className="muted">Securite a qualifier</div>
+            <div className="muted">Sécurité à qualifier</div>
             <div style={{ fontSize: 22, fontWeight: 700, color: compteurs.securite_a_qualifier ? "var(--danger)" : "inherit" }}>
               {compteurs.securite_a_qualifier}
             </div>
           </div>
           <div className="card" style={{ flex: "1 1 150px", marginBottom: 0 }}>
-            <div className="muted">Delai cible depasse</div>
+            <div className="muted">Délai cible dépassé</div>
             <div style={{ fontSize: 22, fontWeight: 700, color: compteurs.hors_delai ? "var(--warn)" : "inherit" }}>
               {compteurs.hors_delai}
             </div>
@@ -218,19 +218,19 @@ export default function Tickets() {
       {showForm && (
         <div className="card">
           <h2>Nouveau ticket (saisie informatique)</h2>
-          <p className="muted">Ne saisissez ni mot de passe ni donnee personnelle non necessaire.</p>
+          <p className="muted">Ne saisissez ni mot de passe ni donnée personnelle non nécessaire.</p>
           <form className="grid" onSubmit={submit}>
             <label>Nature
               <select value={form.nature_code} onChange={(e) => onNatureChange(e.target.value)} required>
                 {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
               </select>
             </label>
-            <label>Criticite
+            <label>Criticité
               <select value={form.criticite} onChange={(e) => setForm({ ...form, criticite: e.target.value })}>
                 {Object.entries(CRITICITE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
-            <label>Salarie (optionnel, vide = ticket interne IT)
+            <label>Salarié (optionnel, vide = ticket interne IT)
               <select value={form.user_id} onChange={(e) => onUserChange(e.target.value)}>
                 <option value="">- Aucun (interne IT) -</option>
                 {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom} {u.matricule ? `(${u.matricule})` : ""}</option>)}
@@ -238,10 +238,10 @@ export default function Tickets() {
             </label>
             <label>
               {form.user_id
-                ? (form.materiel_hors_affectation ? "Materiel concerne (tout le parc - hors affectation)" : "Materiel concerne (affecte a ce salarie)")
-                : "Materiel concerne (optionnel - tout le parc)"}
+                ? (form.materiel_hors_affectation ? "Matériel concerné (tout le parc - hors affectation)" : "Matériel concerné (affecté à ce salarié)")
+                : "Matériel concerné (optionnel - tout le parc)"}
               <select value={form.asset_id} onChange={(e) => setForm({ ...form, asset_id: e.target.value })}>
-                <option value="">- Aucun materiel -</option>
+                <option value="">- Aucun matériel -</option>
                 {assetsVisibles.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.identifiant_interne || a.numero_serie || `#${a.id}`} - {a.marque} {a.modele}
@@ -263,7 +263,7 @@ export default function Tickets() {
                     }));
                   }}
                 />
-                Autre materiel (hors affectation : materiel rendu, en preparation, perte/vol ou partage)
+                Autre matériel (hors affectation : matériel rendu, en préparation, perte/vol ou partage)
               </label>
             )}
             <label style={{ gridColumn: "1 / -1" }}>Titre
@@ -274,10 +274,10 @@ export default function Tickets() {
             </label>
             <label className="check" style={{ gridColumn: "1 / -1" }}>
               <input type="checkbox" checked={form.signaler_securite} onChange={(e) => setForm({ ...form, signaler_securite: e.target.checked })} />
-              Signaler comme evenement de securite
+              Signaler comme événement de sécurité
             </label>
             <div className="row" style={{ gridColumn: "1 / -1" }}>
-              <button type="submit">Creer le ticket</button>
+              <button type="submit">Créer le ticket</button>
               <button type="button" className="ghost" onClick={() => setShowForm(false)}>Annuler</button>
             </div>
           </form>
@@ -294,18 +294,18 @@ export default function Tickets() {
             <option value="">Toutes les natures</option>
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
           </select>
-          <select value={criticite} aria-label="Filtrer par criticite" onChange={(e) => setCriticite(e.target.value)}>
-            <option value="">Toutes les criticites</option>
+          <select value={criticite} aria-label="Filtrer par criticité" onChange={(e) => setCriticite(e.target.value)}>
+            <option value="">Toutes les criticités</option>
             {Object.entries(CRITICITE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={securite} aria-label="Filtrer par securite" onChange={(e) => setSecurite(e.target.value)}>
-            <option value="">Securite : tous</option>
-            <option value="signale">A qualifier (signale)</option>
+          <select value={securite} aria-label="Filtrer par sécurité" onChange={(e) => setSecurite(e.target.value)}>
+            <option value="">Sécurité : tous</option>
+            <option value="signale">À qualifier (signalé)</option>
             <option value="incident">Incident</option>
             <option value="sans_suite">Sans suite</option>
             <option value="aucun">Ordinaires</option>
           </select>
-          <input type="search" value={q} aria-label="Rechercher un ticket" onChange={(e) => setQ(e.target.value)} placeholder="Rechercher ref, titre, salarie..." />
+          <input type="search" value={q} aria-label="Rechercher un ticket" onChange={(e) => setQ(e.target.value)} placeholder="Rechercher ref, titre, salarié..." />
         </div>
 
         {loading ? <Loading /> : items.length === 0 ? <Empty message="Aucun ticket ne correspond aux filtres." /> : (
@@ -313,12 +313,12 @@ export default function Tickets() {
             <table>
               <thead>
                 <tr>
-                  <th>Reference</th>
+                  <th>Référence</th>
                   <th>Titre & Nature</th>
-                  <th>Salarie / Materiel</th>
-                  <th>Criticite</th>
+                  <th>Salarié / Matériel</th>
+                  <th>Criticité</th>
                   <th>Statut</th>
-                  <th>Securite</th>
+                  <th>Sécurité</th>
                 </tr>
               </thead>
               <tbody>
@@ -327,7 +327,7 @@ export default function Tickets() {
                     <td><Link to={`/tickets/${t.id}`}><strong>{t.reference}</strong></Link></td>
                     <td>
                       <div><Link to={`/tickets/${t.id}`}>{t.titre}</Link></div>
-                      <div className="muted">{t.nature_libelle} - {libelleCanalTicket(t.canal)}{!t.demandeur_verifie ? " (non verifie)" : ""}</div>
+                      <div className="muted">{t.nature_libelle} - {libelleCanalTicket(t.canal)}{!t.demandeur_verifie ? " (non vérifié)" : ""}</div>
                     </td>
                     <td>
                       <div>{t.user_nom || <span className="muted">Interne IT</span>}</div>
@@ -343,7 +343,7 @@ export default function Tickets() {
                         <span className={`badge ${t.statut === "resolu" || t.statut === "ferme" ? "ok" : t.statut === "en_attente" ? "warn" : ""}`}>
                           {STATUT_LABELS[t.statut] || t.statut}
                         </span>
-                        {t.hors_delai && <span className="badge warn">Hors delai</span>}
+                        {t.hors_delai && <span className="badge warn">Hors délai</span>}
                       </div>
                     </td>
                     <td>

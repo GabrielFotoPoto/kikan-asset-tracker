@@ -33,11 +33,11 @@ const CRITICITES = [
 ];
 
 const SOUS_CAT_LABELS = {
-  phishing: "Phishing / hameconnage",
-  perte_vol_materiel: "Perte ou vol de materiel",
-  malware: "Malware / rancongiciel",
-  acces_non_autorise: "Acces non autorise",
-  fuite_donnees: "Fuite de donnees",
+  phishing: "Phishing / hameçonnage",
+  perte_vol_materiel: "Perte ou vol de matériel",
+  malware: "Malware / rançongiciel",
+  acces_non_autorise: "Accès non autorisé",
+  fuite_donnees: "Fuite de données",
   autre: "Autre",
 };
 
@@ -107,13 +107,13 @@ function StatsTickets({ entites }) {
   const filtres = (
     <div className="card">
       <div className="row">
-        <label>Filiale / entite (sous-entites incluses)
+        <label>Filiale / entité (sous-entités incluses)
           <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
             <option value="">toutes</option>
             {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
           </select>
         </label>
-        <label>Periode : du
+        <label>Période : du
           <input type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
         </label>
         <label>au
@@ -125,7 +125,7 @@ function StatsTickets({ entites }) {
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
           </select>
         </label>
-        <label>Criticite
+        <label>Criticité
           <select value={criticite} onChange={(e) => setCriticite(e.target.value)}>
             <option value="">toutes</option>
             {CRITICITES.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
@@ -138,7 +138,7 @@ function StatsTickets({ entites }) {
         <button onClick={() => dl("xlsx")}>Exporter Excel</button>
       </div>
       <p className="muted">
-        Indicateurs agreges strictement sans donnee nominative (reserve au role informatique). Le stock ouvert decrit l'instant present.
+        Indicateurs agrégés strictement sans donnée nominative (réservé au rôle informatique). Le stock ouvert décrit l'instant présent.
       </p>
     </div>
   );
@@ -156,7 +156,7 @@ function StatsTickets({ entites }) {
   const stockCrit = CRITICITES.map(([k, lbl]) => ({ label: lbl, count: a.stock_ouvert.par_criticite[k] || 0 }));
   const stockAnc = [
     { label: "Moins de 24 h", count: a.stock_ouvert.par_anciennete.moins_24h || 0 },
-    { label: "1 a 7 jours", count: a.stock_ouvert.par_anciennete["1_7j"] || 0 },
+    { label: "1 à 7 jours", count: a.stock_ouvert.par_anciennete["1_7j"] || 0 },
     { label: "Plus de 7 jours", count: a.stock_ouvert.par_anciennete.plus_7j || 0 },
   ];
 
@@ -166,32 +166,32 @@ function StatsTickets({ entites }) {
       {filtres}
 
       <div className="tiles">
-        <div className="card tile"><div className="n">{a.crees}</div><div className="l">Tickets crees</div></div>
-        <div className="card tile"><div className="n">{a.resolus}</div><div className="l">Tickets resolus</div></div>
+        <div className="card tile"><div className="n">{a.crees}</div><div className="l">Tickets créés</div></div>
+        <div className="card tile"><div className="n">{a.resolus}</div><div className="l">Tickets résolus</div></div>
         <div className="card tile"><div className="n">{a.stock_ouvert.total}</div><div className="l">Stock ouvert actuel</div></div>
-        <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net median</div></div>
+        <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net médian</div></div>
       </div>
 
       <div className="card">
-        <h2>1. Activite et backlog</h2>
+        <h2>1. Activité et backlog</h2>
         <p className="muted">
-          Fermes : {a.fermes} - Annules : {a.annules} - Stock ouvert : {a.stock_ouvert.total}
+          Fermés : {a.fermes} - Annulés : {a.annules} - Stock ouvert : {a.stock_ouvert.total}
         </p>
         <div className="row" style={{ alignItems: "flex-start" }}>
           <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
-            <h3>Stock ouvert par criticite</h3>
+            <h3>Stock ouvert par criticité</h3>
             <Bars items={stockCrit} value="count" label={(i) => i.label} />
           </div>
           <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
-            <h3>Stock ouvert par anciennete</h3>
+            <h3>Stock ouvert par ancienneté</h3>
             <Bars items={stockAnc} value="count" label={(i) => i.label} />
           </div>
         </div>
         {a.evolution_mensuelle.length > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h3>Evolution mensuelle</h3>
+            <h3>Évolution mensuelle</h3>
             <table>
-              <thead><tr><th>Mois</th><th>Crees</th><th>Resolus</th></tr></thead>
+              <thead><tr><th>Mois</th><th>Créés</th><th>Résolus</th></tr></thead>
               <tbody>
                 {a.evolution_mensuelle.map((m) => (
                   <tr key={m.mois}><td>{m.mois}</td><td>{m.crees}</td><td>{m.resolus}</td></tr>
@@ -202,31 +202,31 @@ function StatsTickets({ entites }) {
         )}
         {a.par_canal.length > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h3>Repartition par canal</h3>
+            <h3>Répartition par canal</h3>
             <Bars items={a.par_canal} value="count" label={(i) => libelleCanalTicket(i.canal)} />
           </div>
         )}
       </div>
 
       <div className="card">
-        <h2>2. Reactivite et qualite</h2>
+        <h2>2. Réactivité et qualité</h2>
         <div className="tiles">
-          <div className="card tile"><div className="n">{fmtH(r.mtta_heures.mediane)}</div><div className="l">MTTA mediane (moy. {fmtH(r.mtta_heures.moyenne)})</div></div>
-          <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net median (moy. {fmtH(r.mttr_heures.moyenne)})</div></div>
-          <div className="card tile"><div className="n">{r.reouvertures.taux_pourcent}%</div><div className="l">Reouvertures ({r.reouvertures.tickets_reouverts} / {r.reouvertures.tickets_resolus})</div></div>
+          <div className="card tile"><div className="n">{fmtH(r.mtta_heures.mediane)}</div><div className="l">MTTA médiane (moy. {fmtH(r.mtta_heures.moyenne)})</div></div>
+          <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net médian (moy. {fmtH(r.mttr_heures.moyenne)})</div></div>
+          <div className="card tile"><div className="n">{r.reouvertures.taux_pourcent}%</div><div className="l">Réouvertures ({r.reouvertures.tickets_reouverts} / {r.reouvertures.tickets_resolus})</div></div>
         </div>
       </div>
 
       <div className="card">
-        <h2>3. Fiabilite du parc materiel</h2>
-        <h3>Repartition par nature</h3>
-        {f.par_nature.length === 0 ? <p className="muted">Aucun ticket sur la periode.</p> : (
+        <h2>3. Fiabilité du parc matériel</h2>
+        <h3>Répartition par nature</h3>
+        {f.par_nature.length === 0 ? <p className="muted">Aucun ticket sur la période.</p> : (
           <Bars items={f.par_nature} value="count" label={(i) => i.libelle} />
         )}
-        <h3 style={{ marginTop: 14 }}>Modeles les plus touches (pannes materiel)</h3>
-        {f.top_materiels.length === 0 ? <p className="muted">Aucune panne materiel sur la periode.</p> : (
+        <h3 style={{ marginTop: 14 }}>Modèles les plus touchés (pannes matériel)</h3>
+        {f.top_materiels.length === 0 ? <p className="muted">Aucune panne matériel sur la période.</p> : (
           <table>
-            <thead><tr><th>Type</th><th>Marque</th><th>Modele</th><th>Incidents</th><th>Parc</th><th>Taux</th></tr></thead>
+            <thead><tr><th>Type</th><th>Marque</th><th>Modèle</th><th>Incidents</th><th>Parc</th><th>Taux</th></tr></thead>
             <tbody>
               {f.top_materiels.map((m, idx) => (
                 <tr key={idx}>
@@ -241,19 +241,19 @@ function StatsTickets({ entites }) {
       </div>
 
       <div className="card">
-        <h2>4. Pilotage securite</h2>
+        <h2>4. Pilotage sécurité</h2>
         <div className="tiles">
-          <div className="card tile"><div className="n">{sec.signales_total}</div><div className="l">Signales (dem. {sec.par_origine.demandeur} / IT {sec.par_origine.informatique})</div></div>
+          <div className="card tile"><div className="n">{sec.signales_total}</div><div className="l">Signalés (dem. {sec.par_origine.demandeur} / IT {sec.par_origine.informatique})</div></div>
           <div className="card tile"><div className="n">{sec.escalades_incident}</div><div className="l">Escalades en incident</div></div>
           <div className="card tile"><div className="n">{sec.taux_sans_suite_pourcent}%</div><div className="l">Classes sans suite ({sec.classes_sans_suite})</div></div>
           <div className="card tile"><div className="n">{sec.violations_potentielles}</div><div className="l">Violations potentielles</div></div>
         </div>
         <p className="muted">
-          Delai moyen de qualification : {fmtH(sec.qualification_moyenne_heures)} - Retrogradations : {sec.retrogradations}
+          Délai moyen de qualification : {fmtH(sec.qualification_moyenne_heures)} - Rétrogradations : {sec.retrogradations}
         </p>
         {sec.par_sous_categorie.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <h3>Repartition par sous-categorie</h3>
+            <h3>Répartition par sous-catégorie</h3>
             <Bars items={sec.par_sous_categorie} value="count" label={(i) => SOUS_CAT_LABELS[i.sous_categorie] || i.sous_categorie} />
           </div>
         )}
@@ -304,7 +304,7 @@ export default function Stats() {
 
   const tabBar = isIt && (
     <div className="row" style={{ marginBottom: 14 }}>
-      <button className={tab === "parc" ? "" : "ghost"} onClick={() => switchTab("parc")}>Parc materiel</button>
+      <button className={tab === "parc" ? "" : "ghost"} onClick={() => switchTab("parc")}>Parc matériel</button>
       <button className={tab === "tickets" ? "" : "ghost"} onClick={() => switchTab("tickets")}>Tickets</button>
     </div>
   );
@@ -322,26 +322,26 @@ export default function Stats() {
   const filtres = (
     <div className="card">
       <div className="row">
-        <label>Filiale / entite (sous-entites incluses)
+        <label>Filiale / entité (sous-entités incluses)
           <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
             <option value="">toutes</option>
             {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
           </select>
         </label>
-        <label>Periode : du
+        <label>Période : du
           <input type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
         </label>
         <label>au
           <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
         </label>
-        {(du || au) && <button className="ghost" onClick={() => { setDu(""); setAu(""); }}>Effacer la periode</button>}
+        {(du || au) && <button className="ghost" onClick={() => { setDu(""); setAu(""); }}>Effacer la période</button>}
         <button onClick={() => dl("csv")}>Exporter CSV</button>
         <button onClick={() => dl("xlsx")}>Exporter Excel</button>
         <button onClick={() => dl("pdf")}>Exporter PDF</button>
       </div>
       <p className="muted">
-        Les repartitions decrivent le parc a ce jour ; la periode porte sur les mouvements (remises, restitutions, achats)
-        et sur la fenetre des renouvellements (sans periode : 12 mois a partir d'aujourd'hui).
+        Les répartitions décrivent le parc à ce jour ; la période porte sur les mouvements (remises, restitutions, achats)
+        et sur la fenêtre des renouvellements (sans période : 12 mois à partir d'aujourd'hui).
       </p>
     </div>
   );
@@ -361,18 +361,18 @@ export default function Stats() {
       {filtres}
       <div className="tiles">
         <div className="card tile"><div className="n">{s.actifs_total}</div><div className="l">Actifs au total</div></div>
-        <div className="card tile"><div className="n">{s.taux_equipement.pourcentage}%</div><div className="l">Salaries actifs equipes</div></div>
-        <div className="card tile"><div className="n">{s.age_moyen_annees ?? "-"}</div><div className="l">Age moyen du parc (ans)</div></div>
+        <div className="card tile"><div className="n">{s.taux_equipement.pourcentage}%</div><div className="l">Salariés actifs équipés</div></div>
+        <div className="card tile"><div className="n">{s.age_moyen_annees ?? "-"}</div><div className="l">Âge moyen du parc (ans)</div></div>
         <div className="card tile"><div className="n">{ren.count}</div><div className="l">Renouvellements du {ren.du} au {ren.au}</div></div>
       </div>
 
       {mv && (
         <div className="card">
-          <h2>Mouvements de la periode</h2>
-          <p>{mv.remis} materiel(s) remis - {mv.restitues} restitue(s) - {mv.achetes} achete(s)</p>
+          <h2>Mouvements de la période</h2>
+          <p>{mv.remis} matériel(s) remis - {mv.restitues} restitué(s) - {mv.achetes} acheté(s)</p>
           {mv.par_mois.length > 0 && (
             <table>
-              <thead><tr><th>Mois</th><th>Remis</th><th>Restitues</th><th>Achetes</th></tr></thead>
+              <thead><tr><th>Mois</th><th>Remis</th><th>Restitués</th><th>Achetés</th></tr></thead>
               <tbody>
                 {mv.par_mois.map((m) => (
                   <tr key={m.mois}><td>{m.mois}</td><td>{m.remis}</td><td>{m.restitues}</td><td>{m.achetes}</td></tr>
@@ -384,19 +384,19 @@ export default function Stats() {
       )}
 
       <div className="card">
-        <h2>Modeles les plus distribues</h2>
-        {s.top_modeles.length === 0 ? <p className="muted">Aucun actif affecte.</p> :
+        <h2>Modèles les plus distribués</h2>
+        {s.top_modeles.length === 0 ? <p className="muted">Aucun actif affecté.</p> :
           <Bars items={s.top_modeles} value="count" label={(i) => `${i.type} ${i.marque} ${i.modele}`} />}
       </div>
 
       <div className="card">
-        <h2>Repartition par entite</h2>
+        <h2>Répartition par entité</h2>
         {s.par_entite.length === 0 ? <p className="muted">-</p> :
           <Bars items={s.par_entite} value="count" label={(i) => i.entite} />}
       </div>
 
       <div className="card">
-        <h2>Repartition par service</h2>
+        <h2>Répartition par service</h2>
         {s.par_service.length === 0 ? <p className="muted">-</p> :
           <Bars items={s.par_service} value="count" label={(i) => i.service} />}
       </div>
@@ -405,7 +405,7 @@ export default function Stats() {
         <h2>Renouvellements du {ren.du} au {ren.au}</h2>
         {ren.count === 0 ? <p className="muted">Aucun.</p> : (
           <table>
-            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>Echeance</th></tr></thead>
+            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modèle</th><th>Échéance</th></tr></thead>
             <tbody>
               {ren.items.map((r) => (
                 <tr key={r.id}>

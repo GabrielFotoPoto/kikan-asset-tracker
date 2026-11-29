@@ -26,12 +26,12 @@ import { ErrorState, Loading } from "../components/State.jsx";
 
 // Parcours d'arrivee d'un salarie : les cinq etapes, de la fiche RH a la remise signee et aux acces. Meme vue pour les
 // RH (qui suivent) et l'informatique (qui agit) ; l'avancement est calcule par le serveur (GET /arrivee/{id}).
-const STATUTS_BESOIN = { demande: "Demande", en_preparation: "En preparation", satisfait: "Satisfait", annule: "Annule" };
+const STATUTS_BESOIN = { demande: "Demande", en_preparation: "En préparation", satisfait: "Satisfait", annule: "Annulé" };
 const ACTIONS = {
   besoins: "Saisir les besoins",
-  preparation: "Preparer le materiel",
+  preparation: "Préparer le matériel",
   remise: "Ouvrir la remise",
-  acces: "Accorder les acces",
+  acces: "Accorder les accès",
 };
 
 export default function Arrivant() {
@@ -47,8 +47,8 @@ export default function Arrivant() {
   };
   useEffect(() => { setData(null); load(); }, [id]);
 
-  if (err) return <div><h1>Parcours d'arrivee</h1><ErrorState message={err} onRetry={load} /></div>;
-  if (!data) return <div><h1>Parcours d'arrivee</h1><Loading label="Chargement du parcours" /></div>;
+  if (err) return <div><h1>Parcours d'arrivée</h1><ErrorState message={err} onRetry={load} /></div>;
+  if (!data) return <div><h1>Parcours d'arrivée</h1><Loading label="Chargement du parcours" /></div>;
 
   const s = data.salarie;
 
@@ -56,9 +56,9 @@ export default function Arrivant() {
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
         <div>
-          <h1 style={{ marginBottom: 4 }}>Arrivee de {s.prenom} {s.nom}</h1>
+          <h1 style={{ marginBottom: 4 }}>Arrivée de {s.prenom} {s.nom}</h1>
           <p className="muted" style={{ margin: 0 }}>
-            {[s.matricule && `Matricule ${s.matricule}`, s.service, s.date_arrivee && `arrive le ${s.date_arrivee}`].filter(Boolean).join(" - ")}
+            {[s.matricule && `Matricule ${s.matricule}`, s.service, s.date_arrivee && `arrivé le ${s.date_arrivee}`].filter(Boolean).join(" - ")}
           </p>
         </div>
         <PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
@@ -68,8 +68,8 @@ export default function Arrivant() {
 
       <div className="deux-colonnes">
         <div className="card">
-          <h2>Materiel demande</h2>
-          {data.besoins.length === 0 ? <p className="muted">Aucun besoin saisi pour ce salarie.</p> : (
+          <h2>Matériel demandé</h2>
+          {data.besoins.length === 0 ? <p className="muted">Aucun besoin saisi pour ce salarié.</p> : (
             <ul className="liste-simple">
               {data.besoins.map((b) => (
                 <li key={b.id}>
@@ -91,7 +91,7 @@ export default function Arrivant() {
         role={user.role}
         libellesBouton={ACTIONS}
         onNaviguer={navigate}
-        texteTermine="remise signee et acces accordes."
+        texteTermine="remise signée et accès accordés."
       />
     </div>
   );

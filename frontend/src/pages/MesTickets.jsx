@@ -106,7 +106,7 @@ export default function MesTickets() {
       {showForm && (
         <div className="card">
           <h2>Ouvrir un ticket</h2>
-          <p className="muted">Ne saisissez jamais de mot de passe ni de donnee personnelle non necessaire.</p>
+          <p className="muted">Ne saisissez jamais de mot de passe ni de donnée personnelle non nécessaire.</p>
           <form className="grid" onSubmit={submit}>
             <label>Nature de la demande
               <select value={form.nature_code} onChange={(e) => onNatureChange(e.target.value)} required>
@@ -121,9 +121,9 @@ export default function MesTickets() {
                 <option value="critique">Critique</option>
               </select>
             </label>
-            <label style={{ gridColumn: "1 / -1" }}>Materiel concerne (vos actifs affectes)
+            <label style={{ gridColumn: "1 / -1" }}>Matériel concerné (vos actifs affectés)
               <select value={form.asset_id} onChange={(e) => setForm({ ...form, asset_id: e.target.value })}>
-                <option value="">- Aucun materiel specifique -</option>
+                <option value="">- Aucun matériel spécifique -</option>
                 {materiel.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.type} - {a.marque} {a.modele} ({a.identifiant_interne || a.numero_serie || `#${a.id}`})
@@ -140,11 +140,11 @@ export default function MesTickets() {
             <label className="check" style={{ gridColumn: "1 / -1" }}>
               <input type="checkbox" checked={form.signaler_securite}
                 onChange={(e) => setForm({ ...form, signaler_securite: e.target.checked })} />
-              Cela concerne un evenement de securite (phishing, perte/vol, acces suspect...)
+              Cela concerne un événement de sécurité (phishing, perte/vol, accès suspect...)
             </label>
             {form.signaler_securite && (
               <div className="card warn" style={{ gridColumn: "1 / -1", marginBottom: 0 }}>
-                En cas d'urgence critique (perte/vol immediat ou suspicion de compromission), appelez directement l'astreinte informatique. Ne collez aucun mot de passe.
+                En cas d'urgence critique (perte/vol immédiat ou suspicion de compromission), appelez directement l'astreinte informatique. Ne collez aucun mot de passe.
               </div>
             )}
             <div className="row" style={{ gridColumn: "1 / -1" }}>
@@ -160,7 +160,7 @@ export default function MesTickets() {
           <div className="table-scroll">
             <table>
               <thead>
-                <tr><th>Reference</th><th>Objet</th><th>Statut</th><th>Derniere mise a jour</th></tr>
+                <tr><th>Référence</th><th>Objet</th><th>Statut</th><th>Dernière mise à jour</th></tr>
               </thead>
               <tbody>
                 {items.map((t) => (
@@ -170,7 +170,7 @@ export default function MesTickets() {
                       <div><Link to={`/mes-tickets/${t.id}`}>{t.titre}</Link></div>
                       <div className="muted">
                         {t.nature_libelle}
-                        {t.signalement_securite && <span className="badge" style={{ marginLeft: 6 }}>Signalement de securite pris en compte</span>}
+                        {t.signalement_securite && <span className="badge" style={{ marginLeft: 6 }}>Signalement de sécurité pris en compte</span>}
                       </div>
                     </td>
                     <td><span className={`badge ${t.statut === "resolu" || t.statut === "ferme" ? "ok" : t.statut === "en_attente" ? "warn" : ""}`}>{libelleStatutTicket(t.statut)}</span></td>

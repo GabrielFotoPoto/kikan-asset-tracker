@@ -29,9 +29,9 @@ import { MOTIFS_NON_RESTITUTION, formaterQuand, libelleMotif } from "../parcours
 // Parcours de depart d'un salarie (SPEC.md 6.3bis) : parcours calcule par GET /parcours/depart/{id}.
 // Voie d'exception : constat de non-restitution (informatique) et cloture sans materiel (RH/informatique).
 const ACTIONS_DEPART = {
-  depart: "Declarer le depart",
+  depart: "Déclarer le départ",
   restitution: "Restituer et signer",
-  sorti: "Cloturer le depart",
+  sorti: "Clôturer le départ",
 };
 
 export default function DepartParcours() {
@@ -89,8 +89,8 @@ export default function DepartParcours() {
     }
   }, [clotureOpen]);
 
-  if (err) return <div><h1>Parcours de depart</h1><ErrorState message={err} onRetry={load} /></div>;
-  if (!data) return <div><h1>Parcours de depart</h1><Loading label="Chargement du parcours" /></div>;
+  if (err) return <div><h1>Parcours de départ</h1><ErrorState message={err} onRetry={load} /></div>;
+  if (!data) return <div><h1>Parcours de départ</h1><Loading label="Chargement du parcours" /></div>;
 
   const s = data.salarie;
   const mats = data.materiel_a_recuperer || [];
@@ -166,9 +166,9 @@ export default function DepartParcours() {
     <div>
       <div className="row entete-parcours">
         <div>
-          <h1 className="mb4">Depart de {s.prenom} {s.nom}</h1>
+          <h1 className="mb4">Départ de {s.prenom} {s.nom}</h1>
           <p className="muted m0">
-            {[s.service, s.date_sortie ? `sortie prevue le ${formaterDate(s.date_sortie)}` : "aucune date de sortie declaree", `statut ${s.statut}`].filter(Boolean).join(" - ")}
+            {[s.service, s.date_sortie ? `sortie prévue le ${formaterDate(s.date_sortie)}` : "aucune date de sortie déclarée", `statut ${s.statut}`].filter(Boolean).join(" - ")}
           </p>
         </div>
         <PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} reserves={data.reserves} action={data.prochaine_action} />
@@ -186,14 +186,14 @@ export default function DepartParcours() {
             if (e.key === "Escape" && !busyCloture) fermerCloture();
           }}
         >
-          <h2 id="titre-cloture">Cloturer le depart de {s.prenom} {s.nom} ?</h2>
+          <h2 id="titre-cloture">Clôturer le départ de {s.prenom} {s.nom} ?</h2>
           <p className="muted constat-bloc">
-            Ce salarie ne detient plus aucun materiel. La cloture passera definitivement son statut a Sorti.
+            Ce salarié ne détient plus aucun matériel. La clôture passera définitivement son statut à Sorti.
           </p>
           {errCloture && <p className="err constat-bloc" role="alert">{errCloture}</p>}
           <div className="row">
             <button type="button" onClick={validerCloture} disabled={busyCloture} aria-busy={busyCloture}>
-              {busyCloture ? "Cloture en cours..." : "Confirmer la cloture"}
+              {busyCloture ? "Clôture en cours..." : "Confirmer la clôture"}
             </button>
             <button type="button" className="ghost" onClick={fermerCloture} disabled={busyCloture}>
               Annuler
@@ -214,12 +214,12 @@ export default function DepartParcours() {
         >
           <h2 id="titre-constat">Constat de non-restitution (informatique seule)</h2>
           <p className="muted constat-bloc">
-            Action exceptionnelle constatee pour un salarie parti avec du materiel qui ne sera pas recupere. L'actif passe au statut non restitue et sort des renouvellements.
+            Action exceptionnelle constatée pour un salarié parti avec du matériel qui ne sera pas récupéré. L'actif passe au statut non restitué et sort des renouvellements.
           </p>
 
           <form onSubmit={validerConstat}>
             <div className="constat-bloc">
-              <strong>Selectionner les materiels non restitues :</strong>
+              <strong>Sélectionner les matériels non restitués :</strong>
               <div className="constat-actifs">
                 {mats.map((a) => (
                   <label key={a.id} className="constat-choix">
@@ -256,12 +256,12 @@ export default function DepartParcours() {
 
             <div className="warn constat-bloc">
               <p className="m0">
-                <strong>Recapitulatif :</strong> {selAssets.size} materiel(s) selectionne(s).
+                <strong>Récapitulatif :</strong> {selAssets.size} matériel(s) sélectionné(s).
                 {selAssets.size === 0
-                  ? " Cochez au moins un materiel a constater non restitue."
+                  ? " Cochez au moins un matériel à constater non restitué."
                   : selAssets.size === mats.length
-                  ? " Tous les materiels etant traites, le salarie passera automatiquement au statut Sorti avec reserve."
-                  : " Il restera du materiel affecte a ce salarie."}
+                  ? " Tous les matériels étant traités, le salarié passera automatiquement au statut Sorti avec réserve."
+                  : " Il restera du matériel affecté à ce salarié."}
               </p>
             </div>
 
@@ -273,7 +273,7 @@ export default function DepartParcours() {
                 onChange={(e) => setConfirmeConstat(e.target.checked)}
               />
               <span>
-                Je confirme le constat d'impossibilite de restitution pour ce(s) materiel(s). Cette action est irreversible et consignee au journal d'audit.
+                Je confirme le constat d'impossibilité de restitution pour ce(s) matériel(s). Cette action est irréversible et consignée au journal d'audit.
               </span>
             </label>
 
@@ -294,7 +294,7 @@ export default function DepartParcours() {
       <div className="deux-colonnes">
         <div className="card">
           <div className="row entete-carte">
-            <h2 className="m0">Materiel a recuperer ({mats.length})</h2>
+            <h2 className="m0">Matériel à récupérer ({mats.length})</h2>
             {peutConstater && !constatOpen && (
               <button type="button" className="ghost btn-petit" ref={btnConstatRef} onClick={ouvrirConstat}>
                 Constater une non-restitution...
@@ -303,7 +303,7 @@ export default function DepartParcours() {
           </div>
 
           {mats.length === 0 ? (
-            <p className="muted mt8">Aucun materiel actuellement detenu par ce salarie.</p>
+            <p className="muted mt8">Aucun matériel actuellement détenu par ce salarié.</p>
           ) : (
             <ul className="liste-simple mt8">
               {mats.map((a) => (
@@ -320,7 +320,7 @@ export default function DepartParcours() {
 
           {user.role === "informatique" && nr.length > 0 && (
             <div className="bloc-non-restitues">
-              <h3>Materiel(s) non restitue(s) ({nr.length})</h3>
+              <h3>Matériel(s) non restitué(s) ({nr.length})</h3>
               <ul className="liste-simple">
                 {nr.map((a) => (
                   <li key={a.id}>
@@ -330,7 +330,7 @@ export default function DepartParcours() {
                       <span className="muted">{` - Motif : ${libelleMotif(a.motif)}`}</span>
                       {a.constate_le ? <span className="muted">{` (${formaterQuand(a.constate_le)})`}</span> : null}
                     </span>
-                    <span className="badge warn">non restitue</span>
+                    <span className="badge warn">non restitué</span>
                   </li>
                 ))}
               </ul>
@@ -340,11 +340,11 @@ export default function DepartParcours() {
           <p className="muted mt12 m0">
             {data.acces_restants > 0 ? (
               <>
-                <strong>{data.acces_restants} acces applicatif(s) actif(s)</strong> a retirer (etape informative) -{" "}
-                <Link to="/acces">ouvrir Acces applicatifs</Link>.
+                <strong>{data.acces_restants} accès applicatif(s) actif(s)</strong> à retirer (étape informative) -{" "}
+                <Link to="/acces">ouvrir Accès applicatifs</Link>.
               </>
             ) : (
-              "Aucun acces applicatif actif."
+              "Aucun accès applicatif actif."
             )}
           </p>
         </div>
@@ -362,7 +362,7 @@ export default function DepartParcours() {
           }
         }}
         reserves={data.reserves}
-        texteTermine="materiel restitue et salarie sorti."
+        texteTermine="matériel restitué et salarié sorti."
       />
     </div>
   );

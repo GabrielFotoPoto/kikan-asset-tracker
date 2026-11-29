@@ -26,7 +26,7 @@ import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty } from "../components/State.jsx";
 
-const STATUTS = { demande: "Demande", en_preparation: "En preparation", satisfait: "Satisfait", annule: "Annule" };
+const STATUTS = { demande: "Demande", en_preparation: "En préparation", satisfait: "Satisfait", annule: "Annulé" };
 const BADGE = { demande: "badge", en_preparation: "badge", satisfait: "badge ok", annule: "badge bad" };
 const empty = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", date_souhaitee: "" };
 const row = { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 };
@@ -70,10 +70,10 @@ export default function Besoins() {
       commentaire: form.commentaire || null, date_souhaitee: form.date_souhaitee || null,
     };
     if (editing) {
-      run(async () => { await api.put(`/besoins/${editing}`, payload); setEditing(null); setForm({ ...empty, user_id: forUser }); }, "Besoin modifie.");
+      run(async () => { await api.put(`/besoins/${editing}`, payload); setEditing(null); setForm({ ...empty, user_id: forUser }); }, "Besoin modifié.");
     } else {
-      if (!form.user_id || !form.type) { setErr("Choisissez un salarie et un type de materiel."); return; }
-      run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...empty, user_id: form.user_id }); }, "Besoin enregistre.");
+      if (!form.user_id || !form.type) { setErr("Choisissez un salarié et un type de matériel."); return; }
+      run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...empty, user_id: form.user_id }); }, "Besoin enregistré.");
     }
   };
 
@@ -88,28 +88,28 @@ export default function Besoins() {
 
   return (
     <div>
-      <h1>Besoins de materiel</h1>
+      <h1>Besoins de matériel</h1>
       <p className="muted">
-        Les RH expriment un souhait a l'arrivee d'un salarie (categorie de materiel et gamme) depuis le formulaire d'entree ou ici, et peuvent
-        le corriger ou l'annuler tant qu'il est en demande ; l'informatique choisit le materiel precis, le prepare puis le remet depuis la
+        Les RH expriment un souhait à l'arrivée d'un salarié (catégorie de matériel et gamme) depuis le formulaire d'entrée ou ici, et peuvent
+        le corriger ou l'annuler tant qu'il est en demande ; l'informatique choisit le matériel précis, le prépare puis le remet depuis la
         page Remises, ce qui solde automatiquement le besoin.
       </p>
       <Feedback err={err} msg={msg} />
 
       {writable && (
         <div className="card">
-          <h2>{editing ? "Modifier un besoin" : "Declarer un besoin"}</h2>
+          <h2>{editing ? "Modifier un besoin" : "Déclarer un besoin"}</h2>
           <form onSubmit={submit}>
             <div className="grid">
-              <label>Salarie
+              <label>Salarié
                 <select value={form.user_id} disabled={!!editing} onChange={(e) => setForm({ ...form, user_id: e.target.value })}>
                   <option value="">-</option>
                   {users.filter((u) => u.statut !== "sorti").map((u) => (
-                    <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.statut === "prevu" ? " (arrivee prevue)" : ""}</option>
+                    <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.statut === "prevu" ? " (arrivée prévue)" : ""}</option>
                   ))}
                 </select>
               </label>
-              <label>Type de materiel
+              <label>Type de matériel
                 <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, gamme: "" })}>
                   <option value="">-</option>
                   {choix.map((c) => <option key={c.nom} value={c.nom}>{c.nom}</option>)}
@@ -118,20 +118,20 @@ export default function Besoins() {
               {gammes.length > 0 && (
                 <label>Gamme
                   <select value={form.gamme} onChange={(e) => setForm({ ...form, gamme: e.target.value })}>
-                    <option value="">Non precisee</option>
+                    <option value="">Non précisée</option>
                     {gammes.map((g) => <option key={g} value={g}>{g}</option>)}
                   </select>
                 </label>
               )}
-              <label>Quantite
+              <label>Quantité
                 <input type="number" min="1" max="20" value={form.quantite} onChange={(e) => setForm({ ...form, quantite: e.target.value })} />
               </label>
-              <label>Date souhaitee {selectedUser?.date_arrivee && !form.date_souhaitee && <span className="muted">(par defaut : arrivee le {selectedUser.date_arrivee})</span>}
+              <label>Date souhaitée {selectedUser?.date_arrivee && !form.date_souhaitee && <span className="muted">(par défaut : arrivée le {selectedUser.date_arrivee})</span>}
                 <input type="date" value={form.date_souhaitee} onChange={(e) => setForm({ ...form, date_souhaitee: e.target.value })} />
               </label>
             </div>
-            <label>Precisions (facultatif, 200 caracteres)
-              <input value={form.commentaire} maxLength={200} onChange={(e) => setForm({ ...form, commentaire: e.target.value })} placeholder="ex. avec double ecran" />
+            <label>Précisions (facultatif, 200 caractères)
+              <input value={form.commentaire} maxLength={200} onChange={(e) => setForm({ ...form, commentaire: e.target.value })} placeholder="ex. avec double écran" />
             </label>
             <div className="row" style={{ marginTop: 10 }}>
               <button type="submit">{editing ? "Enregistrer" : "Ajouter le besoin"}</button>
@@ -145,16 +145,16 @@ export default function Besoins() {
         <div className="row" style={{ marginBottom: 10 }}>
           <label style={row}>Afficher :
             <select style={{ width: "auto" }} value={filtre} onChange={(e) => setFiltre(e.target.value)}>
-              <option value="ouverts">A traiter (demande, en preparation)</option>
+              <option value="ouverts">À traiter (demande, en préparation)</option>
               <option value="">Tous</option>
               {Object.entries(STATUTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </label>
-          {forUser && <button className="ghost" onClick={() => setForUser("")}>Voir tous les salaries</button>}
+          {forUser && <button className="ghost" onClick={() => setForUser("")}>Voir tous les salariés</button>}
         </div>
-        {items.length === 0 ? <Empty title="Aucun besoin pour ce filtre" hint="Les demandes de materiel saisies par les RH apparaitront ici." /> : (
+        {items.length === 0 ? <Empty title="Aucun besoin pour ce filtre" hint="Les demandes de matériel saisies par les RH apparaîtront ici." /> : (
           <table>
-            <thead><tr><th>Salarie</th><th>Arrivee</th><th>Materiel</th><th>Souhaite le</th><th>Precisions</th><th>Statut</th>{writable && <th></th>}</tr></thead>
+            <thead><tr><th>Salarié</th><th>Arrivée</th><th>Matériel</th><th>Souhaité le</th><th>Précisions</th><th>Statut</th>{writable && <th></th>}</tr></thead>
             <tbody>
               {items.map((b) => (
                 <tr key={b.id}>
@@ -171,13 +171,13 @@ export default function Besoins() {
                     <td>
                       <div className="row">
                         {peutCorriger(b, user.role) && <button className="ghost" onClick={() => startEdit(b)}>Modifier</button>}
-                        {it && b.statut === "demande" && <button className="ghost" onClick={() => statut(b, "en_preparation", "Besoin mis en preparation.")}>Prendre en charge</button>}
+                        {it && b.statut === "demande" && <button className="ghost" onClick={() => statut(b, "en_preparation", "Besoin mis en préparation.")}>Prendre en charge</button>}
                         {it && b.statut === "en_preparation" && <button className="ghost" onClick={() => statut(b, "demande", "Besoin remis en demande.")}>Remettre en demande</button>}
                         {it && b.statut !== "satisfait" && b.statut !== "annule" && (
-                          <button onClick={() => navigate(`/remises?user=${b.user_id}`)}>Remettre le materiel</button>
+                          <button onClick={() => navigate(`/remises?user=${b.user_id}`)}>Remettre le matériel</button>
                         )}
                         {peutAnnuler(b, user.role) && (
-                          <ConfirmButton confirmLabel="Confirmer l'annulation" onConfirm={() => statut(b, "annule", "Besoin annule.")}>Annuler</ConfirmButton>
+                          <ConfirmButton confirmLabel="Confirmer l'annulation" onConfirm={() => statut(b, "annule", "Besoin annulé.")}>Annuler</ConfirmButton>
                         )}
                       </div>
                     </td>

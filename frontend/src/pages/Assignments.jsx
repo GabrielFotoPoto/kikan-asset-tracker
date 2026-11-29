@@ -30,7 +30,7 @@ import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
 // Colonnes triables (salarie et remise sont calculees plus bas). Sans tri choisi : la remise la plus recente d'abord.
-const COLONNES = [["id", "#"], ["salarie", "Salarie"], ["statut", "Statut"], ["remise", "Remise (signature)"]];
+const COLONNES = [["id", "#"], ["salarie", "Salarié"], ["statut", "Statut"], ["remise", "Remise (signature)"]];
 
 export default function Assignments() {
   const navigate = useNavigate();
@@ -93,12 +93,12 @@ export default function Assignments() {
   const create = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    if (!userId || picked.length === 0) { setErr("Choisir un salarie et au moins un actif."); return; }
+    if (!userId || picked.length === 0) { setErr("Choisir un salarié et au moins un actif."); return; }
     try {
       const choix = charte === "none" ? { sans_charte: true } : charte === "auto" ? {} : { policy_id: Number(charte) };
       await api.post("/assignments", { user_id: Number(userId), asset_ids: picked, cree_par: "informatique", besoin_ids: besoinIds, ...choix });
       setUserId(""); setPicked([]); setCharte("auto");
-      setMsg(besoinIds.length ? `Affectation creee ; ${besoinIds.length} besoin(s) solde(s).` : "Affectation creee.");
+      setMsg(besoinIds.length ? `Affectation créée ; ${besoinIds.length} besoin(s) solde(s).` : "Affectation créée.");
       await load();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -108,7 +108,7 @@ export default function Assignments() {
 
   return (
     <div>
-      <h1>Remises de materiel</h1>
+      <h1>Remises de matériel</h1>
       <Feedback err={err} />
       {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
       <div role="status">{msg && <p className="muted">{msg}</p>}</div>
@@ -117,7 +117,7 @@ export default function Assignments() {
       <div className="card">
         <h2>Nouvelle remise</h2>
         <form onSubmit={create}>
-          <label style={{ maxWidth: 360 }}>Salarie
+          <label style={{ maxWidth: 360 }}>Salarié
             <select value={userId} onChange={(e) => setUserId(e.target.value)}>
               <option value="">-</option>
               {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}</option>)}
@@ -125,32 +125,32 @@ export default function Assignments() {
           </label>
           <label style={{ maxWidth: 360 }}>Charte jointe
             <select value={charte} onChange={(e) => setCharte(e.target.value)}>
-              <option value="auto">Automatique (charte applicable au salarie)</option>
+              <option value="auto">Automatique (charte applicable au salarié)</option>
               <option value="none">Aucune charte</option>
               {policies.map((p) => <option key={p.id} value={p.id}>{p.titre} {p.version} ({p.portee})</option>)}
             </select>
           </label>
           {charte === "auto" && userId && (
             <p className="muted" style={{ marginTop: 0 }}>
-              {applicable ? `Sera jointe : ${applicable.titre} ${applicable.version} (${applicable.portee}).` : "Aucune charte applicable a ce salarie."}
+              {applicable ? `Sera jointe : ${applicable.titre} ${applicable.version} (${applicable.portee}).` : "Aucune charte applicable à ce salarié."}
             </p>
           )}
           {besoins.length > 0 && (
             <div className="card" style={{ background: "var(--bg, #f4f6fa)" }}>
-              <strong>Besoins ouverts de ce salarie</strong>
-              <p className="muted" style={{ margin: "4px 0" }}>Les cases cochees seront soldees par cette remise.</p>
+              <strong>Besoins ouverts de ce salarié</strong>
+              <p className="muted" style={{ margin: "4px 0" }}>Les cases cochées seront soldées par cette remise.</p>
               {besoins.map((b) => (
                 <label key={b.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <input type="checkbox" checked={besoinIds.includes(b.id)}
                          onChange={() => setBesoinIds((p) => (p.includes(b.id) ? p.filter((x) => x !== b.id) : [...p, b.id]))} />
-                  {b.quantite} x {b.type}{b.gamme ? ` - gamme ${b.gamme}` : ""}{b.commentaire ? ` (${b.commentaire})` : ""}{b.date_souhaitee ? ` - souhaite le ${formaterDate(b.date_souhaitee)}` : ""}
+                  {b.quantite} x {b.type}{b.gamme ? ` - gamme ${b.gamme}` : ""}{b.commentaire ? ` (${b.commentaire})` : ""}{b.date_souhaitee ? ` - souhaité le ${formaterDate(b.date_souhaitee)}` : ""}
                 </label>
               ))}
             </div>
           )}
-          <p className="muted" style={{ marginBottom: 6 }}>Materiel en stock a remettre :</p>
+          <p className="muted" style={{ marginBottom: 6 }}>Matériel en stock à remettre :</p>
           <SelectionMateriel items={stock} choisis={picked} onBasculer={toggle} onVider={() => setPicked([])} />
-          <div style={{ marginTop: 12 }}><button type="submit">Creer l'affectation</button></div>
+          <div style={{ marginTop: 12 }}><button type="submit">Créer l'affectation</button></div>
         </form>
       </div>
       )}
@@ -169,16 +169,16 @@ export default function Assignments() {
                 <td>{userName(a.user_id)}</td>
                 <td>
                   <span className="badge">{a.statut}</span>
-                  {a.type === "echange" && <span className="badge ok" style={{ marginLeft: 6 }}>echange</span>}
+                  {a.type === "echange" && <span className="badge ok" style={{ marginLeft: 6 }}>échange</span>}
                   {a.type === "echange" && a.restitues.length > 0 && (
-                    <div className="muted">Restitue : {a.restitues.map((r) => `${r.type || ""} ${r.identifiant_interne || r.id}`.trim()).join(", ")}</div>
+                    <div className="muted">Restitué : {a.restitues.map((r) => `${r.type || ""} ${r.identifiant_interne || r.id}`.trim()).join(", ")}</div>
                   )}
                 </td>
-                <td>{a.date_signature ? formaterDateHeure(a.date_signature) : <span className="muted">non signee ({formaterDateHeure(a.date_remise)})</span>}</td>
+                <td>{a.date_signature ? formaterDateHeure(a.date_signature) : <span className="muted">non signée ({formaterDateHeure(a.date_remise)})</span>}</td>
                 <td>
                   <div className="row">
                     {writable && a.type !== "echange" && <button className="ghost" onClick={() => sign(a.id)}>Signer</button>}
-                    <button className="ghost" onClick={() => downloadFile(`/assignments/${a.id}/document${a.type === "echange" ? "?type=echange" : ""}`, `${a.type === "echange" ? "echange" : "remise"}_${a.id}.pdf`)}>PDF scelle</button>
+                    <button className="ghost" onClick={() => downloadFile(`/assignments/${a.id}/document${a.type === "echange" ? "?type=echange" : ""}`, `${a.type === "echange" ? "echange" : "remise"}_${a.id}.pdf`)}>PDF scellé</button>
                   </div>
                 </td>
               </tr>

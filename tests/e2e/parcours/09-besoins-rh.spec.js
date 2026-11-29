@@ -49,14 +49,14 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
 
     // Depuis la fiche d'arrivee, vers la page Besoins filtree sur l'arrivant.
     await vue.goto(`/arrivee/${ua.id}`);
-    await expect(vue.getByRole("heading", { name: `Arrivee de Dominique ${ua.nom}` })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: `Arrivée de Dominique ${ua.nom}` })).toBeVisible();
     await vue.getByRole("link", { name: "Ajouter ou corriger les besoins" }).click();
     await expect(vue).toHaveURL(new RegExp(`/besoins\\?user=${ua.id}$`));
-    await expect(vue.getByRole("heading", { name: "Declarer un besoin" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Déclarer un besoin" })).toBeVisible();
 
     // Ajout de deux besoins.
     for (const type of [CAT, CAT2]) {
-      await vue.getByLabel("Type de materiel").selectOption({ label: type });
+      await vue.getByLabel("Type de matériel").selectOption({ label: type });
       await vue.getByRole("button", { name: "Ajouter le besoin" }).click();
       await expect(vue.getByRole("row").filter({ hasText: type })).toBeVisible();
     }
@@ -64,12 +64,12 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
     // Correction : quantite 2.
     const ligne = vue.getByRole("row").filter({ hasText: CAT });
     await ligne.getByRole("button", { name: "Modifier" }).click();
-    await vue.getByLabel("Quantite").fill("2");
+    await vue.getByLabel("Quantité").fill("2");
     await vue.getByRole("button", { name: "Enregistrer" }).click();
-    await expect(vue.getByText("Besoin modifie.")).toBeVisible();
+    await expect(vue.getByText("Besoin modifié.")).toBeVisible();
     await expect(vue.getByRole("row").filter({ hasText: `2 x ${CAT}` })).toBeVisible();
     // Apres une correction, le formulaire garde l'arrivant choisi.
-    await expect(vue.locator("form").getByLabel("Salarie")).toHaveValue(String(ua.id));
+    await expect(vue.locator("form").getByLabel("Salarié")).toHaveValue(String(ua.id));
 
     // Vue RH de la page Besoins, a relire avant toute copie dans docs/captures (donnees fictives ; rechargee sans notifications).
     await vue.reload();
@@ -80,7 +80,7 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
     const ligne2 = vue.getByRole("row").filter({ hasText: CAT2 });
     await ligne2.getByRole("button", { name: "Annuler" }).click();
     await ligne2.getByRole("button", { name: "Confirmer l'annulation" }).click();
-    await expect(vue.getByText("Besoin annule.")).toBeVisible();
+    await expect(vue.getByText("Besoin annulé.")).toBeVisible();
     await expect(vue.getByRole("row").filter({ hasText: CAT2 })).toHaveCount(0);  // filtre par defaut : a traiter
 
     // Une fois pris en charge par l'informatique, le besoin n'est plus corrigeable par les RH.
@@ -88,7 +88,7 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
     await apiPost(page.request, `/besoins/${miens[0].id}/statut`, { statut: "en_preparation" });
     await vue.reload();
     const prise = vue.getByRole("row").filter({ hasText: CAT });
-    await expect(prise).toContainText("En preparation");
+    await expect(prise).toContainText("En préparation");
     await expect(prise.getByRole("button")).toHaveCount(0);
 
     // Hors perimetre : invisible dans la liste, 404 en ecriture comme un besoin inexistant.
@@ -102,7 +102,7 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
     const prendre = await vue.request.post(`/api/besoins/${miens[0].id}/statut`, { headers: ENTETES, data: { statut: "demande" } });
     expect(prendre.status(), "les RH ne changent pas le suivi").toBe(403);
     await vue.goto(`/arrivee/${ub.id}`);
-    await expect(vue.getByRole("heading", { name: `Arrivee de Dominique ${ub.nom}` })).toHaveCount(0);
+    await expect(vue.getByRole("heading", { name: `Arrivée de Dominique ${ub.nom}` })).toHaveCount(0);
   } finally {
     await contexte.close();
   }

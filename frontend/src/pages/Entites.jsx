@@ -52,10 +52,10 @@ export default function Entites() {
     try {
       if (editing) {
         await api.put(`/entites/${editing.id}`, payload);
-        setMsg(`Entite ${form.code} modifiee.`);
+        setMsg(`Entité ${form.code} modifiée.`);
       } else {
         await api.post("/entites", payload);
-        setMsg(`Entite ${form.code} ajoutee.`);
+        setMsg(`Entité ${form.code} ajoutée.`);
       }
       cancel();
       load();
@@ -66,7 +66,7 @@ export default function Entites() {
     setErr(null); setMsg(null);
     try {
       await api.del(`/entites/${x.id}`);
-      setMsg(`Entite ${x.code} supprimee.`);
+      setMsg(`Entité ${x.code} supprimée.`);
       if (editing && editing.id === x.id) cancel();
       load();
     } catch (ex) { setErr(errorText(ex)); }
@@ -76,7 +76,7 @@ export default function Entites() {
 
   return (
     <div>
-      <h1>Entites / filiales</h1>
+      <h1>Entités / filiales</h1>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
@@ -84,7 +84,7 @@ export default function Entites() {
         <form className="grid" onSubmit={submit}>
           <label>Code<input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
           <label>Nom<input value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} required /></label>
-          <label>Entite parente
+          <label>Entité parente
             <select value={form.code_parent} onChange={(e) => setForm({ ...form, code_parent: e.target.value })}>
               <option value="">- (aucune)</option>
               {parents.map((x) => <option key={x.id} value={x.code}>{x.code} - {x.nom}</option>)}
@@ -97,7 +97,7 @@ export default function Entites() {
           </div>
         </form>
         {editing && form.code !== editing.code && (
-          <p className="muted">Le code change : les entites filles suivent automatiquement.</p>
+          <p className="muted">Le code change : les entités filles suivent automatiquement.</p>
         )}
       </div>
       )}

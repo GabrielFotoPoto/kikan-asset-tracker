@@ -20,14 +20,14 @@ test.use({ storageState: { cookies: [], origins: [] } });
 test("sans session, une page protegee affiche le formulaire de connexion", async ({ page }) => {
   await page.goto("/parametres");
   await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Parametrage" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Paramétrage" })).toHaveCount(0);
 });
 
 test("un mauvais mot de passe est refuse sans ouvrir de session, avec un message annonce et juste", async ({ page }) => {
   const { username } = identifiantsAdmin();
   await seConnecter(page, { username, password: "pas-le-bon-mot-de-passe" });
   await expect(page.getByRole("alert")).toHaveText("Identifiant ou mot de passe incorrect.");
-  await expect(page.getByText(/session expiree/i)).toHaveCount(0);
+  await expect(page.getByText(/session expirée/i)).toHaveCount(0);
   await expect(page.getByLabel("Mot de passe")).toBeFocused();
   await expect(page.getByLabel("Mot de passe")).toHaveValue("");
   await expect(page.getByRole("heading", { name: "Tableau de bord" })).toHaveCount(0);
@@ -46,7 +46,7 @@ test("connexion puis deconnexion : la session est fermee cote serveur", async ({
   await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(200);
 
-  await page.getByRole("button", { name: "Se deconnecter" }).first().click();
+  await page.getByRole("button", { name: "Se déconnecter" }).first().click();
   await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
 });

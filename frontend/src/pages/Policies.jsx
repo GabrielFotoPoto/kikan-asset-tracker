@@ -76,7 +76,7 @@ export default function Policies() {
       if (entiteId) form.append("entite_id", entiteId);
       form.append("file", file);
       const p = await postForm("/policies", form);
-      setMsg(`Charte deposee : ${p.titre}, version ${p.version} (${p.portee}), ${p.nb_pages} page(s). Elle est maintenant jointe aux nouvelles remises.`);
+      setMsg(`Charte déposée : ${p.titre}, version ${p.version} (${p.portee}), ${p.nb_pages} page(s). Elle est maintenant jointe aux nouvelles remises.`);
       setFile(null);
       if (fileRef.current) fileRef.current.value = "";
       setPreview(p.id);
@@ -88,7 +88,7 @@ export default function Policies() {
     setErr(null); setMsg(null);
     try {
       await api.post(`/policies/${p.id}/archiver`, {});
-      setMsg(`Charte ${p.version} archivee (${p.portee}).`);
+      setMsg(`Charte ${p.version} archivée (${p.portee}).`);
       if (preview === p.id) setPreview(null);
       await load();
     } catch (ex) { setErr(errorText(ex)); }
@@ -101,20 +101,20 @@ export default function Policies() {
     <div>
       <h1>Chartes informatiques</h1>
       <p className="muted">
-        Une charte globale s'applique a toutes les entites ; une entite peut avoir la sienne. A la remise, la charte de
-        l'entite du salarie est jointe d'office (sinon celle de l'entite parente, sinon la charte globale). Pour mettre
-        a jour une charte, deposez simplement le nouveau fichier : l'ancienne version est archivee et conservee.
+        Une charte globale s'applique à toutes les entités ; une entité peut avoir la sienne. À la remise, la charte de
+        l'entité du salarié est jointe d'office (sinon celle de l'entité parente, sinon la charte globale). Pour mettre
+        à jour une charte, déposez simplement le nouveau fichier : l'ancienne version est archivée et conservée.
       </p>
       <Feedback err={err} msg={msg} />
 
       {writable && (
         <div className="card">
-          <h2>Deposer une charte</h2>
+          <h2>Déposer une charte</h2>
           <form className="grid" onSubmit={startUpload}>
-            <label>Portee
+            <label>Portée
               <select value={entiteId} onChange={(e) => { setEntiteId(e.target.value); setConfirm(null); }}>
-                <option value="">Globale (toutes les entites)</option>
-                {entites.map((x) => <option key={x.id} value={x.id}>Entite : {x.nom}</option>)}
+                <option value="">Globale (toutes les entités)</option>
+                {entites.map((x) => <option key={x.id} value={x.id}>Entité : {x.nom}</option>)}
               </select>
             </label>
             <label>Titre
@@ -125,14 +125,14 @@ export default function Policies() {
                      onChange={(e) => { setFile(e.target.files[0] || null); setConfirm(null); }} />
             </label>
             <div style={{ alignSelf: "end" }}>
-              <button type="submit" disabled={busy}>{busy ? "Depot en cours..." : "Deposer"}</button>
+              <button type="submit" disabled={busy}>{busy ? "Dépôt en cours..." : "Déposer"}</button>
             </div>
           </form>
           {confirm && (
             <div className="warn" style={{ marginTop: 12 }}>
               <p style={{ margin: "0 0 8px" }}>
-                La version <b>{confirm.version}</b> ({confirm.portee}) sera archivee et remplacee par ce nouveau fichier.
-                Les documents deja signes ne changent pas.
+                La version <b>{confirm.version}</b> ({confirm.portee}) sera archivée et remplacée par ce nouveau fichier.
+                Les documents déjà signés ne changent pas.
               </p>
               <div className="row">
                 <button onClick={send} disabled={busy}>Confirmer le remplacement</button>
@@ -144,12 +144,12 @@ export default function Policies() {
       )}
 
       <div className="card">
-        <h2>Chartes deposees</h2>
-        {items.length === 0 && <p className="muted">Aucune charte deposee : les remises sont signees sans charte.</p>}
+        <h2>Chartes déposées</h2>
+        {items.length === 0 && <p className="muted">Aucune charte déposée : les remises sont signées sans charte.</p>}
         {items.length > 0 && (
           <table>
             <thead>
-              <tr><th>Portee</th><th>Titre</th><th>Version</th><th>Statut</th><th>Format</th><th>Pages</th><th>Depot</th><th></th></tr>
+              <tr><th>Portée</th><th>Titre</th><th>Version</th><th>Statut</th><th>Format</th><th>Pages</th><th>Dépôt</th><th></th></tr>
             </thead>
             <tbody>
               {items.map((p) => (
@@ -157,14 +157,14 @@ export default function Policies() {
                   <td>{p.portee}</td>
                   <td>{p.titre}</td>
                   <td>{p.version}</td>
-                  <td><span className={p.statut === "active" ? "badge ok" : "badge"}>{p.statut === "active" ? "active" : "archivee"}</span></td>
+                  <td><span className={p.statut === "active" ? "badge ok" : "badge"}>{p.statut === "active" ? "active" : "archivée"}</span></td>
                   <td>{FORMATS[p.format_source] || p.format_source}</td>
                   <td>{p.nb_pages}</td>
                   <td>{(p.depose_le || "").slice(0, 10)} <span className="muted">{p.depose_par}</span></td>
                   <td>
                     <div className="row">
                       <button className="ghost" onClick={() => setPreview(preview === p.id ? null : p.id)}>
-                        {preview === p.id ? "Masquer" : "Apercu"}
+                        {preview === p.id ? "Masquer" : "Aperçu"}
                       </button>
                       <button className="ghost" onClick={() => downloadFile(`/policies/${p.id}/fichier`, `charte_${p.id}_${p.version}.pdf`)}>PDF</button>
                       <button className="ghost" onClick={() => downloadFile(`/policies/${p.id}/source`, p.source_nom || `charte_${p.id}`)}>Original</button>
@@ -180,19 +180,19 @@ export default function Policies() {
 
       {previewed && (
         <div className="card">
-          <h2>Apercu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))</h2>
+          <h2>Aperçu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))</h2>
           <p className="muted">Empreinte SHA-256 : {previewed.sha256}</p>
           <PolicyViewer policyId={previewed.id} nbPages={previewed.nb_pages} />
         </div>
       )}
 
       <div className="card">
-        <h2>Charte appliquee a chaque entite</h2>
+        <h2>Charte appliquée à chaque entité</h2>
         <table>
-          <thead><tr><th>Entite</th><th>Charte jointe a la remise</th></tr></thead>
+          <thead><tr><th>Entité</th><th>Charte jointe à la remise</th></tr></thead>
           <tbody>
             <tr>
-              <td><i>Sans entite</i></td>
+              <td><i>Sans entité</i></td>
               <td>{label(applied.global) || <span className="muted">Aucune</span>}</td>
             </tr>
             {entites.map((x) => (

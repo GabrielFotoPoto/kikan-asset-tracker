@@ -55,10 +55,10 @@ export default function Departures() {
   const declarer = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    if (!depId || !depDate) { setErr("Choisir un salarie et une date de sortie."); return; }
+    if (!depId || !depDate) { setErr("Choisir un salarié et une date de sortie."); return; }
     try {
       const r = await api.post(`/lifecycle/depart/${depId}`, { date_sortie: depDate });
-      setMsg(`Depart enregistre. Materiel a recuperer : ${r.materiel_a_recuperer.length}.`);
+      setMsg(`Départ enregistré. Matériel à récupérer : ${r.materiel_a_recuperer.length}.`);
       setDepId(""); setDepDate("");
       await load();
     } catch (ex) { setErr(ex.message); }
@@ -76,9 +76,9 @@ export default function Departures() {
 
       {writable && (
       <div className="card">
-        <h2>Declarer un depart</h2>
+        <h2>Déclarer un départ</h2>
         <form className="row" onSubmit={declarer}>
-          <label>Salarie
+          <label>Salarié
             <select value={depId} onChange={(e) => setDepId(e.target.value)}>
               <option value="">-</option>
               {actifs.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}</option>)}
@@ -87,18 +87,18 @@ export default function Departures() {
           <label>Date de sortie
             <input type="date" value={depDate} onChange={(e) => setDepDate(e.target.value)} />
           </label>
-          <div style={{ alignSelf: "end" }}><button type="submit">Enregistrer le depart</button></div>
+          <div style={{ alignSelf: "end" }}><button type="submit">Enregistrer le départ</button></div>
         </form>
       </div>
       )}
 
       <div className="card">
-        <h2>Departs en cours - materiel a recuperer</h2>
+        <h2>Départs en cours - matériel à récupérer</h2>
         {partants.length === 0 ? (
-          <Empty title="Aucun depart en cours" hint="Les departs declares apparaitront ici avec le materiel a recuperer." />
+          <Empty title="Aucun départ en cours" hint="Les départs déclarés apparaîtront ici avec le matériel à récupérer." />
         ) : (
           <table>
-            <thead><tr><th>Salarie</th><th>Date de sortie</th><th>Materiel detenu</th><th></th></tr></thead>
+            <thead><tr><th>Salarié</th><th>Date de sortie</th><th>Matériel détenu</th><th></th></tr></thead>
             <tbody>
               {partants.map((u) => {
                 const held = holdings[u.id] || [];

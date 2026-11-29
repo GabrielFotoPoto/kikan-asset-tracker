@@ -51,13 +51,13 @@ export default function ResetPassword() {
         <p className="muted" style={{ marginTop: 0 }}>Nouveau mot de passe</p>
         {done ? (
           <>
-            <p className="ok-msg">Mot de passe modifie : vous pouvez vous connecter.</p>
-            <a href="/">Aller a la connexion</a>
+            <p className="ok-msg">Mot de passe modifié : vous pouvez vous connecter.</p>
+            <a href="/">Aller à la connexion</a>
           </>
         ) : !token ? (
           <>
-            <p className="err">Lien incomplet. Refaites une demande depuis l'ecran de connexion.</p>
-            <a href="/">Retour a la connexion</a>
+            <p className="err">Lien incomplet. Refaites une demande depuis l'écran de connexion.</p>
+            <a href="/">Retour à la connexion</a>
           </>
         ) : (
           <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>

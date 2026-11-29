@@ -25,7 +25,7 @@ export function ligneChaine(chaine) {
   if (chaine.etat === "absente") return { texte: "absente", alerte: false };
   if (chaine.etat === "valide") {
     const n = Number(chaine.certificats) || 0;
-    return { texte: `presente (${n} certificat${n > 1 ? "s" : ""})`, alerte: false };
+    return { texte: `présente (${n} certificat${n > 1 ? "s" : ""})`, alerte: false };
   }
-  return { etiquette: "invalide", texte: chaine.message || "motif non precise", alerte: true };
+  return { etiquette: "invalide", texte: chaine.message || "motif non précisé", alerte: true };
 }

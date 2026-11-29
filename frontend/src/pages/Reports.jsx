@@ -41,11 +41,11 @@ export default function Reports() {
 
   return (
     <div>
-      <h1>Rapports - detentions a l'instant T</h1>
+      <h1>Rapports - détentions à l'instant T</h1>
       <Feedback err={err} />
       <div className="card">
         <div className="row">
-          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>Filiale / entite
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>Filiale / entité
             <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
               <option value="">toutes</option>
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
@@ -54,14 +54,14 @@ export default function Reports() {
           <button onClick={() => dl("csv")}>Exporter CSV</button>
           <button onClick={() => dl("xlsx")}>Exporter Excel</button>
           <button onClick={() => dl("pdf")}>Exporter PDF</button>
-          <span className="muted">{data.count} ligne(s) - edite le {data.date}</span>
+          <span className="muted">{data.count} ligne(s) - édité le {data.date}</span>
         </div>
       </div>
       <div className="card">
         <table>
           <thead><tr>
-            <th>Entite</th><th>Service</th><th>Salarie</th><th>Type</th><th>Marque</th>
-            <th>Modele</th><th>N serie</th><th>Remise</th>
+            <th>Entité</th><th>Service</th><th>Salarié</th><th>Type</th><th>Marque</th>
+            <th>Modèle</th><th>N série</th><th>Remise</th>
           </tr></thead>
           <tbody>
             {data.rows.map((r, i) => (

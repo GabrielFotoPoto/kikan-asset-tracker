@@ -56,6 +56,16 @@ function sessionDe(ecran, sessionAdmin) {
 
 const CHOIX_THEME = { light: "clair", dark: "sombre" };
 
+// Garde-fou d'encodage : un caractere de remplacement (U+FFFD) ou un mojibake (UTF-8 relu en latin-1 : U+00C3 ou U+00C2
+// suivi d'un caractere U+0080-U+00BF, ou U+00E2 U+20AC) dans le texte visible trahit un fichier ou une reponse mal encodes.
+const MAL_ENCODE = /\uFFFD|\u00C3[\u0080-\u00BF]|\u00C2[\u0080-\u00BF]|\u00E2\u20AC/;
+
+function extraitMalEncode(texte) {
+  const trouve = MAL_ENCODE.exec(texte);
+  if (!trouve) return null;
+  return texte.slice(Math.max(0, trouve.index - 40), trouve.index + 40).replace(/\s+/g, " ");
+}
+
 for (const ecran of ECRANS) {
   for (const theme of THEMES) {
     test(`${ecran.nom} (${theme === "dark" ? "sombre" : "clair"})`, async ({ browser }) => {
@@ -82,6 +92,8 @@ for (const ecran of ECRANS) {
           expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBeNull();
           expect(await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)).toBe(theme === "dark");
         }
+        const texteVisible = await page.evaluate(() => document.body.innerText);
+        expect(extraitMalEncode(texteVisible), `ecran ${ecran.nom} (${theme}) : texte visible mal encode (U+FFFD ou mojibake UTF-8 lu en latin-1)`).toBeNull();
 
         const resultats = await new AxeBuilder({ page }).withTags(REGLES_WCAG).analyze();
         const resume = resumerResultat({ ecran: ecran.nom, theme, chemin: page.url().replace(baseURL, ""), resultats });

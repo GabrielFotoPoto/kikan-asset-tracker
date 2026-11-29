@@ -26,7 +26,7 @@ export function manquantsMateriel(saisie) {
   const manquants = [];
   if (!rempli(saisie.type)) manquants.push("type");
   if (![saisie.numero_serie, saisie.identifiant_interne, saisie.id_externe].some(rempli)) {
-    manquants.push("numero de serie ou identifiant interne");
+    manquants.push("numéro de série ou identifiant interne");
   }
   return manquants;
 }

@@ -25,12 +25,12 @@ import { Feedback } from "../components/Notifications.jsx";
 
 const LABELS = {
   local: "Volume local",
-  smb: "Lecteur reseau (SMB)",
+  smb: "Lecteur réseau (SMB)",
   webdav: "Partage web (WebDAV)",
   sharepoint: "SharePoint Online",
   docuware: "DocuWare",
 };
-const DESC = { site: "Site", bibliotheque: "Bibliotheque", dossier: "Dossier", armoire: "Armoire", champs_associes: "Champs d'index associes" };
+const DESC = { site: "Site", bibliotheque: "Bibliothèque", dossier: "Dossier", armoire: "Armoire", champs_associes: "Champs d'index associés" };
 
 export default function Stockage() {
   const { user } = useAuth();
@@ -47,7 +47,7 @@ export default function Stockage() {
   useEffect(() => { if (user.role === "informatique") load(); }, []);
 
   if (user.role !== "informatique") {
-    return <div><h1>Stockage des documents</h1><p className="muted">Reserve au role informatique.</p></div>;
+    return <div><h1>Stockage des documents</h1><p className="muted">Réservé au rôle informatique.</p></div>;
   }
 
   const run = async (fn) => {
@@ -76,12 +76,12 @@ export default function Stockage() {
         <div className="card">
           <h2>Stockage actif : {LABELS[status.active] || status.active}</h2>
           <p className="muted">
-            Les PDF scelles sont ranges par annee (AAAA/). La configuration se fait dans le fichier .env
-            du serveur (KIKAN_STORAGE_BACKEND et variables associees), jamais dans l'interface.
+            Les PDF scellés sont rangés par année (AAAA/). La configuration se fait dans le fichier .env
+            du serveur (KIKAN_STORAGE_BACKEND et variables associées), jamais dans l'interface.
           </p>
           {status.documents_seulement && (
             <p className="muted">
-              Ce service ne recoit que les <strong>PDF scelles</strong> (remises et restitutions) ; les chartes restent dans le volume local de Kikan.
+              Ce service ne reçoit que les <strong>PDF scellés</strong> (remises et restitutions) ; les chartes restent dans le volume local de Kikan.
             </p>
           )}
           {status.description && Object.keys(status.description).length > 0 && (
@@ -104,7 +104,7 @@ export default function Stockage() {
           </table>
           {pending > 0 && (
             <p className="err" style={{ marginTop: 12 }}>
-              {pending} document(s) en attente de depot sur le partage (conserves en local).
+              {pending} document(s) en attente de dépôt sur le partage (conservés en local).
             </p>
           )}
         </div>
@@ -115,12 +115,12 @@ export default function Stockage() {
         <div className="row">
           <button onClick={doTest} disabled={busy}>Tester la connexion</button>
           <button className="ghost" onClick={doSync} disabled={busy || pending === 0}>
-            Reprendre les depots en attente
+            Reprendre les dépôts en attente
           </button>
         </div>
         {test && (
           <p className={test.ok ? "muted" : "err"} style={{ marginTop: 12 }}>
-            {test.ok ? "OK" : "Echec"} - {LABELS[test.backend] || test.backend} : {test.detail} ({test.latency_ms} ms)
+            {test.ok ? "OK" : "Échec"} - {LABELS[test.backend] || test.backend} : {test.detail} ({test.latency_ms} ms)
           </p>
         )}
         {status && status.active !== "local" && (
@@ -128,15 +128,15 @@ export default function Stockage() {
             <strong>Copier vers le stockage actif</strong>
             <p className="muted">
               Copie les documents rangés sur un autre emplacement distant (SMB, WebDAV...) vers le stockage actif. Chaque copie est relue et
-              comparee a l'empreinte enregistree ; rien n'est supprime de l'ancien emplacement. Les anciens emplacements doivent rester configures.
+              comparée à l'empreinte enregistrée ; rien n'est supprimé de l'ancien emplacement. Les anciens emplacements doivent rester configurés.
             </p>
             <div className="row">
-              <button className="ghost" onClick={() => doCopy(true)} disabled={busy}>Voir ce qui serait copie</button>
+              <button className="ghost" onClick={() => doCopy(true)} disabled={busy}>Voir ce qui serait copié</button>
               <ConfirmButton confirmLabel="Confirmer la copie" onConfirm={() => doCopy(false)}>Copier maintenant</ConfirmButton>
             </div>
             {copy && (
               <p className={copy.echecs ? "err" : "muted"} style={{ marginTop: 8 }}>
-                {copy.simulation ? `Simulation : ${copy.a_copier} document(s) a copier.` : `Copie : ${copy.copies} document(s) copie(s), ${copy.echecs} echec(s) sur ${copy.a_copier}.`}
+                {copy.simulation ? `Simulation : ${copy.a_copier} document(s) à copier.` : `Copie : ${copy.copies} document(s) copié(s), ${copy.echecs} échec(s) sur ${copy.a_copier}.`}
                 {copy.erreurs?.map((e, i) => <span key={i} className="err"> [{e.signature_id ? `signature ${e.signature_id} : ` : ""}{e.detail}]</span>)}
               </p>
             )}
@@ -144,7 +144,7 @@ export default function Stockage() {
         )}
         {sync && (
           <p className="muted" style={{ marginTop: 12 }}>
-            Reprise : {sync.synced} depose(s), {sync.failed} echec(s) sur {sync.pending} en attente.
+            Reprise : {sync.synced} déposé(s), {sync.failed} échec(s) sur {sync.pending} en attente.
             {sync.errors?.map((e, i) => <span key={i} className="err"> [{e.signature_id || e.attachment_id}: {e.detail}]</span>)}
           </p>
         )}
@@ -152,10 +152,10 @@ export default function Stockage() {
 
       {pj && (
         <div className="card">
-          <h2>Stockage des pieces jointes : {LABELS[pj.active] || pj.active}</h2>
+          <h2>Stockage des pièces jointes : {LABELS[pj.active] || pj.active}</h2>
           <p className="muted">
-            Configure independamment par <code>KIKAN_ATTACHMENTS_BACKEND</code> et <code>KIKAN_ATTACHMENTS_*</code> dans le fichier .env
-            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilise : <strong>{fmtMio(pj.volume_octets)}</strong> / <strong>{fmtMio(pj.plafond_octets)}</strong> ({pj.total} fichier(s)).
+            Configuré indépendamment par <code>KIKAN_ATTACHMENTS_BACKEND</code> et <code>KIKAN_ATTACHMENTS_*</code> dans le fichier .env
+            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilisé : <strong>{fmtMio(pj.volume_octets)}</strong> / <strong>{fmtMio(pj.plafond_octets)}</strong> ({pj.total} fichier(s)).
           </p>
           {pj.description && Object.keys(pj.description).length > 0 && (
             <p className="muted">
@@ -165,20 +165,20 @@ export default function Stockage() {
             </p>
           )}
           {pjPending > 0 && (
-            <p className="err">{pjPending} piece(s) jointe(s) en attente de depot sur le partage (conservees dans le tampon local).</p>
+            <p className="err">{pjPending} pièce(s) jointe(s) en attente de dépôt sur le partage (conservées dans le tampon local).</p>
           )}
           <div className="row">
             <button onClick={doPjTest} disabled={busy}>Tester la connexion PJ</button>
-            <button className="ghost" onClick={doPjSync} disabled={busy || pjPending === 0}>Reprendre les depots PJ</button>
+            <button className="ghost" onClick={doPjSync} disabled={busy || pjPending === 0}>Reprendre les dépôts PJ</button>
           </div>
           {pjTest && (
             <p className={pjTest.ok ? "muted" : "err"} style={{ marginTop: 10 }}>
-              {pjTest.ok ? "OK" : "Echec"} - {LABELS[pjTest.backend] || pjTest.backend} : {pjTest.detail} ({pjTest.latency_ms} ms)
+              {pjTest.ok ? "OK" : "Échec"} - {LABELS[pjTest.backend] || pjTest.backend} : {pjTest.detail} ({pjTest.latency_ms} ms)
             </p>
           )}
           {pjSync && (
             <p className="muted" style={{ marginTop: 10 }}>
-              Reprise PJ : {pjSync.synced} depose(s), {pjSync.failed} echec(s) sur {pjSync.pending} en attente.
+              Reprise PJ : {pjSync.synced} déposé(s), {pjSync.failed} échec(s) sur {pjSync.pending} en attente.
             </p>
           )}
         </div>

@@ -75,7 +75,7 @@ export function ConfirmProvider({ children }) {
               <label>
                 <span>Pour confirmer, tapez <code>{opts.requireText}</code></span>
                 <input value={saisie} onChange={(e) => setSaisie(e.target.value)} autoComplete="off" aria-describedby="confirm-aide" />
-                <span id="confirm-aide" className="muted">Le bouton se debloque quand le mot est exact.</span>
+                <span id="confirm-aide" className="muted">Le bouton se débloque quand le mot est exact.</span>
               </label>
             )}
             <div className="row confirm-actions">

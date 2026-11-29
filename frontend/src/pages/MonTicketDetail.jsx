@@ -58,7 +58,7 @@ export default function MonTicketDetail() {
     setErr(null); setMsg(null);
     try {
       await api.post(`/tickets/${id}/statut`, { statut: st });
-      setMsg("Ticket mis a jour.");
+      setMsg("Ticket mis à jour.");
       await load();
     } catch (e) { setErr(errorText(e)); }
   };
@@ -70,7 +70,7 @@ export default function MonTicketDetail() {
     try {
       await api.post(`/tickets/${id}/commentaires`, { contenu, interne: false });
       setContenu("");
-      setMsg("Reponse envoyee.");
+      setMsg("Réponse envoyée.");
       await load();
     } catch (e2) { setErr(errorText(e2)); }
   };
@@ -84,13 +84,13 @@ export default function MonTicketDetail() {
       const fd = new FormData();
       fd.append("file", file);
       await postForm(`/tickets/${id}/pieces-jointes`, fd);
-      setMsg("Piece jointe ajoutee.");
+      setMsg("Pièce jointe ajoutée.");
       await load();
     } catch (e2) { setErr(errorText(e2)); } finally { setUploading(false); }
   };
 
   if (loading) return <Loading />;
-  if (!ticket) return <div><Feedback err={err || "Ticket introuvable."} /><Link to="/mes-tickets">Retour a Mes tickets</Link></div>;
+  if (!ticket) return <div><Feedback err={err || "Ticket introuvable."} /><Link to="/mes-tickets">Retour à Mes tickets</Link></div>;
 
   const estFinal = ticket.statut === "ferme" || ticket.statut === "annule";
 
@@ -98,19 +98,19 @@ export default function MonTicketDetail() {
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
         <div>
-          <Link to="/mes-tickets">&larr; Retour a Mes tickets</Link>
+          <Link to="/mes-tickets">&larr; Retour à Mes tickets</Link>
           <h1 style={{ margin: "6px 0 2px" }}>{ticket.reference} - {ticket.titre}</h1>
           <div className="row">
             <span className="badge">{libelleStatutTicket(ticket.statut)}</span>
-            {ticket.signalement_securite && <span className="badge">Signalement de securite pris en compte</span>}
+            {ticket.signalement_securite && <span className="badge">Signalement de sécurité pris en compte</span>}
           </div>
         </div>
         <div className="row">
           {ticket.statut === "nouveau" && <button className="ghost" onClick={() => transition("annule")}>Annuler le ticket</button>}
           {ticket.statut === "resolu" && (
             <>
-              <button onClick={() => transition("ferme")}>Confirmer la cloture</button>
-              <button className="ghost" onClick={() => transition("en_cours")}>Reouvrir</button>
+              <button onClick={() => transition("ferme")}>Confirmer la clôture</button>
+              <button className="ghost" onClick={() => transition("en_cours")}>Réouvrir</button>
             </>
           )}
         </div>
@@ -125,7 +125,7 @@ export default function MonTicketDetail() {
 
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <h2 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h2>
+          <h2 style={{ margin: 0 }}>Pièces jointes ({(ticket.pieces_jointes || []).length} / 5)</h2>
           {!estFinal && (ticket.pieces_jointes || []).length < 5 && (
             <label className="depot-fichier">
               <input type="file" className="visually-hidden" onChange={onUpload} disabled={uploading}
@@ -134,7 +134,7 @@ export default function MonTicketDetail() {
             </label>
           )}
         </div>
-        {(ticket.pieces_jointes || []).length === 0 ? <p className="muted">Aucune piece jointe.</p> : (
+        {(ticket.pieces_jointes || []).length === 0 ? <p className="muted">Aucune pièce jointe.</p> : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {ticket.pieces_jointes.map((pj) => (
               <div key={pj.id} className="row" style={{ justifyContent: "space-between", alignItems: "center", padding: 8, border: "1px solid var(--line)", borderRadius: 8 }}>
@@ -146,7 +146,7 @@ export default function MonTicketDetail() {
                   </div>
                 </div>
                 <button type="button" className="ghost btn-petit" onClick={() => downloadFile(`/tickets/${id}/pieces-jointes/${pj.id}`, pj.display_name).catch((e) => setErr(errorText(e)))}>
-                  Telecharger
+                  Télécharger
                 </button>
               </div>
             ))}
@@ -155,8 +155,8 @@ export default function MonTicketDetail() {
       </div>
 
       <div className="card">
-        <h2>Echanges</h2>
-        {(ticket.commentaires || []).length === 0 ? <p className="muted">Aucun echange pour le moment.</p> : (
+        <h2>Échanges</h2>
+        {(ticket.commentaires || []).length === 0 ? <p className="muted">Aucun échange pour le moment.</p> : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
             {ticket.commentaires.map((c) => (
               <div key={c.id} className="card" style={{ marginBottom: 0 }}>
@@ -172,7 +172,7 @@ export default function MonTicketDetail() {
         {!estFinal && (
           <form onSubmit={publier} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <textarea rows={3} value={contenu} onChange={(e) => setContenu(e.target.value)} maxLength={4000}
-              aria-label="Ajouter une precision au ticket" placeholder="Ajouter une precision..." required />
+              aria-label="Ajouter une précision au ticket" placeholder="Ajouter une précision..." required />
             <div className="row"><button type="submit">Envoyer</button></div>
           </form>
         )}

@@ -40,15 +40,15 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
     setErr(null); setMsg(null);
     try {
       if (action.type === "accepter") {
-        if (!codeValide(code)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caracteres au plus."); return; }
+        if (!codeValide(code)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); return; }
         const r = await api.post(`/parametres/postes/demandes/${d.id}/accepter`, {
           libelle: action.libelle, code, alias: lireAlias(action.alias), commentaire: action.commentaire || null,
         });
-        setMsg(`Demande acceptee : poste ${r.code_poste} cree. Le demandeur est prevenu.`);
+        setMsg(`Demande acceptée : poste ${r.code_poste} créé. Le demandeur est prévenu.`);
         onPosteCree();
       } else {
         await api.post(`/parametres/postes/demandes/${d.id}/refuser`, { commentaire: action.commentaire || null });
-        setMsg(`Demande refusee : ${d.libelle_propose}. Le demandeur est prevenu.`);
+        setMsg(`Demande refusée : ${d.libelle_propose}. Le demandeur est prévenu.`);
       }
       setAction(null);
       charger();
@@ -64,12 +64,12 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
       <h2 style={{ marginTop: 0 }}>Demandes d'ajout <span className="badge">{attente.length} en attente</span></h2>
       {miennes > 0 && <p className="muted">dont {miennes} de vous (un autre compte informatique doit la traiter)</p>}
       <p className="muted">
-        Une demande n'ajoute rien tant qu'elle n'est pas acceptee. Accepter cree le poste (actif). On ne traite pas sa propre demande.
-        Les demandes traitees sont effacees 12 mois apres leur traitement.
+        Une demande n'ajoute rien tant qu'elle n'est pas acceptée. Accepter crée le poste (actif). On ne traite pas sa propre demande.
+        Les demandes traitées sont effacées 12 mois après leur traitement.
       </p>
       {attente.length === 0 ? <p className="muted">Aucune demande en attente.</p> : (
         <table>
-          <thead><tr><th>Recue le</th><th>Libelle propose</th><th>Motif</th><th>Demandee par</th><th>Statut</th><th></th></tr></thead>
+          <thead><tr><th>Reçue le</th><th>Libellé proposé</th><th>Motif</th><th>Demandée par</th><th>Statut</th><th></th></tr></thead>
           <tbody>
             {attente.map((d) => (
               <tr key={d.id}>
@@ -85,11 +85,11 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: "min(100%, 280px)" }}>
                       {action.type === "accepter" && (
                         <>
-                          <label>Libelle<input value={action.libelle} maxLength={MAX_LIBELLE}
+                          <label>Libellé<input value={action.libelle} maxLength={MAX_LIBELLE}
                                                 onChange={(e) => setAction({ ...action, libelle: e.target.value })} /></label>
                           <label>Code<input value={code} maxLength={MAX_CODE}
                                              onChange={(e) => setAction({ ...action, code: e.target.value.toUpperCase(), codeSaisi: true })} /></label>
-                          <label>Alias (separes par des virgules)<input value={action.alias}
+                          <label>Alias (séparés par des virgules)<input value={action.alias}
                                              onChange={(e) => setAction({ ...action, alias: e.target.value })} /></label>
                         </>
                       )}
@@ -100,7 +100,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
                       </label>
                       <span className="muted">{AVERTISSEMENT_MOTIF}</span>
                       <div className="row">
-                        <button onClick={() => valider(d)}>{action.type === "accepter" ? "Creer le poste" : "Refuser la demande"}</button>
+                        <button onClick={() => valider(d)}>{action.type === "accepter" ? "Créer le poste" : "Refuser la demande"}</button>
                         <button className="ghost" onClick={() => setAction(null)}>Annuler</button>
                       </div>
                     </div>
@@ -116,10 +116,10 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
           </tbody>
         </table>
       )}
-      <h3>Traitees (12 derniers mois)</h3>
-      {traitees.length === 0 ? <p className="muted">Aucune demande traitee.</p> : (
+      <h3>Traitées (12 derniers mois)</h3>
+      {traitees.length === 0 ? <p className="muted">Aucune demande traitée.</p> : (
         <table>
-          <thead><tr><th>Recue le</th><th>Libelle propose</th><th>Demandee par</th><th>Statut</th><th>Traitee par</th><th>Le</th><th>Commentaire</th></tr></thead>
+          <thead><tr><th>Reçue le</th><th>Libellé proposé</th><th>Demandée par</th><th>Statut</th><th>Traitée par</th><th>Le</th><th>Commentaire</th></tr></thead>
           <tbody>
             {traitees.map((d) => (
               <tr key={d.id}>
@@ -129,7 +129,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
                 <td><span className="badge">{STATUTS_DEMANDE[d.statut]}</span></td>
                 <td>{d.traite_par || "-"}</td>
                 <td>{formaterDate(d.traite_le)}</td>
-                <td>{[d.code_poste && `Cree : ${d.code_poste}`, d.commentaire].filter(Boolean).join(" - ") || "-"}</td>
+                <td>{[d.code_poste && `Créé : ${d.code_poste}`, d.commentaire].filter(Boolean).join(" - ") || "-"}</td>
               </tr>
             ))}
           </tbody>

@@ -56,12 +56,12 @@ export default function Dashboard() {
   // Chaque tuile mene a la liste deja filtree ; les alertes passent en rouge des qu'elles sont non nulles.
   const tuiles = [
     { cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs", cible: "Ouvre Utilisateurs" },
-    { cle: "actifs", label: "Actifs", n: assets.length, vers: "/materiel", cible: "Ouvre Materiel" },
-    { cle: "affectes", label: "Affectes", n: byStatus("affecte"), vers: "/materiel?statut=affecte", cible: "Materiel, statut affecte" },
-    { cle: "stock", label: "En stock", n: byStatus("stock"), vers: "/materiel?statut=stock", cible: "Materiel, statut stock" },
-    user.role !== "rh" && { cle: "besoins", label: "Besoins a traiter", n: besoins, vers: "/besoins", cible: "Ouvre Besoins" },
-    { cle: "anomalies", label: "Anomalies d'acces", n: anomalies, vers: "/revues", cible: "Ouvre Revue des acces", couleur: anomalies ? "var(--danger)" : null },
-    user.role === "informatique" && { cle: "retard", label: "Echeances de renouvellement depassees", n: retard, vers: "/renouvellements", cible: "Ouvre Renouvellements", couleur: retard ? "var(--danger)" : null },
+    { cle: "actifs", label: "Actifs", n: assets.length, vers: "/materiel", cible: "Ouvre Matériel" },
+    { cle: "affectes", label: "Affectés", n: byStatus("affecte"), vers: "/materiel?statut=affecte", cible: "Matériel, statut affecté" },
+    { cle: "stock", label: "En stock", n: byStatus("stock"), vers: "/materiel?statut=stock", cible: "Matériel, statut stock" },
+    user.role !== "rh" && { cle: "besoins", label: "Besoins à traiter", n: besoins, vers: "/besoins", cible: "Ouvre Besoins" },
+    { cle: "anomalies", label: "Anomalies d'accès", n: anomalies, vers: "/revues", cible: "Ouvre Revue des accès", couleur: anomalies ? "var(--danger)" : null },
+    user.role === "informatique" && { cle: "retard", label: "Échéances de renouvellement dépassées", n: retard, vers: "/renouvellements", cible: "Ouvre Renouvellements", couleur: retard ? "var(--danger)" : null },
   ].filter(Boolean);
 
   return (
@@ -70,16 +70,16 @@ export default function Dashboard() {
       <Feedback err={err} />
       {backup?.alerte && (
         <div className="card" role="alert">
-          <strong>Sauvegarde a verifier.</strong>{" "}
-          {backup.configure ? (backup.dernier_echec ? "La derniere tentative a echoue." : `La derniere sauvegarde reussie date de ${backup.age_heures} h.`) : "Aucune sauvegarde enregistree."}{" "}
-          <Link className="lien-texte" to="/sauvegarde">Voir le detail</Link>
+          <strong>Sauvegarde à vérifier.</strong>{" "}
+          {backup.configure ? (backup.dernier_echec ? "La dernière tentative a échoué." : `La dernière sauvegarde réussie date de ${backup.age_heures} h.`) : "Aucune sauvegarde enregistrée."}{" "}
+          <Link className="lien-texte" to="/sauvegarde">Voir le détail</Link>
         </div>
       )}
       {maj?.disponible && (
         <div className="card" role="status">
           <strong>Nouvelle version disponible : v{maj.derniere_version}</strong>
-          {!maj.developpement && maj.version_actuelle && ` (version installee : v${maj.version_actuelle})`}.{" "}
-          <Link to="/a-propos">Voir les instructions de mise a jour</Link>
+          {!maj.developpement && maj.version_actuelle && ` (version installée : v${maj.version_actuelle})`}.{" "}
+          <Link to="/a-propos">Voir les instructions de mise à jour</Link>
         </div>
       )}
       <div className="tiles">
@@ -93,12 +93,12 @@ export default function Dashboard() {
       </div>
 
       <div className="card">
-        <h2>Departs a suivre</h2>
+        <h2>Départs à suivre</h2>
         {sortants.length === 0 ? (
-          <p className="muted">Aucun depart en cours.</p>
+          <p className="muted">Aucun départ en cours.</p>
         ) : (
           <table>
-            <thead><tr><th>Salarie</th><th>Statut</th><th>Date de sortie</th></tr></thead>
+            <thead><tr><th>Salarié</th><th>Statut</th><th>Date de sortie</th></tr></thead>
             <tbody>
               {sortants.map((u) => (
                 <tr key={u.id}>

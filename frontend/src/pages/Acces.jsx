@@ -34,7 +34,7 @@ function BadgeApplication({ etat }) {
   return <span className={b.classe}>{b.texte}</span>;
 }
 
-const echeanceTexte = (e) => (e ? formaterDate(e) : "des maintenant");
+const echeanceTexte = (e) => (e ? formaterDate(e) : "dès maintenant");
 
 export default function Acces() {
   const { user } = useAuth();
@@ -85,10 +85,10 @@ export default function Acces() {
     try {
       if (appEditing) {
         await api.put(`/applications/${appEditing.id}`, payload);
-        setMsg(`Application ${appForm.nom} modifiee.`);
+        setMsg(`Application ${appForm.nom} modifiée.`);
       } else {
         await api.post("/applications", payload);
-        setMsg(`Application ${appForm.nom} ajoutee.`);
+        setMsg(`Application ${appForm.nom} ajoutée.`);
       }
       cancelApp();
       await reloadApps();
@@ -98,7 +98,7 @@ export default function Acces() {
     setErr(null); setMsg(null);
     try {
       await api.del(`/applications/${a.id}`);
-      setMsg(`Application ${a.nom} supprimee.`);
+      setMsg(`Application ${a.nom} supprimée.`);
       if (appEditing && appEditing.id === a.id) cancelApp();
       await reloadApps();
     } catch (ex) { setErr(errorText(ex)); }
@@ -114,32 +114,32 @@ export default function Acces() {
     const avant = vue.apercu[cleChoix(vue.periode_mois)];
     const apres = vue.apercu[cleChoix(choix)];
     const alerte = avertissementApplication(vue, choix);
-    const derniere = vue.derniere_revue ? `${vue.derniere_revue.titre}, cloturee le ${formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10))}` : "aucune";
+    const derniere = vue.derniere_revue ? `${vue.derniere_revue.titre}, clôturée le ${formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10))}` : "aucune";
     const saisie = { reference: "" };
     const ok = await confirm({
-      title: `Periode de revue de ${a.nom} : ${libellePeriodeApplication(vue.periode_mois, vue.periode_globale)} -> ${libellePeriodeApplication(choix, vue.periode_globale)} ?`,
+      title: `Période de revue de ${a.nom} : ${libellePeriodeApplication(vue.periode_mois, vue.periode_globale)} -> ${libellePeriodeApplication(choix, vue.periode_globale)} ?`,
       message: (
         <ul className="muted" style={{ paddingLeft: 18, margin: "6px 0" }}>
-          <li>Periode propre : l'echeance part de la derniere revue cloturee qui couvrait cette application pour toutes les entites ({derniere}).</li>
-          <li>Une application a periode propre sort du cycle global : une revue complete n'a plus besoin de la cocher.</li>
-          <li>Globale : l'application suit la periode reglee dans Parametrage et la revue complete.</li>
+          <li>Période propre : l'échéance part de la dernière revue clôturée qui couvrait cette application pour toutes les entités ({derniere}).</li>
+          <li>Une application à période propre sort du cycle global : une revue complète n'a plus besoin de la cocher.</li>
+          <li>Globale : l'application suit la période réglée dans Paramétrage et la revue complète.</li>
         </ul>
       ),
       details: (
         <>
           <table style={{ marginBottom: 8 }}>
-            <thead><tr><th></th><th>Avant</th><th>Apres</th></tr></thead>
+            <thead><tr><th></th><th>Avant</th><th>Après</th></tr></thead>
             <tbody>
-              <tr><td>Periode</td><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
-              <tr><td>Prochaine echeance</td><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
-              <tr><td>Etat</td><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
+              <tr><td>Période</td><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
+              <tr><td>Prochaine échéance</td><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
+              <tr><td>État</td><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
             </tbody>
           </table>
           {alerte && <p className={alerte.niveau === "err" ? "err" : "warn"}>{alerte.texte}</p>}
           <label>
-            <span>Reference de la decision SMSI (facultatif, {vue.reference_max} caracteres au plus)</span>
+            <span>Référence de la décision SMSI (facultatif, {vue.reference_max} caractères au plus)</span>
             <input maxLength={vue.reference_max} placeholder="ex. PSSI v4, section 5.18" autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }} />
-            <span className="muted">Ne pas indiquer de nom de personne. Cette reference est conservee dans le journal d'audit.</span>
+            <span className="muted">Ne pas indiquer de nom de personne. Cette référence est conservée dans le journal d'audit.</span>
           </label>
         </>
       ),
@@ -149,7 +149,7 @@ export default function Acces() {
     if (!ok) return;
     try {
       const d = await api.put(`/parametres/revue-acces/applications/${a.id}`, { periode_mois: choix, periode_actuelle: vue.periode_mois, reference: saisie.reference.trim() || null });
-      setMsg(`Periode de revue de ${a.nom} enregistree : ${libellePeriodeApplication(d.periode_mois, d.periode_globale)}. Prochaine echeance : ${echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance)}.`);
+      setMsg(`Période de revue de ${a.nom} enregistrée : ${libellePeriodeApplication(d.periode_mois, d.periode_globale)}. Prochaine échéance : ${echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance)}.`);
     } catch (e) { setErr(errorText(e)); } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
     await reloadApps();
   };
@@ -164,14 +164,14 @@ export default function Acces() {
       await api.post(`/users/${userId}/applications`, {
         application_id: appId, acces: !!cur.acces, note: cur.note || null,
       });
-      setMsg("Acces enregistre.");
+      setMsg("Accès enregistré.");
       await loadAcces(userId);
     } catch (e) { setErr(errorText(e)); }
   };
 
   return (
     <div>
-      <h1>Acces applicatifs</h1>
+      <h1>Accès applicatifs</h1>
       <Feedback err={err} msg={msg} />
 
       {isIT && (
@@ -180,7 +180,7 @@ export default function Acces() {
           <form className="grid" onSubmit={submitApp}>
             <label>Nom<input value={appForm.nom} onChange={(e) => setAppForm({ ...appForm, nom: e.target.value })} required /></label>
             <label>Description<input value={appForm.description} onChange={(e) => setAppForm({ ...appForm, description: e.target.value })} /></label>
-            <label>Entite concernee
+            <label>Entité concernée
               <select value={appForm.entite_id} onChange={(e) => setAppForm({ ...appForm, entite_id: e.target.value })}>
                 <option value="">Toutes</option>
                 {entites.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
@@ -194,13 +194,13 @@ export default function Acces() {
           </form>
           {apps.length > 0 && (
             <table style={{ marginTop: 12 }}>
-              <thead><tr><th>Application</th><th>Description</th><th>Entite</th><th>Active</th><th>Periode de revue</th><th></th></tr></thead>
+              <thead><tr><th>Application</th><th>Description</th><th>Entité</th><th>Active</th><th>Période de revue</th><th></th></tr></thead>
               <tbody>
                 {apps.map((a) => (
                   <tr key={a.id}>
                     <td>{a.nom}</td><td>{a.description || "-"}</td><td>{entiteNom(a.entite_id)}</td><td>{a.actif ? "oui" : "non"}</td>
                     <td>
-                      <select aria-label={`Periode de revue de ${a.nom}`} style={{ width: "auto" }} value={cleChoix(a.revue_periode_mois)}
+                      <select aria-label={`Période de revue de ${a.nom}`} style={{ width: "auto" }} value={cleChoix(a.revue_periode_mois)}
                         disabled={periodeGlobale === null} onChange={(e) => changerPeriode(a, e.target.value)}>
                         <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
                         {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
@@ -219,15 +219,15 @@ export default function Acces() {
           )}
           {apps.length > 0 && (
             <p className="muted">
-              « Globale » suit la periode de revue reglee dans Parametrage, Revue des acces{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
-              Une periode propre, plus courte ou plus longue, remplace la periode globale pour cette application ; chaque changement est confirme et trace dans le journal d'audit.
+              « Globale » suit la période de revue réglée dans Paramétrage, Revue des accès{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
+              Une période propre, plus courte ou plus longue, remplace la période globale pour cette application ; chaque changement est confirmé et tracé dans le journal d'audit.
             </p>
           )}
         </div>
       )}
 
       <div className="card">
-        <label style={{ maxWidth: 360 }}>Salarie
+        <label style={{ maxWidth: 360 }}>Salarié
           <select value={userId} onChange={(e) => setUserId(e.target.value)}>
             <option value="">-</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}</option>)}
@@ -240,7 +240,7 @@ export default function Acces() {
           <h2>Applications</h2>
           {apps.length === 0 && <p className="muted">Aucune application dans le catalogue.</p>}
           <table>
-            <thead><tr><th>Application</th><th>Acces</th><th>Note (niveau)</th>{writable && <th></th>}</tr></thead>
+            <thead><tr><th>Application</th><th>Accès</th><th>Note (niveau)</th>{writable && <th></th>}</tr></thead>
             <tbody>
               {apps.map((a) => {
                 const cur = state[a.id] || { acces: false, note: "" };
@@ -248,11 +248,11 @@ export default function Acces() {
                   <tr key={a.id}>
                     <td>{a.nom}</td>
                     <td>
-                      <input aria-label={`Acces a ${a.nom}`} type="checkbox" checked={!!cur.acces} disabled={!writable}
+                      <input aria-label={`Accès à ${a.nom}`} type="checkbox" checked={!!cur.acces} disabled={!writable}
                         onChange={(e) => setField(a.id, "acces", e.target.checked)} />
                     </td>
                     <td>
-                      <input aria-label={`Note (niveau) pour ${a.nom}`} value={cur.note} disabled={!writable} placeholder="ex: admin, memes droits que..."
+                      <input aria-label={`Note (niveau) pour ${a.nom}`} value={cur.note} disabled={!writable} placeholder="ex: admin, mêmes droits que..."
                         onChange={(e) => setField(a.id, "note", e.target.value)} style={{ width: "100%" }} />
                     </td>
                     {writable && <td><button className="ghost" onClick={() => save(a.id)}>Enregistrer</button></td>}

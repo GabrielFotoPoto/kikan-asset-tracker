@@ -40,7 +40,7 @@ const TEXTES = ["identifiant_interne", "type", "marque", "modele", "numero_serie
 // Colonnes triables, dans l'ordre du tableau. Sans tri choisi : les derniers ajoutes d'abord (id decroissant).
 const COLONNES = [
   ["identifiant_interne", "Id interne"], ["type", "Type"], ["marque", "Marque"],
-  ["modele", "Modele"], ["numero_serie", "N serie"], ["statut", "Statut"],
+  ["modele", "Modèle"], ["numero_serie", "N série"], ["statut", "Statut"],
 ];
 const empty = {
   identifiant_interne: "", type: "", marque: "", modele: "", numero_serie: "",
@@ -116,10 +116,10 @@ export default function Assets() {
     try {
       if (editing) {
         await api.put(`/assets/${editing.id}`, payload);
-        setMsg("Materiel modifie.");
+        setMsg("Matériel modifié.");
       } else {
         await api.post("/assets", payload);
-        setMsg("Materiel ajoute.");
+        setMsg("Matériel ajouté.");
       }
       cancel();
       load();
@@ -130,7 +130,7 @@ export default function Assets() {
     setErr(null); setMsg(null);
     try {
       await api.del(`/assets/${a.id}`);
-      setMsg("Materiel supprime.");
+      setMsg("Matériel supprimé.");
       if (editing && editing.id === a.id) cancel();
       load();
     } catch (ex) { setErr(errorText(ex)); }
@@ -153,24 +153,24 @@ export default function Assets() {
     try {
       const apercu = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: true });
       const ok = action === "reforme" ? apercu.reformes : apercu.supprimes;
-      const verbe = action === "reforme" ? "reformer" : "supprimer";
+      const verbe = action === "reforme" ? "réformer" : "supprimer";
       if (ok.length === 0) {
-        setErr(`Aucun materiel a ${verbe} : ${apercu.refuses.map((x) => `${x.identifiant || `n ${x.id}`} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        setErr(`Aucun matériel à ${verbe} : ${apercu.refuses.map((x) => `${x.identifiant || `n ${x.id}`} (${x.raison})`).slice(0, 5).join(" ; ")}`);
         return;
       }
       const valide = await confirm({
-        title: `${action === "reforme" ? "Reformer" : "Supprimer"} ${ok.length} materiel(s) ?`,
+        title: `${action === "reforme" ? "Réformer" : "Supprimer"} ${ok.length} matériel(s) ?`,
         message: action === "reforme"
-          ? "Le materiel passe au statut reforme et sort des previsions et des rappels ; son historique de remise est conserve. Un materiel actuellement remis est refuse."
-          : "Cette suppression est definitive. Un materiel deja remis n'est jamais supprime : passez-le au statut reforme.",
+          ? "Le matériel passe au statut réformé et sort des prévisions et des rappels ; son historique de remise est conservé. Un matériel actuellement remis est refusé."
+          : "Cette suppression est définitive. Un matériel déjà remis n'est jamais supprimé : passez-le au statut réformé.",
         details: <ApercuLot apercu={apercu} />,
-        confirmLabel: `Confirmer : ${verbe} ${ok.length} materiel(s)`,
+        confirmLabel: `Confirmer : ${verbe} ${ok.length} matériel(s)`,
         danger: true,
       });
       if (!valide) return;
       const r = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: false });
       const n = (action === "reforme" ? r.reformes : r.supprimes).length;
-      setMsg(`${n} materiel(s) ${action === "reforme" ? "reforme(s)" : "supprime(s)"}${r.refuses.length ? `, ${r.refuses.length} refuse(s)` : ""}.`);
+      setMsg(`${n} matériel(s) ${action === "reforme" ? "réformé(s)" : "supprimé(s)"}${r.refuses.length ? `, ${r.refuses.length} refusé(s)` : ""}.`);
       setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
@@ -203,7 +203,7 @@ export default function Assets() {
     }, { replace: true });
   };
   const copyLink = () => navigator.clipboard?.writeText(window.location.href)
-    .then(() => notify.ok("Lien copie."))
+    .then(() => notify.ok("Lien copié."))
     .catch(() => notify.err("Copie impossible : copiez l'adresse dans la barre du navigateur."));
 
   const typesDispos = useMemo(
@@ -233,7 +233,7 @@ export default function Assets() {
     filtre && { cle: "statut", texte: `Statut : ${filtre}` },
     filtreType && { cle: "type", texte: `Type : ${filtreTypeSauf ? "tous sauf " : ""}${filtreType}` },
     filtreRetour && { cle: "retour", texte: "Retours en stock" },
-    filtreEntite && { cle: "entite", texte: `Entite : ${entites.find((e) => String(e.id) === filtreEntite)?.nom || filtreEntite}` },
+    filtreEntite && { cle: "entite", texte: `Entité : ${entites.find((e) => String(e.id) === filtreEntite)?.nom || filtreEntite}` },
   ].filter(Boolean);
 
   // Actions d'une ligne : memes boutons dans le tableau et dans les cartes.
@@ -253,7 +253,7 @@ export default function Assets() {
     if (!idCible || !items || cibleTraitee.current) return;
     cibleTraitee.current = true;
     const a = items.find((x) => x.id === idCible);
-    if (!a) { setErr("Ce materiel n'existe pas ou n'est pas dans votre perimetre."); return; }
+    if (!a) { setErr("Ce matériel n'existe pas ou n'est pas dans votre périmètre."); return; }
     if (writable) { startEdit(a); return; }
     const rang = triees.findIndex((x) => x.id === a.id);
     if (rang >= 0) setParam("page", String(Math.floor(rang / taille) + 1));
@@ -270,14 +270,14 @@ export default function Assets() {
   return (
     <div>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-        <h1>Materiel</h1>
+        <h1>Matériel</h1>
         {user.role === "informatique" && <Link to="/import" style={{ fontSize: "0.9em" }}>Importer un fichier</Link>}
       </div>
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h2>{editing ? `Modifier : ${editing.type || "materiel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
-        <p className="muted" id="materiel-obligatoire">Obligatoire : le type, et le numero de serie ou l'id interne.</p>
+        <h2>{editing ? `Modifier : ${editing.type || "matériel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
+        <p className="muted" id="materiel-obligatoire">Obligatoire : le type, et le numéro de série ou l'id interne.</p>
         <form className="grid" onSubmit={submit} aria-describedby="materiel-obligatoire">
           <div className="champ">
             <label htmlFor="materiel-type">Type</label>
@@ -285,7 +285,7 @@ export default function Assets() {
                           onChange={(v) => setForm({ ...form, type: v })} />
           </div>
           <label>Id interne<input id="materiel-id-interne" value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
-          <label>N de serie<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
+          <label>N de série<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
           <div className="champ">
             <label htmlFor="materiel-marque">Marque</label>
             <Autocomplete id="materiel-marque" value={form.marque} nouveau="Nouvelle marque"
@@ -293,9 +293,9 @@ export default function Assets() {
                           onChange={(v) => setForm({ ...form, marque: v })} />
           </div>
           <div className="champ">
-            <label htmlFor="materiel-modele">Modele</label>
-            <Autocomplete id="materiel-modele" value={form.modele} nouveau="Nouveau modele"
-                          placeholder={form.marque ? "Modeles de cette marque" : "Choisissez d'abord la marque"}
+            <label htmlFor="materiel-modele">Modèle</label>
+            <Autocomplete id="materiel-modele" value={form.modele} nouveau="Nouveau modèle"
+                          placeholder={form.marque ? "Modèles de cette marque" : "Choisissez d'abord la marque"}
                           fetcher={(q) => api.get(`/assets/catalogue/modeles?detail=true&marque=${encodeURIComponent(form.marque || "")}&type=${encodeURIComponent(form.type || "")}&q=${encodeURIComponent(q)}`)}
                           onChange={(v) => setForm({ ...form, modele: v })} />
           </div>
@@ -306,8 +306,8 @@ export default function Assets() {
           </label>
           <label>Date d'achat<input type="date" value={form.date_achat} onChange={set("date_achat")} /></label>
           <label>Fin de garantie<input type="date" value={form.fin_garantie} onChange={set("fin_garantie")} /></label>
-          <label>Echeance renouvellement<input type="date" value={form.echeance_renouvellement} onChange={set("echeance_renouvellement")} /></label>
-          <label>Filiale / entite
+          <label>Échéance renouvellement<input type="date" value={form.echeance_renouvellement} onChange={set("echeance_renouvellement")} /></label>
+          <label>Filiale / entité
             <select value={form.entite_id} onChange={set("entite_id")}>
               <option value="">-</option>
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
@@ -322,8 +322,8 @@ export default function Assets() {
         {lockedStatus && (
           <p className="muted">
             {editing?.statut === "non_restitue"
-              ? "Ce materiel est declare non restitue : son statut est fige."
-              : "Ce materiel est affecte : il se libere par la restitution du salarie (page Sorties)."}
+              ? "Ce matériel est déclaré non restitué : son statut est figé."
+              : "Ce matériel est affecté : il se libère par la restitution du salarié (page Sorties)."}
           </p>
         )}
       </div>
@@ -331,7 +331,7 @@ export default function Assets() {
       <div className="card">
         <div className="filtres">
           <label>Recherche
-            <input type="search" value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder="N de serie, marque, modele, id interne" />
+            <input type="search" value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder="N de série, marque, modèle, id interne" />
           </label>
           <label>Statut
             <select value={filtre} onChange={(e) => setParam("statut", e.target.value)}>
@@ -351,7 +351,7 @@ export default function Assets() {
               <label htmlFor="type-sauf" style={{ margin: 0 }}>Tous sauf ce type</label>
             </span>
           </div>
-          <label>Filiale / entite
+          <label>Filiale / entité
             <select value={filtreEntite} onChange={(e) => setParam("entite", e.target.value)}>
               <option value="">toutes</option>
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
@@ -378,25 +378,25 @@ export default function Assets() {
             <button type="button" className="ghost" onClick={copyLink}>Copier le lien</button>
           </div>
         )}
-        {items && <p className="muted" role="status"><strong>{visibles.length} resultat(s)</strong> sur {items.length} actif(s)</p>}
+        {items && <p className="muted" role="status"><strong>{visibles.length} résultat(s)</strong> sur {items.length} actif(s)</p>}
         {writable && items && items.length > 0 && visibles.length > 0 && (
           <div className="row" style={{ alignItems: "center", gap: 8 }}>
             <button type="button" className="ghost" onClick={() => cocher(triees, !filtreToute)}>
-              {filtreToute ? "Decocher les" : "Cocher les"} {triees.length} resultat(s)
+              {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} résultat(s)
             </button>
             {selNb > 0 && <>
-              <strong>{selNb} selectionne(s)</strong>
-              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la selection</button>
-              <button type="button" className="ghost" onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > 500}>Reformer la selection...</button>
-              <button type="button" className="ghost" onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
-              {selNb > 500 && <span className="err" role="alert">500 materiels au plus par suppression.</span>}
+              <strong>{selNb} sélectionné(s)</strong>
+              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la sélection</button>
+              <button type="button" className="ghost" onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > 500}>Réformer la sélection...</button>
+              <button type="button" className="ghost" onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > 500}>Supprimer la sélection...</button>
+              {selNb > 500 && <span className="err" role="alert">500 matériels au plus par suppression.</span>}
             </>}
           </div>
         )}
-        {items === null ? <Loading label="Chargement du materiel" />
-          : items.length === 0 ? <Empty title="Aucun materiel enregistre" hint={writable ? "Ajoutez un equipement avec le formulaire ci-dessus ou importez un fichier." : "Le materiel est saisi par l'informatique."} />
+        {items === null ? <Loading label="Chargement du matériel" />
+          : items.length === 0 ? <Empty title="Aucun matériel enregistré" hint={writable ? "Ajoutez un équipement avec le formulaire ci-dessus ou importez un fichier." : "Le matériel est saisi par l'informatique."} />
           : visibles.length === 0 ? (
-            <Empty title="Aucun materiel ne correspond" hint="Verifiez l'orthographe ou retirez un filtre.">
+            <Empty title="Aucun matériel ne correspond" hint="Vérifiez l'orthographe ou retirez un filtre.">
               <button type="button" className="ghost" onClick={clearFilters}>Effacer les filtres</button>
             </Empty>
           ) : (
@@ -404,20 +404,20 @@ export default function Assets() {
         <div className="table-scroll vue-tableau">
         <table>
           <thead><tr>
-            {writable && <th><input type="checkbox" aria-label="Selectionner les lignes de la page" checked={pageToute} onChange={() => cocher(pag.tranche, !pageToute)} /></th>}
+            {writable && <th><input type="checkbox" aria-label="Sélectionner les lignes de la page" checked={pageToute} onChange={() => cocher(pag.tranche, !pageToute)} /></th>}
             {COLONNES.map(([cle, libelle]) => <ThTri key={cle} cle={cle} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
             {writable && <th></th>}
           </tr></thead>
           <tbody>
             {pag.tranche.map((a) => (
               <tr key={a.id} id={`actif-${a.id}`} className={a.id === idCible ? "row-cible" : undefined} aria-current={a.id === idCible ? "true" : undefined}>
-                {writable && <td><input type="checkbox" aria-label={`Selectionner ${a.identifiant_interne || a.numero_serie || a.id}`} checked={sel.has(a.id)} onChange={() => basculer(a.id)} /></td>}
+                {writable && <td><input type="checkbox" aria-label={`Sélectionner ${a.identifiant_interne || a.numero_serie || a.id}`} checked={sel.has(a.id)} onChange={() => basculer(a.id)} /></td>}
                 <td>{a.identifiant_interne || "-"}</td>
                 <td>{a.type || "-"}</td>
                 <td>{a.marque || "-"}</td>
                 <td>{a.modele || "-"}</td>
                 <td>{a.numero_serie || "-"}</td>
-                <td><span className="badge">{a.statut}</span>{retours[a.id] && <span className="badge" title="Deja remis puis restitue, de nouveau en stock">{" "}Deja remis, retour du {String(retours[a.id]).slice(0, 10).split("-").reverse().join("/")}</span>}</td>
+                <td><span className="badge">{a.statut}</span>{retours[a.id] && <span className="badge" title="Déjà remis puis restitué, de nouveau en stock">{" "}Déjà remis, retour du {String(retours[a.id]).slice(0, 10).split("-").reverse().join("/")}</span>}</td>
                 {writable && <td>{actionsDe(a)}</td>}
               </tr>
             ))}
@@ -428,33 +428,33 @@ export default function Assets() {
         <div className="tri-cartes">
           <label>Trier par
             <select value={tri} onChange={(e) => choisirTri(e.target.value)}>
-              <option value="">Derniers ajoutes</option>
+              <option value="">Derniers ajoutés</option>
               {COLONNES.map(([cle, libelle]) => <option key={cle} value={cle}>{libelle}</option>)}
             </select>
           </label>
           {tri && (
             <button type="button" className="ghost" onClick={inverserSens}
-                    aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri decroissant, cliquer pour inverser"}>
-              {sens === "asc" ? "\u25B2 Croissant" : "\u25BC Decroissant"}
+                    aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
+              {sens === "asc" ? "\u25B2 Croissant" : "\u25BC Décroissant"}
             </button>
           )}
         </div>
         <ul className="cartes">
           {pag.tranche.map((a) => (
             <li key={a.id} className={a.id === idCible ? "carte row-cible" : "carte"}>
-              {writable && <label style={{ display: "flex", flexDirection: "row", gap: 8, alignItems: "center" }}><input type="checkbox" style={{ width: "auto" }} checked={sel.has(a.id)} onChange={() => basculer(a.id)} /> Selectionner</label>}
+              {writable && <label style={{ display: "flex", flexDirection: "row", gap: 8, alignItems: "center" }}><input type="checkbox" style={{ width: "auto" }} checked={sel.has(a.id)} onChange={() => basculer(a.id)} /> Sélectionner</label>}
               <div className="carte-tete">
-                <strong>{[a.marque, a.modele].filter(Boolean).join(" ") || a.type || "Materiel"}</strong>
+                <strong>{[a.marque, a.modele].filter(Boolean).join(" ") || a.type || "Matériel"}</strong>
                 <span className="badge">{a.statut}</span>
               </div>
-              {retours[a.id] && <div className="muted">Deja remis, retour du {String(retours[a.id]).slice(0, 10).split("-").reverse().join("/")}</div>}
+              {retours[a.id] && <div className="muted">Déjà remis, retour du {String(retours[a.id]).slice(0, 10).split("-").reverse().join("/")}</div>}
               <div className="muted">{[a.type, a.identifiant_interne].filter(Boolean).join(" - ")}</div>
               {a.numero_serie && <code className="carte-serie">{a.numero_serie}</code>}
               {writable && actionsDe(a)}
             </li>
           ))}
         </ul>
-        <Pagination pag={pag} taille={taille} objet="materiel(s)" onTaille={changerTaille}
+        <Pagination pag={pag} taille={taille} objet="matériel(s)" onTaille={changerTaille}
                     onPage={changerPage} />
         </>
           )}
@@ -469,14 +469,14 @@ function ApercuLot({ apercu }) {
     <>
       {apercu.refuses.length > 0 && (
         <div>
-          <strong>{apercu.refuses.length} refuse(s) :</strong>
+          <strong>{apercu.refuses.length} refusé(s) :</strong>
           <ul>{apercu.refuses.map((r) => <li key={r.id}>{r.identifiant ? `${r.identifiant} (n ${r.id})` : `n ${r.id}`} : {r.raison}</li>)}</ul>
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Materiel concerne">
+        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Matériel concerné">
           <table>
-            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modele</th><th>N serie</th></tr></thead>
+            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modèle</th><th>N série</th></tr></thead>
             <tbody>{apercu.apercu.map((a) => (
               <tr key={a.id}><td>{a.identifiant || "-"}</td><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td>{a.numero_serie || "-"}</td></tr>
             ))}</tbody>

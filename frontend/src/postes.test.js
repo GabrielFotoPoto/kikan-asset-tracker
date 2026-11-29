@@ -24,7 +24,7 @@ import { MAX_CODE, cle, codeValide, ecrireAlias, filtrerPostes, lireAlias, messa
 
 const E_AIGU = String.fromCharCode(0xe9);
 const POSTES = [
-  { code: "AGENT-DE-SILO", libelle: "Agent de silo", alias: ["Operateur silo"], actif: true },
+  { code: "AGENT-DE-SILO", libelle: "Agent de silo", alias: ["Opérateur silo"], actif: true },
   { code: "CONDUCTEUR-ENGINS", libelle: "Conducteur d'engins", alias: ["Cariste", "CONDUCTEUR"], actif: true },
   { code: "MAGASINIER", libelle: "Magasinier", alias: [], actif: false },
 ];
@@ -50,13 +50,13 @@ describe("postes : code valide", () => {
     for (const c of ["A", "AGENT-DE-SILO", "N2", "Z".repeat(30)]) assert.ok(codeValide(c), c);
   });
   it("refuse minuscules, espaces, accents, tiret initial, 31 caracteres", () => {
-    for (const c of ["agent", "CHEF EQUIPE", "CAF" + E_AIGU, "-A", "Z".repeat(31), "", undefined]) assert.equal(codeValide(c), false, c);
+    for (const c of ["agent", "CHEF ÉQUIPE", "CAF" + E_AIGU, "-A", "Z".repeat(31), "", undefined]) assert.equal(codeValide(c), false, c);
   });
 });
 
 describe("postes : alias et recherche", () => {
   it("lireAlias : virgules, espaces reduits, doublons sans accents ni casse retires", () => {
-    assert.deepEqual(lireAlias(" Cariste ,  cariste, Op" + E_AIGU + "rateur   silo,, operateur silo "), ["Cariste", "Op" + E_AIGU + "rateur silo"]);
+    assert.deepEqual(lireAlias(" Cariste ,  cariste, Op" + E_AIGU + "rateur   silo,, opérateur silo "), ["Cariste", "Op" + E_AIGU + "rateur silo"]);
     assert.deepEqual(lireAlias(""), []);
     assert.equal(ecrireAlias(["A", "B"]), "A, B");
   });
@@ -76,12 +76,12 @@ describe("postes : confirmation du changement de code", () => {
   it("annonce le nombre de salaries et l'alias garde", () => {
     const m = messageChangementCode({ ancien: "AGENT-DE-SILO", nouveau: "SILO", salaries: 3 });
     assert.match(m, /AGENT-DE-SILO deviendra SILO/);
-    assert.match(m, /3 salaries rattaches seront mis a jour/);
+    assert.match(m, /3 salariés rattachés seront mis à jour/);
     assert.match(m, /restera reconnu comme alias/);
   });
   it("singulier et zero", () => {
-    assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 1 }), /1 salarie rattache sera mis a jour/);
-    assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 0 }), /Aucun salarie/);
+    assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 1 }), /1 salarié rattaché sera mis à jour/);
+    assert.match(messageChangementCode({ ancien: "A", nouveau: "B", salaries: 0 }), /Aucun salarié/);
   });
 });
 
@@ -94,7 +94,7 @@ describe("postes : fiche salarie", () => {
   });
   it("optionsPoste : le poste actuel desactive reste propose, marque (desactive), en tete", () => {
     const opts = POSTES_MOD.optionsPoste(POSTES, "silo", "MAGASINIER");
-    assert.deepEqual(opts[0], { code: "MAGASINIER", libelle: "Magasinier (desactive)" });
+    assert.deepEqual(opts[0], { code: "MAGASINIER", libelle: "Magasinier (désactivé)" });
     assert.deepEqual(opts.map((o) => o.code), ["MAGASINIER", "AGENT-DE-SILO"]);
   });
   it("optionsPoste : le poste actuel actif reste visible meme hors du filtre", () => {
@@ -104,7 +104,7 @@ describe("postes : fiche salarie", () => {
     const { libellePoste } = POSTES_MOD;
     assert.equal(libellePoste(POSTES, null), "-");
     assert.equal(libellePoste(POSTES, "AGENT-DE-SILO"), "Agent de silo");
-    assert.equal(libellePoste(POSTES, "MAGASINIER"), "Magasinier (desactive)");
+    assert.equal(libellePoste(POSTES, "MAGASINIER"), "Magasinier (désactivé)");
     assert.equal(libellePoste(POSTES, "INCONNU"), "INCONNU");
   });
 });
@@ -126,9 +126,9 @@ describe("postes : demandes d'ajout", () => {
   it("compteurMotif et avertissement", () => {
     assert.equal(POSTES_MOD.compteurMotif(""), "0 / 200");
     assert.equal(POSTES_MOD.compteurMotif("abc"), "3 / 200");
-    assert.match(POSTES_MOD.AVERTISSEMENT_MOTIF, /Ne pas indiquer de nom de salarie/);
+    assert.match(POSTES_MOD.AVERTISSEMENT_MOTIF, /Ne pas indiquer de nom de salarié/);
     assert.equal(POSTES_MOD.STATUTS_DEMANDE.en_attente, "en attente");
-    assert.equal(POSTES_MOD.STATUTS_DEMANDE.annulee, "annulee");
+    assert.equal(POSTES_MOD.STATUTS_DEMANDE.annulee, "annulée");
   });
   it("annulable : seule une demande en attente peut etre retiree par son demandeur", () => {
     assert.equal(POSTES_MOD.annulable({ statut: "en_attente" }), true);
@@ -139,11 +139,11 @@ describe("postes : demandes d'ajout", () => {
 describe("postes : import CSV", () => {
   it("resultatImport : texte de chaque resultat", () => {
     const { resultatImport } = POSTES_MOD;
-    assert.equal(resultatImport({ resultat: "a_creer" }), "a creer");
-    assert.equal(resultatImport({ resultat: "cree" }), "cree");
-    assert.equal(resultatImport({ resultat: "ignore" }), "deja present, ignore");
-    assert.equal(resultatImport({ resultat: "refuse", message: "Code invalide" }), "refuse : Code invalide");
-    assert.equal(resultatImport({ resultat: "refuse" }), "refuse : ligne invalide");
+    assert.equal(resultatImport({ resultat: "a_creer" }), "à créer");
+    assert.equal(resultatImport({ resultat: "cree" }), "créé");
+    assert.equal(resultatImport({ resultat: "ignore" }), "déjà présent, ignoré");
+    assert.equal(resultatImport({ resultat: "refuse", message: "Code invalide" }), "refusé : Code invalide");
+    assert.equal(resultatImport({ resultat: "refuse" }), "refusé : ligne invalide");
   });
   it("aCreer : seulement apres une simulation", () => {
     const { aCreer } = POSTES_MOD;

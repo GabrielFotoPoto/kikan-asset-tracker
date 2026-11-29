@@ -33,14 +33,14 @@ describe("libellePeriode", () => {
 
 describe("badgeEtat", () => {
   it("quatre etats et l'absence de revue complete", () => {
-    assert.deepEqual(badgeEtat("a_jour", 290), { classe: "badge ok", texte: "a jour" });
-    assert.deepEqual(badgeEtat("a_jour", 16), { classe: "badge ok", texte: "a jour (dans 16 jours)" });
-    assert.deepEqual(badgeEtat("bientot_due", 5), { classe: "badge warn", texte: "bientot due (5 jours)" });
-    assert.deepEqual(badgeEtat("bientot_due", 1), { classe: "badge warn", texte: "bientot due (1 jour)" });
+    assert.deepEqual(badgeEtat("a_jour", 290), { classe: "badge ok", texte: "à jour" });
+    assert.deepEqual(badgeEtat("a_jour", 16), { classe: "badge ok", texte: "à jour (dans 16 jours)" });
+    assert.deepEqual(badgeEtat("bientot_due", 5), { classe: "badge warn", texte: "bientôt due (5 jours)" });
+    assert.deepEqual(badgeEtat("bientot_due", 1), { classe: "badge warn", texte: "bientôt due (1 jour)" });
     assert.deepEqual(badgeEtat("bientot_due", 0), { classe: "badge warn", texte: "due aujourd'hui" });
     assert.deepEqual(badgeEtat("en_retard", -45), { classe: "badge bad", texte: "en retard de 45 jours" });
     assert.deepEqual(badgeEtat("en_cours", -3), { classe: "badge info", texte: "revue en cours" });
-    assert.deepEqual(badgeEtat("aucune", null), { classe: "badge bad", texte: "aucune revue complete" });
+    assert.deepEqual(badgeEtat("aucune", null), { classe: "badge bad", texte: "aucune revue complète" });
   });
 });
 
@@ -79,7 +79,7 @@ describe("messageEncadre", () => {
 
   it("revue partielle en cours : ne repoussera pas l'echeance", () => {
     const m = messageEncadre({ ...base, etat: "en_cours", revue_en_cours: { titre: "ERP", complete: false } });
-    assert.match(m.texte, /ne repoussera pas l'echeance periodique du 15\/10\/2026/);
+    assert.match(m.texte, /ne repoussera pas l'échéance périodique du 15\/10\/2026/);
   });
 
   it("aucune revue complete : a lancer", () => {
@@ -99,7 +99,7 @@ describe("avertissementChangement", () => {
   it("raccourcir jusqu'au retard : avertissement rouge", () => {
     const a = avertissementChangement(12, 1, { echeance: "2027-09-15", etat: "a_jour" }, { echeance: "2026-10-15", etat: "en_retard" });
     assert.equal(a.niveau, "err");
-    assert.match(a.texte, /en retard des l'enregistrement \(echeance depassee depuis le 15\/10\/2026\)/);
+    assert.match(a.texte, /en retard dès l'enregistrement \(échéance dépassée depuis le 15\/10\/2026\)/);
   });
 
   it("raccourcir sans retard : rien a signaler", () => {
@@ -110,7 +110,7 @@ describe("avertissementChangement", () => {
 describe("texteEcheance", () => {
   it("date ou des maintenant", () => {
     assert.equal(texteEcheance("2026-12-15"), "15/12/2026");
-    assert.equal(texteEcheance(null), "des maintenant (aucune revue complete)");
+    assert.equal(texteEcheance(null), "dès maintenant (aucune revue complète)");
   });
 });
 

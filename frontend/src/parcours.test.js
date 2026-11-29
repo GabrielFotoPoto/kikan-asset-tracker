@@ -32,11 +32,11 @@ import {
 } from "./parcours.js";
 
 const etapesDepartRh = [
-  { cle: "depart", titre: "Depart declare", etat: "fait" },
-  { cle: "materiel", titre: "Materiel a recuperer", etat: "fait" },
-  { cle: "restitution", titre: "Materiel recupere", etat: "courante" },
-  { cle: "acces", titre: "Acces applicatifs retires", etat: "a_venir" },
-  { cle: "sorti", titre: "Salarie sorti", etat: "a_venir" },
+  { cle: "depart", titre: "Départ déclaré", etat: "fait" },
+  { cle: "materiel", titre: "Matériel à récupérer", etat: "fait" },
+  { cle: "restitution", titre: "Matériel récupéré", etat: "courante" },
+  { cle: "acces", titre: "Accès applicatifs retires", etat: "a_venir" },
+  { cle: "sorti", titre: "Salarié sorti", etat: "a_venir" },
 ];
 
 test("resumeParcours : etape courante affichee avec son rang et le total", () => {
@@ -44,7 +44,7 @@ test("resumeParcours : etape courante affichee avec son rang et le total", () =>
   assert.equal(r.termine, false);
   assert.equal(r.avecReserve, false);
   assert.equal(r.classe, "pastille attention");
-  assert.equal(r.texte, "Etape 3 sur 5 : Materiel recupere");
+  assert.equal(r.texte, "Étape 3 sur 5 : Matériel récupéré");
 });
 
 test("resumeParcours : parcours termine sans reserve", () => {
@@ -53,16 +53,16 @@ test("resumeParcours : parcours termine sans reserve", () => {
     termine: true,
     avecReserve: false,
     classe: "pastille ok",
-    texte: "Parcours termine",
+    texte: "Parcours terminé",
   });
 });
 
 test("resumeParcours : parcours termine avec reserve (acces restants)", () => {
-  const r = resumeParcours(etapesDepartRh, null, ["1 acces a retirer"]);
+  const r = resumeParcours(etapesDepartRh, null, ["1 accès à retirer"]);
   assert.equal(r.termine, true);
   assert.equal(r.avecReserve, true);
   assert.equal(r.classe, "pastille attention");
-  assert.equal(r.texte, "Parcours termine (avec reserve : 1 acces a retirer)");
+  assert.equal(r.texte, "Parcours terminé (avec réserve : 1 accès à retirer)");
 });
 
 test("libelleEtatEtape : correspondance etat -> libelle pour lecteur d'ecran (depart et arrivee)", () => {
@@ -70,8 +70,8 @@ test("libelleEtatEtape : correspondance etat -> libelle pour lecteur d'ecran (de
   assert.equal(libelleEtatEtape("courante", true), "en cours");
   assert.equal(libelleEtatEtape("en_cours", true), "en cours");
   assert.equal(libelleEtatEtape("a_faire", true), "en cours");
-  assert.equal(libelleEtatEtape("a_venir", false), "a venir");
-  assert.equal(libelleEtatEtape("a_faire", false), "a venir");
+  assert.equal(libelleEtatEtape("a_venir", false), "à venir");
+  assert.equal(libelleEtatEtape("a_faire", false), "à venir");
   assert.equal(libelleEtatEtape("sans_objet", false), "sans objet");
 });
 
@@ -89,8 +89,8 @@ test("MOTIFS_NON_RESTITUTION et libelleMotif : liste fermee et correspondance de
   assert.equal(MOTIFS_NON_RESTITUTION.length, 5);
   const codes = MOTIFS_NON_RESTITUTION.map((m) => m.code);
   assert.deepEqual(codes, ["perte", "vol", "refus_de_restituer", "salarie_injoignable", "autre"]);
-  assert.equal(libelleMotif("perte"), "Perte signalee");
-  assert.equal(libelleMotif("vol"), "Vol declare");
+  assert.equal(libelleMotif("perte"), "Perte signalée");
+  assert.equal(libelleMotif("vol"), "Vol déclaré");
   assert.equal(libelleMotif("refus_de_restituer"), "Refus de restituer");
   assert.equal(libelleMotif("autre"), "Autre motif");
   assert.equal(libelleMotif("inconnu"), "inconnu");
@@ -114,13 +114,13 @@ test("declencherAction : appelle onAction pour action_id et ignore vers null ou 
 });
 
 test("resumeParcours : la cloture en attente n'est pas un parcours termine", () => {
-  const etapes = [{ cle: "depart", titre: "Depart declare", etat: "fait" }, { cle: "sorti", titre: "Salarie sorti", etat: "a_venir" }];
+  const etapes = [{ cle: "depart", titre: "Départ déclaré", etat: "fait" }, { cle: "sorti", titre: "Salarié sorti", etat: "a_venir" }];
   const attente = resumeParcours(etapes, null, [], { etape: "sorti", action_id: "cloturer_depart" });
   assert.equal(attente.termine, false);
-  assert.equal(attente.texte, "Cloture du depart en attente");
+  assert.equal(attente.texte, "Clôture du départ en attente");
   const fini = resumeParcours(etapes, null, [], null);
   assert.equal(fini.termine, true);
-  assert.equal(fini.texte, "Parcours termine");
+  assert.equal(fini.texte, "Parcours terminé");
 });
 
 test("formaterQuand : accepte une date ISO sans fuseau ou vide", () => {
@@ -133,11 +133,11 @@ test("fil d'Ariane : /depart/:id et /arrivee/:id sont reconnus", () => {
   assert.deepEqual(fil("/depart/42"), [
     { label: "Cycle de vie" },
     { label: "Sorties", to: "/sorties" },
-    { label: "Parcours de depart" },
+    { label: "Parcours de départ" },
   ]);
   assert.deepEqual(fil("/arrivee/42"), [
     { label: "Personnes" },
     { label: "Utilisateurs", to: "/utilisateurs" },
-    { label: "Parcours d'arrivee" },
+    { label: "Parcours d'arrivée" },
   ]);
 });

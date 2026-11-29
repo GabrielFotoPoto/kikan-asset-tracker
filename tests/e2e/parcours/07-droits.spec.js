@@ -26,11 +26,11 @@ test("compte RH : Parametrage et jetons refuses par l'interface et par l'API", a
     const vue = await contexte.newPage();
     await seConnecter(vue, rh);
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
-    await expect(vue.getByRole("link", { name: "Parametrage" })).toHaveCount(0);
+    await expect(vue.getByRole("link", { name: "Paramétrage" })).toHaveCount(0);
 
     await vue.goto("/parametres");
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();  // redirige
-    await expect(vue.getByRole("heading", { name: "Parametrage" })).toHaveCount(0);
+    await expect(vue.getByRole("heading", { name: "Paramétrage" })).toHaveCount(0);
 
     for (const chemin of ["/api/parametres/postes", "/api/integrations/tokens", "/api/auth/accounts"]) {
       const r = await vue.request.get(chemin, { headers: { "X-Kikan-Request": "1" } });

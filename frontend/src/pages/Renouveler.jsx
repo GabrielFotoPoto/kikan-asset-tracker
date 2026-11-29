@@ -25,7 +25,7 @@ import SelectionMateriel from "../components/SelectionMateriel.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 
-const DEVENIRS = { rendu: "Rendu (a traiter ensuite)", stock: "Retour en stock", reforme: "A reformer" };
+const DEVENIRS = { rendu: "Rendu (à traiter ensuite)", stock: "Retour en stock", reforme: "À réformer" };
 
 const message = (ex) => {
   try { return JSON.parse(ex.message).detail || ex.message; } catch { return ex.message; }
@@ -38,7 +38,7 @@ function Materiel({ a }) {
 function Tableau({ lignes }) {
   return (
     <table>
-      <thead><tr><th>Type</th><th>Marque</th><th>Modele</th><th>N de serie</th><th>Id interne</th></tr></thead>
+      <thead><tr><th>Type</th><th>Marque</th><th>Modèle</th><th>N de série</th><th>Id interne</th></tr></thead>
       <tbody>
         {lignes.map((a) => (
           <tr key={a.id}><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td>{a.numero_serie || "-"}</td><td>{a.identifiant_interne || "-"}</td></tr>
@@ -131,16 +131,16 @@ export default function Renouveler() {
   if (done) {
     return (
       <div>
-        <h1>Renouvellement du materiel</h1>
+        <h1>Renouvellement du matériel</h1>
         <div className="card">
-          <h2>Echange signe et scelle</h2>
+          <h2>Échange signé et scellé</h2>
           <p className="muted">
-            Signature enregistree pour {recap.salarie.prenom} {recap.salarie.nom}
-            {done.methode === "confirmation" ? " (simple confirmation, sans signature manuscrite)." : "."} Le nouveau materiel est affecte, l'ancien est rendu comme indique.
+            Signature enregistrée pour {recap.salarie.prenom} {recap.salarie.nom}
+            {done.methode === "confirmation" ? " (simple confirmation, sans signature manuscrite)." : "."} Le nouveau matériel est affecté, l'ancien est rendu comme indiqué.
           </p>
           <div className="row">
-            <button onClick={() => downloadFile(`/assignments/${done.assignmentId}/document?type=echange`, `echange_${done.assignmentId}.pdf`)}>Telecharger le PDF scelle</button>
-            <button className="ghost" onClick={() => navigate("/materiel")}>Retour au materiel</button>
+            <button onClick={() => downloadFile(`/assignments/${done.assignmentId}/document?type=echange`, `echange_${done.assignmentId}.pdf`)}>Télécharger le PDF scellé</button>
+            <button className="ghost" onClick={() => navigate("/materiel")}>Retour au matériel</button>
           </div>
         </div>
       </div>
@@ -153,15 +153,15 @@ export default function Renouveler() {
 
   return (
     <div>
-      <h1>Renouveler le materiel d'un salarie</h1>
+      <h1>Renouveler le matériel d'un salarié</h1>
       <p className="muted">
-        Le nouveau materiel est remis et l'ancien restitue en une seule operation, avec un seul document signe. L'echeance de renouvellement n'est
-        qu'un repere : vous renouvelez quand vous le decidez, avant comme apres.
+        Le nouveau matériel est remis et l'ancien restitué en une seule opération, avec un seul document signé. L'échéance de renouvellement n'est
+        qu'un repère : vous renouvelez quand vous le décidez, avant comme après.
       </p>
       <Feedback err={err} />
 
       <div className="card">
-        <label>Salarie en poste
+        <label>Salarié en poste
           <select value={userId} onChange={(e) => { setUserId(e.target.value); setAnciens({}); setNouveaux([]); }}>
             <option value="">-</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.matricule ? ` (${u.matricule})` : ""}</option>)}
@@ -173,13 +173,13 @@ export default function Renouveler() {
         <>
           <div className="row" style={{ alignItems: "flex-start" }}>
             <div className="card" style={{ flex: 1, minWidth: "min(100%, 320px)" }}>
-              <h2>Materiel a recuperer</h2>
-              {recap.detenus.length === 0 && <p className="muted">Ce salarie ne detient aucun materiel.</p>}
+              <h2>Matériel à récupérer</h2>
+              {recap.detenus.length === 0 && <p className="muted">Ce salarié ne détient aucun matériel.</p>}
               {recap.detenus.map((a) => (
                 <div key={a.id} style={{ marginBottom: 8 }}>
                   <label className="check">
                     <input type="checkbox" checked={a.id in anciens} onChange={() => basculerAncien(a.id)} />
-                    <span><Materiel a={a} />{a.echeance_renouvellement && <span className="muted"> - echeance {a.echeance_renouvellement}</span>}</span>
+                    <span><Materiel a={a} />{a.echeance_renouvellement && <span className="muted"> - échéance {a.echeance_renouvellement}</span>}</span>
                   </label>
                   {a.id in anciens && (
                     <select aria-label={`Devenir : ${a.type || ""} ${a.numero_serie || a.id}`} style={{ marginLeft: 26 }} value={anciens[a.id]}
@@ -192,7 +192,7 @@ export default function Renouveler() {
             </div>
 
             <div className="card" style={{ flex: 1, minWidth: "min(100%, 320px)" }}>
-              <h2>Nouveau materiel a remettre</h2>
+              <h2>Nouveau matériel à remettre</h2>
               <SelectionMateriel items={stock} choisis={nouveaux} onBasculer={basculerNouveau} onVider={() => setNouveaux([])} />
             </div>
           </div>
@@ -200,8 +200,8 @@ export default function Renouveler() {
           <div className="card">
             {recap.besoins.length > 0 && (
               <div style={{ marginBottom: 12 }}>
-                <strong>Besoins ouverts de ce salarie</strong>
-                <p className="muted" style={{ margin: "4px 0" }}>Les cases cochees seront soldees par cet echange.</p>
+                <strong>Besoins ouverts de ce salarié</strong>
+                <p className="muted" style={{ margin: "4px 0" }}>Les cases cochées seront soldées par cet échange.</p>
                 {recap.besoins.map((b) => (
                   <label key={b.id} className="row" style={{ gap: 8 }}>
                     <input type="checkbox" checked={besoinIds.includes(b.id)}
@@ -214,15 +214,15 @@ export default function Renouveler() {
             {recap.charte ? (
               <label className="check" style={{ marginBottom: 12 }}>
                 <input type="checkbox" checked={charte} onChange={(e) => setCharte(e.target.checked)} />
-                Joindre la charte informatique ({recap.charte.titre}, version {recap.charte.version}) : utile si elle a change depuis la remise precedente
+                Joindre la charte informatique ({recap.charte.titre}, version {recap.charte.version}) : utile si elle a changé depuis la remise précédente
               </label>
-            ) : <p className="muted">Aucune charte ne s'applique a ce salarie.</p>}
+            ) : <p className="muted">Aucune charte ne s'applique à ce salarié.</p>}
             <label>Motif du renouvellement (facultatif)
-              <input value={note} maxLength={500} placeholder="ex. fin de garantie, besoin modifie, materiel defaillant" onChange={(e) => setNote(e.target.value)} />
+              <input value={note} maxLength={500} placeholder="ex. fin de garantie, besoin modifié, matériel défaillant" onChange={(e) => setNote(e.target.value)} />
             </label>
             <div className="row" style={{ marginTop: 12 }}>
               <button disabled={!prets} onClick={() => { setErr(null); setConsent(false); setEtape("signer"); }}>Continuer vers la signature</button>
-              {!prets && <span className="muted">Choisissez au moins un materiel a recuperer et un materiel a remettre.</span>}
+              {!prets && <span className="muted">Choisissez au moins un matériel à récupérer et un matériel à remettre.</span>}
             </div>
           </div>
         </>
@@ -233,27 +233,27 @@ export default function Renouveler() {
           <div className="card">
             <h2>{s.prenom} {s.nom}</h2>
             <p className="muted">{[s.matricule && `Matricule ${s.matricule}`, s.entite, s.service].filter(Boolean).join(" - ")}</p>
-            <h3>Materiel remis</h3>
+            <h3>Matériel remis</h3>
             <Tableau lignes={remis} />
-            <h3>Materiel restitue</h3>
+            <h3>Matériel restitué</h3>
             <Tableau lignes={choisis} />
           </div>
           {recap.acces_remise && (
             <div className="card">
-              <h2>Acces applicatifs accordes</h2>
-              {recap.acces_remise.liste.length === 0 ? <p className="muted">Aucun acces applicatif enregistre a ce jour.</p> : (
+              <h2>Accès applicatifs accordés</h2>
+              {recap.acces_remise.liste.length === 0 ? <p className="muted">Aucun accès applicatif enregistré à ce jour.</p> : (
                 <table>
-                  <thead><tr><th>Application</th><th>Niveau / precision</th></tr></thead>
+                  <thead><tr><th>Application</th><th>Niveau / précision</th></tr></thead>
                   <tbody>{recap.acces_remise.liste.map((a, i) => <tr key={i}><td>{a.application}</td><td>{a.niveau || "-"}</td></tr>)}</tbody>
                 </table>
               )}
-              <p className="muted">Cette liste sera reproduite dans le document signe.</p>
+              <p className="muted">Cette liste sera reproduite dans le document signé.</p>
             </div>
           )}
           {charte && recap.charte && (
             <div className="card">
               <h2>{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}{recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h2>
-              <p className="muted">Faites defiler pour lire la charte avant de signer. Elle sera jointe au document signe.</p>
+              <p className="muted">Faites défiler pour lire la charte avant de signer. Elle sera jointe au document signé.</p>
               {recap.charte.nb_pages && <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />}
             </div>
           )}
@@ -261,19 +261,19 @@ export default function Renouveler() {
             <label className="check">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>
-                Je reconnais avoir recu le materiel remis et avoir restitue l'ancien materiel, tels qu'indiques ci-dessus
-                {recap.acces_remise ? " et avoir pris connaissance des acces applicatifs qui m'ont ete accordes" : ""}
+                Je reconnais avoir reçu le matériel remis et avoir restitué l'ancien matériel, tels qu'indiqués ci-dessus
+                {recap.acces_remise ? " et avoir pris connaissance des accès applicatifs qui m'ont été accordés" : ""}
                 {charte && recap.charte ? (recap.acces_remise ? "," : "") + " et j'accepte la charte informatique" : ""}.
               </span>
             </label>
-            <p className="muted" style={{ margin: "14px 0 6px" }}>{recap.signature_obligatoire ? "Signature de l'employe :" : "Signature de l'employe (facultative) :"}</p>
+            <p className="muted" style={{ margin: "14px 0 6px" }}>{recap.signature_obligatoire ? "Signature de l'employé :" : "Signature de l'employé (facultative) :"}</p>
             <SignaturePad ref={pad} onChange={setVide} />
             <div className="row" style={{ marginTop: 14 }}>
               <button className="ghost" onClick={() => pad.current.clear()} disabled={busy || vide}>Effacer</button>
               <button className="ghost" onClick={() => setEtape("preparer")} disabled={busy}>Retour</button>
-              <button onClick={valider} disabled={busy || !consent || (recap.signature_obligatoire && vide)}>{busy ? "Enregistrement..." : "Valider l'echange"}</button>
+              <button onClick={valider} disabled={busy || !consent || (recap.signature_obligatoire && vide)}>{busy ? "Enregistrement..." : "Valider l'échange"}</button>
             </div>
-            <p className="muted">Rien ne change tant que l'echange n'est pas valide : les statuts du materiel ne sont modifies qu'a la signature.</p>
+            <p className="muted">Rien ne change tant que l'échange n'est pas validé : les statuts du matériel ne sont modifiés qu'à la signature.</p>
           </div>
         </>
       )}

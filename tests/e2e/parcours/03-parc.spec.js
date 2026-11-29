@@ -25,18 +25,18 @@ async function remplirSuggestion(formulaire, libelle, valeur) {
 
 test("Materiel : ajouter un PC en stock puis le retrouver par la recherche", async ({ page }) => {
   await page.goto("/materiel");
-  await expect(page.getByRole("heading", { name: "Materiel", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Matériel", exact: true })).toBeVisible();
 
   const ajout = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Ajouter" }) });
   await ajout.getByLabel("Id interne").fill(ID_INTERNE);
   await remplirSuggestion(ajout, "Type", "PC portable");
   await remplirSuggestion(ajout, "Marque", "Dell");
-  await remplirSuggestion(ajout, "Modele", "Latitude 5550");
-  await ajout.getByLabel("N de serie").fill(SERIE);
+  await remplirSuggestion(ajout, "Modèle", "Latitude 5550");
+  await ajout.getByLabel("N de série").fill(SERIE);
   await ajout.getByLabel("Statut").selectOption("stock");
   await ajout.getByRole("button", { name: "Ajouter" }).click();
 
-  await page.getByPlaceholder("N de serie, marque, modele, id interne").fill(SERIE);
+  await page.getByPlaceholder("N de série, marque, modèle, id interne").fill(SERIE);
   const ligne = page.getByRole("row").filter({ hasText: ID_INTERNE });
   await expect(ligne).toHaveCount(1);
   await expect(ligne).toContainText("Latitude 5550");
@@ -50,9 +50,9 @@ test("Materiel : ajouter un PC en stock puis le retrouver par la recherche", asy
 
 test("Materiel : titre d'onglet propre a l'ecran et un seul h1, celui de la page", async ({ page }) => {
   await page.goto("/materiel");
-  await expect(page).toHaveTitle("Materiel - Kikan");
+  await expect(page).toHaveTitle("Matériel - Kikan");
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(page.locator("h1")).toHaveText("Materiel");
+  await expect(page.locator("h1")).toHaveText("Matériel");
 });
 
 test("Materiel : un envoi sans identifiant est refuse par l'interface et par le serveur (regle validee)", async ({ page }) => {
@@ -60,7 +60,7 @@ test("Materiel : un envoi sans identifiant est refuse par l'interface et par le 
   const ajout = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Ajouter" }) });
   await remplirSuggestion(ajout, "Type", "PC portable");
   await ajout.getByRole("button", { name: "Ajouter" }).click();
-  await expect(page.getByRole("alert")).toContainText("Champs obligatoires manquants : numero de serie ou identifiant interne");
+  await expect(page.getByRole("alert")).toContainText("Champs obligatoires manquants : numéro de série ou identifiant interne");
   await expect(ajout.getByLabel("Id interne")).toBeFocused();  // premier champ manquant dans l'ordre du formulaire
 
   const vide = await page.request.post("/api/assets", { headers: { "X-Kikan-Request": "1" }, data: {} });
@@ -73,13 +73,13 @@ test("Materiel : le type vient en premier ; sans type, le focus va sur le type",
   const ajout = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Ajouter" }) });
   const type = ajout.getByRole("combobox", { name: "Type" });
   await expect(ajout.locator("input, select").first()).toHaveAttribute("id", "materiel-type");
-  await ajout.getByLabel("N de serie").fill(`SN-SANS-TYPE-${PASSAGE}`);
+  await ajout.getByLabel("N de série").fill(`SN-SANS-TYPE-${PASSAGE}`);
   // Type vide : le navigateur bloque l'envoi (champ requis) et place lui-meme le focus sur le type.
   await ajout.getByRole("button", { name: "Ajouter" }).click();
   await expect(type).toBeFocused();
   // Type fait d'espaces : accepte par le navigateur, refuse par le controle de l'interface, focus sur le type.
   await remplirSuggestion(ajout, "Type", "   ");
-  await ajout.getByLabel("N de serie").focus();
+  await ajout.getByLabel("N de série").focus();
   await ajout.getByRole("button", { name: "Ajouter" }).click();
   await expect(page.getByRole("alert")).toContainText("Champs obligatoires manquants : type");
   await expect(type).toBeFocused();
@@ -87,7 +87,7 @@ test("Materiel : le type vient en premier ; sans type, le focus va sur le type",
 
 test("Materiel : a la modification, le focus va sur le premier champ (type)", async ({ page }) => {
   await page.goto("/materiel");
-  await page.getByPlaceholder("N de serie, marque, modele, id interne").fill(SERIE);
+  await page.getByPlaceholder("N de série, marque, modèle, id interne").fill(SERIE);
   const ligne = page.getByRole("row").filter({ hasText: ID_INTERNE });
   await ligne.getByRole("button", { name: "Modifier" }).click();
   await expect(page.locator("#materiel-type")).toBeFocused();  // champ Type du formulaire (la liste des filtres a aussi un Type)
@@ -107,7 +107,7 @@ test("Materiel : le filtre des retours en stock est dans la barre de filtres, pa
 
 test("Materiel : la suppression en deux temps garde le focus clavier", async ({ page }) => {
   await page.goto("/materiel");
-  await page.getByPlaceholder("N de serie, marque, modele, id interne").fill(SERIE);
+  await page.getByPlaceholder("N de série, marque, modèle, id interne").fill(SERIE);
   const ligne = page.getByRole("row").filter({ hasText: ID_INTERNE });
   await expect(ligne).toHaveCount(1);
   await ligne.getByRole("button", { name: "Supprimer" }).click();

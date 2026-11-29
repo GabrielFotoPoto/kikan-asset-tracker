@@ -24,17 +24,17 @@ import { MessageErreur } from "../components/State.jsx";
 
 // Motifs de refus renvoyes par la connexion Microsoft 365 (?sso_erreur=...).
 const SSO_ERRORS = {
-  role: "Votre compte Microsoft 365 n'a pas de role Kikan (Kikan.IT, Kikan.RH ou Kikan.Demandeur) : contactez l'administrateur.",
-  mfa: "L'authentification multifacteur Microsoft est requise pour acceder a Kikan.",
-  compte: "Acces non provisionne dans Kikan : contactez l'administrateur.",
-  jeton: "La reponse de Microsoft n'a pas pu etre verifiee. Reessayez ; si le probleme persiste, contactez l'administrateur.",
-  session: "La connexion a expire ou a ete interrompue. Reessayez.",
-  idp: "Microsoft a refuse ou annule la connexion.",
-  echange: "L'echange avec Microsoft a echoue. Reessayez ou contactez l'administrateur.",
+  role: "Votre compte Microsoft 365 n'a pas de rôle Kikan (Kikan.IT, Kikan.RH ou Kikan.Demandeur) : contactez l'administrateur.",
+  mfa: "L'authentification multifacteur Microsoft est requise pour accéder à Kikan.",
+  compte: "Accès non provisionné dans Kikan : contactez l'administrateur.",
+  jeton: "La réponse de Microsoft n'a pas pu être vérifiée. Réessayez ; si le problème persiste, contactez l'administrateur.",
+  session: "La connexion a expiré ou a été interrompue. Réessayez.",
+  idp: "Microsoft a refusé ou annulé la connexion.",
+  echange: "L'échange avec Microsoft a échoué. Réessayez ou contactez l'administrateur.",
   reseau: "Microsoft est injoignable depuis le serveur Kikan. Contactez l'administrateur.",
-  config: "La connexion Microsoft 365 n'est pas correctement configuree. Contactez l'administrateur.",
-  desactive: "La connexion Microsoft 365 est desactivee. Utilisez votre identifiant et mot de passe ou contactez l'administrateur.",
-  trop_de_tentatives: "Trop de tentatives, reessayez dans quelques minutes.",
+  config: "La connexion Microsoft 365 n'est pas correctement configurée. Contactez l'administrateur.",
+  desactive: "La connexion Microsoft 365 est désactivée. Utilisez votre identifiant et mot de passe ou contactez l'administrateur.",
+  trop_de_tentatives: "Trop de tentatives, réessayez dans quelques minutes.",
 };
 
 export default function Login({ onLogin, icone }) {
@@ -52,7 +52,7 @@ export default function Login({ onLogin, icone }) {
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("sso_erreur");
-    if (code) setErr(SSO_ERRORS[code] || "La connexion Microsoft 365 a echoue.");
+    if (code) setErr(SSO_ERRORS[code] || "La connexion Microsoft 365 a échoué.");
     api.get("/auth/reset/config").then((c) => setResetDispo(!!c.disponible)).catch(() => {});
     api.get("/auth/sso/config")
       .then((c) => { setSso(c); setShowLocal(!c.actif || c.mode_local === "autorise"); })
@@ -101,13 +101,13 @@ export default function Login({ onLogin, icone }) {
 
         {oubli ? (
           <form onSubmit={demander} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <p className="muted" style={{ margin: "4px 0" }}>Saisissez votre identifiant ou votre adresse e-mail : un lien de reinitialisation vous sera envoye.</p>
+            <p className="muted" style={{ margin: "4px 0" }}>Saisissez votre identifiant ou votre adresse e-mail : un lien de réinitialisation vous sera envoyé.</p>
             {info && <p className="ok-msg">{info}</p>}
             <label>Identifiant ou e-mail
               <input value={ident} onChange={(e) => setIdent(e.target.value)} autoFocus required />
             </label>
             <button type="submit" disabled={busy || !!info}>{busy ? "Envoi..." : "Envoyer le lien"}</button>
-            <button type="button" className="lien" onClick={() => { setOubli(false); setErr(null); setInfo(null); }}>Retour a la connexion</button>
+            <button type="button" className="lien" onClick={() => { setOubli(false); setErr(null); setInfo(null); }}>Retour à la connexion</button>
           </form>
         ) : showLocal ? (
           <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -122,7 +122,7 @@ export default function Login({ onLogin, icone }) {
               {busy ? "Connexion..." : "Se connecter"}
             </button>
             {resetDispo && (
-              <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>Mot de passe oublie ?</button>
+              <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>Mot de passe oublié ?</button>
             )}
           </form>
         ) : (

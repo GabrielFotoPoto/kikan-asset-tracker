@@ -30,16 +30,16 @@ export const ETAT_LIBELLES = {
   fait: "fait",
   courante: "en cours",
   en_cours: "en cours",
-  a_venir: "a venir",
-  a_faire: "a venir",
+  a_venir: "à venir",
+  a_faire: "à venir",
   sans_objet: "sans objet",
 };
 
 export const MOTIFS_NON_RESTITUTION = [
-  { code: "perte", label: "Perte signalee" },
-  { code: "vol", label: "Vol declare" },
+  { code: "perte", label: "Perte signalée" },
+  { code: "vol", label: "Vol déclaré" },
   { code: "refus_de_restituer", label: "Refus de restituer" },
-  { code: "salarie_injoignable", label: "Salarie injoignable" },
+  { code: "salarie_injoignable", label: "Salarié injoignable" },
   { code: "autre", label: "Autre motif" },
 ];
 
@@ -87,11 +87,11 @@ export function resumeParcours(etapes = [], etapeCourante = null, reserves = [],
       termine: false,
       avecReserve: false,
       classe: "pastille attention",
-      texte: `Etape ${indice + 1} sur ${liste.length} : ${liste[indice].titre}`,
+      texte: `Étape ${indice + 1} sur ${liste.length} : ${liste[indice].titre}`,
     };
   }
   if (action && action.action_id) {
-    return { termine: false, avecReserve: false, classe: "pastille attention", texte: "Cloture du depart en attente" };
+    return { termine: false, avecReserve: false, classe: "pastille attention", texte: "Clôture du départ en attente" };
   }
   const nbReserves = Array.isArray(reserves) ? reserves.length : 0;
   if (nbReserves > 0) {
@@ -99,14 +99,14 @@ export function resumeParcours(etapes = [], etapeCourante = null, reserves = [],
       termine: true,
       avecReserve: true,
       classe: "pastille attention",
-      texte: `Parcours termine (avec reserve : ${reserves.join(", ")})`,
+      texte: `Parcours terminé (avec réserve : ${reserves.join(", ")})`,
     };
   }
   return {
     termine: true,
     avecReserve: false,
     classe: "pastille ok",
-    texte: "Parcours termine",
+    texte: "Parcours terminé",
   };
 }
 

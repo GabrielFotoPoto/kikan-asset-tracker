@@ -50,9 +50,9 @@ describe("format", () => {
     assert.equal(libelleStatutTicket("nouveau"), "Nouveau");
     assert.equal(libelleStatutTicket("en_cours"), "En cours");
     assert.equal(libelleStatutTicket("en_attente"), "En attente");
-    assert.equal(libelleStatutTicket("resolu"), "Resolu");
-    assert.equal(libelleStatutTicket("ferme"), "Ferme");
-    assert.equal(libelleStatutTicket("annule"), "Annule");
+    assert.equal(libelleStatutTicket("resolu"), "Résolu");
+    assert.equal(libelleStatutTicket("ferme"), "Fermé");
+    assert.equal(libelleStatutTicket("annule"), "Annulé");
     assert.equal(libelleStatutTicket("inconnu"), "inconnu");
     assert.equal(libelleStatutTicket(null), "-");
 
@@ -61,9 +61,9 @@ describe("format", () => {
     assert.equal(libelleCanalTicket("it"), "IT");
     assert.equal(libelleCanalTicket("email"), "E-mail");
 
-    assert.equal(libelleStatutSalarie("en_depart"), "En depart");
+    assert.equal(libelleStatutSalarie("en_depart"), "En départ");
     assert.equal(libelleStatutSalarie("sorti"), "Sorti");
     assert.equal(libelleStatutSalarie("actif"), "Actif");
-    assert.equal(libelleStatutSalarie("prevu"), "Prevu");
+    assert.equal(libelleStatutSalarie("prevu"), "Prévu");
   });
 });

@@ -66,7 +66,7 @@ export default function NavPrincipale({ role }) {
         <NavLink to={A_VALIDER.to}>
           <span>{A_VALIDER.label}</span>
           {compteurs.confirmations.en_attente > 0 && (
-            <span className="nav-badge alerte" aria-label={`${compteurs.confirmations.en_attente} a valider`}>{compteurs.confirmations.en_attente}</span>
+            <span className="nav-badge alerte" aria-label={`${compteurs.confirmations.en_attente} à valider`}>{compteurs.confirmations.en_attente}</span>
           )}
         </NavLink>
       )}
@@ -87,7 +87,7 @@ export default function NavPrincipale({ role }) {
                   return (
                     <NavLink key={i.to} to={i.to}>
                       <span>{i.label}</span>
-                      {n > 0 && <span className={i.alerte ? "nav-badge alerte" : "nav-badge"} aria-label={`${n} a traiter`}>{n}</span>}
+                      {n > 0 && <span className={i.alerte ? "nav-badge alerte" : "nav-badge"} aria-label={`${n} à traiter`}>{n}</span>}
                     </NavLink>
                   );
                 })}

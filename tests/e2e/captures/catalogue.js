@@ -106,10 +106,10 @@ export const CAPTURES = [
   {
     nom: "parametrage-postes", chemin: "/parametres", onglet: "Postes", cadre: "contenu",
     preparer: async (page) => {
-      await page.getByLabel("Afficher les postes desactives").check();  // le jeu de demonstration en compte un
+      await page.getByLabel("Afficher les postes désactivés").check();  // le jeu de demonstration en compte un
     },
   },
-  { nom: "couts-remplacement", chemin: "/parametres", onglet: "Couts de remplacement", cadre: "contenu" },
+  { nom: "couts-remplacement", chemin: "/parametres", onglet: "Coûts de remplacement", cadre: "contenu" },
   { nom: "a-propos", chemin: "/a-propos", cadre: "contenu" },
   { nom: "import-annulation", chemin: "/import", cadre: "contenu" },
   { nom: "rgpd-purge", chemin: "/rgpd", hauteur: 1500 },
@@ -117,7 +117,7 @@ export const CAPTURES = [
   { nom: "icone-apparence", chemin: "/parametres", onglet: "Apparence", cadre: "contenu" },
   { nom: "parametrage-tickets", chemin: "/parametres", onglet: "Tickets", hauteur: 1400 },
   { nom: "parametrage-ad-ldap", chemin: "/parametres", onglet: "Authentification", cadre: "contenu" },
-  { nom: "parametrage-integrations", chemin: "/parametres", onglet: "Integrations", cadre: "contenu" },
+  { nom: "parametrage-integrations", chemin: "/parametres", onglet: "Intégrations", cadre: "contenu" },
 
   // README et documents techniques
   { nom: "interface-theme-sombre", chemin: "/", theme: "dark" },
@@ -136,7 +136,7 @@ export const CAPTURES = [
   {
     nom: "confirmation-recu", chemin: carteEnAttente, cadre: "contenu",
     preparer: async (page) => {
-      await page.getByRole("button", { name: "Valider et creer le salarie" }).click();
+      await page.getByRole("button", { name: "Valider et créer le salarié" }).click();
       await page.locator("section.carte-kikan[data-statut=validee]").waitFor();
       const fermer = page.getByRole("button", { name: "Fermer la notification" });
       while (await fermer.count()) await fermer.first().click();
@@ -146,12 +146,12 @@ export const CAPTURES = [
   { nom: "confirmation-a-valider", chemin: listeAValider, cadre: "contenu" },
   { nom: "confirmation-journal", chemin: "/journal?confirmees=1", cadre: "contenu" },
   {
-    nom: "parametrage-jeton-assistant", chemin: "/parametres", onglet: "Integrations", hauteur: 1500,
-    cadre: ".card:has(h3:text-is(\"Jetons d'acces a l'API\"))",
+    nom: "parametrage-jeton-assistant", chemin: "/parametres", onglet: "Intégrations", hauteur: 1500,
+    cadre: ".card:has(h2:text-is(\"Jetons d'accès à l'API\"))",
     preparer: async (page) => {
       await page.getByLabel("Nom du jeton").fill("Assistant informatique fictif");
-      await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectee/ }).check();
-      await page.getByLabel("Role informatique").check();
+      await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
+      await page.getByLabel("Rôle informatique").check();
     },
   },
   { nom: "comptes-liste-perimetres", chemin: "/comptes", cadre: "contenu" },

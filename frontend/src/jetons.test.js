@@ -55,15 +55,15 @@ describe("jetons", () => {
   });
 
   it("MODES : explique la difference en francais simple", () => {
-    assert.match(MODES.strict.aide, /refusee/);
+    assert.match(MODES.strict.aide, /refusée/);
     assert.match(MODES.strict.aide, /ne change jamais/);
-    assert.match(MODES.souple.aide, /ajoutee a la liste/);
+    assert.match(MODES.souple.aide, /ajoutée à la liste/);
     assert.match(AIDE_MODIFICATION, /modifiable/);
   });
 
   it("libelleDroits : libelles connus, code brut pour un droit inconnu", () => {
-    assert.equal(libelleDroits(["assets_lecture", "referentiels_lecture"]).split(", ")[0], "Lire le materiel");
-    assert.equal(libelleDroits(["referentiels_lecture"]), "Lire les referentiels");
+    assert.equal(libelleDroits(["assets_lecture", "referentiels_lecture"]).split(", ")[0], "Lire le matériel");
+    assert.equal(libelleDroits(["referentiels_lecture"]), "Lire les référentiels");
     assert.match(libelleDroits(["tickets_lecture"]), /droit sensible/);
     assert.equal(libelleDroits(["droit_futur"]), "droit_futur");
     assert.equal(libelleDroits([]), "");
@@ -74,11 +74,11 @@ describe("jetons", () => {
     assert.equal(souple.danger, true);
     assert.equal(souple.confirmLabel, "Passer en souple");
     assert.match(souple.title, /Inventaire fictif/);
-    assert.match(souple.message, /creer des services/);
+    assert.match(souple.message, /créer des services/);
     const strict = confirmationMode("Inventaire fictif", true);
     assert.equal(strict.danger, false);
     assert.equal(strict.confirmLabel, "Passer en strict");
-    assert.match(strict.message, /refusees/);
+    assert.match(strict.message, /refusées/);
   });
 
   it("aucun texte n'utilise de tiret cadratin ni demi-cadratin", () => {
@@ -90,25 +90,25 @@ describe("jetons", () => {
 
 describe("usage des jetons (lot 0c)", () => {
   it("une ecriture d'assistant est annoncee sous validation humaine, une lecture non", () => {
-    assert.equal(libelleDroit("users_ecriture", "Ecrire les salaries", "assistant"), "Ecrire les salaries (sous validation humaine)");
-    assert.equal(libelleDroit("users_lecture", "Lire les salaries", "assistant"), "Lire les salaries");
-    assert.equal(libelleDroit("users_ecriture", "Ecrire les salaries", "outil"), "Ecrire les salaries");
-    assert.equal(libelleDroit("assets_ecriture", "Ecrire le materiel", "assistant"), "Ecrire le materiel (sous validation humaine)");
-    assert.equal(libelleDroit("tickets_ecriture", "Ecrire les tickets", "assistant"), "Ecrire les tickets (impossible pour un assistant)");
+    assert.equal(libelleDroit("users_ecriture", "Écrire les salariés", "assistant"), "Écrire les salariés (sous validation humaine)");
+    assert.equal(libelleDroit("users_lecture", "Lire les salariés", "assistant"), "Lire les salariés");
+    assert.equal(libelleDroit("users_ecriture", "Écrire les salariés", "outil"), "Écrire les salariés");
+    assert.equal(libelleDroit("assets_ecriture", "Écrire le matériel", "assistant"), "Écrire le matériel (sous validation humaine)");
+    assert.equal(libelleDroit("tickets_ecriture", "Écrire les tickets", "assistant"), "Écrire les tickets (impossible pour un assistant)");
   });
   it("roles delegants lisibles", () => {
     assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
     assert.equal(libelleRoles([]), "");
   });
   it("passage en assistant : definitif, mode strict impose s'il etait souple", () => {
-    assert.match(confirmationUsage("Bot", false).message, /definitif/);
+    assert.match(confirmationUsage("Bot", false).message, /définitif/);
     assert.doesNotMatch(confirmationUsage("Bot", false).message, /strict/);
-    assert.match(confirmationUsage("Bot", true).message, /mode strict est impose/);
+    assert.match(confirmationUsage("Bot", true).message, /mode strict est imposé/);
   });
   it("les durees sont annoncees fixes", () => {
     assert.match(AIDE_ASSISTANT, /5 minutes/);
     assert.match(AIDE_ASSISTANT, /30 minutes/);
-    assert.match(AIDE_ASSISTANT, /non reglables/);
+    assert.match(AIDE_ASSISTANT, /non réglables/);
   });
 });
 
@@ -151,7 +151,7 @@ describe("jetons assistant : droits impossibles (relecture 0c-2)", () => {
     assert.deepEqual(bilanConversion(["assets_lecture"]), { possible: true, perdus: [] });
     const b = bilanConversion(["assets_lecture", "tickets_ecriture"]);
     assert.deepEqual(b, { possible: true, perdus: ["tickets_ecriture"] });
-    assert.match(confirmationUsage("GLPI", false, b.perdus).message, /inoperant.*Ecrire les tickets/);
+    assert.match(confirmationUsage("GLPI", false, b.perdus).message, /inopérant.*Écrire les tickets/);
     assert.doesNotMatch(confirmationUsage("GLPI", false).message, /inoperant/);
     assert.match(CONVERSION_SANS_DROIT, /nouveau jeton/);
   });

@@ -21,7 +21,7 @@ import { useState } from "react";
 
 // Theme clair, sombre ou systeme. Le choix est memorise par navigateur ; public/theme-init.js le rejoue au chargement.
 const CLE = "kikan_theme";
-const CHOIX = [["clair", "Clair"], ["sombre", "Sombre"], ["systeme", "Systeme"]];
+const CHOIX = [["clair", "Clair"], ["sombre", "Sombre"], ["systeme", "Système"]];
 const ATTRIBUT = { clair: "light", sombre: "dark" };
 
 const lire = () => {
@@ -39,7 +39,7 @@ export default function ThemeSwitch() {
     } catch { /* navigation privee : le choix n'est pas memorise */ }
   };
   return (
-    <div className="theme-switch" role="group" aria-label="Theme de l'interface">
+    <div className="theme-switch" role="group" aria-label="Thème de l'interface">
       {CHOIX.map(([valeur, libelle]) => (
         <button key={valeur} type="button" aria-pressed={choix === valeur} onClick={() => choisir(valeur)}>{libelle}</button>
       ))}

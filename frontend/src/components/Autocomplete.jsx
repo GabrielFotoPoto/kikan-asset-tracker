@@ -121,7 +121,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
               onMouseEnter={() => setActive(i)}
             >
               <span>{s.nom}</span>
-              {s.count != null && <span className="muted">{s.count} materiel(s)</span>}
+              {s.count != null && <span className="muted">{s.count} matériel(s)</span>}
             </li>
           ))}
         </ul>
@@ -129,7 +129,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
       {near && !open && (
         <small className="muted">Proche de <b>{near.nom}</b> : <button type="button" className="lien" onClick={() => pick(near.nom)}>utiliser {near.nom}</button></small>
       )}
-      {isNew && !open && <small className="muted">{nouveau} : elle sera ajoutee au catalogue.</small>}
+      {isNew && !open && <small className="muted">{nouveau} : elle sera ajoutée au catalogue.</small>}
     </div>
   );
 }

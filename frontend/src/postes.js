@@ -61,9 +61,9 @@ export function filtrerPostes(postes, recherche, avecDesactives) {
 
 // Texte de la confirmation d'un changement de code : nombre de salaries concernes et devenir de l'ancien code.
 export function messageChangementCode({ ancien, nouveau, salaries }) {
-  const qui = salaries === 0 ? "Aucun salarie n'est rattache a ce poste."
-    : salaries === 1 ? "1 salarie rattache sera mis a jour."
-      : `${salaries} salaries rattaches seront mis a jour.`;
+  const qui = salaries === 0 ? "Aucun salarié n'est rattaché à ce poste."
+    : salaries === 1 ? "1 salarié rattaché sera mis à jour."
+      : `${salaries} salariés rattachés seront mis à jour.`;
   return `Le code ${ancien} deviendra ${nouveau}. ${qui} L'ancien code restera reconnu comme alias `
     + "(API, imports, script AD) ; les outils qui l'utilisent devront passer au nouveau code.";
 }
@@ -77,7 +77,7 @@ export function optionsPoste(postes, filtre, codeActuel) {
   const actuel = (postes || []).find((p) => p.code === codeActuel);
   const options = actifs.map((p) => ({ code: p.code, libelle: p.libelle }));
   if (codeActuel && !actifs.some((p) => p.code === codeActuel)) {
-    options.unshift({ code: codeActuel, libelle: actuel ? `${actuel.libelle} (desactive)` : codeActuel });
+    options.unshift({ code: codeActuel, libelle: actuel ? `${actuel.libelle} (désactivé)` : codeActuel });
   }
   return options;
 }
@@ -87,15 +87,15 @@ export function libellePoste(postes, code) {
   if (!code) return "-";
   const p = (postes || []).find((x) => x.code === code);
   if (!p) return code;
-  return p.actif ? p.libelle : `${p.libelle} (desactive)`;
+  return p.actif ? p.libelle : `${p.libelle} (désactivé)`;
 }
 
 // --- Demandes d'ajout de poste ---
 
 export const MAX_MOTIF = 200;
-export const AVERTISSEMENT_MOTIF = "Ne pas indiquer de nom de salarie ni aucune information personnelle : "
-  + "decrivez le besoin (nouvelle activite, nouveau site...), pas la personne.";
-export const STATUTS_DEMANDE = { en_attente: "en attente", acceptee: "acceptee", refusee: "refusee", annulee: "annulee" };
+export const AVERTISSEMENT_MOTIF = "Ne pas indiquer de nom de salarié ni aucune information personnelle : "
+  + "décrivez le besoin (nouvelle activité, nouveau site...), pas la personne.";
+export const STATUTS_DEMANDE = { en_attente: "en attente", acceptee: "acceptée", refusee: "refusée", annulee: "annulée" };
 
 // Le demandeur peut retirer sa demande tant qu'elle n'est pas traitee (elle ne compte alors plus dans son plafond).
 export const annulable = (demande) => demande?.statut === "en_attente";
@@ -115,14 +115,14 @@ export const compteurMotif = (texte) => `${(texte || "").length} / ${MAX_MOTIF}`
 
 // --- Import CSV ---
 
-export const EXEMPLE_CSV = "code;libelle;alias\nCOMPTABLE;Comptable;Comptable general\nCONDUCTEUR-ENGINS;Conducteur d'engins;Cariste";
+export const EXEMPLE_CSV = "code;libelle;alias\nCOMPTABLE;Comptable;Comptable général\nCONDUCTEUR-ENGINS;Conducteur d'engins;Cariste";
 
 // Texte d'une ligne du rapport d'import (simulation ou import reel).
 export function resultatImport(ligne) {
-  if (ligne.resultat === "a_creer") return "a creer";
-  if (ligne.resultat === "cree") return "cree";
-  if (ligne.resultat === "ignore") return "deja present, ignore";
-  return `refuse : ${ligne.message || "ligne invalide"}`;
+  if (ligne.resultat === "a_creer") return "à créer";
+  if (ligne.resultat === "cree") return "créé";
+  if (ligne.resultat === "ignore") return "déjà présent, ignoré";
+  return `refusé : ${ligne.message || "ligne invalide"}`;
 }
 
 // Nombre de postes que l'import reel creerait (bouton « Importer N poste(s) »).

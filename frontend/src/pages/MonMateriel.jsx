@@ -38,15 +38,15 @@ export default function MonMateriel() {
 
   return (
     <div>
-      <h1>Mon materiel</h1>
-      <p className="muted">Liste en lecture seule du materiel qui vous est actuellement affecte.</p>
+      <h1>Mon matériel</h1>
+      <p className="muted">Liste en lecture seule du matériel qui vous est actuellement affecté.</p>
       <Feedback err={err} />
       <div className="card">
-        {loading ? <Loading /> : items.length === 0 ? <Empty message="Aucun materiel ne vous est affecte." /> : (
+        {loading ? <Loading /> : items.length === 0 ? <Empty message="Aucun matériel ne vous est affecté." /> : (
           <div className="table-scroll">
             <table>
               <thead>
-                <tr><th>Type</th><th>Marque et modele</th><th>Identifiant</th><th>Date de remise</th><th></th></tr>
+                <tr><th>Type</th><th>Marque et modèle</th><th>Identifiant</th><th>Date de remise</th><th></th></tr>
               </thead>
               <tbody>
                 {items.map((a) => (
@@ -55,7 +55,7 @@ export default function MonMateriel() {
                     <td><strong>{a.marque} {a.modele}</strong></td>
                     <td>{a.identifiant_interne || a.numero_serie || "-"}</td>
                     <td>{formaterDateHeure(a.date_remise)}</td>
-                    <td><Link to={`/mes-tickets?nouveau=1&asset=${a.id}`}>Signaler un probleme</Link></td>
+                    <td><Link to={`/mes-tickets?nouveau=1&asset=${a.id}`}>Signaler un problème</Link></td>
                   </tr>
                 ))}
               </tbody>

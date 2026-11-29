@@ -63,15 +63,15 @@ export default function Rgpd() {
       retention_stats_tickets_mois: Number(reg.retention_stats_tickets_mois ?? 60),
       retention_audit_mois: Number(reg.retention_audit_mois ?? 0),
     }),
-    () => "Reglages enregistres.");
+    () => "Réglages enregistrés.");
   const doPurgeAudit = async () => {
     if (!preview || !preview.retention_audit_mois || !preview.audit_count) return;
     const ok = await confirm({
-      title: `Purger ${preview.audit_count} entree(s) du journal d'audit ?`,
+      title: `Purger ${preview.audit_count} entrée(s) du journal d'audit ?`,
       message: (
         <>
-          Les entrees anterieures au {formaterDate(preview.audit_date_limite)} seront supprimees definitivement (la date limite est recalculee au moment de la purge).{" "}
-          <strong>Action irreversible.</strong> Les PDF scelles des remises ne sont pas concernes.
+          Les entrées antérieures au {formaterDate(preview.audit_date_limite)} seront supprimées définitivement (la date limite est recalculée au moment de la purge).{" "}
+          <strong>Action irréversible.</strong> Les PDF scellés des remises ne sont pas concernés.
         </>
       ),
       confirmLabel: "Purger le journal d'audit", danger: true, requireText: "PURGER",
@@ -81,13 +81,13 @@ export default function Rgpd() {
       const r = await api.post("/rgpd/purge-audit", {});
       setPreview(null);
       return r;
-    }, (r) => `${r.supprimees} entree(s) du journal d'audit supprimee(s) (anterieures au ${formaterDate(r.date_limite)}).`);
+    }, (r) => `${r.supprimees} entrée(s) du journal d'audit supprimée(s) (antérieures au ${formaterDate(r.date_limite)}).`);
   };
   const doPurgeTickets = async () => {
     if (!preview || !preview.tickets_clos_count) return;
     const ok = await confirm({
       title: `Anonymiser ${preview.tickets_clos_count} ticket(s) clos ?`,
-      message: <>Les textes libres et commentaires seront effaces et les liens salaries/actifs coupes. <strong>Action irreversible.</strong></>,
+      message: <>Les textes libres et commentaires seront effacés et les liens salariés/actifs coupés. <strong>Action irréversible.</strong></>,
       confirmLabel: "Anonymiser les tickets", danger: true,
     });
     if (!ok) return;
@@ -95,31 +95,31 @@ export default function Rgpd() {
       const r = await api.post("/rgpd/purge-tickets", { ids: preview.tickets_clos.map((t) => t.id) });
       setPreview(null);
       return r;
-    }, (r) => `${r.anonymises} ticket(s) clos anonymise(s).`);
+    }, (r) => `${r.anonymises} ticket(s) clos anonymisé(s).`);
   };
   const doPurgeStatsTickets = async () => {
     if (!preview || !preview.tickets_stats_count) return;
     const ok = await confirm({
-      title: `Supprimer ${preview.tickets_stats_count} ticket(s) anonymise(s) echu(s) ?`,
-      message: <>Les lignes statistiques anonymes arrivees a echeance seront supprimees definitivement. <strong>Action irreversible.</strong></>,
-      confirmLabel: "Supprimer definitivement", danger: true,
+      title: `Supprimer ${preview.tickets_stats_count} ticket(s) anonymisé(s) échu(s) ?`,
+      message: <>Les lignes statistiques anonymes arrivées à échéance seront supprimées définitivement. <strong>Action irréversible.</strong></>,
+      confirmLabel: "Supprimer définitivement", danger: true,
     });
     if (!ok) return;
     run(async () => {
       const r = await api.post("/rgpd/purge-stats-tickets", { ids: preview.tickets_stats.map((t) => t.id) });
       setPreview(null);
       return r;
-    }, (r) => `${r.supprimes} ticket(s) anonymise(s) supprime(s).`);
+    }, (r) => `${r.supprimes} ticket(s) anonymisé(s) supprimé(s).`);
   };
   const doPreview = () => run(async () => { setPreview(await api.get("/rgpd/purge-preview")); });
   const doPurge = async () => {
     if (!preview || preview.count === 0) return;
     const ok = await confirm({
-      title: `Purger ${preview.count} salarie(s) sorti(s) ?`,
+      title: `Purger ${preview.count} salarié(s) sorti(s) ?`,
       message: (
         <>
-          Leurs donnees seront supprimees de Kikan. <strong>Cette action est irreversible.</strong>{" "}
-          Les PDF du partage passent en quarantaine {reg.delai_grace_jours} jour(s) ; ceux de la GED sont a faire supprimer par l'equipe de la GED.
+          Leurs données seront supprimées de Kikan. <strong>Cette action est irréversible.</strong>{" "}
+          Les PDF du partage passent en quarantaine {reg.delai_grace_jours} jour(s) ; ceux de la GED sont à faire supprimer par l'équipe de la GED.
         </>
       ),
       details: (
@@ -129,36 +129,36 @@ export default function Rgpd() {
           ))}
         </ul>
       ),
-      confirmLabel: "Purger definitivement", danger: true, requireText: "PURGER",
+      confirmLabel: "Purger définitivement", danger: true, requireText: "PURGER",
     });
     if (!ok) return;
     run(async () => { const r = await api.post("/rgpd/purge", { ids: preview.candidats.map((c) => c.id) }); setPreview(null); return r; },
-      (r) => `${r.count} salarie(s) purge(s), ${r.documents} document(s) suivi(s)` + (r.en_attente ? `, ${r.en_attente} a reessayer (partage indisponible).` : "."));
+      (r) => `${r.count} salarié(s) purge(s), ${r.documents} document(s) suivi(s)` + (r.en_attente ? `, ${r.en_attente} à réessayer (partage indisponible).` : "."));
   };
-  const retry = () => run(() => api.post("/rgpd/purge", { ids: [] }), (r) => `${r.deplaces} document(s) range(s) en quarantaine, ${r.en_attente} encore en attente.`);
+  const retry = () => run(() => api.post("/rgpd/purge", { ids: [] }), (r) => `${r.deplaces} document(s) rangé(s) en quarantaine, ${r.en_attente} encore en attente.`);
   const suppr = async () => {
     const ok = await confirm({
-      title: "Supprimer definitivement les PDF en quarantaine ?",
-      message: <>Seuls les PDF dont le delai de grace est ecoule sont supprimes. <strong>Cette action est irreversible.</strong></>,
-      confirmLabel: "Supprimer definitivement", danger: true,
+      title: "Supprimer définitivement les PDF en quarantaine ?",
+      message: <>Seuls les PDF dont le délai de grâce est écoulé sont supprimés. <strong>Cette action est irréversible.</strong></>,
+      confirmLabel: "Supprimer définitivement", danger: true,
     });
     if (!ok) return;
-    run(() => api.post("/rgpd/quarantaine/supprimer", {}), (r) => `${r.supprimes} document(s) supprime(s)` + (r.echecs ? `, ${r.echecs} echec(s)` : "") + ".");
+    run(() => api.post("/rgpd/quarantaine/supprimer", {}), (r) => `${r.supprimes} document(s) supprimé(s)` + (r.echecs ? `, ${r.echecs} échec(s)` : "") + ".");
   };
-  const restore = (d) => run(() => api.post("/rgpd/quarantaine/restaurer", { ids: [d.id] }), () => "Document remis a son emplacement d'origine.");
+  const restore = (d) => run(() => api.post("/rgpd/quarantaine/restaurer", { ids: [d.id] }), () => "Document remis à son emplacement d'origine.");
   const confirmGed = async () => {
     const ids = ged.map((d) => d.id);
     const ok = await confirm({
       title: `Confirmer la suppression de ${ids.length} document(s) de la GED ?`,
-      message: "Confirmez seulement si l'equipe de la GED a bien supprime ces documents de son cote.",
-      confirmLabel: "Oui, ils sont supprimes",
+      message: "Confirmez seulement si l'équipe de la GED a bien supprimé ces documents de son côté.",
+      confirmLabel: "Oui, ils sont supprimés",
     });
     if (!ok) return;
-    run(() => api.post("/rgpd/ged/confirmer", { ids }), (r) => `${r.confirmes} document(s) confirme(s).`);
+    run(() => api.post("/rgpd/ged/confirmer", { ids }), (r) => `${r.confirmes} document(s) confirmé(s).`);
   };
-  const copy = () => navigator.clipboard?.writeText(ged.map((d) => `${d.moteur}\t${d.reference}\t${d.echeance}`).join("\n")).then(() => setMsg("Liste copiee."));
+  const copy = () => navigator.clipboard?.writeText(ged.map((d) => `${d.moteur}\t${d.reference}\t${d.echeance}`).join("\n")).then(() => setMsg("Liste copiée."));
 
-  if (!writable) return <div><h1>Retention RGPD</h1><p className="muted">Reserve au role informatique.</p></div>;
+  if (!writable) return <div><h1>Rétention RGPD</h1><p className="muted">Réservé au rôle informatique.</p></div>;
 
   const quarantaine = docs.filter((d) => d.statut === "quarantaine");
   const attente = docs.filter((d) => d.statut === "a_deplacer");
@@ -167,63 +167,63 @@ export default function Rgpd() {
 
   return (
     <div>
-      <h1>Retention RGPD</h1>
+      <h1>Rétention RGPD</h1>
       <p className="muted">
-        Un salarie sorti est conserve jusqu'a sa date de sortie + la duree de conservation. La purge supprime ses donnees de Kikan ; ses PDF scelles
-        vont dans le dossier A_PURGER du partage (quarantaine) puis sont supprimes apres le delai de grace. SharePoint et DocuWare : Kikan liste les
-        documents, l'equipe de la GED les supprime.
+        Un salarié sorti est conservé jusqu'à sa date de sortie + la durée de conservation. La purge supprime ses données de Kikan ; ses PDF scellés
+        vont dans le dossier A_PURGER du partage (quarantaine) puis sont supprimés après le délai de grâce. SharePoint et DocuWare : Kikan liste les
+        documents, l'équipe de la GED les supprime.
       </p>
       <Feedback err={err} msg={msg} />
 
       <div className="card">
-        <h2>Reglages</h2>
+        <h2>Réglages</h2>
         <div className="row">
-          <label style={row}>Conservation apres sortie
+          <label style={row}>Conservation après sortie
             <input type="number" min="0" max="240" value={reg.mois} onChange={(e) => setReg({ ...reg, mois: e.target.value })} style={num} /> mois</label>
-          <label style={row}>Delai de grace avant suppression des PDF
+          <label style={row}>Délai de grâce avant suppression des PDF
             <input type="number" min="0" max="365" value={reg.delai_grace_jours} onChange={(e) => setReg({ ...reg, delai_grace_jours: e.target.value })} style={num} /> jours</label>
           <label style={row}>Conservation des tickets clos
             <input type="number" min="0" max="120" value={reg.retention_tickets_clos_mois ?? 24} onChange={(e) => setReg({ ...reg, retention_tickets_clos_mois: e.target.value })} style={num} /> mois</label>
-          <label style={row}>Dossiers violation de donnees (DPO)
+          <label style={row}>Dossiers violation de données (DPO)
             <input type="number" min="12" max="120" value={reg.retention_violations_mois ?? 60} onChange={(e) => setReg({ ...reg, retention_violations_mois: e.target.value })} style={num} /> mois</label>
           <label style={row}>Statistiques anonymes (tickets)
             <input type="number" min="12" max="120" value={reg.retention_stats_tickets_mois ?? 60} onChange={(e) => setReg({ ...reg, retention_stats_tickets_mois: e.target.value })} style={num} /> mois</label>
           <label style={row}>Conservation du journal d'audit
-            <input type="number" min="0" max="120" value={reg.retention_audit_mois ?? 0} onChange={(e) => setReg({ ...reg, retention_audit_mois: e.target.value })} style={num} /> mois (0 = illimitee, sinon 6 a 120)</label>
+            <input type="number" min="0" max="120" value={reg.retention_audit_mois ?? 0} onChange={(e) => setReg({ ...reg, retention_audit_mois: e.target.value })} style={num} /> mois (0 = illimitée, sinon 6 à 120)</label>
           <button onClick={save}>Enregistrer</button>
         </div>
-        <p className="muted">Modifier la duree ne supprime rien : la purge se lance uniquement par le bouton. Le delai de grace s'applique aux PDF purges a partir de maintenant. Le rappel par e-mail se regle dans Parametrage, E-mails.</p>
+        <p className="muted">Modifier la durée ne supprime rien : la purge se lance uniquement par le bouton. Le délai de grâce s'applique aux PDF purgés à partir de maintenant. Le rappel par e-mail se règle dans Paramétrage, E-mails.</p>
       </div>
 
       {etat && (etat.candidats > 0 || echus > 0 || etat.ged_echus > 0 || etat.a_deplacer > 0 || etat.tickets_clos > 0 || etat.tickets_stats > 0 || etat.audit > 0) && (
         <div className="card">
-          <h2>A traiter</h2>
+          <h2>À traiter</h2>
           <ul>
-            {etat.candidats > 0 && <li>{etat.candidats} salarie(s) a purger.</li>}
-            {etat.tickets_clos > 0 && <li>{etat.tickets_clos} ticket(s) clos a anonymiser.</li>}
-            {etat.tickets_stats > 0 && <li>{etat.tickets_stats} ticket(s) anonymise(s) echu(s) a supprimer.</li>}
-            {etat.audit > 0 && <li>{etat.audit} entree(s) du journal d'audit a purger.</li>}
-            {echus > 0 && <li>{echus} document(s) en quarantaine dont le delai de grace est ecoule.</li>}
-            {etat.ged_echus > 0 && <li>{etat.ged_echus} document(s) a faire supprimer par l'equipe de la GED.</li>}
-            {etat.a_deplacer > 0 && <li>{etat.a_deplacer} document(s) pas encore ranges en quarantaine (partage indisponible).</li>}
+            {etat.candidats > 0 && <li>{etat.candidats} salarié(s) à purger.</li>}
+            {etat.tickets_clos > 0 && <li>{etat.tickets_clos} ticket(s) clos à anonymiser.</li>}
+            {etat.tickets_stats > 0 && <li>{etat.tickets_stats} ticket(s) anonymisé(s) échu(s) à supprimer.</li>}
+            {etat.audit > 0 && <li>{etat.audit} entrée(s) du journal d'audit à purger.</li>}
+            {echus > 0 && <li>{echus} document(s) en quarantaine dont le délai de grâce est écoulé.</li>}
+            {etat.ged_echus > 0 && <li>{etat.ged_echus} document(s) à faire supprimer par l'équipe de la GED.</li>}
+            {etat.a_deplacer > 0 && <li>{etat.a_deplacer} document(s) pas encore rangés en quarantaine (partage indisponible).</li>}
           </ul>
         </div>
       )}
 
       <div className="card">
-        <h2>1. Salaries a purger</h2>
+        <h2>1. Salariés à purger</h2>
         <div className="row" style={{ marginBottom: 12 }}>
-          <button className="ghost" onClick={doPreview}>Previsualiser</button>
+          <button className="ghost" onClick={doPreview}>Prévisualiser</button>
           {preview && preview.count > 0 && <button className="ghost" onClick={doPurge}>Purger ({preview.count})</button>}
           {preview && preview.tickets_clos_count > 0 && <button className="ghost" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})</button>}
-          {preview && preview.tickets_stats_count > 0 && <button className="ghost" onClick={doPurgeStatsTickets}>Supprimer stats tickets echues ({preview.tickets_stats_count})</button>}
+          {preview && preview.tickets_stats_count > 0 && <button className="ghost" onClick={doPurgeStatsTickets}>Supprimer stats tickets échues ({preview.tickets_stats_count})</button>}
           {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <button className="ghost" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})</button>}
-          {attente.length > 0 && <button className="ghost" onClick={retry}>Reessayer le rangement ({attente.length})</button>}
+          {attente.length > 0 && <button className="ghost" onClick={retry}>Réessayer le rangement ({attente.length})</button>}
         </div>
         {preview && (
-          preview.count === 0 ? <p className="muted">Aucun salarie a purger pour l'instant.</p> : (
+          preview.count === 0 ? <p className="muted">Aucun salarié à purger pour l'instant.</p> : (
             <table>
-              <thead><tr><th>Matricule</th><th>Salarie</th><th>Date de sortie</th><th>Echeance de conservation</th></tr></thead>
+              <thead><tr><th>Matricule</th><th>Salarié</th><th>Date de sortie</th><th>Échéance de conservation</th></tr></thead>
               <tbody>
                 {preview.candidats.map((c) => (
                   <tr key={c.id}><td>{c.matricule || "-"}</td><td>{c.prenom} {c.nom}</td><td>{c.date_sortie}</td><td>{c.suppression_prevue}</td></tr>
@@ -234,9 +234,9 @@ export default function Rgpd() {
         )}
         {preview && preview.tickets_clos_count > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h3>Tickets clos a anonymiser ({preview.tickets_clos_count})</h3>
+            <h3>Tickets clos à anonymiser ({preview.tickets_clos_count})</h3>
             <table>
-              <thead><tr><th>Reference</th><th>Statut</th><th>Cloture le</th><th>Echeance</th></tr></thead>
+              <thead><tr><th>Référence</th><th>Statut</th><th>Clôture le</th><th>Échéance</th></tr></thead>
               <tbody>
                 {preview.tickets_clos.map((t) => (
                   <tr key={t.id}><td>{t.reference}</td><td>{t.statut}</td><td>{t.ferme_le || "-"}</td><td>{t.suppression_prevue || "-"}</td></tr>
@@ -247,9 +247,9 @@ export default function Rgpd() {
         )}
         {preview && preview.tickets_stats_count > 0 && (
           <div style={{ marginTop: 14 }}>
-            <h3>Statistiques tickets anonymes echues ({preview.tickets_stats_count})</h3>
+            <h3>Statistiques tickets anonymes échues ({preview.tickets_stats_count})</h3>
             <table>
-              <thead><tr><th>Reference</th><th>Mois de creation</th><th>Echeance</th></tr></thead>
+              <thead><tr><th>Référence</th><th>Mois de création</th><th>Échéance</th></tr></thead>
               <tbody>
                 {preview.tickets_stats.map((t) => (
                   <tr key={t.id}><td>{t.reference}</td><td>{t.cree_le || "-"}</td><td>{t.suppression_prevue || "-"}</td></tr>
@@ -262,12 +262,12 @@ export default function Rgpd() {
           <div style={{ marginTop: 14 }}>
             <h3>Journal d'audit</h3>
             {preview.retention_audit_mois === 0 ? (
-              <p className="muted">Conservation illimitee (0) : aucune entree a purger.</p>
+              <p className="muted">Conservation illimitée (0) : aucune entrée à purger.</p>
             ) : preview.audit_count === 0 ? (
-              <p className="muted">Aucune entree anterieure au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).</p>
+              <p className="muted">Aucune entrée antérieure au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).</p>
             ) : (
               <p className="muted">
-                {preview.audit_count} entree(s) anterieure(s) au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).
+                {preview.audit_count} entrée(s) antérieure(s) au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).
               </p>
             )}
           </div>
@@ -279,20 +279,20 @@ export default function Rgpd() {
         {quarantaine.length === 0 ? <p className="muted">Aucun document en quarantaine.</p> : (
           <>
             <div className="row" style={{ marginBottom: 12 }}>
-              <button className="ghost" disabled={echus === 0} onClick={suppr}>Supprimer definitivement les documents echus ({echus})</button>
+              <button className="ghost" disabled={echus === 0} onClick={suppr}>Supprimer définitivement les documents échus ({echus})</button>
             </div>
             <table>
               <thead><tr><th>Type</th><th>Emplacement</th><th>Suppression possible le</th><th></th></tr></thead>
               <tbody>
                 {quarantaine.map((d) => (
                   <tr key={d.id}>
-                    <td>{d.type_doc === "piece_jointe" ? "Piece jointe" : "PDF scelle"}</td>
+                    <td>{d.type_doc === "piece_jointe" ? "Pièce jointe" : "PDF scellé"}</td>
                     <td>{d.moteur}</td>
-                    <td>{d.echeance} {d.echu && <span className="badge bad">echu</span>}</td>
+                    <td>{d.echeance} {d.echu && <span className="badge bad">échu</span>}</td>
                     <td>
                       {d.type_doc === "piece_jointe"
                         ? <span className="muted">Non restaurable</span>
-                        : <button className="ghost" onClick={() => restore(d)}>Remettre a l'origine</button>}
+                        : <button className="ghost" onClick={() => restore(d)}>Remettre à l'origine</button>}
                     </td>
                   </tr>
                 ))}
@@ -303,18 +303,18 @@ export default function Rgpd() {
       </div>
 
       <div className="card">
-        <h2>3. Documents a faire supprimer par l'equipe de la GED</h2>
+        <h2>3. Documents à faire supprimer par l'équipe de la GED</h2>
         {ged.length === 0 ? <p className="muted">Aucun document en attente.</p> : (
           <>
             <div className="row" style={{ marginBottom: 12 }}>
               <button className="ghost" onClick={copy}>Copier la liste</button>
-              <button onClick={confirmGed}>La GED a supprime ces documents ({ged.length})</button>
+              <button onClick={confirmGed}>La GED a supprimé ces documents ({ged.length})</button>
             </div>
             <table>
-              <thead><tr><th>GED</th><th>Reference</th><th>A supprimer avant le</th></tr></thead>
+              <thead><tr><th>GED</th><th>Référence</th><th>À supprimer avant le</th></tr></thead>
               <tbody>
                 {ged.map((d) => (
-                  <tr key={d.id}><td>{d.moteur}</td><td>{d.reference}</td><td>{d.echeance} {d.echu && <span className="badge bad">echu</span>}</td></tr>
+                  <tr key={d.id}><td>{d.moteur}</td><td>{d.reference}</td><td>{d.echeance} {d.echu && <span className="badge bad">échu</span>}</td></tr>
                 ))}
               </tbody>
             </table>
