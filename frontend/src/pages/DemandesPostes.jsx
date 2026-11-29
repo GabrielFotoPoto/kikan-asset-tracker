@@ -82,7 +82,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
                   {d.la_mienne ? (
                     <span className="muted">Votre demande : un autre compte informatique doit la traiter.</span>
                   ) : action && action.id === d.id ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 280 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: "min(100%, 280px)" }}>
                       {action.type === "accepter" && (
                         <>
                           <label>Libelle<input value={action.libelle} maxLength={MAX_LIBELLE}

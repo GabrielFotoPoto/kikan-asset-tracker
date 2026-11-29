@@ -65,7 +65,7 @@ export default function APropos() {
           <a href={d.liens.journal} target="_blank" rel="noopener noreferrer">Historique des changements</a>
         </p>
         {it && maj && maj.verification_active && (
-          <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+          <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
             {maj.disponible ? (
               <div>
                 <p>

@@ -115,7 +115,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       </form>
       <div className="row" style={{ marginBottom: 8, alignItems: "center" }}>
         <input type="search" value={recherche} placeholder="Rechercher (libelle, code, alias)" aria-label="Rechercher un poste"
-          style={{ minWidth: 320 }} onChange={(e) => setRecherche(e.target.value)} />
+          style={{ minWidth: "min(100%, 320px)" }} onChange={(e) => setRecherche(e.target.value)} />
         <label className="check">
           <input type="checkbox" checked={avecDesactives} onChange={(e) => setAvecDesactives(e.target.checked)} />
           <span>Afficher les postes desactives</span>

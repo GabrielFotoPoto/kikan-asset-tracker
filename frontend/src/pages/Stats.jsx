@@ -178,11 +178,11 @@ function StatsTickets({ entites }) {
           Fermes : {a.fermes} - Annules : {a.annules} - Stock ouvert : {a.stock_ouvert.total}
         </p>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1, minWidth: 260 }}>
+          <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
             <h4>Stock ouvert par criticite</h4>
             <Bars items={stockCrit} value="count" label={(i) => i.label} />
           </div>
-          <div style={{ flex: 1, minWidth: 260 }}>
+          <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
             <h4>Stock ouvert par anciennete</h4>
             <Bars items={stockAnc} value="count" label={(i) => i.label} />
           </div>

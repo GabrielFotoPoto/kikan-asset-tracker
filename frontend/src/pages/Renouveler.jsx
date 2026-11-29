@@ -172,7 +172,7 @@ export default function Renouveler() {
       {recap && etape === "preparer" && (
         <>
           <div className="row" style={{ alignItems: "flex-start" }}>
-            <div className="card" style={{ flex: 1, minWidth: 320 }}>
+            <div className="card" style={{ flex: 1, minWidth: "min(100%, 320px)" }}>
               <h3>Materiel a recuperer</h3>
               {recap.detenus.length === 0 && <p className="muted">Ce salarie ne detient aucun materiel.</p>}
               {recap.detenus.map((a) => (
@@ -191,7 +191,7 @@ export default function Renouveler() {
               ))}
             </div>
 
-            <div className="card" style={{ flex: 1, minWidth: 320 }}>
+            <div className="card" style={{ flex: 1, minWidth: "min(100%, 320px)" }}>
               <h3>Nouveau materiel a remettre</h3>
               <SelectionMateriel items={stock} choisis={nouveaux} onBasculer={basculerNouveau} onVider={() => setNouveaux([])} />
             </div>

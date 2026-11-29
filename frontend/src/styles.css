@@ -191,7 +191,7 @@ button.lien { background: none; border: 0; padding: 0; min-height: 0; color: var
 .check input { width: 22px; height: 22px; }
 .charte { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 13px; color: var(--muted); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-.policy-viewer { overflow: auto; border: 1px solid var(--border, #d7dde6); border-radius: 8px; background: var(--page-bg); padding: 10px; }
+.policy-viewer { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--page-bg); padding: 10px; }
 .policy-page { display: block; width: 100%; max-width: 820px; margin: 0 auto 10px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
 .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
@@ -228,7 +228,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .toast-close:hover { background: rgba(0, 0, 0, 0.08); opacity: 1; }
 
 /* Fenetre de confirmation (components/ConfirmDialog.jsx) */
-dialog.confirm { border: 0; border-radius: 14px; padding: 0; width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.4); }
+dialog.confirm { border: 0; border-radius: 14px; padding: 0; background: var(--card); width: min(600px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.4); }
 dialog.confirm::backdrop { background: rgba(20, 27, 38, 0.55); }
 dialog.confirm form { padding: 22px 26px; display: flex; flex-direction: column; gap: 12px; }
 dialog.confirm h2 { margin: 0; font-size: 19px; }
@@ -296,7 +296,7 @@ a.tile:hover { border-color: var(--brand); box-shadow: 0 2px 10px rgba(29, 66, 1
 .fil-item { display: inline-flex; gap: 8px; }
 
 /* Palette de recherche Ctrl+K (components/Palette.jsx) */
-dialog.palette { border: 0; border-radius: 14px; padding: 0; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 80px); margin: 56px auto auto; color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.35); overflow: hidden; }
+dialog.palette { border: 0; border-radius: 14px; padding: 0; background: var(--card); width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 80px); margin: 56px auto auto; color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 28, 0.35); overflow: hidden; }
 dialog.palette[open] { display: flex; flex-direction: column; }
 dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 .palette-champ { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); color: var(--muted); }

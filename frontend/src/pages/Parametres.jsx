@@ -164,7 +164,7 @@ function Gammes({ setErr, setMsg }) {
           {cats.map((c) => (
             <tr key={c.id}>
               <td>{c.nom}{!c.actif && <span className="muted"> (desactivee)</span>}</td>
-              <td><input style={{ minWidth: 320 }} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL" onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} /></td>
+              <td><input style={{ minWidth: "min(100%, 320px)" }} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL" onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} /></td>
               <td><button className="ghost" onClick={() => save(c)}>Enregistrer</button></td>
             </tr>
           ))}
@@ -226,7 +226,7 @@ function Apparence({ setErr, setMsg }) {
         </div>
         <div>
           <div className="muted">Connexion</div>
-          <img src={apercu} alt="Icone actuelle sur la page de connexion" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid #d7dde6", borderRadius: 8, background: "#fff" }} />
+          <img src={apercu} alt="Icone actuelle sur la page de connexion" style={{ width: 64, height: 64, objectFit: "contain", border: "1px solid var(--line)", borderRadius: 8, background: "var(--card)" }} />
         </div>
       </div>
       {!url && <p className="muted">Aucune icone personnalisee : le logo Kikan par defaut est utilise.</p>}
@@ -474,7 +474,7 @@ function PdfTemplate({ setErr, setMsg }) {
       <div className="card">
         <h3>Logo</h3>
         <p className="muted" style={{ marginTop: 0 }}>PNG ou JPEG, 300 Ko et 1000 x 400 pixels au maximum. L'image est controlee et re-encodee par le serveur.</p>
-        {logo && <img src={logo} alt="Logo actuel" style={{ maxWidth: 260, maxHeight: 100, display: "block", marginBottom: 10, background: "#fff", border: "1px solid #d7dde6" }} />}
+        {logo && <img src={logo} alt="Logo actuel" style={{ maxWidth: 260, maxHeight: 100, display: "block", marginBottom: 10, background: "#fff", border: "1px solid var(--line)" }} />}
         <div className="row">
           <input type="file" accept="image/png,image/jpeg" aria-label="Logo des documents PDF (PNG ou JPEG)" onChange={upload} />
           {logo && <ConfirmButton onConfirm={removeLogo}>Supprimer le logo</ConfirmButton>}
