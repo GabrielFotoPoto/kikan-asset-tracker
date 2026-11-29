@@ -404,8 +404,11 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
             return None
         with Session(engine) as session:
             if not manual:
-                from . import tickets as tickets_svc
+                from . import postes_demandes, tickets as tickets_svc
                 tickets_svc.cloturer_tickets_resolus_echus(session)
+                purgees = postes_demandes.purger_traitees(session)   # demandes de poste traitees depuis plus de 12 mois
+                if purgees:
+                    audit("systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
             cfg = mailer.load_config(session)
             if not cfg.actif or not cfg.pret:
                 return None

@@ -28,18 +28,18 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, integration, referentiels, tickets as tickets_svc
+from .. import attachments as att_svc, integration, postes, postes_demandes, referentiels, tickets as tickets_svc
 from ..apitoken import MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
-from ..models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, Ticket, TicketComment, TicketNature, User
+from ..models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
 
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.3.0"
+API_V1_VERSION = "1.4.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -130,6 +130,27 @@ class ReferentielOut(BaseModel):
     type: str = Field(description="Valeurs : " + ", ".join(referentiels.TYPES))
     version: str = Field(description="Empreinte de la liste : change a chaque modification ; reprise dans l'en-tete ETag")
     elements: list[ElementReferentiel] = Field(description="Valeurs actives ; entites : celles du perimetre du jeton seulement")
+
+
+class DemandePosteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str = Field(min_length=1, max_length=100, description="Libelle propose ; refuse (409) si un poste actif ou une demande en attente le porte deja")
+    motif: str | None = Field(default=None, max_length=200, description="Besoin, jamais le nom d'un salarie (aucune donnee personnelle)")
+
+
+class DemandePosteOut(BaseModel):
+    id: int
+    statut: Literal["en_attente"]
+
+
+class DemandePosteDetailOut(BaseModel):
+    id: int
+    libelle_propose: str
+    statut: Literal["en_attente", "acceptee", "refusee"]
+    cree_le: datetime
+    traite_le: datetime | None
+    code_poste: str | None = Field(description="Code du poste cree si la demande est acceptee (a envoyer dans code_poste)")
+    commentaire: str | None = Field(description="Commentaire de l'informatique (refus ou acceptation), sans donnee personnelle")
 
 
 class CommentaireOut(BaseModel):
@@ -284,6 +305,35 @@ def lire_referentiel(request: Request, response: Response,
         return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag
     return {"type": type, "version": version, "elements": elements}
+
+
+@router.post("/referentiels/postes/demandes", status_code=202, response_model=DemandePosteOut,
+             summary="Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)",
+             responses=_erreurs({403: DROIT_INSUFFISANT, 409: "Poste deja present ou demande deja en attente pour ce libelle"}),
+             openapi_extra=_droit("postes_demande"))
+def demander_poste(data: DemandePosteIn, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("postes_demande")
+    try:
+        demande = postes_demandes.creer(session, data.libelle, data.motif, token_id=auth.token.id)
+    except postes.PosteConflit as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except postes.PosteInvalide as exc:
+        raise HTTPException(422, str(exc)) from exc
+    session.commit()
+    audit(auth.actor, "poste_demande", target=f"poste_demandes/{demande.id}", detail="demande d'ajout de poste")
+    return {"id": demande.id, "statut": demande.statut}
+
+
+@router.get("/referentiels/postes/demandes/{demande_id}", response_model=DemandePosteDetailOut,
+            summary="Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit)",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: "Demande introuvable ou faite par un autre demandeur"}),
+            openapi_extra=_droit("postes_demande"))
+def lire_demande_poste(demande_id: int, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("postes_demande")
+    demande = session.get(PosteDemande, demande_id)
+    if demande is None or demande.demande_par_token_id != auth.token.id:
+        raise HTTPException(404, "Demande introuvable")
+    return postes_demandes.vue_demandeur(demande)
 
 
 @router.get("/assets", response_model=list[AssetOut], summary="Lister le materiel du perimetre (pagine)",

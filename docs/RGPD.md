@@ -84,6 +84,10 @@ Kikan fournit des valeurs par défaut raisonnables mais n'impose pas de politiqu
 - Pendant le délai de grace, le nom du fichier en quarantaine contient encore le nom du salarié (il est identique à celui d'origine).
 - Les chartes d'usage et les autres documents de l'organisation ne sont pas concernés.
 
+## Demandes d'ajout de poste (lot 0b-2)
+
+Une demande d'ajout de poste garde le libellé proposé, un motif court (200 caractères, avec l'avertissement « ne pas indiquer de nom de salarié »), le compte ou le jeton demandeur, la décision, le commentaire du validateur et le compte validateur ; **aucun salarié**. Elle est visible du rôle informatique et de son demandeur (un jeton ne lit que les siennes). Une demande **traitée** est effacée **automatiquement 12 mois après son traitement** par le planificateur (passage toutes les 5 minutes, entrée d'audit `postes_demandes_purge` avec le seul nombre) ; une demande en attente reste jusqu'à son traitement. La notification et l'e-mail au demandeur ne contiennent que le libellé, la décision et le commentaire.
+
 ## Tickets et pièces jointes (v0.9)
 
 Les tickets, leurs pièces jointes et leurs statistiques anonymes sont intégrés à la page *RGPD* en trois étapes manuelles réservées au rôle `informatique` :

@@ -457,6 +457,128 @@
         "title": "CommentaireOut",
         "type": "object"
       },
+      "DemandePosteDetailOut": {
+        "properties": {
+          "code_poste": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code du poste cree si la demande est acceptee (a envoyer dans code_poste)",
+            "title": "Code Poste"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commentaire de l'informatique (refus ou acceptation), sans donnee personnelle",
+            "title": "Commentaire"
+          },
+          "cree_le": {
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "libelle_propose": {
+            "title": "Libelle Propose",
+            "type": "string"
+          },
+          "statut": {
+            "enum": [
+              "en_attente",
+              "acceptee",
+              "refusee"
+            ],
+            "title": "Statut",
+            "type": "string"
+          },
+          "traite_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traite Le"
+          }
+        },
+        "required": [
+          "id",
+          "libelle_propose",
+          "statut",
+          "cree_le",
+          "traite_le",
+          "code_poste",
+          "commentaire"
+        ],
+        "title": "DemandePosteDetailOut",
+        "type": "object"
+      },
+      "DemandePosteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "libelle": {
+            "description": "Libelle propose ; refuse (409) si un poste actif ou une demande en attente le porte deja",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Libelle",
+            "type": "string"
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Besoin, jamais le nom d'un salarie (aucune donnee personnelle)",
+            "title": "Motif"
+          }
+        },
+        "required": [
+          "libelle"
+        ],
+        "title": "DemandePosteIn",
+        "type": "object"
+      },
+      "DemandePosteOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "statut": {
+            "const": "en_attente",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "statut"
+        ],
+        "title": "DemandePosteOut",
+        "type": "object"
+      },
       "ElementReferentiel": {
         "properties": {
           "alias": {
@@ -1745,7 +1867,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2056,6 +2178,171 @@
         "tags": [
           "api-v1"
         ]
+      }
+    },
+    "/v1/referentiels/postes/demandes": {
+      "post": {
+        "operationId": "demander_poste_v1_referentiels_postes_demandes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemandePosteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandePosteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Poste deja present ou demande deja en attente pour ce libelle"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez dans une minute"
+          }
+        },
+        "summary": "Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "postes_demande"
+      }
+    },
+    "/v1/referentiels/postes/demandes/{demande_id}": {
+      "get": {
+        "operationId": "lire_demande_poste_v1_referentiels_postes_demandes__demande_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "demande_id",
+            "required": true,
+            "schema": {
+              "title": "Demande Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandePosteDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Demande introuvable ou faite par un autre demandeur"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez dans une minute"
+          }
+        },
+        "summary": "Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "postes_demande"
       }
     },
     "/v1/referentiels/{type}": {

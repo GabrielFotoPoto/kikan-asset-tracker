@@ -40,7 +40,7 @@ PREFIX = "kik_"
 DROITS = (
     "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
     "tickets_lecture", "tickets_ecriture", "tickets_interne",
-    "referentiels_lecture",
+    "referentiels_lecture", "postes_demande",
 )
 RATE_PER_MIN = 300
 MAX_BATCH = 100

@@ -10,7 +10,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 
 - **Jetons** : créés par l'informatique dans *Paramétrage, onglet Intégrations*. Chaque jeton a un **nom**, un **système
   d'origine** (identifiant court, ex. `inventaire`), des **droits** (`assets_lecture`, `assets_ecriture`, `users_lecture`,
-  `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`, `referentiels_lecture`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
+  `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`, `referentiels_lecture`, `postes_demande`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
   (730 jours au plus). Il est affiché **une seule fois** ; Kikan n'en conserve que l'empreinte SHA-256. Il est révocable à tout moment.
   `tickets_lecture` est un droit sensible (accès aux textes libres des tickets du périmètre) ; les tickets de sécurité (`signale` ou `incident`) ne renvoient toutefois jamais leur texte libre ni leur dossier `ticket_security_details`.
 - **Un jeton n'ouvre que `/api/v1`.** Les pages de l'application, les comptes, les documents signés et les paramètres lui sont
@@ -62,6 +62,8 @@ Authorization: Bearer kik_...
 | `PUT /v1/users/{id_externe}` | `users_ecriture` | Crée ou lie un salarié, complète ses champs vides |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
+| `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
+| `GET /v1/referentiels/postes/demandes/{demande_id}` | `postes_demande` | Statut d'une demande **faite par ce jeton** (`404` sinon) |
 | `GET /v1/tickets/natures` | `tickets_lecture` | Catalogue des natures actives |
 | `GET /v1/tickets` | `tickets_lecture` | Tickets du périmètre (filtres `statut`, `nature`, `criticite`, `modifie_depuis`) |
 | `GET /v1/tickets/{reference}` | `tickets_lecture` | Détail d'un ticket et commentaires publics (+ internes si `tickets_interne`) |
@@ -83,6 +85,16 @@ Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, pu
 - **Codes** : `200`, `304`, `401` sans jeton valide, `403` sans le droit `referentiels_lecture` (contrôlé avant le type et avant l'ETag), `404` type inconnu, `429` débit.
 - **Données** : noms de listes de paramétrage et codes d'entité seulement ; aucune donnée personnelle, aucun identifiant interne, aucun compteur d'usage.
 - **Postes (lot 0b-2)** : liste **fermée**, gérée par le rôle informatique dans *Paramétrage > Postes* ; une installation neuve n'a aucun poste. Un outil ne crée jamais de poste. Le code d'un poste peut changer (rôle informatique seulement, après confirmation du nombre de salariés concernés) : les salariés rattachés suivent et **l'ancien code reste dans `alias`**, pour qu'un outil qui l'envoie encore soit reconnu. Relisez le référentiel quand l'`ETag` change et passez au nouveau code.
+
+### Demandes d'ajout de poste (`/v1/referentiels/postes/demandes`, contrat 1.4.0)
+
+Un outil (ou un assistant) qui rencontre un poste absent de la liste **le demande**, il ne le crée jamais.
+
+- `POST /v1/referentiels/postes/demandes` (droit `postes_demande`), corps `{"libelle": "...", "motif": "..."}` (libellé 100 caractères, motif facultatif 200 caractères, caractères de contrôle refusés, **jamais de nom de salarié** : décrivez le besoin) : `202 {"id": 12, "statut": "en_attente"}` ; `409` si un poste actif (libellé, code ou alias, sans accents ni casse) ou une demande en attente porte déjà ce libellé ; `422` si invalide. La demande ne mémorise aucun salarié.
+- **Un jeton n'est pas prévenu** du traitement : il relit `GET /v1/referentiels/postes/demandes/{id}` -> `{id, libelle_propose, statut, cree_le, traite_le, code_poste, commentaire}` ; `statut` vaut `en_attente`, `acceptee` (le `code_poste` créé est alors à envoyer dans les fiches) ou `refusee` (avec le `commentaire` de l'informatique). Un jeton ne lit que ses propres demandes : une autre répond `404`, comme une demande inexistante ou purgée.
+- **Validation** : rôle `informatique` seulement, dans *Paramétrage > Postes* ; personne ne traite sa propre demande (`403` côté serveur). Accepter crée le poste (libellé corrigeable, code proposé, alias). Aucune route `/v1` ne valide (décision du 2026-11-29 ; voir la couverture, lot 1a, et la confirmation humaine de 0c).
+- **Profils de jetons** (un assistant par profil, chacun avec son jeton) : **aucun jeton ne valide jamais** une demande, même un jeton qui a tous les droits (profil DSI) ; aucun droit de validation n'existe. Un profil RH limité reçoit seulement `postes_demande` et `referentiels_lecture` : il demande un poste, relit sa demande et lit les référentiels, et tout le reste lui est refusé (`403`). Les droits restent séparés pour composer ces profils.
+- **Conservation** : une demande traitée est effacée automatiquement 12 mois après son traitement ; une demande en attente reste jusqu'à son traitement.
 - **Attribuer le droit** : case « Lire les referentiels » de l'écran *Paramétrage > Intégrations*, **cochée par défaut** à la création d'un jeton (un outil lit les valeurs autorisées avant d'écrire ; aucune donnée personnelle). La liste des jetons affiche le droit sous ce libellé.
 
 ### Mode strict des jetons

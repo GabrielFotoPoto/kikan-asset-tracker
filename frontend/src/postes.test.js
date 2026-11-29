@@ -108,3 +108,25 @@ describe("postes : fiche salarie", () => {
     assert.equal(libellePoste(POSTES, "INCONNU"), "INCONNU");
   });
 });
+
+describe("postes : demandes d'ajout", () => {
+  it("posteExistant : libelle, code ou alias d'un poste actif, sans accents ni casse ; jamais un desactive", () => {
+    const { posteExistant } = POSTES_MOD;
+    assert.equal(posteExistant(POSTES, " cariste ").code, "CONDUCTEUR-ENGINS");
+    assert.equal(posteExistant(POSTES, "AGENT DE SILO").code, "AGENT-DE-SILO");
+    assert.equal(posteExistant(POSTES, "Magasinier"), null);
+    assert.equal(posteExistant(POSTES, "Chauffeur poids lourd"), null);
+    assert.equal(posteExistant(POSTES, "  "), null);
+  });
+  it("demandeEnAttente : meme libelle en attente seulement", () => {
+    const d = [{ libelle_propose: "Chauffeur poids lourd", statut: "en_attente" }, { libelle_propose: "Comptable fournisseurs", statut: "refusee" }];
+    assert.ok(POSTES_MOD.demandeEnAttente(d, "chauffeur  POIDS lourd"));
+    assert.equal(POSTES_MOD.demandeEnAttente(d, "Comptable fournisseurs"), null);
+  });
+  it("compteurMotif et avertissement", () => {
+    assert.equal(POSTES_MOD.compteurMotif(""), "0 / 200");
+    assert.equal(POSTES_MOD.compteurMotif("abc"), "3 / 200");
+    assert.match(POSTES_MOD.AVERTISSEMENT_MOTIF, /Ne pas indiquer de nom de salarie/);
+    assert.equal(POSTES_MOD.STATUTS_DEMANDE.en_attente, "en attente");
+  });
+});

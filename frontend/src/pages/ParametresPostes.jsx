@@ -20,6 +20,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import DemandesPostes from "./DemandesPostes.jsx";
 import {
   MAX_ALIAS, MAX_CODE, MAX_LIBELLE, codeValide, ecrireAlias, filtrerPostes, lireAlias, messageChangementCode, proposerCode,
 } from "../postes.js";
@@ -87,10 +88,11 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const visibles = filtrerPostes(postes, recherche, avecDesactives);
 
   return (
+    <>
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>
         Postes proposes dans la fiche salarie. Liste propre a cette installation : Kikan est livre sans poste.
-        Liste fermee : un poste absent de la liste se demande, il n'est jamais cree a la saisie ni par l'API.
+        Liste fermee : un poste absent de la liste se demande (voir Demandes d'ajout), il n'est jamais cree a la saisie ni par l'API.
         Desactiver un poste le retire des choix sans toucher aux fiches qui le portent.
         Le code sert aux echanges avec les autres outils (API, script AD) : seul le role informatique peut le changer ;
         les salaries rattaches suivent et l'ancien code reste reconnu comme alias.
@@ -177,5 +179,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       )}
       {postes && postes.length > 0 && visibles.length === 0 && <p className="muted">Aucun poste ne correspond a la recherche.</p>}
     </div>
+    <DemandesPostes setErr={setErr} setMsg={setMsg} onPosteCree={charger} />
+    </>
   );
 }

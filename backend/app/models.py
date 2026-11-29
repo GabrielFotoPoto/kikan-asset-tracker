@@ -347,6 +347,32 @@ class Poste(SQLModel, table=True):
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
 
 
+class PosteDemande(SQLModel, table=True):
+    """Demande d'ajout de poste (lot 0b-2) : venue d'un compte ou d'un jeton d'API, traitee par le role informatique.
+
+    Ne memorise aucun salarie. statut : en_attente | acceptee | refusee. vu_le : le compte demandeur a ete prevenu du
+    traitement (notification dans l'application). Purgee 12 mois apres traitement (postes_demandes.purger_traitees)."""
+    __tablename__ = "poste_demandes"
+    # Une seule demande en attente par libelle (casse ignoree) : filet de securite du controle applicatif (sans accents ni casse).
+    __table_args__ = (Index("uq_poste_demandes_en_attente", func.lower(literal_column("libelle_propose")), unique=True,
+                            postgresql_where=text("statut = 'en_attente'")),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    libelle_propose: str = Field(max_length=100)
+    motif: Optional[str] = Field(default=None, max_length=200)
+    statut: str = Field(default="en_attente", index=True, max_length=16)
+    demande_par_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True))
+    demande_par_token_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("api_tokens.id", ondelete="SET NULL"), index=True, nullable=True))
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    traite_par_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True))
+    traite_le: Optional[NaiveDatetime] = None
+    commentaire: Optional[str] = Field(default=None, max_length=200)
+    code_poste_cree: Optional[str] = Field(default=None, max_length=30)
+    vu_le: Optional[NaiveDatetime] = None
+
+
 class Account(SQLModel, table=True):
     __tablename__ = "accounts"
     __table_args__ = (

@@ -31,7 +31,7 @@ import {
 
 const DROITS_SERVEUR = [
   "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-  "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture",
+  "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
 ];
 
 describe("jetons", () => {

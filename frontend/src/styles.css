@@ -177,6 +177,8 @@ button:hover { opacity: 0.92; }
 .check { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); }
 /* Champ Poste de la fiche salarie : filtre et liste fermee empiles, presentes comme un champ (label) */
 .champ-poste { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+/* Bouton d'action presente comme un lien (ouvre une fenetre sans quitter la page) */
+button.lien { background: none; border: 0; padding: 0; min-height: 0; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
 .check input { width: 22px; height: 22px; }
 .charte { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 13px; color: var(--muted); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }

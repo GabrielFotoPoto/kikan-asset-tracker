@@ -22,6 +22,7 @@ import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-route
 import { api, endSession, hasSession, setSession } from "./api.js";
 import { AuthContext } from "./auth.jsx";
 import { NotificationsProvider } from "./components/Notifications.jsx";
+import AvisDemandesPoste from "./components/AvisDemandesPoste.jsx";
 import { ConfirmProvider } from "./components/ConfirmDialog.jsx";
 import { PaletteProvider } from "./components/Palette.jsx";
 import NavPrincipale from "./components/NavPrincipale.jsx";
@@ -205,6 +206,7 @@ export default function App() {
               Vous ne voyez aucune donnee : demandez a un administrateur informatique de definir vos entites.
             </div>
           )}
+          {(user.role === "rh" || user.role === "informatique") && <AvisDemandesPoste page={pathname} />}
           <Breadcrumb />
           <Routes>
             <Route path="/" element={<Dashboard />} />
