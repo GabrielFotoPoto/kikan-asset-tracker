@@ -72,6 +72,24 @@ async function ouvrirMenuMobile(page) {
   await page.getByRole("button", { name: "Menu" }).click();
 }
 
+// Etats du socle de la charte (lot 4) : palette ouverte avec resultats, feuille ouverte, panneau de detail ouvert.
+async function paletteOuverte(page) {
+  await page.getByRole("button", { name: "Rechercher ou aller à…" }).click();
+  await page.getByRole("combobox", { name: /Rechercher une page/ }).fill("ma");
+  await page.getByRole("option").first().waitFor();
+}
+
+async function feuilleMotDePasse(page) {
+  await page.getByRole("button", { name: "Changer le mot de passe…" }).click();
+  await page.getByRole("dialog", { name: "Changer le mot de passe" }).waitFor();
+}
+
+async function panneauDepart(page) {
+  const ligne = page.getByRole("table", { name: /Salariés en départ/ }).locator("tbody tr").first();
+  await ligne.click();
+  await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -123,4 +141,9 @@ export const ECRANS = [
   { nom: "revue-retraits", chemin: "/revues", onglet: "Retraits à confirmer", simuler: simulerRetraits },
   { nom: "parametrage-glpi-apercus", chemin: "/parametres", onglet: "Intégrations", simuler: simulerGlpi, preparer: glpiLu },
   { nom: "portail-390px-menu", chemin: "/mes-tickets", session: "demandeur", largeur: 390, preparer: ouvrirMenuMobile },
+  // Socle de la charte « Clarte » (lot 4)
+  { nom: "charte-palette-ouverte", chemin: "/", preparer: paletteOuverte },
+  { nom: "charte-feuille-mot-de-passe", chemin: "/compte", preparer: feuilleMotDePasse },
+  { nom: "charte-panneau-detail", chemin: "/", preparer: panneauDepart },
+  { nom: "charte-mon-compte-320px", chemin: "/compte", largeur: 320 },
 ];

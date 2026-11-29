@@ -1,0 +1,175 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Socle de la charte « Clarté » (lot 4) : palette Ctrl K filtrée par le serveur et utilisable au clavier, thème qui suit
+// le système, raccourcis Ctrl Entrée / Échap / lettres dans une liste, panneau de détail et feuille.
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
+
+const touche = (page) => (process.platform === "darwin" ? "Meta" : "Control");
+
+async function ouvrirPalette(page) {
+  await page.keyboard.press(`${touche(page)}+k`);
+  const champ = page.getByRole("combobox", { name: /Rechercher une page/ });
+  await expect(champ).toBeFocused();
+  return champ;
+}
+
+test("palette : ouverture par Ctrl K, combobox et listbox, flèches, Entrée et Échap", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  const champ = await ouvrirPalette(page);
+  const liste = page.getByRole("listbox", { name: "Résultats" });
+  await expect(champ).toHaveAttribute("aria-controls", "pal-liste");
+  await expect(liste.getByRole("option").first()).toBeVisible();
+  await expect(page.locator("dialog.palette [role=status]")).toHaveText(/résultats?, flèches/);
+
+  // Le terme ne passe jamais dans l'adresse : POST /palette, corps JSON.
+  const requete = page.waitForRequest((r) => r.url().includes("/api/palette"));
+  await champ.fill("paramétrage");
+  const envoyee = await requete;
+  expect(envoyee.method()).toBe("POST");
+  expect(envoyee.url()).not.toContain("param");
+  await expect(liste.getByRole("option", { name: /Paramétrage/ })).toBeVisible();
+  await expect(liste.getByRole("option")).toHaveCount(1);
+  await expect(liste.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await expect(champ).toHaveAttribute("aria-activedescendant", "pal-opt-0");
+
+  await champ.fill("zzz-aucune-entree");
+  await expect(page.locator("dialog.palette [role=status]")).toHaveText("Aucun résultat pour « zzz-aucune-entree »");
+
+  await champ.fill("rapports");
+  await expect(liste.getByRole("option", { name: /Rapports/ })).toBeVisible();
+  await champ.press("Enter");
+  await expect(page).toHaveURL(/\/rapports$/);
+  await expect(page.locator("dialog.palette")).toHaveCount(0);
+
+  await ouvrirPalette(page);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog.palette")).toHaveCount(0);
+});
+
+test("palette d'un compte RH : aucune action ni page réservée à l'informatique", async ({ page, browser }) => {
+  const rh = { username: `rh.charte.${PASSAGE.toLowerCase()}`, password: `Rh-${randomBytes(12).toString("hex")}-Aa1` };
+  await apiPost(page.request, "/auth/accounts", { ...rh, role: "rh", portee_globale: true, nom_affiche: "RH charte" });
+  const { baseURL } = test.info().project.use;
+  const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+  try {
+    const vue = await contexte.newPage();
+    await seConnecter(vue, rh);
+    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    const champ = await ouvrirPalette(vue);
+    const liste = vue.getByRole("listbox", { name: "Résultats" });
+    await expect(liste.getByRole("option", { name: /Ajouter un salarié/ })).toBeVisible();
+    for (const reserve of [/Créer un ticket/, /Importer un fichier/, /Paramétrage/, /Journal d'audit/]) {
+      await expect(liste.getByRole("option", { name: reserve })).toHaveCount(0);
+    }
+    await champ.fill("import");
+    await expect(vue.locator("dialog.palette [role=status]")).toHaveText("Aucun résultat pour « import »");
+  } finally {
+    await contexte.close();
+  }
+});
+
+test("thème : suit le système par défaut, choix mémorisé dans Mon compte", async ({ browser }) => {
+  const { baseURL, storageState } = test.info().project.use;
+  const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState, colorScheme: "dark" });
+  try {
+    const page = await contexte.newPage();
+    await page.goto("/compte");
+    await expect(page.getByRole("heading", { name: "Mon compte" })).toBeVisible();
+    const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBeNull();
+    expect(await fond()).toBe("rgb(12, 12, 14)");
+    const theme = page.getByRole("group", { name: "Thème de l'interface" });
+    await expect(theme.getByRole("button", { name: "Système" })).toHaveAttribute("aria-pressed", "true");
+    await theme.getByRole("button", { name: "Clair" }).click();
+    await expect(theme.getByRole("button", { name: "Clair" })).toHaveAttribute("aria-pressed", "true");
+    expect(await fond()).toBe("rgb(242, 242, 245)");
+    await page.reload();
+    expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("light");
+    await page.getByRole("group", { name: "Thème de l'interface" }).getByRole("button", { name: "Système" }).click();
+    expect(await fond()).toBe("rgb(12, 12, 14)");
+  } finally {
+    await contexte.close();
+  }
+});
+
+test("Mon compte : feuille du mot de passe, Échap rend le focus, Ctrl Entrée valide", async ({ page }) => {
+  await page.goto("/compte");
+  const bouton = page.getByRole("button", { name: "Changer le mot de passe…" });
+  await bouton.click();
+  const feuille = page.getByRole("dialog", { name: "Changer le mot de passe" });
+  await expect(feuille).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(feuille).toBeHidden();
+  await expect(bouton).toBeFocused();
+
+  await bouton.click();
+  await feuille.getByLabel("Mot de passe actuel").fill("mauvais-mot-de-passe-1");
+  await feuille.getByLabel("Nouveau mot de passe").fill("Nouveau-mdp-charte-2026");
+  await feuille.getByLabel("Confirmation").fill("Autre-mdp-charte-2026");
+  await page.keyboard.press(`${touche(page)}+Enter`);
+  // Ctrl Entree a bien soumis : la verification locale refuse deux nouveaux mots de passe differents.
+  await expect(feuille.getByRole("alert")).toHaveText("Les deux nouveaux mots de passe sont différents.");
+});
+
+test("raccourcis d'une lettre : désactivables, et sans effet hors d'une liste qui a le focus", async ({ page }) => {
+  await page.goto("/compte");
+  const inter = page.getByRole("switch", { name: /Raccourcis d'une seule lettre/ });
+  await expect(inter).toHaveAttribute("aria-checked", "true");
+  await inter.click();
+  await expect(inter).toHaveAttribute("aria-checked", "false");
+  expect(await page.evaluate(() => localStorage.getItem("kikan_raccourcis_lettres"))).toBe("non");
+  await inter.click();
+  await expect(inter).toHaveAttribute("aria-checked", "true");
+  // Une lettre tapee hors liste ne fait rien (ni navigation ni ouverture).
+  await page.keyboard.press("j");
+  await expect(page).toHaveURL(/\/compte$/);
+});
+
+test("tableau de bord : cartes de chiffres clés, barre d'outils et liste navigable au clavier", async ({ page }) => {
+  // Un depart fictif garantit au moins une ligne dans « Départs à suivre ».
+  const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Charte${PASSAGE}`, matricule: `CHARTE-${PASSAGE}`,
+    email: `charte.${PASSAGE.toLowerCase()}@exemple.test` });
+  await apiPost(page.request, `/lifecycle/depart/${fiche.id}`, { date_sortie: "2099-12-31" });
+  await page.goto("/");
+  await expect(page.getByRole("list", { name: "Chiffres clés" }).getByRole("link").first()).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Rechercher ou aller à…" })).toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "Rechercher ou aller à…" }).click();
+  await expect(page.getByRole("combobox", { name: /Rechercher une page/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  const lignes = page.getByRole("table", { name: /Salariés en départ/ }).locator("tbody tr");
+  const ligne = lignes.filter({ hasText: `Charte${PASSAGE}` });
+  await expect(ligne).toHaveCount(1);
+  await lignes.first().focus();
+  // J et Fin : la ligne suivante puis la derniere prennent le focus (tabindex mobile) ; Debut revient en tete.
+  if (await lignes.count() > 1) {
+    await page.keyboard.press("j");
+    await expect(lignes.nth(1)).toBeFocused();
+  }
+  await page.keyboard.press("End");
+  await expect(lignes.last()).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(lignes.first()).toBeFocused();
+  await ligne.focus();
+  await page.keyboard.press("Enter");
+  const panneau = page.getByRole("complementary").filter({ has: page.getByRole("button", { name: "Fermer le panneau" }) });
+  await expect(panneau).toBeVisible();
+  await expect(panneau.getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(panneau.getByText(`CHARTE-${PASSAGE}`)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panneau).toHaveCount(0);
+  await expect(ligne).toBeFocused();
+});

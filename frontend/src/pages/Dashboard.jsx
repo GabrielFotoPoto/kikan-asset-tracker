@@ -23,8 +23,12 @@ import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import CarteChiffre from "../components/charte/CarteChiffre.jsx";
+import PanneauDetail from "../components/charte/PanneauDetail.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { trierDeparts } from "../departs.js";
-import { formaterDate, libelleStatutSalarie } from "../format.js";
+import { formaterDate } from "../format.js";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -39,6 +43,7 @@ export default function Dashboard() {
   const anomalies = valeurs.anomalies ?? 0;
   const retard = valeurs.retard ?? 0;
   const [err, setErr] = useState(null);
+  const [detail, setDetail] = useState(null);  // salarie en depart ouvert dans le panneau de detail
 
   useEffect(() => {
     Promise.all([api.get("/users"), api.get("/assets")])
@@ -53,16 +58,21 @@ export default function Dashboard() {
 
   const byStatus = (s) => assets.filter((a) => a.statut === s).length;
   const sortants = trierDeparts(users);
-  // Chaque tuile mene a la liste deja filtree ; les alertes passent en rouge des qu'elles sont non nulles.
-  const tuiles = [
-    { cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs", cible: "Ouvre Utilisateurs" },
-    { cle: "actifs", label: "Actifs", n: assets.length, vers: "/materiel", cible: "Ouvre Matériel" },
-    { cle: "affectes", label: "Affectés", n: byStatus("affecte"), vers: "/materiel?statut=affecte", cible: "Matériel, statut affecté" },
-    { cle: "stock", label: "En stock", n: byStatus("stock"), vers: "/materiel?statut=stock", cible: "Matériel, statut stock" },
-    user.role !== "rh" && { cle: "besoins", label: "Besoins à traiter", n: besoins, vers: "/besoins", cible: "Ouvre Besoins" },
-    { cle: "anomalies", label: "Anomalies d'accès", n: anomalies, vers: "/revues", cible: "Ouvre Revue des accès", couleur: anomalies ? "var(--danger)" : null },
-    user.role === "informatique" && { cle: "retard", label: "Échéances de renouvellement dépassées", n: retard, vers: "/renouvellements", cible: "Ouvre Renouvellements", couleur: retard ? "var(--danger)" : null },
+  // Chaque carte mene a la liste deja filtree ; une alerte non nulle passe en rouge et le dit en mots.
+  const cartes = [
+    { cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs", aide: "Ouvre Utilisateurs" },
+    { cle: "actifs", label: "Actifs", n: assets.length, vers: "/materiel", aide: "Ouvre Matériel" },
+    { cle: "affectes", label: "Affectés", n: byStatus("affecte"), vers: "/materiel?statut=affecte", aide: "Matériel, statut affecté" },
+    { cle: "stock", label: "En stock", n: byStatus("stock"), vers: "/materiel?statut=stock", aide: "Matériel, statut stock" },
+    user.role !== "rh" && { cle: "besoins", label: "Besoins à traiter", n: besoins, vers: "/besoins", aide: "Ouvre Besoins" },
+    { cle: "anomalies", label: "Anomalies d'accès", n: anomalies, vers: "/revues", aide: anomalies ? "À traiter : ouvre Revue des accès" : "Ouvre Revue des accès", alerte: anomalies > 0 },
+    user.role === "informatique" && { cle: "retard", label: "Échéances de renouvellement dépassées", n: retard, vers: "/renouvellements", aide: retard ? "En retard : ouvre Renouvellements" : "Ouvre Renouvellements", alerte: retard > 0 },
   ].filter(Boolean);
+  const colonnesDeparts = [
+    { cle: "salarie", titre: "Salarié", rendu: (u) => `${u.prenom || ""} ${u.nom || ""}`.trim() },
+    { cle: "statut", titre: "Statut", rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
+    { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
+  ];
 
   return (
     <div>
@@ -82,33 +92,26 @@ export default function Dashboard() {
           <Link to="/a-propos">Voir les instructions de mise à jour</Link>
         </div>
       )}
-      <div className="tiles">
-        {tuiles.map((t) => (
-          <Link key={t.cle} to={t.vers} className="card tile">
-            <div className="n" style={t.couleur ? { color: t.couleur } : undefined}>{t.n}</div>
-            <div className="l">{t.label}</div>
-            <div className="go">{t.cible}</div>
-          </Link>
-        ))}
-      </div>
+      <ul className="k-chiffres" aria-label="Chiffres clés">
+        {cartes.map((c) => <CarteChiffre key={c.cle} valeur={c.n} libelle={c.label} aide={c.aide} vers={c.vers} alerte={c.alerte} />)}
+      </ul>
 
-      <div className="card">
-        <h2>Départs à suivre</h2>
-        {sortants.length === 0 ? (
-          <p className="muted">Aucun départ en cours.</p>
-        ) : (
-          <table>
-            <thead><tr><th>Salarié</th><th>Statut</th><th>Date de sortie</th></tr></thead>
-            <tbody>
-              {sortants.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.prenom} {u.nom}</td>
-                  <td><span className="badge">{libelleStatutSalarie(u.statut)}</span></td>
-                  <td>{formaterDate(u.date_sortie)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className={detail ? "k-avec-panneau" : undefined}>
+        <section className="card" aria-labelledby="titre-departs">
+          <h2 id="titre-departs">Départs à suivre</h2>
+          <p className="muted">Entrée ou un clic ouvre le détail d'une ligne.</p>
+          <Tableau legende="Salariés en départ, du plus proche au plus lointain" colonnes={colonnesDeparts} lignes={sortants}
+                   vide="Aucun départ en cours." onOuvrir={setDetail} />
+        </section>
+        {detail && (
+          <PanneauDetail titre={`${detail.prenom || ""} ${detail.nom || ""}`.trim()} onFermer={() => setDetail(null)}>
+            <dl className="k-liste-def">
+              <dt>Statut</dt><dd><BadgeStatut domaine="salarie" code={detail.statut} /></dd>
+              <dt>Matricule</dt><dd className="k-id">{detail.matricule || "-"}</dd>
+              <dt>Date de sortie</dt><dd className="chiffres">{formaterDate(detail.date_sortie)}</dd>
+            </dl>
+            <div className="k-rangee"><Link className="k-btn k-btn-principal" to={`/depart/${detail.id}`}>Suivre le parcours de départ</Link></div>
+          </PanneauDetail>
         )}
       </div>
     </div>

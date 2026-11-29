@@ -28,8 +28,9 @@ import { PaletteProvider } from "./components/Palette.jsx";
 import NavPrincipale from "./components/NavPrincipale.jsx";
 import { CompteursProvider } from "./compteurs.jsx";
 import Breadcrumb from "./components/Breadcrumb.jsx";
-import ThemeSwitch from "./components/ThemeSwitch.jsx";
-import BarreMobile from "./components/BarreMobile.jsx";
+import BarreLaterale from "./components/charte/BarreLaterale.jsx";
+import BarreOutils from "./components/charte/BarreOutils.jsx";
+import { formulaireAValider } from "./raccourcis.js";
 import Login from "./pages/Login.jsx";
 import ForcePassword from "./pages/ForcePassword.jsx";
 import SsoReturn from "./pages/SsoReturn.jsx";
@@ -71,6 +72,8 @@ import MesTickets from "./pages/MesTickets.jsx";
 import MonTicketDetail from "./pages/MonTicketDetail.jsx";
 import MonMateriel from "./pages/MonMateriel.jsx";
 
+const LIBELLE_ROLE = { informatique: "Informatique", rh: "Ressources humaines", lecture: "Lecture seule" };
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
@@ -108,6 +111,16 @@ export default function App() {
     api.get("/auth/me").then((a) => setPortee(a.portee)).catch(() => {});
   }, [user?.username]);
 
+  // Ctrl Entree valide le formulaire qui a le focus, partout (meme effet que son bouton d'envoi).
+  useEffect(() => {
+    const surTouche = (e) => {
+      const form = formulaireAValider(e);
+      if (form) { e.preventDefault(); form.requestSubmit(); }
+    };
+    window.addEventListener("keydown", surTouche);
+    return () => window.removeEventListener("keydown", surTouche);
+  }, []);
+
   // Titre de l'onglet propre a chaque ecran (historique, onglets multiples, lecteurs d'ecran).
   useEffect(() => {
     document.title = user && !user.mustChange ? titreDocument(pathname) : "Connexion - Kikan";
@@ -130,33 +143,21 @@ export default function App() {
       <AuthContext.Provider value={{ user }}>
        <NotificationsProvider>
         <ConfirmProvider>
-        <div className="layout">
+        <div className="k-app">
           <a className="skip-link" href="#contenu">Aller au contenu</a>
-          <aside className={"sidebar" + (menuOuvert ? " ouvert" : "")}>
-            <div className="sidebar-tete">
-              <div className="brand">
-                <img className="brand-icon" src={icone} alt="" />
-                <div>
-                  <div className="brand-nom">Kikan</div>
-                  <div className="sub">Mon espace salarié</div>
-                </div>
-              </div>
-              <BarreMobile ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} recherche={false} />
+          <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)}>
+            <nav aria-label="Navigation principale">
+              <NavLink to="/mes-tickets">Mes tickets</NavLink>
+              <NavLink to="/mon-materiel">Mon matériel</NavLink>
+              <NavLink to="/compte">Mon compte</NavLink>
+            </nav>
+            <div className="k-compte">
+              <div className="qui">{user.username}</div>
+              <button type="button" className="k-btn k-btn-secondaire" onClick={logout}>Se déconnecter</button>
+              <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
             </div>
-            <div id="menu-principal" className="sidebar-corps">
-              <nav aria-label="Navigation principale">
-                <NavLink to="/mes-tickets">Mes tickets</NavLink>
-                <NavLink to="/mon-materiel">Mon matériel</NavLink>
-                <NavLink to="/compte">Mon compte</NavLink>
-              </nav>
-              <div className="account">
-                <div className="who">{user.username}</div>
-                <ThemeSwitch />
-                <button className="ghost" onClick={logout}>Se déconnecter</button>
-                <NavLink className="about-link" to="/a-propos">À propos</NavLink>
-              </div>
-            </div>
-          </aside>
+          </BarreLaterale>
+          <div className="k-principal">
           <main className="main" id="contenu" tabIndex={-1}>
             <Routes>
               <Route path="/mes-tickets" element={<MesTickets />} />
@@ -167,6 +168,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/mes-tickets" />} />
             </Routes>
           </main>
+          </div>
         </div>
         </ConfirmProvider>
        </NotificationsProvider>
@@ -180,7 +182,7 @@ export default function App() {
      <NotificationsProvider>
       <ConfirmProvider>
       <PaletteProvider>
-      <div className={enSignature ? "layout mode-signature" : "layout"}>
+      <div className={enSignature ? "k-app mode-signature" : "k-app"}>
         <a className="skip-link" href="#contenu">Aller au contenu</a>
         {enSignature && (
           <header className="barre-signature">
@@ -191,31 +193,20 @@ export default function App() {
             <Link to={pathname.startsWith("/signer/restitution") ? "/sorties" : "/remises"}>Quitter</Link>
           </header>
         )}
-        <aside className={"sidebar" + (menuOuvert ? " ouvert" : "")}>
-          <div className="sidebar-tete">
-            <div className="brand">
-              <img className="brand-icon" src={icone} alt="" />
-              <div>
-                <div className="brand-nom">Kikan</div>
-                <div className="sub">Suivi des actifs</div>
-              </div>
-            </div>
-            <BarreMobile ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} />
-          </div>
-          <div id="menu-principal" className="sidebar-corps">
+        <BarreLaterale icone={icone} sousTitre="Suivi des actifs" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)}>
           <NavPrincipale role={user.role} />
-          <div className="account">
-            <div className="who">{user.username}</div>
-            <div className="role">{user.role}</div>
-            {user.role !== "informatique" && portee && !portee.vide && (
-              <div className="role" title="Périmètre de votre compte">{portee.globale ? "toute l'organisation" : "périmètre limité"}</div>
-            )}
-            <ThemeSwitch />
-            <button className="ghost" onClick={logout}>Se déconnecter</button>
-            <NavLink className="about-link" to="/a-propos">À propos</NavLink>
+          <div className="k-compte">
+            <div className="qui">{user.username}</div>
+            <div className="role">
+              {LIBELLE_ROLE[user.role] || user.role}
+              {user.role !== "informatique" && portee && !portee.vide && (portee.globale ? ", toute l'organisation" : ", périmètre limité")}
+            </div>
+            <button type="button" className="k-btn k-btn-secondaire" onClick={logout}>Se déconnecter</button>
+            <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
           </div>
-          </div>
-        </aside>
+        </BarreLaterale>
+        <div className="k-principal">
+        <BarreOutils><Breadcrumb /></BarreOutils>
         <main className="main" id="contenu" tabIndex={-1}>
           {portee?.vide && (
             <div className="card" role="alert">
@@ -224,7 +215,6 @@ export default function App() {
             </div>
           )}
           {(user.role === "rh" || user.role === "informatique") && <AvisDemandesPoste page={pathname} />}
-          <Breadcrumb />
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/entites" element={<Entites />} />
@@ -260,6 +250,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>
         </main>
+        </div>
       </div>
       </PaletteProvider>
       </ConfirmProvider>

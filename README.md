@@ -176,8 +176,12 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 - **Navigation** : six sections repliables (Support en tête pour l'informatique, Parc, Personnes, Cycle de vie, Pilotage, Administration repliée par défaut), compteurs à côté des entrées qui demandent
   une action (nouveaux tickets, besoins à traiter, anomalies d'accès, renouvellements en retard) et fil d'Ariane. Le repli est mémorisé par navigateur ; arriver sur une page d'une section
   repliée l'ouvre. Chaque tuile du tableau de bord mène à la liste déjà filtrée.
-- **Recherche globale (Ctrl+K, Cmd+K sur Mac)** : matériel, salariés et tickets (pour le rôle `informatique`), plus les pages et les actions que votre rôle permet. La recherche ignore la casse et les accents,
-  exige tous les termes et **respecte le périmètre d'entités du compte** (`GET /search`) ; elle ne renvoie ni notes ni e-mails.
+- **Palette de commande (Ctrl K, Cmd K sur Mac)** : pages, actions, matériel, salariés et tickets (pour le rôle `informatique`). **Tout est filtré par le serveur** (`POST /palette`, route interne) :
+  seules les pages et actions permises au rôle sont envoyées, la recherche **respecte le périmètre d'entités du compte** et ne renvoie ni notes ni e-mails ; le terme cherché voyage dans le corps
+  de la requête, jamais dans l'adresse. Champ en *combobox*, liste en *listbox*, nombre de résultats annoncé aux lecteurs d'écran.
+- **Charte « Clarté »** : thème qui suit le réglage du système (choix possible dans *Mon compte*), barre latérale à sections et barre d'outils translucides avec repli opaque, raccourcis
+  **Ctrl K**, **Ctrl Entrée** (valider) et **Échap** partout, lettres seules (J, K, E, R) seulement dans une liste qui a le focus et désactivables. Jetons, composants et règles d'usage :
+  skill [`kikan-charte`](.claude/skills/kikan-charte/SKILL.md) ; contrastes des jetons vérifiés par un test (`frontend/src/contrastes.test.js`, WCAG 2.2 AA en clair et en sombre).
 
 ![Recherche globale](docs/captures/interface-recherche-globale.png)
 
