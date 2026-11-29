@@ -193,7 +193,7 @@ services:
     # Par defaut local uniquement. Pour la tablette de signature sur le reseau local,
     # definir KIKAN_BIND=<adresse IP du serveur> dans .env.
     ports:
-      - "${KIKAN_BIND:-127.0.0.1}:3000:80"
+      - "${KIKAN_BIND:-127.0.0.1}:${KIKAN_HTTP_PORT:-3000}:80"   # redirection vers HTTPS ; port modifiable (pile de tests navigateur)
       - "${KIKAN_BIND:-127.0.0.1}:${KIKAN_HTTPS_PORT:-3443}:443"
     volumes:
       - kikan_webcerts:/etc/nginx/certs
