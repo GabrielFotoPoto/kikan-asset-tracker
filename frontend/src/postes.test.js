@@ -128,6 +128,11 @@ describe("postes : demandes d'ajout", () => {
     assert.equal(POSTES_MOD.compteurMotif("abc"), "3 / 200");
     assert.match(POSTES_MOD.AVERTISSEMENT_MOTIF, /Ne pas indiquer de nom de salarie/);
     assert.equal(POSTES_MOD.STATUTS_DEMANDE.en_attente, "en attente");
+    assert.equal(POSTES_MOD.STATUTS_DEMANDE.annulee, "annulee");
+  });
+  it("annulable : seule une demande en attente peut etre retiree par son demandeur", () => {
+    assert.equal(POSTES_MOD.annulable({ statut: "en_attente" }), true);
+    for (const statut of ["acceptee", "refusee", "annulee"]) assert.equal(POSTES_MOD.annulable({ statut }), false);
   });
 });
 

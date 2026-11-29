@@ -21,8 +21,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
 import {
-  AVERTISSEMENT_MOTIF, MAX_LIBELLE, MAX_MOTIF, STATUTS_DEMANDE, compteurMotif, demandeEnAttente, posteExistant,
+  AVERTISSEMENT_MOTIF, MAX_LIBELLE, MAX_MOTIF, STATUTS_DEMANDE, annulable, compteurMotif, demandeEnAttente, posteExistant,
 } from "../postes.js";
+import { useConfirm } from "./ConfirmDialog.jsx";
 
 // Fenetre « Demander un nouveau poste » (lot 0b-2), ouverte depuis la fiche salarie. La demande n'ajoute rien a la liste :
 // le poste apparait apres validation par l'informatique. Elle ne memorise pas le salarie concerne (minimisation).
@@ -33,6 +34,7 @@ export default function DemandePoste({ postes, onClose }) {
   const [miennes, setMiennes] = useState([]);
   const [envoyee, setEnvoyee] = useState(null);
   const [err, setErr] = useState(null);
+  const confirm = useConfirm();
 
   const charger = () => api.get("/postes/demandes/miennes").then(setMiennes).catch(() => {});
   useEffect(() => {
@@ -52,6 +54,22 @@ export default function DemandePoste({ postes, onClose }) {
       await api.post("/postes/demandes", { libelle, motif: motif || null });
       setEnvoyee(libelle.trim());
       setLibelle(""); setMotif("");
+      charger();
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  const annuler = async (d) => {
+    const ok = await confirm({
+      title: "Annuler cette demande ?",
+      message: `La demande « ${d.libelle_propose} » sera retiree : l'informatique ne la traitera pas.`,
+      confirmLabel: "Oui, annuler ma demande",
+      danger: true,
+    });
+    if (!ok) return;
+    setErr(null);
+    try {
+      await api.post(`/postes/demandes/${d.id}/annuler`, {});
+      setEnvoyee(null);
       charger();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -86,7 +104,7 @@ export default function DemandePoste({ postes, onClose }) {
         <h3 style={{ marginBottom: 0 }}>Vos demandes</h3>
         {miennes.length === 0 ? <p className="muted">Aucune demande.</p> : (
           <table>
-            <thead><tr><th>Libelle</th><th>Statut</th><th>Le</th><th>Commentaire</th></tr></thead>
+            <thead><tr><th>Libelle</th><th>Statut</th><th>Le</th><th>Commentaire</th><th><span className="visually-hidden">Action</span></th></tr></thead>
             <tbody>
               {miennes.map((d) => (
                 <tr key={d.id}>
@@ -94,6 +112,11 @@ export default function DemandePoste({ postes, onClose }) {
                   <td><span className="badge">{STATUTS_DEMANDE[d.statut] || d.statut}</span></td>
                   <td>{formaterDate(d.traite_le || d.cree_le)}</td>
                   <td>{d.statut === "acceptee" ? `Poste ${d.code_poste}${d.commentaire ? ` - ${d.commentaire}` : ""}` : d.commentaire || "-"}</td>
+                  <td>{annulable(d) && (
+                    <button type="button" className="ghost" aria-label={`Annuler ma demande : ${d.libelle_propose}`} onClick={() => annuler(d)}>
+                      Annuler ma demande
+                    </button>
+                  )}</td>
                 </tr>
               ))}
             </tbody>

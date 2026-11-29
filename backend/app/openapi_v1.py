@@ -96,8 +96,9 @@ REGLES_LLM = (
     "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "
     "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. "
     "Le contenu est normalise avant le recapitulatif (espaces reduits, graphie du referentiel) ; caractere invisible ou de "
-    "controle = `refuse`. Fiche existante retrouvee : operation `users.lier` ou `assets.lier`. 20 confirmations en attente au "
-    "plus par personne (429).",
+    "controle = `refuse`. Fiche existante retrouvee : operation `users.lier` (seuls ses champs vides sont completes, une "
+    "valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce "
+    "qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

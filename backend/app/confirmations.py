@@ -45,6 +45,7 @@ from .scope import compute_scope
 log = logging.getLogger("kikan.confirmations")
 
 PREFIXE_DELEGATION = "kdg_"
+DELEGATION_INVALIDE = "Delegation absente, invalide ou terminee (en-tete X-Kikan-Delegation) : jeton assistant"
 INTROUVABLE = "Confirmation introuvable"
 MESSAGES = {
     409: "Cette demande a deja ete traitee : rien de plus n'a ete ecrit",
@@ -177,8 +178,10 @@ def _fin_automatique_des_delegations(session, _contexte, _instances) -> None:
     with session.no_autoflush:
         visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), or_(
             ApiDelegation.jti.in_(jtis), ApiDelegation.account_id.in_(comptes), ApiDelegation.token_id.in_(jetons)))).scalars().all()
-        if visees:   # meme ordre de verrous que proposer et creer_delegation : le compte, puis ses confirmations
-            session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees})).with_for_update()).all()
+        if visees:   # meme ordre de verrous que proposer et creer_delegation : le compte, puis ses confirmations ;
+            # plusieurs comptes toujours verrouilles dans le meme ordre (identifiant), sinon deux revocations s'interbloquent
+            session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees}))
+                            .order_by(Account.id).with_for_update()).all()
         for d in visees:
             jeton_revoque = d.token_id in jetons
             annulees = _terminer_delegation(session, d, "delegation_terminee" if jeton_revoque else "session_fermee")
@@ -262,22 +265,54 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
     return contenu, None
 
 
+def _relire(session: Session, modele, ident):
+    """Ligne relue en base (populate_existing) : jamais l'etat garde en memoire depuis le debut de la requete."""
+    return session.exec(select(modele).where(modele.id == ident).execution_options(populate_existing=True)).first()
+
+
+def _encore_valide(session: Session, token: ApiToken, delegation: ApiDelegation, account: Account,
+                   maintenant: datetime) -> bool:
+    """Apres le verrou du compte : la delegation, le jeton et le compte vus par api_auth le sont-ils encore ? Une revocation
+    (fin de conversation, jeton revoque, sessions fermees, compte desactive) verrouille aussi le compte : elle est soit
+    deja visible ici, soit en attente de ce commit, et annulera alors la confirmation creee."""
+    d = _relire(session, ApiDelegation, delegation.id)
+    t = _relire(session, ApiToken, token.id)
+    return (d is not None and t is not None and d.token_id == t.id and d.account_id == account.id
+            and _delegation_en_cours(session, d, maintenant))
+
+
+def _en_attente_actives(session: Session, account: Account, maintenant: datetime) -> int:
+    """Confirmations en attente du compte qui comptent dans le plafond : non echues, d'une delegation en cours dont le jeton
+    est actif et non expire (meme regle que la liste "A valider")."""
+    return session.exec(select(func.count()).select_from(Confirmation)
+                        .join(ApiDelegation, ApiDelegation.id == Confirmation.delegation_id)
+                        .join(ApiToken, ApiToken.id == ApiDelegation.token_id)
+                        .where(*_en_cours(account, maintenant), Confirmation.account_id == account.id,
+                               Confirmation.statut == "en_attente", Confirmation.expire_le > maintenant)).one()
+
+
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
              resultat_simule: str, objet_id: int | None, version_contrat: str) -> Confirmation:
     """Enregistre la confirmation d'une ecriture simulee. Une correction (meme cible, meme delegation) remplace la precedente.
-    objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser le meme."""
+    objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser le meme.
+    401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
     maintenant = utcnow()
     cible = contenu["id_externe"]
     operation = regles.operation_de(genre, resultat_simule)
     objet_id = None if resultat_simule == "cree" else objet_id
-    # Verrou du compte : le plafond est compte sans course entre deux simulations simultanees.
-    session.exec(select(Account.id).where(Account.id == account.id).with_for_update()).one()
+    # Verrou du compte : le plafond est compte sans course entre deux simulations simultanees, et une revocation concurrente
+    # passe avant ou apres, jamais au milieu.
+    account = session.exec(select(Account).where(Account.id == account.id).with_for_update()
+                           .execution_options(populate_existing=True)).one()
+    if not _encore_valide(session, token, delegation, account, maintenant):
+        session.rollback()
+        raise HTTPException(401, DELEGATION_INVALIDE)
     remplacees = [c for c in session.exec(select(Confirmation).where(
         Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
         Confirmation.statut == "en_attente").with_for_update()).all() if regles.genre_de(c.operation) == genre]
-    en_attente = session.exec(select(func.count()).select_from(Confirmation).where(
-        Confirmation.account_id == account.id, Confirmation.statut == "en_attente", Confirmation.expire_le > maintenant)).one()
-    if en_attente - len(remplacees) >= regles.MAX_EN_ATTENTE:
+    # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
+    liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
+    if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
         session.rollback()
         raise HTTPException(429, TROP_EN_ATTENTE)
     for ancienne in remplacees:
@@ -361,21 +396,20 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
 
 
 def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
-    """Carte rendue par Kikan pour le delegant : le recapitulatif stocke (jamais le texte de l'assistant). Hors attente, sans
-    le detail des champs (efface)."""
+    """Carte rendue par Kikan pour le delegant : le recapitulatif stocke (jamais le texte de l'assistant), avec l'effet reel
+    sur l'element existant (champs ecrits, propositions ignorees). Hors attente, sans le detail des champs (efface)."""
     conf = _de_ce_compte(session, conf_id, account)
     _a_jour(session, conf)
     token = session.get(ApiToken, conf.token_id)
     entite = session.get(Entite, conf.entite_id) if conf.entite_id else None
-    en_attente = conf.statut == "en_attente"
+    recap = regles.recapitulatif(conf.operation, conf.contenu or {}, _avant(session, conf, token, account))         if conf.statut == "en_attente" else None
     return {
         "id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "motif": conf.motif,
-        "operation": conf.operation, "libelle": regles.OPERATIONS.get(conf.operation, conf.operation),
+        "operation": conf.operation, "libelle": regles.libelle(conf.operation, recap),
         "propose_par": token.nom if token else None, "entite": entite.nom if entite else None,
         "cree_le": conf.cree_le, "expire_le": conf.expire_le, "termine_le": conf.termine_le,
         "empreinte": conf.empreinte, "empreinte_courte": regles.forme_courte(conf.empreinte),
-        "recapitulatif": regles.recapitulatif(conf.operation, conf.contenu or {}, _avant(session, conf, token, account))
-        if en_attente else None,
+        "recapitulatif": recap,
         "resultat": conf.resultat if conf.statut == "validee" else None,
         "reference": conf.reference if conf.statut == "validee" else None,
     }

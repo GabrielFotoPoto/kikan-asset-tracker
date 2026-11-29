@@ -44,11 +44,15 @@ log = logging.getLogger("kikan.postes")
 MAX_MOTIF = 200
 MAX_EN_ATTENTE = 10        # demandes en attente par compte demandeur (ou par jeton outil)
 CONSERVATION_JOURS = 365   # 12 mois apres traitement, ou apres creation si jamais traitee (decision du 2026-11-29)
-STATUTS = ("en_attente", "acceptee", "refusee")
+STATUTS = ("en_attente", "acceptee", "refusee", "annulee")
 
 
 class DemandeInterdite(PermissionError):
     """Traitement refuse a ce compte (sa propre demande) : 403."""
+
+
+class DemandeIntrouvable(LookupError):
+    """Demande inconnue ou d'un autre demandeur : 404 identique dans les deux cas."""
 
 
 class TropDeDemandes(ValueError):
@@ -101,6 +105,11 @@ def _en_attente_du_demandeur(session: Session, account_id: int | None, token_id:
 def creer(session: Session, libelle, motif, *, account_id: int | None = None, token_id: int | None = None) -> PosteDemande:
     """Nouvelle demande en attente. account_id : compte demandeur, ou compte delegant d'un jeton assistant (token_id).
     429 au-dela du plafond, 422 si invalide, 409 si le poste existe deja ou si une demande est deja en attente."""
+    # Verrou du demandeur (compte, sinon jeton outil) : deux demandes simultanees sont comptees l'une apres l'autre.
+    if account_id is not None:
+        session.exec(select(Account.id).where(Account.id == account_id).with_for_update()).one()
+    else:
+        session.exec(select(ApiToken.id).where(ApiToken.id == token_id).with_for_update()).one()
     if _en_attente_du_demandeur(session, account_id, token_id) >= MAX_EN_ATTENTE:
         raise TropDeDemandes(TROP_DE_DEMANDES)
     libelle = postes.nettoyer_libelle(libelle)
@@ -140,6 +149,24 @@ def refuser(session: Session, demande: PosteDemande, account: Account, commentai
     _a_traiter(demande, account)
     demande.statut, demande.commentaire = "refusee", nettoyer_texte_court(commentaire, "Commentaire")
     demande.traite_par_account_id, demande.traite_le = account.id, utcnow()
+    session.add(demande)
+    session.flush()
+    return demande
+
+
+def annuler(session: Session, demande_id: int, account: Account) -> PosteDemande:
+    """Le compte demandeur retire sa demande en attente, y compris celle faite pour lui par son assistant : elle ne compte
+    plus dans son plafond. Toute autre demande : 404 comme une inconnue ; deja traitee : 409."""
+    demande = session.exec(select(PosteDemande).where(PosteDemande.id == demande_id,
+                                                      PosteDemande.demande_par_account_id == account.id)
+                           .with_for_update()).first()
+    if demande is None:
+        raise DemandeIntrouvable("Demande introuvable")
+    if demande.statut != "en_attente":
+        raise postes.PosteConflit("Demande deja traitee")
+    maintenant = utcnow()
+    demande.statut, demande.traite_par_account_id, demande.traite_le = "annulee", account.id, maintenant
+    demande.vu_le = maintenant   # retiree par le demandeur lui-meme : rien a lui signaler
     session.add(demande)
     session.flush()
     return demande
@@ -199,6 +226,8 @@ def message_traitement(d: PosteDemande) -> str:
     """Texte minimal (notification et e-mail) : libelle, decision, commentaire eventuel ; aucune donnee de salarie."""
     if d.statut == "acceptee":
         texte = f"Votre demande de poste \"{d.libelle_propose}\" a ete acceptee : poste {d.code_poste_cree} disponible dans la fiche salarie."
+    elif d.statut == "annulee":
+        return f"Vous avez annule votre demande de poste \"{d.libelle_propose}\"."
     else:
         texte = f"Votre demande de poste \"{d.libelle_propose}\" a ete refusee."
     return texte + (f" Commentaire : {d.commentaire}" if d.commentaire else "")

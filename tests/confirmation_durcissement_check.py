@@ -121,7 +121,9 @@ for code in ("ZZGNA", "ZZGNB"):
     s, e = adm("POST", "/entites", {"code": code, "nom": "Filiale fictive " + code[-1]})
     ENT[code] = e["id"] if s == 201 else next(x["id"] for x in adm("GET", "/entites")[1] if x["code"] == code)
 COMPTES = {"sec_gn_alice": ("rh", {"entites": [ENT["ZZGNA"]]}), "sec_gn_bob": ("rh", {"entites": [ENT["ZZGNB"]]}),
-           "sec_gn_info": ("informatique", {}), "sec_gn_info2": ("informatique", {})}
+           "sec_gn_info": ("informatique", {}), "sec_gn_info2": ("informatique", {}),
+           "sec_gn_carol": ("rh", {"entites": [ENT["ZZGNA"]]}), "sec_gn_info3": ("informatique", {}),
+           "sec_gn_info4": ("informatique", {}), "sec_gn_dave": ("rh", {"entites": [ENT["ZZGNA"]]})}
 for nom, (role, portee) in COMPTES.items():
     adm("POST", "/auth/accounts", {"username": nom, "password": PW, "role": role, **portee})
 JWT = {nom: login(nom, PW) for nom in COMPTES}
@@ -308,6 +310,11 @@ if c:
     avant = {l["champ"]: l.get("avant") for l in (carte or {}).get("recapitulatif") or []}
     show("3b carte : libelle de liaison", s == 200 and carte["libelle"].lower().startswith("lier"), carte and carte.get("libelle"))
     show("3b carte : identifiant externe actuel lu dans le lien reel (aucun)", s == 200 and avant.get("id_externe") is None, avant)
+    changes = [l["champ"] for l in (carte or {}).get("recapitulatif") or [] if l.get("avant") != l["valeur"]]
+    show("3b carte de liaison d'un materiel : seul l'identifiant externe change (rien d'autre n'est ecrit)",
+         s == 200 and changes == ["id_externe"], changes)
+    show("3b carte de liaison d'un materiel : libelle explicite", s == 200
+         and carte["libelle"] == "Lier un materiel existant, sans le modifier", carte and carte.get("libelle"))
 s, r = call("PUT", "/v1/users/zzgn-outil-u1", {"nom": "FICTIF", "prenom": "ZZGN Lien", "matricule": "ZZGN-M1", "entite_code": "ZZGNA"},
             bearer=AUTRE)
 s, r = simuler_user("zzgn-lien-u1", {"nom": "FICTIF", "prenom": "ZZGN Lien", "matricule": "ZZGN-M1", "entite_code": "ZZGNA"})
@@ -423,6 +430,150 @@ for chemin in ("/confirmations", "/confirmations/compteur", "/confirmations/" + 
     show(f"7 GET {chemin} avec la session en en-tete Bearer -> 401 (navigateur seulement)", s == 401, (s, r))
 s, r = call("GET", "/confirmations/compteur", cookie=JWT["sec_gn_alice"])
 show("7 GET /confirmations/compteur avec le cookie de session -> 200", s == 200, (s, r))
+
+print("== 8. Contre-verification : course a la proposition, plafonds, demandes de poste, journal /v1 ==")
+from app import confirmations as _conf  # noqa: E402
+
+CORPS_COURSE = {"id_externe": "zzgn-course", "nom": "FICTIF", "prenom": "ZZGN Course", "entite_code": "ZZGNA"}
+
+
+def proposer_apres(revoquer, compte, nom):
+    """api_auth a deja valide la delegation (meme session SQL que la requete) ; elle est revoquee avant proposer()."""
+    _, vue = jeton(nom, usage="assistant", roles_delegants=["rh"])
+    deleg, did = deleguer(compte, vue["id"])
+    if not deleg:
+        return "delegation impossible", None
+    with Session(engine) as s1:
+        tok = s1.get(ApiToken, vue["id"])
+        trouvee = _conf.delegation_valide(s1, tok, deleg)
+        if trouvee is None:
+            return "delegation refusee avant la course", did
+        d, acc = trouvee
+        revoquer(vue, did)
+        try:
+            _conf.proposer(s1, token=tok, delegation=d, account=acc, genre="users", contenu=dict(CORPS_COURSE),
+                           resultat_simule="cree", objet_id=None, version_contrat="1.6.0")
+            code = 200
+        except HTTPException as exc:
+            code = exc.status_code
+    return code, did
+
+
+def confirmations_de(did):
+    with Session(engine) as s_:
+        return s_.exec(select(Confirmation).where(Confirmation.delegation_id == did)).all()
+
+
+code, did = proposer_apres(lambda vue, did: call("POST", f"/delegations/{did}/terminer", None, cookie=JWT["sec_gn_alice"]),
+                           "sec_gn_alice", "ZZGN Assistant course 1")
+show("8a delegation terminee entre api_auth et proposer : 401, aucune confirmation", code == 401 and not confirmations_de(did),
+     (code, len(confirmations_de(did))))
+code, did = proposer_apres(lambda vue, did: adm("POST", f"/integrations/tokens/{vue['id']}/revoquer"),
+                           "sec_gn_alice", "ZZGN Assistant course 2")
+show("8a jeton revoque entre api_auth et proposer : 401, aucune confirmation", code == 401 and not confirmations_de(did),
+     (code, len(confirmations_de(did))))
+code, did = proposer_apres(lambda vue, did: adm("POST", f"/auth/accounts/{ACC['sec_gn_dave']}/reset-password"),
+                           "sec_gn_dave", "ZZGN Assistant course 3")
+show("8a sessions du compte revoquees entre api_auth et proposer : 401, aucune confirmation",
+     code == 401 and not confirmations_de(did), (code, len(confirmations_de(did))))
+
+ASSIST_INFO2, VUE_INFO2 = jeton("ZZGN Assistant DSI bis", usage="assistant", roles_delegants=["informatique"])
+DEL_I3, DID_I3 = deleguer("sec_gn_info3", VUE_INFO["id"])
+for i in range(20):
+    call("PUT", f"/v1/assets/zzgn-exp-{i:02d}?dry_run=true", {"type": "ZZGN Portable", "numero_serie": f"ZZGN-EXP-{i:02d}"},
+         bearer=ASSIST_INFO, delegation=DEL_I3)
+with Session(engine) as s_:   # la conversation arrive a son terme (30 min) : ses confirmations ne sont plus validables
+    d = s_.get(ApiDelegation, DID_I3)
+    d.expire_le = utcnow() - timedelta(seconds=1)
+    s_.add(d)
+    s_.commit()
+DEL_I3B, _ = deleguer("sec_gn_info3", VUE_INFO2["id"])
+s, r = call("PUT", "/v1/assets/zzgn-exp-new?dry_run=true", {"type": "ZZGN Portable", "numero_serie": "ZZGN-EXP-NEW"},
+            bearer=ASSIST_INFO2, delegation=DEL_I3B)
+show("8b plafond : les confirmations d'une delegation expiree ne comptent plus", s == 200 and "confirmation" in r, (s, r))
+
+DEL_I4, _ = deleguer("sec_gn_info4", VUE_INFO["id"])
+s, r = call("PUT", "/v1/assets/zzgn-rem-x?dry_run=true", {"type": "ZZGN Portable", "numero_serie": "ZZGN-REM-X"},
+            bearer=ASSIST_INFO, delegation=DEL_I4)
+cx = r.get("confirmation") if s == 200 else None
+if cx:
+    with Session(engine) as s_:   # echue mais pas encore passee par la purge (toutes les 5 minutes)
+        c_ = s_.get(Confirmation, cx["id"])
+        c_.expire_le = utcnow() - timedelta(seconds=1)
+        s_.add(c_)
+        s_.commit()
+for i in range(20):
+    call("PUT", f"/v1/assets/zzgn-rem-{i:02d}?dry_run=true", {"type": "ZZGN Portable", "numero_serie": f"ZZGN-REM-{i:02d}"},
+         bearer=ASSIST_INFO, delegation=DEL_I4)
+s, r = call("PUT", "/v1/assets/zzgn-rem-x?dry_run=true", {"type": "ZZGN Portable", "numero_serie": "ZZGN-REM-X", "notes": "ZZGN"},
+            bearer=ASSIST_INFO, delegation=DEL_I4)
+show("8b plafond : remplacer une confirmation deja echue ne libere pas de place (429)", s == 429, (s, r))
+
+OUTIL2, VUE_OUTIL2 = jeton("ZZGN Outil course", mode_strict=False)
+codes = []
+
+
+def demander_en_parallele(i):
+    codes.append(call("POST", "/v1/referentiels/postes/demandes", {"libelle": f"ZZGN Course {i:02d}"}, bearer=OUTIL2)[0])
+
+
+for i in range(4):   # 4 demandes, puis 8 simultanees pour les 6 places restantes (8 et non plus : chaque requete prend une
+    demander_en_parallele(i)   # seconde connexion pour l'audit, le pool de 15 connexions s'epuiserait)
+fils = [threading.Thread(target=demander_en_parallele, args=(i,)) for i in range(4, 12)]
+for f in fils:
+    f.start()
+for f in fils:
+    f.join()
+show("8c demandes de poste simultanees d'un meme jeton : plafond tenu (10 au plus)", codes.count(202) == 10
+     and codes.count(429) == 2, sorted(codes))
+
+s, r = call("POST", "/postes/demandes", {"libelle": "ZZGN Annulable"}, cookie=JWT["sec_gn_carol"])
+ID_ANN = r.get("id") if s == 202 else None
+s_b, r_b = call("POST", f"/postes/demandes/{ID_ANN}/annuler", None, cookie=JWT["sec_gn_info2"])
+s_i, r_i = call("POST", "/postes/demandes/999999999/annuler", None, cookie=JWT["sec_gn_info2"])
+show("8d un autre compte n'annule pas la demande (404 identique a une inconnue)", s_b == 404 and s_i == 404 and r_b == r_i,
+     (s_b, r_b, s_i))
+s, r = call("POST", f"/postes/demandes/{ID_ANN}/annuler", None, cookie=JWT["sec_gn_carol"])
+show("8d le demandeur annule sa demande en attente", s == 200 and r.get("statut") == "annulee"
+     and demande_db(ID_ANN).statut == "annulee", (s, r))
+s, r = call("POST", f"/postes/demandes/{ID_ANN}/annuler", None, cookie=JWT["sec_gn_carol"])
+show("8d deuxieme annulation : 409", s == 409, (s, r))
+s, r = call("POST", f"/parametres/postes/demandes/{ID_ANN}/accepter", {"libelle": "ZZGN Annulable"}, bearer=JWT["sec_gn_info"])
+show("8d une demande annulee ne peut plus etre acceptee", s == 409, (s, r))
+s, mes = call("GET", "/postes/demandes/miennes", cookie=JWT["sec_gn_carol"])
+ligne = next((d for d in (mes if isinstance(mes, list) else []) if d["id"] == ID_ANN), {})
+show("8d annulation par soi-meme : jamais signalee comme une decision de l'informatique", ligne.get("statut") == "annulee"
+     and ligne.get("a_signaler") is False, ligne)
+JWT["sec_gn_alice"] = login("sec_gn_alice", PW)
+DEL_ALICE, _ = deleguer("sec_gn_alice", VUE["id"])
+s0, _ = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZGN Plafond libere"}, bearer=ASSIST, delegation=DEL_ALICE)
+debut = max_audit()
+s, r = call("POST", f"/postes/demandes/{ID_ALICE}/annuler", None, cookie=JWT["sec_gn_alice"])
+lignes = [a for a in audit_depuis(debut) if a.action == "poste_demande_annulee"]
+s1, _ = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZGN Plafond libere"}, bearer=ASSIST, delegation=DEL_ALICE)
+show("8d le delegant annule une demande faite par son assistant : le plafond se libere", s0 == 429 and s == 200 and s1 == 202,
+     (s0, s, s1))
+show("8d annulation tracee une fois, sans libelle", len(lignes) == 1 and lignes[0].target == f"poste_demandes/{ID_ALICE}"
+     and "ZZGN" not in (lignes[0].detail or ""), [(a.target, a.detail) for a in lignes])
+
+debut = max_audit()
+s, r = call("PUT", "//v1/users/zzgn.double.fictif@exemple.test", {"nom": "x"}, bearer=OUTIL)
+s2, r2 = call("PUT", "///v1/assets/zzgn.triple.fictif@exemple.test", {"type": "x"}, bearer=OUTIL)
+lignes = audit_depuis(debut)
+show("8e journal : chemin //v1 ou ///v1 sans identifiant externe en clair", not any(
+    "fictif@" in ((a.action or "") + (a.target or "") + (a.detail or "")) for a in lignes), [(s, s2)] + [a.action for a in lignes])
+acces = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                          ("192.0.2.1:5000", "PUT", "//v1/users/zzgn.jean.fictif@exemple.test?dry_run=true", "1.1", 404), None)
+for filtre in logging.getLogger("uvicorn.access").filters:
+    filtre.filter(acces)
+show("8e journal d'acces d'uvicorn : chemin //v1 sans identifiant", "fictif" not in acces.getMessage(), acces.getMessage())
+try:
+    g_put = _main.gabarit_v1("/v1/tickets/zzgn.fictif@exemple.test", "PUT")
+    g_get = _main.gabarit_v1("/v1/tickets/zzgn.fictif@exemple.test", "GET")
+except TypeError as exc:
+    g_put = g_get = repr(exc)
+show("8e gabarit choisi selon la methode HTTP (PUT : id_externe, GET : reference)", g_put == "/v1/tickets/{id_externe}"
+     and g_get == "/v1/tickets/{reference}", (g_put, g_get))
 
 print("")
 print("ECHECS: %d" % fails)

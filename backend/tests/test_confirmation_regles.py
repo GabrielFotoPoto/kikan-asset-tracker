@@ -113,6 +113,12 @@ def test_portee_disjointe_vide():
     assert r.intersection_portee(Portee(False, frozenset({1})), Portee(False, frozenset({2}))).ids == frozenset()
 
 
+def test_portee_disjointe_sans_parente_commune():
+    # Aucune entite commune : aucune charte de parente ne s'applique (une parente seule ne donne acces a rien).
+    commune = r.intersection_portee(Portee(False, frozenset({1}), frozenset({7})), Portee(False, frozenset({2}), frozenset({7})))
+    assert commune.ids == frozenset() and commune.ancestors == frozenset()
+
+
 # --- Parametre dry_run : refus par defaut ---
 
 @pytest.mark.parametrize("valeur", ["1", "true", "TRUE", "on", "yes", " y ", "t"])
@@ -189,6 +195,88 @@ def test_recapitulatif_avant_apres_pour_la_carte():
     par_champ = {l["champ"]: l for l in lignes}
     assert par_champ["marque"] == {"champ": "marque", "libelle": "Marque", "valeur": "Fictive", "avant": None}
     assert par_champ["type"]["avant"] == "PC"
+
+
+# --- Recapitulatif d'une modification : l'effet REEL de l'ecriture (integration.upsert_user / upsert_asset) ---
+
+def _par_champ(lignes):
+    return {l["champ"]: l for l in lignes}
+
+
+def _changes(lignes):
+    return [l["champ"] for l in lignes if l["valeur"] != l["avant"]]
+
+
+MATERIEL_ACTUEL = {"id_externe": None, "type": "PC", "marque": "Fictive", "modele": None, "numero_serie": "SN-1",
+                   "identifiant_interne": None, "entite_code": "ZZA", "notes": "ancienne note"}
+
+
+def test_lier_un_materiel_seul_l_identifiant_externe_change():
+    # upsert_asset lie un materiel retrouve (meme numero de serie) sans modifier aucun de ses champs.
+    contenu = {"id_externe": "A1", "type": "PC", "marque": "Autre", "modele": "M2", "numero_serie": "SN-1", "notes": None,
+               "entite_code": "ZZB"}
+    lignes = r.recapitulatif("assets.lier", contenu, avant=MATERIEL_ACTUEL)
+    p = _par_champ(lignes)
+    assert _changes(lignes) == ["id_externe"]
+    assert p["id_externe"]["valeur"] == "A1" and p["id_externe"]["avant"] is None
+    assert p["marque"]["valeur"] == "Fictive" and p["marque"]["ignoree"] is True and p["marque"]["propose"] == "Autre"
+    assert p["modele"]["valeur"] is None and p["modele"]["ignoree"] is True and p["modele"]["propose"] == "M2"
+    assert p["entite_code"]["valeur"] == "ZZA" and p["entite_code"]["ignoree"] is True
+    assert "ignoree" not in p["type"] and "ignoree" not in p["numero_serie"]   # meme valeur : rien d'ignore
+    assert p["notes"]["valeur"] == "ancienne note" and "ignoree" not in p["notes"]   # rien de propose
+
+
+SALARIE_ACTUEL = {"id_externe": None, "nom": "FICTIF", "prenom": "Lea", "matricule": "M1", "email": "lea@exemple.test",
+                  "service": None, "code_poste": None, "entite_code": None, "date_arrivee": None, "homonyme": None}
+SALARIE_PROPOSE = {"id_externe": "E1", "nom": "fictif", "prenom": "Lea", "matricule": "M1", "email": "autre@exemple.test",
+                   "service": "Paie", "code_poste": None, "entite_code": "ZZA", "date_arrivee": "2027-01-04", "homonyme": None}
+
+
+def test_lier_un_salarie_remplit_les_champs_vides_sans_ecraser():
+    # _fill_user : un champ vide est rempli, un champ deja renseigne n'est jamais ecrase (casse ignoree pour la comparaison).
+    lignes = r.recapitulatif("users.lier", SALARIE_PROPOSE, avant=SALARIE_ACTUEL)
+    p = _par_champ(lignes)
+    assert _changes(lignes) == ["id_externe", "service", "entite_code", "date_arrivee"]
+    assert p["email"]["valeur"] == "lea@exemple.test" and p["email"]["ignoree"] is True
+    assert p["email"]["propose"] == "autre@exemple.test"
+    assert p["nom"]["valeur"] == "FICTIF" and "ignoree" not in p["nom"]   # meme valeur a la casse pres : rien d'ignore
+    assert p["service"]["valeur"] == "Paie" and p["service"]["avant"] is None
+
+
+def test_completer_un_salarie_meme_regle_que_lier():
+    actuel = {**SALARIE_ACTUEL, "id_externe": "E1"}
+    lignes = r.recapitulatif("users.completer", SALARIE_PROPOSE, avant=actuel)
+    p = _par_champ(lignes)
+    assert _changes(lignes) == ["service", "entite_code", "date_arrivee"]
+    assert p["email"]["ignoree"] is True and p["email"]["valeur"] == "lea@exemple.test"
+
+
+def test_modifier_un_materiel_champ_absent_garde_sa_valeur():
+    # upsert_asset ne met a jour que les valeurs proposees non vides.
+    lignes = r.recapitulatif("assets.modifier", {"id_externe": "A1", "type": "PC", "marque": "Autre", "notes": None},
+                             avant={**MATERIEL_ACTUEL, "id_externe": "A1"})
+    p = _par_champ(lignes)
+    assert _changes(lignes) == ["marque"]
+    assert p["notes"]["valeur"] == "ancienne note" and p["entite_code"]["valeur"] == "ZZA"
+    assert not any(l.get("ignoree") for l in lignes)
+
+
+def test_homonyme_est_une_consigne_jamais_un_champ_change():
+    lignes = r.recapitulatif("users.lier", {**SALARIE_PROPOSE, "homonyme": "lier"}, avant=SALARIE_ACTUEL)
+    p = _par_champ(lignes)
+    assert p["homonyme"]["valeur"] == p["homonyme"]["avant"] == "lier"
+    assert "homonyme" not in _changes(lignes)
+
+
+def test_libelle_de_la_carte_selon_l_effet_reel():
+    remplit = r.recapitulatif("users.lier", SALARIE_PROPOSE, avant=SALARIE_ACTUEL)
+    assert r.libelle("users.lier", remplit) == "Lier une fiche salarie existante et completer les champs vides"
+    rien = r.recapitulatif("users.lier", {**SALARIE_PROPOSE, "service": None, "entite_code": None, "date_arrivee": None},
+                           avant=SALARIE_ACTUEL)
+    assert r.libelle("users.lier", rien) == "Lier une fiche salarie existante, sans la modifier"
+    assert r.libelle("assets.lier", None) == "Lier un materiel existant, sans le modifier"
+    assert r.libelle("users.creer", None) == r.OPERATIONS["users.creer"]
+    assert r.libelle("inconnue", None) == "inconnue"
 
 
 # --- Verdict du clic ---

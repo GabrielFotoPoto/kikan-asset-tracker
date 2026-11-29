@@ -176,7 +176,7 @@
                 "type": "null"
               }
             ],
-            "description": "Identifiant externe pour la source du jeton, null si non lie",
+            "description": "Identifiant externe pour la source du jeton, null si non lie ; jeton assistant : identifiant propre a la personne qui a delegue la conversation (celui d'un collegue ou d'un autre systeme n'apparait pas)",
             "title": "Id Externe"
           },
           "identifiant_interne": {
@@ -1815,7 +1815,7 @@
                 "type": "null"
               }
             ],
-            "description": "Identifiant externe pour la source du jeton, null si non lie",
+            "description": "Identifiant externe pour la source du jeton, null si non lie ; jeton assistant : identifiant propre a la personne qui a delegue la conversation (celui d'un collegue ou d'un autre systeme n'apparait pas)",
             "title": "Id Externe"
           },
           "matricule": {

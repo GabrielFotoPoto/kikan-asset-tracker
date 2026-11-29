@@ -139,6 +139,21 @@ def miennes(session: Session = Depends(get_session), account: Account = Depends(
              "message": postes_demandes.message_traitement(d) if d.statut != "en_attente" else None} for d in rows]
 
 
+@router_demandes.post("/{demande_id}/annuler", name="annuler_demande_poste")
+def annuler(demande_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Le demandeur retire sa demande en attente (y compris celle faite pour lui par son assistant). 404 pour la demande
+    d'un autre compte comme pour une inconnue, 409 si elle est deja traitee."""
+    try:
+        demande = postes_demandes.annuler(session, demande_id, account)
+    except postes_demandes.DemandeIntrouvable as exc:
+        raise HTTPException(404, "Demande introuvable") from exc
+    except ValueError as exc:
+        raise _erreur(exc) from exc
+    session.commit()
+    audit(account.username, "poste_demande_annulee", target=f"poste_demandes/{demande.id}", detail="demande retiree par le demandeur")
+    return postes_demandes.vue_demandeur(demande)
+
+
 @router_demandes.post("/vues", name="demandes_poste_vues")
 def vues(session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     """Le compte a ete prevenu (notification affichee) : ses demandes traitees ne seront plus signalees."""
@@ -162,7 +177,8 @@ def demandes(session: Session = Depends(get_session), account: Account = Depends
 
 
 def _demande(session: Session, demande_id: int) -> PosteDemande:
-    demande = session.get(PosteDemande, demande_id)
+    """Demande a traiter, verrouillee : une annulation simultanee par le demandeur passe avant ou apres, jamais ecrasee."""
+    demande = session.exec(select(PosteDemande).where(PosteDemande.id == demande_id).with_for_update()).first()
     if not demande:
         raise HTTPException(404, "Demande introuvable")
     return demande

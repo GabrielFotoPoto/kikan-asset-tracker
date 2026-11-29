@@ -24,7 +24,7 @@ import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import {
   AIDE_SIGNALER, ALERTE_SECONDES, NON_RENSEIGNE, compteARebours, empreinteLisible, estModification, etatCarte, heure,
-  libelleBouton, lienReference, secondesRestantes, separerChamps, statutAffiche, texteRecu, valeurAffichee,
+  libelleBouton, lienReference, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "../confirmations.js";
 import { formaterDateHeure } from "../format.js";
 import { useConfirm } from "./ConfirmDialog.jsx";
@@ -55,12 +55,31 @@ function TableauChamps({ lignes, modification, surligner }) {
   );
 }
 
-function Recapitulatif({ recapitulatif }) {
+// Valeurs proposees par l'assistant que Kikan n'ecrira pas (champ deja renseigne, ou materiel lie tel quel) : toujours
+// visibles, la personne sait ce qui ne sera pas pris en compte.
+function TableauIgnorees({ lignes, operation }) {
+  return (
+    <>
+      <p className="muted" style={{ margin: "12px 0 4px" }}>{titreIgnorees(operation)}</p>
+      <table>
+        <thead><tr><th>Champ</th><th>Valeur conservee</th><th>Proposee, non ecrite</th></tr></thead>
+        <tbody>{lignes.map((l) => (
+          <tr key={l.champ}>
+            <td>{l.libelle}</td><td><Valeur v={l.valeur} /></td><td><Valeur v={l.propose} /></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </>
+  );
+}
+
+function Recapitulatif({ recapitulatif, operation }) {
   if (!estModification(recapitulatif)) return <TableauChamps lignes={recapitulatif || []} modification={false} />;
-  const { changes, inchanges } = separerChamps(recapitulatif);
+  const { changes, ignorees, inchanges } = separerChamps(recapitulatif);
   return (
     <>
       {changes.length ? <TableauChamps lignes={changes} modification surligner /> : <p className="muted">Aucun champ ne change.</p>}
+      {ignorees.length > 0 && <TableauIgnorees lignes={ignorees} operation={operation} />}
       {inchanges.length > 0 && (
         <details style={{ marginTop: 8 }}>
           <summary>Champs inchanges ({inchanges.length})</summary>
@@ -195,7 +214,7 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
         </p>
         {statut === "en_attente" && (
           <>
-            <Recapitulatif recapitulatif={carte.recapitulatif} />
+            <Recapitulatif recapitulatif={carte.recapitulatif} operation={carte.operation} />
             <div className="row" style={{ marginTop: 12, alignItems: "center" }}>
               <button type="button" onClick={valider} disabled={enCours}>{enCours ? "Validation en cours" : libelleBouton(carte.operation)}</button>
               <button type="button" className="ghost" onClick={refuser} disabled={enCours}>Refuser</button>

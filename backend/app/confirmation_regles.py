@@ -57,10 +57,10 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture"}
 OPERATIONS = {
     "users.creer": "Creation d'un salarie",
     "users.completer": "Completer une fiche salarie",
-    "users.lier": "Lier une fiche salarie existante",
+    "users.lier": "Lier une fiche salarie existante et completer les champs vides",
     "assets.creer": "Creation d'un materiel",
     "assets.modifier": "Modification d'un materiel",
-    "assets.lier": "Lier un materiel existant",
+    "assets.lier": "Lier un materiel existant, sans le modifier",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prenom"), ("matricule", "Matricule"),
@@ -101,6 +101,8 @@ def intersection_portee(a, b):
     if b.globale:
         return a
     ids = frozenset(a.ids & b.ids)
+    if not ids:   # rien en commun : aucune parente non plus, sa charte ne s'appliquerait a aucune entite visible
+        return type(a)(globale=False, ids=frozenset(), ancestors=frozenset())
     return type(a)(globale=False, ids=ids, ancestors=frozenset(((a.ancestors | a.ids) & (b.ancestors | b.ids)) - ids))
 
 
@@ -112,7 +114,7 @@ def espace_liens(source: str, account_id: int) -> str:
 
 
 def operation_de(genre: str, resultat_simule: str) -> str:
-    """Operation affichee a la personne : creer, lier (element existant retrouve, non modifie) ou completer / modifier."""
+    """Operation affichee a la personne : creer, lier (element existant retrouve) ou completer / modifier."""
     if resultat_simule == "cree":
         return f"{genre}.creer"
     if resultat_simule == "lie":
@@ -150,18 +152,55 @@ def numero(confirmation_id: str) -> str:
     return "CNF-" + confirmation_id[:4].upper()
 
 
+# Effet reel de l'ecriture sur l'element existant, champ par champ (integration.upsert_user et upsert_asset) :
+# "remplir" : un champ vide est rempli, un champ deja renseigne n'est jamais ecrase (_fill_user, casse ignoree) ;
+# "lien" : l'element est lie tel quel, seul son identifiant externe change ; "ecraser" : toute valeur proposee non vide remplace.
+EFFETS = {"users.lier": "remplir", "users.completer": "remplir", "assets.lier": "lien", "assets.modifier": "ecraser"}
+CONSIGNES = frozenset({"homonyme"})   # choix transmis a l'ecriture, jamais un champ de la fiche
+LIER_SANS_MODIFIER = "Lier une fiche salarie existante, sans la modifier"
+
+
+def _texte(valeur) -> str | None:
+    return None if valeur in (None, "") else str(valeur)
+
+
+def _apres(effet: str | None, champ: str, propose: str | None, actuel: str | None) -> tuple[str | None, bool]:
+    """(valeur de la fiche apres l'ecriture, proposition ignoree) pour un champ d'un element existant."""
+    if champ == "id_externe":
+        return propose, False
+    if propose is None:
+        return actuel, False
+    if effet == "ecraser" or (effet == "remplir" and actuel is None):
+        return propose, False
+    meme = propose.lower() == actuel.lower() if effet == "remplir" else propose == actuel
+    return actuel, not meme
+
+
 def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> list[dict]:
-    """Tous les champs de l'operation, y compris ceux laisses vides (valeur null) ; avant = valeurs actuelles de la fiche liee
-    (carte de la personne seulement, jamais renvoyees a l'assistant)."""
+    """Tous les champs de l'operation, y compris ceux laisses vides (valeur null). avant = valeurs actuelles de l'element
+    existant (carte de la personne seulement, jamais renvoyees a l'assistant) : valeur est alors celle que la fiche aura
+    REELLEMENT apres l'ecriture ; une valeur proposee qui ne sera pas ecrite est marquee ignoree (avec la proposition)."""
+    effet = EFFETS.get(operation)
     lignes = []
-    for champ, libelle in CHAMPS[genre_de(operation)]:
-        valeur = contenu.get(champ)
-        ligne = {"champ": champ, "libelle": libelle, "valeur": None if valeur in (None, "") else str(valeur)}
+    for champ, libelle_champ in CHAMPS[genre_de(operation)]:
+        propose = _texte(contenu.get(champ))
+        ligne = {"champ": champ, "libelle": libelle_champ, "valeur": propose}
         if avant is not None:
-            ancien = avant.get(champ)
-            ligne["avant"] = None if ancien in (None, "") else str(ancien)
+            actuel = propose if champ in CONSIGNES else _texte(avant.get(champ))
+            apres, ignoree = _apres(effet, champ, propose, actuel)
+            ligne.update(valeur=apres, avant=actuel)
+            if ignoree:
+                ligne.update(ignoree=True, propose=propose)
         lignes.append(ligne)
     return lignes
+
+
+def libelle(operation: str, recap: list[dict] | None = None) -> str:
+    """Libelle de la carte : une liaison de salarie qui ne remplit aucun champ vide le dit."""
+    if operation == "users.lier" and recap is not None and not any(
+            l["champ"] != "id_externe" and l.get("avant") != l["valeur"] for l in recap):
+        return LIER_SANS_MODIFIER
+    return OPERATIONS.get(operation, operation)
 
 
 @dataclass(frozen=True)

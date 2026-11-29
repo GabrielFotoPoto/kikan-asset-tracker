@@ -151,15 +151,21 @@ def _denial_loggable(ip: str, actor: str) -> bool:
 
 
 def _est_v1(path: str) -> bool:
-    return path == "/v1" or path.startswith("/v1/")
+    """Chemin /v1, y compris ecrit avec plusieurs barres en tete (//v1/...) : la route ne correspond pas (404), mais le
+    chemin porte quand meme un identifiant externe qui ne doit pas aller au journal."""
+    chemin = path.lstrip("/")
+    return chemin == "v1" or chemin.startswith("v1/")
 
 
-def gabarit_v1(path: str) -> str:
-    """Gabarit de la route /v1 qui correspond a `path` (/v1/users/{id_externe}) ; un chemin sans route, sans son detail."""
-    for route in api_v1.router.routes:
-        if route.path_regex.match(path):
+def gabarit_v1(path: str, methode: str | None = None) -> str:
+    """Gabarit de la route /v1 qui correspond a `path` (/v1/users/{id_externe}), de preference pour la meme methode HTTP
+    (PUT /v1/tickets/{id_externe}, GET /v1/tickets/{reference}) ; un chemin sans route, sans son detail."""
+    chemin = "/" + path.lstrip("/")
+    meme_chemin = [route for route in api_v1.router.routes if route.path_regex.match(chemin)]
+    for route in meme_chemin:
+        if methode is None or methode in (getattr(route, "methods", None) or ()):
             return route.path
-    return "/v1/{chemin inconnu}"
+    return meme_chemin[0].path if meme_chemin else "/v1/{chemin inconnu}"
 
 
 def chemin_journalise(request: Request) -> str:
@@ -168,7 +174,7 @@ def chemin_journalise(request: Request) -> str:
     path = request.url.path
     if not _est_v1(path):
         return path
-    return getattr(request.scope.get("route"), "path", None) or gabarit_v1(path)
+    return getattr(request.scope.get("route"), "path", None) or gabarit_v1(path, request.method)
 
 
 class _JournalAccesSansIdentifiantV1(logging.Filter):
@@ -178,7 +184,7 @@ class _JournalAccesSansIdentifiantV1(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str) and _est_v1(args[2].split("?", 1)[0]):
-            record.args = (args[0], args[1], gabarit_v1(args[2].split("?", 1)[0]), args[3], args[4])
+            record.args = (args[0], args[1], gabarit_v1(args[2].split("?", 1)[0], args[1]), args[3], args[4])
         return True
 
 

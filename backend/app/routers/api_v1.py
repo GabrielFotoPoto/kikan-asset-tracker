@@ -86,7 +86,9 @@ class MeOut(BaseModel):
 
 class AssetOut(BaseModel):
     id: int
-    id_externe: str | None = Field(description="Identifiant externe pour la source du jeton, null si non lie")
+    id_externe: str | None = Field(description="Identifiant externe pour la source du jeton, null si non lie ; jeton "
+                                   "assistant : identifiant propre a la personne qui a delegue la conversation (celui d'un "
+                                   "collegue ou d'un autre systeme n'apparait pas)")
     type: str | None
     marque: str | None
     modele: str | None
@@ -98,7 +100,9 @@ class AssetOut(BaseModel):
 
 class UserOut(BaseModel):
     id: int
-    id_externe: str | None = Field(description="Identifiant externe pour la source du jeton, null si non lie")
+    id_externe: str | None = Field(description="Identifiant externe pour la source du jeton, null si non lie ; jeton "
+                                   "assistant : identifiant propre a la personne qui a delegue la conversation (celui d'un "
+                                   "collegue ou d'un autre systeme n'apparait pas)")
     matricule: str | None
     nom: str
     prenom: str

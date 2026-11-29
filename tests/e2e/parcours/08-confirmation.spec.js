@@ -156,6 +156,35 @@ test("Carte de modification : tableau avant / apres, champs inchanges replies", 
   await expect(carte(page).getByRole("button", { name: "Valider et completer la fiche" })).toBeEnabled();
 });
 
+test("Carte de liaison : seuls les champs vides remplis sont des changements, les valeurs deja renseignees ne sont pas ecrites", async ({ page, playwright }) => {
+  numero += 1;
+  const id = `${PASSAGE.toLowerCase()}-${numero}`;
+  const matricule = `E2E-CF-${PASSAGE}-L${numero}`;
+  const email = `lie.${id}@exemple.test`;
+  const autreEmail = `autre.${id}@exemple.test`;
+  const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Lien${PASSAGE}`, matricule, email });
+  const ext = `e2e-cf-lien-${id}`;
+  const conf = await simuler(page, playwright, ext, { nom: "Fictif", prenom: `Lien${PASSAGE}`, matricule, email: autreEmail, entite_code: ENTITE });
+  expect(conf.operation, "salarie retrouve par matricule").toBe("users.lier");
+
+  await page.goto(`/confirmations/${conf.id}`);
+  await expect(carte(page)).toContainText("Lier une fiche salarie existante et completer les champs vides");
+  const changes = carte(page).getByRole("table").first();
+  await expect(changes.getByRole("row").filter({ hasText: "Identifiant externe" })).toContainText(ext);
+  await expect(changes.getByRole("row").filter({ hasText: "Entite" })).toContainText(ENTITE);   // vide : rempli
+  await expect(changes).not.toContainText("E-mail");   // deja renseigne : pas un changement
+  await expect(carte(page)).toContainText("champ deja renseigne, la fiche garde sa valeur");
+  const ignoree = carte(page).getByRole("table").nth(1).getByRole("row").filter({ hasText: "E-mail" });
+  await expect(ignoree).toContainText(email);
+  await expect(ignoree).toContainText(autreEmail);
+
+  await carte(page).getByRole("button", { name: "Valider et lier la fiche salarie" }).click();
+  await expect(carte(page)).toHaveAttribute("data-statut", "validee");
+  const apres = await apiGet(page.request, `/users/${fiche.id}`);
+  expect(apres.email, "e-mail deja renseigne : jamais ecrase").toBe(email);
+  expect(apres.entite_id, "entite vide : remplie").toBeTruthy();
+});
+
 test("Clic refuse par le serveur (deja traitee ailleurs : 409) : message d'alerte, carte relue, sans bouton", async ({ page, playwright }) => {
   const { conf } = await preparerCreation(page, playwright);
   await page.goto(`/confirmations/${conf.id}`);

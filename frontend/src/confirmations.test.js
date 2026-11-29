@@ -20,7 +20,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   aValiderVisible, compteARebours, empreinteLisible, estModification, etatCarte, instantUtc, libelleBouton, libelleOuvrir,
-  lienReference, ligneAuditAlerte, listeADiminue, secondesRestantes, separerChamps, statutAffiche, texteRecu, valeurAffichee,
+  lienReference, ligneAuditAlerte, listeADiminue, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "./confirmations.js";
 
 const T0 = Date.parse("2026-11-29T13:02:11Z");
@@ -31,6 +31,8 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("users.completer"), "Valider et completer la fiche");
     assert.equal(libelleBouton("assets.creer"), "Valider et creer le materiel");
     assert.equal(libelleBouton("assets.modifier"), "Valider et modifier le materiel");
+    assert.equal(libelleBouton("users.lier"), "Valider et lier la fiche salarie");
+    assert.equal(libelleBouton("assets.lier"), "Valider et lier le materiel");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
@@ -92,6 +94,22 @@ describe("recapitulatif", () => {
     const { changes, inchanges } = separerChamps(modif);
     assert.deepEqual(changes.map((l) => l.champ), ["service"]);
     assert.deepEqual(inchanges.map((l) => l.champ), ["nom", "email"]);
+  });
+  it("modification : une valeur proposee non ecrite (deja renseignee) n'est ni un changement ni un inchange muet", () => {
+    const lier = [
+      { champ: "id_externe", libelle: "Identifiant externe", valeur: "E1", avant: null },
+      { champ: "email", libelle: "E-mail", valeur: "lea@exemple.test", avant: "lea@exemple.test", ignoree: true, propose: "autre@exemple.test" },
+      { champ: "nom", libelle: "Nom", valeur: "Fictif", avant: "Fictif" },
+    ];
+    const { changes, ignorees, inchanges } = separerChamps(lier);
+    assert.deepEqual(changes.map((l) => l.champ), ["id_externe"]);
+    assert.deepEqual(ignorees.map((l) => l.champ), ["email"]);
+    assert.deepEqual(inchanges.map((l) => l.champ), ["nom"]);
+  });
+  it("motif d'une valeur ignoree selon l'operation", () => {
+    assert.match(titreIgnorees("assets.lier"), /lie sans modification/);
+    assert.match(titreIgnorees("users.lier"), /deja renseigne/);
+    assert.match(titreIgnorees("users.completer"), /deja renseigne/);
   });
 });
 

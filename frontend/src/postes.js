@@ -95,7 +95,10 @@ export function libellePoste(postes, code) {
 export const MAX_MOTIF = 200;
 export const AVERTISSEMENT_MOTIF = "Ne pas indiquer de nom de salarie ni aucune information personnelle : "
   + "decrivez le besoin (nouvelle activite, nouveau site...), pas la personne.";
-export const STATUTS_DEMANDE = { en_attente: "en attente", acceptee: "acceptee", refusee: "refusee" };
+export const STATUTS_DEMANDE = { en_attente: "en attente", acceptee: "acceptee", refusee: "refusee", annulee: "annulee" };
+
+// Le demandeur peut retirer sa demande tant qu'elle n'est pas traitee (elle ne compte alors plus dans son plafond).
+export const annulable = (demande) => demande?.statut === "en_attente";
 
 // Poste actif qui porte deja ce libelle (libelle, code ou alias, sans accents ni casse) : la demande serait refusee (409).
 export function posteExistant(postes, libelle) {
