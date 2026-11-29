@@ -413,8 +413,8 @@ export default function TicketDetail() {
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <h3 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h3>
           {!estFinal && (ticket.pieces_jointes || []).length < 5 && (
-            <label className="ghost" style={{ cursor: "pointer" }}>
-              <input type="file" onChange={onUpload} disabled={uploading} style={{ display: "none" }}
+            <label className="depot-fichier">
+              <input type="file" className="visually-hidden" onChange={onUpload} disabled={uploading}
                 accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log" />
               <span className="chip">{uploading ? "Envoi..." : "+ Ajouter un fichier"}</span>
             </label>
@@ -473,6 +473,7 @@ export default function TicketDetail() {
               <button type="button" className={interne ? "" : "ghost"} onClick={() => setInterne(true)}>Note interne IT</button>
             </div>
             <textarea rows={3} value={contenu} onChange={(e) => setContenu(e.target.value)} maxLength={4000}
+              aria-label={interne ? "Note interne" : "Reponse publique"}
               placeholder={interne ? "Note interne (invisible du salarie, aucun e-mail envoye)..." : "Reponse publique (texte brut)..."} required />
             <div className="row">
               <button type="submit">{interne ? "Enregistrer la note interne" : "Publier la reponse"}</button>

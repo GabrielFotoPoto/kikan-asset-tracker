@@ -136,6 +136,7 @@ export default function Import() {
       <div className="card">
         <h3>2. Fichier et simulation</h3>
         <input key={fileKey} type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy}
+               aria-label="Fichier a importer (XLSX ou CSV)"
                onChange={(e) => simulate(e.target.files[0] || null)} />
         {busy && !final && <p className="muted">Simulation en cours...</p>}
       </div>

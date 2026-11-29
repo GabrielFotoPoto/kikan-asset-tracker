@@ -224,7 +224,7 @@ export default function Glpi({ setErr, setMsg }) {
         <table>
           <thead><tr><th>Champ Kikan</th><th>Champ GLPI</th></tr></thead>
           <tbody><tr><td>Identifiant interne</td>
-            <td><select value={f.champs?.identifiant_interne || "name"} onChange={(e) => mapChamp("identifiant_interne", e.target.value)}>
+            <td><select value={f.champs?.identifiant_interne || "name"} aria-label="Champ GLPI de l'identifiant interne" onChange={(e) => mapChamp("identifiant_interne", e.target.value)}>
               <option value="name">Nom (nom du PC)</option>
               <option value="otherserial">Numero d'inventaire</option>
               <option value="serial">Numero de serie</option>

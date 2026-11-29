@@ -286,26 +286,26 @@ export default function Tickets() {
 
       <div className="card">
         <div className="filtres" style={{ marginBottom: 14 }}>
-          <select value={statut} onChange={(e) => setStatut(e.target.value)}>
+          <select value={statut} aria-label="Filtrer par statut" onChange={(e) => setStatut(e.target.value)}>
             <option value="">Tous les statuts</option>
             {Object.entries(STATUT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={nature} onChange={(e) => setNature(e.target.value)}>
+          <select value={nature} aria-label="Filtrer par nature" onChange={(e) => setNature(e.target.value)}>
             <option value="">Toutes les natures</option>
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
           </select>
-          <select value={criticite} onChange={(e) => setCriticite(e.target.value)}>
+          <select value={criticite} aria-label="Filtrer par criticite" onChange={(e) => setCriticite(e.target.value)}>
             <option value="">Toutes les criticites</option>
             {Object.entries(CRITICITE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <select value={securite} onChange={(e) => setSecurite(e.target.value)}>
+          <select value={securite} aria-label="Filtrer par securite" onChange={(e) => setSecurite(e.target.value)}>
             <option value="">Securite : tous</option>
             <option value="signale">A qualifier (signale)</option>
             <option value="incident">Incident</option>
             <option value="sans_suite">Sans suite</option>
             <option value="aucun">Ordinaires</option>
           </select>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher ref, titre, salarie..." />
+          <input type="search" value={q} aria-label="Rechercher un ticket" onChange={(e) => setQ(e.target.value)} placeholder="Rechercher ref, titre, salarie..." />
         </div>
 
         {loading ? <Loading /> : items.length === 0 ? <Empty message="Aucun ticket ne correspond aux filtres." /> : (

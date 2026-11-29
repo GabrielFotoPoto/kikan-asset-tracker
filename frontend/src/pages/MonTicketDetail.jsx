@@ -127,8 +127,8 @@ export default function MonTicketDetail() {
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <h3 style={{ margin: 0 }}>Pieces jointes ({(ticket.pieces_jointes || []).length} / 5)</h3>
           {!estFinal && (ticket.pieces_jointes || []).length < 5 && (
-            <label style={{ cursor: "pointer" }}>
-              <input type="file" onChange={onUpload} disabled={uploading} style={{ display: "none" }}
+            <label className="depot-fichier">
+              <input type="file" className="visually-hidden" onChange={onUpload} disabled={uploading}
                 accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log" />
               <span className="chip">{uploading ? "Envoi..." : "+ Ajouter un fichier"}</span>
             </label>
@@ -172,7 +172,7 @@ export default function MonTicketDetail() {
         {!estFinal && (
           <form onSubmit={publier} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <textarea rows={3} value={contenu} onChange={(e) => setContenu(e.target.value)} maxLength={4000}
-              placeholder="Ajouter une precision..." required />
+              aria-label="Ajouter une precision au ticket" placeholder="Ajouter une precision..." required />
             <div className="row"><button type="submit">Envoyer</button></div>
           </form>
         )}

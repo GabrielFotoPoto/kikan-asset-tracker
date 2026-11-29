@@ -101,10 +101,10 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
             <tr key={it.id}>
               <td>
                 {editing && editing.id === it.id
-                  ? <input value={editing.nom} maxLength={100} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} />
+                  ? <input value={editing.nom} maxLength={100} aria-label={`Nom de ${it.nom}`} onChange={(e) => setEditing({ ...editing, nom: e.target.value })} />
                   : it.nom}
               </td>
-              <td><input type="checkbox" checked={it.actif} onChange={(e) => save(it, { actif: e.target.checked })} /></td>
+              <td><input type="checkbox" aria-label={`Actif : ${it.nom}`} checked={it.actif} onChange={(e) => save(it, { actif: e.target.checked })} /></td>
               <td>{it.utilise}</td>
               <td>
                 <div className="row">
@@ -214,7 +214,7 @@ function Apparence({ setErr, setMsg }) {
         sur un fond clair ; la page de connexion l'affiche sans connexion, ne mettez donc rien de confidentiel dans l'image.
       </p>
       <div className="row" style={{ alignItems: "center", marginBottom: 12 }}>
-        <input type="file" accept="image/png,image/jpeg" onChange={pick} />
+        <input type="file" accept="image/png,image/jpeg" aria-label="Icone de l'application (PNG ou JPEG)" onChange={pick} />
         {url && <ConfirmButton onConfirm={remove}>Supprimer l'icone</ConfirmButton>}
       </div>
       <div className="row" style={{ alignItems: "center", gap: 24 }}>
@@ -272,7 +272,7 @@ function Couts({ setErr, setMsg }) {
         Enregistrer a nouveau le meme type (ou le meme modele) remplace le montant.
       </p>
       <form className="row" onSubmit={save} style={{ marginBottom: 12 }}>
-        <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} required>
+        <select value={f.type} aria-label="Type de materiel" onChange={(e) => setF({ ...f, type: e.target.value })} required>
           <option value="">Type...</option>
           {types.map((t) => <option key={t.id} value={t.nom}>{t.nom}</option>)}
         </select>
@@ -356,7 +356,7 @@ function MergeTool({ setErr, setMsg }) {
         <button className={mode === "marques" ? "" : "ghost"} onClick={() => { setMode("marques"); setMarque(""); }}>Marques</button>
         <button className={mode === "modeles" ? "" : "ghost"} onClick={() => setMode("modeles")}>Modeles</button>
         {mode === "modeles" && (
-          <select value={marque} onChange={(e) => setMarque(e.target.value)}>
+          <select value={marque} aria-label="Marque dont regrouper les modeles" onChange={(e) => setMarque(e.target.value)}>
             <option value="">Choisir la marque...</option>
             {marques.map((m) => <option key={m.nom} value={m.nom}>{m.nom} ({m.count})</option>)}
           </select>
@@ -380,7 +380,7 @@ function MergeTool({ setErr, setMsg }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.nom}>
-              <td><input type="checkbox" checked={picked.includes(r.nom)} onChange={() => toggle(r.nom)} /></td>
+              <td><input type="checkbox" aria-label={`Selectionner ${r.nom}`} checked={picked.includes(r.nom)} onChange={() => toggle(r.nom)} /></td>
               <td>{r.nom}</td><td>{r.count}</td>
             </tr>
           ))}
@@ -476,7 +476,7 @@ function PdfTemplate({ setErr, setMsg }) {
         <p className="muted" style={{ marginTop: 0 }}>PNG ou JPEG, 300 Ko et 1000 x 400 pixels au maximum. L'image est controlee et re-encodee par le serveur.</p>
         {logo && <img src={logo} alt="Logo actuel" style={{ maxWidth: 260, maxHeight: 100, display: "block", marginBottom: 10, background: "#fff", border: "1px solid #d7dde6" }} />}
         <div className="row">
-          <input type="file" accept="image/png,image/jpeg" onChange={upload} />
+          <input type="file" accept="image/png,image/jpeg" aria-label="Logo des documents PDF (PNG ou JPEG)" onChange={upload} />
           {logo && <ConfirmButton onConfirm={removeLogo}>Supprimer le logo</ConfirmButton>}
         </div>
       </div>
@@ -1226,8 +1226,8 @@ function TicketsSettings({ setErr, setMsg }) {
               <tr key={n.id}>
                 <td><code>{n.code}</code></td>
                 <td>{n.libelle}</td>
-                <td><input type="checkbox" checked={n.signale_securite} onChange={(e) => toggleNature(n, { signale_securite: e.target.checked })} /></td>
-                <td><input type="checkbox" checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={`Auto-securite : ${n.libelle}`} checked={n.signale_securite} onChange={(e) => toggleNature(n, { signale_securite: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={`Actif : ${n.libelle}`} checked={n.actif} onChange={(e) => toggleNature(n, { actif: e.target.checked })} /></td>
               </tr>
             ))}
           </tbody>
