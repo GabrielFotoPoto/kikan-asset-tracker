@@ -46,11 +46,11 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const ajouter = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    if (!codeValide(code)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caracteres au plus."); return; }
+    if (!codeValide(code)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); return; }
     try {
       const p = await api.post("/parametres/postes", { libelle: form.libelle, code, alias: lireAlias(form.alias) });
       setForm(FORMULAIRE_VIDE);
-      setMsg(`Poste ajoute : ${p.libelle} (${p.code}).`);
+      setMsg(`Poste ajouté : ${p.libelle} (${p.code}).`);
       charger();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -60,8 +60,8 @@ export default function ParametresPostes({ setErr, setMsg }) {
     try {
       const r = await api.put(`/parametres/postes/${p.id}`, { libelle: p.libelle, alias: p.alias, actif: p.actif, ...patch });
       setEdition(null);
-      if (patch.actif !== undefined) setMsg(`${r.libelle} ${r.actif ? "reactive" : "desactive"}.`);
-      else setMsg(`Poste modifie : ${r.libelle}.`);
+      if (patch.actif !== undefined) setMsg(`${r.libelle} ${r.actif ? "réactivé" : "désactivé"}.`);
+      else setMsg(`Poste modifié : ${r.libelle}.`);
       charger();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -69,7 +69,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const changerCode = async (p) => {
     setErr(null); setMsg(null);
     const saisi = (nouveauCode.code || "").trim().toUpperCase();
-    if (!codeValide(saisi)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caracteres au plus."); return; }
+    if (!codeValide(saisi)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); return; }
     try {
       const apercu = await api.put(`/parametres/postes/${p.id}/code`, { code: saisi, apercu: true });
       const ok = await confirm({
@@ -81,7 +81,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       if (!ok) return;
       const r = await api.put(`/parametres/postes/${p.id}/code`, { code: saisi, salaries: apercu.salaries });
       setNouveauCode(null);
-      setMsg(`Code change : ${r.ancien} -> ${r.nouveau} ; ${r.salaries} salarie(s) mis a jour, ancien code garde en alias.`);
+      setMsg(`Code changé : ${r.ancien} -> ${r.nouveau} ; ${r.salaries} salarié(s) mis à jour, ancien code gardé en alias.`);
       charger();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -91,45 +91,45 @@ export default function ParametresPostes({ setErr, setMsg }) {
   return (
     <>
     <div className="card">
-      <h2>Referentiel des postes</h2>
+      <h2>Référentiel des postes</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        Postes proposes dans la fiche salarie. Liste propre a cette installation : Kikan est livre sans poste.
-        Liste fermee : un poste absent de la liste se demande (voir Demandes d'ajout), il n'est jamais cree a la saisie ni par l'API.
-        Desactiver un poste le retire des choix sans toucher aux fiches qui le portent.
-        Le code sert aux echanges avec les autres outils (API, script AD) : seul le role informatique peut le changer ;
-        les salaries rattaches suivent et l'ancien code reste reconnu comme alias.
+        Postes proposés dans la fiche salarié. Liste propre à cette installation : Kikan est livré sans poste.
+        Liste fermée : un poste absent de la liste se demande (voir Demandes d'ajout), il n'est jamais créé à la saisie ni par l'API.
+        Désactiver un poste le retire des choix sans toucher aux fiches qui le portent.
+        Le code sert aux échanges avec les autres outils (API, script AD) : seul le rôle informatique peut le changer ;
+        les salariés rattachés suivent et l'ancien code reste reconnu comme alias.
       </p>
       <form className="row" onSubmit={ajouter} style={{ marginBottom: 12, alignItems: "flex-end" }}>
-        <label>Libelle
+        <label>Libellé
           <input value={form.libelle} maxLength={MAX_LIBELLE} required placeholder="Ex. Agent de silo"
             onChange={(e) => setForm({ ...form, libelle: e.target.value })} />
         </label>
-        <label>Code (propose, modifiable avant creation)
+        <label>Code (proposé, modifiable avant création)
           <input value={code} maxLength={MAX_CODE} required aria-invalid={!!code && !codeValide(code)}
             onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase(), codeSaisi: true })} />
         </label>
-        <label>Alias (separes par des virgules)
-          <input value={form.alias} maxLength={(MAX_ALIAS + 2) * 20} placeholder="Ex. Operateur silo"
+        <label>Alias (séparés par des virgules)
+          <input value={form.alias} maxLength={(MAX_ALIAS + 2) * 20} placeholder="Ex. Opérateur silo"
             onChange={(e) => setForm({ ...form, alias: e.target.value })} />
         </label>
         <button type="submit">Ajouter</button>
       </form>
       <div className="row" style={{ marginBottom: 8, alignItems: "center" }}>
-        <input type="search" value={recherche} placeholder="Rechercher (libelle, code, alias)" aria-label="Rechercher un poste"
+        <input type="search" value={recherche} placeholder="Rechercher (libellé, code, alias)" aria-label="Rechercher un poste"
           style={{ minWidth: "min(100%, 320px)" }} onChange={(e) => setRecherche(e.target.value)} />
         <label className="check">
           <input type="checkbox" checked={avecDesactives} onChange={(e) => setAvecDesactives(e.target.checked)} />
-          <span>Afficher les postes desactives</span>
+          <span>Afficher les postes désactivés</span>
         </label>
       </div>
       {postes && postes.length === 0 ? (
         <p className="muted">
-          Aucun poste parametre. Ajoutez les postes de votre organisation ci-dessus, ou importez une liste (CSV, plus bas).
-          Tant que la liste est vide, le champ Poste de la fiche salarie affiche « Aucun poste parametre ».
+          Aucun poste paramétré. Ajoutez les postes de votre organisation ci-dessus, ou importez une liste (CSV, plus bas).
+          Tant que la liste est vide, le champ Poste de la fiche salarié affiche « Aucun poste paramétré ».
         </p>
       ) : (
         <table>
-          <thead><tr><th>Code</th><th>Libelle</th><th>Alias</th><th>Etat</th><th>Salaries</th><th></th></tr></thead>
+          <thead><tr><th>Code</th><th>Libellé</th><th>Alias</th><th>État</th><th>Salariés</th><th></th></tr></thead>
           <tbody>
             {visibles.map((p) => (
               <tr key={p.id} className={p.actif ? "" : "muted"}>
@@ -141,17 +141,17 @@ export default function ParametresPostes({ setErr, setMsg }) {
                 </td>
                 <td>
                   {edition && edition.id === p.id
-                    ? <input value={edition.libelle} maxLength={MAX_LIBELLE} aria-label="Libelle"
+                    ? <input value={edition.libelle} maxLength={MAX_LIBELLE} aria-label="Libellé"
                         onChange={(e) => setEdition({ ...edition, libelle: e.target.value })} />
                     : p.libelle}
                 </td>
                 <td>
                   {edition && edition.id === p.id
-                    ? <input value={edition.alias} aria-label="Alias (separes par des virgules)"
+                    ? <input value={edition.alias} aria-label="Alias (séparés par des virgules)"
                         onChange={(e) => setEdition({ ...edition, alias: e.target.value })} />
                     : ecrireAlias(p.alias) || "-"}
                 </td>
-                <td>{p.actif ? "actif" : "desactive"}</td>
+                <td>{p.actif ? "actif" : "désactivé"}</td>
                 <td>{p.salaries}</td>
                 <td>
                   <div className="row">
@@ -169,7 +169,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
                       <>
                         <button className="ghost" onClick={() => { setNouveauCode(null); setEdition({ id: p.id, libelle: p.libelle, alias: ecrireAlias(p.alias) }); }}>Modifier</button>
                         <button className="ghost" onClick={() => { setEdition(null); setNouveauCode({ id: p.id, code: p.code }); }}>Changer le code</button>
-                        <button className="ghost" onClick={() => enregistrer(p, { actif: !p.actif })}>{p.actif ? "Desactiver" : "Reactiver"}</button>
+                        <button className="ghost" onClick={() => enregistrer(p, { actif: !p.actif })}>{p.actif ? "Désactiver" : "Réactiver"}</button>
                       </>
                     )}
                   </div>
@@ -179,7 +179,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
           </tbody>
         </table>
       )}
-      {postes && postes.length > 0 && visibles.length === 0 && <p className="muted">Aucun poste ne correspond a la recherche.</p>}
+      {postes && postes.length > 0 && visibles.length === 0 && <p className="muted">Aucun poste ne correspond à la recherche.</p>}
     </div>
     <DemandesPostes setErr={setErr} setMsg={setMsg} onPosteCree={charger} />
     <ImportPostes setErr={setErr} setMsg={setMsg} onImporte={charger} />

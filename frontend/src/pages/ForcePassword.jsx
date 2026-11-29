@@ -32,7 +32,7 @@ export default function ForcePassword({ user, onDone, onLogout }) {
   const submit = async (e) => {
     e.preventDefault();
     setErr(null);
-    if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont differents."); return; }
+    if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont différents."); return; }
     setBusy(true);
     try {
       const res = await api.post("/auth/change-password", { old_password: oldPw, new_password: newPw });
@@ -56,7 +56,7 @@ export default function ForcePassword({ user, onDone, onLogout }) {
         <label>Mot de passe provisoire
           <input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoFocus required />
         </label>
-        <label>Nouveau mot de passe (12 caracteres minimum)
+        <label>Nouveau mot de passe (12 caractères minimum)
           <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required />
         </label>
         <label>Confirmation
@@ -64,7 +64,7 @@ export default function ForcePassword({ user, onDone, onLogout }) {
         </label>
         <div className="row" style={{ marginTop: 10 }}>
           <button type="submit" disabled={busy}>{busy ? "Enregistrement..." : "Enregistrer et continuer"}</button>
-          <button type="button" className="ghost" onClick={onLogout}>Se deconnecter</button>
+          <button type="button" className="ghost" onClick={onLogout}>Se déconnecter</button>
         </div>
       </form>
     </div>

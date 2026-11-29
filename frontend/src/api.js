@@ -64,7 +64,7 @@ async function req(path, opts = {}) {
   if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
     setSession(false);
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw erreurApi(401, "Session expiree, reconnectez-vous.");
+    throw erreurApi(401, "Session expirée, reconnectez-vous.");
   }
   if (!res.ok) throw erreurApi(res.status, await res.text());
   if (res.status === 204) return null;
@@ -81,7 +81,7 @@ export async function downloadFile(path, filename) {
   if (res.status === 401) {
     setSession(false);
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error("Session expiree, reconnectez-vous.");
+    throw new Error("Session expirée, reconnectez-vous.");
   }
   if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
   const blob = await res.blob();
@@ -104,7 +104,7 @@ export async function postForm(path, form) {
   if (res.status === 401) {
     setSession(false);
     window.dispatchEvent(new Event("kikan-unauth"));
-    throw new Error("Session expiree, reconnectez-vous.");
+    throw new Error("Session expirée, reconnectez-vous.");
   }
   if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
   return res.json();

@@ -92,7 +92,7 @@ export default function Audit() {
   };
 
   if (user.role !== "informatique") {
-    return <div><h1>Journal d'audit</h1><p className="muted">Reserve au role informatique.</p></div>;
+    return <div><h1>Journal d'audit</h1><p className="muted">Réservé au rôle informatique.</p></div>;
   }
 
   return (
@@ -102,27 +102,27 @@ export default function Audit() {
       <div className="card">
         <form className="row" onSubmit={filtrer}>
           <label>Compte<input value={saisieCompte} onChange={(e) => setSaisieCompte(e.target.value)} /></label>
-          <label>Confirme par<input value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder="compte qui a valide" /></label>
-          <label>Action (debut)<input value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder="ex: POST, login" /></label>
+          <label>Confirmé par<input value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder="compte qui a validé" /></label>
+          <label>Action (début)<input value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder="ex: POST, login" /></label>
           <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "end" }}>
             <input type="checkbox" style={{ width: "auto" }} checked={saisieConfirmees} onChange={(e) => setSaisieConfirmees(e.target.checked)} />
-            Seulement les ecritures confirmees
+            Seulement les écritures confirmées
           </label>
           <div style={{ alignSelf: "end" }}><button type="submit">Filtrer</button></div>
         </form>
       </div>
       <div className="card">
         {rows === null ? <Loading label="Chargement du journal" />
-          : rows.length === 0 ? <Empty title="Aucune entree ne correspond" hint="Verifiez le compte ou le debut de l'action." />
+          : rows.length === 0 ? <Empty title="Aucune entrée ne correspond" hint="Vérifiez le compte ou le début de l'action." />
           : (
           <>
           <div className="table-scroll">
           <table>
             <thead><tr>
               {COLONNES.slice(0, 2).map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
-              <th>Confirme par</th>
+              <th>Confirmé par</th>
               {COLONNES.slice(2).map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
-              <th>Detail</th>
+              <th>Détail</th>
             </tr></thead>
             <tbody>
               {rows.map((r) => (
@@ -139,7 +139,7 @@ export default function Audit() {
             </tbody>
           </table>
           </div>
-          <Pagination pag={pag} taille={taille} objet="entree(s)" onTaille={changerTaille} onPage={changerPage} />
+          <Pagination pag={pag} taille={taille} objet="entrée(s)" onTaille={changerTaille} onPage={changerPage} />
           </>
           )}
       </div>

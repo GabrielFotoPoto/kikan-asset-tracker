@@ -22,7 +22,7 @@ import { fold } from "../tableau.js";
 
 const PAS = 20;
 
-const libelle = (a) => [a.type, a.marque, a.modele].filter(Boolean).join(" ") || "Materiel";
+const libelle = (a) => [a.type, a.marque, a.modele].filter(Boolean).join(" ") || "Matériel";
 const serie = (a) => a.numero_serie || a.identifiant_interne || a.id;
 
 // Liste de materiel a cocher (remise, renouvellement) : une recherche, 20 lignes a la fois ("Afficher plus"), et la selection
@@ -52,26 +52,26 @@ export default function SelectionMateriel({ items, choisis, onBasculer, onVider 
 
   return (
     <div>
-      <input style={{ width: "100%" }} type="search" value={recherche} placeholder="Rechercher (type, marque, modele, serie...)"
-             aria-label="Rechercher dans le materiel en stock"
+      <input style={{ width: "100%" }} type="search" value={recherche} placeholder="Rechercher (type, marque, modèle, série...)"
+             aria-label="Rechercher dans le matériel en stock"
              onChange={(e) => { setRecherche(e.target.value); setLimite(PAS); }} />
       {selection.length > 0 && (
         <div style={{ margin: "10px 0" }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <strong>Selection : {selection.length}</strong>
-            {onVider && <button type="button" className="ghost" onClick={onVider}>Tout deselectionner</button>}
+            <strong>Sélection : {selection.length}</strong>
+            {onVider && <button type="button" className="ghost" onClick={onVider}>Tout désélectionner</button>}
           </div>
           {selection.map(ligne)}
         </div>
       )}
-      {items.length === 0 && <p className="muted">Aucun materiel en stock.</p>}
+      {items.length === 0 && <p className="muted">Aucun matériel en stock.</p>}
       {items.length > 0 && trouves.length === 0 && (
-        <p className="muted">{termes.length ? "Aucun materiel ne correspond a cette recherche." : "Tout le materiel en stock est deja selectionne."}</p>
+        <p className="muted">{termes.length ? "Aucun matériel ne correspond à cette recherche." : "Tout le matériel en stock est déjà sélectionné."}</p>
       )}
       {montres.map(ligne)}
       {trouves.length > 0 && (
         <div className="row" style={{ marginTop: 8 }}>
-          <span className="muted" role="status">{montres.length} sur {trouves.length} materiel(s) en stock{termes.length ? " (recherche)" : ""}</span>
+          <span className="muted" role="status">{montres.length} sur {trouves.length} matériel(s) en stock{termes.length ? " (recherche)" : ""}</span>
           {trouves.length > montres.length && (
             <button type="button" className="ghost" onClick={() => setLimite((n) => n + PAS)}>
               Afficher {Math.min(PAS, trouves.length - montres.length)} de plus

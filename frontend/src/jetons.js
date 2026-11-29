@@ -21,33 +21,33 @@
 // Le serveur controle seul les droits et le mode ; ces textes ne font qu'expliquer le choix a l'administrateur.
 
 export const DROITS_API = [
-  ["assets_lecture", "Lire le materiel"], ["assets_ecriture", "Ecrire le materiel"],
-  ["users_lecture", "Lire les salaries"], ["users_ecriture", "Ecrire les salaries"],
+  ["assets_lecture", "Lire le matériel"], ["assets_ecriture", "Écrire le matériel"],
+  ["users_lecture", "Lire les salariés"], ["users_ecriture", "Écrire les salariés"],
   ["tickets_lecture", "Lire les tickets (droit sensible : textes libres)"],
-  ["tickets_ecriture", "Ecrire les tickets"],
-  ["tickets_interne", "Lire et ecrire les notes internes"],
-  ["referentiels_lecture", "Lire les referentiels (services, types de materiel, categories de besoin, natures de ticket, entites du perimetre, postes)",
-    "Lire les referentiels"],
-  ["postes_demande", "Demander l'ajout d'un poste (la liste ne change qu'apres validation par l'informatique)", "Demander un poste"],
+  ["tickets_ecriture", "Écrire les tickets"],
+  ["tickets_interne", "Lire et écrire les notes internes"],
+  ["referentiels_lecture", "Lire les référentiels (services, types de matériel, catégories de besoin, natures de ticket, entités du périmètre, postes)",
+    "Lire les référentiels"],
+  ["postes_demande", "Demander l'ajout d'un poste (la liste ne change qu'après validation par l'informatique)", "Demander un poste"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
 export const DROITS_PAR_DEFAUT = ["assets_lecture", "assets_ecriture", "referentiels_lecture"];
 
-export const AIDE_REFERENTIELS = "Coche par defaut : un outil lit les valeurs autorisees avant d'ecrire. Aucune donnee personnelle.";
+export const AIDE_REFERENTIELS = "Coché par défaut : un outil lit les valeurs autorisées avant d'écrire. Aucune donnée personnelle.";
 
 export const MODES = {
   strict: {
-    titre: "Strict (recommande)",
-    aide: "Une valeur absente des listes (service, type de materiel) est refusee : la liste ne change jamais.",
+    titre: "Strict (recommandé)",
+    aide: "Une valeur absente des listes (service, type de matériel) est refusée : la liste ne change jamais.",
   },
   souple: {
     titre: "Souple",
-    aide: "Une valeur inconnue est ajoutee a la liste (comportement des jetons crees avant cette version).",
+    aide: "Une valeur inconnue est ajoutée à la liste (comportement des jetons créés avant cette version).",
   },
 };
 
-export const AIDE_MODIFICATION = "Le mode reste modifiable apres la creation, depuis la liste des jetons.";
+export const AIDE_MODIFICATION = "Le mode reste modifiable après la création, depuis la liste des jetons.";
 
 export const cleMode = (strict) => (strict ? "strict" : "souple");
 
@@ -62,14 +62,14 @@ export function confirmationMode(nom, versStrict) {
   if (versStrict) {
     return {
       title: `Passer le jeton « ${nom} » en mode strict ?`,
-      message: `${MODES.strict.aide} L'outil qui utilise ce jeton verra refusees les valeurs qu'il ajoutait jusqu'ici aux listes.`,
+      message: `${MODES.strict.aide} L'outil qui utilise ce jeton verra refusées les valeurs qu'il ajoutait jusqu'ici aux listes.`,
       confirmLabel: "Passer en strict",
       danger: false,
     };
   }
   return {
     title: `Passer le jeton « ${nom} » en mode souple ?`,
-    message: `${MODES.souple.aide} L'outil qui utilise ce jeton pourra donc creer des services et des types de materiel sans controle.`,
+    message: `${MODES.souple.aide} L'outil qui utilise ce jeton pourra donc créer des services et des types de matériel sans contrôle.`,
     confirmLabel: "Passer en souple",
     danger: true,
   };
@@ -78,21 +78,21 @@ export function confirmationMode(nom, versStrict) {
 // Usage d'un jeton (lot 0c) : un outil ecrit directement ; un assistant agit pour une personne connectee et toute ecriture
 // attend son clic dans Kikan. Outil -> assistant possible, jamais l'inverse ; mode souple interdit a un assistant.
 export const USAGES = {
-  outil: { titre: "Outil automatique (import, inventaire)", aide: "ecrit directement, dans ses droits et son perimetre." },
+  outil: { titre: "Outil automatique (import, inventaire)", aide: "écrit directement, dans ses droits et son périmètre." },
   assistant: {
-    titre: "Assistant qui agit pour une personne connectee",
-    aide: "toute ecriture attend la validation de cette personne dans Kikan.",
+    titre: "Assistant qui agit pour une personne connectée",
+    aide: "toute écriture attend la validation de cette personne dans Kikan.",
   },
 };
 
-export const ROLES_DELEGANTS = [["rh", "Role RH"], ["informatique", "Role informatique"]];
+export const ROLES_DELEGANTS = [["rh", "Rôle RH"], ["informatique", "Rôle informatique"]];
 
 export const AIDE_ASSISTANT = "L'assistant ne voit et ne propose que ce que le jeton et la personne ont le droit de faire, dans leurs deux "
-  + "perimetres. Confirmation valable 5 minutes, delegation 30 minutes au plus (fixes, non reglables). Un jeton ne peut jamais valider.";
+  + "périmètres. Confirmation valable 5 minutes, délégation 30 minutes au plus (fixés, non réglables). Un jeton ne peut jamais valider.";
 
 export const SOUPLE_INTERDIT = "impossible pour un assistant";
 
-export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistant » ; l'inverse est impossible (creer un nouveau jeton). "
+export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistant » ; l'inverse est impossible (créer un nouveau jeton). "
   + "Les jetons existants restent « outil ».";
 
 // Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel d'un assistant passent par la validation humaine
@@ -127,8 +127,8 @@ export function formulairePourUsage(form, usage) {
 export const creationPossible = (form) => droitsUtilisables(form.droits, form.usage).length > 0
   && (form.usage !== "assistant" || form.roles.length > 0);
 
-export const CONVERSION_SANS_DROIT = "Ce jeton n'aurait plus aucun droit utilisable par un assistant (l'ecriture des tickets "
-  + "lui est impossible) : creez plutot un nouveau jeton assistant.";
+export const CONVERSION_SANS_DROIT = "Ce jeton n'aurait plus aucun droit utilisable par un assistant (l'écriture des tickets "
+  + "lui est impossible) : créez plutôt un nouveau jeton assistant.";
 
 // Passage outil -> assistant d'un jeton existant : refuse s'il ne resterait aucun droit utilisable, sinon les droits
 // impossibles sont signales (ils restent inoperants : le serveur refuse ces ecritures a un assistant).
@@ -143,11 +143,11 @@ export const libelleRoles = (roles) => (roles || []).map((r) => (r === "rh" ? "R
 // Fenetre de confirmation du passage outil -> assistant (sens unique).
 export function confirmationUsage(nom, etaitSouple, droitsPerdus = []) {
   const perdus = droitsPerdus.length
-    ? ` Droit inoperant pour un assistant, qui ne sera plus exerce : ${libelleDroits(droitsPerdus)}.` : "";
+    ? ` Droit inopérant pour un assistant, qui ne sera plus exercé : ${libelleDroits(droitsPerdus)}.` : "";
   return {
     title: `Exiger la validation humaine pour le jeton « ${nom} » ?`,
-    message: `Le jeton devient un assistant : ${USAGES.assistant.aide} Ce passage est definitif (un assistant ne redevient jamais outil)`
-      + (etaitSouple ? " et le mode strict est impose." : ".") + perdus,
+    message: `Le jeton devient un assistant : ${USAGES.assistant.aide} Ce passage est définitif (un assistant ne redevient jamais outil)`
+      + (etaitSouple ? " et le mode strict est imposé." : ".") + perdus,
     confirmLabel: "Exiger la validation humaine",
     danger: false,
   };

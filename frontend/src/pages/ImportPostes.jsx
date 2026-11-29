@@ -43,7 +43,7 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
       const r = await api.post("/parametres/postes/import", { fichier: contenu, simulation, empreinte: simulation ? null : rapport.empreinte });
       setRapport(r);
       if (!simulation) {
-        setMsg(`Import termine : ${r.resume.cree || 0} poste(s) cree(s), ${r.resume.ignore || 0} ignore(s), ${r.resume.refuse || 0} refuse(s).`);
+        setMsg(`Import terminé : ${r.resume.cree || 0} poste(s) créé(s), ${r.resume.ignore || 0} ignoré(s), ${r.resume.refuse || 0} refusé(s).`);
         onImporte();
       }
     } catch (ex) { setErr(errorText(ex)); }
@@ -54,9 +54,9 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
     <div className="card">
       <h2 style={{ marginTop: 0 }}>Importer une liste de postes (CSV)</h2>
       <p className="muted">
-        Pour la premiere installation. Fichier CSV d'Excel (UTF-8 ou Windows-1252), separateur point-virgule, une ligne d'en-tete <code>code;libelle;alias</code>.
-        Alias separes par des virgules ; un code vide est propose depuis le libelle. Une ligne dont le code existe deja est ignoree :
-        l'import ne modifie ni ne desactive jamais un poste existant. Le fichier ne contient aucune donnee personnelle.
+        Pour la première installation. Fichier CSV d'Excel (UTF-8 ou Windows-1252), séparateur point-virgule, une ligne d'en-tête <code>code;libelle;alias</code>.
+        Alias séparés par des virgules ; un code vide est proposé depuis le libellé. Une ligne dont le code existe déjà est ignorée :
+        l'import ne modifie ni ne désactive jamais un poste existant. Le fichier ne contient aucune donnée personnelle.
       </p>
       <pre className="muted" style={{ margin: "0 0 10px" }}>{EXEMPLE_CSV}</pre>
       <div className="row" style={{ alignItems: "center" }}>
@@ -67,12 +67,12 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
       {rapport && (
         <>
           <p className="muted">
-            {rapport.simulation ? `Simulation de ${nom} : rien n'est encore ecrit.` : `Import de ${nom} realise.`}
-            {rapport.simulation && " L'import reel est refuse si le fichier a change depuis la simulation."}
+            {rapport.simulation ? `Simulation de ${nom} : rien n'est encore écrit.` : `Import de ${nom} réalisé.`}
+            {rapport.simulation && " L'import réel est refusé si le fichier a changé depuis la simulation."}
           </p>
           {rapport.mention_encodage && <p className="warn">{rapport.mention_encodage}</p>}
           <table>
-            <thead><tr><th>Ligne</th><th>Code</th><th>Libelle</th><th>Resultat</th></tr></thead>
+            <thead><tr><th>Ligne</th><th>Code</th><th>Libellé</th><th>Résultat</th></tr></thead>
             <tbody>
               {rapport.lignes.map((l) => (
                 <tr key={l.ligne}>

@@ -21,7 +21,7 @@ import { TAILLES, pagesAffichees } from "../tableau.js";
 
 // Barre de pagination d'une liste : plage affichee, nombre de lignes par page, precedent / numeros / suivant.
 // `pag` vient de paginer() (tableau.js) ; la page courante et la taille sont gardees par la page, dans l'adresse.
-export default function Pagination({ pag, taille, onPage, onTaille, objet = "resultat(s)" }) {
+export default function Pagination({ pag, taille, onPage, onTaille, objet = "résultat(s)" }) {
   if (pag.total === 0) return null;
   return (
     <div className="pagination">
@@ -38,7 +38,7 @@ export default function Pagination({ pag, taille, onPage, onTaille, objet = "res
           <ul>
             <li>
               <button type="button" className="ghost" disabled={pag.page <= 1} onClick={() => onPage(pag.page - 1)}>
-                <span aria-hidden="true">{"‹"} </span>Precedent
+                <span aria-hidden="true">{"‹"} </span>Précédent
               </button>
             </li>
             {pagesAffichees(pag.page, pag.pages).map((n, i) => (

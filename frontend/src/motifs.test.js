@@ -47,7 +47,7 @@ describe("motifs des attributs pattern", () => {
     assert.ok(attributs.length > 0, "aucun attribut pattern trouve : le test ne verifierait rien");
     for (const { fichier, valeur } of attributs) {
       const nom = valeur.match(/^\{\s*(\w+)\s*\}$/)?.[1];
-      assert.ok(nom && Object.hasOwn(motifs, nom), `${fichier} : pattern=${valeur} doit etre une constante de motifs.js`);
+      assert.ok(nom && Object.hasOwn(motifs, nom), `${fichier} : pattern=${valeur} doit être une constante de motifs.js`);
     }
   });
 
@@ -65,15 +65,15 @@ describe("MOTIF_SOURCE_JETON suit la regle du serveur", () => {
 
   it("accepte les identifiants valides", () => {
     for (const v of acceptes) {
-      assert.ok(serveur.test(v), `jeu de test : ${v} devrait etre valide cote serveur`);
-      assert.ok(motif.test(v), `${v} devrait etre accepte`);
+      assert.ok(serveur.test(v), `jeu de test : ${v} devrait être validé côté serveur`);
+      assert.ok(motif.test(v), `${v} devrait être accepté`);
     }
   });
 
   it("refuse ce que le serveur refuse", () => {
     for (const v of refuses) {
-      assert.ok(!serveur.test(v), `jeu de test : ${JSON.stringify(v)} devrait etre refuse cote serveur`);
-      assert.ok(!motif.test(v), `${JSON.stringify(v)} devrait etre refuse`);
+      assert.ok(!serveur.test(v), `jeu de test : ${JSON.stringify(v)} devrait être refusé côté serveur`);
+      assert.ok(!motif.test(v), `${JSON.stringify(v)} devrait être refusé`);
     }
   });
 });

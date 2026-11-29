@@ -25,9 +25,9 @@ export const STATUT_TICKET_LABELS = {
   nouveau: "Nouveau",
   en_cours: "En cours",
   en_attente: "En attente",
-  resolu: "Resolu",
-  ferme: "Ferme",
-  annule: "Annule",
+  resolu: "Résolu",
+  ferme: "Fermé",
+  annule: "Annulé",
 };
 
 export const CRITICITE_TICKET_LABELS = {
@@ -39,7 +39,7 @@ export const CRITICITE_TICKET_LABELS = {
 
 export const SECURITE_TICKET_LABELS = {
   aucun: "Aucun",
-  signale: "Signale",
+  signale: "Signalé",
   incident: "Incident",
   sans_suite: "Sans suite",
 };
@@ -52,9 +52,9 @@ export const CANAL_TICKET_LABELS = {
 };
 
 export const STATUT_SALARIE_LABELS = {
-  prevu: "Prevu",
+  prevu: "Prévu",
   actif: "Actif",
-  en_depart: "En depart",
+  en_depart: "En départ",
   sorti: "Sorti",
 };
 

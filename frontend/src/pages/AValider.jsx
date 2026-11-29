@@ -58,20 +58,20 @@ export default function AValider() {
   }, [lignes, visibles.length]);
   return (
     <div>
-      <h1>A valider</h1>
+      <h1>À valider</h1>
       <Feedback err={err} />
       <p className="muted">
-        Actions proposees par un assistant qui agit pour vous et qui attendent votre decision. Seules les votres apparaissent ici.
-        Chacune expire {DUREE_CONFIRMATION_MIN} minutes apres sa preparation ; passe ce delai, demandez a l'assistant de la preparer a nouveau.
+        Actions proposées par un assistant qui agit pour vous et qui attendent votre décision. Seules les vôtres apparaissent ici.
+        Chacune expire {DUREE_CONFIRMATION_MIN} minutes après sa préparation ; passé ce délai, demandez à l'assistant de la préparer à nouveau.
       </p>
       <div className="card">
         {lignes === null ? <Loading label="Chargement des demandes" />
           : visibles.length === 0 ? (
-            <Empty title="Rien a valider" hint="Quand un assistant prepare une action pour vous, elle apparait ici et dans la conversation." />
+            <Empty title="Rien à valider" hint="Quand un assistant prépare une action pour vous, elle apparaît ici et dans la conversation." />
           ) : (
             <>
               <table>
-                <thead><tr><th>Operation</th><th>Entite</th><th>Propose par</th><th>Preparee a</th><th>Expire dans</th><th></th></tr></thead>
+                <thead><tr><th>Opération</th><th>Entité</th><th>Proposé par</th><th>Préparée à</th><th>Expire dans</th><th></th></tr></thead>
                 <tbody>{visibles.map((l) => {
                   const restantes = secondesRestantes(l.expire_le, maintenant);
                   return (
@@ -86,7 +86,7 @@ export default function AValider() {
                   );
                 })}</tbody>
               </table>
-              <p className="muted" style={{ fontSize: 12 }}>Pas de nom de salarie dans cette liste : le detail complet ne s'affiche qu'en ouvrant la demande.</p>
+              <p className="muted" style={{ fontSize: 12 }}>Pas de nom de salarié dans cette liste : le détail complet ne s'affiche qu'en ouvrant la demande.</p>
             </>
           )}
       </div>

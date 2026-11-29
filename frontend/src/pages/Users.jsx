@@ -39,7 +39,7 @@ const empty = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "",
 
 const cle = (v) => (v || "").trim().toLowerCase();
 // Colonnes triables : "nom_tri" (nom puis prenom) et "filiale" sont calculees plus bas. Sans tri choisi : les derniers ajoutes d'abord.
-const COLONNES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"], ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivee"]];
+const COLONNES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"], ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivée"]];
 
 export default function Users() {
   const { user } = useAuth();
@@ -119,13 +119,13 @@ export default function Users() {
       if (editing) {
         await api.put(`/users/${editing.id}`, payload);
         cancel();
-        setMsg(`Fiche de ${form.prenom} ${form.nom} modifiee.`);
+        setMsg(`Fiche de ${form.prenom} ${form.nom} modifiée.`);
       } else {
         const homonyme = items.find((u) => cle(u.nom) === cle(form.nom) && cle(u.prenom) === cle(form.prenom));
         if (homonyme && !(await confirm({
-          title: "Un salarie du meme nom existe deja",
-          message: `${homonyme.prenom} ${homonyme.nom} existe deja (${entiteNom(homonyme.entite_id)}). Creer quand meme ? Dans ce cas, pensez a differencier l'acronyme.`,
-          confirmLabel: "Creer quand meme",
+          title: "Un salarié du même nom existe déjà",
+          message: `${homonyme.prenom} ${homonyme.nom} existe déjà (${entiteNom(homonyme.entite_id)}). Créer quand même ? Dans ce cas, pensez à différencier l'acronyme.`,
+          confirmLabel: "Créer quand même",
         }))) return;
         const created = await api.post("/users", payload);
         const failed = [];
@@ -135,8 +135,8 @@ export default function Users() {
         }
         const ok = souhaits.length - failed.length;
         cancel();
-        setMsg(`${form.prenom} ${form.nom} ajoute${ok ? `, ${ok} souhait(s) de materiel enregistre(s)` : ""}.`);
-        if (failed.length) setErr(`Souhait non enregistre (${failed.join(", ")}) : a signaler a l'informatique.`);
+        setMsg(`${form.prenom} ${form.nom} ajouté${ok ? `, ${ok} souhait(s) de matériel enregistré(s)` : ""}.`);
+        if (failed.length) setErr(`Souhait non enregistré (${failed.join(", ")}) : à signaler à l'informatique.`);
       }
       load();
     } catch (ex) { setErr(errorText(ex)); }
@@ -146,7 +146,7 @@ export default function Users() {
     setErr(null); setMsg(null);
     try {
       await api.del(`/users/${u.id}`);
-      setMsg(`Fiche de ${u.prenom} ${u.nom} supprimee.`);
+      setMsg(`Fiche de ${u.prenom} ${u.nom} supprimée.`);
       if (editing && editing.id === u.id) cancel();
       load();
     } catch (ex) { setErr(errorText(ex)); }
@@ -164,7 +164,7 @@ export default function Users() {
     try {
       const r = await api.post(`/users/${u.id}/compte-demandeur`, { mode: "mot_de_passe" });
       setPortailRes({ crees: [r], ignores: [] });
-      setMsg(`Compte portail cree pour ${u.prenom} ${u.nom}.`);
+      setMsg(`Compte portail créé pour ${u.prenom} ${u.nom}.`);
     } catch (ex) { setErr(errorText(ex)); }
   };
   const creerComptesPortailLot = async () => {
@@ -172,7 +172,7 @@ export default function Users() {
     try {
       const r = await api.post("/users/comptes-demandeurs-lot", { ids: [...sel], mode: "mot_de_passe" });
       setPortailRes(r);
-      setMsg(`${r.crees.length} compte(s) portail cree(s)${r.ignores.length ? `, ${r.ignores.length} ignore(s)` : ""}.`);
+      setMsg(`${r.crees.length} compte(s) portail créé(s)${r.ignores.length ? `, ${r.ignores.length} ignoré(s)` : ""}.`);
       setSel(new Set());
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
@@ -182,19 +182,19 @@ export default function Users() {
     try {
       const apercu = await api.post("/users/suppression-lot", { ids: [...sel], simulation: true });
       if (apercu.supprimes.length === 0) {
-        setErr(`Aucun salarie a supprimer : ${apercu.refuses.map((x) => `n ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        setErr(`Aucun salarié à supprimer : ${apercu.refuses.map((x) => `n ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
         return;
       }
       const valide = await confirm({
-        title: `Supprimer ${apercu.supprimes.length} salarie(s) ?`,
-        message: "Cette suppression est definitive. Un salarie avec historique se conserve (statut sorti via la page Sorties) ; son effacement definitif releve de la purge RGPD.",
+        title: `Supprimer ${apercu.supprimes.length} salarié(s) ?`,
+        message: "Cette suppression est définitive. Un salarié avec historique se conserve (statut sorti via la page Sorties) ; son effacement définitif relève de la purge RGPD.",
         details: <ApercuSuppression apercu={apercu} />,
-        confirmLabel: `Confirmer : supprimer ${apercu.supprimes.length} salarie(s)`,
+        confirmLabel: `Confirmer : supprimer ${apercu.supprimes.length} salarié(s)`,
         danger: true,
       });
       if (!valide) return;
       const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: false });
-      setMsg(`${r.supprimes.length} salarie(s) supprime(s)${r.refuses.length ? `, ${r.refuses.length} refuse(s)` : ""}.`);
+      setMsg(`${r.supprimes.length} salarié(s) supprimé(s)${r.refuses.length ? `, ${r.refuses.length} refusé(s)` : ""}.`);
       if (editing && r.supprimes.includes(editing.id)) cancel();
       setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
@@ -209,7 +209,7 @@ export default function Users() {
       <Feedback err={err} msg={msg} />
       {writable && (
       <div className="card">
-        <h2>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entree)"}</h2>
+        <h2>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entrée)"}</h2>
         <form className="grid" onSubmit={submit}>
           <label>Matricule<input ref={premierChamp} value={form.matricule} onChange={(e) => setForm({ ...form, matricule: e.target.value })} /></label>
           <label>Acronyme (3 lettres)
@@ -217,9 +217,9 @@ export default function Users() {
                    onChange={(e) => setForm({ ...form, acronyme: e.target.value.toUpperCase() })} />
           </label>
           <label>Nom<input value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} required /></label>
-          <label>Prenom<input value={form.prenom} onChange={(e) => setForm({ ...form, prenom: e.target.value })} required /></label>
+          <label>Prénom<input value={form.prenom} onChange={(e) => setForm({ ...form, prenom: e.target.value })} required /></label>
           <label>E-mail<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-          <label>Filiale / entite
+          <label>Filiale / entité
             <select value={form.entite_id} onChange={(e) => setForm({ ...form, entite_id: e.target.value })}>
               <option value="">-</option>
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
@@ -234,7 +234,7 @@ export default function Users() {
             <span>Poste</span>
             {postes.some((p) => p.actif) || form.code_poste ? (
               <>
-                <input type="search" value={filtrePoste} placeholder="Filtrer (libelle ou alias)" aria-label="Filtrer les postes"
+                <input type="search" value={filtrePoste} placeholder="Filtrer (libellé ou alias)" aria-label="Filtrer les postes"
                        onChange={(e) => setFiltrePoste(e.target.value)} />
                 <select value={form.code_poste} aria-label="Poste" onChange={(e) => setForm({ ...form, code_poste: e.target.value })}>
                   <option value="">Aucun poste</option>
@@ -242,7 +242,7 @@ export default function Users() {
                 </select>
               </>
             ) : (
-              <select disabled aria-label="Poste"><option>Aucun poste parametre</option></select>
+              <select disabled aria-label="Poste"><option>Aucun poste paramétré</option></select>
             )}
             <span>Poste absent de la liste ? <button type="button" className="lien" onClick={() => setDemandePoste(true)}>Demander un nouveau poste</button></span>
           </div>
@@ -251,13 +251,13 @@ export default function Users() {
               {locked ? <option value={form.statut}>{form.statut}</option> : STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
-          <label>Date d'arrivee<input type="date" value={form.date_arrivee} onChange={(e) => setForm({ ...form, date_arrivee: e.target.value })} /></label>
+          <label>Date d'arrivée<input type="date" value={form.date_arrivee} onChange={(e) => setForm({ ...form, date_arrivee: e.target.value })} /></label>
           <label>Date de sortie<input type="date" value={form.date_sortie} onChange={(e) => setForm({ ...form, date_sortie: e.target.value })} /></label>
           {!editing && choix.length > 0 && (
             <fieldset style={{ gridColumn: "1 / -1" }}>
-              <legend>Materiel souhaite</legend>
+              <legend>Matériel souhaité</legend>
               <p className="muted" style={{ marginTop: 0 }}>
-                Indiquez ce dont le salarie a besoin ; precisez la gamme si elle est proposee. L'informatique choisira le materiel exact.
+                Indiquez ce dont le salarié a besoin ; précisez la gamme si elle est proposée. L'informatique choisira le matériel exact.
               </p>
               <div className="row" style={{ alignItems: "flex-start" }}>
                 {choix.map((c) => (
@@ -267,7 +267,7 @@ export default function Users() {
                     </label>
                     {c.nom in besoins && c.gammes.length > 0 && (
                       <select aria-label={`Gamme : ${c.nom}`} value={besoins[c.nom]} onChange={(e) => setBesoins({ ...besoins, [c.nom]: e.target.value })}>
-                        <option value="">Gamme : non precisee</option>
+                        <option value="">Gamme : non précisée</option>
                         {c.gammes.map((g) => <option key={g} value={g}>{g}</option>)}
                       </select>
                     )}
@@ -283,59 +283,59 @@ export default function Users() {
         </form>
         {/* Hors du formulaire de la fiche : la fenetre a son propre formulaire (jamais de formulaires imbriques) */}
         {demandePoste && <DemandePoste postes={postes} onClose={() => setDemandePoste(false)} />}
-        {locked && <p className="muted">Ce salarie est en depart ou sorti : le statut se gere depuis la page Sorties.</p>}
+        {locked && <p className="muted">Ce salarié est en départ ou sorti : le statut se gère depuis la page Sorties.</p>}
       </div>
       )}
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>
-          <input aria-label="Rechercher un salarie" placeholder="Rechercher nom / prenom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
+          <input aria-label="Rechercher un salarié" placeholder="Rechercher nom / prénom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
         </div>
         {canDelete && items.length > 0 && (
           <div className="row" style={{ alignItems: "center", gap: 8, marginBottom: 8 }}>
             <button type="button" className="ghost" onClick={() => cocher(triees, !filtreToute)}>
-              {filtreToute ? "Decocher les" : "Cocher les"} {triees.length} affiche(s)
+              {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} affiché(s)
             </button>
             {selNb > 0 && <>
-              <strong>{selNb} selectionne(s)</strong>
-              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la selection</button>
-              <button type="button" className="ghost" onClick={creerComptesPortailLot} disabled={lotBusy || selNb > 200}>Creer comptes portail</button>
-              <button type="button" className="ghost" onClick={supprimerLot} disabled={lotBusy || selNb > 500}>Supprimer la selection...</button>
-              {selNb > 500 && <span className="err" role="alert">500 salaries au plus par suppression.</span>}
+              <strong>{selNb} sélectionné(s)</strong>
+              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la sélection</button>
+              <button type="button" className="ghost" onClick={creerComptesPortailLot} disabled={lotBusy || selNb > 200}>Créer comptes portail</button>
+              <button type="button" className="ghost" onClick={supprimerLot} disabled={lotBusy || selNb > 500}>Supprimer la sélection...</button>
+              {selNb > 500 && <span className="err" role="alert">500 salariés au plus par suppression.</span>}
             </>}
           </div>
         )}
         {portailRes && (
           <div className="card" role="status">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <h2 style={{ margin: 0 }}>Comptes portail crees ({portailRes.crees.length})</h2>
+              <h2 style={{ margin: 0 }}>Comptes portail créés ({portailRes.crees.length})</h2>
               <button type="button" className="ghost" onClick={() => setPortailRes(null)}>Fermer</button>
             </div>
-            <p className="muted">Les mots de passe provisoires ne sont affiches qu'une seule fois et doivent etre changes a la premiere connexion.</p>
+            <p className="muted">Les mots de passe provisoires ne sont affichés qu'une seule fois et doivent être changés à la première connexion.</p>
             {portailRes.crees.length > 0 && (
               <table>
                 <thead><tr><th>Identifiant</th><th>Mot de passe provisoire</th></tr></thead>
                 <tbody>
                   {portailRes.crees.map((c) => (
-                    <tr key={c.account_id}><td><code>{c.username}</code></td><td><code>{c.mot_de_passe_provisoire || "(lien envoye)"}</code></td></tr>
+                    <tr key={c.account_id}><td><code>{c.username}</code></td><td><code>{c.mot_de_passe_provisoire || "(lien envoyé)"}</code></td></tr>
                   ))}
                 </tbody>
               </table>
             )}
             {portailRes.ignores?.length > 0 && (
-              <p className="muted" style={{ marginTop: 8 }}>{portailRes.ignores.length} salarie(s) ignore(s) (compte deja existant ou salarie non actif).</p>
+              <p className="muted" style={{ marginTop: 8 }}>{portailRes.ignores.length} salarié(s) ignoré(s) (compte déjà existant ou salarié non actif).</p>
             )}
           </div>
         )}
         <table>
           <thead><tr>
-            {canDelete && <th><input type="checkbox" aria-label="Selectionner les lignes de la page" checked={pageToute} onChange={() => cocher(pag.tranche, !pageToute)} /></th>}
+            {canDelete && <th><input type="checkbox" aria-label="Sélectionner les lignes de la page" checked={pageToute} onChange={() => cocher(pag.tranche, !pageToute)} /></th>}
             {COLONNES.map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
             {writable && <th></th>}
           </tr></thead>
           <tbody>
             {pag.tranche.map((u) => (
               <tr key={u.id}>
-                {canDelete && <td><input type="checkbox" aria-label={`Selectionner ${u.prenom} ${u.nom}`} checked={sel.has(u.id)} onChange={() => basculer(u.id)} /></td>}
+                {canDelete && <td><input type="checkbox" aria-label={`Sélectionner ${u.prenom} ${u.nom}`} checked={sel.has(u.id)} onChange={() => basculer(u.id)} /></td>}
                 <td>{u.matricule || "-"}</td>
                 <td>{u.prenom} {u.nom}</td>
                 <td>{entiteNom(u.entite_id)}</td>
@@ -359,7 +359,7 @@ export default function Users() {
             ))}
           </tbody>
         </table>
-        <Pagination pag={pag} taille={taille} objet="salarie(s)" onTaille={changerTaille} onPage={changerPage} />
+        <Pagination pag={pag} taille={taille} objet="salarié(s)" onTaille={changerTaille} onPage={changerPage} />
       </div>
     </div>
   );
@@ -371,14 +371,14 @@ function ApercuSuppression({ apercu }) {
     <>
       {apercu.refuses.length > 0 && (
         <div>
-          <strong>{apercu.refuses.length} refuse(s) :</strong>
+          <strong>{apercu.refuses.length} refusé(s) :</strong>
           <ul>{apercu.refuses.map((r) => <li key={r.id}>n {r.id} : {r.raison}</li>)}</ul>
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernees">
+        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernées">
           <table>
-            <thead><tr><th>Matricule</th><th>Nom</th><th>Prenom</th></tr></thead>
+            <thead><tr><th>Matricule</th><th>Nom</th><th>Prénom</th></tr></thead>
             <tbody>{apercu.apercu.map((u) => (
               <tr key={u.id}><td>{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
             ))}</tbody>

@@ -42,7 +42,7 @@ export function EtapesParcours({ etapes = [], etapeCourante = null }) {
             aria-current={courante ? "step" : undefined}
           >
             <span className="etape-puce" aria-hidden="true">{puce}</span>
-            <span className="visually-hidden">{`Etape ${i + 1} (${etatSr}) : `}</span>
+            <span className="visually-hidden">{`Étape ${i + 1} (${etatSr}) : `}</span>
             <strong>{e.titre}</strong>
             <span className="muted">{QUI_LIBELLES[e.qui] || e.qui}</span>
             <span className={e.retard_jours ? "etape-detail err" : "etape-detail"}>{e.detail}</span>
@@ -77,7 +77,7 @@ export function EncartProchaineAction({
   libellesBouton = {},
   onNaviguer,
   onAction,
-  texteTermine = "Le parcours est termine.",
+  texteTermine = "Le parcours est terminé.",
   reserves = [],
 }) {
   const libQui = action ? (QUI_LIBELLES[action.qui] || action.qui) : "";
@@ -92,16 +92,16 @@ export function EncartProchaineAction({
               type="button"
               onClick={() => declencherAction(action, { onAction, onNaviguer })}
             >
-              {libellesBouton[action.etape] || (action.action_id === "cloturer_depart" ? "Cloturer le depart" : "Ouvrir")}
+              {libellesBouton[action.etape] || (action.action_id === "cloturer_depart" ? "Clôturer le départ" : "Ouvrir")}
             </button>
           ) : (
             <span className="muted">En attente de {libQui}.</span>
           )}
         </>
       ) : reserves && reserves.length > 0 ? (
-        <span><strong>Parcours termine avec reserve :</strong> {reserves.join(" - ")}.</span>
+        <span><strong>Parcours terminé avec réserve :</strong> {reserves.join(" - ")}.</span>
       ) : (
-        <span><strong>Le parcours est termine :</strong> {texteTermine}</span>
+        <span><strong>Le parcours est terminé :</strong> {texteTermine}</span>
       )}
     </div>
   );

@@ -27,26 +27,26 @@ const T0 = Date.parse("2026-11-29T13:02:11Z");
 
 describe("libelleBouton", () => {
   it("le libelle dit l'effet, jamais OK", () => {
-    assert.equal(libelleBouton("users.creer"), "Valider et creer le salarie");
-    assert.equal(libelleBouton("users.completer"), "Valider et completer la fiche");
-    assert.equal(libelleBouton("assets.creer"), "Valider et creer le materiel");
-    assert.equal(libelleBouton("assets.modifier"), "Valider et modifier le materiel");
-    assert.equal(libelleBouton("users.lier"), "Valider et lier la fiche salarie");
-    assert.equal(libelleBouton("assets.lier"), "Valider et lier le materiel");
+    assert.equal(libelleBouton("users.creer"), "Valider et créer le salarié");
+    assert.equal(libelleBouton("users.completer"), "Valider et compléter la fiche");
+    assert.equal(libelleBouton("assets.creer"), "Valider et créer le matériel");
+    assert.equal(libelleBouton("assets.modifier"), "Valider et modifier le matériel");
+    assert.equal(libelleBouton("users.lier"), "Valider et lier la fiche salarié");
+    assert.equal(libelleBouton("assets.lier"), "Valider et lier le matériel");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
 
 describe("etatCarte", () => {
   it("tout etat termine dit que rien n'a ete ecrit, sauf la validation", () => {
-    for (const s of ["refusee", "expiree", "annulee"]) assert.match(etatCarte(s).texte, /Rien n'a ete ecrit/);
-    assert.doesNotMatch(etatCarte("validee").texte, /Rien n'a ete ecrit/);
+    for (const s of ["refusee", "expiree", "annulee"]) assert.match(etatCarte(s).texte, /Rien n'a été écrit/);
+    assert.doesNotMatch(etatCarte("validee").texte, /Rien n'a été écrit/);
   });
   it("annulee : message selon le motif, avec l'action suivante", () => {
-    assert.match(etatCarte("annulee", "empreinte_differente").texte, /contenu a change/);
-    assert.match(etatCarte("annulee", "remplacee").texte, /remplacee par une demande corrigee/);
+    assert.match(etatCarte("annulee", "empreinte_differente").texte, /contenu a changé/);
+    assert.match(etatCarte("annulee", "remplacee").texte, /remplacée par une demande corrigée/);
     assert.match(etatCarte("annulee", "droit_retire").texte, /plus le droit/);
-    assert.match(etatCarte("annulee", "motif_inconnu").texte, /annulee/);
+    assert.match(etatCarte("annulee", "motif_inconnu").texte, /annulée/);
   });
   it("aucun jargon technique dans les titres", () => {
     for (const s of ["en_attente", "validee", "refusee", "expiree", "annulee"]) {
@@ -107,17 +107,17 @@ describe("recapitulatif", () => {
     assert.deepEqual(inchanges.map((l) => l.champ), ["nom"]);
   });
   it("motif d'une valeur ignoree selon l'operation", () => {
-    assert.match(titreIgnorees("assets.lier"), /lie sans modification/);
-    assert.match(titreIgnorees("users.lier"), /deja renseigne/);
-    assert.match(titreIgnorees("users.completer"), /deja renseigne/);
+    assert.match(titreIgnorees("assets.lier"), /lié sans modification/);
+    assert.match(titreIgnorees("users.lier"), /déjà renseigné/);
+    assert.match(titreIgnorees("users.completer"), /déjà renseigné/);
   });
 });
 
 describe("recu", () => {
   it("texte et lien sans donnee personnelle dans l'adresse", () => {
-    assert.equal(texteRecu("users.creer", "cree", "417"), "Salarie cree : reference Kikan 417.");
-    assert.deepEqual(lienReference("users.creer", "417"), { to: "/arrivee/417", texte: "Ouvrir le parcours d'arrivee" });
-    assert.deepEqual(lienReference("assets.modifier", "12"), { to: "/materiel?asset=12", texte: "Ouvrir la fiche du materiel" });
+    assert.equal(texteRecu("users.creer", "cree", "417"), "Salarié créé : référence Kikan 417.");
+    assert.deepEqual(lienReference("users.creer", "417"), { to: "/arrivee/417", texte: "Ouvrir le parcours d'arrivée" });
+    assert.deepEqual(lienReference("assets.modifier", "12"), { to: "/materiel?asset=12", texte: "Ouvrir la fiche du matériel" });
     assert.equal(lienReference("users.completer", "417").to, "/utilisateurs");
     assert.equal(lienReference("users.creer", null), null);
   });
@@ -168,8 +168,8 @@ describe("listeADiminue (compteur A valider)", () => {
 
 describe("libelleOuvrir", () => {
   it("numero et operation, commence par le texte visible (WCAG 2.5.3), sans donnee du salarie", () => {
-    const l = libelleOuvrir({ numero: "CF-12", libelle: "Creation d'un salarie", recapitulatif: [{ valeur: "Dupont" }] });
-    assert.equal(l, "Ouvrir la demande CF-12 : Creation d'un salarie");
+    const l = libelleOuvrir({ numero: "CF-12", libelle: "Création d'un salarié", recapitulatif: [{ valeur: "Dupont" }] });
+    assert.equal(l, "Ouvrir la demande CF-12 : Création d'un salarié");
     assert.doesNotMatch(l, /Dupont/);
   });
 });
@@ -182,8 +182,8 @@ describe("valeurAffichee (isolation BiDi, relecture Gemini-Neon de 0c-1)", () =>
     assert.doesNotMatch(v, /\u202E/);
   });
   it("sauts de ligne, tabulation et controles : aucune fausse ligne possible", () => {
-    const v = valeurAffichee("SN-123\nNumero de serie\tSN-999\r\u0000\u0085\u2028");
-    assert.equal(v, "SN-123[U+000A]Numero de serie[U+0009]SN-999[U+000D][U+0000][U+0085][U+2028]");
+    const v = valeurAffichee("SN-123\nNuméro de série\tSN-999\r\u0000\u0085\u2028");
+    assert.equal(v, "SN-123[U+000A]Numéro de série[U+0009]SN-999[U+000D][U+0000][U+0085][U+2028]");
     assert.doesNotMatch(v, /[\n\r\t\u0000\u0085\u2028]/);
   });
   it("tous les controles de sens et caracteres sans chasse sont rendus visibles", () => {
@@ -193,7 +193,7 @@ describe("valeurAffichee (isolation BiDi, relecture Gemini-Neon de 0c-1)", () =>
     }
   });
   it("texte ordinaire inchange, accents et ecritures droite-a-gauche legitimes compris", () => {
-    for (const t of ["Dupont", "Ecran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04"]) assert.equal(valeurAffichee(t), t);
+    for (const t of ["Dupont", "Écran 27 pouces", "Hélène Œuvre", "\u0645\u062D\u0645\u062F", "2027-01-04"]) assert.equal(valeurAffichee(t), t);
     assert.equal(valeurAffichee(42), "42");
   });
 });

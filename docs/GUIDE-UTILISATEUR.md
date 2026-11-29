@@ -239,11 +239,11 @@ Un **assistant** (programme d'IA relié à Kikan par un jeton « assistant », v
 exemple la création de la fiche d'un salarié qui arrive. Il **n'écrit jamais rien lui-même** : Kikan enregistre ce qu'il propose et
 attend **votre clic**, sous votre session.
 
-- **A valider** : l'entrée apparaît en haut du menu, avec un compteur, dès qu'une demande vous attend (ou qu'une conversation avec un
+- **À valider** : l'entrée apparaît en haut du menu, avec un compteur, dès qu'une demande vous attend (ou qu'une conversation avec un
   assistant est ouverte). La liste ne montre que **vos** demandes : opération, entité, assistant, heure de préparation et temps
   restant. Aucun nom ni champ du salarié n'y figure : le détail s'affiche en ouvrant la demande.
 
-![Liste A valider](captures/confirmation-a-valider.png)
+![Liste À valider](captures/confirmation-a-valider.png)
 
 - **La carte** (bouton *Ouvrir*, page `/confirmations/...`) : cadre bleu et bandeau **« Recapitulatif Kikan »**. Son contenu vient de
   Kikan, jamais du texte de l'assistant. Tous les champs sont affichés, même ceux laissés vides (« non renseigne »). Pour une
@@ -270,10 +270,10 @@ attend **votre clic**, sous votre session.
 ![Reçu après validation](captures/confirmation-recu.png)
 
 Côté informatique, le **Journal d'audit** montre les deux identités : *Compte* (`api:<nom de l'assistant>`, qui a proposé) et
-**Confirme par** (le compte qui a cliqué). Filtre *Confirme par* et case *Seulement les ecritures confirmees* ; les tentatives refusées
+**Confirmé par** (le compte qui a cliqué). Filtre *Confirmé par* et case *Seulement les écritures confirmées* ; les tentatives refusées
 et les refus signalés sont en rouge.
 
-![Journal d'audit : colonne Confirme par](captures/confirmation-journal.png)
+![Journal d'audit : colonne Confirmé par](captures/confirmation-journal.png)
 
 ## 6. Contrôler et rendre compte
 
@@ -461,7 +461,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | Je veux... | Où | Qui |
 |---|---|---|
 | enregistrer l'arrivée d'un salarié | Utilisateurs, formulaire d'entrée | RH |
-| valider ou refuser une action préparée par un assistant | A valider, puis Ouvrir (section 5.10) | RH, informatique |
+| valider ou refuser une action préparée par un assistant | À valider, puis Ouvrir (section 5.10) | RH, informatique |
 | signaler qu'il lui faut un PC ou un téléphone | cases « Matériel souhaité » et gamme, au formulaire d'entrée | RH |
 | remettre un PC et le faire signer | Remises, puis Signer | informatique |
 | renouveler le matériel d'un salarié (remettre du neuf, récupérer l'ancien) | Matériel ou Utilisateurs, bouton Renouveler | informatique |

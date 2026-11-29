@@ -50,8 +50,8 @@ export default function Confirmation() {
     <div>
       <h1>Confirmation {carte.numero}</h1>
       <p className="muted">
-        Une action preparee par un assistant qui agit pour vous attend votre decision. Le recapitulatif ci-dessous est celui que Kikan
-        a enregistre : c'est exactement ce qui sera ecrit si vous validez. <Link to="/a-valider">Toutes vos demandes a valider</Link>
+        Une action préparée par un assistant qui agit pour vous attend votre décision. Le récapitulatif ci-dessous est celui que Kikan
+        a enregistré : c'est exactement ce qui sera écrit si vous validez. <Link to="/a-valider">Toutes vos demandes à valider</Link>
       </p>
       <CarteConfirmation carte={carte} onIntrouvable={() => setIntrouvable(true)} />
     </div>

@@ -27,23 +27,23 @@ describe("ligneChaine", () => {
   });
 
   it("valide : presente avec le nombre de certificats", () => {
-    assert.deepEqual(ligneChaine({ etat: "valide", certificats: 2, emetteurs: ["AC A", "AC R"], message: null }),
-      { texte: "presente (2 certificats)", alerte: false });
+    assert.deepEqual(ligneChaine({ etat: "valide", certificats: 2, emetteurs: ["AC À", "AC R"], message: null }),
+      { texte: "présente (2 certificats)", alerte: false });
   });
 
   it("valide avec un seul certificat : singulier", () => {
-    assert.equal(ligneChaine({ etat: "valide", certificats: 1 }).texte, "presente (1 certificat)");
+    assert.equal(ligneChaine({ etat: "valide", certificats: 1 }).texte, "présente (1 certificat)");
   });
 
   it("invalide : alerte avec le motif", () => {
-    assert.deepEqual(ligneChaine({ etat: "invalide", certificats: 0, message: "AC emettrice absente de la chaine" }),
-      { etiquette: "invalide", texte: "AC emettrice absente de la chaine", alerte: true });
+    assert.deepEqual(ligneChaine({ etat: "invalide", certificats: 0, message: "AC emettrice absente de la chaîne" }),
+      { etiquette: "invalide", texte: "AC emettrice absente de la chaîne", alerte: true });
   });
 
   it("invalide sans motif : alerte quand meme", () => {
     const l = ligneChaine({ etat: "invalide" });
     assert.equal(l.alerte, true);
-    assert.equal(l.texte, "motif non precise");
+    assert.equal(l.texte, "motif non précisé");
   });
 
   it("etat inconnu : traite comme une alerte, jamais comme valide", () => {

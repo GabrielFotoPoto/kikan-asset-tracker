@@ -40,13 +40,13 @@ export function badgeEtat(etat, joursRestants) {
     case "en_cours":
       return { classe: "badge info", texte: "revue en cours" };
     case "aucune":
-      return { classe: "badge bad", texte: "aucune revue complete" };
+      return { classe: "badge bad", texte: "aucune revue complète" };
     case "en_retard":
       return { classe: "badge bad", texte: `en retard de ${jours(-joursRestants)}` };
     case "bientot_due":
-      return { classe: "badge warn", texte: joursRestants === 0 ? "due aujourd'hui" : `bientot due (${jours(joursRestants)})` };
+      return { classe: "badge warn", texte: joursRestants === 0 ? "due aujourd'hui" : `bientôt due (${jours(joursRestants)})` };
     default:
-      return { classe: "badge ok", texte: joursRestants <= PROCHE_JOURS ? `a jour (dans ${jours(joursRestants)})` : "a jour" };
+      return { classe: "badge ok", texte: joursRestants <= PROCHE_JOURS ? `à jour (dans ${jours(joursRestants)})` : "à jour" };
   }
 }
 
@@ -61,18 +61,18 @@ export function messageEncadre(situation) {
   const { etat, echeance, revue_en_cours: enCours } = situation;
   if (etat === "en_cours" && enCours) {
     if (enCours.complete) {
-      return { niveau: "info", texte: `Revue « ${enCours.titre} » en cours (complete). Si elle est cloturee aujourd'hui, la prochaine echeance passera au ${formaterDate(enCours.echeance_si_cloturee_aujourdhui)}.` };
+      return { niveau: "info", texte: `Revue « ${enCours.titre} » en cours (complète). Si elle est clôturée aujourd'hui, la prochaine échéance passera au ${formaterDate(enCours.echeance_si_cloturee_aujourdhui)}.` };
     }
-    return { niveau: "info", texte: `Revue « ${enCours.titre} » en cours (partielle) : sa cloture ne repoussera pas l'echeance periodique${echeance ? ` du ${formaterDate(echeance)}` : ""}.` };
+    return { niveau: "info", texte: `Revue « ${enCours.titre} » en cours (partielle) : sa clôture ne repoussera pas l'échéance périodique${echeance ? ` du ${formaterDate(echeance)}` : ""}.` };
   }
   if (etat === "aucune") {
-    return { niveau: "err", texte: "Aucune revue complete n'a encore ete cloturee : lancez une revue de toutes les entites et de toutes les applications.", lancer: true };
+    return { niveau: "err", texte: "Aucune revue complète n'a encore été clôturée : lancez une revue de toutes les entités et de toutes les applications.", lancer: true };
   }
   if (etat === "en_retard") {
-    return { niveau: "err", texte: `La revue periodique est en retard depuis le ${formaterDate(echeance)} (${jours(-situation.jours_restants)}). Lancez une revue complete.`, lancer: true };
+    return { niveau: "err", texte: `La revue périodique est en retard depuis le ${formaterDate(echeance)} (${jours(-situation.jours_restants)}). Lancez une revue complète.`, lancer: true };
   }
   if (etat === "bientot_due") {
-    return { niveau: "warn", texte: `La revue periodique est due le ${formaterDate(echeance)} : pensez a la lancer.` };
+    return { niveau: "warn", texte: `La revue périodique est due le ${formaterDate(echeance)} : pensez à la lancer.` };
   }
   return null;
 }
@@ -83,14 +83,14 @@ export function avertissementChangement(ancienne, nouvelle, avant, apres) {
     const ecart = joursEntre(avant.echeance, apres.echeance);
     return {
       niveau: "warn",
-      texte: `Allonger la periode retarde la prochaine revue${ecart ? ` de ${jours(ecart)}` : ""}. Verifiez que votre SMSI l'autorise. `
-        + "Les autres comptes informatique en seront informes dans leur prochain recapitulatif.",
+      texte: `Allonger la période retarde la prochaine revue${ecart ? ` de ${jours(ecart)}` : ""}. Vérifiez que votre SMSI l'autorise. `
+        + "Les autres comptes informatique en seront informés dans leur prochain récapitulatif.",
     };
   }
   if (apres.etat === "en_retard") {
     return {
       niveau: "err",
-      texte: `Avec ${libellePeriode(nouvelle)}, la revue periodique sera en retard des l'enregistrement (echeance depassee depuis le ${formaterDate(apres.echeance)}). Un rappel partira au prochain envoi.`,
+      texte: `Avec ${libellePeriode(nouvelle)}, la revue périodique sera en retard dès l'enregistrement (échéance dépassée depuis le ${formaterDate(apres.echeance)}). Un rappel partira au prochain envoi.`,
     };
   }
   return null;
@@ -98,7 +98,7 @@ export function avertissementChangement(ancienne, nouvelle, avant, apres) {
 
 /** Texte de l'echeance : la date, ou "des maintenant" s'il n'y a jamais eu de revue complete. */
 export function texteEcheance(echeance) {
-  return echeance ? formaterDate(echeance) : "des maintenant (aucune revue complete)";
+  return echeance ? formaterDate(echeance) : "dès maintenant (aucune revue complète)";
 }
 
 // --- Etape 2 : periode propre a une application ---

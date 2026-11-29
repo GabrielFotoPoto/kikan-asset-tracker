@@ -43,22 +43,22 @@ export default function APropos() {
       .finally(() => setVerif(false));
   };
 
-  if (err) return <div><h1>A propos</h1><MessageErreur>{err}</MessageErreur></div>;
-  if (!d) return <div><h1>A propos</h1><p className="muted">Chargement...</p></div>;
+  if (err) return <div><h1>À propos</h1><MessageErreur>{err}</MessageErreur></div>;
+  if (!d) return <div><h1>À propos</h1><p className="muted">Chargement...</p></div>;
 
   return (
     <div>
       <h1 style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <img src="/icon-192.png" alt="" width={40} height={40} style={{ borderRadius: 8 }} />A propos de {d.application}
+        <img src="/icon-192.png" alt="" width={40} height={40} style={{ borderRadius: 8 }} />À propos de {d.application}
       </h1>
 
       <div className="card">
         <h2>Version</h2>
         {d.developpement ? (
-          <p><strong>Version de developpement</strong>{" "}
-            <span className="muted">(construction locale : le numero de version n'est renseigne que sur les images publiees)</span></p>
+          <p><strong>Version de développement</strong>{" "}
+            <span className="muted">(construction locale : le numéro de version n'est renseigné que sur les images publiées)</span></p>
         ) : (
-          <p><strong>{d.version}</strong>{d.date_publication && <span className="muted"> - publiee le {d.date_publication}</span>}</p>
+          <p><strong>{d.version}</strong>{d.date_publication && <span className="muted"> - publiée le {d.date_publication}</span>}</p>
         )}
         <p>
           {d.liens.version && <><a href={d.liens.version} target="_blank" rel="noopener noreferrer">Notes de cette version</a> - </>}
@@ -69,14 +69,14 @@ export default function APropos() {
             {maj.disponible ? (
               <div>
                 <p>
-                  <span className="badge bad">Mise a jour disponible</span>{" "}
+                  <span className="badge bad">Mise à jour disponible</span>{" "}
                   <strong>v{maj.derniere_version}</strong>
-                  {maj.date_publication && <span className="muted"> (publiee le {maj.date_publication})</span>}
+                  {maj.date_publication && <span className="muted"> (publiée le {maj.date_publication})</span>}
                   {" - "}
                   <a href={maj.url_release} target="_blank" rel="noopener noreferrer">Voir les notes de version</a>
                 </p>
                 <p className="muted" style={{ marginBottom: 6 }}>
-                  Apres avoir lu le journal des changements, lancez sur le serveur (sauvegarde prealable puis bascule des conteneurs) :
+                  Après avoir lu le journal des changements, lancez sur le serveur (sauvegarde préalable puis bascule des conteneurs) :
                 </p>
                 <pre style={{ margin: "6px 0", padding: "8px 12px", background: "var(--bg)", borderRadius: 6, overflowX: "auto", fontSize: 13 }}>
                   <code>{`./scripts/update.sh ${maj.derniere_version}`}</code>
@@ -84,17 +84,17 @@ export default function APropos() {
               </div>
             ) : maj.erreur ? (
               <p className="muted">
-                Verification des mises a jour : {maj.erreur}{" "}
+                Vérification des mises à jour : {maj.erreur}{" "}
                 <button type="button" className="ghost" style={{ marginLeft: 8 }} disabled={verif} onClick={verifierMaintenant}>
-                  {verif ? "Verification..." : "Reessayer"}
+                  {verif ? "Vérification..." : "Réessayer"}
                 </button>
               </p>
             ) : (
               <p>
-                <span className="badge ok">A jour</span>{" "}
-                {maj.derniere_version && <span className="muted">Derniere version publiee sur GitHub : v{maj.derniere_version}</span>}
+                <span className="badge ok">À jour</span>{" "}
+                {maj.derniere_version && <span className="muted">Dernière version publiée sur GitHub : v{maj.derniere_version}</span>}
                 <button type="button" className="ghost" style={{ marginLeft: 10 }} disabled={verif} onClick={verifierMaintenant}>
-                  {verif ? "Verification..." : "Verifier maintenant"}
+                  {verif ? "Vérification..." : "Vérifier maintenant"}
                 </button>
               </p>
             )}
@@ -107,20 +107,20 @@ export default function APropos() {
         <h2>Licence et auteur</h2>
         <p>{d.copyright}.</p>
         <p>
-          Logiciel libre distribue sous licence <strong>{d.licence.nom}</strong>.{" "}
+          Logiciel libre distribué sous licence <strong>{d.licence.nom}</strong>.{" "}
           <a href={d.licence.texte} target="_blank" rel="noopener noreferrer">Texte de la licence</a>
         </p>
-        <p className="muted">Ce programme est distribue dans l'espoir qu'il sera utile, mais SANS AUCUNE GARANTIE. {d.ia}</p>
+        <p className="muted">Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE GARANTIE. {d.ia}</p>
         <p>
           <a href={d.liens.depot} target="_blank" rel="noopener noreferrer">Code source sur GitHub</a> -{" "}
-          <a href={d.liens.problemes} target="_blank" rel="noopener noreferrer">Signaler un probleme</a>
+          <a href={d.liens.problemes} target="_blank" rel="noopener noreferrer">Signaler un problème</a>
         </p>
       </div>
 
       <div className="card">
         <h2>Composants et licences tierces</h2>
         <table>
-          <thead><tr><th>Composant</th><th>Role</th><th>Version</th><th>Licence</th></tr></thead>
+          <thead><tr><th>Composant</th><th>Rôle</th><th>Version</th><th>Licence</th></tr></thead>
           <tbody>
             {d.composants.map((c) => (
               <tr key={c.nom}><td>{c.nom}</td><td>{c.role}</td><td>{c.version || "-"}</td><td>{c.licence}</td></tr>

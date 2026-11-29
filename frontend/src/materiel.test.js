@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 import { manquantsMateriel, messageMateriel } from "./materiel.js";
 
 test("formulaire vide : type et identifiant manquants, meme message que le serveur", () => {
-  assert.deepEqual(manquantsMateriel({}), ["type", "numero de serie ou identifiant interne"]);
+  assert.deepEqual(manquantsMateriel({}), ["type", "numéro de série ou identifiant interne"]);
   assert.equal(messageMateriel({ type: "", numero_serie: "", identifiant_interne: "" }),
-    "Champs obligatoires manquants : type ; numero de serie ou identifiant interne");
+    "Champs obligatoires manquants : type ; numéro de série ou identifiant interne");
 });
 
 test("type et un identifiant suffisent", () => {
@@ -23,5 +23,5 @@ test("type et un identifiant suffisent", () => {
 
 test("espaces seuls et marque ne comptent pas", () => {
   assert.deepEqual(manquantsMateriel({ type: "  ", numero_serie: " ", marque: "Fictive" }),
-    ["type", "numero de serie ou identifiant interne"]);
+    ["type", "numéro de série ou identifiant interne"]);
 });

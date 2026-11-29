@@ -138,7 +138,7 @@ export default function App() {
                 <img className="brand-icon" src={icone} alt="" />
                 <div>
                   <div className="brand-nom">Kikan</div>
-                  <div className="sub">Mon espace salarie</div>
+                  <div className="sub">Mon espace salarié</div>
                 </div>
               </div>
               <BarreMobile ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} recherche={false} />
@@ -146,14 +146,14 @@ export default function App() {
             <div id="menu-principal" className="sidebar-corps">
               <nav aria-label="Navigation principale">
                 <NavLink to="/mes-tickets">Mes tickets</NavLink>
-                <NavLink to="/mon-materiel">Mon materiel</NavLink>
+                <NavLink to="/mon-materiel">Mon matériel</NavLink>
                 <NavLink to="/compte">Mon compte</NavLink>
               </nav>
               <div className="account">
                 <div className="who">{user.username}</div>
                 <ThemeSwitch />
-                <button className="ghost" onClick={logout}>Se deconnecter</button>
-                <NavLink className="about-link" to="/a-propos">A propos</NavLink>
+                <button className="ghost" onClick={logout}>Se déconnecter</button>
+                <NavLink className="about-link" to="/a-propos">À propos</NavLink>
               </div>
             </div>
           </aside>
@@ -208,19 +208,19 @@ export default function App() {
             <div className="who">{user.username}</div>
             <div className="role">{user.role}</div>
             {user.role !== "informatique" && portee && !portee.vide && (
-              <div className="role" title="Perimetre de votre compte">{portee.globale ? "toute l'organisation" : "perimetre limite"}</div>
+              <div className="role" title="Périmètre de votre compte">{portee.globale ? "toute l'organisation" : "périmètre limité"}</div>
             )}
             <ThemeSwitch />
-            <button className="ghost" onClick={logout}>Se deconnecter</button>
-            <NavLink className="about-link" to="/a-propos">A propos</NavLink>
+            <button className="ghost" onClick={logout}>Se déconnecter</button>
+            <NavLink className="about-link" to="/a-propos">À propos</NavLink>
           </div>
           </div>
         </aside>
         <main className="main" id="contenu" tabIndex={-1}>
           {portee?.vide && (
             <div className="card" role="alert">
-              <strong>Aucun perimetre n'est defini pour votre compte.</strong>{" "}
-              Vous ne voyez aucune donnee : demandez a un administrateur informatique de definir vos entites.
+              <strong>Aucun périmètre n'est défini pour votre compte.</strong>{" "}
+              Vous ne voyez aucune donnée : demandez à un administrateur informatique de définir vos entités.
             </div>
           )}
           {(user.role === "rh" || user.role === "informatique") && <AvisDemandesPoste page={pathname} />}

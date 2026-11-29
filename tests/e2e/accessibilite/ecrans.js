@@ -22,8 +22,8 @@ import { apiGet } from "../lib/session.js";
 import { simulerGlpi, simulerRetraits, simulerRevueEnCours } from "./simulations.js";
 
 const ONGLETS_PARAMETRAGE = [
-  "Types d'actifs", "Categories de besoin", "Services", "Postes", "Couts de remplacement", "Marques et modeles", "Tickets",
-  "Revue des acces", "E-mails", "Integrations", "Apparence", "Modele de PDF", "Authentification", "Etat du scellement",
+  "Types d'actifs", "Catégories de besoin", "Services", "Postes", "Coûts de remplacement", "Marques et modèles", "Tickets",
+  "Revue des accès", "E-mails", "Intégrations", "Apparence", "Modèle de PDF", "Authentification", "État du scellement",
 ];
 
 // Fiche d'arrivee d'un salarie prevu du jeu de demonstration (a defaut, le premier salarie).
@@ -37,19 +37,19 @@ async function arriveePrevue(page) {
 // Fenetre de confirmation commune ouverte (apercu de suppression en lot, jamais confirme : le contexte est ferme apres).
 // Toute la page est cochee : une seule ligne peut etre un materiel deja remis, refuse sans fenetre.
 async function apercuSuppressionLot(page) {
-  await page.getByRole("checkbox", { name: "Selectionner les lignes de la page" }).check();
-  await page.getByRole("button", { name: "Supprimer la selection..." }).click();
+  await page.getByRole("checkbox", { name: "Sélectionner les lignes de la page" }).check();
+  await page.getByRole("button", { name: "Supprimer la sélection..." }).click();
   await page.getByRole("alertdialog").waitFor();
 }
 
 // Tableaux a champs par ligne : remplis pour que chaque champ ait un nom accessible verifie (#268).
 async function accesDunSalarie(page) {
-  await page.getByRole("combobox", { name: "Salarie", exact: true }).selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: "Salarié", exact: true }).selectOption({ index: 1 });
   await page.getByRole("heading", { name: "Applications", exact: true }).waitFor();
 }
 
 async function compteEnModification(page) {
-  const lier = page.getByRole("button", { name: "Lier a Microsoft 365" });
+  const lier = page.getByRole("button", { name: "Lier à Microsoft 365" });
   if (await lier.count()) await lier.last().click();
   await page.getByRole("button", { name: "Modifier", exact: true }).first().click();
 }
@@ -61,10 +61,10 @@ async function revueOuverte(page) {
 
 async function glpiLu(page) {
   await page.getByRole("button", { name: "Tester la connexion" }).click();
-  await page.getByRole("heading", { name: "Correspondance des entites" }).waitFor();
+  await page.getByRole("heading", { name: "Correspondance des entités" }).waitFor();
   await page.getByRole("button", { name: "Lire GLPI" }).click();
   await page.getByRole("checkbox", { name: "Importer a.exemple" }).waitFor();
-  await page.getByRole("button", { name: "Preparer l'export" }).click();
+  await page.getByRole("button", { name: "Préparer l'export" }).click();
   await page.getByRole("checkbox", { name: "Exporter Alice Exemple" }).waitFor();
 }
 
@@ -120,7 +120,7 @@ export const ECRANS = [
   { nom: "acces-salarie", chemin: "/acces", preparer: accesDunSalarie },
   { nom: "comptes-modification", chemin: "/comptes", preparer: compteEnModification },
   { nom: "revue-en-cours", chemin: "/revues", onglet: "Revues", simuler: simulerRevueEnCours, preparer: revueOuverte },
-  { nom: "revue-retraits", chemin: "/revues", onglet: "Retraits a confirmer", simuler: simulerRetraits },
-  { nom: "parametrage-glpi-apercus", chemin: "/parametres", onglet: "Integrations", simuler: simulerGlpi, preparer: glpiLu },
+  { nom: "revue-retraits", chemin: "/revues", onglet: "Retraits à confirmer", simuler: simulerRetraits },
+  { nom: "parametrage-glpi-apercus", chemin: "/parametres", onglet: "Intégrations", simuler: simulerGlpi, preparer: glpiLu },
   { nom: "portail-390px-menu", chemin: "/mes-tickets", session: "demandeur", largeur: 390, preparer: ouvrirMenuMobile },
 ];

@@ -26,12 +26,12 @@ export const ALERTE_SECONDES = 60;
 
 // Libelle du bouton = son effet (jamais "OK").
 const BOUTONS = {
-  "users.creer": "Valider et creer le salarie",
-  "users.completer": "Valider et completer la fiche",
-  "assets.creer": "Valider et creer le materiel",
-  "assets.modifier": "Valider et modifier le materiel",
-  "users.lier": "Valider et lier la fiche salarie",
-  "assets.lier": "Valider et lier le materiel",
+  "users.creer": "Valider et créer le salarié",
+  "users.completer": "Valider et compléter la fiche",
+  "assets.creer": "Valider et créer le matériel",
+  "assets.modifier": "Valider et modifier le matériel",
+  "users.lier": "Valider et lier la fiche salarié",
+  "assets.lier": "Valider et lier le matériel",
 };
 
 export function libelleBouton(operation) {
@@ -40,13 +40,13 @@ export function libelleBouton(operation) {
 
 // Message de la carte une fois la demande traitee : rien n'a ete ecrit, sauf pour "validee".
 const MOTIFS = {
-  remplacee: "Cette demande a ete remplacee par une demande corrigee : ouvrez la plus recente.",
-  delegation_terminee: "La conversation avec l'assistant est terminee : demandez-lui de preparer a nouveau la demande.",
-  session_fermee: "Cette demande a ete preparee dans une autre session : demandez a l'assistant de la preparer a nouveau.",
-  empreinte_differente: "Le contenu a change depuis son affichage : demandez a l'assistant de la preparer a nouveau.",
+  remplacee: "Cette demande a été remplacée par une demande corrigée : ouvrez la plus récente.",
+  delegation_terminee: "La conversation avec l'assistant est terminée : demandez-lui de préparer à nouveau la demande.",
+  session_fermee: "Cette demande a été préparée dans une autre session : demandez à l'assistant de la préparer à nouveau.",
+  empreinte_differente: "Le contenu a changé depuis son affichage : demandez à l'assistant de la préparer à nouveau.",
   droit_retire: "Vous n'avez plus le droit de faire cette action.",
-  perimetre_retire: "Cet element est hors de votre perimetre.",
-  situation_modifiee: "La situation a change depuis la preparation : demandez a l'assistant de la preparer a nouveau.",
+  perimetre_retire: "Cet élément est hors de votre périmètre.",
+  situation_modifiee: "La situation a changé depuis la préparation : demandez à l'assistant de la préparer à nouveau.",
 };
 
 // Etat affiche dans le bandeau de la carte. Classe propre au bandeau (etat-carte), pas les badges generiques : ceux-ci
@@ -54,17 +54,17 @@ const MOTIFS = {
 export function etatCarte(statut, motif) {
   switch (statut) {
     case "en_attente":
-      return { titre: "En attente de votre decision", classe: "etat-carte en-attente", texte: null };
+      return { titre: "En attente de votre décision", classe: "etat-carte en-attente", texte: null };
     case "validee":
-      return { titre: "Valide", classe: "etat-carte validee", texte: "Ecrit par Kikan au moment du clic." };
+      return { titre: "Validée", classe: "etat-carte validee", texte: "Écrit par Kikan au moment du clic." };
     case "refusee":
-      return { titre: "Refusee", classe: "etat-carte refusee", texte: "Vous avez refuse cette demande. Rien n'a ete ecrit." };
+      return { titre: "Refusée", classe: "etat-carte refusee", texte: "Vous avez refusé cette demande. Rien n'a été écrit." };
     case "expiree":
-      return { titre: "Expiree", classe: "etat-carte expiree", texte: "Cette demande a expire : demandez a l'assistant de la preparer a nouveau. Rien n'a ete ecrit." };
+      return { titre: "Expirée", classe: "etat-carte expiree", texte: "Cette demande a expiré : demandez à l'assistant de la préparer à nouveau. Rien n'a été écrit." };
     case "annulee":
-      return { titre: "Annulee", classe: "etat-carte annulee", texte: `${MOTIFS[motif] || "Cette demande a ete annulee."} Rien n'a ete ecrit.` };
+      return { titre: "Annulée", classe: "etat-carte annulee", texte: `${MOTIFS[motif] || "Cette demande a été annulée."} Rien n'a été écrit.` };
     default:
-      return { titre: statut || "Inconnue", classe: "etat-carte", texte: "Rien n'a ete ecrit." };
+      return { titre: statut || "Inconnue", classe: "etat-carte", texte: "Rien n'a été écrit." };
   }
 }
 
@@ -100,7 +100,7 @@ export function heure(valeur) {
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
-export const NON_RENSEIGNE = "non renseigne";
+export const NON_RENSEIGNE = "non renseigné";
 
 // Caracteres invisibles qui pourraient changer la lecture d'une valeur : controles C0 et C1 (sauts de ligne, tabulations...),
 // marques et forcages de sens d'ecriture (U+200E, U+200F, U+061C, U+202A a U+202E, U+2066 a U+2069), espaces et jointures
@@ -132,8 +132,8 @@ export function separerChamps(recapitulatif) {
 // Titre du groupe des valeurs proposees non ecrites : un materiel est lie tel quel ; une fiche salarie n'est que completee.
 export function titreIgnorees(operation) {
   return operation === "assets.lier"
-    ? "Valeurs proposees non ecrites : le materiel existant est lie sans modification"
-    : "Valeurs proposees non ecrites : champ deja renseigne, la fiche garde sa valeur";
+    ? "Valeurs proposées non écrites : le matériel existant est lié sans modification"
+    : "Valeurs proposées non écrites : champ déjà renseigné, la fiche garde sa valeur";
 }
 
 // Empreinte groupee par 4 pour la lecture (forme courte du serveur : 8 premiers ... 4 derniers).
@@ -144,22 +144,22 @@ export function empreinteLisible(hex) {
 // Lien vers l'element ecrit (aucune donnee personnelle dans l'adresse : seulement l'identifiant Kikan).
 export function lienReference(operation, reference) {
   if (!reference) return null;
-  if (operation === "users.creer") return { to: `/arrivee/${reference}`, texte: "Ouvrir le parcours d'arrivee" };
-  if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: "Ouvrir la fiche du materiel" };
-  if (operation && operation.startsWith("users.")) return { to: "/utilisateurs", texte: "Ouvrir la liste des salaries" };
+  if (operation === "users.creer") return { to: `/arrivee/${reference}`, texte: "Ouvrir le parcours d'arrivée" };
+  if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: "Ouvrir la fiche du matériel" };
+  if (operation && operation.startsWith("users.")) return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
   return null;
 }
 
-const OBJETS = { users: "Salarie", assets: "Materiel" };
-const RESULTATS = { cree: "cree", modifie: "modifie", lie: "lie", inchange: "inchange" };
+const OBJETS = { users: "Salarié", assets: "Matériel" };
+const RESULTATS = { cree: "créé", modifie: "modifié", lie: "lié", inchange: "inchangé" };
 
 export function texteRecu(operation, resultat, reference) {
-  const objet = OBJETS[String(operation || "").split(".")[0]] || "Element";
-  return `${objet} ${RESULTATS[resultat] || resultat || "enregistre"} : reference Kikan ${reference}.`;
+  const objet = OBJETS[String(operation || "").split(".")[0]] || "Élément";
+  return `${objet} ${RESULTATS[resultat] || resultat || "enregistré"} : référence Kikan ${reference}.`;
 }
 
 // Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.
-export const AIDE_SIGNALER = "Cochez si vous n'etes pas a l'origine de cette demande : l'informatique est alertee et le refus est trace.";
+export const AIDE_SIGNALER = "Cochez si vous n'êtes pas à l'origine de cette demande : l'informatique est alertée et le refus est tracé.";
 
 // Entree "A valider" du menu : seulement pour un compte qui a une confirmation en attente ou une delegation active.
 export function aValiderVisible(compteur) {

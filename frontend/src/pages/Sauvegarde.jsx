@@ -36,25 +36,25 @@ export default function Sauvegarde() {
       <Feedback err={err} />
       {s && (
         <div className="card">
-          <h2>Derniere sauvegarde {s.alerte ? <span className="badge bad">a verifier</span> : <span className="badge ok">a jour</span>}</h2>
+          <h2>Dernière sauvegarde {s.alerte ? <span className="badge bad">à vérifier</span> : <span className="badge ok">à jour</span>}</h2>
           {!s.configure ? (
             <p className="err">{s.message}</p>
           ) : (
             <table>
               <tbody>
-                <tr><td>Derniere sauvegarde reussie</td><td>{fmt(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</td></tr>
+                <tr><td>Dernière sauvegarde réussie</td><td>{fmt(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</td></tr>
                 <tr><td>Fichier</td><td>{s.fichier || "-"} ({size(s.taille)})</td></tr>
                 <tr><td>Destination</td><td>{s.destination || "-"}</td></tr>
-                <tr><td>Retention</td><td>{s.retention || "-"} ; {s.conserves ?? "-"} sauvegarde(s) conservee(s)</td></tr>
-                <tr><td>Duree</td><td>{s.duree_s != null ? `${s.duree_s} s` : "-"}</td></tr>
-                {s.dernier_echec && <tr><td>Dernier echec</td><td className="err">{fmt(s.dernier_echec)} : {s.message}</td></tr>}
+                <tr><td>Rétention</td><td>{s.retention || "-"} ; {s.conserves ?? "-"} sauvegarde(s) conservée(s)</td></tr>
+                <tr><td>Durée</td><td>{s.duree_s != null ? `${s.duree_s} s` : "-"}</td></tr>
+                {s.dernier_echec && <tr><td>Dernier échec</td><td className="err">{fmt(s.dernier_echec)} : {s.message}</td></tr>}
               </tbody>
             </table>
           )}
           <p className="muted" style={{ marginTop: 12 }}>
-            Alerte si la derniere sauvegarde date de plus de {s.seuil_heures} h ou si la derniere tentative a echoue. Kikan ne lance pas les
-            sauvegardes : elles sont planifiees sur le serveur (docs/SAUVEGARDE.md). La cle privee de dechiffrement doit etre conservee
-            <strong> hors du serveur</strong> : sans elle, aucune sauvegarde ne peut etre restauree.
+            Alerte si la dernière sauvegarde date de plus de {s.seuil_heures} h ou si la dernière tentative a échoué. Kikan ne lance pas les
+            sauvegardes : elles sont planifiées sur le serveur (docs/SAUVEGARDE.md). La clé privée de déchiffrement doit être conservée
+            <strong> hors du serveur</strong> : sans elle, aucune sauvegarde ne peut être restaurée.
           </p>
         </div>
       )}

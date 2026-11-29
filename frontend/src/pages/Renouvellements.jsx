@@ -22,7 +22,7 @@ import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
 
-const HORIZONS = [[0, "Echeances depassees seulement"], [1, "Jusqu'a 1 mois"], [3, "Jusqu'a 3 mois"], [6, "Jusqu'a 6 mois"], [12, "Jusqu'a 12 mois"]];
+const HORIZONS = [[0, "Échéances dépassées seulement"], [1, "Jusqu'à 1 mois"], [3, "Jusqu'à 3 mois"], [6, "Jusqu'à 6 mois"], [12, "Jusqu'à 12 mois"]];
 const BADGE = { en_retard: "badge bad", ce_mois: "badge", a_venir: "badge ok" };
 
 const dansTroisMois = () => { const d = new Date(); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 10); };
@@ -50,7 +50,7 @@ export default function Renouvellements() {
     setErr(null); setMsg(null);
     try {
       await api.post(`/renouvellements/${edit.id}/reporter`, { nouvelle, motif: edit.motif.trim() || null });
-      setMsg(nouvelle ? `Echeance reportee au ${nouvelle}.` : "Aucun renouvellement prevu : l'echeance est supprimee.");
+      setMsg(nouvelle ? `Échéance reportée au ${nouvelle}.` : "Aucun renouvellement prévu : l'échéance est supprimée.");
       setEdit(null);
       charger();
     } catch (ex) { setErr(errorText(ex)); }
@@ -61,8 +61,8 @@ export default function Renouvellements() {
     <div>
       <h1>Renouvellements</h1>
       <p className="muted">
-        Vous decidez quand renouveler : l'echeance n'est qu'un repere. Renouvelez avant ou apres, ou reportez l'echeance d'un materiel qui peut encore servir.
-        Le renouvellement remet le nouveau materiel et recupere l'ancien en une seule operation, avec un seul document signe.
+        Vous décidez quand renouveler : l'échéance n'est qu'un repère. Renouvelez avant ou après, ou reportez l'échéance d'un matériel qui peut encore servir.
+        Le renouvellement remet le nouveau matériel et récupère l'ancien en une seule opération, avec un seul document signé.
       </p>
       <Feedback err={err} msg={msg} />
 
@@ -73,7 +73,7 @@ export default function Renouvellements() {
               {HORIZONS.map(([m, l]) => <option key={m} value={m}>{l}</option>)}
             </select>
           </label>
-          <label>Filiale / entite (sous-entites incluses)
+          <label>Filiale / entité (sous-entités incluses)
             <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
               <option value="">toutes</option>
               {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
@@ -84,27 +84,27 @@ export default function Renouvellements() {
 
       {t && (
         <div className="tiles">
-          <div className="card tile"><div className="n" style={t.en_retard ? { color: "var(--danger)" } : undefined}>{t.en_retard}</div><div className="l">Echeances depassees</div></div>
+          <div className="card tile"><div className="n" style={t.en_retard ? { color: "var(--danger)" } : undefined}>{t.en_retard}</div><div className="l">Échéances dépassées</div></div>
           <div className="card tile"><div className="n">{t.ce_mois}</div><div className="l">Ce mois-ci</div></div>
-          <div className="card tile"><div className="n">{t.a_venir}</div><div className="l">A venir (dans l'horizon)</div></div>
+          <div className="card tile"><div className="n">{t.a_venir}</div><div className="l">À venir (dans l'horizon)</div></div>
         </div>
       )}
 
       <div className="card">
-        {!data ? <p className="muted">Chargement...</p> : data.items.length === 0 ? <p className="muted">Aucun materiel a renouveler sur cet horizon.</p> : (
+        {!data ? <p className="muted">Chargement...</p> : data.items.length === 0 ? <p className="muted">Aucun matériel à renouveler sur cet horizon.</p> : (
           <div className="table-scroll">
             <table>
-              <thead><tr><th>Echeance</th><th>Materiel</th><th>Detenteur</th><th>Entite</th><th></th></tr></thead>
+              <thead><tr><th>Échéance</th><th>Matériel</th><th>Détenteur</th><th>Entité</th><th></th></tr></thead>
               <tbody>
                 {data.items.map((i) => (
                   <Fragment key={i.id}>
                     <tr>
                       <td>
                         {i.echeance}
-                        <div><span className={BADGE[i.situation]}>{i.jours < 0 ? `depassee de ${-i.jours} j` : i.jours === 0 ? "aujourd'hui" : `dans ${i.jours} j`}</span></div>
+                        <div><span className={BADGE[i.situation]}>{i.jours < 0 ? `dépassée de ${-i.jours} j` : i.jours === 0 ? "aujourd'hui" : `dans ${i.jours} j`}</span></div>
                         {i.dernier_report && (
                           <div className="muted">
-                            Echeance modifiee le {i.dernier_report.le} ({i.dernier_report.ancienne || "aucune"} vers {i.dernier_report.nouvelle || "aucune"})
+                            Échéance modifiée le {i.dernier_report.le} ({i.dernier_report.ancienne || "aucune"} vers {i.dernier_report.nouvelle || "aucune"})
                             {i.dernier_report.motif ? ` : ${i.dernier_report.motif}` : ""}
                           </div>
                         )}
@@ -123,14 +123,14 @@ export default function Renouvellements() {
                       <tr>
                         <td colSpan={5}>
                           <div className="row">
-                            <label>Nouvelle echeance
+                            <label>Nouvelle échéance
                               <input type="date" value={edit.nouvelle} min={data.date} onChange={(e) => setEdit({ ...edit, nouvelle: e.target.value })} />
                             </label>
                             <label style={{ flex: 1 }}>Motif (facultatif)
-                              <input value={edit.motif} maxLength={200} placeholder="ex. materiel encore en bon etat" onChange={(e) => setEdit({ ...edit, motif: e.target.value })} />
+                              <input value={edit.motif} maxLength={200} placeholder="ex. matériel encore en bon état" onChange={(e) => setEdit({ ...edit, motif: e.target.value })} />
                             </label>
                             <button disabled={!edit.nouvelle} onClick={() => reporter(edit.nouvelle)}>Enregistrer</button>
-                            <button className="ghost" onClick={() => reporter(null)}>Aucun renouvellement prevu</button>
+                            <button className="ghost" onClick={() => reporter(null)}>Aucun renouvellement prévu</button>
                             <button className="ghost" onClick={() => setEdit(null)}>Annuler</button>
                           </div>
                         </td>

@@ -79,22 +79,22 @@ export default function Sign() {
   if (!recap) return <div><h1>Signature</h1><p className="muted">Chargement...</p></div>;
 
   const s = recap.salarie;
-  const titre = isRestitution ? "Restitution de materiel" : "Remise de materiel";
+  const titre = isRestitution ? "Restitution de matériel" : "Remise de matériel";
 
   if (done) {
     return (
       <div>
         <h1>{titre}</h1>
         <div className="card">
-          <h2>Document signe et scelle</h2>
+          <h2>Document signé et scellé</h2>
           <p className="muted">
-            Signature enregistree pour {s.prenom} {s.nom}
+            Signature enregistrée pour {s.prenom} {s.nom}
             {done.methode === "confirmation" ? " (simple confirmation, sans signature manuscrite)." : "."}
           </p>
           <div className="row">
             {!isRestitution && (
               <button onClick={() => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`)}>
-                Telecharger le PDF scelle
+                Télécharger le PDF scellé
               </button>
             )}
             <button className="ghost" onClick={() => navigate(isRestitution ? "/sorties" : "/remises")}>Retour</button>
@@ -109,9 +109,9 @@ export default function Sign() {
       <div>
         <h1>{titre}</h1>
         <div className="card">
-          <p>Cette remise est deja signee.</p>
+          <p>Cette remise est déjà signée.</p>
           <div className="row">
-            <button onClick={() => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`)}>Telecharger le PDF scelle</button>
+            <button onClick={() => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`)}>Télécharger le PDF scellé</button>
             <button className="ghost" onClick={() => navigate("/remises")}>Retour</button>
           </div>
         </div>
@@ -124,7 +124,7 @@ export default function Sign() {
       <div>
         <h1>{titre}</h1>
         <div className="card">
-          <p>Aucun materiel a restituer pour {s.prenom} {s.nom}.</p>
+          <p>Aucun matériel à restituer pour {s.prenom} {s.nom}.</p>
           <button className="ghost" onClick={() => navigate("/sorties")}>Retour</button>
         </div>
       </div>
@@ -132,9 +132,9 @@ export default function Sign() {
   }
 
   const declaration = isRestitution
-    ? "Je reconnais avoir restitue le materiel ci-dessus."
-    : "Je reconnais avoir recu le materiel ci-dessus"
-      + (recap.acces_remise ? " et avoir pris connaissance des acces applicatifs qui m'ont ete accordes" : "")
+    ? "Je reconnais avoir restitué le matériel ci-dessus."
+    : "Je reconnais avoir reçu le matériel ci-dessus"
+      + (recap.acces_remise ? " et avoir pris connaissance des accès applicatifs qui m'ont été accordés" : "")
       + (recap.charte ? (recap.acces_remise ? "," : "") + " et j'accepte la charte informatique ci-dessus." : ".");
 
   return (
@@ -148,7 +148,7 @@ export default function Sign() {
           {[s.matricule && `Matricule ${s.matricule}`, s.entite, s.service].filter(Boolean).join(" - ")}
         </p>
         <table>
-          <thead><tr><th>Type</th><th>Marque</th><th>Modele</th><th>N de serie</th><th>Id interne</th></tr></thead>
+          <thead><tr><th>Type</th><th>Marque</th><th>Modèle</th><th>N de série</th><th>Id interne</th></tr></thead>
           <tbody>
             {recap.materiel.map((a, i) => (
               <tr key={i}>
@@ -162,18 +162,18 @@ export default function Sign() {
 
       {!isRestitution && recap.acces_remise && (
         <div className="card">
-          <h2>Acces applicatifs accordes</h2>
+          <h2>Accès applicatifs accordés</h2>
           {recap.acces_remise.liste.length === 0 ? (
-            <p className="muted">Aucun acces applicatif enregistre a ce jour.</p>
+            <p className="muted">Aucun accès applicatif enregistré à ce jour.</p>
           ) : (
             <table>
-              <thead><tr><th>Application</th><th>Niveau / precision</th></tr></thead>
+              <thead><tr><th>Application</th><th>Niveau / précision</th></tr></thead>
               <tbody>
                 {recap.acces_remise.liste.map((a, i) => <tr key={i}><td>{a.application}</td><td>{a.niveau || "-"}</td></tr>)}
               </tbody>
             </table>
           )}
-          <p className="muted">Cette liste sera reproduite dans le document signe.</p>
+          <p className="muted">Cette liste sera reproduite dans le document signé.</p>
         </div>
       )}
 
@@ -181,7 +181,7 @@ export default function Sign() {
         <div className="card">
           <h2>{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}
             {recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h2>
-          <p className="muted">Faites defiler pour lire la charte avant de signer. Elle sera jointe au document signe.</p>
+          <p className="muted">Faites défiler pour lire la charte avant de signer. Elle sera jointe au document signé.</p>
           {recap.charte.nb_pages
             ? <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />
             : <div className="charte">{recap.charte.texte}</div>}
@@ -194,7 +194,7 @@ export default function Sign() {
           <span>{declaration}</span>
         </label>
         <p className="muted" style={{ margin: "14px 0 6px" }}>
-          {recap.signature_obligatoire ? "Signature de l'employe :" : "Signature de l'employe (facultative) :"}
+          {recap.signature_obligatoire ? "Signature de l'employé :" : "Signature de l'employé (facultative) :"}
         </p>
         <SignaturePad ref={pad} onChange={setEmpty} />
         <div className="row" style={{ marginTop: 14 }}>

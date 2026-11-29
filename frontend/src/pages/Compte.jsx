@@ -33,11 +33,11 @@ export default function Compte() {
   const submit = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont differents."); return; }
+    if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont différents."); return; }
     try {
       const res = await api.post("/auth/change-password", { old_password: oldPw, new_password: newPw });
       setSession(true);  // les autres sessions de ce compte sont fermees : on garde celle-ci
-      setMsg("Mot de passe modifie. Vos autres sessions ouvertes ont ete fermees.");
+      setMsg("Mot de passe modifié. Vos autres sessions ouvertes ont été fermées.");
       setOldPw(""); setNewPw(""); setConfirm("");
     } catch (ex) {
       setErr(errorText(ex));
@@ -48,14 +48,14 @@ export default function Compte() {
     <div>
       <h1>Mon compte</h1>
       <div className="card">
-        <p>Connecte en tant que <b>{user.username}</b> (role : {user.role}).</p>
+        <p>Connecté en tant que <b>{user.username}</b> (rôle : {user.role}).</p>
         <h2>Changer le mot de passe</h2>
         <MessageErreur>{err}</MessageErreur>
         {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
         <div role="status">{msg && <p className="muted">{msg}</p>}</div>
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
           <label>Mot de passe actuel<input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} required /></label>
-          <label>Nouveau mot de passe (12 caracteres minimum)<input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required /></label>
+          <label>Nouveau mot de passe (12 caractères minimum)<input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required /></label>
           <label>Confirmation<input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={12} required /></label>
           <div><button type="submit">Enregistrer</button></div>
         </form>

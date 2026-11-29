@@ -23,10 +23,10 @@ test("Tickets : creer un ticket interne, voir sa fiche puis le retrouver dans la
 
   const saisie = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Nouveau ticket" }) });
   await expect(saisie.getByLabel("Nature").locator("option")).not.toHaveCount(0);
-  await saisie.getByLabel("Criticite").selectOption({ index: 1 });
+  await saisie.getByLabel("Criticité").selectOption({ index: 1 });
   await saisie.getByLabel("Titre").fill(TITRE);
   await saisie.getByLabel("Description").fill("Donnee fictive de test : l'ecran du poste scintille au demarrage.");
-  await saisie.getByRole("button", { name: "Creer le ticket" }).click();
+  await saisie.getByRole("button", { name: "Créer le ticket" }).click();
 
   // La creation ouvre directement la fiche du ticket.
   await expect(page).toHaveURL(/\/tickets\/\d+$/);
@@ -38,6 +38,6 @@ test("Tickets : creer un ticket interne, voir sa fiche puis le retrouver dans la
 
   // Retour a la liste : le ticket se retrouve par sa reference.
   await page.getByRole("link", { name: "Retour aux tickets" }).click();
-  await page.getByPlaceholder("Rechercher ref, titre, salarie...").fill(reference);
+  await page.getByPlaceholder("Rechercher ref, titre, salarié...").fill(reference);
   await expect(page.getByRole("link", { name: TITRE })).toBeVisible();
 });

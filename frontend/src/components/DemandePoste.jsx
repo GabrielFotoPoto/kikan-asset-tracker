@@ -44,8 +44,8 @@ export default function DemandePoste({ postes, onClose }) {
 
   const existant = posteExistant(postes, libelle);
   const doublon = !existant && demandeEnAttente(miennes, libelle);
-  const blocage = existant ? `Ce poste existe deja : ${existant.libelle} (${existant.code}).`
-    : doublon ? "Une demande est deja en attente pour ce libelle." : null;
+  const blocage = existant ? `Ce poste existe déjà : ${existant.libelle} (${existant.code}).`
+    : doublon ? "Une demande est déjà en attente pour ce libellé." : null;
 
   const envoyer = async (e) => {
     e.preventDefault();
@@ -61,7 +61,7 @@ export default function DemandePoste({ postes, onClose }) {
   const annuler = async (d) => {
     const ok = await confirm({
       title: "Annuler cette demande ?",
-      message: `La demande « ${d.libelle_propose} » sera retiree : l'informatique ne la traitera pas.`,
+      message: `La demande « ${d.libelle_propose} » sera retirée : l'informatique ne la traitera pas.`,
       confirmLabel: "Oui, annuler ma demande",
       danger: true,
     });
@@ -79,22 +79,22 @@ export default function DemandePoste({ postes, onClose }) {
       <form onSubmit={envoyer}>
         <h2 id="demande-poste-titre">Demander un nouveau poste</h2>
         {envoyee && (
-          <p role="status" className="ok-msg">Demande envoyee : « {envoyee} ». Elle est en attente de validation par l'informatique.</p>
+          <p role="status" className="ok-msg">Demande envoyée : « {envoyee} ». Elle est en attente de validation par l'informatique.</p>
         )}
-        <label>Libelle propose
+        <label>Libellé proposé
           <input value={libelle} maxLength={MAX_LIBELLE} required autoFocus aria-invalid={!!blocage}
                  onChange={(e) => { setLibelle(e.target.value); setEnvoyee(null); }} />
         </label>
         {blocage && <p className="err" role="alert">{blocage}</p>}
-        <label>Motif (facultatif, 200 caracteres au plus)
+        <label>Motif (facultatif, 200 caractères au plus)
           <textarea value={motif} maxLength={MAX_MOTIF} rows={3} aria-describedby="demande-poste-aide"
                     onChange={(e) => setMotif(e.target.value)} />
           <span className="muted" aria-live="polite">{compteurMotif(motif)}</span>
         </label>
         <p id="demande-poste-aide" className="muted">{AVERTISSEMENT_MOTIF}</p>
         <p className="muted">
-          La demande n'ajoute rien a la liste : le poste apparaitra apres validation par l'informatique.
-          En attendant, la fiche peut etre enregistree sans poste.
+          La demande n'ajoute rien à la liste : le poste apparaîtra après validation par l'informatique.
+          En attendant, la fiche peut être enregistrée sans poste.
         </p>
         {err && <p className="err" role="alert">{err}</p>}
         <div className="row">
@@ -104,7 +104,7 @@ export default function DemandePoste({ postes, onClose }) {
         <h3 style={{ marginBottom: 0 }}>Vos demandes</h3>
         {miennes.length === 0 ? <p className="muted">Aucune demande.</p> : (
           <table>
-            <thead><tr><th>Libelle</th><th>Statut</th><th>Le</th><th>Commentaire</th><th><span className="visually-hidden">Action</span></th></tr></thead>
+            <thead><tr><th>Libellé</th><th>Statut</th><th>Le</th><th>Commentaire</th><th><span className="visually-hidden">Action</span></th></tr></thead>
             <tbody>
               {miennes.map((d) => (
                 <tr key={d.id}>

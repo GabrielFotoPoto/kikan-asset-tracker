@@ -37,29 +37,29 @@ test("Remise : creer l'affectation, signer a la souris, telecharger le PDF scell
   await apiPost(page.request, "/assets", { identifiant_interne: `E2E-TEL-${PASSAGE}`, type: "Smartphone", marque: "Samsung", modele: "Galaxy A55", numero_serie: SERIE, statut: "stock" });
 
   await page.goto("/remises");
-  await expect(page.getByRole("heading", { name: "Remises de materiel" })).toBeVisible();
-  await page.getByRole("combobox", { name: /^Salarie/ }).selectOption({ label: `Alex ${NOM}` });
-  await page.getByLabel("Rechercher dans le materiel en stock").fill(SERIE);
+  await expect(page.getByRole("heading", { name: "Remises de matériel" })).toBeVisible();
+  await page.getByRole("combobox", { name: /^Salarié/ }).selectOption({ label: `Alex ${NOM}` });
+  await page.getByLabel("Rechercher dans le matériel en stock").fill(SERIE);
   await page.getByRole("checkbox", { name: SERIE }).check();
-  await page.getByRole("button", { name: "Creer l'affectation" }).click();
+  await page.getByRole("button", { name: "Créer l'affectation" }).click();
 
   const ligne = page.getByRole("row").filter({ hasText: `Alex ${NOM}` });
-  await expect(ligne).toContainText("non signee");
+  await expect(ligne).toContainText("non signée");
   await ligne.getByRole("button", { name: "Signer" }).click();
 
   await expect(page).toHaveURL(/\/signer\/remise\/\d+$/);
   await expect(page.getByRole("heading", { name: `Alex ${NOM}` })).toBeVisible();
   const valider = page.getByRole("button", { name: "Valider et signer" });
   await expect(valider).toBeDisabled();  // ni consentement ni signature
-  await page.getByRole("checkbox", { name: /Je reconnais avoir recu le materiel/ }).check();
+  await page.getByRole("checkbox", { name: /Je reconnais avoir reçu le matériel/ }).check();
   await signerALaSouris(page);
   await expect(valider).toBeEnabled();
   await valider.click();
 
-  await expect(page.getByRole("heading", { name: "Document signe et scelle" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Document signé et scellé" })).toBeVisible({ timeout: 30_000 });
   const [telechargement] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Telecharger le PDF scelle" }).click(),
+    page.getByRole("button", { name: "Télécharger le PDF scellé" }).click(),
   ]);
   const pdf = (await readFile(await telechargement.path())).toString("latin1");
   expect(pdf.startsWith("%PDF-"), "fichier PDF").toBeTruthy();

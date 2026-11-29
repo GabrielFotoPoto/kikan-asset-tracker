@@ -76,12 +76,12 @@ export function PaletteProvider({ children }) {
   const groupes = useMemo(() => {
     const terme = saisie.trim();
     const g = [];
-    const nomActif = (a) => `${a.marque || ""} ${a.modele || ""}`.trim() || a.type || a.numero_serie || a.identifiant_interne || "Materiel";
+    const nomActif = (a) => `${a.marque || ""} ${a.modele || ""}`.trim() || a.type || a.numero_serie || a.identifiant_interne || "Matériel";
     if (serveur.materiel.length) {
-      g.push({ label: "Materiel", items: serveur.materiel.map((a) => ({
+      g.push({ label: "Matériel", items: serveur.materiel.map((a) => ({
         cle: "m" + a.id, titre: nomActif(a),
-        sous: [a.numero_serie && `N de serie ${a.numero_serie}`, a.statut].filter(Boolean).join(" - "),
-        indice: "Ouvre Materiel", vers: `/materiel?asset=${a.id}` })) });
+        sous: [a.numero_serie && `N de série ${a.numero_serie}`, a.statut].filter(Boolean).join(" - "),
+        indice: "Ouvre Matériel", vers: `/materiel?asset=${a.id}` })) });
     }
     if (serveur.utilisateurs.length) {
       g.push({ label: "Utilisateurs", items: serveur.utilisateurs.map((u) => ({
@@ -99,7 +99,7 @@ export function PaletteProvider({ children }) {
       ...SECTIONS.flatMap((s) => s.items.map((i) => ({ ...i, section: s.label }))).filter((i) => visible(i, user.role)),
       { to: "/compte", label: "Mon compte", section: "" }]
       .filter((p) => !terme || correspond(terme, `${p.label} ${p.section}`)).slice(0, 6);
-    if (pages.length) g.push({ label: "Pages", items: pages.map((p) => ({ cle: "p" + p.to, titre: p.label, sous: p.section, indice: "Aller a", vers: p.to })) });
+    if (pages.length) g.push({ label: "Pages", items: pages.map((p) => ({ cle: "p" + p.to, titre: p.label, sous: p.section, indice: "Aller à", vers: p.to })) });
     const actions = ACTIONS.filter((a) => canWrite(user.role, a.droit) && (!terme || correspond(terme, a.label)));
     if (actions.length) g.push({ label: "Actions", items: actions.map((a) => ({ cle: "a" + a.to + a.label, titre: a.label, sous: "", indice: "Action", vers: a.to })) });
     return g;
@@ -129,11 +129,11 @@ export function PaletteProvider({ children }) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <input ref={champRef} type="text" role="combobox" aria-label="Rechercher dans Kikan" aria-expanded="true" aria-controls="pal-liste"
                    aria-activedescendant={aplati.length ? "pal-opt-" + actif : undefined} autoComplete="off" spellCheck="false"
-                   placeholder="Materiel, salarie, page ou action" value={saisie}
+                   placeholder="Matériel, salarié, page ou action" value={saisie}
                    onChange={(e) => setSaisie(e.target.value)} onKeyDown={surChamp} />
-            <kbd>Echap</kbd>
+            <kbd>Échap</kbd>
           </div>
-          <div id="pal-liste" role="listbox" aria-label="Resultats" className="palette-liste">
+          <div id="pal-liste" role="listbox" aria-label="Résultats" className="palette-liste">
             {groupes.map((g) => (
               <div key={g.label} role="group" aria-label={g.label}>
                 <div className="palette-groupe">{g.label}</div>
@@ -151,12 +151,12 @@ export function PaletteProvider({ children }) {
                 })}
               </div>
             ))}
-            {!aplati.length && <div className="palette-vide">{`Aucun resultat pour « ${saisie.trim()} »`}</div>}
+            {!aplati.length && <div className="palette-vide">{`Aucun résultat pour « ${saisie.trim()} »`}</div>}
           </div>
           <div className="palette-pied">
             <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> naviguer</span>
-            <span><kbd>Entree</kbd> ouvrir</span>
-            {user.role !== "informatique" && <span className="palette-portee">Limite a votre perimetre d'entites</span>}
+            <span><kbd>Entrée</kbd> ouvrir</span>
+            {user.role !== "informatique" && <span className="palette-portee">Limité à votre périmètre d'entités</span>}
           </div>
         </dialog>
       )}

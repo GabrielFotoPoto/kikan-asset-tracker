@@ -24,9 +24,9 @@ import { trierDeparts } from "./departs.js";
 test("trierDeparts filtre uniquement en_depart et sorti sans muter l'entree", () => {
   const input = [
     { id: 1, nom: "Actif", prenom: "A", statut: "actif", date_sortie: null },
-    { id: 2, nom: "Prevu", prenom: "B", statut: "prevu", date_sortie: null },
+    { id: 2, nom: "Prévu", prenom: "B", statut: "prevu", date_sortie: null },
     { id: 3, nom: "Sorti", prenom: "C", statut: "sorti", date_sortie: "2026-10-01" },
-    { id: 4, nom: "Depart", prenom: "D", statut: "en_depart", date_sortie: "2026-12-01" },
+    { id: 4, nom: "Départ", prenom: "D", statut: "en_depart", date_sortie: "2026-12-01" },
   ];
   const res = trierDeparts(input);
   assert.deepEqual(res.map((u) => u.id), [4, 3]);
@@ -37,7 +37,7 @@ test("trierDeparts trie en_depart par date croissante et sorti par date decroiss
   const input = [
     { id: 1, nom: "Ancien", prenom: "A", statut: "sorti", date_sortie: "2026-01-15" },
     { id: 2, nom: "SansDateSorti", prenom: "B", statut: "sorti", date_sortie: null },
-    { id: 3, nom: "Recent", prenom: "C", statut: "sorti", date_sortie: "2026-11-10" },
+    { id: 3, nom: "Récent", prenom: "C", statut: "sorti", date_sortie: "2026-11-10" },
     { id: 4, nom: "Lointain", prenom: "D", statut: "en_depart", date_sortie: "2026-12-20" },
     { id: 5, nom: "SansDateDepart", prenom: "E", statut: "en_depart", date_sortie: null },
     { id: 6, nom: "Proche", prenom: "F", statut: "en_depart", date_sortie: "2026-11-30" },

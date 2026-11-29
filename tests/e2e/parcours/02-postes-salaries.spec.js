@@ -21,12 +21,12 @@ test.describe.configure({ mode: "serial" });
 
 test("Parametrage > Postes : ajouter un poste", async ({ page }) => {
   await page.goto("/parametres");
-  await expect(page.getByRole("heading", { name: "Parametrage" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Paramétrage" })).toBeVisible();
   await page.getByRole("button", { name: "Postes", exact: true }).click();
 
   const ajout = page.locator("form").filter({ has: page.getByPlaceholder("Ex. Agent de silo") });
-  await ajout.getByLabel("Libelle").fill(POSTE);
-  await expect(ajout.getByLabel("Code (propose")).not.toHaveValue("");  // code propose a partir du libelle
+  await ajout.getByLabel("Libellé").fill(POSTE);
+  await expect(ajout.getByLabel("Code (proposé")).not.toHaveValue("");  // code propose a partir du libelle
   await ajout.getByRole("button", { name: "Ajouter" }).click();
 
   await expect(page.getByRole("row").filter({ hasText: POSTE })).toBeVisible();
@@ -40,12 +40,12 @@ test("Utilisateurs : creer un salarie avec ce poste puis le retrouver", async ({
   const fiche = page.locator("form").filter({ has: page.getByLabel("Matricule") });
   await fiche.getByLabel("Matricule").fill(`E2E-${PASSAGE}`);
   await fiche.getByLabel("Nom", { exact: true }).fill(NOM);
-  await fiche.getByLabel("Prenom").fill("Camille");
+  await fiche.getByLabel("Prénom").fill("Camille");
   await fiche.getByLabel("E-mail").fill(`camille.${PASSAGE.toLowerCase()}@exemple.test`);
   await fiche.getByLabel("Poste", { exact: true }).selectOption({ label: POSTE });
   await fiche.getByRole("button", { name: "Ajouter" }).click();
 
-  await page.getByPlaceholder("Rechercher nom / prenom / matricule").fill(NOM);
+  await page.getByPlaceholder("Rechercher nom / prénom / matricule").fill(NOM);
   const ligne = page.getByRole("row").filter({ hasText: NOM });
   await expect(ligne).toHaveCount(1);
   await expect(ligne).toContainText("Camille");
@@ -61,7 +61,7 @@ test("Demande de poste : le demandeur annule sa demande en attente, apres confir
   await page.goto("/utilisateurs");
   await page.getByRole("button", { name: "Demander un nouveau poste" }).click();
   const fenetre = page.getByRole("dialog", { name: "Demander un nouveau poste" });
-  await fenetre.getByLabel("Libelle propose").fill(libelle);
+  await fenetre.getByLabel("Libellé proposé").fill(libelle);
   await fenetre.getByRole("button", { name: "Envoyer la demande" }).click();
   const ligne = fenetre.getByRole("row").filter({ hasText: libelle });
   await expect(ligne).toContainText("en attente");
@@ -69,7 +69,7 @@ test("Demande de poste : le demandeur annule sa demande en attente, apres confir
   await ligne.getByRole("button", { name: `Annuler ma demande : ${libelle}` }).click();
   const confirmation = page.getByRole("alertdialog", { name: "Annuler cette demande ?" });
   await confirmation.getByRole("button", { name: "Oui, annuler ma demande" }).click();
-  await expect(ligne).toContainText("annulee");
+  await expect(ligne).toContainText("annulée");
   await expect(ligne.getByRole("button", { name: /Annuler ma demande/ })).toHaveCount(0);
   const miennes = await apiGet(page.request, "/postes/demandes/miennes");
   expect(miennes.find((d) => d.libelle_propose === libelle)?.statut, "annulee cote serveur").toBe("annulee");

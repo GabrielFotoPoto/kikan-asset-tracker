@@ -37,12 +37,12 @@ export function Empty({ title, hint, children }) {
   );
 }
 
-export function ErrorState({ title = "Impossible de charger les donnees", message, onRetry }) {
+export function ErrorState({ title = "Impossible de charger les données", message, onRetry }) {
   return (
     <div role="alert" className="state-error">
       <strong>{title}</strong>
       {message && <span>{message}</span>}
-      {onRetry && <div><button type="button" onClick={onRetry}>Reessayer</button></div>}
+      {onRetry && <div><button type="button" onClick={onRetry}>Réessayer</button></div>}
     </div>
   );
 }

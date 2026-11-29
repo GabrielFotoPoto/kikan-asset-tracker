@@ -25,23 +25,23 @@ export const ACCUEIL = { to: "/", label: "Tableau de bord" };
 
 // Confirmations proposees par un assistant (lot 0c-2) : entree en tete, seulement si le compte a une demande en attente ou
 // une delegation active (voir aValiderVisible dans confirmations.js).
-export const A_VALIDER = { to: "/a-valider", label: "A valider" };
+export const A_VALIDER = { to: "/a-valider", label: "À valider" };
 
 export const SECTIONS = [
   { id: "support", label: "Support", items: [
     { to: "/tickets", label: "Tickets", roles: IT, badge: "tickets" },
   ] },
   { id: "parc", label: "Parc", items: [
-    { to: "/materiel", label: "Materiel" },
+    { to: "/materiel", label: "Matériel" },
     { to: "/besoins", label: "Besoins", badge: "besoins" },
     { to: "/renouvellements", label: "Renouvellements", roles: IT, badge: "retard", alerte: true },
-    { to: "/previsions", label: "Previsions" },
+    { to: "/previsions", label: "Prévisions" },
   ] },
   { id: "personnes", label: "Personnes", items: [
     { to: "/utilisateurs", label: "Utilisateurs" },
-    { to: "/entites", label: "Entites" },
-    { to: "/acces", label: "Acces applicatifs" },
-    { to: "/revues", label: "Revue des acces", badge: "anomalies", alerte: true },
+    { to: "/entites", label: "Entités" },
+    { to: "/acces", label: "Accès applicatifs" },
+    { to: "/revues", label: "Revue des accès", badge: "anomalies", alerte: true },
   ] },
   { id: "cycle", label: "Cycle de vie", items: [
     { to: "/remises", label: "Remises" },
@@ -55,7 +55,7 @@ export const SECTIONS = [
   { id: "admin", label: "Administration", replie: true, items: [
     { to: "/rgpd", label: "RGPD", roles: IT },
     { to: "/import", label: "Import", roles: IT },
-    { to: "/parametres", label: "Parametrage", roles: IT },
+    { to: "/parametres", label: "Paramétrage", roles: IT },
     { to: "/comptes", label: "Comptes", roles: IT },
     { to: "/stockage", label: "Stockage", roles: IT },
     { to: "/sauvegarde", label: "Sauvegarde", roles: IT },
@@ -79,12 +79,12 @@ export function sectionDe(pathname) {
 const AUTRES = [
   ["/signer", [{ label: "Cycle de vie" }, { label: "Remises", to: "/remises" }, { label: "Signature" }]],
   ["/renouveler", [{ label: "Parc" }, { label: "Renouvellements", to: "/renouvellements" }, { label: "Renouveler" }]],
-  ["/arrivee", [{ label: "Personnes" }, { label: "Utilisateurs", to: "/utilisateurs" }, { label: "Parcours d'arrivee" }]],
-  ["/depart", [{ label: "Cycle de vie" }, { label: "Sorties", to: "/sorties" }, { label: "Parcours de depart" }]],
-  ["/a-valider", [{ label: "A valider" }]],
-  ["/confirmations", [{ label: "A valider", to: "/a-valider" }, { label: "Confirmation" }]],
+  ["/arrivee", [{ label: "Personnes" }, { label: "Utilisateurs", to: "/utilisateurs" }, { label: "Parcours d'arrivée" }]],
+  ["/depart", [{ label: "Cycle de vie" }, { label: "Sorties", to: "/sorties" }, { label: "Parcours de départ" }]],
+  ["/a-valider", [{ label: "À valider" }]],
+  ["/confirmations", [{ label: "À valider", to: "/a-valider" }, { label: "Confirmation" }]],
   ["/compte", [{ label: "Mon compte" }]],
-  ["/a-propos", [{ label: "A propos" }]],
+  ["/a-propos", [{ label: "À propos" }]],
 ];
 
 export function fil(pathname) {
@@ -100,7 +100,7 @@ const TITRES_HORS_FIL = [
   ["/tickets/", "Fiche ticket"],
   ["/mes-tickets/", "Mon ticket"],
   ["/mes-tickets", "Mes tickets"],
-  ["/mon-materiel", "Mon materiel"],
+  ["/mon-materiel", "Mon matériel"],
 ];
 
 export function titreDocument(pathname) {
@@ -111,10 +111,10 @@ export function titreDocument(pathname) {
 
 // Actions proposees par la palette ; droit = domaine d'ecriture a avoir (voir canWrite dans auth.jsx).
 export const ACTIONS = [
-  { label: "Creer un ticket", to: "/tickets?nouveau=1", droit: "tickets" },
-  { label: "Ajouter du materiel", to: "/materiel", droit: "materiel" },
-  { label: "Ajouter un salarie", to: "/utilisateurs", droit: "users" },
-  { label: "Creer une remise", to: "/remises", droit: "remises" },
-  { label: "Declarer un depart", to: "/sorties", droit: "users" },
+  { label: "Créer un ticket", to: "/tickets?nouveau=1", droit: "tickets" },
+  { label: "Ajouter du matériel", to: "/materiel", droit: "materiel" },
+  { label: "Ajouter un salarié", to: "/utilisateurs", droit: "users" },
+  { label: "Créer une remise", to: "/remises", droit: "remises" },
+  { label: "Déclarer un départ", to: "/sorties", droit: "users" },
   { label: "Importer un fichier", to: "/import", droit: "import" },
 ];

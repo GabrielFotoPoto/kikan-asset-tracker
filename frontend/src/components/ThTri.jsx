@@ -25,7 +25,7 @@ export default function ThTri({ cle, children, tri, sens, onTri }) {
   return (
     <th aria-sort={actif ? (descend ? "descending" : "ascending") : "none"}>
       <button type="button" className="th-tri" onClick={() => onTri(cle)}
-              title={actif ? (descend ? "Tri decroissant : cliquer pour revenir a l'ordre par defaut" : "Tri croissant : cliquer pour inverser") : "Trier par cette colonne"}>
+              title={actif ? (descend ? "Tri décroissant : cliquer pour revenir à l'ordre par défaut" : "Tri croissant : cliquer pour inverser") : "Trier par cette colonne"}>
         {children}
         <span className="th-fleche" aria-hidden="true">{actif ? (descend ? "▼" : "▲") : "⇕"}</span>
       </button>
