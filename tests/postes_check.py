@@ -514,6 +514,45 @@ show("aucun e-mail pour une demande faite par un jeton, ni pour un compte sans a
 show("/v1 : le jeton lit le refus et le commentaire", s == 200 and r.get("statut") == "refusee"
      and r.get("commentaire") == "Utiliser ZZPO Conducteur d'engins" and r.get("traite_le"), (s, r))
 
+print("== Profils de jetons : un LLM par profil (RH, DSI), validation toujours humaine ==")
+from app.apitoken import DROITS  # noqa: E402
+from app.openapi_v1 import texte_v1  # noqa: E402
+show("aucun droit de jeton ne permet de valider une demande de poste", "postes_demande" in DROITS
+     and not any("valid" in d or "accept" in d for d in DROITS), DROITS)
+chemins_v1 = json.loads(texte_v1())["paths"]
+show("contrat /v1 : aucune route d'acceptation ni de refus de demande", not any(("accepter" in c or "refuser" in c) for c in chemins_v1),
+     sorted(c for c in chemins_v1 if "postes" in c))
+PROFIL_RH = jeton("ZZPO profil RH", ["postes_demande", "referentiels_lecture"])
+PROFIL_DSI = jeton("ZZPO profil DSI", list(DROITS))
+show("jetons de profil crees (RH : 2 droits ; DSI : tous les droits)", bool(PROFIL_RH and PROFIL_DSI))
+s, r = j("GET", "/v1/me", token=PROFIL_RH)
+show("profil RH : exactement postes_demande et referentiels_lecture", s == 200 and sorted(r.get("droits", [])) == ["postes_demande", "referentiels_lecture"], r)
+s, r = j("GET", "/v1/referentiels/postes", token=PROFIL_RH)
+show("profil RH : lit le referentiel des postes (200)", s == 200, s)
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO Profil RH", "motif": "Nouvelle activite"}, PROFIL_RH)
+D_PROFIL = r.get("id") if isinstance(r, dict) else None
+show("profil RH : demande un poste (202)", s == 202 and D_PROFIL, (s, r))
+show("profil RH : relit sa demande (200)", j("GET", f"/v1/referentiels/postes/demandes/{D_PROFIL}", token=PROFIL_RH)[0] == 200)
+for methode, chemin, corps in (("GET", "/v1/users", None), ("PUT", "/v1/users/ZZPO-PROFIL", {"nom": "Fictif", "prenom": "ZZPO"}),
+                               ("POST", "/v1/users/_batch", {"items": [{"id_externe": "ZZPO-P2", "nom": "F", "prenom": "ZZPO"}]}),
+                               ("GET", "/v1/assets", None), ("PUT", "/v1/assets/ZZPO-PROFIL", {"type": "ZZPO portable"}),
+                               ("GET", "/v1/tickets", None)):
+    s, r = j(methode, chemin, corps, PROFIL_RH)
+    show(f"profil RH : {methode} {chemin} refuse (403), rien d'autre que demander et lire", s == 403, (s, r))
+show("profil RH : aucune ecriture de salarie", not sql("SELECT 1 FROM users WHERE matricule LIKE 'ZZPO-P%'"))
+for nom, tok in (("profil RH", PROFIL_RH), ("profil DSI (tous les droits)", PROFIL_DSI)):
+    for action, corps in (("accepter", {"libelle": "ZZPO Profil RH"}), ("refuser", {"commentaire": "non"})):
+        s, r = j("POST", f"/parametres/postes/demandes/{D_PROFIL}/{action}", corps, tok)
+        show(f"{nom} : jamais de validation ({action} refuse, 401)", s == 401, (s, r))
+        s, r = j("POST", f"/v1/referentiels/postes/demandes/{D_PROFIL}/{action}", corps, tok)
+        show(f"{nom} : aucune route /v1 pour {action} (404 ou 405)", s in (404, 405), (s, r))
+    show(f"{nom} : liste des demandes a traiter refusee (401)", j("GET", "/parametres/postes/demandes", token=tok)[0] == 401)
+statut = sql("SELECT statut, traite_par_account_id FROM poste_demandes WHERE id = :i", i=D_PROFIL)
+show("la demande reste en attente, sans validateur, apres toutes les tentatives des jetons", statut == [("en_attente", None)], statut)
+show("aucun poste cree par un jeton", poste("ZZPO-PROFIL-RH") is None)
+s, r = j("POST", f"/parametres/postes/demandes/{D_PROFIL}/refuser", {"commentaire": "Validation humaine"}, ADM)
+show("un humain du role informatique la traite (200)", s == 200 and r.get("statut") == "refusee", (s, r))
+
 print("== Prevenir le demandeur ==")
 s, r = j("GET", "/postes/demandes/miennes", token=RH)
 mienne = next((d for d in r if d["id"] == D_RH), {}) if s == 200 else {}
