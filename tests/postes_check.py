@@ -260,5 +260,97 @@ show("poste desactive absent du referentiel", s == 200 and "ZZPO-CARISTE" not in
 SANS = jeton("ZZPO jeton sans droit", ["users_lecture"])
 show("sans referentiels_lecture : 403", call("GET", "/v1/referentiels/postes", token=SANS)[0] == 403)
 
+print("== Fiche salarie (interface) : liste fermee ==")
+s, liste = j("GET", "/postes", token=RH)
+show("rh : liste des postes pour la fiche (code, libelle, alias, actif ; sans nombre de salaries)", s == 200 and liste
+     and all(set(x) == {"code", "libelle", "alias", "actif"} for x in liste), (s, liste[:1] if isinstance(liste, list) else liste))
+show("lecture : liste des postes lisible (200)", j("GET", "/postes", token=LECT)[0] == 200)
+show("sans session : 401", j("GET", "/postes")[0] == 401)
+s, u4 = j("POST", "/users", {"nom": "Fictif4", "prenom": "ZZPO", "matricule": "ZZPO-4", "code_poste": "ZZPO-AGENT-DE-SILO"}, RH)
+show("rh : creation avec un poste actif (201)", s == 201 and u4.get("code_poste") == "ZZPO-AGENT-DE-SILO", (s, u4))
+s, r = j("POST", "/users", {"nom": "Fictif5", "prenom": "ZZPO", "matricule": "ZZPO-5", "code_poste": "zzpo-silo"}, RH)
+show("ancien code (alias) accepte et enregistre sous le code actuel", s == 201 and r.get("code_poste") == "ZZPO-AGENT-DE-SILO", (s, r))
+s, r = j("POST", "/users", {"nom": "Fictif6", "prenom": "ZZPO", "matricule": "ZZPO-6", "code_poste": "ZZPO-INCONNU"}, RH)
+show("code inconnu : 422, aucune fiche creee", s == 422 and not sql("SELECT 1 FROM users WHERE matricule = 'ZZPO-6'"), (s, r))
+s, r = j("POST", "/users", {"nom": "Fictif6", "prenom": "ZZPO", "matricule": "ZZPO-6", "code_poste": "ZZPO-CARISTE"}, RH)
+show("poste desactive : 422 pour une nouvelle fiche", s == 422, (s, r))
+s, r = j("POST", "/users", {"nom": "Fictif6", "prenom": "ZZPO", "matricule": "ZZPO-6", "code_poste": "ZZPO" + chr(0) + "X"}, RH)
+show("code avec caractere de controle : 422", s == 422, (s, r))
+s, r = j("POST", "/users", {"nom": "Fictif6", "prenom": "ZZPO", "matricule": "ZZPO-6", "code_poste": "Z" * 101}, RH)
+show("code de 101 caracteres : 422", s == 422, (s, r))
+s, r = j("POST", "/users", {"nom": "Fictif7", "prenom": "ZZPO", "matricule": "ZZPO-7", "code_poste": "ZZPO-AGENT-DE-SILO"}, LECT)
+show("lecture : ecriture refusee (403)", s == 403, (s, r))
+base = {k: u4[k] for k in ("matricule", "nom", "prenom", "entite_id", "email", "service", "statut", "date_arrivee", "date_sortie", "acronyme")}
+s, r = j("PUT", f"/users/{u4['id']}", {**base, "code_poste": None}, RH)
+show("modification : retrait du poste (aucun poste)", s == 200 and r.get("code_poste") is None, (s, r))
+s, r = j("PUT", f"/users/{u4['id']}", {**base, "code_poste": "ZZPO-CONDUCTEUR"}, RH)
+show("modification : nouveau poste actif", s == 200 and r.get("code_poste") == "ZZPO-CONDUCTEUR", (s, r))
+j("PUT", f"/parametres/postes/{cond['id']}", {"libelle": cond["libelle"], "alias": [], "actif": False}, ADM)
+s, r = j("PUT", f"/users/{u4['id']}", {**base, "nom": "Fictif4b", "code_poste": "ZZPO-CONDUCTEUR"}, RH)
+show("poste desactive depuis : la fiche le garde quand on l'enregistre (200)", s == 200 and r.get("code_poste") == "ZZPO-CONDUCTEUR", (s, r))
+s, r = j("GET", f"/users/{u4['id']}", token=LECT)
+show("lecture : poste visible sur la fiche", s == 200 and r.get("code_poste") == "ZZPO-CONDUCTEUR", (s, r))
+j("PUT", f"/parametres/postes/{cond['id']}", {"libelle": cond["libelle"], "alias": [], "actif": True}, ADM)
+
+print("== /v1 : code_poste en ecriture et en lecture ==")
+STRICT = jeton("ZZPO jeton strict", ["users_ecriture", "users_lecture"])
+SOUPLE = jeton("ZZPO jeton souple", ["users_ecriture", "users_lecture"])
+sql("UPDATE api_tokens SET mode_strict = (nom = 'ZZPO jeton strict') WHERE nom LIKE 'ZZPO jeton s%'")
+
+
+def salarie_v1(tok, ext, code_poste, dry_run=False, **kw):
+    corps = {"nom": "Fictif" + ext[-2:], "prenom": "ZZPO", "matricule": "ZZPO-" + ext, "code_poste": code_poste, **kw}
+    return j("PUT", f"/v1/users/{ext}" + ("?dry_run=true" if dry_run else ""), corps, tok)
+
+
+s, r = salarie_v1(STRICT, "V1-01", "ZZPO-INCONNU")
+show("strict : code_poste inconnu -> resultat refuse, message hors referentiel", s == 200 and r.get("resultat") == "refuse"
+     and r.get("message") == "Valeur hors referentiel : code_poste", (s, r))
+show("strict : rien n'est cree", not sql("SELECT 1 FROM users WHERE matricule = 'ZZPO-V1-01'"))
+j("PUT", f"/parametres/postes/{cariste['id']}", {"libelle": "ZZPO Cariste", "alias": [], "actif": False}, ADM)
+s, r = salarie_v1(STRICT, "V1-02", "ZZPO-CARISTE")
+show("strict : poste desactive -> refuse", s == 200 and r.get("resultat") == "refuse", (s, r))
+s, r = salarie_v1(STRICT, "V1-03", "ZZPO-SILO", dry_run=True)
+show("strict : simulation avec un ancien code -> cree (simule)", s == 200 and r.get("resultat") == "cree" and r.get("id") is None, (s, r))
+s, r = salarie_v1(STRICT, "V1-03", "zzpo-silo")
+code = sql("SELECT code_poste FROM users WHERE matricule = 'ZZPO-V1-03'")
+show("strict : ancien code accepte, enregistre sous le code actuel", s == 200 and r.get("resultat") == "cree"
+     and code == [("ZZPO-AGENT-DE-SILO",)], (s, r, code))
+s, r = salarie_v1(STRICT, "V1-04", "ZZPO Operateur silo")
+code = sql("SELECT code_poste FROM users WHERE matricule = 'ZZPO-V1-04'")
+show("strict : alias (autre nom) accepte", s == 200 and r.get("resultat") == "cree" and code == [("ZZPO-AGENT-DE-SILO",)], (s, r, code))
+s, r = salarie_v1(SOUPLE, "V1-05", "ZZPO-INCONNU")
+code = sql("SELECT code_poste FROM users WHERE matricule = 'ZZPO-V1-05'")
+show("souple : code_poste inconnu ignore (champs_ignores), salarie cree sans poste", s == 200 and r.get("resultat") == "cree"
+     and r.get("champs_ignores") == ["code_poste"] and code == [(None,)], (s, r, code))
+show("souple : aucun poste cree par l'API", not sql("SELECT 1 FROM postes WHERE code = 'ZZPO-INCONNU'"))
+s, r = salarie_v1(SOUPLE, "V1-05", "ZZPO-AGENT-DE-SILO")
+code = sql("SELECT code_poste FROM users WHERE matricule = 'ZZPO-V1-05'")
+show("fiche existante sans poste : le poste est complete (modifie)", s == 200 and r.get("resultat") == "modifie"
+     and code == [("ZZPO-AGENT-DE-SILO",)], (s, r, code))
+s, r = salarie_v1(SOUPLE, "V1-05", "ZZPO-CONDUCTEUR")
+code = sql("SELECT code_poste FROM users WHERE matricule = 'ZZPO-V1-05'")
+show("fiche existante avec un autre poste : jamais d'ecrasement (champs_ignores)", s == 200 and "code_poste" in (r.get("champs_ignores") or [])
+     and code == [("ZZPO-AGENT-DE-SILO",)], (s, r, code))
+s, r = j("POST", "/v1/users/_batch", {"items": [
+    {"id_externe": "V1-06", "nom": "Fictif06", "prenom": "ZZPO", "code_poste": "ZZPO-CONDUCTEUR"},
+    {"id_externe": "V1-07", "nom": "Fictif07", "prenom": "ZZPO", "code_poste": "ZZPO-INCONNU"}]}, STRICT)
+show("lot strict : un element accepte, un refuse", s == 200 and [x["resultat"] for x in r.get("resultats", [])] == ["cree", "refuse"], (s, r))
+s, r = j("PUT", "/v1/users/V1-08", {"nom": "Fictif08", "prenom": "ZZPO", "code_poste": "Z" * 101}, STRICT)
+show("/v1 : code_poste de 101 caracteres -> 422", s == 422, (s, r))
+s, r = j("GET", "/v1/users?limit=500", token=STRICT)
+lus = {u["id_externe"]: u.get("code_poste") for u in (r or []) if u.get("id_externe")} if s == 200 else {}
+show("GET /v1/users expose code_poste", lus.get("V1-03") == "ZZPO-AGENT-DE-SILO" and lus.get("V1-06") == "ZZPO-CONDUCTEUR", lus)
+show("GET /v1/users : champ code_poste present pour chaque salarie", s == 200 and all("code_poste" in u for u in r), s)
+
+print("== RGPD : la purge efface la fiche et son poste ==")
+s, u8 = j("POST", "/users", {"nom": "Fictif8", "prenom": "ZZPO", "matricule": "ZZPO-8", "code_poste": "ZZPO-AGENT-DE-SILO"}, ADM)
+sql("UPDATE users SET statut = 'sorti', date_sortie = CURRENT_DATE - 2000 WHERE id = :i", i=u8["id"])
+avant = poste("ZZPO-AGENT-DE-SILO")["salaries"]
+s, r = j("POST", "/rgpd/purge", {"ids": [u8["id"]]}, ADM)
+show("purge du salarie sorti : 200, 1 salarie", s == 200 and r.get("count") == 1, (s, r))
+show("fiche et poste du salarie effaces (plus aucune ligne)", not sql("SELECT 1 FROM users WHERE id = :i", i=u8["id"]))
+show("le poste reste dans la liste, un salarie de moins", poste("ZZPO-AGENT-DE-SILO")["salaries"] == avant - 1)
+
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

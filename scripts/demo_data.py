@@ -59,6 +59,9 @@ POSTES = [  # libelle, code, alias, actif
     ("Technicien informatique", "TECHNICIEN-INFORMATIQUE", [], True),
     ("Magasinier", "MAGASINIER", [], False),
 ]
+# Poste de chaque salarie de demonstration (en boucle ; None : sans poste). Le poste desactive (Magasinier) n'est pas attribue.
+POSTES_SALARIES = ["COMPTABLE", "AGENT-DE-SILO", "RESPONSABLE-MAINTENANCE", "ASSISTANTE-RH", "CONDUCTEUR-ENGINS", "AGENT-DE-SILO",
+                   "TECHNICIEN-INFORMATIQUE", None, "CONDUCTEUR-ENGINS"]
 APPLICATIONS = [  # nom, description, entites concernees (None = tout le groupe)
     ("ERP Gestion", "ERP de gestion", None), ("Messagerie Microsoft 365", "Messagerie et agenda", None),
     ("VPN", "Acces distant", None), ("CRM Commercial", "Suivi des clients", ["DEMO-NORD", "DEMO-SUD"]),
@@ -281,7 +284,8 @@ def charger():
         arrivee = TODAY + timedelta(days=(5, 12, 25)[i - 40]) if i in PREVUS else TODAY - timedelta(days=200 + (i * 53) % 1100)
         u = need(f"salarie {i}", call("POST", "/users", {
             "matricule": f"DEMO-{i + 1:04d}", "nom": p["nom"], "prenom": p["prenom"], "email": f"{p['prenom'].lower()}.{p['nom'].lower()}{i}@exemple.test",
-            "entite_id": eid[p["ent"]], "service": p["service"], "statut": statut, "date_arrivee": str(arrivee)}, token))
+            "entite_id": eid[p["ent"]], "service": p["service"], "statut": statut, "date_arrivee": str(arrivee),
+            "code_poste": POSTES_SALARIES[i % len(POSTES_SALARIES)]}, token))
         made[i] = u
     log(f"Salaries : {len(made)}")
 

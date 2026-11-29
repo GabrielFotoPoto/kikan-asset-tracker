@@ -39,7 +39,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.2.0"
+API_V1_VERSION = "1.3.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -97,6 +97,7 @@ class UserOut(BaseModel):
     service: str | None
     statut: str = Field(description="Valeurs : " + ", ".join(s.value for s in EmployeeStatus))
     entite_code: str | None
+    code_poste: str | None = Field(description="Code du poste (GET /v1/referentiels/postes), null si aucun")
 
 
 class ResultatElement(BaseModel):
@@ -120,7 +121,7 @@ class NatureOut(BaseModel):
 
 
 class ElementReferentiel(BaseModel):
-    code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, nature, entite_code)")
+    code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, nature, entite_code, code_poste)")
     libelle: str
     alias: list[str] = Field(description="Postes : autres noms du poste et anciens codes ; vide pour les autres types")
 
@@ -212,6 +213,9 @@ class UserIn(BaseModel):
     service: str | None = Field(default=None, max_length=100)
     date_arrivee: date | None = None
     entite_code: str | None = Field(default=None, max_length=100)
+    code_poste: str | None = Field(default=None, max_length=100, description=(
+        "Code d'un poste actif (GET /v1/referentiels/postes) ; un ancien code ou un alias est accepte et enregistre sous le code. "
+        "Inconnu ou desactive : resultat refuse avec un jeton strict, champ ignore (champs_ignores) avec un jeton souple"))
     homonyme: str | None = Field(default=None, pattern="^(lier|creer)$")  # decision si un salarie porte deja ce nom
 
 
@@ -308,7 +312,8 @@ def list_users(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=
     links = {l.kikan_id: l.externe_id for l in session.exec(select(ExternalLink).where(
         ExternalLink.systeme == auth.systeme, ExternalLink.objet == "user")).all()}
     return [{"id": u.id, "id_externe": links.get(u.id), "matricule": u.matricule, "nom": u.nom, "prenom": u.prenom,
-             "email": u.email, "service": u.service, "statut": u.statut.value, "entite_code": ents.get(u.entite_id)} for u in users]
+             "email": u.email, "service": u.service, "statut": u.statut.value, "entite_code": ents.get(u.entite_id),
+             "code_poste": u.code_poste} for u in users]
 
 
 @router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,

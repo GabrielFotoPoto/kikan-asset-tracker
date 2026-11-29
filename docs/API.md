@@ -89,8 +89,8 @@ Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, pu
 
 Chaque jeton a un **mode** :
 
-- **strict** (défaut d'un jeton créé après cette version) : un `service` (salarié) ou un `type` (matériel) qui n'est pas une valeur **active** du référentiel est **refusé** : `resultat: refuse`, `message: "Valeur hors referentiel : service"` (ou `... : type`). Rien n'est écrit, la liste ne change pas, aucune fiche ni aucun lien n'est créé. La casse est ignorée (`compta` retrouve `Compta`, avec la graphie du référentiel), un champ absent ou blanc est accepté. Vaut aussi en simulation (`dry_run`) et pour compléter une fiche déjà liée. Une valeur avec un caractère de contrôle (retour à la ligne, NUL...) ou de plus de 100 caractères ne peut pas figurer dans un référentiel : refusée de la même façon (plus de 100 caractères : `422` dès la validation) ;
-- **souple** (les jetons créés avant cette version, par la migration `0031`, et `mode_strict: false` à la création) : comportement historique, une valeur inconnue est ajoutée à la liste.
+- **strict** (défaut d'un jeton créé après cette version) : un `service` ou un `code_poste` (salarié) ou un `type` (matériel) qui n'est pas une valeur **active** du référentiel est **refusé** : `resultat: refuse`, `message: "Valeur hors referentiel : service"` (ou `... : type`). Rien n'est écrit, la liste ne change pas, aucune fiche ni aucun lien n'est créé. La casse est ignorée (`compta` retrouve `Compta`, avec la graphie du référentiel), un champ absent ou blanc est accepté. Vaut aussi en simulation (`dry_run`) et pour compléter une fiche déjà liée. Une valeur avec un caractère de contrôle (retour à la ligne, NUL...) ou de plus de 100 caractères ne peut pas figurer dans un référentiel : refusée de la même façon (plus de 100 caractères : `422` dès la validation) ;
+- **souple** (les jetons créés avant cette version, par la migration `0031`, et `mode_strict: false` à la création) : comportement historique, une valeur inconnue est ajoutée à la liste. Exception : les **postes** forment une liste fermée, un `code_poste` inconnu est seulement ignoré (`champs_ignores`).
 
 Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integrations/tokens`, `true` par défaut) : dans l'écran *Paramétrage > Intégrations*, boutons radio « Valeurs hors referentiel », **Strict** présélectionné, avec sous chaque choix une phrase qui explique la différence (reprise en infobulle). La liste des jetons affiche le mode dans la colonne **Mode** (pastille `strict` ou `souple`, infobulle explicative).
 
@@ -117,7 +117,9 @@ Le mode se choisit à la création (`mode_strict` dans le corps de `POST /integr
 ### Champs d'un salarié
 
 `matricule`, `nom`, `prenom` (obligatoires pour créer), `email`, `service`, `date_arrivee` (une date future donne le statut
-« prévu »), `entite_code`, `homonyme` (`lier` ou `creer`).
+« prévu »), `entite_code`, `code_poste`, `homonyme` (`lier` ou `creer`).
+
+**`code_poste`** (contrat 1.3.0, lot 0b-2) : code d'un poste **actif** lu dans `GET /v1/referentiels/postes`. Un ancien code, un alias ou le libellé du poste est aussi accepté (sans accents ni casse) et enregistré sous le **code actuel**. Un poste inconnu ou désactivé n'est jamais créé : avec un jeton **strict**, l'élément est refusé (`message: "Valeur hors referentiel : code_poste"`) ; avec un jeton **souple**, le champ est ignoré (`champs_ignores: ["code_poste"]`) et le reste est écrit. Comme les autres champs, il ne remplit qu'une fiche **sans poste** : un poste différent déjà présent n'est jamais écrasé (`champs_ignores`). `GET /v1/users` renvoie `code_poste` (null si aucun). 100 caractères au plus en entrée (un code fait 30 caractères au plus).
 
 ### Unicité et longueurs maximales
 

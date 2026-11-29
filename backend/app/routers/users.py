@@ -23,7 +23,7 @@ from sqlmodel import Session, select
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
-from .. import integration
+from .. import integration, postes
 from ..catalogs import canonical_service
 from ..db import get_session
 from ..docname import acronyme_defaut, assurer_acronyme
@@ -40,6 +40,18 @@ from ..models import (
 )
 from ..scope import Scope, require_in_scope, scope_dep, visible_user
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
+
+class UserSaisie(UserBase):
+    """Fiche saisie dans l'interface : champs du salarie et poste (code de la liste fermee, facultatif)."""
+    code_poste: str | None = Field(default=None, max_length=100)
+
+
+def _poste(session: Session, valeur: str | None, actuel: str | None) -> str | None:
+    try:
+        return postes.code_saisi(session, valeur, actuel)
+    except postes.PosteInvalide as exc:
+        raise HTTPException(422, str(exc)) from exc
+
 
 router = APIRouter(
     prefix="/users", tags=["users"],
@@ -78,11 +90,12 @@ def _check_entite(session: Session, entite_id: int | None) -> None:
 
 
 @router.post("", response_model=User, status_code=201)
-def create_user(data: UserBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def create_user(data: UserSaisie, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     require_in_scope(scope, data.entite_id)
     taken(session, User, User.matricule, data.matricule, None, "Matricule")
     _check_entite(session, data.entite_id)
     data.service = canonical_service(session, data.service)
+    data.code_poste = _poste(session, data.code_poste, None)
     obj = User.model_validate(data)
     assurer_acronyme(obj)
     session.add(obj)
@@ -105,7 +118,7 @@ def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope
 
 @router.put("/{user_id}", response_model=User)
 def update_user(
-    user_id: int, data: UserBase,
+    user_id: int, data: UserSaisie,
     session: Session = Depends(get_session), account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
@@ -114,6 +127,7 @@ def update_user(
     taken(session, User, User.matricule, data.matricule, obj.id, "Matricule")
     _check_entite(session, data.entite_id)
     data.service = canonical_service(session, data.service)
+    data.code_poste = _poste(session, data.code_poste, obj.code_poste)
     new = data.model_dump()
     new["acronyme"] = new["acronyme"] or obj.acronyme or acronyme_defaut(data.prenom, data.nom)
     # Le depart passe par la page Sorties (restitution du materiel) ; un salarie sorti n'est pas reactive.

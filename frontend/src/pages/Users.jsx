@@ -22,6 +22,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
+import { libellePoste, optionsPoste } from "../postes.js";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
@@ -32,14 +33,14 @@ import { useTableau } from "../useTableau.js";
 
 // Le depart (en_depart, sorti) se declare depuis la page Sorties, avec restitution du materiel.
 const STATUTS = ["prevu", "actif"];
-const empty = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
+const empty = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", code_poste: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
 
 // Acronyme propose (comme le serveur) : initiale du prenom + 2 premieres lettres du nom, sans accent.
 const lettres = (v) => (v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
 const acronymePropose = (prenom, nom) => (lettres(prenom).slice(0, 1) + lettres(nom).slice(0, 2)).padEnd(3, "X").slice(0, 3);
 const cle = (v) => (v || "").trim().toLowerCase();
 // Colonnes triables : "nom_tri" (nom puis prenom) et "filiale" sont calculees plus bas. Sans tri choisi : les derniers ajoutes d'abord.
-const COLONNES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"], ["statut", "Statut"], ["date_arrivee", "Arrivee"]];
+const COLONNES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"], ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivee"]];
 
 export default function Users() {
   const { user } = useAuth();
@@ -49,6 +50,8 @@ export default function Users() {
   const [items, setItems] = useState([]);
   const [entites, setEntites] = useState([]);
   const [services, setServices] = useState([]);
+  const [postes, setPostes] = useState([]);           // liste fermee (Parametrage > Postes), desactives compris
+  const [filtrePoste, setFiltrePoste] = useState("");
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
   // ?q= : la palette de recherche mene ici avec le salarie cherche deja filtre.
@@ -66,13 +69,15 @@ export default function Users() {
   useEffect(() => { api.get("/entites").then(setEntites); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
   useEffect(() => { api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
+  useEffect(() => { api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
   useEffect(() => { load(); }, [q]);
 
   const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "-";
   // Tri puis decoupage en pages : seules les lignes de la page affichee sont rendues. La recherche reste faite par le serveur.
   const lignes = useMemo(() => items.map((u) => ({
     ...u, nom_tri: `${u.nom || ""} ${u.prenom || ""}`.trim(), filiale: entites.find((e) => e.id === u.entite_id)?.nom || "",
-  })), [items, entites]);
+    poste: libellePoste(postes, u.code_poste),
+  })), [items, entites, postes]);
   const triees = useMemo(() => (tri ? trier(lignes, tri, sens) : trier(lignes, "id", "desc")), [lignes, tri, sens]);
   const pag = useMemo(() => paginer(triees, page, taille), [triees, page, taille]);
   const locked = editing && ["en_depart", "sorti"].includes(editing.statut);
@@ -81,13 +86,14 @@ export default function Users() {
     setEditing(u);
     setForm({
       matricule: u.matricule || "", acronyme: u.acronyme || "", nom: u.nom, prenom: u.prenom, entite_id: u.entite_id ?? "",
-      service: u.service || "", email: u.email || "", statut: u.statut,
+      service: u.service || "", code_poste: u.code_poste || "", email: u.email || "", statut: u.statut,
       date_arrivee: u.date_arrivee || "", date_sortie: u.date_sortie || "",
     });
+    setFiltrePoste("");
     setErr(null); setMsg(null);
     window.scrollTo({ top: 0 });
   };
-  const cancel = () => { setEditing(null); setForm(empty); setBesoins({}); setErr(null); };
+  const cancel = () => { setEditing(null); setForm(empty); setBesoins({}); setFiltrePoste(""); setErr(null); };
   const toggleBesoin = (t) => setBesoins((cur) => {
     if (t in cur) { const { [t]: _retire, ...reste } = cur; return reste; }
     return { ...cur, [t]: "" };
@@ -104,6 +110,7 @@ export default function Users() {
       matricule: form.matricule || null,
       acronyme: form.acronyme || null,
       service: form.service || null,
+      code_poste: form.code_poste || null,
       email: form.email || null,
     };
     try {
@@ -214,6 +221,21 @@ export default function Users() {
             <Autocomplete value={form.service} items={services} nouveau="Nouveau service"
                           onChange={(v) => setForm({ ...form, service: v })} />
           </label>
+          <div className="champ-poste">
+            <span>Poste</span>
+            {postes.some((p) => p.actif) || form.code_poste ? (
+              <>
+                <input type="search" value={filtrePoste} placeholder="Filtrer (libelle ou alias)" aria-label="Filtrer les postes"
+                       onChange={(e) => setFiltrePoste(e.target.value)} />
+                <select value={form.code_poste} aria-label="Poste" onChange={(e) => setForm({ ...form, code_poste: e.target.value })}>
+                  <option value="">Aucun poste</option>
+                  {optionsPoste(postes, filtrePoste, form.code_poste).map((o) => <option key={o.code} value={o.code}>{o.libelle}</option>)}
+                </select>
+              </>
+            ) : (
+              <select disabled aria-label="Poste"><option>Aucun poste parametre</option></select>
+            )}
+          </div>
           <label>Statut
             <select value={form.statut} disabled={locked} onChange={(e) => setForm({ ...form, statut: e.target.value })}>
               {locked ? <option value={form.statut}>{form.statut}</option> : STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -332,6 +354,7 @@ export default function Users() {
                 <td>{u.prenom} {u.nom}</td>
                 <td>{entiteNom(u.entite_id)}</td>
                 <td>{u.service || "-"}</td>
+                <td>{u.poste}</td>
                 <td><span className="badge">{u.statut}</span></td>
                 <td>{u.date_arrivee || "-"}</td>
                 {writable && (

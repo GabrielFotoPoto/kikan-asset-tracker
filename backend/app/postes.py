@@ -209,6 +209,31 @@ def changer_code(session: Session, poste: Poste, nouveau, salaries_annonces: int
     return changement
 
 
+def resoudre(session: Session, valeur) -> Poste | None:
+    """Poste ACTIF designe par `valeur` : son code, son libelle ou un alias (autre nom, ancien code), sans accents ni casse ;
+    sinon None. Sans ambiguite : ces noms sont uniques parmi les postes actifs (verifier_unicite)."""
+    if not isinstance(valeur, str) or not valeur.strip() or a_controle(valeur) or len(valeur) > MAX_LIBELLE:
+        return None
+    voulu = cle(valeur)
+    for poste in session.exec(select(Poste).where(Poste.actif == True)).all():  # noqa: E712
+        if voulu in noms(poste.code, poste.libelle, poste.alias):
+            return poste
+    return None
+
+
+def code_saisi(session: Session, valeur, actuel: str | None) -> str | None:
+    """Code a enregistrer sur une fiche (interface). Vide : aucun poste. La valeur actuelle reste acceptee meme si le poste
+    a ete desactive depuis ; toute autre valeur doit designer un poste actif (PosteInvalide sinon)."""
+    if valeur is None or (isinstance(valeur, str) and not valeur.strip()):
+        return None
+    if actuel and valeur == actuel:
+        return actuel
+    poste = resoudre(session, valeur)
+    if poste is None:
+        raise PosteInvalide("Poste inconnu ou desactive : choisissez un poste de la liste (Parametrage > Postes)")
+    return poste.code
+
+
 def actifs(session: Session) -> list[Poste]:
     """Postes actifs, dans l'ordre des menus (libelle sans accents ni casse)."""
     rows = session.exec(select(Poste).where(Poste.actif == True)).all()  # noqa: E712

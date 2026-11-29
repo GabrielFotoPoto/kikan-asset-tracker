@@ -35,6 +35,12 @@ router = APIRouter(
     dependencies=[Depends(require_roles("informatique"))],
 )
 
+# Lecture pour la fiche salarie : rh, informatique et lecture (codes et libelles seulement, aucun nombre ni nom de salarie).
+router_lecture = APIRouter(
+    prefix="/postes", tags=["postes"],
+    dependencies=[Depends(require_roles("informatique", "rh", "lecture"))],
+)
+
 # Bornes larges a l'entree (la validation fine, avec un message clair, est dans app/postes.py).
 _TEXTE = 400
 
@@ -77,6 +83,13 @@ def lister(session: Session = Depends(get_session)):
     compte = postes.salaries_par_code(session)
     rows = sorted(session.exec(select(Poste)).all(), key=lambda p: (postes.cle(p.libelle), p.code))
     return [postes.vue(p, compte.get(p.code, 0)) for p in rows]
+
+
+@router_lecture.get("", name="postes_fiche")
+def postes_fiche(session: Session = Depends(get_session)):
+    """Postes pour la fiche salarie : actifs (proposes) et desactives (affiches sur les fiches qui les portent encore)."""
+    rows = sorted(session.exec(select(Poste)).all(), key=lambda p: (postes.cle(p.libelle), p.code))
+    return [{"code": p.code, "libelle": p.libelle, "alias": list(p.alias or []), "actif": p.actif} for p in rows]
 
 
 @router.post("", status_code=201, name="creer_poste")
