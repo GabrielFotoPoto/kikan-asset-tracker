@@ -35,3 +35,18 @@ export function octetsEnBase64(octets) {
   }
   return btoa(binaire);
 }
+
+// Nom propose par le serveur dans Content-Disposition : le nom exact (filename*=UTF-8''..., accents compris) prime sur le repli
+// ASCII (filename="..."), comme dans un navigateur. Null si l'en-tete n'en donne aucun.
+export function nomServi(entete) {
+  const texte = entete || "";
+  const exact = /filename\*=UTF-8''([^;\s]+)/i.exec(texte)?.[1];
+  if (exact) {
+    try {
+      return decodeURIComponent(exact);
+    } catch {
+      // encodage invalide : on garde le repli ASCII
+    }
+  }
+  return /filename="([^"]+)"/.exec(texte)?.[1] || null;
+}

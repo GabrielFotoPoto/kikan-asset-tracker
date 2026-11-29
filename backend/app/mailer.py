@@ -120,6 +120,24 @@ def load_config(session: Session) -> MailConfig:
     )
 
 
+def composer(expediteur: str, destinataires: list[str], subject: str, body: str,
+             attachments: list[tuple[str, str, bytes]] | None = None) -> EmailMessage:
+    """Message pret a envoyer, entierement en 7 bits : objet accentue encode selon la RFC 2047, corps en UTF-8 transporte en
+    quoted-printable (lisible par les relais anciens sans 8BITMIME), noms de pieces jointes selon la RFC 2231."""
+    msg = EmailMessage()
+    try:
+        msg["From"] = expediteur
+        msg["To"] = ", ".join(destinataires)
+        msg["Subject"] = subject
+    except ValueError as exc:  # saut de ligne dans un en-tete : jamais accepte
+        raise MailError("En-tete invalide") from exc
+    msg.set_content(body, charset="utf-8", cte="quoted-printable")
+    for name, mime, data in attachments or []:
+        main, _, sub = mime.partition("/")
+        msg.add_attachment(data, maintype=main, subtype=sub, filename=name)
+    return msg
+
+
 def send(cfg: MailConfig, to: list[str], subject: str, body: str,
          attachments: list[tuple[str, str, bytes]] | None = None) -> None:
     """Envoie un message texte. `attachments` : (nom de fichier, type MIME "x/y", contenu)."""
@@ -131,17 +149,7 @@ def send(cfg: MailConfig, to: list[str], subject: str, body: str,
     refus = netguard.probleme_hote(cfg.hote)
     if refus:
         raise MailError(refus)
-    msg = EmailMessage()
-    try:
-        msg["From"] = cfg.expediteur
-        msg["To"] = ", ".join(recipients)
-        msg["Subject"] = subject
-    except ValueError as exc:  # saut de ligne dans un en-tete : jamais accepte
-        raise MailError("En-tete invalide") from exc
-    msg.set_content(body)
-    for name, mime, data in attachments or []:
-        main, _, sub = mime.partition("/")
-        msg.add_attachment(data, maintype=main, subtype=sub, filename=name)
+    msg = composer(cfg.expediteur, recipients, subject, body, attachments)
 
     context = ssl.create_default_context()
     if not cfg.verifier_cert:

@@ -34,9 +34,9 @@ from datetime import date, datetime, timedelta
 from fastapi import HTTPException
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlmodel import Session, select
 
 from . import appsettings, revue_periode
@@ -49,6 +49,7 @@ from .pdf_template import footer_callback, header_flowables, load_template, ment
 from .scope import GLOBAL, Scope, expand_scope
 from .theme import BLEU_MARQUE
 from .signing import seal_pdf
+from .polices_pdf import feuille_de_styles, style_tableau
 
 DECISIONS = ("a_traiter", "maintenu", "a_retirer")
 ECHEANCE_PREAVIS_JOURS = 7
@@ -170,7 +171,7 @@ def decider(session: Session, account: Account, scope: Scope, revue: RevueAcces,
 
 
 def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], noms: dict) -> bytes:
-    styles = getSampleStyleSheet()
+    styles = feuille_de_styles()
     petit = ParagraphStyle("petit", parent=styles["Normal"], fontSize=7, leading=8.5)
     template = load_template(session)
     buf = io.BytesIO()
@@ -196,7 +197,7 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
                      Paragraph(l.anomalie or "-", petit), "maintenu" if l.decision == "maintenu" else "A RETIRER",
                      l.decide_par or "-", f"{l.decide_le:%d/%m/%Y}" if l.decide_le else "-", Paragraph((l.commentaire or "-")[:120], petit)])
     table = Table(data, repeatRows=1, colWidths=[24 * mm, 38 * mm, 32 * mm, 36 * mm, 22 * mm, 24 * mm, 20 * mm, 70 * mm])
-    table.setStyle(TableStyle([
+    table.setStyle(style_tableau([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef2f7")]),

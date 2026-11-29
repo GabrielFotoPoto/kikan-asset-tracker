@@ -19,7 +19,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { BOM_UTF8, octetsEnBase64 } from "./fichiers.js";
+import { BOM_UTF8, nomServi, octetsEnBase64 } from "./fichiers.js";
 
 // Donnees fictives ; accents ecrits en octets pour garder ce fichier en ASCII.
 const OPERATEUR_CP1252 = [0x4f, 0x70, 0xe9, 0x72, 0x61, 0x74, 0x65, 0x75, 0x72]; // "Operateur", e accent aigu en Windows-1252
@@ -45,5 +45,21 @@ describe("octetsEnBase64", () => {
 describe("BOM_UTF8", () => {
   it("encode en EF BB BF, ce qu'Excel reconnait", () => {
     assert.deepEqual([...new TextEncoder().encode(BOM_UTF8)], BOM_UTF8_OCTETS);
+  });
+});
+
+describe("nomServi (en-tete Content-Disposition)", () => {
+  it("prend le nom exact en UTF-8 quand il est donne", () => {
+    assert.equal(nomServi("attachment; filename=\"Facture ete.pdf\"; filename*=UTF-8''Facture%20%C3%A9t%C3%A9.pdf"), "Facture " + "\u00e9t\u00e9" + ".pdf");
+  });
+  it("garde le repli ASCII sans nom exact", () => {
+    assert.equal(nomServi('attachment; filename="kikan-acces-2026-11-29.csv"'), "kikan-acces-2026-11-29.csv");
+  });
+  it("garde le repli si le nom exact est mal encode", () => {
+    assert.equal(nomServi("attachment; filename=\"a_.pdf\"; filename*=UTF-8''a%E9%.pdf"), "a_.pdf");
+  });
+  it("null sans en-tete ou sans nom", () => {
+    assert.equal(nomServi(null), null);
+    assert.equal(nomServi("inline"), null);
   });
 });

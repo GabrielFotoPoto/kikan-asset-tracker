@@ -32,9 +32,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -46,6 +45,7 @@ from ..scope import Scope, restreindre_entite, scope_dep
 from ..db import get_session
 from ..theme import BLEU_MARQUE
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
+from ..polices_pdf import feuille_de_styles, style_tableau
 from ..models import (
     Asset,
     AssetStatus,
@@ -251,7 +251,7 @@ def _xlsx(s: dict) -> bytes:
 def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, title="Statistiques du parc")
-    styles = getSampleStyleSheet()
+    styles = feuille_de_styles()
     story = [
         *header_flowables(template, styles),
         Paragraph("Statistiques du parc", styles["Title"]),
@@ -264,7 +264,7 @@ def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
             story += [Paragraph("Aucune donnee.", styles["Italic"]), Spacer(1, 3 * mm)]
             continue
         table = Table([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
-        table.setStyle(TableStyle([
+        table.setStyle(style_tableau([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),

@@ -30,9 +30,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlmodel import Session, select
 
 from .. import xlsx_io
@@ -43,6 +42,7 @@ from ..models import Asset, AssetStatus, CoutRemplacement, Entite
 from ..theme import BLEU_MARQUE
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from ..scope import Scope, restreindre_entite, scope_dep
+from ..polices_pdf import feuille_de_styles, style_tableau
 
 router = APIRouter(
     prefix="/previsions", tags=["previsions"],
@@ -195,7 +195,7 @@ def _libelle(p: dict) -> str:
 def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Previsions de renouvellement")
-    styles = getSampleStyleSheet()
+    styles = feuille_de_styles()
     t = p["total"]
     story = [
         *header_flowables(template, styles),
@@ -212,7 +212,7 @@ def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
             story.extend([Paragraph("Aucune donnee.", styles["Italic"]), Spacer(1, 3 * mm)])
             return
         table = Table([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
-        table.setStyle(TableStyle([
+        table.setStyle(style_tableau([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),

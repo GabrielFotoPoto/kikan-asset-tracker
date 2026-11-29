@@ -3,3 +3,4 @@
 # Fichiers generes et compares a l octet par les tests (contrat /v1) : toujours en LF, quel que soit le poste.
 docs/api/openapi-v1.json text eol=lf
 docs/api/guide-llm-v1.md text eol=lf
+*.ttf binary

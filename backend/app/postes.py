@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .accents import translitterer
 from .csv_io import EncodageIllisible, decoder_csv
 from .models import Poste, User, utcnow
 
@@ -60,7 +61,7 @@ def a_controle(texte: str) -> bool:
 
 
 def _sans_accents(texte: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
+    return translitterer(texte)
 
 
 def cle(texte: str | None) -> str:

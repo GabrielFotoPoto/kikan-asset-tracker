@@ -20,7 +20,8 @@
 La meme table de correspondance sert des deux cotes : une recherche en base (sql_replier) et une comparaison en memoire
 (replier) donnent le meme resultat. Seules les lettres latines accentuees qui se ramenent a une seule lettre sont
 concernees (e accent aigu -> e, c cedille -> c...) ; les ligatures (oe, ae) et les lettres sans decomposition restent
-telles quelles."""
+telles quelles ici, car translate() en SQL ne remplace qu'un caractere par un caractere. translitterer(), Python seulement,
+les developpe (oe, ae, ss...)."""
 import unicodedata
 
 from sqlalchemy import func
@@ -32,9 +33,25 @@ def _lettre_de_base(c: str) -> str | None:
 
 
 _PAIRES = [(c, b) for c in map(chr, range(0xC0, 0x250)) if (b := _lettre_de_base(c))]
+
+# Lettres que NFKD ne decompose pas : ligatures (oe, ae), eszett, o barre, l barre, d barre, i sans point, thorn. Sans cette
+# table, un repli par NFKD les supprime ou les garde telles quelles ("Laetitia" ecrit avec la ligature devenait "L-TITIA").
+LIGATURES = {
+    "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS",
+    "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D",
+    "\u0131": "i", "\u00fe": "th", "\u00de": "TH",
+}
+_TABLE_LIGATURES = str.maketrans(LIGATURES)
 ACCENTUEES = "".join(c for c, _ in _PAIRES)
 SANS_ACCENT = "".join(b for _, b in _PAIRES)
 _TABLE = str.maketrans(ACCENTUEES, SANS_ACCENT)
+
+
+def translitterer(texte: str | None) -> str:
+    """Texte sans accents ni ligatures, casse conservee : ligatures developpees (table LIGATURES), puis signes diacritiques
+    retires par NFKD. Pour les noms de fichiers, acronymes, identifiants et cles de comparaison calculees en Python."""
+    t = (texte or "").translate(_TABLE_LIGATURES)
+    return "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
 
 
 def replier(texte: str | None) -> str:
