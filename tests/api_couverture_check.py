@@ -37,7 +37,8 @@ sys.path.insert(0, "/app")
 
 import yaml
 
-# acces-machine : creation d'un jeton d'API, exclue dans tous les cas (une IA ne fabrique jamais de nouvel acces machine).
+# acces-machine : creation d'un jeton d'API ou changement de son mode, exclus dans tous les cas (une IA ne fabrique jamais de
+# nouvel acces machine et n'elargit pas celui d'un jeton).
 CATEGORIES = {"authentification", "signature-humaine", "portail-salarie", "technique", "acces-machine"}
 STATUTS = ("v1", "exclusion", "a_couvrir")
 # Sous-lots du lot 0 ("0d-3") ou lots ulterieurs nommes ("1b-suppressions-et-reforme"), declares dans la cle "lots".

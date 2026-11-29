@@ -15,7 +15,8 @@
 #                                                        (attestation humaine, valeur de preuve) ;
 #                                     portail-salarie    libre-service du salarie connecte ;
 #                                     technique          sonde de sante ;
-#                                     acces-machine      creation d'un jeton d'API : une IA ne fabrique jamais de nouvel acces machine ;
+#                                     acces-machine      creation d'un jeton d'API ou changement de son mode : une IA ne fabrique
+#                                                        jamais de nouvel acces machine et n'elargit pas celui d'un jeton ;
 #   a_couvrir: {lot}                  dette declaree, a couvrir dans le lot indique, qui doit figurer dans "lots" ci-dessous.
 # Une cle "note" facultative precise un equivalent partiel, un choix de classement ou le risque de la route.
 #
@@ -450,6 +451,11 @@ routes:
     exclusion:
       categorie: acces-machine
       motif: "Création d'un jeton d'API : une IA ne fabrique jamais de nouvel accès machine, dans aucun cas (même brique locale, même avec confirmation). Un jeton se crée uniquement par un humain dans l'interface (Paramétrage, Intégrations). Tranché par l'utilisateur le 2026-11-28."
+  "PUT /integrations/tokens/{token_id}/mode":
+    exclusion:
+      categorie: acces-machine
+      motif: "Changement du mode d'un jeton d'API (strict ou souple) : passer en souple autorise un outil à ajouter des valeurs aux listes, donc élargit un accès machine. Une IA ne le fait jamais ; seul un humain du rôle informatique le fait dans l'interface (Paramétrage, Intégrations), après confirmation."
+    note: "Risque élevé (élargissement d'un accès machine) : réservé au rôle informatique côté serveur (403 pour les autres rôles, 401 pour tout jeton d'API, 404 pour un jeton inconnu), seul le champ mode_strict est accepté, chaque changement est tracé (jeton_api_mode_modifie, ancien et nouveau mode, jamais le jeton). Ajouté le 2026-11-29 (lot 0b-1, écran des jetons)."
   "POST /integrations/tokens/{token_id}/revoquer":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (révocation d'un jeton) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Action défensive (couper un accès machine), donc couverte, contrairement à la création d'un jeton qui est exclue."

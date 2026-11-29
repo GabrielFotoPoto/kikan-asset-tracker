@@ -20,9 +20,10 @@
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/mode_strict_check.py
 
-Compare un jeton strict (defaut a la creation) et un jeton souple (ancien comportement, conserve). Cree des salaries, du materiel,
-des valeurs de listes et des jetons ZZMS (nettoyage : tests/cleanup_test_data.sql). Donnees fictives seulement. Code de sortie 1
-si un test echoue. Ce fichier reste en ASCII (independant du lanceur).
+Compare un jeton strict (defaut a la creation) et un jeton souple (ancien comportement, conserve), puis la modification du mode
+d'un jeton existant (droits, audit). Cree des salaries, du materiel, des valeurs de listes, des comptes sec_ms_* et des jetons
+ZZMS (nettoyage : tests/cleanup_test_data.sql). Donnees fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste
+en ASCII (independant du lanceur).
 """
 import json
 import os
@@ -223,6 +224,93 @@ show("le journal n'enregistre ni jeton ni valeur refusee", not any(t in texte fo
      and "<script>" not in texte)
 show("le journal trace les refus du lot (compteur refuse)", any(a.action == "api_users_import" and "refuse=1" in (a.detail or "") for a in lignes))
 show("aucun lien externe cree par une valeur refusee", not liens, [x.externe_id for x in liens])
+
+print("== Modification du mode d'un jeton existant (PUT /integrations/tokens/{id}/mode) ==")
+PW = "Sec-Test-Passw0rd-2026"
+
+
+def login(user, pw):
+    s, b = call("POST", "/auth/login", {"username": user, "password": pw})
+    return json.loads(b)["access_token"] if s == 200 else None
+
+
+for nom_compte, role in (("sec_ms_rh", "rh"), ("sec_ms_lec", "lecture")):
+    j("POST", "/auth/accounts", {"username": nom_compte, "password": PW, "role": role, "portee_globale": True})
+RH_MS, LEC_MS = login("sec_ms_rh", PW), login("sec_ms_lec", PW)
+show("comptes rh et lecture de test", bool(RH_MS and LEC_MS))
+MOD, vue_mod = jeton("ZZMS jeton a modifier")
+MOD_ID = vue_mod["id"]
+
+
+def mode_de(token_id):
+    return next(x["mode_strict"] for x in j("GET", "/integrations/tokens")[1] if x["id"] == token_id)
+
+
+def max_audit():
+    with Session(engine) as session:
+        return session.execute(text("SELECT COALESCE(MAX(id), 0) FROM audit_log")).scalar()
+
+
+def audits_mode_depuis(depuis):
+    with Session(engine) as session:
+        return session.exec(select(AuditLog).where(AuditLog.id > depuis, AuditLog.action == "jeton_api_mode_modifie",
+                                                   AuditLog.target == str(MOD_ID)).order_by(AuditLog.id)).all()
+
+
+s, r = salarie(MOD, "ms-m1", "ZZMS Service modif")
+show("avant modification : jeton strict, service inconnu refuse", r.get("resultat") == "refuse" and r.get("message") == MSG_SERVICE, r)
+depuis = max_audit()
+s, r = j("PUT", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": False})
+show("informatique : passage en souple (200, mode renvoye)", s == 200 and r.get("mode_strict") is False and "jeton" not in r, (s, r))
+show("la liste des jetons affiche le nouveau mode", mode_de(MOD_ID) is False)
+lignes = audits_mode_depuis(depuis)
+show("audit : une entree jeton_api_mode_modifie, ancien et nouveau mode", len(lignes) == 1 and lignes[0].actor == ADMIN
+     and (lignes[0].detail or "").endswith("strict -> souple"), [(a.actor, a.detail) for a in lignes])
+texte_audit = " ".join(f"{a.actor} {a.target} {a.detail}" for a in lignes)
+show("audit : ni jeton, ni prefixe, ni empreinte", MOD not in texte_audit and vue_mod["prefixe"] not in texte_audit and "kik_" not in texte_audit, texte_audit)
+s, r = salarie(MOD, "ms-m2", "ZZMS Service modif")
+show("apres passage en souple : le service inconnu est cree et ajoute a la liste", r.get("resultat") == "cree" and "ZZMS Service modif" in liste("services"), r)
+depuis = max_audit()
+s, r = j("PUT", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": False})
+show("meme mode : 200 sans changement ni entree d'audit", s == 200 and r.get("mode_strict") is False and not audits_mode_depuis(depuis), (s, r))
+s, r = j("PUT", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": True})
+lignes = audits_mode_depuis(depuis)
+show("retour en strict : 200 et audit souple -> strict", s == 200 and r.get("mode_strict") is True and len(lignes) == 1
+     and (lignes[0].detail or "").endswith("souple -> strict"), (s, [a.detail for a in lignes]))
+s, r = salarie(MOD, "ms-m3", "ZZMS Service jamais vu")
+show("apres retour en strict : une valeur inconnue est de nouveau refusee", r.get("resultat") == "refuse" and r.get("message") == MSG_SERVICE, r)
+
+print("== Modification du mode : refus et droits ==")
+depuis = max_audit()
+for nom, corps in [("mode absent", {}), ("mode texte 'true'", {"mode_strict": "true"}), ("mode entier 0", {"mode_strict": 0}),
+                   ("mode null", {"mode_strict": None}),
+                   ("champ en plus (droits)", {"mode_strict": False, "droits": ["tickets_lecture"]}),
+                   ("champ en plus (portee)", {"mode_strict": False, "portee_globale": True})]:
+    s, r = j("PUT", f"/integrations/tokens/{MOD_ID}/mode", corps)
+    show(f"corps invalide ({nom}) : 422", s == 422, (s, r))
+vue_apres = next(x for x in j("GET", "/integrations/tokens")[1] if x["id"] == MOD_ID)
+show("apres les refus : mode et droits inchanges", vue_apres["mode_strict"] is True and vue_apres["droits"] == vue_mod["droits"], vue_apres)
+s, r = j("PUT", "/integrations/tokens/999999/mode", {"mode_strict": False})
+show("jeton inconnu : 404", s == 404, (s, r))
+s, r = j("PUT", "/integrations/tokens/abc/mode", {"mode_strict": False})
+show("identifiant non numerique : 422", s == 422, s)
+for qui, tok in (("rh", RH_MS), ("lecture", LEC_MS)):
+    s, r = j("PUT", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": False}, tok)
+    show(f"compte {qui} : 403", s == 403, (s, r))
+    s, r = j("PUT", "/integrations/tokens/999999/mode", {"mode_strict": False}, tok)
+    show(f"compte {qui}, jeton inconnu : 403 (n'apprend pas si le jeton existe)", s == 403, s)
+for qui, tok in (("le jeton lui-meme", MOD), ("un autre jeton d'API", SOUPLE)):
+    s, r = j("PUT", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": False}, tok)
+    show(f"{qui} ne change pas le mode (401 : un jeton d'API n'ouvre que /v1)", s == 401, (s, r))
+s, b = call("PUT", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": False})
+show("sans authentification : 401", s == 401, s)
+s, r = j("POST", f"/integrations/tokens/{MOD_ID}/mode", {"mode_strict": False})
+show("autre methode (POST) : 405", s == 405, s)
+show("apres toutes les tentatives refusees : toujours strict, aucune entree d'audit", mode_de(MOD_ID) is True and not audits_mode_depuis(depuis))
+REVO, vue_revo = jeton("ZZMS jeton revoque mode")
+j("POST", f"/integrations/tokens/{vue_revo['id']}/revoquer", {})
+s, r = j("PUT", f"/integrations/tokens/{vue_revo['id']}/mode", {"mode_strict": False})
+show("jeton revoque : 409, mode inchange", s == 409 and mode_de(vue_revo["id"]) is True, (s, r))
 
 print()
 print("ECHECS:", fails)

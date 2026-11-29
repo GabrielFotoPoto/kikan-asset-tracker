@@ -343,7 +343,11 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 ![Paramétrage - onglet Authentification (Microsoft 365 et Active Directory local)](captures/parametrage-ad-ldap.png)
 
-- **Onglet Intégrations** : regroupe le connecteur **GLPI** et les **jetons d'accès à l'API `/v1`**, incluant les trois droits tickets (`tickets_lecture` signalé comme sensible, `tickets_ecriture`, `tickets_interne`) pour piloter les tickets depuis un outil externe ou créer des tickets depuis une boîte mail (voir [API.md](API.md) et [TICKETS-EMAIL.md](TICKETS-EMAIL.md)). Un jeton créé ici est en **mode strict** : un service ou un type de matériel absent des listes de paramétrage est refusé au lieu d'y être ajouté (les jetons plus anciens restent souples) ; voir [API.md](API.md#mode-strict-des-jetons).
+- **Onglet Intégrations** : regroupe le connecteur **GLPI** et les **jetons d'accès à l'API `/v1`**, incluant les trois droits tickets (`tickets_lecture` signalé comme sensible, `tickets_ecriture`, `tickets_interne`) pour piloter les tickets depuis un outil externe ou créer des tickets depuis une boîte mail (voir [API.md](API.md) et [TICKETS-EMAIL.md](TICKETS-EMAIL.md)). À la création d'un jeton, la case **Lire les referentiels** est cochée par défaut (l'outil lit les valeurs autorisées avant d'écrire, aucune donnée personnelle) et le choix **Valeurs hors referentiel** propose deux modes, *Strict* présélectionné :
+  - **Strict (recommandé)** : une valeur absente des listes (service, type de matériel) est refusée, la liste ne change jamais ;
+  - **Souple** : une valeur inconnue est ajoutée à la liste (comportement des jetons créés avant cette version, qui restent souples).
+
+  La colonne **Mode** de la liste des jetons affiche `strict` ou `souple` (survolez la pastille pour l'explication). Le mode reste **modifiable** sans recréer le jeton : bouton *Passer en souple* ou *Passer en strict*, puis confirmation. Chaque changement est tracé dans le journal d'audit. Voir [API.md](API.md#mode-strict-des-jetons).
 
 ![Paramétrage - onglet Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
 

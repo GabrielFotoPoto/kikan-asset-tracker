@@ -19,7 +19,7 @@
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, select
 
 from ..apitoken import DROITS, digest, new_token
@@ -47,6 +47,16 @@ class TokenIn(BaseModel):
         if len(v) < 3:
             raise ValueError("nom trop court")
         return v
+
+
+class ModeIn(BaseModel):
+    """Seul le mode change par cette route : tout autre champ (droits, perimetre, expiration) est refuse (422)."""
+    model_config = ConfigDict(extra="forbid")
+    mode_strict: StrictBool
+
+
+def libelle_mode(strict: bool) -> str:
+    return "strict" if strict else "souple"
 
 
 def _view(session: Session, t: ApiToken) -> dict:
@@ -86,7 +96,7 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
         session.add(ApiTokenScope(token_id=token.id, entite_id=eid))
     session.commit()
     session.refresh(token)
-    audit(admin.username, "jeton_api_cree", target=str(token.id), detail=f"{token.nom} ({token.droits}){' strict' if token.mode_strict else ' souple'}")
+    audit(admin.username, "jeton_api_cree", target=str(token.id), detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}")
     return {**_view(session, token), "jeton": raw}   # le jeton n'est montre qu'ici, une seule fois
 
 
@@ -100,4 +110,26 @@ def revoke_token(token_id: int, session: Session = Depends(get_session),
     session.add(token)
     session.commit()
     audit(admin.username, "jeton_api_revoque", target=str(token.id), detail=token.nom)
+    return _view(session, token)
+
+
+@router.put("/tokens/{token_id}/mode")
+def change_token_mode(token_id: int, data: ModeIn, session: Session = Depends(get_session),
+                      admin: Account = Depends(require_roles("informatique"))):
+    """Change le mode d'un jeton sans le recreer. Passer en souple autorise l'outil a ajouter des valeurs aux listes :
+    l'interface demande une confirmation, le journal garde l'ancien et le nouveau mode (jamais le jeton)."""
+    token = session.get(ApiToken, token_id)
+    if not token:
+        raise HTTPException(404, "Jeton introuvable")
+    if not token.actif:
+        raise HTTPException(409, "Jeton revoque : son mode ne se modifie plus")
+    if token.mode_strict == data.mode_strict:
+        return _view(session, token)
+    ancien = token.mode_strict
+    token.mode_strict = data.mode_strict
+    session.add(token)
+    session.commit()
+    session.refresh(token)
+    audit(admin.username, "jeton_api_mode_modifie", target=str(token.id),
+          detail=f"{token.nom} : {libelle_mode(ancien)} -> {libelle_mode(token.mode_strict)}")
     return _view(session, token)
