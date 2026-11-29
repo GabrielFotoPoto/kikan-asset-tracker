@@ -69,7 +69,7 @@ Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
 
 1. Renseignez le matricule, le nom, le prénom, l'e-mail, la **filiale / entité**, le service, le **poste**, la date d'arrivée. Le statut est « actif » ou « prévu » (arrivée à venir).
    Le **poste** se choisit dans une **liste fermée** gérée par l'informatique (section 7.5) : tapez quelques lettres dans le filtre (libellé ou alias, par exemple « silo » ou « cariste »), puis choisissez. *Aucun poste* est permis. Un poste désactivé reste affiché « (desactive) » sur les fiches qui le portent, mais n'est plus proposé. Tant que la liste est vide, le champ affiche « Aucun poste parametre ». La colonne **Poste** de la liste des salariés affiche le libellé.
-   **Poste absent de la liste ?** Le lien *Demander un nouveau poste* ouvre une fenêtre, sans quitter la fiche : libellé proposé et motif facultatif (200 caractères, **jamais de nom de salarié** : décrivez le besoin). La fenêtre signale tout de suite un poste qui existe déjà (libellé ou alias) ou une demande déjà en attente. La demande n'ajoute rien à la liste : enregistrez la fiche sans poste, puis revenez-y une fois le poste créé. La partie **Vos demandes** montre le statut de vos demandes et le commentaire de l'informatique. Quand votre demande est traitée, Kikan vous **prévient** à votre page suivante (notification en bas à droite) et par **e-mail** si l'envoi est configuré et que votre compte a une adresse : libellé, acceptée ou refusée, commentaire éventuel, rien sur un salarié.
+   **Poste absent de la liste ?** Le lien *Demander un nouveau poste* ouvre une fenêtre, sans quitter la fiche : libellé proposé et motif facultatif (200 caractères, **jamais de nom de salarié** : décrivez le besoin). La fenêtre signale tout de suite un poste qui existe déjà (libellé ou alias) ou une demande déjà en attente. La demande n'ajoute rien à la liste : enregistrez la fiche sans poste, puis revenez-y une fois le poste créé. La partie **Vos demandes** montre le statut de vos demandes et le commentaire de l'informatique ; tant qu'une demande est en attente, le bouton **Annuler ma demande** la retire (après confirmation), y compris une demande faite pour vous par votre assistant. Quand votre demande est traitée, Kikan vous **prévient** à votre page suivante (notification en bas à droite) et par **e-mail** si l'envoi est configuré et que votre compte a une adresse : libellé, acceptée ou refusée, commentaire éventuel, rien sur un salarié.
 
    ![Demander un nouveau poste depuis la fiche salarié](captures/demande-poste.png)
 
@@ -245,7 +245,10 @@ attend **votre clic**, sous votre session.
 
 - **La carte** (bouton *Ouvrir*, page `/confirmations/...`) : cadre bleu et bandeau **« Recapitulatif Kikan »**. Son contenu vient de
   Kikan, jamais du texte de l'assistant. Tous les champs sont affichés, même ceux laissés vides (« non renseigne »). Pour une
-  modification, un tableau **avant / après** surligne les champs qui changent ; les champs inchangés sont repliés. Un caractère
+  modification, un tableau **avant / après** surligne les champs que Kikan écrira réellement ; les champs inchangés sont repliés.
+  Une fiche existante retrouvée et **liée** n'est jamais écrasée : un matériel lié garde tous ses champs (seul l'identifiant externe
+  change) ; une fiche salarié n'est que complétée, et une valeur déjà renseignée que l'assistant proposait autrement figure dans
+  le tableau **Valeurs proposees non ecrites** (valeur conservée, proposition). Un caractère
   invisible glissé dans une valeur (retour à la ligne, inversion du sens d'écriture) est montré tel quel, par exemple `[U+202E]` :
   une adresse e-mail ou un numéro de série ne peut pas être maquillé à l'écran.
 - **Valider** : le bouton dit ce qu'il fait (« Valider et creer le salarie »). Kikan écrit **exactement** ce récapitulatif au moment du

@@ -150,10 +150,51 @@ def _denial_loggable(ip: str, actor: str) -> bool:
     return True
 
 
+def _est_v1(path: str) -> bool:
+    """Chemin /v1, y compris ecrit avec plusieurs barres en tete (//v1/...) : la route ne correspond pas (404), mais le
+    chemin porte quand meme un identifiant externe qui ne doit pas aller au journal."""
+    chemin = path.lstrip("/")
+    return chemin == "v1" or chemin.startswith("v1/")
+
+
+def gabarit_v1(path: str, methode: str | None = None) -> str:
+    """Gabarit de la route /v1 qui correspond a `path` (/v1/users/{id_externe}), de preference pour la meme methode HTTP
+    (PUT /v1/tickets/{id_externe}, GET /v1/tickets/{reference}) ; un chemin sans route, sans son detail."""
+    chemin = "/" + path.lstrip("/")
+    meme_chemin = [route for route in api_v1.router.routes if route.path_regex.match(chemin)]
+    for route in meme_chemin:
+        if methode is None or methode in (getattr(route, "methods", None) or ()):
+            return route.path
+    return meme_chemin[0].path if meme_chemin else "/v1/{chemin inconnu}"
+
+
+def chemin_journalise(request: Request) -> str:
+    """Chemin ecrit au journal d'audit. /v1 : le gabarit de la route, jamais le chemin reel, ou un identifiant externe peut
+    etre nominatif (adresse e-mail...) alors que le journal est conserve longtemps."""
+    path = request.url.path
+    if not _est_v1(path):
+        return path
+    return getattr(request.scope.get("route"), "path", None) or gabarit_v1(path, request.method)
+
+
+class _JournalAccesSansIdentifiantV1(logging.Filter):
+    """Meme regle pour le journal d'acces d'uvicorn (sortie du conteneur) : chemin /v1 remplace par son gabarit, sans la
+    chaine de requete. Arguments d'uvicorn : (client, methode, chemin, version HTTP, statut)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str) and _est_v1(args[2].split("?", 1)[0]):
+            record.args = (args[0], args[1], gabarit_v1(args[2].split("?", 1)[0], args[1]), args[3], args[4])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansIdentifiantV1())
+
+
 @app.middleware("http")
 async def audit_and_headers(request: Request, call_next):
     response = await call_next(request)
-    path = request.url.path
+    path = chemin_journalise(request)
     # Journal : toute ecriture, et tout refus d'acces (401/403). Jamais de corps de requete
     # (mots de passe, donnees personnelles). Les connexions sont journalisees dans /auth/login.
     denied = response.status_code in (401, 403)

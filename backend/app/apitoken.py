@@ -33,7 +33,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session, select
 
 from . import confirmation_regles as regles
-from .confirmations import delegation_valide
+from .confirmations import DELEGATION_INVALIDE, delegation_valide
 from .auth import MUTATING
 from .db import get_session
 from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
@@ -60,7 +60,6 @@ def digest(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-DELEGATION_INVALIDE = "Delegation absente, invalide ou terminee (en-tete X-Kikan-Delegation) : jeton assistant"
 CONFIRMATION_REQUISE = ("confirmation_requise : un jeton assistant n'ecrit jamais directement ; simuler une ecriture unitaire "
                         "(PUT /v1/users/{id_externe} ou PUT /v1/assets/{id_externe}) avec ?dry_run=true, puis la personne "
                         "valide dans Kikan")
@@ -88,6 +87,9 @@ class ApiAuth:
 
     @property
     def systeme(self) -> str:
+        """Espace des identifiants externes : celui de la source du jeton ; pour un assistant, propre au compte delegant."""
+        if self.assistant and self.account is not None:
+            return regles.espace_liens(self.token.source, self.account.id)
         return self.token.source
 
     @property

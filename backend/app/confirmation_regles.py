@@ -22,15 +22,16 @@ Il ne fait que proposer : sa simulation enregistre une confirmation, et c'est le
 ecrit. Ce module decide sans effet de bord : droits effectifs, empreinte du contenu, recapitulatif, verdict du clic.
 Teste par backend/tests/test_confirmation_regles.py ; le parcours complet est dans tests/confirmation_check.py.
 """
-import dataclasses
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
 CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
+MAX_EN_ATTENTE = 20   # confirmations en attente par compte delegant (donc par delegation) : au-dela, 429
 
 ROLES_DELEGANTS = ("rh", "informatique")
 # Droits d'API derives du role du compte qui delegue (table versionnee, testee) : un assistant ne fait jamais plus que la
@@ -56,8 +57,10 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture"}
 OPERATIONS = {
     "users.creer": "Creation d'un salarie",
     "users.completer": "Completer une fiche salarie",
+    "users.lier": "Lier une fiche salarie existante et completer les champs vides",
     "assets.creer": "Creation d'un materiel",
     "assets.modifier": "Modification d'un materiel",
+    "assets.lier": "Lier un materiel existant, sans le modifier",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prenom"), ("matricule", "Matricule"),
@@ -89,18 +92,40 @@ def droits_effectifs(droits_jeton: str | set | frozenset, role: str | None, role
 
 
 def intersection_portee(a, b):
-    """Portee commune a deux portees (scope.Scope) : celle du jeton et celle du compte qui delegue."""
+    """Portee commune a deux portees (scope.Scope) : celle du jeton et celle du compte qui delegue.
+
+    Une entite est parente de la portee commune si elle est visible ou parente des deux cotes sans etre commune : une
+    entite choisie d'un cote peut etre la parente d'une entite choisie de l'autre."""
     if a.globale:
         return b
     if b.globale:
         return a
-    return dataclasses.replace(a, ids=frozenset(a.ids & b.ids), ancestors=frozenset(a.ancestors & b.ancestors))
+    ids = frozenset(a.ids & b.ids)
+    if not ids:   # rien en commun : aucune parente non plus, sa charte ne s'appliquerait a aucune entite visible
+        return type(a)(globale=False, ids=frozenset(), ancestors=frozenset())
+    return type(a)(globale=False, ids=ids, ancestors=frozenset(((a.ancestors | a.ids) & (b.ancestors | b.ids)) - ids))
+
+
+def espace_liens(source: str, account_id: int) -> str:
+    """Espace des identifiants externes d'un jeton assistant pour un compte delegant : un meme jeton sert plusieurs personnes
+    aux perimetres differents ; un espace commun revelerait qu'un id_externe existe hors du perimetre de l'une d'elles.
+    "#" n'est jamais dans un nom de source (motif de la source du jeton) : pas de collision avec un autre systeme."""
+    return f"{source}#{account_id}"
 
 
 def operation_de(genre: str, resultat_simule: str) -> str:
-    if genre == "users":
-        return "users.creer" if resultat_simule == "cree" else "users.completer"
-    return "assets.creer" if resultat_simule == "cree" else "assets.modifier"
+    """Operation affichee a la personne : creer, lier (element existant retrouve) ou completer / modifier."""
+    if resultat_simule == "cree":
+        return f"{genre}.creer"
+    if resultat_simule == "lie":
+        return f"{genre}.lier"
+    return "users.completer" if genre == "users" else "assets.modifier"
+
+
+def invisible(texte: str) -> bool:
+    """Caractere de controle, de format (BiDi, sans chasse, BOM), prive ou non attribue : un recapitulatif qui en contient
+    peut s'afficher autrement que la valeur ecrite. Les espaces et sauts de ligne sont reduits avant (integration.clean)."""
+    return any(unicodedata.category(c).startswith("C") for c in texte)
 
 
 def genre_de(operation: str) -> str:
@@ -127,18 +152,55 @@ def numero(confirmation_id: str) -> str:
     return "CNF-" + confirmation_id[:4].upper()
 
 
+# Effet reel de l'ecriture sur l'element existant, champ par champ (integration.upsert_user et upsert_asset) :
+# "remplir" : un champ vide est rempli, un champ deja renseigne n'est jamais ecrase (_fill_user, casse ignoree) ;
+# "lien" : l'element est lie tel quel, seul son identifiant externe change ; "ecraser" : toute valeur proposee non vide remplace.
+EFFETS = {"users.lier": "remplir", "users.completer": "remplir", "assets.lier": "lien", "assets.modifier": "ecraser"}
+CONSIGNES = frozenset({"homonyme"})   # choix transmis a l'ecriture, jamais un champ de la fiche
+LIER_SANS_MODIFIER = "Lier une fiche salarie existante, sans la modifier"
+
+
+def _texte(valeur) -> str | None:
+    return None if valeur in (None, "") else str(valeur)
+
+
+def _apres(effet: str | None, champ: str, propose: str | None, actuel: str | None) -> tuple[str | None, bool]:
+    """(valeur de la fiche apres l'ecriture, proposition ignoree) pour un champ d'un element existant."""
+    if champ == "id_externe":
+        return propose, False
+    if propose is None:
+        return actuel, False
+    if effet == "ecraser" or (effet == "remplir" and actuel is None):
+        return propose, False
+    meme = propose.lower() == actuel.lower() if effet == "remplir" else propose == actuel
+    return actuel, not meme
+
+
 def recapitulatif(operation: str, contenu: dict, avant: dict | None = None) -> list[dict]:
-    """Tous les champs de l'operation, y compris ceux laisses vides (valeur null) ; avant = valeurs actuelles de la fiche liee
-    (carte de la personne seulement, jamais renvoyees a l'assistant)."""
+    """Tous les champs de l'operation, y compris ceux laisses vides (valeur null). avant = valeurs actuelles de l'element
+    existant (carte de la personne seulement, jamais renvoyees a l'assistant) : valeur est alors celle que la fiche aura
+    REELLEMENT apres l'ecriture ; une valeur proposee qui ne sera pas ecrite est marquee ignoree (avec la proposition)."""
+    effet = EFFETS.get(operation)
     lignes = []
-    for champ, libelle in CHAMPS[genre_de(operation)]:
-        valeur = contenu.get(champ)
-        ligne = {"champ": champ, "libelle": libelle, "valeur": None if valeur in (None, "") else str(valeur)}
+    for champ, libelle_champ in CHAMPS[genre_de(operation)]:
+        propose = _texte(contenu.get(champ))
+        ligne = {"champ": champ, "libelle": libelle_champ, "valeur": propose}
         if avant is not None:
-            ancien = avant.get(champ)
-            ligne["avant"] = None if ancien in (None, "") else str(ancien)
+            actuel = propose if champ in CONSIGNES else _texte(avant.get(champ))
+            apres, ignoree = _apres(effet, champ, propose, actuel)
+            ligne.update(valeur=apres, avant=actuel)
+            if ignoree:
+                ligne.update(ignoree=True, propose=propose)
         lignes.append(ligne)
     return lignes
+
+
+def libelle(operation: str, recap: list[dict] | None = None) -> str:
+    """Libelle de la carte : une liaison de salarie qui ne remplit aucun champ vide le dit."""
+    if operation == "users.lier" and recap is not None and not any(
+            l["champ"] != "id_externe" and l.get("avant") != l["valeur"] for l in recap):
+        return LIER_SANS_MODIFIER
+    return OPERATIONS.get(operation, operation)
 
 
 @dataclass(frozen=True)

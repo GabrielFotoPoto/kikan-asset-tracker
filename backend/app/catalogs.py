@@ -67,12 +67,17 @@ def ensure_entry(session: Session, model, nom: str | None) -> str | None:
     return value
 
 
+def nom_actif(session: Session, model, nom: str | None) -> str | None:
+    """Graphie de la liste pour `nom` s'il designe une valeur ACTIVE (casse et accents ignores) ; None sinon. Ne cree rien."""
+    if not libelle_acceptable(nom):
+        return None
+    entree = _meme_nom(session, model, nom.strip(), model.actif == True)  # noqa: E712
+    return entree.nom if entree is not None else None
+
+
 def valeur_active(session: Session, model, nom: str | None) -> bool:
     """Mode strict : `nom` est une valeur ACTIVE de la liste (casse et accents ignores) ; ne cree rien, ne reactive rien."""
-    if not libelle_acceptable(nom):
-        return False
-    value = nom.strip()
-    return _meme_nom(session, model, value, model.actif == True) is not None  # noqa: E712
+    return nom_actif(session, model, nom) is not None
 
 
 def canonical_type(session: Session, nom: str | None) -> str | None:

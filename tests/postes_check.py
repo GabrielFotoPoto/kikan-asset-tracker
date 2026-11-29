@@ -578,16 +578,20 @@ j("PUT", "/mail/config", {"actif": False, "hote": "127.0.0.1", "port": 25, "secu
                           "rapport": False, "rapport_jour": 1, "rapport_pj": "aucune"}, ADM)
 SMTP.shutdown()
 
-print("== Purge automatique 12 mois apres traitement ==")
+print("== Purge automatique 12 mois apres traitement, ou apres creation si jamais traitee ==")
 sql("UPDATE poste_demandes SET traite_le = now() - interval '13 months' WHERE id = :i", i=D_JETON)
 sql("UPDATE poste_demandes SET traite_le = now() - interval '11 months' WHERE id = :i", i=D_INFO2)
 s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande ancienne"}, RH)
 sql("UPDATE poste_demandes SET cree_le = now() - interval '24 months' WHERE id = :i", i=r["id"])
+s, r2 = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande recente"}, RH)
+sql("UPDATE poste_demandes SET cree_le = now() - interval '11 months' WHERE id = :i", i=r2["id"])
 from app import reminders  # noqa: E402
 reminders.tick()
-restantes = {x[0] for x in sql("SELECT id FROM poste_demandes WHERE id IN (:a, :b, :c)", a=D_JETON, b=D_INFO2, c=r["id"])}
+restantes = {x[0] for x in sql("SELECT id FROM poste_demandes WHERE id IN (:a, :b, :c, :d)", a=D_JETON, b=D_INFO2, c=r["id"],
+                                d=r2["id"])}
 show("le planificateur efface la demande traitee depuis 13 mois", D_JETON not in restantes, restantes)
-show("il garde celle traitee depuis 11 mois et celle en attente, meme ancienne", {D_INFO2, r["id"]} <= restantes, restantes)
+show("il efface la demande restee en attente plus de 12 mois apres sa creation", r["id"] not in restantes, restantes)
+show("il garde celle traitee depuis 11 mois et celle en attente depuis 11 mois", {D_INFO2, r2["id"]} <= restantes, restantes)
 show("/v1 : demande purgee -> 404", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)[0] == 404)
 
 print("== Import CSV (creation seulement, simulation d'abord) ==")

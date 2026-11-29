@@ -116,9 +116,9 @@ def maj(modele, ident, **valeurs):
 
 
 def salaries(ext):
-    """Salaries lies a cet identifiant externe pour la source de test."""
+    """Salaries lies a cet identifiant externe pour la source de test (un assistant a un espace par compte delegant)."""
     with Session(engine) as s:
-        return s.exec(select(ExternalLink).where(ExternalLink.systeme == SRC, ExternalLink.objet == "user",
+        return s.exec(select(ExternalLink).where(ExternalLink.systeme.like(SRC + "%"), ExternalLink.objet == "user",
                                                  ExternalLink.externe_id == ext)).all()
 
 
@@ -279,30 +279,30 @@ show("/v1/confirmations depuis une autre conversation -> 404", s == 404, s)
 s, r = call("GET", f"/v1/confirmations/{CID}", bearer=OUTIL)
 show("/v1/confirmations avec un jeton outil -> 404", s == 404, s)
 
-s, LISTE = call("GET", "/confirmations", bearer=JWT["sec_cf_rh"])
+s, LISTE = call("GET", "/confirmations", cookie=COOKIE["sec_cf_rh"])
 show("liste A valider : la confirmation y figure", s == 200 and any(x["id"] == CID for x in LISTE), (s, LISTE))
 texte_liste = json.dumps(LISTE)
 show("liste A valider : aucune donnee du salarie (nom, prenom, e-mail)", "FICTIF" not in texte_liste and "Lea" not in texte_liste
      and "exemple.test" not in texte_liste, texte_liste[:160])
 show("liste A valider : entite, assistant, heures", s == 200 and any(x["entite"] == "Filiale fictive A"
      and x["propose_par"] == "ZZCF Assistant RH" for x in LISTE), LISTE)
-s, r = call("GET", "/confirmations", bearer=JWT["sec_cf_rh2"])
+s, r = call("GET", "/confirmations", cookie=COOKIE["sec_cf_rh2"])
 show("liste A valider d'un autre compte : vide de cette confirmation", s == 200 and not any(x["id"] == CID for x in r), r)
-s, r = call("GET", "/confirmations/compteur", bearer=JWT["sec_cf_rh"])
+s, r = call("GET", "/confirmations/compteur", cookie=COOKIE["sec_cf_rh"])
 show("compteur : 1 en attente, 1 delegation active", s == 200 and r == {"en_attente": 1, "delegations_actives": 1}, r)
-s, CARTE = call("GET", f"/confirmations/{CID}", bearer=JWT["sec_cf_rh"])
+s, CARTE = call("GET", f"/confirmations/{CID}", cookie=COOKIE["sec_cf_rh"])
 show("carte : recapitulatif stocke par Kikan, empreinte courte, assistant", s == 200 and CARTE["statut"] == "en_attente"
      and any(c["champ"] == "prenom" and c["valeur"] == "ZZCF Lea" for c in CARTE["recapitulatif"])
      and CARTE["empreinte_courte"].startswith(CONF["empreinte"][:4]) and CARTE["propose_par"] == "ZZCF Assistant RH", CARTE)
 
-s1, r1 = call("GET", f"/confirmations/{CID}", bearer=JWT["sec_cf_rh2"])
-s2, r2 = call("GET", f"/confirmations/{secrets.token_hex(16)}", bearer=JWT["sec_cf_rh2"])
+s1, r1 = call("GET", f"/confirmations/{CID}", cookie=COOKIE["sec_cf_rh2"])
+s2, r2 = call("GET", f"/confirmations/{secrets.token_hex(16)}", cookie=COOKIE["sec_cf_rh2"])
 show("carte d'un autre compte rh -> 404 identique a un identifiant inconnu", s1 == s2 == 404 and r1 == r2, (s1, r1, s2, r2))
-s, r = call("GET", f"/confirmations/{CID}", bearer=JWT["sec_cf_info"])
+s, r = call("GET", f"/confirmations/{CID}", cookie=COOKIE["sec_cf_info"])
 show("carte ouverte par un compte informatique -> 404", s == 404, s)
 s, r = call("GET", f"/confirmations/{CID}", bearer=ASSIST, delegation=DEL)
 show("carte lue avec le jeton assistant -> 401", s == 401, s)
-s, r = call("GET", "/confirmations/pas-un-identifiant", bearer=JWT["sec_cf_rh"])
+s, r = call("GET", "/confirmations/pas-un-identifiant", cookie=COOKIE["sec_cf_rh"])
 show("identifiant mal forme -> 422, jamais 500", s == 422, s)
 
 EMP = CONF["empreinte"]
@@ -338,7 +338,7 @@ show("/v1/confirmations : validee, meme reference, jamais le compte qui a clique
      and r["reference"] == RECU["reference"] and "sec_cf_rh" not in json.dumps(r), r)
 s, r2 = call("GET", f"/v1/confirmations/{CID}", bearer=ASSIST, delegation=DEL)
 show("reprise apres coupure : meme reponse", r2 == r, r2)
-s, r = call("GET", f"/confirmations/{CID}", bearer=JWT["sec_cf_rh"])
+s, r = call("GET", f"/confirmations/{CID}", cookie=COOKIE["sec_cf_rh"])
 show("carte apres validation : sans le detail des champs", s == 200 and r["recapitulatif"] is None and r["reference"] == RECU["reference"], r)
 show("contenu efface en base des la validation", conf_db(CID).contenu is None)
 lignes = audit_depuis(debut)
@@ -463,9 +463,9 @@ with Session(engine) as s_:
 CORPS_LIE = {"matricule": "ZZCF-LIE", "service": None, "entite_code": "ZZCFA"}
 s, r = call("PUT", "/v1/users/zzcf-lie?dry_run=true", CORPS_LIE, bearer=ASSIST, delegation=DEL)
 cl = r.get("confirmation") if s == 200 else None
-show("simulation sur une fiche existante (matricule) -> lie, operation users.completer", cl and r["resultat"] == "lie"
-     and cl["operation"] == "users.completer", (s, r))
-s, carte = call("GET", f"/confirmations/{cl['id']}", bearer=JWT["sec_cf_rh"])
+show("simulation sur une fiche existante (matricule) -> lie, operation users.lier", cl and r["resultat"] == "lie"
+     and cl["operation"] == "users.lier", (s, r))
+s, carte = call("GET", f"/confirmations/{cl['id']}", cookie=COOKIE["sec_cf_rh"])
 avant = {c["champ"]: c.get("avant") for c in (carte or {}).get("recapitulatif") or []}
 show("carte : valeurs actuelles de la fiche designee (avant)", s == 200 and avant.get("nom") == "EXISTANT"
      and avant.get("prenom") == "ZZCF Lie", avant)
@@ -549,7 +549,7 @@ COOKIE["sec_cf_rh"] = JWT["sec_cf_rh"] = login("sec_cf_rh", PW)
 s, r = valider(c)
 show("clic depuis une nouvelle session -> 409 (session_fermee), rien ecrit", s == 409 and conf_db(c["id"]).motif == "session_fermee"
      and not salaries("zzcf-logout"), (s, r))
-s, r = call("GET", "/confirmations/compteur", bearer=JWT["sec_cf_rh"])
+s, r = call("GET", "/confirmations/compteur", cookie=COOKIE["sec_cf_rh"])
 show("compteur apres deconnexion : rien en attente, aucune delegation active", r == {"en_attente": 0, "delegations_actives": 0}, r)
 
 print("== Assistant informatique : materiel ==")
@@ -563,7 +563,7 @@ ca = r.get("confirmation") if s == 200 else None
 show("informatique : simulation de materiel -> confirmation assets.creer", ca and ca["operation"] == "assets.creer", (s, r))
 s, r = call("POST", f"/confirmations/{ca['id']}/valider", {"empreinte": ca["empreinte"]}, cookie=COOKIE["sec_cf_info"])
 with Session(engine) as s_:
-    n = len(s_.exec(select(ExternalLink).where(ExternalLink.systeme == SRC, ExternalLink.objet == "asset",
+    n = len(s_.exec(select(ExternalLink).where(ExternalLink.systeme.like(SRC + "%"), ExternalLink.objet == "asset",
                                                ExternalLink.externe_id == "zzcf-pc1")).all())
 show("clic informatique -> materiel cree une fois", s == 200 and n == 1, (s, r, n))
 s, r = call("PUT", "/v1/assets/zzcf-pc1?dry_run=true", {"type": "ZZCF Ordinateur", "marque": "ZZCF marque", "numero_serie": "ZZCF-PC1"},

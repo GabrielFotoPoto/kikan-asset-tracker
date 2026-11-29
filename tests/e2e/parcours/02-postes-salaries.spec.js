@@ -55,3 +55,22 @@ test("Utilisateurs : creer un salarie avec ce poste puis le retrouver", async ({
   expect(cree, "salarie cree visible par l'API").toBeTruthy();
   expect(cree.code_poste).toBeTruthy();
 });
+
+test("Demande de poste : le demandeur annule sa demande en attente, apres confirmation", async ({ page }) => {
+  const libelle = `Poste annulable ${PASSAGE}`;
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: "Demander un nouveau poste" }).click();
+  const fenetre = page.getByRole("dialog", { name: "Demander un nouveau poste" });
+  await fenetre.getByLabel("Libelle propose").fill(libelle);
+  await fenetre.getByRole("button", { name: "Envoyer la demande" }).click();
+  const ligne = fenetre.getByRole("row").filter({ hasText: libelle });
+  await expect(ligne).toContainText("en attente");
+
+  await ligne.getByRole("button", { name: `Annuler ma demande : ${libelle}` }).click();
+  const confirmation = page.getByRole("alertdialog", { name: "Annuler cette demande ?" });
+  await confirmation.getByRole("button", { name: "Oui, annuler ma demande" }).click();
+  await expect(ligne).toContainText("annulee");
+  await expect(ligne.getByRole("button", { name: /Annuler ma demande/ })).toHaveCount(0);
+  const miennes = await apiGet(page.request, "/postes/demandes/miennes");
+  expect(miennes.find((d) => d.libelle_propose === libelle)?.statut, "annulee cote serveur").toBe("annulee");
+});

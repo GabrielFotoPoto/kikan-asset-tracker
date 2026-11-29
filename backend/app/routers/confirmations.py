@@ -18,8 +18,9 @@
 """Confirmation prouvee, cote personne connectee (lot 0c-1) : carte, liste "A valider", clic, refus, delegations.
 
 Routes de session seulement : aucun jeton d'API n'y est accepte (401), un jeton ne valide jamais. Une confirmation n'existe
-que pour son delegant : 404 identique pour un autre compte, quel que soit son role, et pour un identifiant inconnu. Valider,
-refuser et ouvrir ou fermer une delegation exigent la session du navigateur (cookie + en-tete anti-CSRF X-Kikan-Request).
+que pour son delegant : 404 identique pour un autre compte, quel que soit son role, et pour un identifiant inconnu. Toutes ces
+routes, lectures comprises, exigent la session du navigateur (cookie HttpOnly, sans en-tete Authorization) ; les ecritures
+exigent en plus l'en-tete anti-CSRF X-Kikan-Request.
 L'interface (carte, liste, badge) viendra avec le lot 0c-2.
 """
 import datetime
@@ -81,21 +82,21 @@ class DelegationIn(BaseModel):
 
 
 @router.get("/confirmations")
-def lister_a_valider(account: Account = Depends(get_current_account), session: Session = Depends(get_session)):
+def lister_a_valider(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
     """Liste personnelle "A valider" (ses propres confirmations en attente) : aucune donnee de salarie."""
-    return confirmations.a_valider(session, account)
+    return confirmations.a_valider(session, nav.account)
 
 
 @router.get("/confirmations/compteur")
-def compter(account: Account = Depends(get_current_account), session: Session = Depends(get_session)):
+def compter(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
     """Badge "A valider" : confirmations en attente et delegations actives du compte."""
-    return confirmations.compteur(session, account)
+    return confirmations.compteur(session, nav.account)
 
 
 @router.get("/confirmations/{confirmation_id}")
-def lire_carte(confirmation_id: IdConfirmation, account: Account = Depends(get_current_account),
+def lire_carte(confirmation_id: IdConfirmation, nav: SessionNavigateur = Depends(session_navigateur),
                session: Session = Depends(get_session)):
-    return confirmations.vue_carte(session, confirmation_id, account)
+    return confirmations.vue_carte(session, confirmation_id, nav.account)
 
 
 @router.post("/confirmations/{confirmation_id}/valider")

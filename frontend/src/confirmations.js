@@ -30,6 +30,8 @@ const BOUTONS = {
   "users.completer": "Valider et completer la fiche",
   "assets.creer": "Valider et creer le materiel",
   "assets.modifier": "Valider et modifier le materiel",
+  "users.lier": "Valider et lier la fiche salarie",
+  "assets.lier": "Valider et lier le materiel",
 };
 
 export function libelleBouton(operation) {
@@ -100,8 +102,6 @@ export function heure(valeur) {
 
 export const NON_RENSEIGNE = "non renseigne";
 
-// Recapitulatif : modification si le serveur a joint les valeurs actuelles ("avant"). Pour une modification, les champs
-// changes d'un cote, les inchanges de l'autre (repliables).
 // Caracteres invisibles qui pourraient changer la lecture d'une valeur : controles C0 et C1 (sauts de ligne, tabulations...),
 // marques et forcages de sens d'ecriture (U+200E, U+200F, U+061C, U+202A a U+202E, U+2066 a U+2069), espaces et jointures
 // sans chasse, separateurs de ligne et de paragraphe, indicateur d'ordre des octets.
@@ -114,15 +114,26 @@ export function valeurAffichee(valeur) {
   return String(valeur).replace(INVISIBLES, (c) => `[U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}]`);
 }
 
+// Recapitulatif : modification si le serveur a joint les valeurs actuelles ("avant") ; "valeur" est alors celle que la fiche
+// aura REELLEMENT apres le clic. Trois groupes : les champs ecrits, les valeurs proposees que Kikan n'ecrira pas (ignoree,
+// toujours visibles), les champs inchanges (repliables).
 export function estModification(recapitulatif) {
   return (recapitulatif || []).some((l) => Object.prototype.hasOwnProperty.call(l, "avant"));
 }
 
 export function separerChamps(recapitulatif) {
   const changes = [];
+  const ignorees = [];
   const inchanges = [];
-  for (const l of recapitulatif || []) (l.avant === l.valeur ? inchanges : changes).push(l);
-  return { changes, inchanges };
+  for (const l of recapitulatif || []) (l.ignoree ? ignorees : l.avant === l.valeur ? inchanges : changes).push(l);
+  return { changes, ignorees, inchanges };
+}
+
+// Titre du groupe des valeurs proposees non ecrites : un materiel est lie tel quel ; une fiche salarie n'est que completee.
+export function titreIgnorees(operation) {
+  return operation === "assets.lier"
+    ? "Valeurs proposees non ecrites : le materiel existant est lie sans modification"
+    : "Valeurs proposees non ecrites : champ deja renseigne, la fiche garde sa valeur";
 }
 
 // Empreinte groupee par 4 pour la lecture (forme courte du serveur : 8 premiers ... 4 derniers).
