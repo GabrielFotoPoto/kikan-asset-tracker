@@ -75,6 +75,7 @@ export const ECRANS = [
   { nom: "journal", chemin: "/journal" },
   { nom: "mon-compte", chemin: "/compte" },
   { nom: "a-propos", chemin: "/a-propos" },
+  { nom: "a-valider", chemin: "/a-valider" },
   // Ecrans a etat particulier (#166, lot des gains rapides)
   { nom: "renouveler", chemin: "/renouveler" },
   { nom: "arrivee", chemin: arriveePrevue },

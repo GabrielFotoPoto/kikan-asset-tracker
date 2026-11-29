@@ -58,7 +58,7 @@ export default function AValider() {
   }, [lignes, visibles.length]);
   return (
     <div>
-      <h2>A valider</h2>
+      <h1>A valider</h1>
       <Feedback err={err} />
       <p className="muted">
         Actions proposees par un assistant qui agit pour vous et qui attendent votre decision. Seules les votres apparaissent ici.

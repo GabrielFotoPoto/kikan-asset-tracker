@@ -22,6 +22,8 @@ test("pages hors menu et fiches", () => {
   assert.equal(titreDocument("/signer/remise/3"), "Signature - Kikan");
   assert.equal(titreDocument("/tickets/42"), "Fiche ticket - Kikan");
   assert.equal(titreDocument("/compte"), "Mon compte - Kikan");
+  assert.equal(titreDocument("/a-valider"), "A valider - Kikan");
+  assert.equal(titreDocument("/confirmations/9"), "Confirmation - Kikan");
 });
 
 test("portail salarie", () => {

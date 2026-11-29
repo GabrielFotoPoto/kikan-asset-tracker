@@ -52,7 +52,7 @@ et disparaissent avec la pile.
 ## Audit d'accessibilité (axe-core)
 
 ```bash
-bash tests/e2e/run_e2e.sh --accessibilite                          # 48 écrans x 2 thèmes, rapport seul
+bash tests/e2e/run_e2e.sh --accessibilite                          # 49 écrans x 2 thèmes, rapport seul
 KIKAN_A11Y_CAPTURES=1 bash tests/e2e/run_e2e.sh --accessibilite    # avec une capture pleine page par écran et par thème
 KIKAN_A11Y_BLOQUANT=critical bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets   # échoue sur les violations critiques
 ```
