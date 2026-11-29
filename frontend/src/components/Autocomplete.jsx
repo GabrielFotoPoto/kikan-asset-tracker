@@ -38,7 +38,8 @@ function rankLocal(items, value, limit = 20) {
  * Saisie assistee. Source des suggestions : `fetcher(q)` (serveur, renvoie [{nom, count}])
  * ou `items` (liste locale de noms). La valeur reste libre : une valeur inedite est acceptee.
  */
-export default function Autocomplete({ value, onChange, fetcher, items, placeholder, nouveau = "Nouvelle valeur", required, disabled }) {
+// id : a relier a un <label htmlFor> place hors du composant (un <label> qui engloberait la liste capterait ses clics).
+export default function Autocomplete({ id, value, onChange, fetcher, items, placeholder, nouveau = "Nouvelle valeur", required, disabled }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [list, setList] = useState([]);
@@ -91,6 +92,7 @@ export default function Autocomplete({ value, onChange, fetcher, items, placehol
   return (
     <div className="ac-wrap">
       <input
+        id={id}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
@@ -116,7 +118,6 @@ export default function Autocomplete({ value, onChange, fetcher, items, placehol
               aria-selected={i === active}
               className="ac-item"
               onMouseDown={(e) => { e.preventDefault(); pick(s.nom); }}
-              onClick={(e) => e.preventDefault()}  // dans un <label>, un clic redonnerait le focus au champ et rouvrirait la liste
               onMouseEnter={() => setActive(i)}
             >
               <span>{s.nom}</span>
@@ -126,7 +127,7 @@ export default function Autocomplete({ value, onChange, fetcher, items, placehol
         </ul>
       )}
       {near && !open && (
-        <small className="muted">Proche de <b>{near.nom}</b> : <a href="#" onClick={(e) => { e.preventDefault(); pick(near.nom); }}>utiliser {near.nom}</a></small>
+        <small className="muted">Proche de <b>{near.nom}</b> : <button type="button" className="lien" onClick={() => pick(near.nom)}>utiliser {near.nom}</button></small>
       )}
       {isNew && !open && <small className="muted">{nouveau} : elle sera ajoutee au catalogue.</small>}
     </div>

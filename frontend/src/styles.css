@@ -182,6 +182,9 @@ button:hover { opacity: 0.92; }
 .check { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); }
 /* Champ Poste de la fiche salarie : filtre et liste fermee empiles, presentes comme un champ (label) */
 .champ-poste { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+/* Champ dont le libelle ne peut pas englober la saisie (liste de suggestions, case associee) : label htmlFor + id */
+.champ { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 4px; }
+.apercu-lot { max-height: 260px; overflow-y: auto; }
 /* Bouton d'action presente comme un lien (ouvre une fenetre sans quitter la page) */
 button.lien { background: none; border: 0; padding: 0; min-height: 0; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
 .check input { width: 22px; height: 22px; }
@@ -431,3 +434,8 @@ dialog.palette::backdrop { background: rgba(20, 27, 38, 0.5); }
 tr.ligne-alerte td { color: var(--danger); }
 .page-introuvable { text-align: center; padding: 48px 16px; }
 .page-introuvable .code { font-size: 48px; font-weight: 700; color: var(--muted); margin: 0; }
+
+/* Mouvement reduit : pas d'animation ni de defilement anime quand le systeme le demande. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
