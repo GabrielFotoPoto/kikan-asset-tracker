@@ -23,6 +23,7 @@ import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { libellePoste, optionsPoste } from "../postes.js";
+import DemandePoste from "../components/DemandePoste.jsx";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
@@ -52,6 +53,7 @@ export default function Users() {
   const [services, setServices] = useState([]);
   const [postes, setPostes] = useState([]);           // liste fermee (Parametrage > Postes), desactives compris
   const [filtrePoste, setFiltrePoste] = useState("");
+  const [demandePoste, setDemandePoste] = useState(false);  // fenetre « Demander un nouveau poste »
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
   // ?q= : la palette de recherche mene ici avec le salarie cherche deja filtre.
@@ -235,6 +237,7 @@ export default function Users() {
             ) : (
               <select disabled aria-label="Poste"><option>Aucun poste parametre</option></select>
             )}
+            <span>Poste absent de la liste ? <button type="button" className="lien" onClick={() => setDemandePoste(true)}>Demander un nouveau poste</button></span>
           </div>
           <label>Statut
             <select value={form.statut} disabled={locked} onChange={(e) => setForm({ ...form, statut: e.target.value })}>
@@ -271,6 +274,8 @@ export default function Users() {
             {editing && <button type="button" className="ghost" onClick={cancel}>Annuler</button>}
           </div>
         </form>
+        {/* Hors du formulaire de la fiche : la fenetre a son propre formulaire (jamais de formulaires imbriques) */}
+        {demandePoste && <DemandePoste postes={postes} onClose={() => setDemandePoste(false)} />}
         {locked && <p className="muted">Ce salarie est en depart ou sorti : le statut se gere depuis la page Sorties.</p>}
       </div>
       )}

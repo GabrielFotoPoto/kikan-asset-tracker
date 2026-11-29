@@ -1,0 +1,200 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Demandes d'ajout de poste (lot 0b-2).
+
+- Demandent : les roles rh et informatique (interface) et les jetons d'API ayant le droit postes_demande ; la demande
+  n'ajoute rien a la liste. Doublon (poste actif ou demande en attente du meme libelle, sans accents ni casse) : refuse (409).
+- Valide : le role informatique seulement ; personne ne traite sa propre demande (controle cote serveur). Accepter cree le
+  poste (libelle corrigeable, code propose, alias) ; refuser accepte un commentaire court, visible du demandeur.
+- Prevenir : le compte demandeur voit le traitement dans l'application (notification a sa prochaine page) et recoit un e-mail
+  minimal si l'envoi est configure ; un jeton n'est pas prevenu, il lit le statut par l'API (ses demandes seulement).
+- RGPD : libelle, motif (200 caracteres, sans nom de salarie), compte ou jeton demandeur ; aucun salarie. Purge automatique
+  12 mois apres traitement (planificateur). Le journal d'audit ne garde ni le motif ni le commentaire.
+"""
+import logging
+from datetime import datetime, timedelta
+
+from sqlalchemy import delete
+from sqlmodel import Session, select
+
+from . import mailer, postes
+from .models import Account, ApiToken, PosteDemande, utcnow
+
+log = logging.getLogger("kikan.postes")
+
+MAX_MOTIF = 200
+CONSERVATION_JOURS = 365   # 12 mois apres traitement (decision du 2026-11-29)
+STATUTS = ("en_attente", "acceptee", "refusee")
+
+
+class DemandeInterdite(PermissionError):
+    """Traitement refuse a ce compte (sa propre demande) : 403."""
+
+
+def nettoyer_texte_court(valeur, champ: str) -> str | None:
+    """Motif ou commentaire : facultatif, 200 caracteres au plus, sans caractere de controle ; espaces reduits."""
+    if valeur is None:
+        return None
+    if not isinstance(valeur, str):
+        raise postes.PosteInvalide(f"{champ} : texte attendu")
+    if postes.a_controle(valeur):
+        raise postes.PosteInvalide(f"{champ} : caracteres de controle refuses")
+    texte = " ".join(valeur.split())
+    if len(texte) > MAX_MOTIF:
+        raise postes.PosteInvalide(f"{champ} : {MAX_MOTIF} caracteres maximum")
+    return texte or None
+
+
+def _poste_existant(session: Session, libelle: str):
+    voulu = postes.cle(libelle)
+    for poste in postes.actifs(session):
+        if voulu in postes.noms(poste.code, poste.libelle, poste.alias):
+            return poste
+    return None
+
+
+def _demande_en_attente(session: Session, libelle: str) -> PosteDemande | None:
+    voulu = postes.cle(libelle)
+    for d in session.exec(select(PosteDemande).where(PosteDemande.statut == "en_attente")).all():
+        if postes.cle(d.libelle_propose) == voulu:
+            return d
+    return None
+
+
+def creer(session: Session, libelle, motif, *, account_id: int | None = None, token_id: int | None = None) -> PosteDemande:
+    """Nouvelle demande en attente. 422 si invalide, 409 si le poste existe deja ou si une demande est deja en attente."""
+    libelle = postes.nettoyer_libelle(libelle)
+    motif = nettoyer_texte_court(motif, "Motif")
+    existant = _poste_existant(session, libelle)
+    if existant is not None:
+        raise postes.PosteConflit(f"Ce poste existe deja : {existant.libelle} ({existant.code})")
+    if _demande_en_attente(session, libelle) is not None:
+        raise postes.PosteConflit("Une demande est deja en attente pour ce libelle")
+    demande = PosteDemande(libelle_propose=libelle, motif=motif, demande_par_account_id=account_id, demande_par_token_id=token_id)
+    session.add(demande)
+    session.flush()
+    return demande
+
+
+def _a_traiter(demande: PosteDemande, account: Account) -> None:
+    if demande.statut != "en_attente":
+        raise postes.PosteConflit("Demande deja traitee")
+    if demande.demande_par_account_id is not None and demande.demande_par_account_id == account.id:
+        raise DemandeInterdite("Vous ne pouvez pas traiter votre propre demande : un autre compte informatique doit le faire")
+
+
+def accepter(session: Session, demande: PosteDemande, account: Account, *, libelle, code=None, alias=None,
+             commentaire=None) -> PosteDemande:
+    """Cree le poste (libelle corrigeable) et clot la demande ; rien n'est ecrit si le poste est refuse (409, 422)."""
+    _a_traiter(demande, account)
+    commentaire = nettoyer_texte_court(commentaire, "Commentaire")
+    poste = postes.creer(session, libelle, code, alias)
+    demande.statut, demande.code_poste_cree = "acceptee", poste.code
+    demande.traite_par_account_id, demande.traite_le, demande.commentaire = account.id, utcnow(), commentaire
+    session.add(demande)
+    session.flush()
+    return demande
+
+
+def refuser(session: Session, demande: PosteDemande, account: Account, commentaire=None) -> PosteDemande:
+    _a_traiter(demande, account)
+    demande.statut, demande.commentaire = "refusee", nettoyer_texte_court(commentaire, "Commentaire")
+    demande.traite_par_account_id, demande.traite_le = account.id, utcnow()
+    session.add(demande)
+    session.flush()
+    return demande
+
+
+def purger_traitees(session: Session, now: datetime | None = None) -> int:
+    """Efface les demandes traitees depuis plus de 12 mois (les demandes en attente restent jusqu'a leur traitement)."""
+    limite = (now or utcnow()) - timedelta(days=CONSERVATION_JOURS)
+    res = session.exec(delete(PosteDemande).where(PosteDemande.statut != "en_attente", PosteDemande.traite_le < limite))
+    session.commit()
+    return res.rowcount or 0
+
+
+# --- Vues ---
+
+def _noms_comptes(session: Session, ids: set[int]) -> dict[int, str]:
+    if not ids:
+        return {}
+    return {a.id: a.username for a in session.exec(select(Account).where(Account.id.in_(ids))).all()}
+
+
+def _noms_jetons(session: Session, ids: set[int]) -> dict[int, str]:
+    if not ids:
+        return {}
+    return {t.id: t.nom for t in session.exec(select(ApiToken).where(ApiToken.id.in_(ids))).all()}
+
+
+def vue_demandeur(d: PosteDemande) -> dict:
+    """Ce que voit le demandeur (compte ou jeton) : sa demande, la decision et le commentaire ; ni motif d'autrui ni validateur."""
+    return {"id": d.id, "libelle_propose": d.libelle_propose, "statut": d.statut, "cree_le": d.cree_le, "traite_le": d.traite_le,
+            "code_poste": d.code_poste_cree, "commentaire": d.commentaire}
+
+
+def vues_validateur(session: Session, demandes: list[PosteDemande], account: Account) -> list[dict]:
+    """Table du role informatique : demandeur (identifiant du compte, ou nom du jeton, jamais sa valeur), validateur, motif."""
+    comptes = _noms_comptes(session, {i for d in demandes for i in (d.demande_par_account_id, d.traite_par_account_id) if i})
+    jetons = _noms_jetons(session, {d.demande_par_token_id for d in demandes if d.demande_par_token_id})
+    vues = []
+    for d in demandes:
+        if d.demande_par_token_id:
+            par = "jeton : " + jetons.get(d.demande_par_token_id, "supprime")
+        else:
+            par = comptes.get(d.demande_par_account_id, "compte supprime")
+        vues.append({**vue_demandeur(d), "motif": d.motif, "demande_par": par,
+                     "la_mienne": d.demande_par_account_id is not None and d.demande_par_account_id == account.id,
+                     "traite_par": comptes.get(d.traite_par_account_id) if d.traite_par_account_id else None})
+    return vues
+
+
+# --- Prevenir le compte demandeur ---
+
+def message_traitement(d: PosteDemande) -> str:
+    """Texte minimal (notification et e-mail) : libelle, decision, commentaire eventuel ; aucune donnee de salarie."""
+    if d.statut == "acceptee":
+        texte = f"Votre demande de poste \"{d.libelle_propose}\" a ete acceptee : poste {d.code_poste_cree} disponible dans la fiche salarie."
+    else:
+        texte = f"Votre demande de poste \"{d.libelle_propose}\" a ete refusee."
+    return texte + (f" Commentaire : {d.commentaire}" if d.commentaire else "")
+
+
+def envoyer_mail_traitement(demande_id: int) -> bool:
+    """E-mail au compte demandeur si l'envoi est configure et que le compte a une adresse ; tache de fond, jamais bloquante."""
+    from .db import engine   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
+    try:
+        with Session(engine) as session:
+            d = session.get(PosteDemande, demande_id)
+            if d is None or d.statut == "en_attente" or not d.demande_par_account_id:
+                return False
+            compte = session.get(Account, d.demande_par_account_id)
+            if compte is None or not compte.actif or not mailer.valid_address((compte.email or "").strip()):
+                return False
+            cfg = mailer.load_config(session)
+            if not cfg.actif or not cfg.pret:
+                return False
+            base = (mailer.public_url() or "").strip().rstrip("/")
+            corps = "\n".join([message_traitement(d), "", f"Consulter dans Kikan : {base}/utilisateurs" if base else "",
+                               "Cet e-mail ne contient aucune donnee de salarie."])
+            sujet = f"[Kikan] Demande de poste {'acceptee' if d.statut == 'acceptee' else 'refusee'}"
+            mailer.send(cfg, [compte.email.strip()], sujet, corps)
+        return True
+    except Exception as exc:  # noqa: BLE001  (un e-mail en echec ne change pas la decision)
+        log.warning("E-mail de demande de poste %s non envoye : %s", demande_id, type(exc).__name__)
+        return False

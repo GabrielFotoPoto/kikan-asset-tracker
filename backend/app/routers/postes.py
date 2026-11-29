@@ -20,15 +20,15 @@
 Ajout, modification (libelle, alias, activation), changement de code avec apercu du nombre de salaries concernes.
 Jamais de suppression. Chaque ecriture est tracee dans le journal d'audit (codes et champs, jamais de nom de salarie).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, select
 
-from .. import postes
+from .. import postes, postes_demandes
 from ..audit import audit
 from ..auth import get_current_account, require_roles
 from ..db import get_session
-from ..models import Account, Poste
+from ..models import Account, Poste, PosteDemande, utcnow
 
 router = APIRouter(
     prefix="/parametres/postes", tags=["parametres"],
@@ -39,6 +39,12 @@ router = APIRouter(
 router_lecture = APIRouter(
     prefix="/postes", tags=["postes"],
     dependencies=[Depends(require_roles("informatique", "rh", "lecture"))],
+)
+
+# Demandes d'ajout : roles rh et informatique (chacun voit ses propres demandes ; le traitement est dans /parametres).
+router_demandes = APIRouter(
+    prefix="/postes/demandes", tags=["postes"],
+    dependencies=[Depends(require_roles("informatique", "rh"))],
 )
 
 # Bornes larges a l'entree (la validation fine, avec un message clair, est dans app/postes.py).
@@ -66,7 +72,28 @@ class CodeIn(BaseModel):
     salaries: int | None = Field(default=None, ge=0, description="Nombre de salaries annonce lors de la confirmation")
 
 
-def _erreur(exc: ValueError) -> HTTPException:
+class DemandeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str = Field(max_length=_TEXTE)
+    motif: str | None = Field(default=None, max_length=_TEXTE)
+
+
+class AcceptationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str = Field(max_length=_TEXTE, description="Libelle du poste cree (corrigeable)")
+    code: str | None = Field(default=None, max_length=_TEXTE)
+    alias: list[str] = Field(default_factory=list, max_length=postes.MAX_NB_ALIAS)
+    commentaire: str | None = Field(default=None, max_length=_TEXTE)
+
+
+class RefusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    commentaire: str | None = Field(default=None, max_length=_TEXTE)
+
+
+def _erreur(exc: Exception) -> HTTPException:
+    if isinstance(exc, postes_demandes.DemandeInterdite):
+        return HTTPException(403, str(exc))
     return HTTPException(409 if isinstance(exc, postes.PosteConflit) else 422, str(exc))
 
 
@@ -75,6 +102,86 @@ def _poste(session: Session, poste_id: int) -> Poste:
     if not poste:
         raise HTTPException(404, "Poste introuvable")
     return poste
+
+
+@router_demandes.post("", status_code=202, name="demander_poste")
+def demander(data: DemandeIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Demande d'ajout : n'ajoute rien a la liste tant que le role informatique ne l'a pas acceptee. 409 si doublon."""
+    try:
+        demande = postes_demandes.creer(session, data.libelle, data.motif, account_id=account.id)
+    except ValueError as exc:
+        raise _erreur(exc) from exc
+    session.commit()
+    audit(account.username, "poste_demande", target=f"poste_demandes/{demande.id}", detail="demande d'ajout de poste")
+    return {"id": demande.id, "statut": demande.statut}
+
+
+@router_demandes.get("/miennes", name="mes_demandes_poste")
+def miennes(session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Demandes du compte connecte, recentes d'abord ; a_signaler : traitee et pas encore notifiee dans l'application."""
+    rows = session.exec(select(PosteDemande).where(PosteDemande.demande_par_account_id == account.id)
+                        .order_by(PosteDemande.cree_le.desc(), PosteDemande.id.desc())).all()
+    return [{**postes_demandes.vue_demandeur(d), "a_signaler": d.statut != "en_attente" and d.vu_le is None,
+             "message": postes_demandes.message_traitement(d) if d.statut != "en_attente" else None} for d in rows]
+
+
+@router_demandes.post("/vues", name="demandes_poste_vues")
+def vues(session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Le compte a ete prevenu (notification affichee) : ses demandes traitees ne seront plus signalees."""
+    rows = session.exec(select(PosteDemande).where(PosteDemande.demande_par_account_id == account.id,
+                                                   PosteDemande.statut != "en_attente", PosteDemande.vu_le.is_(None))).all()
+    for d in rows:
+        d.vu_le = utcnow()
+        session.add(d)
+    session.commit()
+    return {"vues": len(rows)}
+
+
+@router.get("/demandes", name="demandes_poste")
+def demandes(session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Demandes en attente (anciennes d'abord), puis traitees (12 derniers mois, recentes d'abord)."""
+    attente = session.exec(select(PosteDemande).where(PosteDemande.statut == "en_attente").order_by(PosteDemande.cree_le, PosteDemande.id)).all()
+    traitees = session.exec(select(PosteDemande).where(PosteDemande.statut != "en_attente")
+                            .order_by(PosteDemande.traite_le.desc(), PosteDemande.id.desc())).all()
+    return {"en_attente": postes_demandes.vues_validateur(session, attente, account),
+            "traitees": postes_demandes.vues_validateur(session, traitees, account)}
+
+
+def _demande(session: Session, demande_id: int) -> PosteDemande:
+    demande = session.get(PosteDemande, demande_id)
+    if not demande:
+        raise HTTPException(404, "Demande introuvable")
+    return demande
+
+
+@router.post("/demandes/{demande_id}/accepter", name="accepter_demande_poste")
+def accepter(demande_id: int, data: AcceptationIn, taches: BackgroundTasks, session: Session = Depends(get_session),
+             account: Account = Depends(get_current_account)):
+    """Cree le poste et clot la demande ; le demandeur (compte) est prevenu. Jamais sa propre demande (403)."""
+    demande = _demande(session, demande_id)
+    try:
+        postes_demandes.accepter(session, demande, account, libelle=data.libelle, code=data.code, alias=data.alias,
+                                 commentaire=data.commentaire)
+    except (ValueError, PermissionError) as exc:
+        raise _erreur(exc) from exc
+    session.commit()
+    audit(account.username, "poste_demande_acceptee", target=f"poste_demandes/{demande.id}", detail=f"poste cree : {demande.code_poste_cree}")
+    taches.add_task(postes_demandes.envoyer_mail_traitement, demande.id)
+    return postes_demandes.vues_validateur(session, [demande], account)[0]
+
+
+@router.post("/demandes/{demande_id}/refuser", name="refuser_demande_poste")
+def refuser(demande_id: int, data: RefusIn, taches: BackgroundTasks, session: Session = Depends(get_session),
+            account: Account = Depends(get_current_account)):
+    demande = _demande(session, demande_id)
+    try:
+        postes_demandes.refuser(session, demande, account, data.commentaire)
+    except (ValueError, PermissionError) as exc:
+        raise _erreur(exc) from exc
+    session.commit()
+    audit(account.username, "poste_demande_refusee", target=f"poste_demandes/{demande.id}", detail="demande refusee")
+    taches.add_task(postes_demandes.envoyer_mail_traitement, demande.id)
+    return postes_demandes.vues_validateur(session, [demande], account)[0]
 
 
 @router.get("", name="liste_postes")

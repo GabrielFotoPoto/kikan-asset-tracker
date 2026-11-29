@@ -26,8 +26,9 @@ export const DROITS_API = [
   ["tickets_lecture", "Lire les tickets (droit sensible : textes libres)"],
   ["tickets_ecriture", "Ecrire les tickets"],
   ["tickets_interne", "Lire et ecrire les notes internes"],
-  ["referentiels_lecture", "Lire les referentiels (services, types de materiel, categories de besoin, natures de ticket, entites du perimetre)",
+  ["referentiels_lecture", "Lire les referentiels (services, types de materiel, categories de besoin, natures de ticket, entites du perimetre, postes)",
     "Lire les referentiels"],
+  ["postes_demande", "Demander l'ajout d'un poste (la liste ne change qu'apres validation par l'informatique)", "Demander un poste"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.

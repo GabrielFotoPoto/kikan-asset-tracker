@@ -89,3 +89,23 @@ export function libellePoste(postes, code) {
   if (!p) return code;
   return p.actif ? p.libelle : `${p.libelle} (desactive)`;
 }
+
+// --- Demandes d'ajout de poste ---
+
+export const MAX_MOTIF = 200;
+export const AVERTISSEMENT_MOTIF = "Ne pas indiquer de nom de salarie ni aucune information personnelle : "
+  + "decrivez le besoin (nouvelle activite, nouveau site...), pas la personne.";
+export const STATUTS_DEMANDE = { en_attente: "en attente", acceptee: "acceptee", refusee: "refusee" };
+
+// Poste actif qui porte deja ce libelle (libelle, code ou alias, sans accents ni casse) : la demande serait refusee (409).
+export function posteExistant(postes, libelle) {
+  const q = cle(libelle);
+  if (!q) return null;
+  return (postes || []).find((p) => p.actif && [p.code, p.libelle, ...(p.alias || [])].some((v) => cle(v) === q)) || null;
+}
+
+// Demande en attente du meme libelle parmi celles connues de l'ecran (les siennes, ou toutes pour l'informatique).
+export const demandeEnAttente = (demandes, libelle) =>
+  (demandes || []).find((d) => d.statut === "en_attente" && cle(d.libelle_propose) === cle(libelle)) || null;
+
+export const compteurMotif = (texte) => `${(texte || "").length} / ${MAX_MOTIF}`;

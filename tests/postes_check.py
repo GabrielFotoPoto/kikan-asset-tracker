@@ -23,9 +23,14 @@ Usage :
 Cree des postes ZZPO-*, des salaries ZZPO-*, des comptes sec_po_* et des jetons ZZPO (nettoyage : tests/cleanup_test_data.sql).
 Donnees fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII (accents ecrits avec chr()).
 """
+import email
+import email.policy
 import json
 import os
+import socketserver
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -42,6 +47,41 @@ ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 E_AIGU = chr(0xE9)
 fails = 0
+
+# Faux serveur SMTP dans le conteneur de l'API (meme principe que tests/mail_check.py) : recoit l'e-mail de traitement d'une demande.
+BOITE = []
+
+
+class Smtp(socketserver.StreamRequestHandler):
+    def handle(self):
+        def w(texte):
+            self.wfile.write((texte + "\r\n").encode())
+        w("220 faux ESMTP")
+        while True:
+            ligne = self.rfile.readline()
+            if not ligne:
+                break
+            cmd = ligne.decode(errors="replace").strip().upper()
+            if cmd == "DATA":
+                w("354 go")
+                brut = []
+                while True:
+                    row = self.rfile.readline()
+                    if row in (b".\r\n", b""):
+                        break
+                    brut.append(row)
+                BOITE.append(email.message_from_bytes(b"".join(brut), policy=email.policy.default))
+                w("250 queued")
+            elif cmd == "QUIT":
+                w("221 bye")
+                break
+            else:
+                w("250 ok")
+
+
+class SmtpServeur(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
 
 
 def show(name, ok, detail=""):
@@ -351,6 +391,163 @@ s, r = j("POST", "/rgpd/purge", {"ids": [u8["id"]]}, ADM)
 show("purge du salarie sorti : 200, 1 salarie", s == 200 and r.get("count") == 1, (s, r))
 show("fiche et poste du salarie effaces (plus aucune ligne)", not sql("SELECT 1 FROM users WHERE id = :i", i=u8["id"]))
 show("le poste reste dans la liste, un salarie de moins", poste("ZZPO-AGENT-DE-SILO")["salaries"] == avant - 1)
+
+print("== Demandes d'ajout : creation ==")
+INFO3 = compte("sec_po_info3", "informatique")
+sql("UPDATE accounts SET email = 'sec.po.rh@exemple.test' WHERE username = 'sec_po_rh'")
+SMTP = SmtpServeur(("127.0.0.1", 0), Smtp)
+threading.Thread(target=SMTP.serve_forever, daemon=True).start()
+s, r = j("PUT", "/mail/config", {"actif": True, "hote": "127.0.0.1", "port": SMTP.server_address[1], "securite": "aucune",
+                                 "utilisateur": "", "expediteur": "kikan@exemple.test", "verifier_cert": True,
+                                 "liste": "liste@exemple.test", "heure": 23, "renouv": False, "renouv_jours": 30, "depart": False,
+                                 "depart_jours": 14, "nonrestit": False, "nonrestit_sem": 2, "rapport": False, "rapport_jour": 1,
+                                 "rapport_pj": "aucune"}, ADM)
+show("envoi d'e-mails configure vers un faux serveur SMTP (donnees fictives)", s == 200, (s, r))
+DEMJ = jeton("ZZPO jeton demandes", ["postes_demande"])
+DEMJ2 = jeton("ZZPO jeton demandes 2", ["postes_demande"])
+show("jetons avec le droit postes_demande crees (droit accepte)", bool(DEMJ and DEMJ2))
+s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Chauffeur poids lourd", "motif": "Nouveau site de stockage"}, RH)
+show("rh : demande d'ajout -> 202 {id, statut en_attente}", s == 202 and set(r) == {"id", "statut"} and r["statut"] == "en_attente", (s, r))
+D_RH = r.get("id") if isinstance(r, dict) else None
+show("la demande n'ajoute rien a la liste", poste("ZZPO-CHAUFFEUR-POIDS-LOURD") is None)
+s, r = j("POST", "/postes/demandes", {"libelle": "zzpo chauffeur  POIDS lourd"}, INFO2)
+show("doublon d'une demande en attente (sans accents ni casse) : 409", s == 409 and "en attente" in detail(r), (s, r))
+s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Operateur silo"}, RH)
+show("libelle deja porte par un poste actif (alias) : 409", s == 409 and "existe deja" in detail(r), (s, r))
+for nom, corps in {
+    "libelle vide": {"libelle": "  "},
+    "libelle de 101 caracteres": {"libelle": "Z" * 101},
+    "libelle avec NUL": {"libelle": "ZZPO a" + chr(0) + "b"},
+    "libelle avec retour a la ligne": {"libelle": "ZZPO a" + chr(10) + "b"},
+    "motif de 201 caracteres": {"libelle": "ZZPO Motif long", "motif": "m" * 201},
+    "motif avec echappement ANSI": {"libelle": "ZZPO Motif ansi", "motif": chr(27) + "[2J"},
+    "champ salarie refuse (minimisation)": {"libelle": "ZZPO Avec salarie", "salarie_id": 1},
+}.items():
+    s, r = j("POST", "/postes/demandes", corps, RH)
+    show(f"demande refusee (422) : {nom}", s == 422, (s, r))
+show("lecture : pas de demande (403)", j("POST", "/postes/demandes", {"libelle": "ZZPO Lecture"}, LECT)[0] == 403)
+show("sans session : 401", j("POST", "/postes/demandes", {"libelle": "ZZPO Anonyme"})[0] == 401)
+s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Technicien N2", "motif": "Support de niveau 2"}, INFO2)
+D_INFO2 = r.get("id") if isinstance(r, dict) else None
+show("informatique : demande -> 202", s == 202, (s, r))
+
+print("== Demandes par jeton (/v1) ==")
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO Agent de quai", "motif": "Outil de recrutement"}, DEMJ)
+D_JETON = r.get("id") if isinstance(r, dict) else None
+show("jeton postes_demande : 202 {id, statut}", s == 202 and r.get("statut") == "en_attente" and set(r) == {"id", "statut"}, (s, r))
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO agent de QUAI"}, DEMJ2)
+show("/v1 : doublon en attente -> 409", s == 409, (s, r))
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO-CONDUCTEUR"}, DEMJ)
+show("/v1 : poste actif (code) -> 409", s == 409, (s, r))
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO x" + chr(1)}, DEMJ)
+show("/v1 : caractere de controle -> 422", s == 422, (s, r))
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "Z" * 101}, DEMJ)
+show("/v1 : libelle trop long -> 422", s == 422, (s, r))
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO x", "motif": "m" * 201}, DEMJ)
+show("/v1 : motif trop long -> 422", s == 422, (s, r))
+s, r = j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO Sans droit"}, REF)
+show("/v1 : sans le droit postes_demande -> 403", s == 403, (s, r))
+show("/v1 : sans jeton -> 401", j("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZPO x"})[0] == 401)
+s, r = j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)
+show("/v1 : le jeton lit sa demande (en_attente, sans motif ni demandeur)", s == 200 and r.get("statut") == "en_attente"
+     and set(r) == {"id", "libelle_propose", "statut", "cree_le", "traite_le", "code_poste", "commentaire"}, (s, r))
+s, r = j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ2)
+show("/v1 : un autre jeton ne lit pas cette demande -> 404", s == 404, (s, r))
+s, r = j("GET", f"/v1/referentiels/postes/demandes/{D_RH}", token=DEMJ)
+show("/v1 : la demande d'un compte n'est pas lisible par un jeton -> 404", s == 404, (s, r))
+show("/v1 : demande inexistante -> 404 (meme reponse)", j("GET", "/v1/referentiels/postes/demandes/999999999", token=DEMJ)[0] == 404)
+show("/v1 : lecture sans le droit -> 403", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=REF)[0] == 403)
+
+print("== Traitement : informatique seulement, jamais sa propre demande ==")
+s, r = j("GET", "/parametres/postes/demandes", token=ADM)
+attente = {d["id"]: d for d in r.get("en_attente", [])} if s == 200 else {}
+show("liste des demandes en attente (informatique)", s == 200 and {D_RH, D_INFO2, D_JETON} <= set(attente), (s, str(r)[:150]))
+show("demandeur affiche : compte, ou nom du jeton (jamais sa valeur)", attente.get(D_RH, {}).get("demande_par") == "sec_po_rh"
+     and attente.get(D_JETON, {}).get("demande_par") == "jeton : ZZPO jeton demandes" and "kik_" not in json.dumps(r), attente.get(D_JETON))
+show("rh : liste des demandes a traiter refusee (403)", j("GET", "/parametres/postes/demandes", token=RH)[0] == 403)
+s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/accepter", {"libelle": "ZZPO Chauffeur poids lourd"}, RH)
+show("un RH ne valide pas (403)", s == 403, (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/refuser", {}, RH)
+show("un RH ne refuse pas (403)", s == 403, (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_JETON}/accepter", {"libelle": "ZZPO Agent de quai"}, DEMJ)
+show("un jeton ne valide pas (401)", s == 401, (s, r))
+s, r = j("GET", "/parametres/postes/demandes", token=INFO2)
+show("sa propre demande est signalee (la_mienne)", s == 200 and any(d["id"] == D_INFO2 and d["la_mienne"] for d in r["en_attente"]), r)
+s, r = j("POST", f"/parametres/postes/demandes/{D_INFO2}/accepter", {"libelle": "ZZPO Technicien N2"}, INFO2)
+show("personne ne valide sa propre demande (403)", s == 403 and "propre demande" in detail(r), (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_INFO2}/refuser", {}, INFO2)
+show("personne ne refuse sa propre demande (403)", s == 403, (s, r))
+show("rien n'a ete cree", poste("ZZPO-TECHNICIEN-N2") is None)
+s, r = j("POST", "/parametres/postes/demandes/999999999/refuser", {}, ADM)
+show("demande inconnue : 404", s == 404, (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/refuser", {"commentaire": "c" * 201}, ADM)
+show("commentaire de 201 caracteres : 422, demande toujours en attente", s == 422, (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/accepter", {"libelle": "ZZPO Operateur silo"}, ADM)
+show("acceptation avec un libelle deja porte : 409, rien n'est ecrit", s == 409, (s, r))
+depuis = max_audit()
+s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/accepter", {"libelle": "ZZPO Chauffeur poids lourd", "code": "ZZPO-CHAUFFEUR-PL",
+                                                                  "alias": ["ZZPO Conducteur PL"]}, INFO2)
+show("acceptation par un autre compte informatique : poste cree, demande acceptee", s == 200 and r.get("statut") == "acceptee"
+     and r.get("code_poste") == "ZZPO-CHAUFFEUR-PL" and r.get("traite_par") == "sec_po_info", (s, r))
+show("poste cree actif avec son alias", (poste("ZZPO-CHAUFFEUR-PL") or {}).get("alias") == ["ZZPO Conducteur PL"])
+for _ in range(20):
+    if BOITE:
+        break
+    time.sleep(0.5)
+mail = BOITE[0] if BOITE else None
+corps = mail.get_body(preferencelist=("plain",)).get_content() if mail else ""
+show("e-mail au compte demandeur : sujet et decision", mail is not None and mail["To"] == "sec.po.rh@exemple.test"
+     and mail["Subject"] == "[Kikan] Demande de poste acceptee" and "ZZPO-CHAUFFEUR-PL" in corps, (mail and mail["Subject"], corps[:120]))
+show("e-mail minimal : ni motif ni nom de salarie", "stockage" not in corps and "Fictif" not in corps, corps[:200])
+lignes = audits(depuis, "poste_demande_acceptee")
+show("audit : acceptation avec le code cree, sans motif", len(lignes) == 1 and "ZZPO-CHAUFFEUR-PL" in lignes[0][2]
+     and "stockage" not in json.dumps([list(x) for x in lignes]), lignes)
+s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/refuser", {}, ADM)
+show("demande deja traitee : 409", s == 409, (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_JETON}/refuser", {"commentaire": "Utiliser ZZPO Conducteur d'engins"}, ADM)
+show("refus avec commentaire : 200", s == 200 and r.get("statut") == "refusee", (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_INFO2}/refuser", {"commentaire": "Pas de niveau 2 pour l'instant"}, INFO3)
+show("la demande d'un compte informatique est traitee par un autre", s == 200, (s, r))
+s, r = j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)
+time.sleep(1)
+show("aucun e-mail pour une demande faite par un jeton, ni pour un compte sans adresse", len(BOITE) == 1, len(BOITE))
+show("/v1 : le jeton lit le refus et le commentaire", s == 200 and r.get("statut") == "refusee"
+     and r.get("commentaire") == "Utiliser ZZPO Conducteur d'engins" and r.get("traite_le"), (s, r))
+
+print("== Prevenir le demandeur ==")
+s, r = j("GET", "/postes/demandes/miennes", token=RH)
+mienne = next((d for d in r if d["id"] == D_RH), {}) if s == 200 else {}
+show("rh : ses demandes seulement", s == 200 and all(d["id"] != D_JETON and d["id"] != D_INFO2 for d in r), r)
+show("demande traitee a signaler, message minimal (libelle, decision, code)", mienne.get("a_signaler") is True
+     and mienne.get("message") == 'Votre demande de poste "ZZPO Chauffeur poids lourd" a ete acceptee : poste ZZPO-CHAUFFEUR-PL disponible dans la fiche salarie.',
+     mienne)
+show("aucune donnee de salarie ni motif dans ce que voit le demandeur", "motif" not in mienne and "Fictif" not in json.dumps(r))
+s, r = j("POST", "/postes/demandes/vues", {}, RH)
+show("notification affichee : marquee vue", s == 200 and r.get("vues") == 1, (s, r))
+s, r = j("GET", "/postes/demandes/miennes", token=RH)
+show("plus rien a signaler ensuite", s == 200 and not any(d["a_signaler"] for d in r), r)
+s, r = j("GET", "/postes/demandes/miennes", token=INFO2)
+show("refus signale avec son commentaire", any(d["a_signaler"] and d["message"].endswith("Commentaire : Pas de niveau 2 pour l'instant")
+                                             for d in r), r)
+show("lecture : pas d'acces a ses demandes (403)", j("GET", "/postes/demandes/miennes", token=LECT)[0] == 403)
+sql("UPDATE accounts SET email = NULL WHERE username = 'sec_po_rh'")
+j("PUT", "/mail/config", {"actif": False, "hote": "127.0.0.1", "port": 25, "securite": "aucune", "utilisateur": "",
+                          "expediteur": "kikan@exemple.test", "verifier_cert": True, "liste": "", "heure": 23, "renouv": False,
+                          "renouv_jours": 30, "depart": False, "depart_jours": 14, "nonrestit": False, "nonrestit_sem": 2,
+                          "rapport": False, "rapport_jour": 1, "rapport_pj": "aucune"}, ADM)
+SMTP.shutdown()
+
+print("== Purge automatique 12 mois apres traitement ==")
+sql("UPDATE poste_demandes SET traite_le = now() - interval '13 months' WHERE id = :i", i=D_JETON)
+sql("UPDATE poste_demandes SET traite_le = now() - interval '11 months' WHERE id = :i", i=D_INFO2)
+s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Demande ancienne"}, RH)
+sql("UPDATE poste_demandes SET cree_le = now() - interval '24 months' WHERE id = :i", i=r["id"])
+from app import reminders  # noqa: E402
+reminders.tick()
+restantes = {x[0] for x in sql("SELECT id FROM poste_demandes WHERE id IN (:a, :b, :c)", a=D_JETON, b=D_INFO2, c=r["id"])}
+show("le planificateur efface la demande traitee depuis 13 mois", D_JETON not in restantes, restantes)
+show("il garde celle traitee depuis 11 mois et celle en attente, meme ancienne", {D_INFO2, r["id"]} <= restantes, restantes)
+show("/v1 : demande purgee -> 404", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)[0] == 404)
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

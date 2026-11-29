@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.3.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.4.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -10,7 +10,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ni d'ecrasement : `resultat` vaut cree, modifie, inchange, lie, conflit ou refuse (motif dans `message`).
 - Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.
 - Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.
-- Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte.
+- Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte. Poste absent : `POST /v1/referentiels/postes/demandes` (202, `id`), puis relire `GET /v1/referentiels/postes/demandes/{id}` (en_attente, acceptee avec `code_poste`, refusee avec `commentaire`) ; jamais de nom de salarie dans `motif`.
 - Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, `message` "Valeur hors referentiel : service") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). Envoyer seulement des codes lus dans le referentiel.
 - Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute (attendre une minute).
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
@@ -23,6 +23,7 @@ Entrees (* = requis, =valeur par defaut) :
 - AssetBatch : items*:[AssetIn]
 - AssetIn : id_externe*:str, type*:str, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?, entite_code:str?, notes:str?
 - AssetPut : id_externe:str?, type*:str, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?, entite_code:str?, notes:str?
+- DemandePosteIn : libelle*:str, motif:str?
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
 - TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
 - TicketStatutIn : statut*:str
@@ -34,6 +35,8 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - AssetOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:str, entite_code:str?
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
+- DemandePosteDetailOut : id:int, libelle_propose:str, statut:en_attente|acceptee|refusee, cree_le:date-time, traite_le:date-time?, code_poste:str?, commentaire:str?
+- DemandePosteOut : id:int, statut:en_attente
 - ElementReferentiel : code:str, libelle:str, alias:[str]
 - LotOut : simulation:bool, resume:{str:int}, resultats:[ResultatElement]
 - MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str
@@ -54,6 +57,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)
 - PUT /v1/assets/{id_externe} | assets_ecriture | ?dry_run:bool=false AssetPut | 200 ResultatElement | 401 403 422 429 : Creer ou mettre a jour un materiel (idempotent par id_externe)
 - GET /v1/me | tout jeton | - | 200 MeOut | 401 429 : Identite, droits et perimetre du jeton
+- POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
+- GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit)
 - GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
 - GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 : Lister les tickets du perimetre (pagine, filtres)
 - GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 429 : Natures de ticket actives

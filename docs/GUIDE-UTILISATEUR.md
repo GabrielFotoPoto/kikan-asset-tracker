@@ -69,6 +69,11 @@ Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
 
 1. Renseignez le matricule, le nom, le prénom, l'e-mail, la **filiale / entité**, le service, le **poste**, la date d'arrivée. Le statut est « actif » ou « prévu » (arrivée à venir).
    Le **poste** se choisit dans une **liste fermée** gérée par l'informatique (section 7.5) : tapez quelques lettres dans le filtre (libellé ou alias, par exemple « silo » ou « cariste »), puis choisissez. *Aucun poste* est permis. Un poste désactivé reste affiché « (desactive) » sur les fiches qui le portent, mais n'est plus proposé. Tant que la liste est vide, le champ affiche « Aucun poste parametre ». La colonne **Poste** de la liste des salariés affiche le libellé.
+   **Poste absent de la liste ?** Le lien *Demander un nouveau poste* ouvre une fenêtre, sans quitter la fiche : libellé proposé et motif facultatif (200 caractères, **jamais de nom de salarié** : décrivez le besoin). La fenêtre signale tout de suite un poste qui existe déjà (libellé ou alias) ou une demande déjà en attente. La demande n'ajoute rien à la liste : enregistrez la fiche sans poste, puis revenez-y une fois le poste créé. La partie **Vos demandes** montre le statut de vos demandes et le commentaire de l'informatique. Quand votre demande est traitée, Kikan vous **prévient** à votre page suivante (notification en bas à droite) et par **e-mail** si l'envoi est configuré et que votre compte a une adresse : libellé, acceptée ou refusée, commentaire éventuel, rien sur un salarié.
+
+   ![Demander un nouveau poste depuis la fiche salarié](captures/demande-poste.png)
+
+   ![Notification : demande de poste traitée](captures/notification-demande-poste.png)
 
    ![Fiche salarié : champ Poste (filtre et liste fermée)](captures/fiche-salarie-poste.png)
 2. Cochez dans **Matériel souhaité** ce dont le salarié a besoin (par exemple « PC portable avec pavé numérique », « Smartphone Apple »). Vous exprimez un **souhait**, pas un choix de matériel :
@@ -370,6 +375,10 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 **Changer le code** : le code sert aux échanges avec les autres outils (API, imports, futur script Active Directory). Le changer est réservé au rôle informatique : saisissez le nouveau code, puis *Changer le code...* ; la fenêtre de confirmation annonce **combien de salariés** seront mis à jour. Après confirmation, tous les salariés rattachés prennent le nouveau code et **l'ancien code devient un alias** : un outil qui l'envoie encore est toujours reconnu. Le journal d'audit garde l'ancien et le nouveau code, l'auteur et le nombre de salariés.
 
 ![Changement de code : confirmation avec le nombre de salariés concernés](captures/parametrage-postes-changement-code.png)
+
+**Demandes d'ajout** (sous la liste) : les demandes des RH, des comptes informatique et des outils (« jeton : nom du jeton », jamais sa valeur). *Accepter...* ouvre un petit formulaire prérempli (libellé corrigeable, code proposé, alias, commentaire) et crée le poste ; *Refuser...* demande un commentaire court facultatif, visible du demandeur (même avertissement : pas de nom de salarié). **On ne traite pas sa propre demande** : un autre compte informatique doit le faire (règle appliquée par le serveur). Acceptation et refus sont tracés dans le journal d'audit (sans le motif). Les demandes traitées sont **effacées automatiquement 12 mois** après leur traitement.
+
+![Demandes d'ajout : acceptation avec libellé, code et alias](captures/parametrage-postes-demandes.png)
 
 ## 8. Je veux...
 
