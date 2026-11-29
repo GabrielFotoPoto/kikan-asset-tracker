@@ -242,6 +242,38 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **Vérifié** : `tests/perimetre_parc_check.py` (50 tests : appels HTTP réels avec des comptes `rh` et `lecture` limités et globaux, des jetons `/api/v1` limité et global, et appels des routes d'import dans le processus avec une portée limitée) et 15 tests pytest des fonctions pures ; sans le correctif, 27 de ces 50 tests échouent (11 sur les suggestions, 16 sur l'import et l'annulation ; ceux des doublons passent, aucun code n'y change), `scope_check` signale les deux routes non filtrées et pytest ne trouve pas les fonctions ; suite complète `tests/run_all.sh` sur une pile de test séparée (56 suites, 3 018 PASS, 0 FAIL ; seul `hygiene_check` échoue sous Windows à cause des chemins, rejoué sous Linux) ; pyflakes et Bandit sans alerte.
   - **Non vérifié** : préproduction et production ; aucun compte informatique limité n'existe (sa portée est toujours globale), l'import et l'annulation limités ne sont donc vérifiés qu'en appelant les routes dans le processus.
 
+## [0.9.4] - 2026-11-29
+
+Version corrective consolidant la pré-version `0.9.4-rc.1` (PR `#223` à `#235`), **validée en préproduction le 2026-11-29**. **Code identique à la `0.9.4-rc.1`** (`ec411ed`) : seul ce journal change. Publiée depuis la branche `release/0.9.4`, et non depuis `main`, qui contient déjà la `0.10.0-rc.1`. **Aucune nouvelle migration de base de données** (la base reste en `0030`). **`docker-compose.yml` et `.env.example` inchangés.** **Faites une sauvegarde avant** ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+
+**À savoir avant de mettre à jour** :
+- **Salariés sortis** : `POST /lifecycle/depart/{id}` et `POST /assignments` refusent désormais un salarié déjà sorti (`409`) ; redéclarer le départ d'un salarié en cours de départ (correction de date) reste possible.
+- **Journal d'audit** : nouveau réglage `retention_audit_mois` dans la page *RGPD*, à `0` (conservation illimitée) par défaut : rien ne change tant qu'il n'est pas modifié ; la purge reste manuelle.
+
+**Procédure de mise à jour** : faire une sauvegarde ([SAUVEGARDE.md](docs/SAUVEGARDE.md)), mettre `KIKAN_VERSION=0.9.4` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build` (ou `scripts/update.sh 0.9.4` sous Linux).
+
+**Vérifié** : validation de la `0.9.4-rc.1` en préproduction (2026-11-29) ; intégration continue verte sur `main` (`c2709a1`, CI et CodeQL) et sur chaque PR regroupée (`#223` à `#233` et `#235`) ; suite complète `tests/run_all.sh` sur une pile de test séparée (49 suites, 2560 tests, 0 échec). Le détail par entrée est dans la section `[0.9.4-rc.1]`.
+
+**Non vérifié en conditions réelles** : déploiement en production, purge du journal d'audit sur l'instance de production, import contre un vrai serveur GLPI, restauration sur le vrai serveur de production, moteurs SMB, SharePoint et DocuWare réels.
+
+### Ajouté
+- **Conservation paramétrable et purge manuelle du journal d'audit (PR `#230`)** : réglage `retention_audit_mois` (page *RGPD*, `0` = illimitée par défaut, sinon `6` à `120` mois), aperçu dans `GET /rgpd/purge-preview` et purge manuelle `POST /rgpd/purge-audit` réservée au rôle `informatique`.
+
+### Corrigé
+- **Import GLPI : plus de double suffixe `nom-ANNÉE-ANNÉE` (PR `#229`)**.
+
+### Documentation
+- **RGPD et sauvegardes (PR `#225`, `#226`, `#231`)** : paramètres RGPD à définir par chaque organisation, points à valider avec le DPO, fiche T-05 du registre, recommandations de sauvegardes hors serveur.
+- **Procédure de contrôle d'import GLPI (PR `#227`)**.
+
+### Tests
+- **Restauration complète depuis une sauvegarde chiffrée (PR `#224`)** et **garde-fou `KIKAN_PREFIX` dans `tests/backup_check.py` (PR `#228`)**.
+
+### Sécurité
+- **Périmètre et statut du salarié** sur la remise, la signature, l'échange et le départ (PR `#232`) et sur la recherche du détenteur d'un matériel (PR `#233`).
+- **Périmètre sur la création, la modification et la suppression d'un matériel (PR `#235`)**.
+- **Masquage des erreurs inattendues du stockage (PR `#223`)** : corrige 3 alertes CodeQL `py/stack-trace-exposure`.
+
 ## [0.9.4-rc.1] - 2026-11-28
 
 **Pré-version corrective 0.9.4-rc.1 : à essayer avant la 0.9.4.** Regroupe les PR `#223` à `#235` fusionnées depuis la `0.9.3` (hors `#234`, cette préparation) : contrôles de périmètre et de statut du salarié (remise, signature, échange, départ, recherche du détenteur), contrôles de périmètre sur la création, la modification et la suppression d'un matériel, masquage des erreurs inattendues du stockage, conservation paramétrable du journal d'audit, correctif d'import GLPI, documentation RGPD et sauvegardes, tests de restauration. **Aucune nouvelle migration de base de données** (la base reste en `0030`). **`docker-compose.yml` et `.env.example` inchangés.** **Faites une sauvegarde avant** ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
