@@ -49,6 +49,16 @@ ENTITES = [  # code, nom, parent
 FILIALES = ["DEMO-NORD", "DEMO-SUD", "DEMO-EST", "DEMO-OUEST", "DEMO-SERVICES"]
 POIDS = [14, 10, 8, 9, 7]  # repartition des salaries entre les filiales
 SERVICES = ["Comptabilite", "Ressources humaines", "Informatique", "Logistique", "Commercial", "Production", "Direction", "Qualite"]
+# Postes fictifs (lot 0b-2) : une installation neuve n'en a aucun ; seuls la demonstration et les tests en creent.
+POSTES = [  # libelle, code, alias, actif
+    ("Comptable", "COMPTABLE", ["Comptable general"], True),
+    ("Agent de silo", "AGENT-DE-SILO", ["Operateur silo"], True),
+    ("Responsable maintenance", "RESPONSABLE-MAINTENANCE", [], True),
+    ("Assistante RH", "ASSISTANTE-RH", ["Assistant RH"], True),
+    ("Conducteur d'engins", "CONDUCTEUR-ENGINS", ["Cariste"], True),
+    ("Technicien informatique", "TECHNICIEN-INFORMATIQUE", [], True),
+    ("Magasinier", "MAGASINIER", [], False),
+]
 APPLICATIONS = [  # nom, description, entites concernees (None = tout le groupe)
     ("ERP Gestion", "ERP de gestion", None), ("Messagerie Microsoft 365", "Messagerie et agenda", None),
     ("VPN", "Acces distant", None), ("CRM Commercial", "Suivi des clients", ["DEMO-NORD", "DEMO-SUD"]),
@@ -158,6 +168,10 @@ def effacer():
         q("DELETE FROM assignments WHERE user_id IN (SELECT id FROM users WHERE matricule LIKE 'DEMO-%')")
         q("DELETE FROM user_applications WHERE user_id IN (SELECT id FROM users WHERE matricule LIKE 'DEMO-%')")
         q("DELETE FROM users WHERE matricule LIKE 'DEMO-%'")
+        # Postes de la demonstration (code et libelle identiques a POSTES), s'ils ne sont plus portes par aucune fiche
+        for libelle, code, _alias, _actif in POSTES:
+            s.execute(text("DELETE FROM postes WHERE code = :c AND libelle = :l AND NOT EXISTS "
+                           "(SELECT 1 FROM users WHERE code_poste = :c)"), {"c": code, "l": libelle})
         q("DELETE FROM echeance_reports WHERE asset_id IN (SELECT id FROM assets WHERE identifiant_interne LIKE 'DEMO-%')")
         q("DELETE FROM echange_retours WHERE asset_id IN (SELECT id FROM assets WHERE identifiant_interne LIKE 'DEMO-%')")
         q("DELETE FROM assignment_assets WHERE asset_id IN (SELECT id FROM assets WHERE identifiant_interne LIKE 'DEMO-%')")
@@ -211,6 +225,16 @@ def charger():
                                         headers={"Content-Type": "multipart/form-data; boundary=" + boundary}))
     log(f"Entites importees : {r['imported']} (lot d'import n{r.get('lot_id')})")
     eid = {e["code"]: e["id"] for e in need("entites", call("GET", "/entites", token=token))}
+
+    # 1b. Postes fictifs (Parametrage > Postes), seulement ceux qui manquent ; le dernier est desactive
+    existants = {p["code"] for p in need("postes", call("GET", "/parametres/postes", token=token))}
+    for libelle, code, alias, actif in POSTES:
+        if code in existants:
+            continue
+        p = need(f"poste {code}", call("POST", "/parametres/postes", {"libelle": libelle, "code": code, "alias": alias}, token))
+        if not actif:
+            need(f"poste {code}", call("PUT", f"/parametres/postes/{p['id']}", {"libelle": libelle, "alias": alias, "actif": False}, token))
+    log(f"Postes : {len(POSTES)} (dont 1 desactive)")
 
     # 2. Applications et acces
     apps = {}

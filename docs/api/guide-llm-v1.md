@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.1.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.2.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -10,6 +10,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ni d'ecrasement : `resultat` vaut cree, modifie, inchange, lie, conflit ou refuse (motif dans `message`).
 - Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.
 - Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.
+- Postes : liste fermee geree par l'informatique ; un code de poste peut changer, l'ancien reste alors dans `alias`.
 - Mode strict : avec un jeton strict, un `service` ou un `type` absent du referentiel est refuse (`resultat` refuse, `message` "Valeur hors referentiel : service") et la liste ne change pas ; avec un jeton souple, la valeur inconnue est ajoutee. Envoyer seulement des codes lus dans le referentiel.
 - Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute (attendre une minute).
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
@@ -74,4 +75,4 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
 - statut (UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue
-- type (ReferentielOut) : services, types-materiel, categories-besoin, natures-ticket, entites
+- type (ReferentielOut) : services, types-materiel, categories-besoin, natures-ticket, entites, postes

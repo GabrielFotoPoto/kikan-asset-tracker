@@ -1,0 +1,215 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Postes (lot 0b-2) : liste fermee des postes occupes par les salaries, geree par le role informatique.
+
+Regles :
+- code : [A-Z0-9-], 30 caracteres au plus ; propose depuis le libelle, modifiable a la creation, puis changeable par le role
+  informatique seulement : les salaries rattaches suivent (cle etrangere ON UPDATE CASCADE) et l'ancien code devient un alias,
+  pour que les appels qui l'utilisent encore restent reconnus ;
+- libelle 100 caracteres, alias 50 caracteres chacun, 20 alias au plus ; caracteres de controle refuses ;
+- unicite comparee sans accents ni casse : un code n'est porte que par un poste ; un libelle, un alias ou un code n'est porte
+  que par un seul poste actif ;
+- on desactive, on ne supprime pas : un poste desactive reste sur les fiches qui le portent.
+Aucune donnee personnelle : codes, libelles et nombres de salaries seulement.
+"""
+import re
+import unicodedata
+from dataclasses import dataclass
+
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from .models import Poste, User, utcnow
+
+MAX_CODE = 30
+MAX_LIBELLE = 100
+MAX_ALIAS = 50
+MAX_NB_ALIAS = 20
+MOTIF_CODE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,29}$")
+
+
+class PosteInvalide(ValueError):
+    """Donnee refusee (422)."""
+
+
+class PosteConflit(ValueError):
+    """Valeur deja portee par un autre poste, ou etat change entre l'apercu et la confirmation (409)."""
+
+
+def a_controle(texte: str) -> bool:
+    return any(unicodedata.category(c) == "Cc" for c in texte)
+
+
+def _sans_accents(texte: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", texte) if not unicodedata.combining(c))
+
+
+def cle(texte: str | None) -> str:
+    """Cle de comparaison : sans accents, sans casse, espaces reduits ("Agent de Silo" = "agent de silo")."""
+    return " ".join(_sans_accents(texte or "").casefold().split())
+
+
+def proposer_code(libelle: str | None) -> str:
+    """Code propose : majuscules sans accents, mots relies par "-", 30 caracteres au plus ("Agent de silo" -> AGENT-DE-SILO)."""
+    code = re.sub(r"[^A-Z0-9]+", "-", _sans_accents(libelle or "").upper()).strip("-")
+    return code[:MAX_CODE].rstrip("-")
+
+
+def _texte(valeur, champ: str, maximum: int) -> str:
+    if not isinstance(valeur, str):
+        raise PosteInvalide(f"{champ} : texte attendu")
+    if a_controle(valeur):
+        raise PosteInvalide(f"{champ} : caracteres de controle refuses")
+    texte = " ".join(valeur.split())
+    if not texte:
+        raise PosteInvalide(f"{champ} : obligatoire")
+    if len(texte) > maximum:
+        raise PosteInvalide(f"{champ} : {maximum} caracteres maximum")
+    return texte
+
+
+def nettoyer_libelle(valeur) -> str:
+    return _texte(valeur, "Libelle", MAX_LIBELLE)
+
+
+def nettoyer_code(valeur) -> str:
+    code = _texte(valeur, "Code", MAX_CODE).upper()
+    if not MOTIF_CODE.match(code):
+        raise PosteInvalide("Code invalide : majuscules, chiffres et - seulement, 30 caracteres au plus")
+    return code
+
+
+def nettoyer_alias(valeurs) -> list[str]:
+    """Alias sans doublon (sans accents ni casse), dans l'ordre saisi ; les valeurs vides sont ignorees."""
+    if valeurs is None:
+        return []
+    if not isinstance(valeurs, list):
+        raise PosteInvalide("Alias : liste attendue")
+    propres, vus = [], set()
+    for v in valeurs:
+        if isinstance(v, str) and not v.strip():
+            continue
+        alias = _texte(v, "Alias", MAX_ALIAS)
+        if cle(alias) not in vus:
+            vus.add(cle(alias))
+            propres.append(alias)
+    if len(propres) > MAX_NB_ALIAS:
+        raise PosteInvalide(f"Alias : {MAX_NB_ALIAS} au plus")
+    return propres
+
+
+def noms(code: str, libelle: str, alias: list[str] | None) -> set[str]:
+    """Toutes les valeurs par lesquelles un poste est reconnu (cles de comparaison)."""
+    return {cle(code), cle(libelle), *(cle(a) for a in alias or [])}
+
+
+def verifier_unicite(session: Session, *, poste_id: int | None, code: str, libelle: str, alias: list[str],
+                     actif: bool = True) -> None:
+    """Refuse (409) un code deja pris, ou un nom (code, libelle, alias) deja porte par un autre poste actif."""
+    candidats = noms(code, libelle, alias)
+    autres = session.exec(select(Poste).where(Poste.id != poste_id) if poste_id else select(Poste)).all()
+    for autre in autres:
+        if autre.code == code:
+            raise PosteConflit(f"Code deja utilise par le poste {autre.code}")
+        if actif and autre.actif:
+            communs = candidats & noms(autre.code, autre.libelle, autre.alias)
+            if communs:
+                raise PosteConflit(f"\"{sorted(communs)[0]}\" est deja porte par le poste {autre.code}")
+
+
+def nombre_salaries(session: Session, code: str) -> int:
+    return session.exec(select(func.count()).select_from(User).where(User.code_poste == code)).one()
+
+
+def salaries_par_code(session: Session) -> dict[str, int]:
+    rows = session.exec(select(User.code_poste, func.count()).where(User.code_poste.is_not(None)).group_by(User.code_poste)).all()
+    return {code: n for code, n in rows}
+
+
+def vue(poste: Poste, salaries: int) -> dict:
+    return {"id": poste.id, "code": poste.code, "libelle": poste.libelle, "alias": list(poste.alias or []),
+            "actif": poste.actif, "salaries": salaries}
+
+
+def creer(session: Session, libelle, code=None, alias=None) -> Poste:
+    """Nouveau poste actif ; sans code, le code est propose depuis le libelle."""
+    libelle = nettoyer_libelle(libelle)
+    code = nettoyer_code(code) if isinstance(code, str) and code.strip() else proposer_code(libelle)
+    if not MOTIF_CODE.match(code):
+        raise PosteInvalide("Code impossible a proposer depuis ce libelle : saisissez-le")
+    alias = nettoyer_alias(alias)
+    verifier_unicite(session, poste_id=None, code=code, libelle=libelle, alias=alias)
+    poste = Poste(code=code, libelle=libelle, alias=alias, actif=True)
+    session.add(poste)
+    session.flush()
+    return poste
+
+
+def modifier(session: Session, poste: Poste, libelle, alias, actif: bool) -> list[str]:
+    """Libelle, alias et etat (jamais le code : voir changer_code). Renvoie les noms des champs modifies."""
+    libelle, alias = nettoyer_libelle(libelle), nettoyer_alias(alias)
+    verifier_unicite(session, poste_id=poste.id, code=poste.code, libelle=libelle, alias=alias, actif=actif)
+    avant = {"libelle": poste.libelle, "alias": list(poste.alias or []), "actif": poste.actif}
+    apres = {"libelle": libelle, "alias": alias, "actif": actif}
+    poste.libelle, poste.alias, poste.actif, poste.maj_le = libelle, alias, actif, utcnow()
+    session.add(poste)
+    session.flush()
+    return [k for k in apres if avant[k] != apres[k]]
+
+
+@dataclass
+class ChangementCode:
+    ancien: str
+    nouveau: str
+    salaries: int
+
+
+def alias_apres_changement(alias: list[str] | None, ancien: str, nouveau: str) -> list[str]:
+    """L'ancien code rejoint les alias ; le nouveau code en sort s'il y figurait (retour a un ancien code)."""
+    garde = [a for a in alias or [] if cle(a) not in (cle(nouveau), cle(ancien))]
+    return garde + [ancien]
+
+
+def preparer_changement_code(session: Session, poste: Poste, nouveau) -> ChangementCode:
+    """Controle le nouveau code et compte les salaries concernes, sans rien modifier (apercu avant confirmation)."""
+    nouveau = nettoyer_code(nouveau)
+    if nouveau == poste.code:
+        raise PosteInvalide("Le nouveau code est identique au code actuel")
+    alias = alias_apres_changement(poste.alias, poste.code, nouveau)
+    verifier_unicite(session, poste_id=poste.id, code=nouveau, libelle=poste.libelle, alias=alias, actif=poste.actif)
+    return ChangementCode(ancien=poste.code, nouveau=nouveau, salaries=nombre_salaries(session, poste.code))
+
+
+def changer_code(session: Session, poste: Poste, nouveau, salaries_annonces: int | None) -> ChangementCode:
+    """Change le code : les salaries rattaches suivent (cle etrangere en cascade), l'ancien code devient un alias.
+
+    salaries_annonces : nombre montre a la personne qui confirme ; s'il a change depuis, rien n'est fait (409)."""
+    changement = preparer_changement_code(session, poste, nouveau)
+    if salaries_annonces is not None and salaries_annonces != changement.salaries:
+        raise PosteConflit(f"Le nombre de salaries concernes a change ({changement.salaries}) : confirmez de nouveau")
+    poste.alias = alias_apres_changement(poste.alias, changement.ancien, changement.nouveau)
+    poste.code, poste.maj_le = changement.nouveau, utcnow()
+    session.add(poste)
+    session.flush()
+    return changement
+
+
+def actifs(session: Session) -> list[Poste]:
+    """Postes actifs, dans l'ordre des menus (libelle sans accents ni casse)."""
+    rows = session.exec(select(Poste).where(Poste.actif == True)).all()  # noqa: E712
+    return sorted(rows, key=lambda p: (cle(p.libelle), p.code))

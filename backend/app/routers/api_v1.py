@@ -39,7 +39,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.1.0"
+API_V1_VERSION = "1.2.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -122,7 +122,7 @@ class NatureOut(BaseModel):
 class ElementReferentiel(BaseModel):
     code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, nature, entite_code)")
     libelle: str
-    alias: list[str] = Field(description="Autres graphies acceptees (vide aujourd'hui)")
+    alias: list[str] = Field(description="Postes : autres noms du poste et anciens codes ; vide pour les autres types")
 
 
 class ReferentielOut(BaseModel):

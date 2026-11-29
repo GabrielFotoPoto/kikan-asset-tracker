@@ -54,6 +54,7 @@ from .routers import (
     parametres,
     parcours,
     policies,
+    postes,
     portail,
     previsions,
     renouvellements,
@@ -175,6 +176,7 @@ app.include_router(auth.router)
 app.include_router(entites.router)
 app.include_router(policies.router)
 app.include_router(parametres.router)
+app.include_router(postes.router)
 app.include_router(sso.router)
 app.include_router(users.router)
 app.include_router(assets.router)

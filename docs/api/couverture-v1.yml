@@ -29,7 +29,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 161
+seuil_a_couvrir: 164
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -293,6 +293,19 @@ routes:
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "PUT /parametres/categories-besoin/{item_id}/gammes":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  # Postes (lot 0b-2, routers/postes.py) : liste fermee geree par le role informatique. Routes nouvelles : seuil monte de 3
+  # (decision de l'utilisateur du 2026-11-29), a couvrir en 1a avec la confirmation humaine prouvee de 0c.
+  "GET /parametres/postes":
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type postes, actifs seulement (code, libellé, alias dont anciens codes) : la liste complète (désactivés, nombre de salariés) reste dans l'interface."
+  "POST /parametres/postes":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Liste fermée : un outil externe ne crée pas de poste, il le demande (POST /v1/referentiels/postes/demandes, lot 0b-2) ; création par API seulement avec la confirmation humaine de 0c."
+  "PUT /parametres/postes/{poste_id}":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+  "PUT /parametres/postes/{poste_id}/code":
+    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    note: "Risque élevé : le code est la clé de l'API, du script AD (0e) et du guide LLM ; changement réservé au rôle informatique, avec confirmation du nombre de salariés concernés. Exigera un droit dédié et la confirmation humaine prouvée de 0c."
   "GET /parametres/couts":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "PUT /parametres/couts":

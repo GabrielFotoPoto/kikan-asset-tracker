@@ -293,7 +293,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Entités** | le groupe et ses filiales (parent, activation). Une entité utilisée se désactive, elle ne se supprime pas |
 | **Chartes** | déposer la charte (Word, PDF ou Markdown), globale ou par entité. Une nouvelle version **archive** l'ancienne ; les documents déjà signés ne changent pas |
 | **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès. Toujours **simulation d'abord**, puis import réel « tout ou rien ». Un import réalisé peut être **annulé** tant que rien de ce qu'il a créé n'est utilisé |
-| **Paramétrage** | types et services, catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
+| **Paramétrage** | types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | créer des comptes nominatifs, choisir le rôle et le **périmètre** (RH, lecture), réinitialiser un mot de passe, désactiver. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
 | **Stockage** | où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets) ; test de connexion ; copie vers un nouveau moteur |
 | **Sauvegarde** | état de la dernière sauvegarde chiffrée ; l'alerte du tableau de bord |
@@ -350,6 +350,23 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
   La colonne **Mode** de la liste des jetons affiche `strict` ou `souple` (survolez la pastille pour l'explication). Le mode reste **modifiable** sans recréer le jeton : bouton *Passer en souple* ou *Passer en strict*, puis confirmation. Chaque changement est tracé dans le journal d'audit. Voir [API.md](API.md#mode-strict-des-jetons).
 
 ![Paramétrage - onglet Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
+
+### 7.5 Postes (informatique)
+
+**Paramétrage, onglet Postes** : la liste des postes proposés dans la fiche salarié. Elle est **propre à votre installation** : Kikan est livré **sans aucun poste**. C'est une liste **fermée** : un poste absent ne se crée ni à la saisie ni par l'API.
+
+![Onglet Postes sur une installation neuve : liste vide](captures/parametrage-postes-vide.png)
+
+- **Ajouter** : saisissez le **libellé** ; le **code** est proposé (majuscules sans accents, mots reliés par `-`, 30 caractères au plus) et reste modifiable avant de cliquer *Ajouter*. Les **alias** (séparés par des virgules) sont les autres noms du poste (« Cariste » pour « Conducteur d'engins ») : ils servent à la recherche. Un libellé, un code ou un alias déjà porté par un autre poste actif est refusé (comparaison sans accents ni casse).
+- **Rechercher** sur le libellé, le code ou un alias ; cochez *Afficher les postes désactivés* pour les voir (grisés).
+- **Modifier** change le libellé et les alias. **Désactiver** retire le poste des choix sans toucher aux fiches qui le portent ; **Réactiver** le remet. Il n'y a pas de suppression.
+- La colonne **Salariés** donne seulement un nombre, jamais de nom.
+
+![Onglet Postes : liste avec un poste désactivé](captures/parametrage-postes.png)
+
+**Changer le code** : le code sert aux échanges avec les autres outils (API, imports, futur script Active Directory). Le changer est réservé au rôle informatique : saisissez le nouveau code, puis *Changer le code...* ; la fenêtre de confirmation annonce **combien de salariés** seront mis à jour. Après confirmation, tous les salariés rattachés prennent le nouveau code et **l'ancien code devient un alias** : un outil qui l'envoie encore est toujours reconnu. Le journal d'audit garde l'ancien et le nouveau code, l'auteur et le nombre de salariés.
+
+![Changement de code : confirmation avec le nombre de salariés concernés](captures/parametrage-postes-changement-code.png)
 
 ## 8. Je veux...
 

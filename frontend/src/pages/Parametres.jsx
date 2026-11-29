@@ -26,12 +26,14 @@ import { formaterDate, formaterDateHeure } from "../format.js";
 import { MOTIF_SOURCE_JETON } from "../motifs.js";
 import { AIDE_MODIFICATION, AIDE_REFERENTIELS, DROITS_API, DROITS_PAR_DEFAUT, MODES, cleMode, confirmationMode, libelleDroits } from "../jetons.js";
 import Glpi from "./Glpi.jsx";
+import ParametresPostes from "./ParametresPostes.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 
 const TABS = [
   ["types", "Types d'actifs"],
   ["categories-besoin", "Categories de besoin"],
   ["services", "Services"],
+  ["postes", "Postes"],
   ["couts", "Couts de remplacement"],
   ["marques", "Marques et modeles"],
   ["tickets", "Tickets"],
@@ -1192,6 +1194,7 @@ export default function Parametres() {
         <ListEditor kind="services" label="Service" setErr={setErr} setMsg={setMsg}
           help="Services proposes dans la fiche salarie (liste commune a toutes les entites). Renommer un service met a jour toutes les fiches concernees." />
       )}
+      {tab === "postes" && <ParametresPostes setErr={setErr} setMsg={setMsg} />}
       {tab === "apparence" && <Apparence setErr={setErr} setMsg={setMsg} />}
       {tab === "couts" && <Couts setErr={setErr} setMsg={setMsg} />}
       {tab === "marques" && <MergeTool setErr={setErr} setMsg={setMsg} />}

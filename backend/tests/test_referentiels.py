@@ -56,8 +56,14 @@ def test_par_nom_vide():
     assert par_nom([]) == []
 
 
-def test_types_du_lot_0b1():
-    assert TYPES == ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites")
+def test_types_du_lot_0b1_puis_postes_0b2():
+    assert TYPES == ("services", "types-materiel", "categories-besoin", "natures-ticket", "entites", "postes")
+
+
+def test_element_alias_des_postes_copies():
+    alias = ["Cariste", "ANCIEN-CODE"]
+    e = element("CONDUCTEUR-ENGINS", "Conducteur d'engins", alias)
+    assert e["alias"] == alias and e["alias"] is not alias
 
 
 # --- version_liste ---

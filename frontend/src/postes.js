@@ -1,0 +1,69 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Postes (lot 0b-2) : regles d'affichage et de saisie, memes regles que le serveur (backend/app/postes.py), qui reste seul juge.
+import { sansAccent } from "./glpiSelection.js";
+
+export const MAX_CODE = 30;
+export const MAX_LIBELLE = 100;
+export const MAX_ALIAS = 50;
+export const MAX_NB_ALIAS = 20;
+
+// Cle de comparaison : sans accents, sans casse, espaces reduits.
+export const cle = (v) => sansAccent(v).split(/\s+/).filter(Boolean).join(" ");
+
+// Code propose depuis le libelle : majuscules sans accents, mots relies par "-", 30 caracteres au plus.
+export function proposerCode(libelle) {
+  const code = sansAccent(libelle).toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return code.slice(0, MAX_CODE).replace(/-+$/, "");
+}
+
+export const codeValide = (code) => /^[A-Z0-9][A-Z0-9-]{0,29}$/.test(code || "");
+
+// Alias saisis separes par des virgules : espaces reduits, vides et doublons (sans accents ni casse) retires.
+export function lireAlias(texte) {
+  const vus = new Set();
+  const alias = [];
+  for (const brut of String(texte || "").split(",")) {
+    const a = brut.split(/\s+/).filter(Boolean).join(" ");
+    if (a && !vus.has(cle(a))) {
+      vus.add(cle(a));
+      alias.push(a);
+    }
+  }
+  return alias;
+}
+
+export const ecrireAlias = (alias) => (alias || []).join(", ");
+
+// Recherche sur code, libelle et alias (sans accents ni casse) ; les postes desactives seulement sur demande.
+export function filtrerPostes(postes, recherche, avecDesactives) {
+  const q = cle(recherche);
+  return (postes || []).filter((p) => (avecDesactives || p.actif)
+    && (!q || [p.code, p.libelle, ...(p.alias || [])].some((v) => cle(v).includes(q))));
+}
+
+// Texte de la confirmation d'un changement de code : nombre de salaries concernes et devenir de l'ancien code.
+export function messageChangementCode({ ancien, nouveau, salaries }) {
+  const qui = salaries === 0 ? "Aucun salarie n'est rattache a ce poste."
+    : salaries === 1 ? "1 salarie rattache sera mis a jour."
+      : `${salaries} salaries rattaches seront mis a jour.`;
+  return `Le code ${ancien} deviendra ${nouveau}. ${qui} L'ancien code restera reconnu comme alias `
+    + "(API, imports, script AD) ; les outils qui l'utilisent devront passer au nouveau code.";
+}

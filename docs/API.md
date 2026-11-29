@@ -61,7 +61,7 @@ Authorization: Bearer kik_...
 | `GET /v1/users?limit=100&offset=0` | `users_lecture` | Salariés du périmètre |
 | `PUT /v1/users/{id_externe}` | `users_ecriture` | Crée ou lie un salarié, complète ses champs vides |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
-| `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites` (voir ci-dessous) |
+| `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `GET /v1/tickets/natures` | `tickets_lecture` | Catalogue des natures actives |
 | `GET /v1/tickets` | `tickets_lecture` | Tickets du périmètre (filtres `statut`, `nature`, `criticite`, `modifie_depuis`) |
 | `GET /v1/tickets/{reference}` | `tickets_lecture` | Détail d'un ticket et commentaires publics (+ internes si `tickets_interne`) |
@@ -77,11 +77,12 @@ Ajoutez `?dry_run=1` à une écriture pour une **simulation** : le résultat ann
 
 Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, puis envoie le `code` tel quel (`service`, `type`, nature, `entite_code`).
 
-- **Types** : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`. Un autre type répond `404` (`postes` viendra avec le lot 0b-2).
-- **Réponse** : `{"type": "services", "version": "...", "elements": [{"code": "...", "libelle": "...", "alias": []}]}`. Valeurs **actives** seulement. Pour les listes de paramétrage (services, types, catégories), le code est le nom de la valeur ; pour les natures, leur code ; pour les entités, leur code, et **seulement celles du périmètre du jeton** (sous-entités comprises). `alias` est vide aujourd'hui.
+- **Types** : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (contrat 1.2.0). Un autre type répond `404`.
+- **Réponse** : `{"type": "services", "version": "...", "elements": [{"code": "...", "libelle": "...", "alias": []}]}`. Valeurs **actives** seulement. Pour les listes de paramétrage (services, types, catégories), le code est le nom de la valeur ; pour les natures, leur code ; pour les entités, leur code, et **seulement celles du périmètre du jeton** (sous-entités comprises) ; pour les postes, leur code (`[A-Z0-9-]`, 30 caractères au plus). `alias` n'est rempli que pour les postes : autres noms du poste et **anciens codes**.
 - **Version et ETag** : `version` est l'empreinte du contenu renvoyé ; elle change à chaque modification de la liste (ajout, renommage, désactivation, ordre) et elle est reprise dans l'en-tête `ETag`. Renvoyez-la dans `If-None-Match` : `304` sans corps tant que la liste n'a pas changé. Une liste revenue à un état antérieur retrouve sa version antérieure. Les réponses restent `Cache-Control: no-store` (pas de cache partagé) : c'est le client qui garde l'ETag.
 - **Codes** : `200`, `304`, `401` sans jeton valide, `403` sans le droit `referentiels_lecture` (contrôlé avant le type et avant l'ETag), `404` type inconnu, `429` débit.
 - **Données** : noms de listes de paramétrage et codes d'entité seulement ; aucune donnée personnelle, aucun identifiant interne, aucun compteur d'usage.
+- **Postes (lot 0b-2)** : liste **fermée**, gérée par le rôle informatique dans *Paramétrage > Postes* ; une installation neuve n'a aucun poste. Un outil ne crée jamais de poste. Le code d'un poste peut changer (rôle informatique seulement, après confirmation du nombre de salariés concernés) : les salariés rattachés suivent et **l'ancien code reste dans `alias`**, pour qu'un outil qui l'envoie encore soit reconnu. Relisez le référentiel quand l'`ETag` change et passez au nouveau code.
 - **Attribuer le droit** : case « Lire les referentiels » de l'écran *Paramétrage > Intégrations*, **cochée par défaut** à la création d'un jeton (un outil lit les valeurs autorisées avant d'écrire ; aucune donnée personnelle). La liste des jetons affiche le droit sous ce libellé.
 
 ### Mode strict des jetons
