@@ -72,8 +72,11 @@ async function ouvrirMenuMobile(page) {
   await page.getByRole("button", { name: "Menu" }).click();
 }
 
+// Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
+const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
+
 function nomFichier(texte) {
-  return texte.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return texte.replace(/[\u0153\u0152\u00e6\u00c6\u00df\u1e9e\u00f8\u00d8\u0142\u0141\u0111\u0110\u0131\u00fe\u00de]/g, (c) => LIGATURES[c]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 export const ECRANS = [

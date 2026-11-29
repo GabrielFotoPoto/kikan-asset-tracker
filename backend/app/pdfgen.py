@@ -23,7 +23,7 @@ from xml.sax.saxutils import escape
 from PIL import Image as PILImage
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     Image,
@@ -32,11 +32,11 @@ from reportlab.platypus import (
     SimpleDocTemplate,
     Spacer,
     Table,
-    TableStyle,
 )
 
 from .pdf_template import footer_callback, header_flowables, mentions_flowables
 from .theme import BLEU_MARQUE
+from .polices_pdf import feuille_de_styles, style_tableau
 
 
 def build_receipt(
@@ -58,7 +58,7 @@ def build_receipt(
 ) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, title=title)
-    styles = getSampleStyleSheet()
+    styles = feuille_de_styles()
     story = list(header_flowables(template, styles))
 
     story.append(Paragraph(title, styles["Title"]))
@@ -84,7 +84,7 @@ def build_receipt(
                 a.get("identifiant_interne") or "",
             ])
         table = Table(data, repeatRows=1)
-        table.setStyle(TableStyle([
+        table.setStyle(style_tableau([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
@@ -111,7 +111,7 @@ def build_receipt(
             cell = ParagraphStyle("cell", parent=styles["Normal"], fontSize=9, leading=11)
             rows = [rows[0]] + [[Paragraph(escape(c), cell) for c in r] for r in rows[1:]]
             acc_table = Table(rows, repeatRows=1, colWidths=[70 * mm, 95 * mm], hAlign="LEFT")
-            acc_table.setStyle(TableStyle([
+            acc_table.setStyle(style_tableau([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),

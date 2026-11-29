@@ -17,6 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { nomServi } from "./fichiers.js";
+
 const BASE = "/api";
 
 // La session est un cookie HttpOnly pose par l'API : le JavaScript ne voit jamais le jeton (une faille XSS ne peut pas le voler).
@@ -84,7 +86,7 @@ export async function downloadFile(path, filename) {
   if (!res.ok) throw new Error((await res.text()) || `Erreur ${res.status}`);
   const blob = await res.blob();
   // Le nom propose par le serveur (en-tete Content-Disposition) prime sur le nom par defaut de l'appelant.
-  const served = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1];
+  const served = nomServi(res.headers.get("Content-Disposition"));
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

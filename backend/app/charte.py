@@ -31,12 +31,13 @@ import pypdfium2 as pdfium
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PyPdfError
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import ListFlowable, ListItem, Paragraph, SimpleDocTemplate
 from sqlmodel import Session, select
 
 from .models import Entite, Policy
+from .polices_pdf import feuille_de_styles
 
 MAX_BYTES = int(os.environ.get("KIKAN_MAX_CHARTE_MB", "10")) * 1024 * 1024
 MAX_PAGES = 60
@@ -152,7 +153,7 @@ def markdown_to_pdf(raw: bytes, title: str) -> tuple[bytes, int]:
     if not text.strip():
         raise CharteError("Le fichier est vide.")
 
-    styles = getSampleStyleSheet()
+    styles = feuille_de_styles()
     body = ParagraphStyle("body", parent=styles["Normal"], fontSize=10, leading=14, spaceAfter=4)
     heads = {1: styles["Heading1"], 2: styles["Heading2"], 3: styles["Heading3"]}
     story = []

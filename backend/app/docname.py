@@ -25,9 +25,10 @@ Deux homonymes ont chacun leur compteur : si le nom est tout de meme deja pris, 
 """
 import os
 import re
-import unicodedata
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .accents import translitterer
 
 from sqlalchemy import update
 from sqlmodel import Session, select
@@ -55,8 +56,7 @@ def jour_local(maintenant: datetime | None = None) -> date:
 
 def ascii_maj(value: str | None) -> str:
     """Majuscules sans accents ; tout ce qui n'est pas une lettre ou un chiffre devient un tiret (sans doublon ni tiret aux bouts)."""
-    text = unicodedata.normalize("NFKD", value or "")
-    text = "".join(c for c in text if not unicodedata.combining(c)).upper()
+    text = translitterer(value).upper()
     return re.sub(r"[^A-Z0-9]+", "-", text).strip("-")
 
 

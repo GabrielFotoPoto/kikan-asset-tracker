@@ -22,6 +22,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -179,7 +180,8 @@ def main():
     show("Role rh refuse (403) sur upload et download PJ", st_rh == 403 and st_rh_dl == 403)
 
     # 4. Upload PDF, TXT et PNG jusqu'au quota de 5 fichiers, puis 6e refuse (409)
-    st_pdf, pj_pdf = upload(f"/tickets/{tid}/pieces-jointes", "doc.pdf", b"%PDF-1.4\n%%EOF\n", tok_it, "application/pdf")
+    nom_pdf = "Devis " + chr(0xE9) + "t" + chr(0xE9) + " 12" + chr(0x20AC) + ".pdf"  # accents et symbole hors latin-1
+    st_pdf, pj_pdf = upload(f"/tickets/{tid}/pieces-jointes", nom_pdf, b"%PDF-1.4\n%%EOF\n", tok_it, "application/pdf")
     st_txt, _ = upload(f"/tickets/{tid}/pieces-jointes", "journal.log", b"ligne 1\nligne 2\n", tok_it, "text/plain")
     st_p3, _ = upload(f"/tickets/{tid}/pieces-jointes", "img3.png", make_png(), tok_it, "image/png")
     st_p4, _ = upload(f"/tickets/{tid}/pieces-jointes", "img4.png", make_png(), tok_it, "image/png")
@@ -187,6 +189,14 @@ def main():
     show("Upload PDF/LOG/PNG ok et 6e fichier refuse (409)",
          st_pdf == 201 and st_txt == 201 and st_p3 == 201 and st_p4 == 201 and st_p6 == 409,
          f"st={st_pdf},{st_txt},{st_p3},{st_p4},{st_p6}")
+    # Nom accentue conserve (le symbole euro devient _), servi en UTF-8 par filename* avec un repli ASCII : plus de 500 en latin-1.
+    attendu = "Devis " + chr(0xE9) + "t" + chr(0xE9) + " 12_.pdf"
+    st_dl_pdf, _, hdrs_pdf = download(f"/tickets/{tid}/pieces-jointes/{pj_pdf['id']}", tok_it)
+    cd_pdf = hdrs_pdf.get("content-disposition", "")
+    show("PJ au nom accentue : nom conserve, telechargement 200 avec filename* UTF-8 et repli ASCII",
+         pj_pdf.get("display_name") == attendu and st_dl_pdf == 200 and cd_pdf.isascii()
+         and "filename*=UTF-8''" + urllib.parse.quote(attendu, safe="") in cd_pdf and 'filename="Devis ete 12_.pdf"' in cd_pdf,
+         ascii((pj_pdf.get("display_name"), st_dl_pdf, cd_pdf)))
 
     # 5. Suppression manuelle d'une PJ + verification stockage status/test
     st_del, _, _ = call("DELETE", f"/tickets/{tid}/pieces-jointes/{pj_pdf['id']}", token=tok_it)

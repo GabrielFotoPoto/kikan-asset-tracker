@@ -38,6 +38,7 @@ from . import appsettings, filestore
 from .audit import audit
 from .auth import audit_actor
 from .models import Account, Attachment, PurgeDocument, utcnow
+from .noms_fichiers import nom_affichage_sur
 
 MAX_FILES_PER_ENTITY = 5
 MAX_IMAGE_PIXELS = 25_000_000
@@ -58,7 +59,6 @@ _FORBIDDEN_EXTS = {
     ".exe", ".dll", ".bat", ".cmd", ".ps1", ".sh", ".msi", ".jar",
     ".zip", ".rar", ".7z", ".tar", ".gz", ".docm", ".xlsm", ".pptm",
 }
-_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._\- ]+")
 _CTRL_TEXT_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PIL_LOCK = threading.Lock()
 
@@ -88,7 +88,7 @@ def volume_total_octets(session: Session) -> int:
 
 def nettoyer_nom_affichage(filename: str | None, ext: str) -> str:
     base = os.path.basename((filename or "").replace("\\", "/")).strip()
-    base = _SAFE_NAME_RE.sub("_", base).strip(". ")
+    base = nom_affichage_sur(base).strip(". ")
     if not base:
         base = f"piece_jointe.{ext}"
     return base[:180]

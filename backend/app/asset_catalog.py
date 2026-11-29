@@ -22,13 +22,13 @@ Les comparaisons ignorent la casse, les accents et les espaces multiples (jamais
 graphie la plus utilisee, ce qui evite de recreer des doublons. Les donnees deja en base ne sont jamais modifiees.
 """
 import re
-import unicodedata
 from collections import Counter
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .accents import translitterer
 from .models import Asset
 
 if TYPE_CHECKING:  # pas d'import a l'execution : app.scope charge l'authentification (cle secrete exigee)
@@ -39,9 +39,7 @@ MAX_LEN = 100
 
 def fold(value: str | None) -> str:
     """Cle de comparaison : sans accents, sans casse, espaces uniques."""
-    s = unicodedata.normalize("NFKD", value or "")
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    return re.sub(r"\s+", " ", s.casefold()).strip()
+    return re.sub(r"\s+", " ", translitterer(value).casefold()).strip()
 
 
 def clean(value: str | None) -> str | None:

@@ -23,9 +23,8 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 
 from .. import xlsx_io
 from ..scope import GLOBAL, Scope, scope_dep
@@ -37,6 +36,7 @@ from ..auth import get_current_account
 from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..models import Asset, AssetStatus, Assignment, AssignmentAsset, Entite, User
+from ..polices_pdf import feuille_de_styles, style_tableau
 
 router = APIRouter(
     prefix="/reports", tags=["reports"],
@@ -115,7 +115,7 @@ def _csv(rows: list[dict]) -> bytes:
 def _pdf(rows: list[dict], jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Detentions de materiel")
-    styles = getSampleStyleSheet()
+    styles = feuille_de_styles()
     story = [
         *header_flowables(template, styles),
         Paragraph("Detentions de materiel par salarie", styles["Title"]),
@@ -126,7 +126,7 @@ def _pdf(rows: list[dict], jour: str, template: dict | None = None) -> bytes:
     for r in rows:
         data.append([r[key] for key, _ in COLUMNS])
     table = Table(data, repeatRows=1)
-    table.setStyle(TableStyle([
+    table.setStyle(style_tableau([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),

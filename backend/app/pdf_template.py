@@ -35,10 +35,11 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Image as RLImage
-from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, Spacer, Table
 from sqlmodel import Session
 
 from .models import Setting
+from .polices_pdf import POLICE, style_tableau
 
 TEXT_KEYS = {"organisation": "pdf_organisation", "mentions": "pdf_mentions", "pied": "pdf_pied"}
 LOGO_KEY = "pdf_logo"
@@ -136,7 +137,7 @@ def header_flowables(template: dict | None, styles) -> list:
     if template.get("organisation"):
         cells.append(Paragraph("<b>" + escape(template["organisation"]) + "</b>", org_style))
     table = Table([cells], colWidths=[None] * len(cells), hAlign="LEFT")
-    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+    table.setStyle(style_tableau([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                ("RIGHTPADDING", (0, 0), (-1, -1), 10)]))
     return [table, Spacer(1, 4 * mm)]
 
@@ -158,7 +159,7 @@ def footer_callback(template: dict | None, pagesize=A4):
 
     def draw(canvas, doc):
         canvas.saveState()
-        canvas.setFont("Helvetica", 8)
+        canvas.setFont(POLICE, 8)
         canvas.setFillColor(colors.HexColor("#666666"))
         canvas.drawCentredString(pagesize[0] / 2, 10 * mm, pied[:200])
         canvas.restoreState()

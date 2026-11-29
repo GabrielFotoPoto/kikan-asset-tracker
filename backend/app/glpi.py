@@ -28,7 +28,6 @@ import os
 import re
 import socket
 import ssl
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -39,6 +38,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from . import appsettings, docname, integration, netguard
+from .accents import translitterer
 from .auth import IS_PROD
 from .integration import clean
 from .models import Asset, AssetStatus, Assignment, AssignmentAsset, EmployeeStatus, ExternalLink, User
@@ -445,7 +445,7 @@ def summarize(results: list[dict]) -> dict:
 
 def login_for(user: User, taken: set[str]) -> str:
     base = (user.email or "").split("@")[0] if user.email else f"{user.prenom}.{user.nom}"
-    base = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode().lower()
+    base = translitterer(base).encode("ascii", "ignore").decode().lower()
     base = re.sub(r"[^a-z0-9._-]+", ".", base).strip(".")[:50] or "utilisateur"
     login, n = base, 1
     while login.lower() in taken:

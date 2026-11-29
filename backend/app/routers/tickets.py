@@ -33,6 +33,7 @@ from ..auth import audit_actor, demandeur_dep, require_roles
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketNature, TicketSecurityDetail, User, utcnow
+from ..noms_fichiers import content_disposition
 
 router = APIRouter(tags=["tickets"])
 
@@ -710,12 +711,11 @@ def download_ticket_attachment(
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
         raise HTTPException(404, "Piece jointe introuvable")
     data = filestore.read_attachment(att.storage_ref)
-    safe_name = att.display_name.replace('"', "_")
     return Response(
         content=data,
         media_type=att.mime_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Content-Disposition": content_disposition(att.display_name),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },
