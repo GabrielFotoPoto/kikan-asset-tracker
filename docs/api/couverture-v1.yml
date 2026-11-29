@@ -307,6 +307,9 @@ routes:
   "GET /postes/demandes/miennes":
     v1: "GET /v1/referentiels/postes/demandes/{demande_id}"
     note: "Un jeton relit chacune de ses demandes par son id ; l'interface liste toutes celles du compte connecté."
+  "POST /postes/demandes/{demande_id}/annuler":
+    v1: "GET /v1/referentiels/postes/demandes/{demande_id}"
+    note: "Equivalent partiel : un jeton relit le statut (annulee). Retirer une demande reste un geste de la personne dans Kikan (defense contre un assistant compromis qui remplit le plafond) ; route /v1 d'annulation non prevue a ce jour (#264)."
   "POST /postes/demandes/vues":
     v1: "GET /v1/referentiels/postes/demandes/{demande_id}"
     note: "Acquittement de la notification dans l'application ; un jeton n'est pas notifié, il relit le statut de sa demande."

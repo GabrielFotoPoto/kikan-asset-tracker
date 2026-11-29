@@ -402,7 +402,8 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
     _a_jour(session, conf)
     token = session.get(ApiToken, conf.token_id)
     entite = session.get(Entite, conf.entite_id) if conf.entite_id else None
-    recap = regles.recapitulatif(conf.operation, conf.contenu or {}, _avant(session, conf, token, account))         if conf.statut == "en_attente" else None
+    recap = (regles.recapitulatif(conf.operation, conf.contenu or {}, _avant(session, conf, token, account))
+             if conf.statut == "en_attente" else None)
     return {
         "id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "motif": conf.motif,
         "operation": conf.operation, "libelle": regles.libelle(conf.operation, recap),

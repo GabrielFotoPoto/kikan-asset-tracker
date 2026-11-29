@@ -97,7 +97,7 @@ Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, pu
 Un outil (ou un assistant) qui rencontre un poste absent de la liste **le demande**, il ne le crée jamais.
 
 - `POST /v1/referentiels/postes/demandes` (droit `postes_demande`), corps `{"libelle": "...", "motif": "..."}` (libellé 100 caractères, motif facultatif 200 caractères, caractères de contrôle refusés, **jamais de nom de salarié** : décrivez le besoin) : `202 {"id": 12, "statut": "en_attente"}` ; `409` si un poste actif (libellé, code ou alias, sans accents ni casse) ou une demande en attente porte déjà ce libellé ; `422` si invalide. La demande ne mémorise aucun salarié.
-- **Un jeton n'est pas prévenu** du traitement : il relit `GET /v1/referentiels/postes/demandes/{id}` -> `{id, libelle_propose, statut, cree_le, traite_le, code_poste, commentaire}` ; `statut` vaut `en_attente`, `acceptee` (le `code_poste` créé est alors à envoyer dans les fiches) ou `refusee` (avec le `commentaire` de l'informatique). Un jeton ne lit que ses propres demandes : une autre répond `404`, comme une demande inexistante ou purgée.
+- **Un jeton n'est pas prévenu** du traitement : il relit `GET /v1/referentiels/postes/demandes/{id}` -> `{id, libelle_propose, statut, cree_le, traite_le, code_poste, commentaire}` ; `statut` vaut `en_attente`, `acceptee` (le `code_poste` créé est alors à envoyer dans les fiches), `refusee` (avec le `commentaire` de l'informatique) ou `annulee` (retirée dans Kikan par la personne pour qui elle a été faite). Un jeton ne lit que ses propres demandes : une autre répond `404`, comme une demande inexistante ou purgée.
 - **Validation** : rôle `informatique` seulement, dans *Paramétrage > Postes* ; personne ne traite sa propre demande (`403` côté serveur). Accepter crée le poste (libellé corrigeable, code proposé, alias). Aucune route `/v1` ne valide (décision du 2026-11-29 ; voir la couverture, lot 1a, et la confirmation humaine de 0c).
 - **Profils de jetons** (un assistant par profil, chacun avec son jeton) : **aucun jeton ne valide jamais** une demande, même un jeton qui a tous les droits (profil DSI) ; aucun droit de validation n'existe. Un profil RH limité reçoit seulement `postes_demande` et `referentiels_lecture` : il demande un poste, relit sa demande et lit les référentiels, et tout le reste lui est refusé (`403`). Les droits restent séparés pour composer ces profils.
 - **Conservation** : une demande traitée est effacée automatiquement 12 mois après son traitement ; une demande en attente reste jusqu'à son traitement.
@@ -168,7 +168,9 @@ l'informatique valide : elle est enregistrée **au nom de la personne qui délè
 valider elle-même (`403`, même pour un compte informatique), et seul son assistant la relit
 (`GET /v1/referentiels/postes/demandes/{id}` : `404` pour la demande d'un collègue, comme pour une demande inconnue). Le journal
 trace la personne et la délégation (`poste_demande`, « pour alice, delegation 12 »). Au plus **10 demandes en attente** par
-personne (y compris par son assistant), ou par jeton outil : au-delà, `429` au texte neutre.
+personne (y compris par son assistant), ou par jeton outil : au-delà, `429` au texte neutre. La personne peut retirer une
+demande en attente, y compris celle de son assistant (bouton *Annuler ma demande* dans Kikan, `POST /postes/demandes/{id}/annuler`
+de l'API interne) : elle passe au statut `annulee` et ne compte plus dans le plafond.
 
 La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du résultat habituel, un objet `confirmation` :
 
@@ -180,7 +182,10 @@ La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du rés
 ```
 
 - `operation` : `users.creer`, `users.completer`, `users.lier`, `assets.creer`, `assets.modifier` ou `assets.lier` (`lier` :
-  fiche existante retrouvée par matricule, e-mail ou numéro de série, rattachée à l'`id_externe` sans être modifiée) ;
+  fiche existante retrouvée par matricule, e-mail ou numéro de série et rattachée à l'`id_externe` ; un matériel lié n'est pas
+  modifié, une fiche salarié liée voit seulement ses champs vides complétés, jamais une valeur déjà renseignée écrasée). La carte
+  de la personne montre cet effet réel : la valeur de chaque champ après le clic, et à part les valeurs proposées qui ne seront
+  pas écrites ;
 - **contenu normalisé avant tout** : espaces, tabulations et sauts de ligne réduits à un espace, bordures retirées ; un caractère
   invisible ou de contrôle (catégories Unicode C : contrôle C0 et C1, format comme les marques bidirectionnelles U+202A-U+202E et
   U+2066-U+2069, espace sans chasse, U+FEFF, usage privé) est **refusé** (`resultat` `refuse`, `message` « Caracteres invisibles ou
