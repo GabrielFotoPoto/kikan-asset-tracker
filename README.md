@@ -477,7 +477,10 @@ La page **Paramétrage** (informatique) regroupe :
 
 - **Types d'actifs** et **services** : listes qui alimentent les menus du matériel et des fiches salariés (ajout,
   renommage, activation, suppression si inutilisé). Les listes sont **souples** : une valeur nouvelle saisie ou importée
-  s'ajoute à la liste sans jamais bloquer, et une valeur qui ne diffère que par la casse reprend la graphie de la liste.
+  s'ajoute à la liste sans jamais bloquer, et une valeur qui ne diffère que par la casse ou les accents reprend la graphie
+  de la liste (« telephonie » retrouve « Téléphonie »). L'unicité suit la même règle : ajouter ou renommer une entrée en
+  « Telephonie » quand « Téléphonie » existe est refusé. Des doublons créés avant cette règle restent en place et
+  modifiables (aucune migration) ; un doublon inutilisé se supprime depuis la liste.
   Renommer met à jour tout le matériel ou toutes les fiches concernés.
 - **Coûts de remplacement** : montant estimé en euros par type de matériel, avec exception possible pour un modèle précis ; il chiffre le budget de la page **Prévisions**. Un coût suit le renommage de son type.
 - **Marques et modèles** : outil de **fusion** des variantes (Dell, DELL, Dell Technologies) vers un nom unique, avec

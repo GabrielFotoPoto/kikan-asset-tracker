@@ -209,6 +209,34 @@ show("renommage propage aux salaries", r.get("mis_a_jour") == 1 and chk["service
 s, cat = j("GET", "/users/catalogue/services", token=LECT)
 show("menu des services", "ZZPA-Comptabilite" in cat)
 
+print("== Unicite sans accents ni casse (listes souples) ==")
+E_AIGU = chr(0xE9)
+TEL = "ZZPA T" + E_AIGU + "l" + E_AIGU + "phonie"
+s, tel = j("POST", "/parametres/services", {"nom": TEL})
+show("service accentue cree", s == 201, (s, tel))
+s, r = j("POST", "/parametres/services", {"nom": "zzpa TELEPHONIE"})
+show("meme nom aux accents et a la casse pres : 409 qui nomme l'entree existante", s == 409 and TEL in msg(r), (s, msg(r)))
+s, fax = j("POST", "/parametres/services", {"nom": "ZZPA-Fax"})
+s, r = j("PUT", f"/parametres/services/{fax['id']}", {"nom": "ZZPA Telephonie", "actif": True})
+show("renommage vers un homonyme sans accents : 409", s == 409, (s, msg(r)))
+s, u4 = j("POST", "/users", {"prenom": "Pd", "nom": "Test", "matricule": "ZZPA-U4", "statut": "actif", "service": "zzpa telephonie"}, RH)
+show("saisie sans accents : reprend la graphie de la liste", s == 201 and u4.get("service") == TEL, u4.get("service"))
+# Doublon anterieur a la regle, insere directement en base (l'index unique ne compare que la casse) : il reste modifiable.
+from sqlmodel import Session as _SessionU  # noqa: E402
+from app.db import engine as _engineU  # noqa: E402
+from app.models import Service as _Service  # noqa: E402
+with _SessionU(_engineU) as _ses:
+    _dup = _Service(nom="ZZPA Telephonie", actif=True)
+    _ses.add(_dup)
+    _ses.commit()
+    dup_id = _dup.id
+s, r = j("PUT", f"/parametres/services/{dup_id}", {"nom": "ZZPA Telephonie", "actif": False})
+show("doublon anterieur : reste modifiable sans migration (desactivation)", s == 200 and r.get("actif") is False, (s, msg(r)))
+s, r = j("PUT", f"/parametres/services/{dup_id}", {"nom": "ZZPA TELEPHONIE", "actif": False})
+show("doublon anterieur : correction de sa propre casse acceptee", s == 200, (s, msg(r)))
+s, r = j("PUT", f"/parametres/services/{tel['id']}", {"nom": TEL, "actif": True})
+show("entree d'origine : reste modifiable", s == 200, (s, msg(r)))
+
 print("== Import : listes souples, simulation sans effet ==")
 def post_import(kind, content, query=""):
     bd = "----kikanPA"

@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 from .. import acces_remise, charte, pdf_template, signature_image, signing
 from ..audit import audit
 from ..auth import get_current_account, require_roles
-from ..catalogs import MAX_NAME
+from ..catalogs import MAX_NAME, homonyme
 from ..db import get_session
 from ..filestore import active_name
 from .branding import ICON_KEY
@@ -81,8 +81,9 @@ def _register(kind: str, model, usage_label: str) -> None:
     def create_item(data: ItemIn, session: Session = Depends(get_session),
                     account: Account = Depends(get_current_account)):
         nom = _clean_name(data.nom)
-        if session.exec(select(model).where(func.lower(model.nom) == nom.lower())).first():
-            raise HTTPException(409, f"Deja present : {nom}")
+        existant = homonyme(session, model, nom)
+        if existant:
+            raise HTTPException(409, f"Deja present : {existant.nom}")
         obj = model(nom=nom, actif=data.actif)
         session.add(obj)
         session.commit()
@@ -97,9 +98,9 @@ def _register(kind: str, model, usage_label: str) -> None:
         if not obj:
             raise HTTPException(404, "Element introuvable")
         nom = _clean_name(data.nom)
-        other = session.exec(select(model).where(func.lower(model.nom) == nom.lower(), model.id != obj.id)).first()
+        other = homonyme(session, model, nom, obj)
         if other:
-            raise HTTPException(409, f"Deja present : {nom}")
+            raise HTTPException(409, f"Deja present : {other.nom}")
         old = obj.nom
         fields = changed_fields(obj, {"nom": nom, "actif": data.actif})
         obj.nom, obj.actif = nom, data.actif

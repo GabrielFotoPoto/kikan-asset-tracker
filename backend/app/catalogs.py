@@ -18,16 +18,39 @@
 """Listes de parametrage "souples" (types d'actifs, services).
 
 La liste alimente les menus ; une valeur nouvelle saisie (formulaire, import) est ajoutee a la liste, sans
-jamais bloquer la saisie. Une valeur qui ne differe d'une entree existante que par la casse reprend la
-graphie de la liste, ce qui evite de recreer des doublons.
+jamais bloquer la saisie. Une valeur qui ne differe d'une entree existante que par la casse ou les accents
+reprend la graphie de la liste, ce qui evite de recreer des doublons (« Telephonie » retrouve « Téléphonie »).
 """
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .accents import replier, sql_replier
 from .models import AssetType, Service
 from .referentiels import libelle_acceptable
 
 MAX_NAME = 100
+
+
+def _meme_nom(session: Session, model, value: str, *conditions):
+    """Entree qui porte `value` : a la casse pres d'abord (comportement historique), sinon aux accents et a la casse pres.
+    Entre des doublons anterieurs, la plus ancienne."""
+    exact = session.exec(select(model).where(func.lower(model.nom) == value.lower(), *conditions).order_by(model.id)).first()
+    if exact is not None:
+        return exact
+    return session.exec(select(model).where(sql_replier(model.nom) == replier(value), *conditions).order_by(model.id)).first()
+
+
+def homonyme(session: Session, model, nom: str, item=None):
+    """Entree qui empeche de nommer `item` (ou une nouvelle entree) `nom`, ou None.
+
+    Meme nom a la casse pres, ou aux accents pres quand le nom change vraiment. Un doublon anterieur a cette regle
+    (« Telephonie » et « Téléphonie » deja en base) reste modifiable tant que son nom garde la meme cle : l'unicite plus
+    stricte ne bloque pas les donnees existantes, elle empeche d'en creer de nouvelles."""
+    autres = (model.id != item.id,) if item is not None else ()
+    exact = session.exec(select(model).where(func.lower(model.nom) == nom.lower(), *autres)).first()
+    if exact is not None or (item is not None and replier(nom) == replier(item.nom)):
+        return exact
+    return session.exec(select(model).where(sql_replier(model.nom) == replier(nom), *autres).order_by(model.id)).first()
 
 
 def ensure_entry(session: Session, model, nom: str | None) -> str | None:
@@ -36,7 +59,7 @@ def ensure_entry(session: Session, model, nom: str | None) -> str | None:
     if not value:
         return None
     value = value[:MAX_NAME]
-    existing = session.exec(select(model).where(func.lower(model.nom) == value.lower())).first()
+    existing = _meme_nom(session, model, value)
     if existing:
         return existing.nom
     session.add(model(nom=value, actif=True))
@@ -45,11 +68,11 @@ def ensure_entry(session: Session, model, nom: str | None) -> str | None:
 
 
 def valeur_active(session: Session, model, nom: str | None) -> bool:
-    """Mode strict : `nom` est une valeur ACTIVE de la liste (casse ignoree) ; ne cree rien, ne reactive rien."""
+    """Mode strict : `nom` est une valeur ACTIVE de la liste (casse et accents ignores) ; ne cree rien, ne reactive rien."""
     if not libelle_acceptable(nom):
         return False
     value = nom.strip()
-    return session.exec(select(model.id).where(func.lower(model.nom) == value.lower(), model.actif == True)).first() is not None  # noqa: E712
+    return _meme_nom(session, model, value, model.actif == True) is not None  # noqa: E712
 
 
 def canonical_type(session: Session, nom: str | None) -> str | None:
