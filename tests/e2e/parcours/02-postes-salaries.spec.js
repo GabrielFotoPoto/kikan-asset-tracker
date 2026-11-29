@@ -1,0 +1,57 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Parametrage > Postes, puis fiche salarie qui utilise ce poste (donnees fictives, suffixe propre au passage).
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiGet } from "../lib/session.js";
+
+const POSTE = `Technicien essai ${PASSAGE}`;
+const NOM = `Essai${PASSAGE}`;
+
+test.describe.configure({ mode: "serial" });
+
+test("Parametrage > Postes : ajouter un poste", async ({ page }) => {
+  await page.goto("/parametres");
+  await expect(page.getByRole("heading", { name: "Parametrage" })).toBeVisible();
+  await page.getByRole("button", { name: "Postes", exact: true }).click();
+
+  const ajout = page.locator("form").filter({ has: page.getByPlaceholder("Ex. Agent de silo") });
+  await ajout.getByLabel("Libelle").fill(POSTE);
+  await expect(ajout.getByLabel("Code (propose")).not.toHaveValue("");  // code propose a partir du libelle
+  await ajout.getByRole("button", { name: "Ajouter" }).click();
+
+  await expect(page.getByRole("row").filter({ hasText: POSTE })).toBeVisible();
+  const postes = await apiGet(page.request, "/parametres/postes");
+  expect(postes.some((p) => p.libelle === POSTE && p.actif)).toBeTruthy();
+});
+
+test("Utilisateurs : creer un salarie avec ce poste puis le retrouver", async ({ page }) => {
+  await page.goto("/utilisateurs");
+  await expect(page.getByRole("heading", { name: "Utilisateurs" })).toBeVisible();
+  const fiche = page.locator("form").filter({ has: page.getByLabel("Matricule") });
+  await fiche.getByLabel("Matricule").fill(`E2E-${PASSAGE}`);
+  await fiche.getByLabel("Nom", { exact: true }).fill(NOM);
+  await fiche.getByLabel("Prenom").fill("Camille");
+  await fiche.getByLabel("E-mail").fill(`camille.${PASSAGE.toLowerCase()}@exemple.test`);
+  await fiche.getByLabel("Poste", { exact: true }).selectOption({ label: POSTE });
+  await fiche.getByRole("button", { name: "Ajouter" }).click();
+
+  await page.getByPlaceholder("Rechercher nom / prenom / matricule").fill(NOM);
+  const ligne = page.getByRole("row").filter({ hasText: NOM });
+  await expect(ligne).toHaveCount(1);
+  await expect(ligne).toContainText("Camille");
+
+  const salaries = await apiGet(page.request, `/users?q=${encodeURIComponent(NOM)}`);
+  const cree = salaries.find((u) => u.nom === NOM);
+  expect(cree, "salarie cree visible par l'API").toBeTruthy();
+  expect(cree.code_poste).toBeTruthy();
+});

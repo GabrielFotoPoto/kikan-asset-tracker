@@ -171,6 +171,28 @@ jobs:
         if: failure()
         run: docker compose logs --no-color --tail 200 api db converter
 
+  # Parcours principaux dans un vrai navigateur (Playwright, image officielle figee par empreinte), sur une pile jetable
+  # dediee (prefixe kike2e, secrets aleatoires generes par le script, volumes detruits a la fin). Les captures de la
+  # documentation ne sont PAS produites ici : elles se generent a la demande et se relisent avant commit.
+  navigateur:
+    name: Tests navigateur (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Parcours principaux
+        run: bash tests/e2e/run_e2e.sh
+      # Rapport, captures d'ecran et traces des tests en echec : donnees fictives et secrets d'une pile deja detruite.
+      - name: Rapport Playwright (en cas d'echec)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapport-playwright
+          path: tests/e2e/sortie/
+          retention-days: 7
+
   backup:
     name: Sauvegarde et restauration de bout en bout
     runs-on: ubuntu-latest

@@ -9,6 +9,7 @@
 #
 #   tests/run_all.sh                 # tout, sauf la sauvegarde de bout en bout
 #   tests/run_all.sh --avec-sauvegarde   # + tests/backup_check.py (restauration dans une instance vierge, plus long)
+#   tests/run_all.sh --avec-navigateur   # + tests navigateur Playwright (tests/e2e/run_e2e.sh, pile jetable kike2e a part)
 #   tests/run_all.sh security_check crud_check   # seulement ces suites (mode normal)
 #   tests/run_all.sh pytest_backend              # seulement les tests unitaires du backend (backend/tests, pytest)
 #
@@ -33,9 +34,10 @@ dc() { docker compose --env-file "$TESTENV" "$@"; }
 ENV_ADMIN_PW=$(grep '^KIKAN_ADMIN_PASSWORD=' .env | cut -d= -f2-)
 [ -n "$ENV_ADMIN_PW" ] || { echo "KIKAN_ADMIN_PASSWORD absent de .env" >&2; exit 1; }
 WITH_BACKUP=0
+WITH_BROWSER=0
 ONLY=()
 for a in "$@"; do
-  case "$a" in --avec-sauvegarde) WITH_BACKUP=1 ;; *) ONLY+=("$a") ;; esac
+  case "$a" in --avec-sauvegarde) WITH_BACKUP=1 ;; --avec-navigateur) WITH_BROWSER=1 ;; *) ONLY+=("$a") ;; esac
 done
 
 NORMAL_SUITES=(security_check functional_smoke signature_check policy_check import_check crud_check parametres_check accounts_check
@@ -174,6 +176,16 @@ else
       SUMMARY+=("$(printf '%-34s ECHEC' 'backup_check')"); FAILED=1
     fi
     cleanup_data
+  fi
+
+  if [ "$WITH_BROWSER" -eq 1 ]; then
+    echo "== Tests navigateur (Playwright, pile jetable separee) =="
+    bash tests/e2e/run_e2e.sh >/tmp/e2e.out 2>&1
+    rc=$?
+    pass=$(grep -oE '^ +[0-9]+ passed' /tmp/e2e.out | grep -oE '[0-9]+' | tail -1)
+    fail=$(grep -oE '^ +[0-9]+ failed' /tmp/e2e.out | grep -oE '[0-9]+' | tail -1)
+    if [ "$rc" -ne 0 ]; then grep -E '^ +[0-9]+\) |Error:' /tmp/e2e.out | head -12; FAILED=1; fi
+    SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=%s' 'tests navigateur (e2e)' "${pass:-0}" "${fail:-$([ "$rc" -ne 0 ] && echo 1 || echo 0)}")")
   fi
 fi
 

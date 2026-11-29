@@ -1,5 +1,8 @@
 .env
 .env.test.tmp
+.env.e2e.tmp
+# Tests navigateur : rapport, traces et captures a relire (jamais versionnes tels quels)
+tests/e2e/sortie/
 __pycache__/
 *.pyc
 .venv/

@@ -1,0 +1,15 @@
+{
+  "name": "kikan-tests-navigateur",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tests navigateur de Kikan (Playwright), lances par tests/e2e/run_e2e.sh dans l'image officielle de Playwright",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --project=parcours",
+    "captures": "playwright test --project=captures"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
