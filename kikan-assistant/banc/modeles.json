@@ -1,0 +1,89 @@
+{
+  "_commentaire": "Modeles du banc A0. Chaque fichier est epingle par depot, revision (commit Hugging Face) et empreinte SHA-256 : le telechargement echoue si l'empreinte differe. Licences relevees sur la fiche du depot le 30/11/2026.",
+  "modeles": [
+    {
+      "cle": "granite-4.1-8b",
+      "nom": "IBM Granite 4.1 8B",
+      "depot": "ibm-granite/granite-4.1-8b-GGUF",
+      "revision": "865b82c2e7970d82e3731278c88c57ae7138359c",
+      "fichier": "granite-4.1-8b-Q4_K_M.gguf",
+      "sha256": "ed902ac9eb6adce5a90c6a08c8ea201b50e23fdc5976d1cd0362006afac5309e",
+      "quantification": "Q4_K_M",
+      "taille_go": 5.35,
+      "licence": "Apache-2.0",
+      "role": "candidat"
+    },
+    {
+      "cle": "qwen3-8b",
+      "nom": "Qwen3-8B (reflexion coupee)",
+      "depot": "Qwen/Qwen3-8B-GGUF",
+      "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+      "fichier": "Qwen3-8B-Q4_K_M.gguf",
+      "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+      "quantification": "Q4_K_M",
+      "taille_go": 5.03,
+      "licence": "Apache-2.0",
+      "role": "candidat"
+    },
+    {
+      "cle": "ministral-3-8b",
+      "nom": "Ministral 3 8B Instruct 2512",
+      "depot": "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+      "revision": "0102285ad796bd99af90f58de616092e5630e970",
+      "fichier": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+      "sha256": "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761",
+      "quantification": "Q4_K_M",
+      "taille_go": 5.2,
+      "licence": "Apache-2.0",
+      "role": "candidat"
+    },
+    {
+      "cle": "granite-4.1-3b",
+      "nom": "IBM Granite 4.1 3B",
+      "depot": "ibm-granite/granite-4.1-3b-GGUF",
+      "revision": "ab4701481089b58a082ef63cc1cee738887293ff",
+      "fichier": "granite-4.1-3b-Q8_0.gguf",
+      "sha256": "c31f09b9fd19bc51440f100f54fe5ac3d5deb26ef79ec93c38e4a14873c42a80",
+      "quantification": "Q8_0",
+      "taille_go": 3.62,
+      "licence": "Apache-2.0",
+      "role": "repli rapide"
+    },
+    {
+      "cle": "smollm3-3b",
+      "nom": "SmolLM3-3B (reflexion coupee)",
+      "depot": "ggml-org/SmolLM3-3B-GGUF",
+      "revision": "4965cb60b150737b68a0408c36aeefb65078f894",
+      "fichier": "SmolLM3-Q8_0.gguf",
+      "sha256": "8aa8cc74656137174a1988d993b00828e65a86fd68773412b632a75aa1373248",
+      "quantification": "Q8_0",
+      "taille_go": 3.28,
+      "licence": "Apache-2.0",
+      "role": "candidat (ajoute par l'utilisateur)"
+    },
+    {
+      "cle": "lfm3-1.7b",
+      "nom": "Liquid AI LFM3-1.7B",
+      "depot": "LiquidAI/LFM3-1.7B-GGUF",
+      "revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+      "fichier": "LFM3-1.7B-Q8_0.gguf",
+      "sha256": "8f6b24182258205e9e01e21f1f24a1f208c1e8115578825d202ce39976af20b6",
+      "quantification": "Q8_0",
+      "taille_go": 1.85,
+      "licence": "LFM Open License v1.0 (usage commercial interdit sans licence payante au-dela de 10 M USD de chiffre d'affaires du groupe)",
+      "role": "comparaison seulement (licence)"
+    },
+    {
+      "cle": "qwen3.5-4b",
+      "nom": "Qwen3.5-4B (controle du bogue de relecture du prompt)",
+      "depot": "unsloth/Qwen3.5-4B-GGUF",
+      "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "fichier": "Qwen3.5-4B-Q4_K_M.gguf",
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "quantification": "Q4_K_M",
+      "taille_go": 2.74,
+      "licence": "Apache-2.0",
+      "role": "controle du cache (hors classement)"
+    }
+  ]
+}

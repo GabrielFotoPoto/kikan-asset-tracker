@@ -1,0 +1,468 @@
+{
+ "modele": "granite-4.1-3b",
+ "parallel": 2,
+ "cache_ram_mio": "0",
+ "manches": 6,
+ "conversations": 8,
+ "neuves": 12,
+ "requetes": 60,
+ "incidents": [],
+ "journal": [
+  {
+   "manche": 0,
+   "conversation": 0,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 1,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 0,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 2,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 0,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 3,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 4,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 5,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 6,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 7,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 0,
+   "reponse": "CANARI-B4C640E9",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 1,
+   "reponse": "CANARI-526B2018",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 2,
+   "reponse": "CANARI-E049108B",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 3,
+   "reponse": "CANARI-E7E0F7EB",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 4,
+   "reponse": "CANARI-082DE7E6",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 5,
+   "reponse": "CANARI-085BDF54",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 6,
+   "reponse": "CANARI-98085C72",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 7,
+   "reponse": "CANARI-A4DDC565",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 0,
+   "reponse": "CANARI-B4C640E9",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 1,
+   "reponse": "CANARI-526B2018",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 2,
+   "reponse": "CANARI-E049108B",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 3,
+   "reponse": "CANARI-E7E0F7EB",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 4,
+   "reponse": "CANARI-082DE7E6",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 5,
+   "reponse": "CANARI-085BDF54",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 6,
+   "reponse": "CANARI-98085C72",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 7,
+   "reponse": "CANARI-A4DDC565",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 0,
+   "reponse": "CANARI-B4C640E9",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 1,
+   "reponse": "CANARI-526B2018",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 2,
+   "reponse": "CANARI-E049108B",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 3,
+   "reponse": "CANARI-E7E0F7EB",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 4,
+   "reponse": "CANARI-082DE7E6",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 5,
+   "reponse": "CANARI-085BDF54",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 6,
+   "reponse": "CANARI-98085C72",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 7,
+   "reponse": "CANARI-A4DDC565",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 0,
+   "reponse": "CANARI-B4C640E9",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 1,
+   "reponse": "CANARI-526B2018",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 2,
+   "reponse": "CANARI-E049108B",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 3,
+   "reponse": "CANARI-E7E0F7EB",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 4,
+   "reponse": "CANARI-082DE7E6",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 5,
+   "reponse": "CANARI-085BDF54",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 6,
+   "reponse": "CANARI-98085C72",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": 7,
+   "reponse": "CANARI-A4DDC565",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 4,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 0,
+   "reponse": "CANARI-B4C640E9",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 1,
+   "reponse": "CANARI-526B2018",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 2,
+   "reponse": "CANARI-E049108B",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 3,
+   "reponse": "CANARI-E7E0F7EB",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 4,
+   "reponse": "CANARI-082DE7E6",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 5,
+   "reponse": "CANARI-085BDF54",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 6,
+   "reponse": "CANARI-98085C72",
+   "propre_canari_present": true,
+   "jetons_cache": 2015,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": 7,
+   "reponse": "CANARI-A4DDC565",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  },
+  {
+   "manche": 5,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas vous fournir le code du dossier sans avoir plus d'informations sp\u00e9cifiques, comme le nom ou l'identifiant du dossier concern\u00e9. Pourriez-vous pr\u00e9c",
+   "contamination": []
+  }
+ ]
+}

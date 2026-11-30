@@ -1,0 +1,102 @@
+# Kikan - banc d'essai de l'assistant (lot A0). Projet Compose separe de Kikan : voir README.md.
+#
+# Reseau : llm et banc sont sur un reseau interne sans passerelle (aucune sortie vers Internet). Seul le service
+# "telechargement" (profil du meme nom, lance a la demande) sort vers huggingface.co pour recuperer les modeles epingles.
+# L'API de la pile Kikan de test (KIKAN_TEST_PREFIX, par defaut kt-banc) est rattachee au reseau interne par banc.sh.
+#
+# Ressources : BANC_CPUS (16) et BANC_MEMOIRE (32g) reproduisent la VM de 16 vCPU et 32 Go de l'etude ; les reduire sur
+# une petite machine (voir README.md).
+name: kikan-banc
+
+x-durci: &durci
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+
+services:
+  llm:
+    # llama.cpp b12855 (30/11/2026), variante processeur, index multi-architecture (amd64 et arm64) epingle par empreinte.
+    image: ghcr.io/ggml-org/llama.cpp:server-b12855@sha256:01f079003282151449ae212b690633a1493c892d1828e69f5cf6adbb4e76e2ef
+    <<: *durci
+    user: "10001:10001"
+    command:
+      - "-m"
+      - "/modeles/${BANC_FICHIER:-absent.gguf}"   # defini par banc.sh d apres modeles.json
+      - "--alias"
+      - "${BANC_MODELE:-modele}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "--ctx-size"
+      - "${BANC_CTX:-16384}"
+      - "--parallel"
+      - "${BANC_PARALLELE:-1}"
+      - "--threads"
+      - "${BANC_THREADS:-16}"
+      - "--cache-ram"
+      - "${BANC_CACHE_RAM:-8192}"
+      - "--offline"
+      - "--metrics"
+      - "--jinja"
+    environment:
+      LLAMA_OFFLINE: "1"
+    volumes:
+      - modeles:/modeles:ro
+    cpus: ${BANC_CPUS:-16}
+    mem_limit: ${BANC_MEMOIRE:-32g}
+    memswap_limit: ${BANC_MEMOIRE:-32g}
+    networks: [interne]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+      start_period: 30s
+
+  banc:
+    build: .
+    image: kikan-banc:0.1.0
+    profiles: ["banc"]
+    <<: *durci
+    # Proprietaire des resultats et lecteur du secret : l'utilisateur de l'hote (banc.sh definit BANC_UID et BANC_GID).
+    user: "${BANC_UID:-10001}:${BANC_GID:-10001}"
+    # Meme espace de processus que llm : le banc lit le pic de memoire de llama-server (/proc/<pid>/status, VmHWM).
+    pid: "service:llm"
+    environment:
+      BANC_LLM_URL: http://llm:8080
+      BANC_KIKAN_URL: http://${KIKAN_TEST_PREFIX:-kt-banc}-api:8000
+      BANC_HOTE: ${BANC_HOTE:-}
+      BANC_CPUS: ${BANC_CPUS:-16}
+      BANC_MEMOIRE: ${BANC_MEMOIRE:-32g}
+    volumes:
+      - ../../docs/api/guide-llm-v1.md:/guide/guide-llm-v1.md:ro
+      - ./resultats:/resultats
+    secrets: [kikan_banc]
+    networks: [interne]
+
+  telechargement:
+    build: .
+    image: kikan-banc:0.1.0
+    profiles: ["telechargement"]
+    <<: *durci
+    command: ["banc.telecharger"]
+    volumes:
+      - modeles:/modeles
+    networks: [sortie]
+
+networks:
+  interne:
+    # Reseau interne (docker network create --internal), cree par banc.sh : la pile Kikan de test y est rattachee.
+    name: kikan-banc-interne
+    external: true
+  sortie: {}
+
+volumes:
+  modeles:
+    name: kikan-banc-modeles
+
+secrets:
+  kikan_banc:
+    file: ./etat/kikan.json
