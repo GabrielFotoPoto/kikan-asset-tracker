@@ -112,9 +112,10 @@ def create_user(data: UserSaisie, session: Session = Depends(get_session), scope
     return obj
 
 
-@router.get("/catalogue/services", response_model=list[str])
+@router.get("/catalogue/services", response_model=list[str], dependencies=[Depends(require_roles("rh", "informatique"))])
 def catalogue_services(session: Session = Depends(get_session)):
-    """Services actifs (liste de parametrage) pour les menus."""
+    """Services actifs (liste de parametrage) pour les menus de saisie. Roles rh et informatique : le role lecture ne
+    recoit plus le service des salaries (app/vue_salarie.py) et n'a aucun ecran qui s'en sert (403, moindre privilege)."""
     rows = session.exec(select(Service.nom).where(Service.actif == True)).all()  # noqa: E712
     return sorted(rows, key=str.lower)
 

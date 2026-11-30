@@ -16,17 +16,19 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Tests unitaires de la fiche salarie renvoyee par /users selon le role (app/vue_salarie.py) : liste complete pour
-l'informatique seule, fiche complete pour informatique et rh, champs reduits sinon ; un champ retire est absent (ni vide
-ni null). Les routes sont couvertes par tests/users_minimisation_check.py."""
+l'informatique seule, champs de la liste pour rh, champs minimaux pour lecture (ni service, ni poste, ni dates) ; fiche
+complete pour informatique et rh, minimale sinon ; un champ retire est absent (ni vide ni null). Les routes sont couvertes
+par tests/users_minimisation_check.py et tests/lecture_minimisation_check.py."""
 from datetime import date, datetime
 from types import SimpleNamespace
 
 import pytest
 
 from app.models import Role, User
-from app.vue_salarie import CHAMPS_LISTE, salarie_lu, salaries_listes
+from app.vue_salarie import CHAMPS_LECTURE, CHAMPS_LISTE, salarie_lu, salaries_listes
 
 RETIRES = {"email", "acronyme", "compteur_documents", "cree_le", "maj_le"}
+RETIRES_LECTURE = {"service", "code_poste", "date_arrivee", "date_sortie"}
 
 
 def salarie(**kw):
@@ -52,12 +54,23 @@ def test_liste_complete_pour_l_informatique(role):
     assert RETIRES <= lu.keys()
 
 
-@pytest.mark.parametrize("role", ["rh", "lecture", Role.rh, Role.lecture, "demandeur", "", None])
-def test_liste_reduite_pour_les_autres_roles(role):
-    (lu,) = [json_de(v) for v in salaries_listes([salarie()], compte(role))]
+@pytest.mark.parametrize("role", ["rh", Role.rh])
+def test_liste_detaillee_pour_les_rh(role):
+    (lu,) = [json_de(v) for v in salaries_listes([salarie(code_poste="ZZ-COMPTA")], compte(role))]
     assert set(lu) == set(CHAMPS_LISTE)
     assert not (RETIRES & lu.keys())
     assert lu["nom"] == "Fictif" and lu["matricule"] == "ZZ-009" and lu["date_arrivee"] == "2026-01-05"
+    assert lu["service"] == "Compta" and lu["code_poste"] == "ZZ-COMPTA"
+
+
+@pytest.mark.parametrize("role", ["lecture", Role.lecture, "demandeur", "", None])
+def test_liste_minimale_pour_la_lecture_et_tout_autre_role(role):
+    """Refus par defaut : un role qui n'est ni informatique ni rh ne recoit ni service, ni poste, ni dates."""
+    (lu,) = [json_de(v) for v in salaries_listes([salarie(code_poste="ZZ-COMPTA", date_sortie=date(2026, 12, 15))],
+                                                 compte(role))]
+    assert set(lu) == set(CHAMPS_LECTURE)
+    assert not ((RETIRES | RETIRES_LECTURE) & lu.keys())
+    assert lu == {"id": 9, "matricule": "ZZ-009", "nom": "Fictif", "prenom": "Alex", "entite_id": 1, "statut": "actif"}
 
 
 @pytest.mark.parametrize("role", ["informatique", "rh", Role.rh])
@@ -67,9 +80,23 @@ def test_fiche_complete_pour_les_roles_qui_ecrivent(role):
 
 
 @pytest.mark.parametrize("role", ["lecture", Role.lecture, "demandeur", None])
-def test_fiche_reduite_pour_la_lecture(role):
-    lu = json_de(salarie_lu(salarie(), compte(role)))
-    assert set(lu) == set(CHAMPS_LISTE)
+def test_fiche_minimale_pour_la_lecture(role):
+    lu = json_de(salarie_lu(salarie(code_poste="ZZ-COMPTA", date_sortie=date(2026, 12, 15)), compte(role)))
+    assert set(lu) == set(CHAMPS_LECTURE)
+    assert not (RETIRES_LECTURE & lu.keys())
+
+
+@pytest.mark.parametrize("role", ["informatique", "rh"])
+def test_fiche_complete_garde_service_poste_et_dates(role):
+    lu = json_de(salarie_lu(salarie(code_poste="ZZ-COMPTA", date_sortie=date(2026, 12, 15)), compte(role)))
+    assert lu["service"] == "Compta" and lu["code_poste"] == "ZZ-COMPTA"
+    assert lu["date_arrivee"] == "2026-01-05" and lu["date_sortie"] == "2026-12-15"
+
+
+def test_champs_lecture_sous_ensemble_de_la_liste_sans_service_ni_dates():
+    assert set(CHAMPS_LECTURE) < set(CHAMPS_LISTE)
+    assert not (RETIRES_LECTURE & set(CHAMPS_LECTURE))
+    assert set(CHAMPS_LISTE) - set(CHAMPS_LECTURE) == RETIRES_LECTURE
 
 
 def test_email_absent_indiscernable_d_un_email_masque():
@@ -80,7 +107,7 @@ def test_email_absent_indiscernable_d_un_email_masque():
 
 def test_champs_vides_gardes_dans_la_liste_reduite():
     """Les champs de la liste restent presents meme vides (null) : les ecrans les affichent ('-')."""
-    lu = json_de(salaries_listes([salarie(service=None, matricule=None)], compte("lecture"))[0])
+    lu = json_de(salaries_listes([salarie(service=None, matricule=None)], compte("rh"))[0])
     assert lu["service"] is None and lu["matricule"] is None
 
 

@@ -29,6 +29,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { descriptionMateriel } from "../cycle.js";
 import { formaterDate } from "../format.js";
+import { voitServiceEtDates } from "../personnes.js";
 
 // Sorties et restitutions : declaration d'un depart dans une feuille (RH ou informatique), puis liste des departs en cours
 // avec le materiel a recuperer. Le lien ?user= (prochaine action d'un parcours) ouvre la feuille, le salarie deja choisi.
@@ -37,6 +38,7 @@ export default function Departures() {
   const [params] = useSearchParams();
   const { user } = useAuth();
   const writable = canWrite(user.role, "users"); // RH ou informatique
+  const avecDate = voitServiceEtDates(user.role);  // le role lecture ne recoit pas la date de sortie (GET /users)
   const [users, setUsers] = useState(null);
   const [holdings, setHoldings] = useState({});
   const [depId, setDepId] = useState("");
@@ -82,7 +84,7 @@ export default function Departures() {
 
   const colonnes = [
     { cle: "salarie", titre: "Salarié", rendu: (u) => `${u.prenom} ${u.nom}` },
-    { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
+    avecDate && { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
     {
       cle: "materiel", titre: "Matériel détenu", rendu: (u) => {
         const detenu = holdings[u.id] || [];
@@ -105,7 +107,7 @@ export default function Departures() {
         </div>
       ),
     },
-  ];
+  ].filter(Boolean);
 
   return (
     <div>

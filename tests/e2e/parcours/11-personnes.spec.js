@@ -32,6 +32,12 @@ async function assurerSalarie(request) {
   await apiPost(request, "/users", { matricule: MATRICULE, nom: NOM, prenom: PRENOM, email: EMAIL, statut: "actif" });
 }
 
+// Role lecture : exactement ces champs dans GET /users (backend/app/vue_salarie.py, CHAMPS_LECTURE).
+const CHAMPS_LECTURE = ["entite_id", "id", "matricule", "nom", "prenom", "statut"];
+function attendreChampsLecture(u) {
+  expect(Object.keys(u).sort()).toEqual(CHAMPS_LECTURE);
+}
+
 async function chercher(page, texte) {
   await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(texte);
   const ligne = page.getByRole("row").filter({ hasText: NOM });
@@ -104,7 +110,7 @@ test("Utilisateurs : inspecteur au clavier, modification dans la feuille, Echap 
   await expect(inspecteur).toBeHidden();
 });
 
-test("Utilisateurs : le role lecture voit la liste sans e-mail ni action (minimisation)", async ({ page, browser }) => {
+test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, dates ni action (minimisation)", async ({ page, browser }) => {
   await assurerSalarie(page.request);
   const lecteur = { username: `lecture.e2e.${PASSAGE.toLowerCase()}`, password: `Le-${randomBytes(12).toString("hex")}-Aa1` };
   await apiPost(page.request, "/auth/accounts", { ...lecteur, role: "lecture", portee_globale: true, nom_affiche: "Lecture essai" });
@@ -114,10 +120,18 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail ni action (minimi
     const vue = await contexte.newPage();
     await seConnecter(vue, lecteur);
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();  // session ouverte avant de naviguer
+    const reponseListe = vue.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/users") && r.request().method() === "GET");
     await vue.goto("/utilisateurs");
+    // Le serveur ne renvoie au role lecture que de quoi reconnaitre le salarie et son statut.
+    const recus = await (await reponseListe).json();
+    for (const u of recus) attendreChampsLecture(u);
     await vue.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(MATRICULE);
     const ligne = vue.getByRole("row").filter({ hasText: NOM });
     await expect(ligne).toHaveCount(1);  // liste chargee : les absences ci-dessous sont significatives
+    for (const titre of ["Service", "Poste", "Arrivée"]) {
+      await expect(vue.getByRole("columnheader", { name: titre })).toHaveCount(0);  // colonne retiree, pas remplie de tirets
+    }
+    await expect(vue.getByRole("columnheader", { name: /Statut/ })).toHaveCount(1);
     await expect(vue.getByRole("button", { name: "Ajouter un salarié…" })).toHaveCount(0);
     await expect(vue.locator("#contenu .k-btn-principal")).toHaveCount(0);
     await expect(vue.getByRole("checkbox", { name: "Sélectionner les lignes de la page" })).toHaveCount(0);
@@ -128,6 +142,7 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail ni action (minimi
     await expect(inspecteur).toContainText(MATRICULE);
     await expect(inspecteur).not.toContainText(EMAIL);
     await expect(inspecteur).not.toContainText("E-mail");
+    for (const libelle of ["Service", "Poste", "Arrivée", "Sortie"]) await expect(inspecteur).not.toContainText(libelle);
     await expect(inspecteur.getByRole("button")).toHaveCount(1);  // seulement « Fermer le panneau »
     await expect(inspecteur.getByRole("link")).toHaveCount(0);
   } finally {

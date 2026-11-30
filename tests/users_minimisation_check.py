@@ -17,9 +17,10 @@
 
 """Minimisation de /users selon le role (RGPD) : quels champs chaque role recoit, et ne recoit pas.
 
-- GET /users : informatique = fiche complete ; rh et lecture = CHAMPS_LISTE seulement (ni e-mail, ni acronyme, ni
-  compteur de documents, ni dates techniques : champs ABSENTS, pas vides).
-- GET /users/{id} : complete pour informatique et rh (formulaire de modification), reduite pour lecture.
+- GET /users : informatique = fiche complete ; rh = CHAMPS_LISTE seulement (ni e-mail, ni acronyme, ni compteur de
+  documents, ni dates techniques : champs ABSENTS, pas vides) ; lecture = CHAMPS_LECTURE (sans service, poste ni dates,
+  detail dans tests/lecture_minimisation_check.py).
+- GET /users/{id} : complete pour informatique et rh (formulaire de modification), minimale pour lecture.
 - Regles existantes inchangees : 404 hors perimetre (identique a inexistant), 403 pour une ecriture refusee au role,
   PUT d'une fiche complete par rh conserve l'e-mail. Le refus du demandeur (403) est couvert par portail_demandeur_check.
 - PUT partiel : un champ absent garde sa valeur en base (une ligne de liste renvoyee telle quelle n'efface ni e-mail ni
@@ -45,6 +46,8 @@ ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 TEST_PW = "Zz-" + secrets.token_urlsafe(18) + "-9a"
 LISTE = {"id", "matricule", "nom", "prenom", "entite_id", "service", "code_poste", "statut", "date_arrivee", "date_sortie"}
 RETIRES = {"email", "acronyme", "compteur_documents", "cree_le", "maj_le"}
+LECTURE = {"id", "matricule", "nom", "prenom", "entite_id", "statut"}
+ATTENDUS = {"rh": LISTE, "lecture": LECTURE}
 COMPLETE = LISTE | RETIRES
 EMAIL = "zzum.fictif@exemple.test"
 fails = 0
@@ -131,23 +134,23 @@ show("informatique : GET /users porte l'e-mail et l'acronyme", la and la.get("em
 s, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
 show("informatique : GET /users/{id} complete", s == 200 and COMPLETE <= set(f) and f["email"] == EMAIL)
 
-# --- rh et lecture : liste reduite ---
+# --- rh et lecture : liste reduite (lecture : encore plus courte) ---
 for role in ("rh", "lecture"):
     tok = TOK[role]
     s, liste = j("GET", "/users", token=tok)
     la = ligne(liste, ua["id"])
     show(f"{role} : GET /users lisible dans son perimetre", s == 200 and la is not None, f"HTTP {s}")
-    show(f"{role} : GET /users renvoie exactement les champs de la liste", la is not None and set(la) == LISTE, la)
+    show(f"{role} : GET /users renvoie exactement les champs de son role", la is not None and set(la) == ATTENDUS[role], la)
     show(f"{role} : GET /users sans e-mail, acronyme ni champs techniques (champs absents)",
          la is not None and not (RETIRES & set(la)))
     s, b = call("GET", "/users", token=tok)
     show(f"{role} : l'e-mail n'apparait nulle part dans la reponse", EMAIL.encode() not in b and b"exemple.test" not in b)
-    show(f"{role} : les champs affiches restent la", la is not None and la["matricule"] == "ZZUM-A" and la["service"] == "ZZUM Compta"
-         and la["entite_id"] == EA and la["statut"] == "actif" and la["date_arrivee"] == "2026-01-05")
+    show(f"{role} : les champs affiches restent la", la is not None and la["matricule"] == "ZZUM-A" and la["entite_id"] == EA
+         and la["statut"] == "actif" and (role == "lecture" or (la["service"] == "ZZUM Compta" and la["date_arrivee"] == "2026-01-05")))
     show(f"{role} : salarie hors perimetre absent de la liste", ligne(liste, ub["id"]) is None)
     s, liste = j("GET", "/users?statut=actif", token=tok)
     la = ligne(liste, ua["id"])
-    show(f"{role} : filtre statut, meme minimisation", s == 200 and la is not None and set(la) == LISTE)
+    show(f"{role} : filtre statut, meme minimisation", s == 200 and la is not None and set(la) == ATTENDUS[role])
     s, _ = j("GET", f"/users/{ub['id']}", token=tok)
     show(f"{role} : GET /users/{{id}} hors perimetre -> 404", s == 404, f"HTTP {s}")
     s, _ = j("GET", "/users/2000000000", token=tok)
@@ -157,7 +160,7 @@ for role in ("rh", "lecture"):
 s, f = j("GET", f"/users/{ua['id']}", token=TOK["rh"])
 show("rh : GET /users/{id} complete (dans son perimetre)", s == 200 and COMPLETE <= set(f) and f["email"] == EMAIL, f)
 s, f = j("GET", f"/users/{ua['id']}", token=TOK["lecture"])
-show("lecture : GET /users/{id} reduite aux champs de la liste", s == 200 and set(f) == LISTE, f)
+show("lecture : GET /users/{id} reduite aux champs du role lecture", s == 200 and set(f) == LECTURE, f)
 
 # --- Ecritures : regles inchangees ---
 s, _ = j("PUT", f"/users/{ua['id']}", {"nom": "ZZUMFictif", "prenom": "ZZUMAlex"}, TOK["lecture"])
