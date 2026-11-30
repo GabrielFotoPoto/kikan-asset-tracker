@@ -208,7 +208,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Thème sombre](docs/captures/interface-theme-sombre.png)
 
-- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions), des personnes, du cycle de vie (remises, sorties, chartes, parcours) et du support (tickets, portail salarié) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
+- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions), des personnes, du cycle de vie (remises, sorties, chartes, parcours), du support (tickets, portail salarié) et de l'administration (comptes, journal d'audit, imports, statistiques) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
   plein écran sans menu, avec de grandes zones tactiles.
 
 ![Matériel sur téléphone](docs/captures/interface-mobile.png)
@@ -230,6 +230,13 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Fiche ticket en thème sombre](docs/captures/support-ticket-sombre.png)
 ![Portail salarié sur téléphone](docs/captures/support-portail-mobile.png)
+
+- **Pilotage et administration** : *Paramétrage* présenté en **réglages** (sections à gauche, groupes à droite), *Comptes* avec un **inspecteur** à côté de la liste
+  et le mot de passe provisoire montré une seule fois dans une feuille, *Statistiques* en chiffres clés et répartitions lisibles sans la barre (vue *Tickets* par un
+  contrôle segmenté), *Journal d'audit* en cartes sur téléphone, avec un badge **Alerte** sur les refus. Aucun style en ligne ne reste dans ces écrans.
+
+![Inspecteur d'un compte](docs/captures/pilotage-comptes-inspecteur.png)
+![Statistiques en thème sombre](docs/captures/pilotage-statistiques-sombre.png)
 
 - **Accessibilité** (objectif WCAG 2.2 AA) : lien d'évitement, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés
   (bordures de champs et couleur d'avertissement corrigées), repères de page, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`) et

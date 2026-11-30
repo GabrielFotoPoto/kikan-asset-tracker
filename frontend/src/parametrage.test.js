@@ -1,0 +1,135 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Domaine Pilotage et administration (lot 5 de la charte), ecran Parametrage en reglages : sections et adresse, etats
+// affiches en libelles avec un ton, et absence de style en ligne dans ses ecrans (preparation du retrait de
+// 'unsafe-inline' de la CSP). Donnees fictives.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { TONS } from "./statuts.js";
+import {
+  ETATS_EXPORT_GLPI, ETATS_IMPORT_GLPI, SECTIONS_PARAMETRAGE, adresseSection, etatGlpi, etatJeton, libelleSection, sectionDeAdresse,
+  texteResume, tonDemande, tonMode, tonUsage,
+} from "./parametrage.js";
+import { STATUTS_DEMANDE } from "./postes.js";
+
+const ici = dirname(fileURLToPath(import.meta.url));
+
+test("sections : 14 cles uniques, celles visees par la palette et les autres ecrans", () => {
+  const cles = SECTIONS_PARAMETRAGE.map(([k]) => k);
+  assert.equal(cles.length, 14);
+  assert.equal(new Set(cles).size, cles.length);
+  for (const cle of ["types", "postes", "couts", "tickets", "revue-acces", "mail", "integrations", "auth", "etat"]) assert.ok(cles.includes(cle), cle);
+});
+
+test("section lue dans l'adresse : cle connue, sinon la premiere ; retour d'un test SSO vers Authentification", () => {
+  assert.equal(sectionDeAdresse("?onglet=postes"), "postes");
+  assert.equal(sectionDeAdresse(""), "types");
+  assert.equal(sectionDeAdresse(undefined), "types");
+  assert.equal(sectionDeAdresse("?onglet=inconnue"), "types");
+  assert.equal(sectionDeAdresse("?onglet=<script>"), "types");
+  assert.equal(sectionDeAdresse("?sso_test=ok"), "auth");
+  assert.equal(sectionDeAdresse("?onglet=mail&sso_test=refuse&motif=mfa"), "auth");
+});
+
+test("adresse et libelle d'une section", () => {
+  assert.equal(adresseSection("revue-acces"), "/parametres?onglet=revue-acces");
+  for (const [cle, libelle] of SECTIONS_PARAMETRAGE) {
+    assert.equal(sectionDeAdresse(adresseSection(cle).split("?")[1]), cle);
+    assert.equal(libelleSection(cle), libelle);
+  }
+  assert.equal(libelleSection("inconnue"), "");
+});
+
+test("etat d'un jeton : revoque l'emporte sur expire, sinon actif", () => {
+  assert.deepEqual(etatJeton({ actif: false, expire: true }), { libelle: "révoqué", ton: "danger" });
+  assert.deepEqual(etatJeton({ actif: true, expire: true }), { libelle: "expiré", ton: "danger" });
+  assert.deepEqual(etatJeton({ actif: true, expire: false }), { libelle: "actif", ton: "ok" });
+});
+
+test("mode et usage d'un jeton : un ton de la charte", () => {
+  assert.equal(tonMode(true), "ok");
+  assert.equal(tonMode(false), "attention");
+  assert.equal(tonUsage("assistant"), "info");
+  assert.equal(tonUsage("outil"), "neutre");
+});
+
+test("etats GLPI : chaque etat a un libelle et un ton de la charte ; un code inconnu reste lisible", () => {
+  for (const table of [ETATS_IMPORT_GLPI, ETATS_EXPORT_GLPI]) {
+    for (const [libelle, ton] of Object.values(table)) {
+      assert.ok(libelle.length > 0);
+      assert.ok(TONS.includes(ton), ton);
+    }
+  }
+  assert.deepEqual(etatGlpi(ETATS_IMPORT_GLPI, "homonyme"), { libelle: "Homonyme dans Kikan", ton: "danger" });
+  assert.deepEqual(etatGlpi(ETATS_EXPORT_GLPI, "code_futur"), { libelle: "code_futur", ton: "neutre" });
+});
+
+test("resume d'une execution GLPI", () => {
+  assert.equal(texteResume({ cree: 2, deja_lie: 1 }), "cree = 2 ; deja : lie = 1");
+  assert.equal(texteResume({}), "");
+  assert.equal(texteResume(undefined), "");
+});
+
+test("demandes d'ajout de poste : chaque statut a un ton de la charte", () => {
+  for (const code of Object.keys(STATUTS_DEMANDE)) assert.ok(TONS.includes(tonDemande(code)), code);
+  assert.equal(tonDemande("en_attente"), "attention");
+  assert.equal(tonDemande("inconnu"), "neutre");
+});
+
+// Ecrans du groupe Parametrage migres a la charte : aucun style en ligne (attribut style de React) ni classe d'avant,
+// ni bouton, tableau ou confirmation d'avant. « danger » n'est admis que comme ton d'un encadre (k-encadre danger).
+const ECRANS_PARAMETRAGE = [
+  "pages/Parametres.jsx", "pages/Glpi.jsx", "pages/ParametresPostes.jsx", "pages/ParametresRevue.jsx", "pages/DemandesPostes.jsx",
+  "pages/ImportPostes.jsx", "components/Reglages.jsx",
+];
+const CLASSES_AVANT = /className=[{`"][^"`]*(?<=["`\s])(ghost|tiles|tile|row|check|grid|badge|warn|chip|err|n|l|btn-petit|depot-fichier|filtres|table-scroll|badge-group|policy-page)(?=["`\s])/;
+
+for (const fichier of ECRANS_PARAMETRAGE) {
+  test(`${fichier} : ni style en ligne ni classe d'avant`, () => {
+    const source = readFileSync(join(ici, fichier), "utf-8");
+    assert.ok(!/\bstyle=\{/.test(source), "attribut style={...} trouvé");
+    assert.ok(!CLASSES_AVANT.test(source), "classe d'avant trouvée");
+    assert.ok(!/className="(?!k-encadre )[^"]*\bdanger\b/.test(source), "classe danger hors d'un encadre");
+    assert.ok(!/<button\b/.test(source), "bouton natif : utiliser le composant Bouton");
+    assert.ok(!/<table\b/.test(source), "tableau natif : utiliser le composant Tableau");
+    assert.ok(!/ConfirmButton/.test(source), "ConfirmButton : utiliser le dialogue de suppression ou la confirmation commune");
+    assert.ok(!/window\.confirm/.test(source), "window.confirm : utiliser la confirmation commune");
+  });
+}
+
+test("Parametrage : les sections sont des liens de l'adresse ?onglet=, avec la section courante annoncee", () => {
+  const source = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
+  assert.ok(/aria-label="Sections du paramétrage"/.test(source), "liste des sections nommee");
+  assert.ok(/aria-current=\{tab === k \? "page" : undefined\}/.test(source), "section courante annoncee");
+  assert.ok(/<Link to=\{adresseSection\(k\)\}/.test(source), "section en lien");
+});
+
+test("Parametrage : un jeton ou un secret n'est jamais reaffiche apres sa creation", () => {
+  const source = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
+  // Le secret d'un jeton ne vient que de la reponse de creation ; la liste ne porte que le prefixe.
+  assert.ok(/setSecret\(\{ nom: r\.nom, jeton: r\.jeton \}\)/.test(source));
+  assert.ok(!/\Wt\.jeton\b/.test(source), "secret lu dans la liste des jetons");
+  // GLPI : seuls les indicateurs « defini » viennent du serveur, jamais la valeur d'un jeton.
+  const glpi = readFileSync(join(ici, "pages/Glpi.jsx"), "utf-8");
+  assert.ok(!/data\.(jeton|jeton_application|user_token|app_token)\b(?!_defini)/.test(glpi), "valeur d'un jeton GLPI affichee");
+});

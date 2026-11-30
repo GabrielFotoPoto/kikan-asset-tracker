@@ -42,7 +42,7 @@ test("colonnes : retirées pour la lecture (pas de colonne de tirets), inchangé
 const ici = dirname(fileURLToPath(import.meta.url));
 for (const [fichier, motif] of [
   ["pages/Besoins.jsx", /colonnesPourRole\(/],
-  ["pages/Reports.jsx", /voitServiceEtDates\(user\.role\)/],
+  ["pages/Reports.jsx", /colonnesPourRole\(COLONNES, user\.role, \["service"\]\)/],
   ["pages/Users.jsx", /voitServiceEtDates\(user\.role\)/],
   ["pages/Dashboard.jsx", /voitServiceEtDates\(user\.role\)/],
   ["pages/Departures.jsx", /voitServiceEtDates\(user\.role\)/],
@@ -75,6 +75,10 @@ test("voitServiceEtDates : définie dans lectureMinimisee.js seulement, importé
 
 test("Rapports : la colonne Service n'est rendue que pour les rôles détaillés", () => {
   const source = readFileSync(join(ici, "pages/Reports.jsx"), "utf-8");
-  assert.ok(/\{avecService && <th>Service<\/th>\}/.test(source));
-  assert.ok(/\{avecService && <td>\{r\.service\}<\/td>\}/.test(source));
+  // Charte (lot 5) : une seule definition de colonne Service, retiree par colonnesPourRole pour le role lecture.
+  assert.equal(source.match(/cle: "service"/g)?.length, 1);
+  assert.ok(/colonnesPourRole\(COLONNES, user\.role, \["service"\]\)/.test(source));
+  const colonnes = [{ cle: "entite" }, { cle: "service" }, { cle: "salarie" }];
+  assert.deepEqual(colonnesPourRole(colonnes, "lecture", ["service"]).map((c) => c.cle), ["entite", "salarie"]);
+  assert.deepEqual(colonnesPourRole(colonnes, "rh", ["service"]).map((c) => c.cle), ["entite", "service", "salarie"]);
 });

@@ -149,6 +149,12 @@ async function ticketDuPortail(page) {
   return `/mes-tickets/${items[0].id}`;
 }
 
+// Pilotage et administration (lot 5) : inspecteur d'un compte du jeu de demonstration (premiere ligne de la liste).
+async function compteOuvert(page) {
+  await page.getByRole("table", { name: "Comptes" }).getByRole("row").nth(1).click();
+  await page.getByRole("button", { name: "Modifier…", exact: true }).waitFor();
+}
+
 export const CAPTURES = [
   // Portail salarie (guide utilisateur, section 5.9), en theme sombre comme les captures d'origine
   { nom: "tickets-portail-demandeur", chemin: "/mes-tickets", session: "demandeur", theme: "dark", hauteur: 960 },
@@ -243,20 +249,20 @@ export const CAPTURES = [
   { nom: "statistiques-filtres", chemin: "/statistiques", cadre: "contenu" },
   { nom: "tickets-statistiques", chemin: "/statistiques", onglet: "Tickets", cadre: "contenu" },
   {
-    nom: "parametrage-postes", chemin: "/parametres", onglet: "Postes", cadre: "contenu",
+    nom: "parametrage-postes", chemin: "/parametres?onglet=postes", cadre: "contenu",
     preparer: async (page) => {
       await page.getByLabel("Afficher les postes désactivés").check();  // le jeu de demonstration en compte un
     },
   },
-  { nom: "couts-remplacement", chemin: "/parametres", onglet: "Coûts de remplacement", cadre: "contenu" },
+  { nom: "couts-remplacement", chemin: "/parametres?onglet=couts", cadre: "contenu" },
   { nom: "a-propos", chemin: "/a-propos", cadre: "contenu" },
   { nom: "import-annulation", chemin: "/import", cadre: "contenu" },
   { nom: "rgpd-purge", chemin: "/rgpd", hauteur: 1500 },
-  { nom: "emails-reglages", chemin: "/parametres", onglet: "E-mails", cadre: "contenu" },
-  { nom: "icone-apparence", chemin: "/parametres", onglet: "Apparence", cadre: "contenu" },
-  { nom: "parametrage-tickets", chemin: "/parametres", onglet: "Tickets", hauteur: 1400 },
-  { nom: "parametrage-ad-ldap", chemin: "/parametres", onglet: "Authentification", cadre: "contenu" },
-  { nom: "parametrage-integrations", chemin: "/parametres", onglet: "Intégrations", cadre: "contenu" },
+  { nom: "emails-reglages", chemin: "/parametres?onglet=mail", cadre: "contenu" },
+  { nom: "icone-apparence", chemin: "/parametres?onglet=apparence", cadre: "contenu" },
+  { nom: "parametrage-tickets", chemin: "/parametres?onglet=tickets", hauteur: 1400 },
+  { nom: "parametrage-ad-ldap", chemin: "/parametres?onglet=auth", cadre: "contenu" },
+  { nom: "parametrage-integrations", chemin: "/parametres?onglet=integrations", cadre: "contenu" },
 
   // README et documents techniques
   { nom: "interface-theme-sombre", chemin: "/", theme: "dark" },
@@ -332,8 +338,8 @@ export const CAPTURES = [
   { nom: "confirmation-a-valider", chemin: listeAValider, cadre: "contenu" },
   { nom: "confirmation-journal", chemin: "/journal?confirmees=1", cadre: "contenu" },
   {
-    nom: "parametrage-jeton-assistant", chemin: "/parametres", onglet: "Intégrations", hauteur: 1500,
-    cadre: ".card:has(h2:text-is(\"Jetons d'accès à l'API\"))",
+    nom: "parametrage-jeton-assistant", chemin: "/parametres?onglet=integrations", hauteur: 1500,
+    cadre: ".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))",
     preparer: async (page) => {
       await page.getByLabel("Nom du jeton").fill("Assistant informatique fictif");
       await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
@@ -342,4 +348,8 @@ export const CAPTURES = [
   },
   { nom: "comptes-liste-perimetres", chemin: "/comptes", cadre: "contenu" },
   { nom: "sauvegarde-etat", chemin: "/sauvegarde", cadre: "contenu" },
+  // Domaine Pilotage et administration (lot 5) : inspecteur d'un compte, statistiques en sombre, journal sur telephone
+  { nom: "pilotage-comptes-inspecteur", chemin: "/comptes", cadre: "contenu", preparer: compteOuvert },
+  { nom: "pilotage-statistiques-sombre", chemin: "/statistiques", theme: "dark", hauteur: 1400 },
+  { nom: "pilotage-journal-mobile", chemin: "/journal", largeur: 390, hauteur: 1100 },
 ];

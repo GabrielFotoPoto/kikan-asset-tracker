@@ -163,3 +163,19 @@ mention écrite ; `CartePiecesJointes` : dépôt par un `<label>` en bouton qui 
 `statuts.js`. Classes ajoutées : `k-entete-ticket`, `k-retour`, `k-fiche-ticket` (deux colonnes, une sous 960 px),
 `k-carte-alerte`, `k-qualification`, `k-messages`, `k-message`, `k-message-tete`, `k-message-texte`, `k-compositeur`,
 `k-depot`, `k-pieces`, `k-piece`, `k-piece-nom`, `k-vignette`, `k-encadre-ticket`.
+
+Domaine Pilotage et administration (cinquième et dernier migré) : *Paramétrage* en **réglages** d'après le témoin de la
+maquette D (`components/Reglages.jsx` : groupe titré au-dessus d'une carte, liste « libellé, valeur » en lecture seule ;
+sections en liens `?onglet=<clé>` dans `nav` « Sections du paramétrage », `aria-current="page"`) ; une activation qui passe
+par **Enregistrer** reste une case (`k-case`), pas un `Interrupteur`. *Comptes* sur le modèle d'*Utilisateurs* (liste,
+inspecteur `PanneauDetail`, feuilles de création, de modification et de liaison ; mot de passe provisoire dans une feuille
+`echapFerme={false}`). *Statistiques* : vues en `Segmente`, chiffres en `CarteChiffre` (dans une carte : `k-chiffres-carte`),
+répartitions en `Tableau` (libellé, nombre, barre SVG `k-barre`). *Journal d'audit* : `Tableau` triable et empilable avec
+`k-tri-mobile` ; une ligne en alerte porte un `BadgeStatut` « Alerte » (pas de couleur de ligne seule). Logique d'affichage
+dans `frontend/src/pilotage.js` et `frontend/src/parametrage.js`. Classes ajoutées : `k-espace-haut`, `k-marge-bas`,
+`k-exports`, `k-coupe`, `k-formulaire-large`, `k-titre-encadre`, `k-chiffres-carte`, `k-secret-affiche`, `k-colonnes-cases`,
+`k-depot-occupe`, `k-details`, `k-reglages*`, `k-titre-section`, `k-groupe*`, `k-propriete*`, `k-form-ligne`,
+`k-lignes-reglage`, `k-ligne-ajout`, `k-encadre-liste`, `k-secret`, `k-carte-secret`, `k-jeton`, `k-case-phrase`,
+`k-nombre-court`, `k-choix-periodes`, `k-choix`, `k-apercu*`, `k-exemple`, `k-bloc`. `ConfirmButton` est supprimé :
+`useDialogueSuppression` ou `useConfirm`. Restent hors domaine, avec des styles en ligne, avant le retrait de
+`'unsafe-inline'` : connexion et mots de passe, *À propos*, *À valider*, `CarteConfirmation`, `DemandePoste`.

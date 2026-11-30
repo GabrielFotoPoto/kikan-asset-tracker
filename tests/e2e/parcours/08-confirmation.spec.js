@@ -273,7 +273,7 @@ test("Autre compte : meme page 404 que pour une demande inexistante, pas d'entre
 
 test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant par la fenetre de confirmation", async ({ page }) => {
   await page.goto("/parametres");
-  await page.getByRole("button", { name: "Intégrations", exact: true }).click();
+  await page.getByRole("navigation", { name: "Sections du paramétrage" }).getByRole("link", { name: "Intégrations", exact: true }).click();
   const nomAssistant = `Assistant ecran ${PASSAGE}`;
   await page.getByLabel("Nom du jeton").fill(nomAssistant);
   await page.getByLabel("Toute l'organisation").check();
@@ -312,7 +312,7 @@ test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant
   await expect(ligneOutil.getByRole("button", { name: "Exiger la validation humaine" })).toHaveCount(0);
 });
 
-test("Journal d'audit : colonne et filtre Confirme par, refus signale en rouge", async ({ page, playwright }) => {
+test("Journal d'audit : colonne et filtre Confirme par, refus signale en alerte", async ({ page, playwright }) => {
   // Une validation et un refus signale, prepares ici pour que le test se suffise a lui-meme.
   const entetes = { "X-Kikan-Request": "1" };
   const validee = (await preparerCreation(page, playwright)).conf;
@@ -330,5 +330,6 @@ test("Journal d'audit : colonne et filtre Confirme par, refus signale en rouge",
   await page.getByLabel("Seulement les écritures confirmées").uncheck();
   await page.getByLabel("Action (début)").fill("confirmation_signalee");
   await page.getByRole("button", { name: "Filtrer" }).click();
-  await expect(page.locator("tr.ligne-alerte").filter({ hasText: `confirmations/${signalee.id}` })).toBeVisible();
+  // Charte (lot 5) : la ligne en alerte porte le badge « Alerte » (le mot, plus seulement la couleur).
+  await expect(tableau.getByRole("row").filter({ hasText: `confirmations/${signalee.id}` }).filter({ hasText: "Alerte" })).toBeVisible();
 });

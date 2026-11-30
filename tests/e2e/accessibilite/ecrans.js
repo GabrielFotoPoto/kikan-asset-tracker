@@ -21,9 +21,12 @@ import { departEnCours, remiseNonSignee, ticketIncident } from "../captures/cata
 import { apiGet } from "../lib/session.js";
 import { simulerGlpi, simulerRetraits, simulerRevueEnCours } from "./simulations.js";
 
-const ONGLETS_PARAMETRAGE = [
-  "Types d'actifs", "Catégories de besoin", "Services", "Postes", "Coûts de remplacement", "Marques et modèles", "Tickets",
-  "Revue des accès", "E-mails", "Intégrations", "Apparence", "Modèle de PDF", "Authentification", "État du scellement",
+// Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
+const SECTIONS_PARAMETRAGE = [
+  ["Types d'actifs", "types"], ["Catégories de besoin", "categories-besoin"], ["Services", "services"], ["Postes", "postes"],
+  ["Coûts de remplacement", "couts"], ["Marques et modèles", "marques"], ["Tickets", "tickets"], ["Revue des accès", "revue-acces"],
+  ["E-mails", "mail"], ["Intégrations", "integrations"], ["Apparence", "apparence"], ["Modèle de PDF", "pdf"],
+  ["Authentification", "auth"], ["État du scellement", "etat"],
 ];
 
 // Fiche d'arrivee d'un salarie prevu du jeu de demonstration (a defaut, le premier salarie).
@@ -48,10 +51,26 @@ async function accesDunSalarie(page) {
   await page.getByRole("table", { name: /^Applications de / }).waitFor();
 }
 
+// Comptes (lot 5) : la ligne ouvre l'inspecteur, « Modifier… » ouvre la feuille de modification.
+async function compteOuvert(page) {
+  await page.getByRole("table", { name: "Comptes" }).getByRole("row").nth(1).click();
+  await page.getByRole("button", { name: "Modifier…", exact: true }).waitFor();
+}
+
 async function compteEnModification(page) {
-  const lier = page.getByRole("button", { name: "Lier à Microsoft 365" });
-  if (await lier.count()) await lier.last().click();
-  await page.getByRole("button", { name: "Modifier", exact: true }).first().click();
+  await compteOuvert(page);
+  await page.getByRole("button", { name: "Modifier…", exact: true }).click();
+  await page.getByRole("dialog", { name: /^Modifier le compte/ }).waitFor();
+}
+
+async function compteNouveau(page) {
+  await page.getByRole("button", { name: "Nouveau compte…" }).click();
+  await page.getByRole("dialog", { name: "Nouveau compte" }).waitFor();
+}
+
+async function rgpdApercu(page) {
+  await page.getByRole("button", { name: "Prévisualiser" }).click();
+  await page.getByRole("heading", { name: "Journal d'audit", level: 3 }).waitFor();
 }
 
 async function revueOuverte(page) {
@@ -66,6 +85,12 @@ async function glpiLu(page) {
   await page.getByRole("checkbox", { name: "Importer a.exemple" }).waitFor();
   await page.getByRole("button", { name: "Préparer l'export" }).click();
   await page.getByRole("checkbox", { name: "Exporter Alice Exemple" }).waitFor();
+}
+
+// Parametrage > Postes (lot 5) : « Modifier… » ouvre la feuille de modification du premier poste du jeu de demonstration.
+async function feuilleModificationPoste(page) {
+  await page.getByRole("button", { name: /^Modifier le poste / }).first().click();
+  await page.getByRole("dialog", { name: /^Modifier le poste / }).waitFor();
 }
 
 async function ouvrirMenuMobile(page) {
@@ -189,7 +214,7 @@ export const ECRANS = [
   { nom: "revues", chemin: "/revues" },
   { nom: "rgpd", chemin: "/rgpd" },
   { nom: "import", chemin: "/import" },
-  ...ONGLETS_PARAMETRAGE.map((onglet) => ({ nom: `parametrage-${nomFichier(onglet)}`, chemin: "/parametres", onglet })),
+  ...SECTIONS_PARAMETRAGE.map(([libelle, cle]) => ({ nom: `parametrage-${nomFichier(libelle)}`, chemin: `/parametres?onglet=${cle}` })),
   { nom: "comptes", chemin: "/comptes" },
   { nom: "stockage", chemin: "/stockage" },
   { nom: "sauvegarde", chemin: "/sauvegarde" },
@@ -209,9 +234,20 @@ export const ECRANS = [
   // Tableaux a champs par ligne, remplis (donnees de demonstration ou reponses simulees fictives)
   { nom: "acces-salarie", chemin: "/acces", preparer: accesDunSalarie },
   { nom: "comptes-modification", chemin: "/comptes", preparer: compteEnModification },
+  // Domaine Pilotage et administration (lot 5 de la charte) : inspecteur, feuilles, vues et petits ecrans
+  { nom: "pilotage-comptes-inspecteur", chemin: "/comptes", preparer: compteOuvert },
+  { nom: "pilotage-comptes-nouveau", chemin: "/comptes", preparer: compteNouveau },
+  { nom: "pilotage-comptes-390px", chemin: "/comptes", largeur: 390 },
+  { nom: "pilotage-statistiques-tickets", chemin: "/statistiques", onglet: "Tickets" },
+  { nom: "pilotage-statistiques-320px", chemin: "/statistiques", largeur: 320 },
+  { nom: "pilotage-rgpd-apercu", chemin: "/rgpd", preparer: rgpdApercu },
+  { nom: "pilotage-journal-320px", chemin: "/journal", largeur: 320 },
+  { nom: "pilotage-rapports-320px", chemin: "/rapports", largeur: 320 },
   { nom: "revue-en-cours", chemin: "/revues", onglet: "Revues", simuler: simulerRevueEnCours, preparer: revueOuverte },
   { nom: "revue-retraits", chemin: "/revues", onglet: "Retraits à confirmer", simuler: simulerRetraits },
-  { nom: "parametrage-glpi-apercus", chemin: "/parametres", onglet: "Intégrations", simuler: simulerGlpi, preparer: glpiLu },
+  { nom: "parametrage-glpi-apercus", chemin: "/parametres?onglet=integrations", simuler: simulerGlpi, preparer: glpiLu },
+  { nom: "pilotage-parametrage-feuille-poste", chemin: "/parametres?onglet=postes", preparer: feuilleModificationPoste },
+  { nom: "pilotage-parametrage-320px", chemin: "/parametres?onglet=mail", largeur: 320 },
   { nom: "portail-390px-menu", chemin: "/mes-tickets", session: "demandeur", largeur: 390, preparer: ouvrirMenuMobile },
   // Socle de la charte « Clarte » (lot 4)
   { nom: "charte-palette-ouverte", chemin: "/", preparer: paletteOuverte },

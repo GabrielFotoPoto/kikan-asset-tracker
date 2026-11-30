@@ -19,9 +19,14 @@
 
 import { useEffect, useState } from "react";
 import { api, downloadFile, errorText, postForm } from "../api.js";
-import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { BOM_UTF8 } from "../fichiers.js";
+import { actionLigneImport, etatLotImport, formatFichierImport, horodatage, lignesNumerotees } from "../pilotage.js";
 
 // Enregistre un texte (CSV) sur le poste, avec BOM pour une ouverture directe dans Excel.
 function saveCsv(filename, text) {
@@ -37,6 +42,12 @@ function saveCsv(filename, text) {
 }
 
 const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+
+const COLONNES_SPEC = [
+  { cle: "nom", titre: "Colonne", rendu: (c) => <code className="k-id">{c.nom}</code> },
+  { cle: "obligatoire", titre: "Obligatoire", rendu: (c) => (c.obligatoire ? "Oui" : "Non") },
+  { cle: "aide", titre: "Contenu attendu" },
+];
 
 // Import CSV : simulation (rien n'est ecrit), puis import reel du meme fichier, tout ou rien.
 export default function Import() {
@@ -90,120 +101,107 @@ export default function Import() {
 
   return (
     <div>
-      <h1>Import CSV</h1>
-      <p className="muted">
-        Reprise de l'existant. Le fichier est d'abord <b>simulé</b> : rien n'est écrit tant que vous ne confirmez pas.
+      <div className="k-entete-page">
+        <h1>Import CSV</h1>
+      </div>
+      <p className="k-intro">
+        Reprise de l'existant. Le fichier est d'abord <strong>simulé</strong> : rien n'est écrit tant que vous ne confirmez pas.
         L'import ne fait que créer ; un élément déjà présent est ignoré. S'il reste une erreur, rien n'est importé.
       </p>
       <Feedback err={err} />
 
-      <div className="card">
-        <h2>1. Type de fichier</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Ordre conseillé (chaque étape dépend des précédentes) :</p>
-        <div className="row" style={{ marginBottom: 8 }}>
-          {specs.map((s) => (
-            <button key={s.kind} className={s.kind === kind ? "" : "ghost"} onClick={() => reset(s.kind)}>
-              {s.ordre}. {s.titre}
-            </button>
-          ))}
+      <section className="card" aria-labelledby="titre-import-type">
+        <h2 id="titre-import-type">1. Type de fichier</h2>
+        <div className="k-filtres">
+          <Champ libelle="Type de fichier" element="select" value={kind} onChange={(e) => reset(e.target.value)}
+                 aide="Ordre conseillé : chaque étape dépend des précédentes." className="k-filtre-large">
+            {specs.map((s) => <option key={s.kind} value={s.kind}>{s.ordre}. {s.titre}</option>)}
+          </Champ>
         </div>
         {spec && (
-          <>
+          <div className="k-pile k-espace-haut">
             <p>{spec.description}</p>
-            <table>
-              <thead><tr><th>Colonne</th><th>Obligatoire</th><th>Contenu attendu</th></tr></thead>
-              <tbody>
-                {spec.colonnes.map((c) => (
-                  <tr key={c.nom}><td><code>{c.nom}</code></td><td>{c.obligatoire ? "oui" : "non"}</td><td>{c.aide}</td></tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="row" style={{ marginTop: 12 }}>
-              <button className="ghost" onClick={() => downloadFile(`/import/modeles/${kind}?format=xlsx`, `${kind}.xlsx`)}>
-                Télécharger le modèle Excel
-              </button>
-              <button className="ghost" onClick={() => downloadFile(`/import/modeles/${kind}`, `${kind}.csv`)}>
-                Télécharger le modèle CSV
-              </button>
-              <span className="muted">
-                Excel (.xlsx, première feuille visible) ou CSV (UTF-8 ou Windows-1252, séparateur ; ou , détectés automatiquement).
-              </span>
+            <Tableau legende={`Colonnes attendues : ${spec.titre}`} colonnes={COLONNES_SPEC} lignes={spec.colonnes} cleLigne={(c) => c.nom} empilable />
+            <div className="k-rangee">
+              <Bouton onClick={() => downloadFile(`/import/modeles/${kind}?format=xlsx`, `${kind}.xlsx`)}>Télécharger le modèle Excel</Bouton>
+              <Bouton onClick={() => downloadFile(`/import/modeles/${kind}`, `${kind}.csv`)}>Télécharger le modèle CSV</Bouton>
             </div>
-          </>
+            <p className="k-aide">Excel (.xlsx, première feuille visible) ou CSV (UTF-8 ou Windows-1252, séparateur ; ou , détectés automatiquement).</p>
+          </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
-        <h2>2. Fichier et simulation</h2>
-        <input key={fileKey} type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy}
-               aria-label="Fichier à importer (XLSX ou CSV)"
-               onChange={(e) => simulate(e.target.files[0] || null)} />
-        {busy && !final && <p className="muted">Simulation en cours...</p>}
-      </div>
+      <section className="card" aria-labelledby="titre-import-fichier">
+        <h2 id="titre-import-fichier">2. Fichier et simulation</h2>
+        <div className="k-rangee">
+          <label className={`k-btn k-btn-principal k-depot${busy ? " k-depot-occupe" : ""}`}>
+            <input key={fileKey} type="file" className="visually-hidden" disabled={busy}
+                   accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                   aria-label="Fichier à importer (XLSX ou CSV)"
+                   onChange={(e) => simulate(e.target.files[0] || null)} />
+            Choisir un fichier…
+          </label>
+          {file && <span className="k-coupe">{file.name}</span>}
+        </div>
+        {busy && !final && <p className="muted" role="status">Simulation en cours…</p>}
+      </section>
 
       {r && (
-        <div className="card">
-          <h2>{final ? "3. Import terminé" : "3. Résultat de la simulation"}</h2>
-          <div className="row" style={{ marginBottom: 10 }}>
-            <span className="badge">Lignes lues : {r.total}</span>
-            <span className="badge ok">{final ? "Créées" : "À créer"} : {r.imported}</span>
-            <span className="badge">Ignorées : {r.skipped}</span>
-            <span className={r.errors_total ? "badge bad" : "badge"}>Erreurs : {r.errors_total}</span>
+        <section className="card" aria-labelledby="titre-import-resultat">
+          <h2 id="titre-import-resultat">{final ? "3. Import terminé" : "3. Résultat de la simulation"}</h2>
+          <div className="k-badges">
+            <BadgeStatut ton="neutre">Lignes lues : {r.total}</BadgeStatut>
+            <BadgeStatut ton="ok">{final ? "Créées" : "À créer"} : {r.imported}</BadgeStatut>
+            <BadgeStatut ton="neutre">Ignorées : {r.skipped}</BadgeStatut>
+            <BadgeStatut ton={r.errors_total ? "danger" : "neutre"}>Erreurs : {r.errors_total}</BadgeStatut>
           </div>
-          <p className="muted" style={{ marginTop: 0 }}>
-            {r.feuille
-              ? `Classeur Excel, feuille \u00ab ${r.feuille} \u00bb${r.feuilles_ignorees ? ` (${r.feuilles_ignorees} autre(s) feuille(s) ignorée(s))` : ""}.`
-              : `Encodage ${r.encodage}, séparateur ${r.separateur === ";" ? "point-virgule" : "virgule"}.`}
-          </p>
-          {r.mention_encodage && <p className="warn">{r.mention_encodage}</p>}
+          <p className="k-aide k-espace-haut">{formatFichierImport(r)}</p>
+          {r.mention_encodage && <p className="k-encadre attention">{r.mention_encodage}</p>}
           {r.colonnes_ignorees?.length > 0 && (
-            <p className="warn">Colonnes non reconnues, ignorées : {r.colonnes_ignorees.join(", ")}.</p>
+            <p className="k-encadre attention k-espace-haut">Colonnes non reconnues, ignorées : {r.colonnes_ignorees.join(", ")}.</p>
           )}
 
           {r.errors_total > 0 && (
             <>
               <h3>Erreurs à corriger dans le fichier</h3>
-              <table>
-                <thead><tr><th>Ligne</th><th>Problème</th></tr></thead>
-                <tbody>{r.errors.map((e, i) => <tr key={i}><td>{e.ligne}</td><td>{e.message}</td></tr>)}</tbody>
-              </table>
+              <Tableau legende="Erreurs à corriger" legendeMasquee lignes={lignesNumerotees(r.errors)} cleLigne={(e) => e._rang} empilable colonnes={[
+                { cle: "ligne", titre: "Ligne", classe: "k-nombre" },
+                { cle: "message", titre: "Problème" },
+              ]} />
               {r.errors_total > r.errors.length && (
-                <p className="muted">Seules les {r.errors.length} premières erreurs sont affichées ({r.errors_total} au total).</p>
+                <p className="k-aide">Seules les {r.errors.length} premières erreurs sont affichées ({r.errors_total} au total).</p>
               )}
             </>
           )}
 
           {r.lignes.length > 0 && (
-            <details style={{ marginTop: 10 }}>
+            <details className="k-details">
               <summary>Détail ligne par ligne ({r.lignes.length}{r.tronque ? "+" : ""})</summary>
-              <table>
-                <thead><tr><th>Ligne</th><th>Action</th><th>Détail</th></tr></thead>
-                <tbody>
-                  {r.lignes.map((l, i) => (
-                    <tr key={i}><td>{l.ligne}</td><td>{l.action === "creer" ? (final ? "créée" : "sera créée") : "ignorée"}</td><td>{l.message}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+              <Tableau legende="Détail ligne par ligne" lignes={lignesNumerotees(r.lignes)} cleLigne={(l) => l._rang} empilable colonnes={[
+                { cle: "ligne", titre: "Ligne", classe: "k-nombre" },
+                { cle: "action", titre: "Action", rendu: (l) => actionLigneImport(l.action, Boolean(final)) },
+                { cle: "message", titre: "Détail" },
+              ]} />
             </details>
           )}
 
-          <div className="row" style={{ marginTop: 14 }}>
+          <div className="k-rangee k-espace-haut">
             {!final && (
-              <button onClick={importReal} disabled={busy || !clean}>
-                {busy ? "Import en cours..." : `Importer pour de bon (${report.imported})`}
-              </button>
+              <Bouton variante="principal" onClick={importReal} disabled={busy || !clean}>
+                {busy ? "Import en cours…" : `Importer pour de bon (${report.imported})`}
+              </Bouton>
             )}
-            {!final && r.errors_total > 0 && <button className="ghost" onClick={exportErrors}>Télécharger les erreurs (CSV)</button>}
-            {final && next && <button onClick={() => reset(next.kind)}>Étape suivante : {next.titre}</button>}
-            <button className="ghost" onClick={() => reset()}>{final ? "Nouvel import" : "Recommencer"}</button>
+            {!final && r.errors_total > 0 && <Bouton onClick={exportErrors}>Télécharger les erreurs (CSV)</Bouton>}
+            {final && next && <Bouton variante="principal" onClick={() => reset(next.kind)}>Étape suivante : {next.titre}</Bouton>}
+            <Bouton onClick={() => reset()}>{final ? "Nouvel import" : "Recommencer"}</Bouton>
           </div>
           {!final && r.errors_total > 0 && (
-            <p className="muted">Corrigez le fichier, puis déposez-le à nouveau : l'import reste bloqué tant qu'il y a des erreurs.</p>
+            <p className="k-aide">Corrigez le fichier, puis déposez-le à nouveau : l'import reste bloqué tant qu'il y a des erreurs.</p>
           )}
           {!final && r.errors_total === 0 && r.imported === 0 && (
-            <p className="muted">Rien à importer : tous les éléments existent déjà.</p>
+            <p className="k-aide">Rien à importer : tous les éléments existent déjà.</p>
           )}
-        </div>
+        </section>
       )}
       <ImportsRecents refresh={final} />
     </div>
@@ -212,6 +210,7 @@ export default function Import() {
 
 // Imports deja realises : chacun s'annule tant que rien de ce qu'il a cree n'est utilise ailleurs.
 function ImportsRecents({ refresh }) {
+  const confirmer = useConfirm();
   const [lots, setLots] = useState([]);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -219,6 +218,12 @@ function ImportsRecents({ refresh }) {
   useEffect(() => { load(); }, [refresh]);
 
   const undo = async (lot) => {
+    const ok = await confirmer({
+      title: `Annuler l'import « ${lot.titre} » ?`,
+      message: `Les ${lot.nb_creees} ligne(s) créée(s) par cet import seront supprimées. L'annulation est tout ou rien.`,
+      confirmLabel: "Confirmer l'annulation",
+    });
+    if (!ok) return;
     setErr(null); setMsg(null);
     try {
       const r = await api.post(`/import/lots/${lot.id}/annuler`, {});
@@ -227,24 +232,24 @@ function ImportsRecents({ refresh }) {
     load();
   };
   if (lots.length === 0) return null;
-  const fmt = (d) => String(d || "").replace("T", " ").slice(0, 16);
+  const colonnes = [
+    { cle: "cree_le", titre: "Date", rendu: (l) => <span className="chiffres">{horodatage(l.cree_le, "")}</span> },
+    { cle: "titre", titre: "Type" },
+    { cle: "nb_creees", titre: "Lignes créées", classe: "k-nombre" },
+    { cle: "cree_par", titre: "Par", rendu: (l) => (l.cree_par ? <span className="k-id">{l.cree_par}</span> : "-") },
+    { cle: "statut", titre: "État", rendu: (l) => { const e = etatLotImport(l); return <BadgeStatut ton={e.ton}>{e.libelle}</BadgeStatut>; } },
+    {
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (l) => (l.statut === "actif"
+        ? <Bouton petit onClick={() => undo(l)} aria-label={`Annuler cet import : ${l.titre} du ${horodatage(l.cree_le, "")}`}>Annuler cet import…</Bouton>
+        : null),
+    },
+  ];
   return (
-    <div className="card">
-      <h2>Imports réalisés</h2>
-      <p className="muted">Un import peut être annulé tant que rien de ce qu'il a créé n'est utilisé ailleurs (salarié avec du matériel, actif remis, entité utilisée...). L'annulation est tout ou rien.</p>
+    <section className="card" aria-labelledby="titre-imports-realises">
+      <h2 id="titre-imports-realises">Imports réalisés</h2>
+      <p className="k-aide">Un import peut être annulé tant que rien de ce qu'il a créé n'est utilisé ailleurs (salarié avec du matériel, actif remis, entité utilisée...). L'annulation est tout ou rien.</p>
       <Feedback err={err} msg={msg} />
-      <table>
-        <thead><tr><th>Date</th><th>Type</th><th>Lignes créées</th><th>Par</th><th>État</th><th></th></tr></thead>
-        <tbody>
-          {lots.map((l) => (
-            <tr key={l.id}>
-              <td>{fmt(l.cree_le)}</td><td>{l.titre}</td><td>{l.nb_creees}</td><td>{l.cree_par || "-"}</td>
-              <td>{l.statut === "annule" ? <span className="badge bad">annulé le {fmt(l.annule_le)}</span> : <span className="badge ok">actif</span>}</td>
-              <td>{l.statut === "actif" && <ConfirmButton confirmLabel="Confirmer l'annulation" onConfirm={() => undo(l)}>Annuler cet import</ConfirmButton>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+      <Tableau legende="Imports réalisés" legendeMasquee colonnes={colonnes} lignes={lots} empilable />
+    </section>
   );
 }

@@ -1,0 +1,162 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Domaine Pilotage et administration (lot 5 de la charte) : libelles, mises en forme, donnees envoyees inchangees, minimisation
+// du role lecture, et absence de style en ligne dans ses ecrans (preparation du retrait de 'unsafe-inline'). Donnees fictives.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention,
+  descriptionEmplacement, editionCompte, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage, horodatageAudit, horodatageUtc,
+  libellePerimetre, libelleRole, lignesNumerotees, origineCompte, requeteStats, resultatTest, tailleSauvegarde, typeDocumentRgpd,
+} from "./pilotage.js";
+
+test("lignes sans identifiant : le rang sert de clé, les données restent", () => {
+  assert.deepEqual(lignesNumerotees([{ nom: "A" }, { nom: "B" }]), [{ nom: "A", _rang: 0 }, { nom: "B", _rang: 1 }]);
+  assert.deepEqual(lignesNumerotees(undefined), []);
+});
+
+test("répartitions : barre proportionnelle au plus grand, nombre et libellé gardés", () => {
+  const r = barres([{ label: "Haute", count: 4 }, { label: "Faible", count: 2 }, { label: "Critique", count: 0 }]);
+  assert.deepEqual(r.map((l) => [l.libelle, l.nombre, l.part]), [["Haute", 4, 100], ["Faible", 2, 50], ["Critique", 0, 0]]);
+  assert.deepEqual(barres([{ label: "Rien", count: 0 }]).map((l) => l.part), [0]);
+  assert.equal(barres([{ entite: "Siège fictif", n: 3 }], "n", (i) => i.entite)[0].libelle, "Siège fictif");
+});
+
+test("statistiques : seuls les filtres remplis partent, dans l'ordre d'avant", () => {
+  assert.equal(requeteStats("/stats", "json", { entite_id: "", du: "2026-01-01", au: "" }), "/stats?format=json&du=2026-01-01");
+  assert.equal(requeteStats("/stats/tickets", "csv", { entite_id: "3", du: "", au: "", nature: "panne", criticite: "haute" }),
+    "/stats/tickets?format=csv&entite_id=3&nature=panne&criticite=haute");
+  assert.equal(heures(null), "-");
+  assert.equal(heures(0), "0 h");
+});
+
+test("sauvegarde : horodatage UTC, taille et état en mots", () => {
+  assert.equal(horodatageUtc("2026-11-30T02:15:42"), "2026-11-30 02:15 (UTC)");
+  assert.equal(horodatageUtc(null), "jamais");
+  assert.equal(tailleSauvegarde(null), "-");
+  assert.equal(tailleSauvegarde(10), "1 Kio");
+  assert.equal(tailleSauvegarde(5 * 1048576), "5.0 Mio");
+  assert.deepEqual(etatSauvegarde({ alerte: true }), { libelle: "À vérifier", ton: "danger" });
+  assert.deepEqual(etatSauvegarde({ alerte: false }), { libelle: "À jour", ton: "ok" });
+});
+
+test("stockage : description en paires lisibles et résultat de test en toutes lettres", () => {
+  assert.deepEqual(descriptionEmplacement({ site: "kikan-demo", champs_associes: ["Nom", "Date"] }),
+    [{ cle: "site", libelle: "Site", valeur: "kikan-demo" }, { cle: "champs_associes", libelle: "Champs d'index associés", valeur: "Nom, Date" }]);
+  assert.deepEqual(descriptionEmplacement(null), []);
+  assert.equal(resultatTest({ ok: false, backend: "smb", detail: "délai dépassé", latency_ms: 12 }), "Échec - Lecteur réseau (SMB) : délai dépassé (12 ms)");
+});
+
+test("comptes : rôle, périmètre et origine en toutes lettres", () => {
+  const entites = [{ id: 1, nom: "Siège fictif" }, { id: 2, nom: "Filiale fictive" }];
+  assert.equal(libelleRole("lecture"), "Lecture seule");
+  assert.equal(libellePerimetre({ role: "informatique", entites: [] }, entites), "Toute l'organisation");
+  assert.equal(libellePerimetre({ role: "rh", portee_globale: false, entites: [] }, entites), "Aucune (à définir)");
+  assert.equal(libellePerimetre({ role: "rh", portee_globale: false, entites: [2, 9] }, entites), "Filiale fictive, ?");
+  assert.equal(origineCompte({ source_auth: "local", sso_lie: true }), "local + Microsoft 365");
+  assert.equal(origineCompte({ source_auth: "ldap" }), "AD / LDAP");
+});
+
+test("comptes : actions offertes aux mêmes conditions qu'avant la charte", () => {
+  const local = { source_auth: "local", actif: true, sso_lie: false, sso_upn: null };
+  assert.deepEqual(actionsCompte(local, false), { reinitialiser: true, lier: true, delier: false, desactiver: true, reactiver: false, secours: true });
+  assert.equal(actionsCompte(local, true).desactiver, false, "on ne se désactive pas soi-même");
+  assert.equal(actionsCompte({ ...local, sso_upn: "x@exemple.test" }, false).delier, true, "liaison en attente : déliable");
+  const sso = actionsCompte({ source_auth: "sso", actif: false }, false);
+  assert.deepEqual(sso, { reinitialiser: false, lier: false, delier: false, desactiver: false, reactiver: true, secours: false });
+});
+
+test("comptes : corps envoyés inchangés, sans périmètre pour un compte informatique", () => {
+  const portee = { globale: false, ids: [2] };
+  assert.deepEqual(corpsCreationCompte({ username: "camille.essai", nom_affiche: "", email: "", role: "rh", portee }),
+    { username: "camille.essai", role: "rh", nom_affiche: null, email: null, portee_globale: false, entites: [2] });
+  assert.deepEqual(corpsCreationCompte({ username: "it.essai", nom_affiche: "IT", email: "it@exemple.test", role: "informatique", portee }),
+    { username: "it.essai", role: "informatique", nom_affiche: "IT", email: "it@exemple.test" });
+  const edition = editionCompte({ id: 7, username: "lecteur.essai", role: "lecture", portee_globale: true, entites: [], nom_affiche: null, email: null });
+  assert.deepEqual(edition.portee, { globale: true, ids: [] });
+  assert.deepEqual(corpsModificationCompte(edition), { nom_affiche: "", email: "", role: "lecture", portee_globale: true, entites: [] });
+});
+
+test("import : format du fichier, état d'un lot et action d'une ligne", () => {
+  assert.equal(formatFichierImport({ feuille: "Salariés", feuilles_ignorees: 2 }), "Classeur Excel, feuille « Salariés » (2 autre(s) feuille(s) ignorée(s)).");
+  assert.equal(formatFichierImport({ encodage: "utf-8", separateur: ";" }), "Encodage utf-8, séparateur point-virgule.");
+  assert.deepEqual(etatLotImport({ statut: "actif" }), { libelle: "Actif", ton: "ok" });
+  assert.deepEqual(etatLotImport({ statut: "annule", annule_le: "2026-11-29T10:05:00" }), { libelle: "Annulé le 2026-11-29 10:05", ton: "neutre" });
+  assert.equal(actionLigneImport("creer", false), "Sera créée");
+  assert.equal(actionLigneImport("creer", true), "Créée");
+  assert.equal(actionLigneImport("ignorer", true), "Ignorée");
+});
+
+test("RGPD : files à traiter dans l'ordre, réglages envoyés comme avant", () => {
+  assert.deepEqual(aTraiterRgpd(null), []);
+  assert.deepEqual(aTraiterRgpd({ candidats: 2, tickets_clos: 0, audit: 3 }, 1),
+    ["2 salarié(s) à purger.", "3 entrée(s) du journal d'audit à purger.", "1 document(s) en quarantaine dont le délai de grâce est écoulé."]);
+  assert.deepEqual(corpsRetention({ mois: "12", delai_grace_jours: "30" }), {
+    mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60, retention_audit_mois: 0,
+  });
+  assert.equal(typeDocumentRgpd({ type_doc: "piece_jointe" }), "Pièce jointe");
+  assert.equal(typeDocumentRgpd({ type_doc: "remise" }), "PDF scellé");
+});
+
+test("horodatages tronqués comme avant la charte", () => {
+  assert.equal(horodatage("2026-11-30T08:09:10"), "2026-11-30 08:09");
+  assert.equal(horodatage(null), "jamais");
+  assert.equal(horodatageAudit("2026-11-30T08:09:10.123"), "2026-11-30 08:09:10");
+});
+
+// Ecrans du domaine Pilotage et administration migres a la charte (hors Parametrage, garde par parametrage.test.js) :
+// aucun style en ligne ni classe d'avant, ni bouton ou tableau natif, ni ConfirmButton (« danger » reste permis : variante de
+// k-encadre ; un ancien bouton .danger serait un <button> natif, refuse plus bas).
+const ECRANS_PILOTAGE = [
+  "pages/Reports.jsx", "pages/Stats.jsx", "pages/Rgpd.jsx", "pages/Import.jsx", "pages/Comptes.jsx", "pages/Stockage.jsx",
+  "pages/Sauvegarde.jsx", "pages/Audit.jsx",
+];
+const ici = dirname(fileURLToPath(import.meta.url));
+
+for (const fichier of ECRANS_PILOTAGE) {
+  test(`${fichier} : ni style en ligne ni classe d'avant`, () => {
+    const source = readFileSync(join(ici, fichier), "utf-8");
+    assert.ok(!/\bstyle=\{/.test(source), "attribut style={...} trouvé");
+    assert.ok(!/className=[{`"][^"`]*(?<=["`\s])(ghost|tiles|tile|row|check|grid|badge|warn|chip|err|bad|n|l|table-scroll|scope-picker)(?=["`\s])/.test(source),
+      "classe d'avant trouvée");
+    assert.ok(!/<button\b/.test(source), "bouton natif : utiliser le composant Bouton");
+    assert.ok(!/<table\b/.test(source), "tableau natif : utiliser le composant Tableau");
+    assert.ok(!/ConfirmButton/.test(source), "ConfirmButton : utiliser le dialogue de suppression ou la confirmation commune");
+  });
+}
+
+test("Statistiques : la répartition par service affiche ce que le serveur envoie (seuil de 5 appliqué au serveur)", () => {
+  const source = readFileSync(join(ici, "pages/Stats.jsx"), "utf-8");
+  assert.ok(/s\.par_service_masque \?/.test(source), "le masque du serveur doit rester affiché");
+  assert.ok(!/seuil/i.test(source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "")), "aucun seuil recalculé dans l'écran");
+});
+
+// Les classes retirees de styles.css ne doivent plus etre definies (elles n'ont plus d'utilisateur), ni ConfirmButton exister.
+test("styles.css : les classes d'avant du domaine sont retirées, ConfirmButton aussi", () => {
+  const css = readFileSync(join(ici, "styles.css"), "utf-8");
+  for (const classe of ["tiles", "tile", "check", "table-scroll", "ligne-alerte"]) {
+    assert.ok(!new RegExp(String.raw`(^|[\s,}.a-z])\.${classe}\b(?!-)`, "m").test(css), `.${classe} encore définie`);
+  }
+  assert.ok(!/form\.grid/.test(css), "form.grid encore définie");
+  assert.ok(!existsSync(join(ici, "components/ConfirmButton.jsx")), "ConfirmButton.jsx encore présent");
+});

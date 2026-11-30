@@ -1,0 +1,181 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Logique d'affichage du domaine Pilotage et administration (Rapports, Statistiques, RGPD, Import, Comptes, Stockage,
+// Sauvegarde, Journal d'audit) : fonctions pures, testees par pilotage.test.js. Les regles metier et les droits restent au
+// serveur ; ici, des libelles, des mises en forme et la forme des donnees envoyees (inchangee).
+import { largeurBarre } from "./parc.js";
+
+// Horodatage du serveur (UTC, "AAAA-MM-JJTHH:MM:SS") tronque a la minute, comme avant la charte.
+export const horodatage = (d, vide = "jamais") => (d ? String(d).replace("T", " ").slice(0, 16) : vide);
+
+// ---- Rapports ----
+
+// Les lignes du rapport n'ont pas d'identifiant : leur rang sert de cle de ligne.
+export const lignesNumerotees = (lignes = []) => lignes.map((l, i) => ({ ...l, _rang: i }));
+
+// ---- Statistiques ----
+
+// Repartition en barres : chaque ligne garde son libelle et son nombre, la barre (dessin) est proportionnelle au plus grand.
+export function barres(items = [], valeur = "count", libelle = (i) => i.label) {
+  const max = Math.max(0, ...items.map((i) => Number(i[valeur]) || 0));
+  return items.map((it, rang) => ({ rang, libelle: libelle(it), nombre: Number(it[valeur]) || 0, part: largeurBarre(Number(it[valeur]) || 0, max) }));
+}
+
+export const heures = (v) => (v === null || v === undefined ? "-" : `${v} h`);
+
+// Filtres actifs envoyes au serveur dans l'adresse de lecture (entite, periode, nature, criticite : aucune donnee personnelle).
+export function requeteStats(chemin, format, filtres = {}) {
+  const p = new URLSearchParams({ format });
+  for (const [cle, valeur] of Object.entries(filtres)) if (valeur) p.set(cle, valeur);
+  return `${chemin}?${p}`;
+}
+
+// ---- Sauvegarde ----
+
+export const horodatageUtc = (d) => (d ? `${horodatage(d)} (UTC)` : "jamais");
+
+export function tailleSauvegarde(n) {
+  if (n == null) return "-";
+  return n > 1048576 ? `${(n / 1048576).toFixed(1)} Mio` : `${Math.max(1, Math.round(n / 1024))} Kio`;
+}
+
+export const etatSauvegarde = (s) => (s?.alerte ? { libelle: "À vérifier", ton: "danger" } : { libelle: "À jour", ton: "ok" });
+
+// ---- Stockage ----
+
+export const EMPLACEMENTS = {
+  local: "Volume local",
+  smb: "Lecteur réseau (SMB)",
+  webdav: "Partage web (WebDAV)",
+  sharepoint: "SharePoint Online",
+  docuware: "DocuWare",
+};
+const DESCRIPTIONS = { site: "Site", bibliotheque: "Bibliothèque", dossier: "Dossier", armoire: "Armoire", champs_associes: "Champs d'index associés" };
+
+export const libelleEmplacement = (code) => EMPLACEMENTS[code] || code;
+
+// Description d'un emplacement (site, bibliotheque...) : paires libelle / valeur, jamais de secret (le serveur n'en renvoie pas).
+export function descriptionEmplacement(description) {
+  return Object.entries(description || {}).map(([k, v]) => ({ cle: k, libelle: DESCRIPTIONS[k] || k, valeur: Array.isArray(v) ? v.join(", ") : String(v) }));
+}
+
+export const resultatTest = (t) => `${t.ok ? "OK" : "Échec"} - ${libelleEmplacement(t.backend)} : ${t.detail} (${t.latency_ms} ms)`;
+
+export const mio = (octets) => `${((octets || 0) / (1024 * 1024)).toFixed(1)} Mio`;
+
+// ---- Comptes ----
+
+export const ROLES_COMPTE = [["informatique", "Informatique"], ["rh", "RH"], ["lecture", "Lecture seule"]];
+export const libelleRole = (role) => ROLES_COMPTE.find(([v]) => v === role)?.[1] || role;
+
+export function libellePerimetre(compte, entites = []) {
+  if (compte.role === "informatique" || compte.portee_globale) return "Toute l'organisation";
+  if (!compte.entites?.length) return "Aucune (à définir)";
+  return compte.entites.map((id) => entites.find((e) => e.id === id)?.nom || "?").join(", ");
+}
+
+export function origineCompte(compte) {
+  if (compte.source_auth === "sso") return "Microsoft 365";
+  if (compte.source_auth === "ldap") return "AD / LDAP";
+  return compte.sso_lie ? "local + Microsoft 365" : "local";
+}
+
+// Actions offertes sur un compte (les droits restent verifies par le serveur) : memes conditions qu'avant la charte.
+export function actionsCompte(compte, moi) {
+  const local = compte.source_auth === "local";
+  return {
+    reinitialiser: local,
+    lier: local && !compte.sso_lie,
+    delier: local && Boolean(compte.sso_lie || compte.sso_upn),
+    desactiver: compte.actif && !moi,
+    reactiver: !compte.actif,
+    secours: local,
+  };
+}
+
+// Perimetre envoye au serveur : rien pour un compte informatique (toute l'organisation), sinon globale ou entites choisies.
+export const champsPerimetre = (role, portee) => (role === "informatique" ? {} : { portee_globale: portee.globale, entites: portee.ids });
+
+export function corpsCreationCompte(form) {
+  return {
+    username: form.username, role: form.role, nom_affiche: form.nom_affiche || null, email: form.email || null,
+    ...champsPerimetre(form.role, form.portee),
+  };
+}
+
+export function corpsModificationCompte(edition) {
+  return { nom_affiche: edition.nom_affiche, email: edition.email, role: edition.role, ...champsPerimetre(edition.role, edition.portee) };
+}
+
+export const editionCompte = (a) => ({
+  id: a.id, username: a.username, sso_lie: a.sso_lie, nom_affiche: a.nom_affiche || "", email: a.email || "", role: a.role,
+  portee: { globale: a.role !== "informatique" && a.portee_globale, ids: a.entites || [] },
+});
+
+// ---- Import ----
+
+export function etatLotImport(lot) {
+  return lot.statut === "annule" ? { libelle: `Annulé le ${horodatage(lot.annule_le, "")}`, ton: "neutre" } : { libelle: "Actif", ton: "ok" };
+}
+
+export const actionLigneImport = (action, termine) => (action === "creer" ? (termine ? "Créée" : "Sera créée") : "Ignorée");
+
+export function formatFichierImport(r) {
+  if (r.feuille) {
+    const autres = r.feuilles_ignorees ? ` (${r.feuilles_ignorees} autre(s) feuille(s) ignorée(s))` : "";
+    return `Classeur Excel, feuille « ${r.feuille} »${autres}.`;
+  }
+  return `Encodage ${r.encodage}, séparateur ${r.separateur === ";" ? "point-virgule" : "virgule"}.`;
+}
+
+// ---- RGPD ----
+
+// Encadre « À traiter » : une ligne par file non vide, dans l'ordre du traitement.
+export function aTraiterRgpd(etat, echus = 0) {
+  if (!etat) return [];
+  return [
+    etat.candidats > 0 && `${etat.candidats} salarié(s) à purger.`,
+    etat.tickets_clos > 0 && `${etat.tickets_clos} ticket(s) clos à anonymiser.`,
+    etat.tickets_stats > 0 && `${etat.tickets_stats} ticket(s) anonymisé(s) échu(s) à supprimer.`,
+    etat.audit > 0 && `${etat.audit} entrée(s) du journal d'audit à purger.`,
+    echus > 0 && `${echus} document(s) en quarantaine dont le délai de grâce est écoulé.`,
+    etat.ged_echus > 0 && `${etat.ged_echus} document(s) à faire supprimer par l'équipe de la GED.`,
+    etat.a_deplacer > 0 && `${etat.a_deplacer} document(s) pas encore rangés en quarantaine (partage indisponible).`,
+  ].filter(Boolean);
+}
+
+// Reglages de conservation envoyes au serveur (valeurs par defaut d'avant la charte si un champ manque).
+export function corpsRetention(reg) {
+  return {
+    mois: Number(reg.mois),
+    delai_grace_jours: Number(reg.delai_grace_jours),
+    retention_tickets_clos_mois: Number(reg.retention_tickets_clos_mois ?? 24),
+    retention_violations_mois: Number(reg.retention_violations_mois ?? 60),
+    retention_stats_tickets_mois: Number(reg.retention_stats_tickets_mois ?? 60),
+    retention_audit_mois: Number(reg.retention_audit_mois ?? 0),
+  };
+}
+
+export const typeDocumentRgpd = (d) => (d.type_doc === "piece_jointe" ? "Pièce jointe" : "PDF scellé");
+
+// ---- Journal d'audit ----
+
+// Date d'une entree, a la seconde (UTC, comme l'en-tete de colonne le dit).
+export const horodatageAudit = (ts) => String(ts || "").replace("T", " ").slice(0, 19);
