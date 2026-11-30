@@ -43,7 +43,7 @@ test("resumeParcours : etape courante affichee avec son rang et le total", () =>
   const r = resumeParcours(etapesDepartRh, "restitution");
   assert.equal(r.termine, false);
   assert.equal(r.avecReserve, false);
-  assert.equal(r.classe, "pastille attention");
+  assert.equal(r.ton, "attention");
   assert.equal(r.texte, "Étape 3 sur 5 : Matériel récupéré");
 });
 
@@ -52,7 +52,7 @@ test("resumeParcours : parcours termine sans reserve", () => {
   assert.deepEqual(r, {
     termine: true,
     avecReserve: false,
-    classe: "pastille ok",
+    ton: "ok",
     texte: "Parcours terminé",
   });
 });
@@ -61,7 +61,7 @@ test("resumeParcours : parcours termine avec reserve (acces restants)", () => {
   const r = resumeParcours(etapesDepartRh, null, ["1 accès à retirer"]);
   assert.equal(r.termine, true);
   assert.equal(r.avecReserve, true);
-  assert.equal(r.classe, "pastille attention");
+  assert.equal(r.ton, "attention");
   assert.equal(r.texte, "Parcours terminé (avec réserve : 1 accès à retirer)");
 });
 

@@ -38,13 +38,16 @@ test("Remise : creer l'affectation, signer a la souris, telecharger le PDF scell
 
   await page.goto("/remises");
   await expect(page.getByRole("heading", { name: "Remises de matériel" })).toBeVisible();
-  await page.getByRole("combobox", { name: /^Salarié/ }).selectOption({ label: `Alex ${NOM}` });
-  await page.getByLabel("Rechercher dans le matériel en stock").fill(SERIE);
-  await page.getByRole("checkbox", { name: SERIE }).check();
-  await page.getByRole("button", { name: "Créer l'affectation" }).click();
+  await page.getByRole("button", { name: "Nouvelle remise…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouvelle remise" });
+  await feuille.getByRole("combobox", { name: /^Salarié/ }).selectOption({ label: `Alex ${NOM}` });
+  await feuille.getByLabel("Rechercher dans le matériel en stock").fill(SERIE);
+  await feuille.getByRole("checkbox", { name: SERIE }).check();
+  await feuille.getByRole("button", { name: "Créer l'affectation" }).click();
+  await expect(feuille).toBeHidden();
 
   const ligne = page.getByRole("row").filter({ hasText: `Alex ${NOM}` });
-  await expect(ligne).toContainText("non signée");
+  await expect(ligne).toContainText("Non signée");
   await ligne.getByRole("button", { name: "Signer" }).click();
 
   await expect(page).toHaveURL(/\/signer\/remise\/\d+$/);

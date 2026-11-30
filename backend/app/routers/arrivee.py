@@ -91,20 +91,7 @@ def parcours_arrivee(session: Session, user: User) -> dict:
               besoins_e, prep_e, remise_e, acces_e]
 
     courante = next((e for e in etapes if e["etat"] != FAIT), None)
-    prochaine = None
-    if courante:
-        cle = courante["cle"]
-        if cle == "besoins":
-            prochaine = {"etape": cle, "qui": "rh", "texte": "Saisir les besoins de matériel du salarié.", "vers": f"/besoins?user={user_id}"}
-        elif cle == "preparation":
-            prochaine = {"etape": cle, "qui": "informatique", "texte": "Préparer le matériel demandé.", "vers": f"/besoins?user={user_id}"}
-        elif cle == "remise" and non_signees:
-            prochaine = {"etape": cle, "qui": "informatique", "texte": "Faire signer la remise.",
-                         "vers": f"/signer/remise/{non_signees[0].id}"}
-        elif cle == "remise":
-            prochaine = {"etape": cle, "qui": "informatique", "texte": "Créer la remise du matériel.", "vers": "/remises"}
-        else:
-            prochaine = {"etape": cle, "qui": "rh_ou_informatique", "texte": "Accorder les accès applicatifs.", "vers": "/acces"}
+    prochaine = _prochaine_action(courante["cle"], user_id, non_signees[0].id if non_signees else None) if courante else None
 
     journal = []
     for b in besoins:
@@ -129,3 +116,16 @@ def parcours_arrivee(session: Session, user: User) -> dict:
         "besoins": [{"id": b.id, "type": b.type, "gamme": b.gamme, "quantite": b.quantite, "statut": b.statut} for b in besoins],
         "journal": journal,
     }
+
+
+def _prochaine_action(cle: str, user_id: int, remise_a_signer: int | None) -> dict:
+    """Prochaine action de l'etape courante ; "vers" porte l'identifiant technique du salarie, jamais son nom."""
+    if cle == "besoins":
+        return {"etape": cle, "qui": "rh", "texte": "Saisir les besoins de matériel du salarié.", "vers": f"/besoins?user={user_id}"}
+    if cle == "preparation":
+        return {"etape": cle, "qui": "informatique", "texte": "Préparer le matériel demandé.", "vers": f"/besoins?user={user_id}"}
+    if cle == "remise" and remise_a_signer is not None:
+        return {"etape": cle, "qui": "informatique", "texte": "Faire signer la remise.", "vers": f"/signer/remise/{remise_a_signer}"}
+    if cle == "remise":
+        return {"etape": cle, "qui": "informatique", "texte": "Créer la remise du matériel.", "vers": f"/remises?user={user_id}"}
+    return {"etape": cle, "qui": "rh_ou_informatique", "texte": "Accorder les accès applicatifs.", "vers": "/acces"}

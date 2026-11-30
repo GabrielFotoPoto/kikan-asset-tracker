@@ -31,6 +31,46 @@ export async function ticketIncident(page) {
   return `/tickets/${items[0].id}`;
 }
 
+// Cycle de vie (lot 5) : premiers elements du jeu de demonstration dans l'etat voulu. Un salarie en depart qui detient
+// encore du materiel (le constat de non-restitution est alors propose), une remise non signee, un salarie qui a des
+// besoins ouverts (proposes a la remise).
+export async function departEnCours(page) {
+  const enDepart = (await apiGet(page.request, "/users")).filter((u) => u.statut === "en_depart");
+  for (const u of enDepart) {
+    if ((await apiGet(page.request, `/lifecycle/holdings/${u.id}`)).length > 0) return `/depart/${u.id}`;
+  }
+  throw new Error("aucun salarie en depart avec du materiel dans le jeu de demonstration");
+}
+
+export async function remiseNonSignee(page) {
+  const cible = (await apiGet(page.request, "/assignments")).find((a) => !a.date_signature && a.type !== "echange");
+  if (!cible) throw new Error("aucune remise non signee dans le jeu de demonstration");
+  return `/signer/remise/${cible.id}`;
+}
+
+async function remiseAvecBesoins(page) {
+  const besoins = await apiGet(page.request, "/besoins");
+  const liste = Array.isArray(besoins) ? besoins : besoins.items || [];
+  const ouvert = liste.find((b) => b.statut === "demande" || b.statut === "en_preparation");
+  if (!ouvert) throw new Error("aucun besoin ouvert dans le jeu de demonstration");
+  return `/remises?user=${ouvert.user_id}`;
+}
+
+// Charte fictive deposee une fois (le jeu de demonstration n'en contient pas), pour montrer la liste des chartes.
+const CHARTE_FICTIVE = "# Charte informatique (exemple fictif)\n\nCe texte sert uniquement aux captures d'écran de la documentation.\n\n"
+  + "## Usage du matériel\n\nLe matériel remis reste la propriété de l'entreprise.\n";
+
+async function chartesAvecUneCharte(page) {
+  if ((await apiGet(page.request, "/policies")).length === 0) {
+    const r = await page.request.post("/api/policies", {
+      headers: { "X-Kikan-Request": "1" },
+      multipart: { titre: "Charte informatique", file: { name: "charte-fictive.md", mimeType: "text/markdown", buffer: Buffer.from(CHARTE_FICTIVE) } },
+    });
+    if (!r.ok()) throw new Error(`depot de la charte fictive : ${r.status()}`);
+  }
+  return "/chartes";
+}
+
 // Confirmation prouvee (lot 0c-2) : un assistant fictif, une delegation de la session admin, puis des demandes preparees
 // comme le ferait l'assistant (jeton + delegation). Donnees fictives ; le jeton n'est jamais ecrit dans une capture.
 let assistantDemo = null;
@@ -96,6 +136,34 @@ export const CAPTURES = [
   { nom: "guide-materiel", chemin: "/materiel", cadre: "contenu" },
   { nom: "guide-remises", chemin: "/remises", cadre: "contenu" },
   { nom: "guide-sorties", chemin: "/sorties", cadre: "contenu" },
+  // Domaine Cycle de vie (lot 5) : remise dans une feuille, signature, parcours en frise, chartes
+  {
+    nom: "besoins-remise-solde", chemin: remiseAvecBesoins, hauteur: 1100,
+    preparer: async (page) => {
+      await page.getByRole("dialog", { name: "Nouvelle remise" }).waitFor();
+      await page.waitForTimeout(400);  // fin de l'animation d'ouverture de la feuille
+    },
+  },
+  { nom: "guide-signature", chemin: remiseNonSignee, cadre: "contenu", hauteur: 1400 },
+  { nom: "interface-signature-tablette", chemin: remiseNonSignee, largeur: 1024, hauteur: 1366 },
+  { nom: "interface-parcours-arrivee", chemin: async (page) => {
+    const prevu = (await apiGet(page.request, "/users")).find((u) => u.statut === "prevu");
+    if (!prevu) throw new Error("aucun salarie prevu dans le jeu de demonstration");
+    return `/arrivee/${prevu.id}`;
+  }, cadre: "contenu", hauteur: 1200 },
+  { nom: "cycle-parcours-depart", chemin: departEnCours, cadre: "contenu", hauteur: 1200 },
+  {
+    nom: "cycle-parcours-depart-constat", chemin: departEnCours, hauteur: 1100,
+    preparer: async (page) => {
+      // Ouvre seulement la feuille : le contexte est ferme sans valider, rien n'est modifie.
+      await page.getByRole("button", { name: "Constater une non-restitution…" }).click();
+      await page.getByRole("dialog", { name: "Constater une non-restitution" }).waitFor();
+      await page.waitForTimeout(400);
+    },
+  },
+  { nom: "cycle-parcours-depart-mobile", chemin: departEnCours, largeur: 390, hauteur: 1400 },
+  { nom: "cycle-sorties-sombre", chemin: "/sorties", theme: "dark", hauteur: 900 },
+  { nom: "cycle-chartes", chemin: chartesAvecUneCharte, cadre: "contenu" },
   { nom: "besoins-file-informatique", chemin: "/besoins", cadre: "contenu" },
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },

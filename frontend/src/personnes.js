@@ -55,10 +55,13 @@ export function actionsSalarie(u, { ecrit, informatique }) {
 
 // Lignes de la fiche d'un salarie dans l'inspecteur : [libelle, valeur, identifiant ?]. Les roles qui ne modifient pas les
 // salaries voient les memes informations qu'avant dans la liste (ni e-mail, ni acronyme, ni date de sortie).
+// GET /users ne porte l'e-mail et l'acronyme que pour l'informatique : un champ absent de la ligne n'est pas affiche (un
+// tiret laisserait croire qu'il est vide) ; les RH le retrouvent dans le formulaire de modification (fiche complete).
 export function ficheSalarie(u, { ecrit, entite, poste }) {
   const lignes = [
     ["Matricule", u.matricule || "-", true],
-    ...(ecrit ? [["Acronyme", u.acronyme || "-", true], ["E-mail", u.email || "-", false]] : []),
+    ...(ecrit && "acronyme" in u ? [["Acronyme", u.acronyme || "-", true]] : []),
+    ...(ecrit && "email" in u ? [["E-mail", u.email || "-", false]] : []),
     ["Filiale / entité", entite || "-", false],
     ["Service", u.service || "-", false],
     ["Poste", poste || "-", false],

@@ -100,7 +100,7 @@ test("fiche de l'inspecteur : e-mail, acronyme et date de sortie réservés aux 
 });
 
 test("fiche de l'inspecteur : identifiants en chasse fixe, dates au format français, tiret si vide", () => {
-  const fiche = ficheSalarie({ id: 8, matricule: "M-8", acronyme: null, date_arrivee: "2026-03-02" }, { ecrit: true, entite: "", poste: "" });
+  const fiche = ficheSalarie({ id: 8, matricule: "M-8", acronyme: null, email: null, date_arrivee: "2026-03-02" }, { ecrit: true, entite: "", poste: "" });
   const parLibelle = Object.fromEntries(fiche.map(([l, v, id]) => [l, { v, id }]));
   assert.deepEqual(parLibelle.Matricule, { v: "M-8", id: true });
   assert.deepEqual(parLibelle.Acronyme, { v: "-", id: true });
@@ -108,6 +108,12 @@ test("fiche de l'inspecteur : identifiants en chasse fixe, dates au format fran�
   assert.equal(parLibelle["Arrivée"].v, "02/03/2026");
   assert.equal(parLibelle.Sortie.v, "-");
   assert.equal(parLibelle["Filiale / entité"].v, "-");
+});
+
+test("fiche de l'inspecteur pour les RH : e-mail et acronyme absents de la liste minimisée non affichés (pas de faux tiret)", () => {
+  const ligneRh = { id: 9, matricule: "M-9", nom: "Fictif", prenom: "Alex", service: "Paie", statut: "actif", date_arrivee: "2026-01-05", date_sortie: null };
+  const libelles = ficheSalarie(ligneRh, { ecrit: true, entite: "Filiale fictive", poste: "" }).map(([l]) => l);
+  assert.deepEqual(libelles, ["Matricule", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
 });
 
 test("pastilles de la revue : ton de la charte d'après la classe calculée, neutre sinon", () => {

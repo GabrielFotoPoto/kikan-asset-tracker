@@ -238,9 +238,7 @@ button.lien { background: none; border: 0; padding: 0; min-height: 24px; min-wid
   button.lien { min-height: 44px; }
 }
 .check input { width: 22px; height: 22px; }
-.charte { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 13px; color: var(--muted); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
-.policy-viewer { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--page-bg); padding: 10px; }
 .policy-page { display: block; width: 100%; max-width: 820px; margin: 0 auto 10px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
 .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
@@ -342,54 +340,13 @@ a.tile:hover { border-color: var(--brand); box-shadow: 0 2px 10px rgba(29, 66, 1
 .barre-signature .brand-icon { background: transparent; }
 .barre-signature a { min-height: 44px; display: inline-flex; align-items: center; font-weight: 600; }
 .mode-signature .main { width: 100%; max-width: 960px; margin: 0 auto; padding: 24px; }
-.mode-signature button { min-height: 56px; padding: 0 28px; font-size: 17px; }
-.mode-signature .check { font-size: 17px; line-height: 1.4; }
-.mode-signature .check input { width: 28px; height: 28px; flex: 0 0 28px; }
+.mode-signature .k-btn { min-height: 56px; padding: 0 28px; font-size: 17px; }
+.mode-signature .k-case-signature { font-size: 17px; line-height: 1.4; }
+.mode-signature .k-case-signature input { width: 28px; height: 28px; margin-top: 0; }
 .mode-signature .sigpad { min-height: 260px; }
 
-/* Parcours d'arrivee et de depart (components/EtapesParcours.jsx, pages/Arrivant.jsx, pages/DepartParcours.jsx) */
-.pastille { padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid transparent; }
-.pastille.attention { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
-.pastille.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-line); }
-.etapes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 16px 0 20px; padding: 0; list-style: none; }
-.etapes.etapes-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.etape { display: flex; flex-direction: column; gap: 4px; padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; }
-.etape.fait { border-color: var(--ok-line); }
-.etape.courante { border: 2px solid var(--focus); padding: 13px; }
-.etape.sans_objet { opacity: 0.72; border-style: dashed; }
-.etape-puce { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; background: var(--surface-2); color: var(--ink-2); }
-.etape.fait .etape-puce { background: var(--ok); color: #fff; }
-.etape.courante .etape-puce { background: var(--brand); color: #fff; }
-.etape .muted, .etape-detail { font-size: 12px; }
-.etape-detail { font-weight: 600; color: var(--ink-2); }
-.deux-colonnes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.liste-simple, .journal { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
-.liste-simple li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; }
-.journal li { display: flex; gap: 10px; font-size: 13px; }
-.journal li .muted { flex: 0 0 110px; }
-.action-suivante { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--soft); border-color: var(--info-line); color: var(--soft-ink); }
-@media (max-width: 720px) {
-  .etapes, .etapes.etapes-6, .deux-colonnes { grid-template-columns: 1fr; }
-}
-.badge.warn { padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 0; background: var(--warn-bg); color: var(--warn); }
-.panneau-confirmation { border-color: var(--brand); }
-.panneau-constat { border-color: var(--warn-line); }
-.panneau-constat h2, .panneau-confirmation h2 { margin-top: 0; margin-bottom: 6px; }
-.constat-bloc { margin-bottom: 12px; }
-.constat-actifs { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.constat-choix { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
-.constat-motif { margin-top: 4px; display: block; max-width: 300px; }
-.constat-consent { flex-direction: row; align-items: flex-start; gap: 8px; margin-bottom: 16px; font-size: 14px; color: var(--ink); }
-.constat-consent input { margin-top: 3px; }
-.bloc-non-restitues { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
-.bloc-non-restitues h3 { margin: 0 0 8px; font-size: 15px; }
+/* Bouton compact des fiches ticket (TicketDetail, MonTicketDetail) */
 .btn-petit { font-size: 13px; padding: 5px 10px; }
-.entete-parcours { justify-content: space-between; align-items: flex-end; }
-.entete-carte { justify-content: space-between; align-items: center; }
-.m0 { margin: 0; }
-.mb4 { margin-bottom: 4px; }
-.mt8 { margin-top: 8px; }
-.mt12 { margin-top: 12px; }
 
 /* Confirmation prouvee (lot 0c-2) : carte rendue par Kikan, reconnaissable a son cadre et a son bandeau. Un message
    d'assistant est toujours du texte brut : il ne peut ni dessiner ce cadre ni un bouton. */
@@ -723,6 +680,49 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-vues { margin-bottom: var(--sp-4); }
 /* Tableau avant / apres d'une fenetre de confirmation : etroit, la pastille passe a la ligne plutot que de deborder. */
 .k-comparatif .k-badge { white-space: normal; }
+
+/* ---- Domaine Cycle de vie (lot 5) : parcours d'arrivee et de depart en frise, listes, visionneuse de charte ---- */
+.k-entete-parcours { margin-bottom: var(--sp-4); }
+.k-entete-parcours .k-entete-page { margin: 0; }
+.k-surtitre { font-size: var(--fs-2); font-weight: 600; color: var(--muted); }
+.k-recit { font-size: var(--fs-4); line-height: 1.35; color: var(--ink-2); max-width: 46ch; }
+/* Barre d'avancement en SVG : la phrase au-dessus porte l'information, la barre la souligne (aria-hidden). */
+.k-progres { display: block; width: 100%; max-width: 560px; height: 6px; border-radius: 3px; overflow: hidden; }
+.k-progres-fond { fill: var(--seg-fond); }
+.k-progres-plein { fill: var(--ok); }
+.k-prochaine { margin-bottom: var(--sp-5); justify-content: space-between; }
+.k-encadre.ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-ink); }
+.k-parcours { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--sp-5); align-items: start; }
+.k-frise { list-style: none; margin: 0; padding: 0; position: relative; display: flex; flex-direction: column; gap: var(--sp-3); }
+.k-frise::before { content: ""; position: absolute; left: 15px; top: var(--sp-2); bottom: var(--sp-2); width: 2px; background: var(--line); }
+.k-frise > li { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
+.k-jalon { position: relative; z-index: 1; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--card); border: 2px solid var(--field); color: var(--muted); font-size: var(--fs-2); font-weight: 700; }
+.k-frise li.faite .k-jalon { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
+.k-frise li.courante .k-jalon { border-color: var(--accent); border-width: 3px; color: var(--ink); }
+.k-frise li.sans-objet .k-jalon { border-style: dashed; }
+.k-etape { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-3) var(--sp-4); background: var(--card);
+  border: 1px solid var(--bord-carte); border-radius: var(--r-2); box-shadow: var(--ombre-1); }
+.k-frise li.courante .k-etape { box-shadow: 0 0 0 2px var(--accent), var(--ombre-1); }
+.k-etape-quoi { font-weight: 650; overflow-wrap: anywhere; }
+.k-frise li.faite .k-etape-quoi, .k-frise li.sans-objet .k-etape-quoi { color: var(--ink-2); }
+.k-etape-detail { font-size: var(--fs-1); color: var(--ink-2); }
+.k-etape-detail.retard { color: var(--danger); font-weight: 600; }
+.k-etape-qui { display: flex; }
+.k-journal { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-2); }
+.k-journal li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: var(--sp-3); }
+.k-journal-quand { color: var(--muted); }
+.k-liste-nue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-id.k-coupe { white-space: normal; overflow-wrap: anywhere; }
+.k-visionneuse { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-1); background: var(--page-bg); padding: var(--sp-3); }
+.k-visionneuse-page { display: block; width: 100%; max-width: 820px; margin: 0 auto var(--sp-3); background: #ffffff; box-shadow: var(--ombre-1); }
+.k-texte-charte { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); color: var(--ink-2); }
+@media (max-width: 960px) {
+  .k-parcours { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .k-journal li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 
 /* Mouvement reduit : pas d'animation ni de defilement anime quand le systeme le demande. */
 @media (prefers-reduced-motion: reduce) {
