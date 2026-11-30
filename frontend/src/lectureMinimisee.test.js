@@ -19,7 +19,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { colonnesPourRole, voitServiceEtDates } from "./lectureMinimisee.js";
@@ -38,13 +38,40 @@ test("colonnes : retirées pour la lecture (pas de colonne de tirets), inchangé
   assert.equal(colonnesPourRole(colonnes, "informatique", ["date_arrivee"]), colonnes);
 });
 
-// Les ecrans de la PR decident avec ce predicat (meme regle que le serveur), pas avec un test de role recopie.
+// Les ecrans decident avec ce predicat (meme regle que le serveur), pas avec un test de role recopie.
 const ici = dirname(fileURLToPath(import.meta.url));
-for (const [fichier, motif] of [["pages/Besoins.jsx", /colonnesPourRole\(/], ["pages/Reports.jsx", /voitServiceEtDates\(user\.role\)/]]) {
+for (const [fichier, motif] of [
+  ["pages/Besoins.jsx", /colonnesPourRole\(/],
+  ["pages/Reports.jsx", /voitServiceEtDates\(user\.role\)/],
+  ["pages/Users.jsx", /voitServiceEtDates\(user\.role\)/],
+  ["pages/Dashboard.jsx", /voitServiceEtDates\(user\.role\)/],
+  ["pages/Departures.jsx", /voitServiceEtDates\(user\.role\)/],
+]) {
   test(`${fichier} : colonnes soumises à la règle du rôle lecture`, () => {
     assert.ok(motif.test(readFileSync(join(ici, fichier), "utf-8")));
   });
 }
+
+// Une seule definition du predicat : une copie pourrait diverger de la regle du serveur sans qu'aucun test ne le voie.
+const sources = (dossier) => readdirSync(join(ici, dossier), { withFileTypes: true }).flatMap((f) => {
+  const chemin = dossier ? `${dossier}/${f.name}` : f.name;
+  if (f.isDirectory()) return sources(chemin);
+  return /\.jsx?$/.test(f.name) && !/\.test\.js$/.test(f.name) ? [chemin] : [];
+});
+
+test("voitServiceEtDates : définie dans lectureMinimisee.js seulement, importée de là partout", () => {
+  const definitions = [];
+  const importsAilleurs = [];
+  for (const fichier of sources("")) {
+    const source = readFileSync(join(ici, fichier), "utf-8");
+    if (/(const|function)\s+voitServiceEtDates\b/.test(source)) definitions.push(fichier);
+    for (const [, noms, module] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/g)) {
+      if (/\bvoitServiceEtDates\b/.test(noms) && !module.endsWith("/lectureMinimisee.js")) importsAilleurs.push(fichier);
+    }
+  }
+  assert.deepEqual(definitions, ["lectureMinimisee.js"]);
+  assert.deepEqual(importsAilleurs, []);
+});
 
 test("Rapports : la colonne Service n'est rendue que pour les rôles détaillés", () => {
   const source = readFileSync(join(ici, "pages/Reports.jsx"), "utf-8");

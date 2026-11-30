@@ -29,7 +29,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { descriptionMateriel } from "../cycle.js";
 import { formaterDate } from "../format.js";
-import { voitServiceEtDates } from "../personnes.js";
+import { voitServiceEtDates } from "../lectureMinimisee.js";
 
 // Sorties et restitutions : declaration d'un depart dans une feuille (RH ou informatique), puis liste des departs en cours
 // avec le materiel a recuperer. Le lien ?user= (prochaine action d'un parcours) ouvre la feuille, le salarie deja choisi.
