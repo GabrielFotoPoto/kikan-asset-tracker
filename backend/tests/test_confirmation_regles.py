@@ -134,7 +134,8 @@ def test_dry_run_faux_ou_inconnu(valeur):
 def test_seules_les_ecritures_unitaires_sont_confirmables():
     assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}"),
                                    ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}"),
-                                   ("POST", "/v1/besoins"), ("POST", "/v1/besoins/{besoin_id}/statut")}
+                                   ("POST", "/v1/besoins"), ("POST", "/v1/besoins/{besoin_id}/statut"),
+                                   ("POST", "/v1/users/{id_externe}/depart"), ("POST", "/v1/users/{id_externe}/depart/cloture")}
     assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
 
 
@@ -179,7 +180,8 @@ def test_chaque_operation_a_un_libelle():
         for resultat in ("cree", "lie", "modifie"):
             assert r.operation_de(genre, resultat) in r.OPERATIONS
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
-                                 "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin"}
+                                 "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer",
+                                 "clotures.depart"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
@@ -574,3 +576,56 @@ def test_action_d_audit_du_clic():
     assert r.action_clic("statuts") == "api_besoin_statut"
     assert r.action_clic("besoins") == "api_besoins_import"
     assert r.action_clic("users") == "api_users_import"
+
+
+# --- Lot 0d-3 : depart ---
+
+def test_depart_ecriture_pour_rh_et_informatique_jamais_pour_lecture():
+    assert r.droits_effectifs("depart_ecriture", "rh", "rh") == {"depart_ecriture"}
+    assert r.droits_effectifs("depart_ecriture", "informatique", "informatique") == {"depart_ecriture"}
+    assert r.droits_effectifs("depart_ecriture", "lecture", "rh,lecture") == frozenset()
+
+
+def test_declaration_et_cloture_confirmables_avec_le_meme_droit():
+    assert r.CONFIRMABLES[("POST", "/v1/users/{id_externe}/depart")] == "departs"
+    assert r.CONFIRMABLES[("POST", "/v1/users/{id_externe}/depart/cloture")] == "clotures"
+    assert r.DROIT_ECRITURE["departs"] == r.DROIT_ECRITURE["clotures"] == "depart_ecriture"
+
+
+def test_operations_cibles_et_audit_du_depart():
+    assert r.operation_de("departs", "modifie") == "departs.declarer"
+    assert r.operation_de("clotures", "modifie") == "clotures.depart"
+    assert r.genre_de("clotures.depart") == "clotures"
+    assert r.cible_de("departs", {"id_externe": "E1", "date_sortie": "2026-12-31"}) == "E1"
+    assert r.cible_de("clotures", {"id_externe": "E1"}) == "E1"
+    assert r.action_clic("departs") == "api_depart" and r.action_clic("clotures") == "api_depart_cloture"
+
+
+def test_le_depart_est_un_objet_metier_distinct_de_la_fiche():
+    # Une nouvelle date remplace la cloture en attente (meme depart) ; une correction de la fiche, non.
+    assert r.meme_espace("departs", "clotures")
+    assert not r.meme_espace("departs", "corrections") and not r.meme_espace("clotures", "users")
+    assert set(r.ESPACE_CIBLE) == set(r.DROIT_ECRITURE) == set(r.CONFIRMABLES.values())
+
+
+def test_carte_d_un_depart_nomme_le_salarie_puis_la_situation_actuelle():
+    contenu = {"id_externe": "E1", "statut_precedent": "actif", "date_sortie_precedente": None, "date_sortie": "2026-12-31"}
+    lignes = r.recapitulatif("departs.declarer", contenu, contexte={"salarie": "Lea FICTIF"})
+    assert [(l["champ"], l["valeur"]) for l in lignes] == [
+        ("salarie", "Lea FICTIF"), ("id_externe", "E1"), ("statut_precedent", "actif"), ("date_sortie_precedente", None),
+        ("date_sortie", "2026-12-31")]
+    assert "salarie" not in [l["champ"] for l in r.recapitulatif("departs.declarer", contenu)]
+
+
+def test_carte_d_une_cloture():
+    contenu = {"id_externe": "E1", "date_sortie": "2026-12-31", "statut_precedent": "en_depart", "statut": "sorti"}
+    lignes = r.recapitulatif("clotures.depart", contenu, contexte={"salarie": None})
+    assert lignes[0] == {"champ": "salarie", "libelle": r.CHAMPS_CONTEXTE["salarie"], "valeur": None}
+    assert [l["champ"] for l in lignes[1:]] == [c for c, _ in r.CHAMPS["clotures"]]
+
+
+def test_la_situation_de_depart_entre_dans_l_empreinte():
+    a = r.empreinte("departs.declarer", "E1", {"id_externe": "E1", "statut_precedent": "actif", "date_sortie": "2026-12-31"}, "1.10.0")
+    b = r.empreinte("departs.declarer", "E1", {"id_externe": "E1", "statut_precedent": "en_depart", "date_sortie": "2026-12-31"},
+                    "1.10.0")
+    assert a != b

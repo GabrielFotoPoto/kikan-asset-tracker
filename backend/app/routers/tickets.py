@@ -34,6 +34,7 @@ from ..db import get_session
 from ..detentions import actifs_detenus_salarie
 from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketNature, TicketSecurityDetail, User, utcnow
 from ..noms_fichiers import content_disposition
+from ..scope import Scope, scope_dep, visible_user
 
 router = APIRouter(tags=["tickets"])
 
@@ -443,11 +444,10 @@ def create_ticket(
 
 
 @router.get("/tickets/materiel-salarie/{user_id}", dependencies=[Depends(require_roles("informatique"))])
-def get_materiel_salarie_it(user_id: int, session: Session = Depends(get_session)):
-    """Materiel actuellement affecte a un salarie (reserve IT, sans PII superflue)."""
-    user = session.get(User, user_id)
-    if not user:
-        raise HTTPException(404, "Salarié introuvable")
+def get_materiel_salarie_it(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Materiel actuellement affecte a un salarie (reserve IT, sans PII superflue). Salarie hors perimetre : 404 comme un
+    inexistant ; seul le materiel d'une entite du perimetre est montre."""
+    user = visible_user(session, scope, user_id)
     return [
         {
             "id": asset.id,
@@ -458,6 +458,7 @@ def get_materiel_salarie_it(user_id: int, session: Session = Depends(get_session
             "numero_serie": asset.numero_serie,
         }
         for asset, _ in actifs_detenus_salarie(session, user.id)
+        if scope.allows(asset.entite_id)
     ]
 
 

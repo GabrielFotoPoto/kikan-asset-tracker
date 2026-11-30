@@ -139,3 +139,14 @@ actions offertes à chaque rôle). Classes ajoutées : `k-encadre` (message en e
 mêmes paires de couleurs que les badges), `k-liste-puces`, `k-serre` (pile à petit écart), `k-vues` (contrôle segmenté de
 vues sous le titre). Une recherche sur des personnes ne passe jamais dans une adresse : filtrer la liste déjà chargée, ou
 envoyer le terme dans le corps d'une requête (comme la palette).
+
+Domaine Cycle de vie (troisième migré) : *Remises*, *Sorties* et *Chartes* sur le modèle d'*Entités* (bouton principal qui
+ouvre une feuille, liste en `Tableau` empilable) ; le lien `?user=` ouvre la feuille, le salarié déjà choisi. Parcours
+d'arrivée et de départ : `components/EtapesParcours.jsx` (`EnteteParcours` : surtitre, titre, phrase d'avancement, barre en
+SVG ; `EtapesParcours` : frise verticale, étape courante au repère orange `--accent` et `aria-current="step"` ;
+`EncartProchaineAction` : encadré avec le bouton principal de la page) ; une voie d'exception (constat, clôture) se fait
+dans une feuille. Logique d'affichage dans `frontend/src/cycle.js` ; statuts `remise` et `charte` dans `statuts.js`.
+Classes ajoutées : `k-entete-parcours`, `k-surtitre`, `k-recit`, `k-progres`, `k-prochaine`, `k-parcours`, `k-frise`,
+`k-jalon`, `k-etape*`, `k-journal`, `k-liste-nue`, `k-coupe` (identifiant long qui peut passer à la ligne),
+`k-visionneuse` (pages d'une charte), `k-texte-charte`, `k-case-signature` (case agrandie en mode tablette),
+`k-encadre.ok`. Mode tablette (`/signer/...`) : `.mode-signature .k-btn` porte les boutons à 56 px.

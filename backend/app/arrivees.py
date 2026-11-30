@@ -62,6 +62,18 @@ class Refus(Exception):
         self.code, self.message = code, message
 
 
+class RefusDeRole(Refus):
+    """Ecriture refusee au role (ou au profil) de la personne, 403 comme a l'ecran. Au clic d'une confirmation, la simulation
+    l'avait permise : c'est que le role a change entre-temps (droit retire, pas hors perimetre)."""
+
+
+def lever(refus: tuple[int, str] | None) -> None:
+    """Refus rendu par une regle pure ((code HTTP, message) ou None) : 403 = RefusDeRole, autre code = Refus."""
+    if refus:
+        code, message = refus
+        raise (RefusDeRole if code == 403 else Refus)(code, message)
+
+
 def statut_a_l_arrivee(date_arrivee: date | None) -> EmployeeStatus:
     """Arrivee future : prevu ; aujourd'hui ou passee : actif. Jour de l'organisation (jour_local), pas celui du conteneur en
     UTC : la carte et le clic comptent les jours de la meme facon."""
