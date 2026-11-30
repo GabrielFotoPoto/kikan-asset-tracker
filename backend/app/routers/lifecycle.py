@@ -54,6 +54,7 @@ from ..signature_image import (
 )
 from ..signing import seal_pdf
 from ..filestore import meta_for, store_document
+from ..notes_materiel import AssetLu, actifs_lus
 
 router = APIRouter(
     prefix="/lifecycle", tags=["lifecycle"],
@@ -119,10 +120,11 @@ def _holdings(session: Session, user_id: int) -> list[tuple[Asset, int]]:
     return result
 
 
-@router.get("/holdings/{user_id}", response_model=list[Asset])
-def holdings(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+@router.get("/holdings/{user_id}", response_model=list[AssetLu], response_model_exclude_unset=True)
+def holdings(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+             account: Account = Depends(get_current_account)):
     visible_user(session, scope, user_id)
-    return [a for a, _ in _holdings(session, user_id)]
+    return actifs_lus([a for a, _ in _holdings(session, user_id)], account)
 
 
 @router.post("/depart/{user_id}")

@@ -31,6 +31,7 @@ from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, Assignme
 from ..scope import Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
 from .. import regles_materiel
+from ..notes_materiel import AssetLu, actif_lu, actifs_lus
 
 router = APIRouter(
     prefix="/assets", tags=["assets"],
@@ -38,19 +39,20 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=list[Asset])
+@router.get("", response_model=list[AssetLu], response_model_exclude_unset=True)
 def list_assets(
     session: Session = Depends(get_session),
     entite_id: int | None = None,
     statut: AssetStatus | None = None,
     scope: Scope = Depends(scope_dep),
+    account: Account = Depends(get_current_account),
 ):
     stmt = scope.where(select(Asset), Asset.entite_id)
     if entite_id is not None:
         stmt = stmt.where(Asset.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(Asset.statut == statut)
-    return session.exec(stmt).all()
+    return actifs_lus(session.exec(stmt).all(), account)
 
 
 @router.get("/retours-stock")
@@ -146,9 +148,10 @@ def _visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
     return obj
 
 
-@router.get("/{asset_id}", response_model=Asset)
-def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    return _visible_asset(session, scope, asset_id)
+@router.get("/{asset_id}", response_model=AssetLu, response_model_exclude_unset=True)
+def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+              account: Account = Depends(get_current_account)):
+    return actif_lu(_visible_asset(session, scope, asset_id), account)
 
 
 @router.put("/{asset_id}", response_model=Asset)

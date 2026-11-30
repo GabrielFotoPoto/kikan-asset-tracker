@@ -231,6 +231,8 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 | **informatique** | Tout : tickets, incidents de sécurité, matériel, remises, restitutions, signatures, entités, import, paramétrage, RGPD, comptes, journal d'audit. |
 | **rh** | Cycle de vie des salariés (entrées, départs, **souhaits de matériel** à l'entrée, correction des besoins en demande de leur périmètre), restitutions, accès applicatifs. Pas d'accès aux tickets. Lecture du reste. |
 | **lecture** | Consultation et export uniquement (hors module tickets). |
+
+> **Notes libres du matériel** : seul le rôle `informatique` les lit ; pour `rh` et `lecture`, la liste, la fiche du matériel et le matériel détenu par un salarié arrivent sans le champ `notes` (filtré par le serveur). Voir [docs/RGPD.md](docs/RGPD.md#notes-libres-du-matériel).
 | **demandeur** | Portail salarié uniquement : ses propres tickets (ouverture, commentaires publics, pièces jointes) et son matériel affecté en lecture seule. Refus par défaut sur le reste de l'API. |
 
 > La connexion **Microsoft 365 (Entra ID)**, facultative, attribue le rôle à partir des **rôles d'application** Entra `Kikan.IT` (informatique), `Kikan.RH` (rh) et `Kikan.Demandeur` (portail salarié, ou option membres du tenant hors invités) ;
