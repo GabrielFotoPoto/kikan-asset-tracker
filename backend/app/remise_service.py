@@ -35,10 +35,11 @@ from .audit import audit
 from .besoins_regles import OUVERTS
 from .charte import resolve_policy
 from .depart_service import cloturer_si_vide, detenus, statut_de, verrouiller
+from .detentions import ligne_soldee
 from .filestore import read_document, sha256_hex
 from .models import (MOTIFS_NON_RESTITUTION, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Policy, Signature,
                      User)
-from .remise_regles import etat_ligne, refus_non_restitution, refus_remise, type_document
+from .remise_regles import refus_non_restitution, refus_remise, type_document
 from .scope import Scope
 
 DONNEE_INVALIDE = 400   # code de l'ecran ; l'API /v1 repond 422 (remise_api)
@@ -186,19 +187,11 @@ def _marquer_non_restitues(session: Session, cibles: list[tuple[Asset, int]], mo
     return assignment_ids
 
 
-def _ligne_soldee(session: Session, lien: AssignmentAsset) -> bool:
-    """Ligne qui ne retient plus son affectation (comme l'echange) : rendue, constatee non restituee, ou materiel qui n'est
-    plus affecte. Un materiel rendu puis remis a un autre salarie est de nouveau affecte, mais sa ligne ici est rendue."""
-    asset = session.get(Asset, lien.asset_id)
-    return etat_ligne(non_restitue=lien.non_restitue_le is not None, rendu=lien.date_retour is not None, remise_en_cours=True,
-                      materiel_affecte=asset is not None and asset.statut == AssetStatus.affecte) != "detenu"
-
-
 def _cloturer_affectations_soldees(session: Session, assignment_ids: set[int]) -> None:
     """Marque restitue les affectations dont toutes les lignes sont soldees (sans renseigner date_restitution)."""
     for asg_id in assignment_ids:
         liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == asg_id)).all()
-        if all(_ligne_soldee(session, l) for l in liens):
+        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in liens):
             assignment = session.get(Assignment, asg_id)
             if assignment and assignment.statut != "restitue":
                 assignment.statut = "restitue"
