@@ -62,6 +62,13 @@ const BOUTONS = {
   "poste_modification.modifier": "Valider et modifier le poste",
   "poste_code.changer": "Valider et changer le code du poste",
   "postes_import.importer": "Valider et importer les postes",
+  "icone_modification.modifier": "Valider et enregistrer l'icône",
+  "icone_suppression.supprimer": "Valider et supprimer l'icône",
+  "pdf_modele.modifier": "Valider et enregistrer le modèle PDF",
+  "pdf_logo_modification.modifier": "Valider et enregistrer le logo PDF",
+  "pdf_logo_suppression.supprimer": "Valider et supprimer le logo PDF",
+  "charte_depot.deposer": "Valider et déposer la charte",
+  "charte_archivage.archiver": "Valider et archiver la charte",
 };
 
 export function libelleBouton(operation) {

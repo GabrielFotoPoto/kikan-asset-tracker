@@ -542,19 +542,28 @@ Paramétrage > Intégrations). `assets_ecriture` existait (matériel) ; pour un 
 **Purge RGPD** : les accès d'un salarié purgé sont supprimés avec lui (`404` ensuite) ; aucun identifiant externe nouveau (un accès
 est désigné par son identifiant Kikan).
 
-### Paramétrage et gestion des postes (contrats 1.13.0 et 1.14.0, lot 1a parties 1 et 2)
+### Paramétrage, postes, apparence et chartes (contrats 1.13.0 à 1.15.0, lot 1a)
 
 Les routes de paramétrage global sont réservées au rôle **informatique en portée globale** (`403` pour `rh` ou une portée limitée).
 Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine prouvée (0c) : un jeton **outil** reçoit `403`, même avec `?dry_run=true`.
 
-- **Droits dédiés** : `parametrage_lecture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion` (lot 1a partie 1),
-  `postes_validation` (accepter ou refuser une demande de poste, jamais sa propre demande) et `postes_code_ecriture` (changement de code d'un poste avec mise à jour en cascade des salariés).
+- **Droits dédiés** : `parametrage_lecture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion` (partie 1),
+  `postes_validation` (accepter ou refuser une demande de poste, jamais sa propre demande), `postes_code_ecriture` (changement de code d'un poste avec mise à jour en cascade des salariés, partie 2), `chartes_lecture` (`rh` et `informatique`, filtré par périmètre) et `chartes_ecriture` (`informatique` dans le périmètre, partie 3).
 - **Postes (`/v1/parametres/postes*`)** :
   - `GET /v1/parametres/postes/demandes` (`postes_validation`) : demandes en attente et traitées (jeton assistant délégué par un compte informatique en portée globale, jeton outil refusé `403`) ;
   - `POST /v1/parametres/postes/demandes/{demande_id}/accepter` et `/refuser` (`postes_validation`) : interdit sur sa propre demande à la simulation comme au clic (`403`), notification e-mail au demandeur après validation ;
   - `POST /v1/parametres/postes`, `PUT /v1/parametres/postes/{poste_id}` (`parametrage_ecriture`) : création et modification (libellé, alias, actif) ;
   - `PUT /v1/parametres/postes/{poste_id}/code` (`postes_code_ecriture`) : changement de code avec verrouillage des salariés concernés (`salaries` facultatif en entrée, ensemble et nombre contrôlés sous verrou au clic : `409 situation_modifiee` si modifiés), ancien code conservé en alias ;
   - `POST /v1/parametres/postes/import` (`parametrage_ecriture`) : import CSV en création seulement (`fichier` base64 ou `contenu` texte, jamais les deux ; caractères invisibles `C*` refusés `422` ; carte détaillant les postes à créer et les lignes refusées avec plafond ; empreinte vérifiée entre simulation et clic).
+- **Habillage et modèle PDF (`/v1/branding*`, `/v1/parametres/icone`, `/v1/parametres/pdf*`)** :
+  - `GET /v1/branding` et `GET /v1/branding/icone` : accessibles à tout jeton authentifié (empreinte courte et PNG de l'icône, `404` si absente) ;
+  - `PUT /v1/parametres/icone` (`parametrage_ecriture`) et `DELETE /v1/parametres/icone` (`parametrage_suppression`) : définition / suppression de l'icône (PNG/JPEG nettoyé en PNG), idempotent si l'image est déjà en place ou absente ;
+  - `GET /v1/parametres/pdf`, `GET /v1/parametres/pdf/logo`, `GET /v1/parametres/pdf/apercu?format=png|pdf` (`parametrage_lecture`, portée globale) : réglages texte + `inclure_acces`, logo PNG (`404` si absent) et aperçu factice non signé ;
+  - `PUT /v1/parametres/pdf`, `POST /v1/parametres/pdf/logo` (`parametrage_ecriture`) et `DELETE /v1/parametres/pdf/logo` (`parametrage_suppression`) : sous confirmation prouvée avec empreinte d'état (vérifiée au clic).
+- **Chartes informatiques (`/v1/chartes*`)** :
+  - `GET /v1/chartes` et `GET /v1/chartes/{policy_id}/fichier` (PDF normalisé) : droit `chartes_lecture` (`rh` et `informatique`), filtrées par périmètre (`404` hors périmètre) ; la liste est minimisée (sans le nom du compte déposant) et chaque téléchargement vérifie le SHA-256 et est tracé (`api_charte_lecture`) ;
+  - `GET /v1/chartes/{policy_id}/source` (fichier d'origine PDF, Markdown ou DOCX non nettoyé) : réservé au rôle `informatique` via un jeton **assistant** (`403` pour un jeton outil ou le rôle `rh`, qui utilisent `/fichier`) ;
+  - `POST /v1/chartes` et `POST /v1/chartes/{policy_id}/archiver` (`chartes_ecriture`, rôle `informatique`, jeton assistant sous confirmation prouvée) : dépôt (PDF, DOCX ou Markdown jusqu'à 10 Mo en base64, normalisé et validé en simulation sans écriture disque ; au plus 3 dépôts en attente simultanés par compte) et archivage ; une charte globale exige la portée globale (`403` en portée limitée), une charte d'entité exige une entité du périmètre (`404` hors périmètre).
 
 ### Tickets (`/v1/tickets*`)
 
@@ -728,7 +737,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | Lot | Objet |
 |---|---|
 | `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance ; **tous couverts** (contrats 1.8.0 à 1.12.0), retirés du fichier |
-| `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, modèle PDF, habillage, chartes |
+| `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, postes, modèle PDF, habillage, chartes ; **couvert** (contrats 1.13.0 à 1.15.0), retiré du fichier |
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |

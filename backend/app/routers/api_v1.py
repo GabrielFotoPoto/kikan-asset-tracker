@@ -30,10 +30,11 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (acces_api, acces_regles, acces_service, arrivees, attachments as att_svc, besoins_api,
-               confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service, echeance_api,
-               echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service, postes, postes_api,
-               postes_demandes, referentiels, remise_api, remise_regles, remise_service, resultats, tickets as tickets_svc)
+from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, arrivees, attachments as att_svc,
+               besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
+               echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
+               pdf_template, postes, postes_api, postes_demandes, referentiels, remise_api, remise_regles,
+               remise_service, resultats, tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import normaliser_acronyme
@@ -53,7 +54,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.14.0"
+API_V1_VERSION = "1.15.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -3053,5 +3054,408 @@ def importer_postes_v1(request: Request, data: PosteImportIn, dry_run: bool = Fa
         reponse["confirmation"] = _proposer(session, auth, "postes_import", contenu, resultats.CREE, None,
                                             resultat["etat"])
     return reponse
+
+
+# --- Identite visuelle, modele PDF et chartes informatiques (lot 1a, partie 3) ---
+
+class BrandingOut(BaseModel):
+    icone: str | None = Field(description="Empreinte courte SHA-256 de l'icone ou null si aucune icone definie")
+
+
+class ImageParametreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image: str = Field(min_length=1, max_length=pdf_template.MAX_B64_CHARS,
+                       description="Image PNG ou JPEG en base64 ou data URL (300 Ko max, 1000x400 px max)")
+
+
+class ImageParametreOut(BaseModel):
+    simulation: bool
+    resultat: str
+    largeur: int
+    hauteur: int
+    octets: int
+    sha256: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class SuppressionImageOut(BaseModel):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ModelePdfOut(BaseModel):
+    organisation: str
+    mentions: str
+    pied: str
+    logo: bool
+    sha256: str
+    inclure_acces: bool
+
+
+class ModelePdfIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    organisation: str = Field(default="", max_length=120)
+    mentions: str = Field(default="", max_length=1500)
+    pied: str = Field(default="", max_length=300)
+    inclure_acces: bool | None = None
+
+
+class ModelePdfEcritOut(ModelePdfOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class CharteOut(BaseModel):
+    id: int | None
+    titre: str
+    version: str
+    statut: Literal["active", "archivee"]
+    entite_id: int | None
+    entite_code: str | None
+    portee: str
+    format_source: str
+    source_nom: str | None
+    nb_pages: int
+    sha256: str
+    depose_le: datetime | None
+    date_version: date | None
+    en_attente_depot: bool
+
+
+class CharteDepotIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    titre: str = Field(default="Charte informatique", max_length=120)
+    entite_code: str | None = Field(default=None, max_length=40)
+    nom_fichier: str = Field(min_length=1, max_length=200)
+    contenu_base64: str = Field(min_length=1, max_length=apparence_chartes_api.CHARTE_MAX_B64,
+                                description="Fichier PDF, DOCX ou Markdown encode en base64")
+
+
+class CharteEcriteOut(CharteOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/branding", response_model=BrandingOut,
+            summary="Empreinte courte de l'icone de l'application (tout jeton authentifie)",
+            responses=_erreurs())
+def branding_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    return apparence_chartes_api.lire_branding(session)
+
+
+@router.get("/branding/icone", response_class=Response,
+            summary="Image PNG de l'icone de l'application (tout jeton authentifie)",
+            responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}},
+                             "description": "Image PNG de l'icone"},
+                       **_erreurs({404: "Aucune icone definie"})})
+def branding_icone_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    try:
+        png = apparence_chartes_api.lire_icone(session)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    return Response(content=png, media_type="image/png")
+
+
+@router.put("/parametres/icone", response_model=ImageParametreOut, response_model_exclude_unset=True,
+            summary="Definir ou remplacer l'icone de l'application (PNG ou JPEG nettoye en PNG)",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Image invalide ou trop volumineuse",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def definir_icone_v1(request: Request, data: ImageParametreIn, dry_run: bool = False,
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.definir_icone(
+        session, auth.scope, data.image, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_icone_modification_simulation" if dry_run else "api_icone_modification",
+          target="parametres/icone", ip=client_ip(request),
+          detail=f"{resultat['largeur']}x{resultat['hauteur']} sha256={resultat['sha256'][:12]}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "largeur": resultat["largeur"],
+               "hauteur": resultat["hauteur"], "octets": resultat["octets"], "sha256": resultat["sha256"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {"largeur": resultat["largeur"], "hauteur": resultat["hauteur"], "octets": resultat["octets"],
+                   "sha256": resultat["sha256"], "image": data.image}
+        reponse["confirmation"] = _proposer(session, auth, "icone_modification", contenu, resultats.MODIFIE, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.delete("/parametres/icone", response_model=SuppressionImageOut, response_model_exclude_unset=True,
+               summary="Supprimer l'icone de l'application",
+               description=ADMIN_PARAMETRAGE,
+               responses=_erreurs({403: ECRITURE_PARAMETRAGE, 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("parametrage_suppression"))
+def supprimer_icone_v1(request: Request, dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_suppression")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.supprimer_icone(
+        session, auth.scope, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_icone_suppression_simulation" if dry_run else "api_icone_suppression",
+          target="parametres/icone", ip=client_ip(request), detail=resultat["resultat"] + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"]}
+    if auth.assistant and resultat["resultat"] == resultats.SUPPRIME:
+        contenu = {"sha256_precedent": resultat["sha256_precedent"]}
+        reponse["confirmation"] = _proposer(session, auth, "icone_suppression", contenu, resultats.SUPPRIME, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/pdf", response_model=ModelePdfOut,
+            summary="Lire le modele PDF courant des accuses de remise (portee globale)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("parametrage_lecture"))
+def lire_modele_pdf_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    try:
+        return apparence_chartes_api.lire_modele_pdf(session, auth.scope, profil=profil)
+    except arrivees.RefusDeRole as exc:
+        raise HTTPException(403, exc.message) from exc
+
+
+@router.put("/parametres/pdf", response_model=ModelePdfEcritOut, response_model_exclude_unset=True,
+            summary="Modifier les textes du modele PDF et l'inclusion des acces applicatifs",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Textes invalides", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_modele_pdf_v1(request: Request, data: ModelePdfIn, dry_run: bool = False,
+                           auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "pdf_modele", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.modifier_modele_pdf(
+        session, auth.scope, item, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_pdf_modele_simulation" if dry_run else "api_pdf_modele",
+          target="parametres/pdf", ip=client_ip(request), detail=resultat["resultat"] + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "organisation": resultat["organisation"],
+               "mentions": resultat["mentions"], "pied": resultat["pied"], "logo": resultat["logo"],
+               "sha256": resultat["sha256"], "inclure_acces": resultat["inclure_acces"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {"organisation": resultat["organisation"], "mentions": resultat["mentions"],
+                   "pied": resultat["pied"], "inclure_acces": resultat["inclure_acces"]}
+        reponse["confirmation"] = _proposer(session, auth, "pdf_modele", contenu, resultats.MODIFIE, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/pdf/apercu", response_class=Response,
+            summary="Apercu factice (PNG ou PDF, non signe) du modele PDF courant",
+            responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}},
+                                         "application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+                             "description": "Image PNG (premiere page) ou document PDF factice"},
+                       **_erreurs({403: DROIT_INSUFFISANT})},
+            openapi_extra=_droit("parametrage_lecture"))
+def apercu_modele_pdf_v1(format: Literal["png", "pdf"] = "png",
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    try:
+        contenu, media = apparence_chartes_api.apercu_modele_pdf(session, auth.scope, format, profil=profil)
+    except arrivees.RefusDeRole as exc:
+        raise HTTPException(403, exc.message) from exc
+    headers = {"Content-Disposition": 'inline; filename="apercu.pdf"'} if format == "pdf" else {}
+    return Response(content=contenu, media_type=media, headers=headers)
+
+
+@router.get("/parametres/pdf/logo", response_class=Response,
+            summary="Image PNG du logo du modele PDF (portee globale)",
+            responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}},
+                             "description": "Image PNG du logo PDF"},
+                       **_erreurs({403: DROIT_INSUFFISANT, 404: "Aucun logo defini"})},
+            openapi_extra=_droit("parametrage_lecture"))
+def lire_logo_pdf_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    try:
+        logo = apparence_chartes_api.lire_logo_pdf(session, auth.scope, profil=profil)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    return Response(content=logo, media_type="image/png")
+
+
+@router.post("/parametres/pdf/logo", response_model=ImageParametreOut, response_model_exclude_unset=True,
+             summary="Definir ou remplacer le logo du modele PDF (PNG ou JPEG nettoye en PNG)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Image invalide ou trop volumineuse",
+                                 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_ecriture"))
+def definir_logo_pdf_v1(request: Request, data: ImageParametreIn, dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.definir_logo_pdf(
+        session, auth.scope, data.image, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_pdf_logo_modification_simulation" if dry_run else "api_pdf_logo_modification",
+          target="parametres/pdf", ip=client_ip(request),
+          detail=f"{resultat['largeur']}x{resultat['hauteur']} sha256={resultat['sha256'][:12]}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "largeur": resultat["largeur"],
+               "hauteur": resultat["hauteur"], "octets": resultat["octets"], "sha256": resultat["sha256"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {"largeur": resultat["largeur"], "hauteur": resultat["hauteur"], "octets": resultat["octets"],
+                   "sha256": resultat["sha256"], "image": data.image}
+        reponse["confirmation"] = _proposer(session, auth, "pdf_logo_modification", contenu, resultats.MODIFIE, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.delete("/parametres/pdf/logo", response_model=SuppressionImageOut, response_model_exclude_unset=True,
+               summary="Supprimer le logo du modele PDF",
+               description=ADMIN_PARAMETRAGE,
+               responses=_erreurs({403: ECRITURE_PARAMETRAGE, 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("parametrage_suppression"))
+def supprimer_logo_pdf_v1(request: Request, dry_run: bool = False,
+                          auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_suppression")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.supprimer_logo_pdf(
+        session, auth.scope, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_pdf_logo_suppression_simulation" if dry_run else "api_pdf_logo_suppression",
+          target="parametres/pdf", ip=client_ip(request), detail=resultat["resultat"] + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"]}
+    if auth.assistant and resultat["resultat"] == resultats.SUPPRIME:
+        contenu = {"sha256_precedent": resultat["sha256_precedent"]}
+        reponse["confirmation"] = _proposer(session, auth, "pdf_logo_suppression", contenu, resultats.SUPPRIME, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/chartes", response_model=list[CharteOut],
+            summary="Lister les chartes informatiques visibles dans le perimetre (sans nom du deposant)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("chartes_lecture"))
+def lister_chartes_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("chartes_lecture")
+    return apparence_chartes_api.lister_chartes(session, auth.scope)
+
+
+@router.post("/chartes", response_model=CharteEcriteOut, response_model_exclude_unset=True,
+             summary="Deposer une nouvelle charte informatique (PDF, DOCX ou Markdown ; archive la precedente active)",
+             description=("Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c). "
+                          "Un jeton outil recoit 403. Charte globale : portee globale requise ; charte d'entite : "
+                          "entite dans le perimetre."),
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                 422: "Fichier invalide ou trop volumineux", 429: TROP_EN_ATTENTE,
+                                 503: "Stockage de documents indisponible"}),
+             openapi_extra=_droit("chartes_ecriture"))
+def deposer_charte_v1(request: Request, data: CharteDepotIn, dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("chartes_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "charte_depot", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.deposer_charte(
+        session, auth.scope, item, profil=profil, account=auth.account, acteur=auth.actor, simulation=dry_run), dry_run)
+    audit(auth.actor, "api_charte_depot_simulation" if dry_run else "api_charte_depot",
+          target=None if dry_run else f"chartes/{resultat['id']}", ip=client_ip(request),
+          detail=f"version={resultat['version']} format={resultat['format_source']}" + _pour(auth))
+    reponse = {
+        "simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"],
+        "titre": resultat["titre"], "version": resultat["version"], "statut": resultat["statut"],
+        "entite_id": resultat["entite_id"], "entite_code": resultat["entite_code"], "portee": resultat["portee"],
+        "format_source": resultat["format_source"], "source_nom": resultat["source_nom"],
+        "nb_pages": resultat["nb_pages"], "sha256": resultat["sha256"], "depose_le": resultat["depose_le"],
+        "date_version": resultat["date_version"], "en_attente_depot": resultat["en_attente_depot"],
+    }
+    if auth.assistant:
+        contenu = {"titre": resultat["titre"], "entite_code": resultat["entite_code"], "portee": resultat["portee"],
+                   "version": resultat["version"], "nom_fichier": resultat["source_nom"],
+                   "format_source": resultat["format_source"], "nb_pages": resultat["nb_pages"],
+                   "sha256": resultat["sha256"], "contenu_base64": data.contenu_base64}
+        reponse["confirmation"] = _proposer(session, auth, "charte_depot", contenu, resultats.CREE, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.post("/chartes/{policy_id}/archiver", response_model=CharteEcriteOut, response_model_exclude_unset=True,
+             summary="Archiver une charte informatique active",
+             description=("Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c). "
+                          "Un jeton outil recoit 403."),
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE, 409: "Charte deja archivee",
+                                 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("chartes_ecriture"))
+def archiver_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("chartes_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: apparence_chartes_api.archiver_charte(
+        session, auth.scope, policy_id, profil=profil, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_charte_archivage_simulation" if dry_run else "api_charte_archivage",
+          target=f"chartes/{policy_id}", ip=client_ip(request), detail=f"version={resultat['version']}" + _pour(auth))
+    reponse = {
+        "simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"],
+        "titre": resultat["titre"], "version": resultat["version"], "statut": resultat["statut"],
+        "entite_id": resultat["entite_id"], "entite_code": resultat["entite_code"], "portee": resultat["portee"],
+        "format_source": resultat["format_source"], "source_nom": resultat["source_nom"],
+        "nb_pages": resultat["nb_pages"], "sha256": resultat["sha256"], "depose_le": resultat["depose_le"],
+        "date_version": resultat["date_version"], "en_attente_depot": resultat["en_attente_depot"],
+    }
+    if auth.assistant:
+        contenu = {"policy_id": policy_id, "titre": resultat["titre"], "version": resultat["version"],
+                   "portee": resultat["portee"]}
+        reponse["confirmation"] = _proposer(session, auth, "charte_archivage", contenu, resultats.MODIFIE, policy_id,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/chartes/{policy_id}/fichier", response_class=Response,
+            summary="Telecharger le PDF normalise d'une charte informatique (lecture tracee)",
+            responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+                             "description": "PDF normalise de la charte"},
+                       **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
+                                   500: "Integrite de la charte compromise",
+                                   503: "Stockage de documents indisponible"})},
+            openapi_extra=_droit("chartes_lecture"))
+def fichier_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_647),
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("chartes_lecture")
+    try:
+        data, p = apparence_chartes_api.lire_fichier_charte(session, auth.scope, policy_id)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    audit(auth.actor, "api_charte_lecture", target=f"chartes/{p.id}", ip=client_ip(request),
+          detail=f"fichier pdf version={p.version}" + _pour(auth))
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}.pdf"'})
+
+
+@router.get("/chartes/{policy_id}/source", response_class=Response,
+            summary="Telecharger le fichier d'origine d'une charte informatique (assistant informatique ; lecture tracee)",
+            description=("Reserve au role informatique via un jeton assistant (le fichier d'origine PDF, Markdown ou DOCX "
+                         "n'est pas nettoye). Les jetons outil et le role rh recoivent 403 et doivent utiliser "
+                         "GET /v1/chartes/{policy_id}/fichier (PDF normalise)."),
+            responses={200: {"content": {
+                "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                "text/markdown": {"schema": {"type": "string", "format": "binary"}},
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                    "schema": {"type": "string", "format": "binary"}},
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+            }, "description": "Fichier d'origine de la charte"},
+                       **_erreurs({403: "Reserve a un assistant informatique (utiliser /fichier pour le PDF normalise)",
+                                   404: INTROUVABLE,
+                                   500: "Integrite du fichier compromise",
+                                   503: "Stockage de documents indisponible"})},
+            openapi_extra=_droit("chartes_lecture"))
+def source_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_647),
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("chartes_lecture")
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    try:
+        data, media, ext, p = apparence_chartes_api.lire_source_charte(session, auth.scope, policy_id, profil=profil)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    audit(auth.actor, "api_charte_lecture", target=f"chartes/{p.id}", ip=client_ip(request),
+          detail=f"source {p.format_source} version={p.version}" + _pour(auth))
+    return Response(content=data, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}_origine.{ext}"'})
+
 
 

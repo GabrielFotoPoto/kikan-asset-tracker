@@ -56,6 +56,10 @@ export const DROITS_API = [
     "Valider les demandes de poste"],
   ["postes_code_ecriture", "Changer le code d'un poste (mise à jour en cascade des salariés) : informatique, avec un jeton assistant seulement (validation humaine)",
     "Changer le code d'un poste"],
+  ["chartes_lecture", "Lire les chartes informatiques du périmètre et télécharger leur PDF ou fichier source (lecture tracée)",
+    "Lire les chartes"],
+  ["chartes_ecriture", "Déposer ou archiver une charte informatique : informatique, avec un jeton assistant seulement (validation humaine)",
+    "Gérer les chartes"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -125,13 +129,13 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
 // Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel, l'arrivee et la correction d'un salarie d'un
 // assistant passent par la validation humaine, comme la declaration et le statut d'un besoin, la declaration et la cloture
 // d'un depart, la creation d'une remise et le constat de non-restitution, l'attribution et le retrait d'un acces applicatif,
-// le report d'une echeance de renouvellement et le parametrage (lots 0c, 0d-1 a 0d-5, 1a ; voir CONFIRMABLES et
+// le report d'une echeance de renouvellement, le parametrage et les chartes (lots 0c, 0d-1 a 0d-5, 1a ; voir CONFIRMABLES et
 // DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est refusee a un assistant par le
 // serveur (apitoken.py).
 const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
   "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture",
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-  "postes_validation", "postes_code_ecriture"];
+  "postes_validation", "postes_code_ecriture", "chartes_ecriture"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 114
+seuil_a_couvrir: 99
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "1a-referentiels-et-parametrage": "Referentiels et catalogues en ecriture, couts, parametres des tickets, modele PDF, habillage, chartes."
   "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
   "1c-tickets-securite": "Dossier et qualification des tickets de securite."
   "1d-lectures-statistiques-et-recherche": "Lectures complementaires (fiche materiel, retours en stock, renouvellements, piece jointe), statistiques, previsions, rapports, recherche."
@@ -378,10 +377,11 @@ routes:
   "GET /parametres/etat":
     a_couvrir: {lot: "1h-exploitation"}
   "PUT /parametres/icone":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/icone"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "DELETE /parametres/icone":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/parametres/icone"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/marques":
     v1: "GET /v1/parametres/marques"
     note: "Droit parametrage_lecture, portee globale (1a)."
@@ -395,30 +395,40 @@ routes:
     v1: "POST /v1/parametres/modeles/fusion"
     note: "Risque élevé (fusion irréversible du catalogue) : droit parametrage_fusion, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/pdf":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/pdf"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "PUT /parametres/pdf":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/pdf"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "GET /parametres/pdf/apercu":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/pdf/apercu"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "GET /parametres/pdf/logo":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/pdf/logo"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "POST /parametres/pdf/logo":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/parametres/pdf/logo"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
   "DELETE /parametres/pdf/logo":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/parametres/pdf/logo"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
 
   # ---- Chartes (policies.py) ----
   "GET /policies":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/chartes"
+    note: "Droit chartes_lecture, filtre par perimetre, sans nom du deposant (RGPD, 1a)."
   "POST /policies":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/chartes"
+    note: "Droit chartes_ecriture : informatique dans le perimetre, jeton assistant sous confirmation prouvee (0c, 1a)."
   "POST /policies/{policy_id}/archiver":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/chartes/{policy_id}/archiver"
+    note: "Droit chartes_ecriture : informatique dans le perimetre, jeton assistant sous confirmation prouvee (0c, 1a)."
   "GET /policies/{policy_id}/fichier":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/chartes/{policy_id}/fichier"
+    note: "Droit chartes_lecture, filtre par perimetre, lecture tracee (1a)."
   "GET /policies/{policy_id}/source":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/chartes/{policy_id}/source"
+    note: "Droit chartes_lecture, reserve a un assistant informatique dans le perimetre (fichier d'origine non nettoye ; outil et rh utilisent /fichier), lecture tracee (1a)."
   "GET /policies/applicable":
     exclusion:
       categorie: signature-humaine
@@ -677,9 +687,11 @@ routes:
   "GET /backup/status":
     a_couvrir: {lot: "1h-exploitation"}
   "GET /branding":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/branding"
+    note: "Tout jeton authentifie : empreinte courte de l'icone (1a)."
   "GET /branding/icone":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/branding/icone"
+    note: "Tout jeton authentifie : image PNG de l'icone (1a)."
   "GET /apropos/mise-a-jour":
     a_couvrir: {lot: "1h-exploitation"}
   "GET /apropos":

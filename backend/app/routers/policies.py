@@ -16,7 +16,6 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Chartes informatiques : depot par l'informatique (globale ou par entite), versions, apercu."""
-import os
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
@@ -114,7 +113,7 @@ def upload_policy(
     p = Policy(
         version=charte.next_version(session, entite_id), titre=titre, entite_id=entite_id,
         format_source=fmt, statut="active", sha256=sha256_hex(pdf), source_sha256=sha256_hex(raw),
-        source_nom=os.path.basename(file.filename or "")[:200] or None, nb_pages=pages,
+        source_nom=charte.nom_fichier_propre(file.filename) or None, nb_pages=pages,
         depose_par=account.username, depose_le=now, date_version=now.date(),
     )
     session.add(p)

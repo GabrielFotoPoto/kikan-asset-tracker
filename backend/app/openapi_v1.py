@@ -115,6 +115,10 @@ REGLES_LLM = (
     "globale, jeton assistant sous validation humaine) : demandes `GET /v1/parametres/postes/demandes` (`parametrage_lecture`), "
     "accepter/refuser (`postes_validation`, jamais sa propre demande), creer/modifier/importer CSV (`parametrage_ecriture`), "
     "changer le code (`postes_code_ecriture`, mise a jour en cascade des salaries).",
+    "Apparence, modele PDF et chartes : `GET /v1/branding` et `/branding/icone` (tout jeton) ; icone et modele PDF "
+    "(`/v1/parametres/icone`, `/v1/parametres/pdf*`, droits `parametrage_*`, portee globale) ; chartes `GET /v1/chartes`, "
+    "`/fichier`, `/source` (`chartes_lecture`, lecture tracee), `POST /v1/chartes` et `/archiver` (`chartes_ecriture`). "
+    "Ecritures : informatique, jeton assistant sous validation humaine.",
     "Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, "
     "`message` \"Valeur hors referentiel : service\") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu "
     "est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). "
@@ -239,8 +243,12 @@ def _sortie(op: dict) -> str:
     succes = sorted(c for c in op["responses"] if c.startswith("2"))
     if not succes:
         return "-"
-    schema = op["responses"][succes[0]].get("content", {}).get("application/json", {}).get("schema", {})
-    return f"{succes[0]} {_type_court(schema)}"
+    content = op["responses"][succes[0]].get("content", {})
+    if "application/json" in content:
+        return f"{succes[0]} {_type_court(content['application/json'].get('schema', {}))}"
+    if content:
+        return f"{succes[0]} {' | '.join(sorted(content))}"
+    return succes[0]
 
 
 def guide_llm_v1(doc: dict | None = None) -> str:

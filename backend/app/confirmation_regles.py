@@ -36,6 +36,7 @@ DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
 CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
 MAX_EN_ATTENTE = 20   # confirmations en attente par compte delegant (donc par delegation) : au-dela, 429
+MAX_CHARTES_EN_ATTENTE = 3   # depots de charte (jusqu'a ~14 Mo chacun) en attente par compte : au-dela, 429
 
 ROLES_DELEGANTS = ("rh", "informatique")
 # Droits d'API derives du role du compte qui delegue (table versionnee, testee) : un assistant ne fait jamais plus que la
@@ -47,18 +48,18 @@ ROLE_DROITS = {
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-        "postes_validation", "postes_code_ecriture",
+        "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
     }),
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
     # l'informatique : remise_regles). Acces applicatifs lus, attribues et retires, comme a l'ecran Acces (le report d'une
-    # echeance de renouvellement exige assets_ecriture, que rh n'a pas : reserve a l'informatique). Le parametrage est
-    # reserve a l'informatique.
+    # echeance de renouvellement exige assets_ecriture, que rh n'a pas : reserve a l'informatique). Le parametrage et
+    # l'ecriture des chartes sont reserves a l'informatique ; rh peut lire les chartes de son perimetre.
     "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande",
                      "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut",
                      "depart_ecriture", "remises_lecture", "documents_lecture",
-                     "applications_lecture", "applications_ecriture"}),
+                     "applications_lecture", "applications_ecriture", "chartes_lecture"}),
 }
 
 STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
@@ -100,7 +101,14 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/parametres/postes"): "poste_creation",
                 ("PUT", "/v1/parametres/postes/{poste_id}"): "poste_modification",
                 ("PUT", "/v1/parametres/postes/{poste_id}/code"): "poste_code",
-                ("POST", "/v1/parametres/postes/import"): "postes_import"}
+                ("POST", "/v1/parametres/postes/import"): "postes_import",
+                ("PUT", "/v1/parametres/icone"): "icone_modification",
+                ("DELETE", "/v1/parametres/icone"): "icone_suppression",
+                ("PUT", "/v1/parametres/pdf"): "pdf_modele",
+                ("POST", "/v1/parametres/pdf/logo"): "pdf_logo_modification",
+                ("DELETE", "/v1/parametres/pdf/logo"): "pdf_logo_suppression",
+                ("POST", "/v1/chartes"): "charte_depot",
+                ("POST", "/v1/chartes/{policy_id}/archiver"): "charte_archivage"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
@@ -117,17 +125,23 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "cout_suppression": "parametrage_suppression",
                   "poste_demande_acceptation": "postes_validation", "poste_demande_refus": "postes_validation",
                   "poste_creation": "parametrage_ecriture", "poste_modification": "parametrage_ecriture",
-                  "poste_code": "postes_code_ecriture", "postes_import": "parametrage_ecriture"}
+                  "poste_code": "postes_code_ecriture", "postes_import": "parametrage_ecriture",
+                  "icone_modification": "parametrage_ecriture", "icone_suppression": "parametrage_suppression",
+                  "pdf_modele": "parametrage_ecriture", "pdf_logo_modification": "parametrage_ecriture",
+                  "pdf_logo_suppression": "parametrage_suppression",
+                  "charte_depot": "chartes_ecriture", "charte_archivage": "chartes_ecriture"}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
 GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
                  "poste_code", "postes_import")
+GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "pdf_modele", "pdf_logo_modification",
+                            "pdf_logo_suppression", "charte_depot", "charte_archivage")
 GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
                       "nature_creation", "nature_modification", "parametres_tickets",
                       "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
-                      "fusion_catalogue", "cout_remplacement", "cout_suppression") + GENRES_POSTES
+                      "fusion_catalogue", "cout_remplacement", "cout_suppression") + GENRES_POSTES + GENRES_APPARENCE_CHARTES
 # Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin, une remise ou un acces applicatif n'a
 # pas d'entite propre.
 GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
@@ -178,6 +192,13 @@ OPERATIONS = {
     "poste_modification.modifier": "Modification d'un poste du référentiel",
     "poste_code.changer": "Changement du code d'un poste (mise à jour en cascade des salariés)",
     "postes_import.importer": "Import CSV de postes (création seulement)",
+    "icone_modification.modifier": "Modification de l'icône de l'application",
+    "icone_suppression.supprimer": "Suppression de l'icône de l'application",
+    "pdf_modele.modifier": "Modification du modèle PDF des accusés",
+    "pdf_logo_modification.modifier": "Modification du logo du modèle PDF",
+    "pdf_logo_suppression.supprimer": "Suppression du logo du modèle PDF",
+    "charte_depot.deposer": "Dépôt d'une nouvelle charte informatique",
+    "charte_archivage.archiver": "Archivage d'une charte informatique",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -256,6 +277,17 @@ CHAMPS = {
                    ("salaries", "Salariés mis à jour en cascade")),
     "postes_import": (("empreinte", "Empreinte SHA-256 du fichier"), ("a_creer", "Postes à créer"),
                       ("ignores", "Lignes ignorées"), ("refuses", "Lignes refusées")),
+    "icone_modification": (("largeur", "Largeur (px)"), ("hauteur", "Hauteur (px)"), ("octets", "Taille (octets)"),
+                           ("sha256", "Empreinte SHA-256")),
+    "icone_suppression": (("sha256_precedent", "Empreinte actuelle"),),
+    "pdf_modele": (("organisation", "Organisation"), ("mentions", "Mentions légales"), ("pied", "Pied de page"),
+                   ("inclure_acces", "Inclure les accès applicatifs")),
+    "pdf_logo_modification": (("largeur", "Largeur (px)"), ("hauteur", "Hauteur (px)"), ("octets", "Taille (octets)"),
+                              ("sha256", "Empreinte SHA-256")),
+    "pdf_logo_suppression": (("sha256_precedent", "Empreinte actuelle"),),
+    "charte_depot": (("titre", "Titre"), ("portee", "Portée"), ("version", "Version"), ("nom_fichier", "Fichier source"),
+                     ("format_source", "Format"), ("nb_pages", "Nombre de pages"), ("sha256", "Empreinte SHA-256 du PDF")),
+    "charte_archivage": (("policy_id", "Numéro de la charte"), ("titre", "Titre"), ("version", "Version"), ("portee", "Portée")),
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
@@ -333,6 +365,13 @@ _OPERATIONS_FIXES = {
     "poste_modification": "poste_modification.modifier",
     "poste_code": "poste_code.changer",
     "postes_import": "postes_import.importer",
+    "icone_modification": "icone_modification.modifier",
+    "icone_suppression": "icone_suppression.supprimer",
+    "pdf_modele": "pdf_modele.modifier",
+    "pdf_logo_modification": "pdf_logo_modification.modifier",
+    "pdf_logo_suppression": "pdf_logo_suppression.supprimer",
+    "charte_depot": "charte_depot.deposer",
+    "charte_archivage": "charte_archivage.archiver",
 }
 
 
@@ -370,7 +409,11 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "cout_suppression": "cout_suppression",
                 "poste_demande_acceptation": "poste_demande", "poste_demande_refus": "poste_demande",
                 "poste_creation": "poste_creation", "poste_modification": "poste",
-                "poste_code": "poste", "postes_import": "postes_import"}
+                "poste_code": "poste", "postes_import": "postes_import",
+                "icone_modification": "parametres_icone", "icone_suppression": "parametres_icone",
+                "pdf_modele": "parametres_pdf", "pdf_logo_modification": "parametres_pdf_logo",
+                "pdf_logo_suppression": "parametres_pdf_logo",
+                "charte_depot": "charte_depot", "charte_archivage": "charte"}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
@@ -386,7 +429,11 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "poste_demande_acceptation": "api_poste_demande_acceptee",
                "poste_demande_refus": "api_poste_demande_refusee",
                "poste_creation": "api_poste_creation", "poste_modification": "api_poste_modification",
-               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import"}
+               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import",
+               "icone_modification": "api_icone_modification", "icone_suppression": "api_icone_suppression",
+               "pdf_modele": "api_pdf_modele", "pdf_logo_modification": "api_pdf_logo_modification",
+               "pdf_logo_suppression": "api_pdf_logo_suppression",
+               "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage"}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -438,6 +485,16 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"postes/{contenu['poste_id']}"
     if genre == "postes_import":
         return f"postes/import/{contenu['empreinte'][:16]}"
+    if genre in ("icone_modification", "icone_suppression"):
+        return "parametres/icone"
+    if genre == "pdf_modele":
+        return "parametres/pdf"
+    if genre in ("pdf_logo_modification", "pdf_logo_suppression"):
+        return "parametres/pdf/logo"
+    if genre == "charte_depot":
+        return f"chartes/depot/{(contenu.get('entite_code') or 'global').lower()}"
+    if genre == "charte_archivage":
+        return f"chartes/{contenu['policy_id']}"
     return contenu["id_externe"]
 
 

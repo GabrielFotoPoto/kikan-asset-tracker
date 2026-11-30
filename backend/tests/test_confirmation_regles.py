@@ -162,7 +162,14 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/parametres/postes"),
                                    ("PUT", "/v1/parametres/postes/{poste_id}"),
                                    ("PUT", "/v1/parametres/postes/{poste_id}/code"),
-                                   ("POST", "/v1/parametres/postes/import")}
+                                   ("POST", "/v1/parametres/postes/import"),
+                                   ("PUT", "/v1/parametres/icone"),
+                                   ("DELETE", "/v1/parametres/icone"),
+                                   ("PUT", "/v1/parametres/pdf"),
+                                   ("POST", "/v1/parametres/pdf/logo"),
+                                   ("DELETE", "/v1/parametres/pdf/logo"),
+                                   ("POST", "/v1/chartes"),
+                                   ("POST", "/v1/chartes/{policy_id}/archiver")}
     assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
 
@@ -218,7 +225,11 @@ def test_chaque_operation_a_un_libelle():
                                  "cout_remplacement.enregistrer", "cout_suppression.supprimer",
                                  "poste_demande_acceptation.accepter", "poste_demande_refus.refuser",
                                  "poste_creation.creer", "poste_modification.modifier",
-                                 "poste_code.changer", "postes_import.importer"}
+                                 "poste_code.changer", "postes_import.importer",
+                                 "icone_modification.modifier", "icone_suppression.supprimer",
+                                 "pdf_modele.modifier", "pdf_logo_modification.modifier",
+                                 "pdf_logo_suppression.supprimer", "charte_depot.deposer",
+                                 "charte_archivage.archiver"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

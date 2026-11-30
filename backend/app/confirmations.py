@@ -34,15 +34,17 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (acces_api, arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, echeance_api, resultats,
+from . import (acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
+               confirmation_regles as regles, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
+from .filestore import delete_document
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, Poste, PosteDemande, RevokedToken, Service, TicketNature, User,
-                     UserApplication, utcnow)
+                     Confirmation, CoutRemplacement, Entite, Policy, Poste, PosteDemande, RevokedToken, Service, TicketNature,
+                     User, UserApplication, utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -69,7 +71,10 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "categorie_gammes": "categorie_besoin", "fusion_catalogue": "catalogue",
          "cout_remplacement": "cout", "cout_suppression": "cout",
          "poste_demande_acceptation": "poste", "poste_demande_refus": "poste_demande",
-         "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste"}
+         "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste",
+         "icone_modification": "parametre", "icone_suppression": "parametre", "pdf_modele": "parametre",
+         "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
+         "charte_depot": "charte", "charte_archivage": "charte"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
@@ -79,7 +84,10 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "categorie_gammes": BesoinCategorie, "fusion_catalogue": None,
           "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
           "poste_demande_acceptation": PosteDemande, "poste_demande_refus": PosteDemande,
-          "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None}
+          "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None,
+          "icone_modification": None, "icone_suppression": None, "pdf_modele": None,
+          "pdf_logo_modification": None, "pdf_logo_suppression": None,
+          "charte_depot": Policy, "charte_archivage": Policy}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -289,7 +297,14 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "poste_creation": {"libelle": 100, "code": 30},
           "poste_modification": {"libelle": 100},
           "poste_code": {"code": 30},
-          "postes_import": {}}
+          "postes_import": {},
+          "icone_modification": {},
+          "icone_suppression": {},
+          "pdf_modele": {"organisation": 120, "pied": 300},
+          "pdf_logo_modification": {},
+          "pdf_logo_suppression": {},
+          "charte_depot": {"titre": 120, "nom_fichier": 200, "entite_code": 40},
+          "charte_archivage": {}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -398,6 +413,10 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         if refus:
             return contenu, refus
         contenu["alias"] = [a for a in propres if a]
+    elif genre == "pdf_modele":
+        mentions = contenu.get("mentions")
+        if isinstance(mentions, str) and regles.invisible(mentions.replace("\n", "")):
+            return contenu, "Caractère invisible refusé dans le champ mentions"
     return contenu, None
 
 
@@ -417,14 +436,18 @@ def _encore_valide(session: Session, token: ApiToken, delegation: ApiDelegation,
             and _delegation_en_cours(session, d, maintenant))
 
 
-def _en_attente_actives(session: Session, account: Account, maintenant: datetime) -> int:
+def _en_attente_actives(session: Session, account: Account, maintenant: datetime, *,
+                        operation: str | None = None) -> int:
     """Confirmations en attente du compte qui comptent dans le plafond : non echues, d'une delegation en cours dont le jeton
     est actif et non expire (meme regle que la liste "A valider")."""
-    return session.exec(select(func.count()).select_from(Confirmation)
-                        .join(ApiDelegation, ApiDelegation.id == Confirmation.delegation_id)
-                        .join(ApiToken, ApiToken.id == ApiDelegation.token_id)
-                        .where(*_en_cours(account, maintenant), Confirmation.account_id == account.id,
-                               Confirmation.statut == "en_attente", Confirmation.expire_le > maintenant)).one()
+    q = (select(func.count()).select_from(Confirmation)
+         .join(ApiDelegation, ApiDelegation.id == Confirmation.delegation_id)
+         .join(ApiToken, ApiToken.id == ApiDelegation.token_id)
+         .where(*_en_cours(account, maintenant), Confirmation.account_id == account.id,
+                Confirmation.statut == "en_attente", Confirmation.expire_le > maintenant))
+    if operation is not None:
+        q = q.where(Confirmation.operation == operation)
+    return session.exec(q).one()
 
 
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
@@ -459,6 +482,11 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
         session.rollback()
         raise HTTPException(429, TROP_EN_ATTENTE)
+    if genre == "charte_depot":
+        liberees_op = sum(1 for c in remplacees if c.expire_le > maintenant and c.operation == operation)
+        if _en_attente_actives(session, account, maintenant, operation=operation) - liberees_op >= regles.MAX_CHARTES_EN_ATTENTE:
+            session.rollback()
+            raise HTTPException(429, TROP_EN_ATTENTE)
     for ancienne in remplacees:
         _terminer(session, ancienne, "annulee", "remplacee")
     conf = Confirmation(
@@ -773,6 +801,44 @@ def _ecrire_postes(session: Session, genre: str, contenu: dict, portee, account:
                                       simulation=False, empreinte_attendue=contenu.get("empreinte"), ecrire_audit=True)
 
 
+def _nettoyer_refs_stockees(session: Session) -> None:
+    """Supprime du stockage les fichiers ecrits pendant une tentative annulee (TOCTOU, rollback, echec commit)."""
+    for ref in session.info.pop("refs_stockees_confirmation", []):
+        try:
+            delete_document(ref)
+        except Exception:  # noqa: BLE001
+            log.warning("Nettoyage impossible pour la reference stockee %s", ref)
+
+
+def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str,
+                              acteur: str, *, etat_attendu: str | None = None) -> dict:
+    from .routers.api_v1 import CharteDepotIn, ImageParametreIn, ModelePdfIn
+
+    if genre == "icone_modification":
+        item = ImageParametreIn.model_validate({"image": contenu.get("image")}).model_dump()
+        return apparence_chartes_api.definir_icone(session, portee, item["image"], profil=profil, acteur=acteur,
+                                                   ecrire_audit=True)
+    if genre == "icone_suppression":
+        return apparence_chartes_api.supprimer_icone(session, portee, profil=profil, acteur=acteur, ecrire_audit=True)
+    if genre == "pdf_modele":
+        item = ModelePdfIn.model_validate({c: contenu.get(c) for c in ModelePdfIn.model_fields}).model_dump()
+        return apparence_chartes_api.modifier_modele_pdf(session, portee, item, profil=profil, acteur=acteur,
+                                                         ecrire_audit=True)
+    if genre == "pdf_logo_modification":
+        item = ImageParametreIn.model_validate({"image": contenu.get("image")}).model_dump()
+        return apparence_chartes_api.definir_logo_pdf(session, portee, item["image"], profil=profil, acteur=acteur,
+                                                      ecrire_audit=True)
+    if genre == "pdf_logo_suppression":
+        return apparence_chartes_api.supprimer_logo_pdf(session, portee, profil=profil, acteur=acteur, ecrire_audit=True)
+    if genre == "charte_depot":
+        item = CharteDepotIn.model_validate({c: contenu.get(c) for c in CharteDepotIn.model_fields}).model_dump()
+        return apparence_chartes_api.deposer_charte(session, portee, item, profil=profil, account=account,
+                                                    acteur=acteur, simulation=False, ecrire_audit=True,
+                                                    etat_attendu=etat_attendu)
+    return apparence_chartes_api.archiver_charte(session, portee, int(contenu["policy_id"]), profil=profil,
+                                                 acteur=acteur, ecrire_audit=True)
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -782,8 +848,11 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
                                  RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
-    contenu.pop(ETAT_ATTENDU, None)
+    etat_attendu = contenu.pop(ETAT_ATTENDU, None)
     acteur = f"api:{token.nom}"
+    if genre in regles.GENRES_APPARENCE_CHARTES:
+        return _ecrire_apparence_chartes(session, genre, contenu, portee, account, _role(account), acteur,
+                                         etat_attendu=etat_attendu)
     if genre in regles.GENRES_POSTES:
         return _ecrire_postes(session, genre, contenu, portee, account, _role(account), acteur)
     if genre in regles.GENRES_PARAMETRAGE:
@@ -836,24 +905,29 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
     from .apitoken import token_scope
 
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
+    session.info["refs_stockees_confirmation"] = []
     point = session.begin_nested()
     try:
         resultat = _ecrire(session, conf, token, account, portee)
     except arrivees.RefusDeRole:   # permis a la simulation : le role de la personne a change depuis
         point.rollback()
+        _nettoyer_refs_stockees(session)
         _refuser(session, conf, regles.Verdict(403, "annulee", "droit_retire"))
     except arrivees.Refus as exc:   # perimetre retire, valeur prise entre-temps... : rien n'est ecrit
         point.rollback()
+        _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
+        _nettoyer_refs_stockees(session)
         return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
                                        etat_attendu=(conf.contenu or {}).get(ETAT_ATTENDU), etat_reel=resultat.get("etat"))
     if verdict.code != 200:
         point.rollback()
+        _nettoyer_refs_stockees(session)
         _refuser(session, conf, verdict)
     point.commit()
     return resultat
@@ -919,11 +993,18 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     contenu_avant = dict(conf.contenu or {})
     resultat = _executer(session, conf, token, account)
     if resultat.get("id") is None:
+        _nettoyer_refs_stockees(session)
         _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
     conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
     _effacer(conf)
     session.add(conf)
-    session.commit()
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        _nettoyer_refs_stockees(session)
+        raise
+    session.info.pop("refs_stockees_confirmation", None)
     if taches is not None and resultat.get("demande_mail_id"):
         taches.add_task(postes_demandes.envoyer_mail_traitement, int(resultat["demande_mail_id"]))
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
