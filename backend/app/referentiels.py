@@ -41,9 +41,10 @@ MAX_LIBELLE = 100       # longueur maximale d'une valeur de liste souple (catalo
 LONGUEUR_VERSION = 20   # caracteres hexadecimaux (80 bits) : largement assez pour distinguer deux etats d'une liste
 
 
-def element(code: str, libelle: str, alias: list[str] | None = None) -> dict:
-    """Element du contrat : code a renvoyer tel quel dans les ecritures, libelle a afficher, autres graphies (postes seulement)."""
-    return {"code": code, "libelle": libelle, "alias": list(alias or [])}
+def element(code: str, libelle: str, alias: list[str] | None = None, gammes: list[str] | None = None) -> dict:
+    """Element du contrat : code a renvoyer tel quel dans les ecritures, libelle a afficher, autres graphies (postes seulement),
+    gammes proposees (categories de besoin seulement)."""
+    return {"code": code, "libelle": libelle, "alias": list(alias or []), "gammes": list(gammes or [])}
 
 
 def par_nom(rows) -> list[dict]:
@@ -87,7 +88,8 @@ def lister(session: Session, type_: str, scope: "Scope") -> list[dict] | None:
     if type_ == "types-materiel":
         return par_nom(session.exec(select(AssetType).where(AssetType.actif == True)).all())  # noqa: E712
     if type_ == "categories-besoin":
-        return par_nom(session.exec(select(BesoinCategorie).where(BesoinCategorie.actif == True)).all())  # noqa: E712
+        rows = session.exec(select(BesoinCategorie).where(BesoinCategorie.actif == True)).all()  # noqa: E712
+        return [element(c.nom, c.nom, gammes=c.gammes) for c in sorted(rows, key=lambda c: (c.nom.lower(), c.nom))]
     if type_ == "natures-ticket":
         rows = session.exec(select(TicketNature).where(TicketNature.actif == True)  # noqa: E712
                             .order_by(TicketNature.ordre, TicketNature.id)).all()

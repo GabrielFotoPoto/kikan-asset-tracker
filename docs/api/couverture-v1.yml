@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 170
+seuil_a_couvrir: 164
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "0d-2": "Besoins RH."
   "0d-3": "Sortie : declaration, materiel detenu, parcours, cloture."
   "0d-4": "Remise et restitution hors signature : remises, document, non-restitution."
   "0d-5": "Acces applicatifs et report d'echeance."
@@ -170,22 +169,26 @@ routes:
 
   # ---- Besoins (besoins.py) ----
   "GET /besoins":
-    a_couvrir: {lot: "0d-2"}
+    v1: "GET /v1/besoins"
+    note: "Droit besoins_lecture, accordé au rôle rh (lecture de son périmètre, comme à l'écran depuis #266)."
   "POST /besoins":
-    a_couvrir: {lot: "0d-2"}
-    note: "Les besoins saisis avec l'arrivée passent déjà par POST /v1/arrivees (0d-1) ; un besoin seul viendra avec 0d-2."
+    v1: "POST /v1/besoins"
+    note: "Un besoin seul, idempotent par id_externe ; avec l'arrivée : POST /v1/arrivees (0d-1)."
   "PUT /besoins/{besoin_id}":
-    a_couvrir: {lot: "0d-2"}
+    v1: "POST /v1/besoins/{besoin_id}/statut"
+    note: "Équivalent partiel : corriger un besoin encore en demande = l'annuler puis en déclarer un autre (POST /v1/besoins)."
   "POST /besoins/{besoin_id}/statut":
-    a_couvrir: {lot: "0d-2"}
+    v1: "POST /v1/besoins/{besoin_id}/statut"
+    note: "Jeton outil : règles de l'informatique ; jeton assistant : règles du rôle de la personne. satisfait ne résulte que d'une remise (409)."
   "GET /besoins/ouverts/{user_id}":
-    a_couvrir: {lot: "0d-2"}
+    v1: "GET /v1/besoins"
+    note: "Filtres salarie_id_externe et statut=ouverts."
   "GET /besoins/categories":
     v1: "GET /v1/referentiels/{type}"
     note: "Type categories-besoin."
   "GET /besoins/choix":
-    a_couvrir: {lot: "0d-2"}
-    note: "Les catégories sont lisibles par GET /v1/referentiels/categories-besoin (0b-1) ; leurs gammes viendront avec les besoins RH (0d-2)."
+    v1: "GET /v1/referentiels/{type}"
+    note: "Type categories-besoin, avec le champ gammes (0d-2)."
 
   # ---- Applications (applications.py) ----
   "GET /applications":

@@ -295,7 +295,7 @@ els = {e["code"]: e for e in (r or {}).get("elements", [])} if s == 200 else {}
 show("200 avec referentiels_lecture", s == 200 and r.get("type") == "postes", (s, r))
 show("postes actifs avec libelle et alias (anciens codes compris)", els.get("ZZPO-AGENT-DE-SILO", {}).get("alias")
      == ["ZZPO Operateur silo", "ZZPO Silotier", "ZZPO-SILO"] and "ZZPO-CONDUCTEUR" in els, els.get("ZZPO-AGENT-DE-SILO"))
-show("aucun nombre de salaries ni identifiant interne expose", bool(els) and all(set(e) == {"code", "libelle", "alias"} for e in els.values()))
+show("aucun nombre de salaries ni identifiant interne expose", bool(els) and all(set(e) == {"code", "libelle", "alias", "gammes"} for e in els.values()))
 j("PUT", f"/parametres/postes/{cariste['id']}", {"libelle": "ZZPO Cariste", "alias": [], "actif": False}, ADM)
 s, r = j("GET", "/v1/referentiels/postes", token=REF)
 show("poste desactive absent du referentiel", s == 200 and "ZZPO-CARISTE" not in [e["code"] for e in r["elements"]], r)

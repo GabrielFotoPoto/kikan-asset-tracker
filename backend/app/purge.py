@@ -151,6 +151,8 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
         nb_tickets += tickets_svc.purger_tickets_salarie(session, user.id)
         supprimer_compte_salarie(session, user.id)
         for besoin in session.exec(select(Besoin).where(Besoin.user_id == user.id)).all():
+            for lien in session.exec(select(ExternalLink).where(ExternalLink.objet == "besoin", ExternalLink.kikan_id == besoin.id)).all():
+                session.delete(lien)  # identifiant externe donne par l'API /v1 : ne survit pas au besoin
             session.delete(besoin)  # references une remise : supprimes avant elles
         session.flush()
         for assignment in session.exec(select(Assignment).where(Assignment.user_id == user.id)).all():

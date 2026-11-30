@@ -37,7 +37,7 @@ from sqlmodel import Session, select
 from .. import besoins_service
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
-from ..besoins_regles import OUVERTS, PRIS_EN_CHARGE, STATUTS, controler_correction, pour_role
+from ..besoins_regles import OUVERTS, STATUTS, controler_correction, pour_role, refus_statut
 from ..db import get_session
 from ..models import Account, Besoin, BesoinCategorie, User
 from ..scope import Scope, scope_dep, visible_user
@@ -266,18 +266,10 @@ def set_statut(besoin_id: int, data: StatutIn, session: Session = Depends(get_se
     """Changement de statut. "satisfait" n'est pas accepte ici : il resulte d'une remise. Les RH ne peuvent qu'annuler un
     besoin encore en demande ; la prise en charge et le retour en demande sont a l'informatique."""
     b = _visible(session, scope, besoin_id, verrou=True)
-    if account.role == "rh" and data.statut != "annule":
-        raise HTTPException(403, "Droits insuffisants pour ce statut : les RH ne peuvent qu'annuler un besoin")
-    if b.statut in ("satisfait", "annule"):
-        raise HTTPException(409, "Ce besoin est clos")
-    if account.role == "rh" and b.statut != "demande":
-        raise HTTPException(409, PRIS_EN_CHARGE)
-    if data.statut == b.statut:
-        raise HTTPException(409, "Le besoin a déjà ce statut")
-    b.statut = data.statut
-    b.traite_par = account.username
-    b.maj_le = datetime.utcnow()
-    session.add(b)
+    refus = refus_statut(b.statut, data.statut, account.role)
+    if refus:
+        raise HTTPException(*refus)
+    besoins_service.changer_statut(session, b, data.statut, account.username)
     session.commit()
     audit(account.username, "besoin_statut", target=str(b.id), detail=data.statut)
     return pour_role(account.role, _out(session, b))

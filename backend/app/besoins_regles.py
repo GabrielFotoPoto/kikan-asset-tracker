@@ -26,6 +26,12 @@ OUVERTS = ("demande", "en_preparation")
 STATUTS = ("demande", "en_preparation", "satisfait", "annule")
 CHAMPS_INFORMATIQUE = ("traite_par", "assignment_id")
 PRIS_EN_CHARGE = "Ce besoin est pris en charge par l'informatique : il n'est plus modifiable par les RH"
+RH_ANNULE_SEULEMENT = "Droits insuffisants pour ce statut : les RH ne peuvent qu'annuler un besoin"
+CLOS = "Ce besoin est clos"
+DEJA_CE_STATUT = "Le besoin a déjà ce statut"
+SATISFAIT_PAR_REMISE = "Le statut satisfait ne résulte que d'une remise"
+PROFIL_REFUSE = "Droits insuffisants pour changer le statut d'un besoin"
+PROFILS_STATUT = ("rh", "informatique")
 
 
 def controler_correction(statut: str, role: str) -> None:
@@ -34,6 +40,27 @@ def controler_correction(statut: str, role: str) -> None:
         raise HTTPException(409, "Ce besoin n'est plus modifiable")
     if role == "rh" and statut != "demande":
         raise HTTPException(409, PRIS_EN_CHARGE)
+
+
+def refus_statut(actuel: str, demande: str, profil: str) -> tuple[int, str] | None:
+    """Changement de statut d'un besoin : (code HTTP, message) du refus, ou None s'il est permis. profil = role du compte
+    (interface), ou du compte qui delegue un jeton assistant ; un jeton outil agit avec le profil informatique.
+
+    "satisfait" ne resulte que d'une remise ; un besoin clos ne change plus ; les RH ne font qu'annuler un besoin encore en
+    demande (403 dans l'interface, comme avant ; /v1 repond 409 a tout refus de statut)."""
+    if profil not in PROFILS_STATUT:   # refus par defaut : aucun autre role ne change un statut
+        return 403, PROFIL_REFUSE
+    if demande == "satisfait":
+        return 409, SATISFAIT_PAR_REMISE
+    if profil == "rh" and demande != "annule":
+        return 403, RH_ANNULE_SEULEMENT
+    if actuel not in OUVERTS:
+        return 409, CLOS
+    if profil == "rh" and actuel != "demande":
+        return 409, PRIS_EN_CHARGE
+    if demande == actuel:
+        return 409, DEJA_CE_STATUT
+    return None
 
 
 def pour_role(role: str, item: dict) -> dict:

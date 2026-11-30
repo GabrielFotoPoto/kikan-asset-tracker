@@ -140,7 +140,8 @@ for type_ in TYPES:
     s, r, h = ref(type_, GLOBAL)
     lus[type_] = (r, h)
     forme = (s == 200 and isinstance(r, dict) and set(r) == {"type", "version", "elements"} and r["type"] == type_
-             and all(set(e) == {"code", "libelle", "alias"} and (type_ == "postes" or e["alias"] == []) and e["code"]
+             and all(set(e) == {"code", "libelle", "alias", "gammes"} and (type_ == "postes" or e["alias"] == [])
+                 and (type_ == "categories-besoin" or e["gammes"] == []) and e["code"]
                      for e in r["elements"]))
     show(f"{type_} : 200, forme {{type, version, elements: [code, libelle, alias]}}", forme, (s, str(r)[:120]))
     show(f"{type_} : ETag = version entre guillemets, jamais en cache partage", h.get("etag") == f'"{r["version"]}"'

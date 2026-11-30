@@ -78,6 +78,12 @@ REGLES_LLM = (
     "prevu) et ses `besoins` (`categorie` lue dans `GET /v1/referentiels/categories-besoin`). Rejouer le meme `id_externe` "
     "repond inchange. Personne deja connue : 409 (matricule ou e-mail pris ; meme nom et prenom sauf `homonyme` creer), la "
     "lier par `PUT /v1/users/{id_externe}`. Suivi : `GET /v1/users/{id_externe}/arrivee`.",
+    "Besoins : `GET /v1/besoins` (droit besoins_lecture ; filtres `statut`, dont ouverts, et `salarie_id_externe`). Un besoin "
+    "seul : `POST /v1/besoins` (droit besoins_ecriture, `id_externe` du besoin = cle, `salarie_id_externe`, `categorie` et "
+    "`gamme` lues dans `GET /v1/referentiels/categories-besoin`, champ `gammes`), cree en demande. Statut : "
+    "`POST /v1/besoins/{id}/statut` (droit besoins_statut, `id` Kikan du besoin) : demande <-> en_preparation, ou annule ; "
+    "jeton assistant : regles du role de la personne (rh : annuler un besoin encore en demande seulement) ; satisfait ne "
+    "resulte que d'une remise ; tout refus de statut = 409.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
@@ -102,8 +108,8 @@ REGLES_LLM = (
     "autre systeme n'y existent pas : retrouver la fiche par matricule, e-mail ou numero de serie). Demande de poste : faite pour "
     "cette personne, relue seulement par elle, 10 en attente au plus (429).",
     "Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. "
-    "`PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}` ou `POST /v1/arrivees` avec "
-    "`?dry_run=true` renvoie `confirmation` "
+    "`PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}`, `POST /v1/arrivees`, "
+    "`POST /v1/besoins` ou `POST /v1/besoins/{id}/statut` avec `?dry_run=true` renvoie `confirmation` "
     "(`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire "
     "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "
     "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. "

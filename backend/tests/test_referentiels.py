@@ -38,7 +38,7 @@ def lignes(*noms):
 # --- element et ordre ---
 
 def test_element_forme_du_contrat():
-    assert element("RH", "Ressources humaines") == {"code": "RH", "libelle": "Ressources humaines", "alias": []}
+    assert element("RH", "Ressources humaines") == {"code": "RH", "libelle": "Ressources humaines", "alias": [], "gammes": []}
 
 
 def test_element_alias_jamais_partage_entre_elements():
@@ -145,3 +145,9 @@ def test_libelle_longueur_comptee_apres_retrait_des_espaces():
 def test_limite_alignee_sur_les_listes_souples():
     from app.catalogs import MAX_NAME
     assert MAX_LIBELLE == MAX_NAME
+
+
+def test_element_gammes_des_categories_de_besoin_copiees():
+    gammes = ["Standard", "Pro"]
+    e = element("Portable", "Portable", gammes=gammes)
+    assert e["gammes"] == gammes and e["gammes"] is not gammes and e["alias"] == []

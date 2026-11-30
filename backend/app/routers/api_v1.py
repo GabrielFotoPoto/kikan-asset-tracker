@@ -29,14 +29,16 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (arrivees, attachments as att_svc, confirmation_regles as regles, confirmations, integration, postes,
-               postes_demandes, referentiels, tickets as tickets_svc)
+from .. import (arrivees, attachments as att_svc, besoins_api, confirmation_regles as regles, confirmations, integration,
+               postes, postes_demandes, referentiels, tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
+from ..besoins_regles import OUVERTS
 from ..db import get_session
-from ..models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User
+from ..models import (Asset, AssetStatus, Besoin, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
+                      TicketNature, User)
 from .arrivee import parcours_arrivee
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -44,7 +46,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.8.0"
+API_V1_VERSION = "1.9.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -222,6 +224,7 @@ class ElementReferentiel(BaseModel):
     code: str = Field(description="Valeur a envoyer telle quelle dans les ecritures (service, type, nature, entite_code, code_poste)")
     libelle: str
     alias: list[str] = Field(description="Postes : autres noms du poste et anciens codes ; vide pour les autres types")
+    gammes: list[str] = Field(description="Categories de besoin : gammes proposees (champ gamme d'un besoin) ; vide sinon")
 
 
 class ReferentielOut(BaseModel):
@@ -421,6 +424,64 @@ class CorrectionOut(BaseModel):
         "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"))
 
 
+StatutBesoin = Literal["demande", "en_preparation", "satisfait", "annule"]
+
+
+class BesoinOut(BaseModel):
+    id: int = Field(description="Identifiant Kikan du besoin (changement de statut)")
+    id_externe: str | None = Field(description="Identifiant externe du besoin pour ce jeton, null s'il a ete saisi ailleurs")
+    salarie_id: int = Field(description="Identifiant Kikan du salarie")
+    salarie_id_externe: str | None = Field(description="Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie")
+    entite_code: str | None
+    categorie: str
+    gamme: str | None
+    quantite: int
+    commentaire: str | None
+    date_souhaitee: date | None
+    statut: StatutBesoin
+    cree_le: datetime = Field(description="UTC")
+    maj_le: datetime = Field(description="UTC")
+
+
+class BesoinCreationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_externe: str = Field(min_length=1, max_length=100, description="Cle du besoin : le renvoyer ne cree jamais de doublon")
+    salarie_id_externe: str = Field(min_length=1, max_length=100, description="id_externe d'un salarie du perimetre")
+    categorie: str = Field(min_length=1, max_length=100, description="Categorie de besoin active (GET /v1/referentiels/categories-besoin)")
+    gamme: str | None = Field(default=None, max_length=40, description="Une des gammes de la categorie (referentiel, champ gammes), facultative")
+    quantite: int = Field(default=1, ge=1, le=20)
+    commentaire: str | None = Field(default=None, max_length=200, description="Precision utile, sans donnee personnelle")
+    date_souhaitee: date | None = Field(default=None, description="Par defaut : date d'arrivee du salarie")
+
+
+class BesoinCreeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["cree", "inchange"] = Field(description="inchange : cet id_externe est deja enregistre, rien n'est ecrit")
+    id: int | None = Field(description="Identifiant Kikan du besoin, null en simulation d'une creation")
+    id_externe: str
+    statut: StatutBesoin = Field(description="demande a la creation ; valeur actuelle si inchange")
+    date_souhaitee: date | None
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"))
+
+
+class StatutBesoinIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    statut: StatutBesoin = Field(description=(
+        "Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne (rh : annule, "
+        "et seulement depuis demande). satisfait : toujours 409, il ne resulte que d'une remise"))
+
+
+class StatutBesoinOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"]
+    id: int = Field(description="Identifiant Kikan du besoin")
+    statut: StatutBesoin = Field(description="Statut apres l'ecriture (ou annonce en simulation)")
+    statut_precedent: StatutBesoin
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
 class AssetPut(AssetIn):
     id_externe: str | None = Field(default=None, max_length=100)   # l'identifiant est dans l'adresse
 
@@ -496,12 +557,12 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
 
 
 def _proposer(session: Session, auth: ApiAuth, genre: str, contenu: dict, resultat_simule: str, objet_id: int | None,
-              etat_attendu: str | None = None) -> dict:
+              etat_attendu: str | None = None, entite_id: int | None = None) -> dict:
     """Confirmation d'une ecriture simulee par un jeton assistant : la personne qui a delegue la valide dans Kikan.
-    etat_attendu : situation de la simulation (resultat["etat"] d'arrivees.py), revue au clic."""
+    etat_attendu : situation de la simulation (resultat["etat"] d'arrivees.py), revue au clic. entite_id : besoins."""
     conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
                                   contenu=contenu, resultat_simule=resultat_simule, objet_id=objet_id,
-                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu)
+                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu, entite_id=entite_id)
     return {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
             "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
 
@@ -779,6 +840,106 @@ def corriger_user_v1(data: CorrectionIn, id_externe: str = Path(max_length=100),
     if auth.assistant and resultat["resultat"] == "modifie":
         stocke = {"id_externe": id_externe, **CorrectionIn.model_validate(champs).model_dump(mode="json", exclude_unset=True)}
         reponse["confirmation"] = _proposer(session, auth, "corrections", stocke, "modifie", resultat["id"], resultat["etat"])
+    return reponse
+
+
+def _liens(session: Session, auth: ApiAuth, objet: str, ids: set[int]) -> dict[int, str]:
+    """Identifiants externes de ces elements dans l'espace du jeton (les autres systemes ne sont jamais montres)."""
+    if not ids:
+        return {}
+    return {l.kikan_id: l.externe_id for l in session.exec(select(ExternalLink).where(
+        ExternalLink.systeme == auth.systeme, ExternalLink.objet == objet, ExternalLink.kikan_id.in_(ids))).all()}
+
+
+@router.get("/besoins", response_model=list[BesoinOut], summary="Lister les besoins de materiel du perimetre (pagine, filtres)",
+            description=("statut : demande, en_preparation, satisfait, annule, ou ouverts (demande et en_preparation). "
+                         "salarie_id_externe : besoins d'un seul salarie (404 s'il est inconnu ou hors perimetre). Ordre : "
+                         "identifiant croissant."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("besoins_lecture"))
+def list_besoins_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                    statut: Literal["demande", "en_preparation", "satisfait", "annule", "ouverts"] | None = None,
+                    salarie_id_externe: str | None = Query(None, min_length=1, max_length=100),
+                    auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("besoins_lecture")
+    stmt = auth.scope.users(select(Besoin, User).join(User, User.id == Besoin.user_id))
+    if salarie_id_externe is not None:
+        stmt = stmt.where(Besoin.user_id == _salarie(session, auth, salarie_id_externe).id)
+    if statut == "ouverts":
+        stmt = stmt.where(Besoin.statut.in_(OUVERTS))
+    elif statut is not None:
+        stmt = stmt.where(Besoin.statut == statut)
+    lignes = session.exec(stmt.order_by(Besoin.id).offset(offset).limit(limit)).all()
+    liens_besoins = _liens(session, auth, besoins_api.OBJET, {b.id for b, _ in lignes})
+    liens_salaries = _liens(session, auth, "user", {u.id for _, u in lignes})
+    ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
+    return [{"id": b.id, "id_externe": liens_besoins.get(b.id), "salarie_id": u.id, "salarie_id_externe": liens_salaries.get(u.id),
+             "entite_code": ents.get(u.entite_id), "categorie": b.type, "gamme": b.gamme, "quantite": b.quantite,
+             "commentaire": b.commentaire, "date_souhaitee": b.date_souhaitee, "statut": b.statut, "cree_le": b.cree_le,
+             "maj_le": b.maj_le} for b, u in lignes]
+
+
+@router.post("/besoins", response_model=BesoinCreeOut, response_model_exclude_unset=True,
+             summary="Declarer un besoin de materiel pour un salarie du perimetre",
+             description=("Idempotent par id_externe du besoin : le renvoyer repond inchange sans rien ecrire. Le besoin est cree "
+                          "en demande ; une arrivee avec ses besoins passe par POST /v1/arrivees. Jeton assistant : "
+                          "?dry_run=true seulement, puis confirmation."),
+             responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE + " (salarie)",
+                                 409: "Identifiant externe deja utilise hors du perimetre",
+                                 422: "Donnees invalides, categorie ou gamme hors referentiel", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("besoins_ecriture"))
+def creer_besoin_v1(data: BesoinCreationIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("besoins_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(data.id_externe)
+    _id_externe_propre(data.salarie_id_externe)
+    item = _normaliser_assistant(session, auth, "besoins", data.model_dump())
+    resultat = _appliquer(session, lambda: besoins_api.creer_besoin(session, auth.systeme, auth.scope, item, acteur=auth.actor),
+                          dry_run)
+    cree = resultat["resultat"] == "cree"
+    audit(auth.actor, "api_besoin_simulation" if dry_run else "api_besoin",
+          target=None if dry_run and cree else f"besoins/{resultat['id']}", detail=resultat["resultat"])
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run and cree else resultat["id"],
+               "id_externe": data.id_externe, "statut": resultat["statut"], "date_souhaitee": resultat["date_souhaitee"]}
+    if auth.assistant and cree:
+        # La date souhaitee par defaut (arrivee du salarie) est figee dans le contenu : la carte montre ce que Kikan ecrira.
+        contenu = BesoinCreationIn.model_validate({**item, "date_souhaitee": resultat["date_souhaitee"]}).model_dump(mode="json")
+        reponse["confirmation"] = _proposer(session, auth, "besoins", contenu, "cree", None, entite_id=resultat["entite_id"])
+    return reponse
+
+
+def _profil(auth: ApiAuth) -> str:
+    """Regles de statut appliquees : celles du role de la personne qui delegue (jeton assistant), sinon de l'informatique."""
+    if auth.assistant:   # sans compte delegant (jamais en pratique, voir apitoken) : profil vide, refus par defaut
+        return getattr(auth.account.role, "value", auth.account.role) if auth.account is not None else ""
+    return besoins_api.PROFIL_OUTIL
+
+
+@router.post("/besoins/{besoin_id}/statut", response_model=StatutBesoinOut, response_model_exclude_unset=True,
+             summary="Changer le statut d'un besoin de materiel",
+             description=("Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne "
+                          "(rh : annuler un besoin encore en demande seulement). satisfait ne resulte que d'une remise (409). "
+                          "Jeton assistant : ?dry_run=true seulement, puis confirmation."),
+             responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE,
+                                 409: ("Refus de statut : satisfait, besoin clos, deja ce statut, ou transition non permise au "
+                                       "role de la personne"),
+                                 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("besoins_statut"))
+def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("besoins_statut")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth)
+    resultat = _appliquer(session, lambda: besoins_api.changer_statut(session, auth.scope, besoin_id, data.statut, profil=profil,
+                                                                      acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_besoin_statut_simulation" if dry_run else "api_besoin_statut", target=f"besoins/{besoin_id}",
+          detail=f"{resultat['statut_precedent']} -> {resultat['statut']}")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": besoin_id, "statut": resultat["statut"],
+               "statut_precedent": resultat["statut_precedent"]}
+    if auth.assistant:
+        # Statut de depart fige dans le contenu (et l'empreinte) : s'il a change avant le clic, rien n'est ecrit.
+        contenu = {"besoin_id": besoin_id, "statut_precedent": resultat["statut_precedent"], "statut": data.statut}
+        reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, "modifie", besoin_id, entite_id=resultat["entite_id"])
     return reponse
 
 
