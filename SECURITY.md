@@ -130,7 +130,9 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
   route interne, où il finirait dans les journaux d'accès (Nginx, uvicorn) et l'historique du navigateur. Recherche dans une revue
   d'accès : `POST /revues/{id}/lignes/recherche`, terme dans le corps (une lecture : mêmes droits qu'un `GET`, pas de ligne
   d'audit). Liste des salariés : recherche faite dans le navigateur sur la liste déjà autorisée ; `GET /users?q=` est refusé
-  (`400`). Testé avec un serveur uvicorn réel (`tests/revue_check.py`) et dans le navigateur (`02-postes-salaries.spec.js`).
+  (`400`). Liste des tickets (informatique) : `POST /tickets/recherche`, terme dans le corps (une lecture, pas de ligne d'audit) ;
+  `GET /tickets?q=` est refusé (`400`). Testé avec un serveur uvicorn réel (`tests/revue_check.py`, `tests/tickets_recherche_check.py`)
+  et dans le navigateur (`02-postes-salaries.spec.js`, `15-support.spec.js`).
   Reste connu : `GET /search?q=` (palette Ctrl K, remplacé par `POST /palette` dans une PR en cours) et `GET /v1/users?recherche=`
   (contrat `/v1` : chaîne de requête retirée du journal d'uvicorn, gardée par Nginx, voir le point précédent).
 - **Assistant : refus d'unicité** : un assistant (comme tout jeton) apprend qu'un matricule, un e-mail ou un numéro de série existe

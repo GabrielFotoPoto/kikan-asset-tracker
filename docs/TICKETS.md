@@ -403,7 +403,8 @@ Toutes les routes exigent une session valide (`get_current_account`) et l'en-tê
 
 | Domaine | Route | Rôles autorisés | Règle d'isolation |
 |---|---|---|---|
-| Tickets | `GET /tickets` | `informatique`, `demandeur` | `demandeur` : filtre SQL `user_id = soi` via `demandeur_dep` (`user_id` non nul, salarié actif) ; `informatique` : global ; `rh` et `lecture` : 403 |
+| Tickets | `GET /tickets` | `informatique`, `demandeur` | `demandeur` : filtre SQL `user_id = soi` via `demandeur_dep` (`user_id` non nul, salarié actif) ; `informatique` : global ; `rh` et `lecture` : 403. Filtres sans terme de recherche : `?q=` est refusé (`400`, message neutre), le terme ne passe jamais dans l'adresse |
+| Tickets | `POST /tickets/recherche` | `informatique` | Même liste et mêmes filtres que `GET /tickets`, terme (référence, titre, nom ou prénom du salarié, marque, modèle ; 80 caractères au plus) et pagination dans le corps JSON, champ inconnu refusé (`422`). Une lecture : pas de ligne au journal d'audit. Hors de la liste blanche du `demandeur` (403), `rh` et `lecture` : 403 |
 | Tickets | `POST /tickets` | `informatique`, `demandeur` | `demandeur` : forcé sur `user_id = soi` et actif lui appartenant ; `informatique` : si salarié et matériel sont fournis et que le matériel est affecté à un autre salarié, refus `409` sauf `materiel_hors_affectation: true` (tracé en audit `ticket_materiel_hors_affectation`) |
 | Tickets | `GET /tickets/materiel-salarie/{user_id}` | `informatique` | 403 sinon, 404 si salarié inexistant ; retourne uniquement les actifs actuellement affectés au salarié (identifiant interne, type, marque, modèle, numéro de série, sans donnée personnelle superflue) |
 | Tickets | `GET /tickets/{id}` | `informatique`, `demandeur` | 404 hors droits ; le `demandeur` ne reçoit ni notes internes ni `ticket_security_details` (écartés dès la requête SQL), et du niveau de sécurité seulement le booléen `signalement_securite` |

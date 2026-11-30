@@ -128,6 +128,8 @@ Les tickets, leurs pièces jointes et leurs statistiques anonymes sont intégré
 
 Chaque opération est tracée dans le journal d'audit (`rgpd_purge`, `rgpd_purge_tickets`, `rgpd_purge_violations`, `rgpd_purge_stats_tickets`) par compteurs uniquement, sans donnée personnelle. En complément des rappels RGPD hebdomadaires, un rappel pour le suivi du délai de 72 h DPO / CNIL (article 33) est envoyé au plus une fois par jour au cycle quotidien des rappels (si l'envoi d'e-mails est configuré), aux comptes informatique destinataires des rappels, pour chaque incident non clos avec violation potentielle sans date de notification DPO ; pas de second envoi dans les 12 h.
 
+**Recherche dans les tickets** : le terme cherché (souvent le nom d'un salarié) part dans le corps de `POST /tickets/recherche`, jamais dans l'adresse : il n'apparaît ni dans les journaux d'accès (Nginx, uvicorn) ni dans l'historique du navigateur, et n'est pas inscrit au journal d'audit (une lecture). `GET /tickets?q=` est refusé (`400`). Le contrat `/v1` n'a pas de recherche de tickets par terme (`GET /v1/tickets` filtre par statut, nature, criticité et date de modification).
+
 ## Tests
 
 `tests/purge_check.py` (réglages, quarantaine, suppression, restauration, GED, rappels), `tests/tickets_check.py` (anonymisation, purge tickets clos, violations et statistiques), `tests/attachments_check.py` (quarantaine et suppression des pièces jointes) et `tests/verrous_check.py` (double clic) ; voir

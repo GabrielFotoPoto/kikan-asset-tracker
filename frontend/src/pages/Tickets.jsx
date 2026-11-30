@@ -30,7 +30,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
-import { identifiantMateriel, nomMateriel, requeteTickets } from "../support.js";
+import { corpsRechercheTickets, identifiantMateriel, nomMateriel } from "../support.js";
 import { conserverAssetPourSalarie, listeMaterielProposee } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = {
@@ -65,7 +65,8 @@ export default function Tickets() {
 
   const load = useCallback(async () => {
     try {
-      const [liste, cpt] = await Promise.all([api.get(requeteTickets(filtres)), api.get("/tickets/compteurs")]);
+      // POST : le terme cherche (souvent un nom de salarie) reste dans le corps, hors de l'adresse et des journaux d'acces.
+      const [liste, cpt] = await Promise.all([api.post("/tickets/recherche", corpsRechercheTickets(filtres)), api.get("/tickets/compteurs")]);
       setItems(liste.items || []);
       setTotal(liste.total || 0);
       setCompteurs(cpt);

@@ -23,7 +23,7 @@ Toute la logique metier est deleguee a app/tickets.py.
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, filestore, tickets as svc
@@ -284,6 +284,26 @@ def ticket_compteurs(session: Session = Depends(get_session)):
     }
 
 
+class RechercheTicketsIn(BaseModel):
+    """Filtres de la liste des tickets envoyes dans le corps : le terme (souvent un nom de salarie) reste hors de l'adresse."""
+    model_config = ConfigDict(extra="forbid")
+    q: str = Field(default="", max_length=80)
+    statut: str | None = Field(default=None, max_length=40)
+    nature: str | None = Field(default=None, max_length=40)
+    criticite: str | None = Field(default=None, max_length=40)
+    canal: str | None = Field(default=None, max_length=40)
+    niveau_securite: str | None = Field(default=None, max_length=40)
+    user_id: int | None = None
+    asset_id: int | None = None
+    limit: int = Field(default=50, ge=1, le=200)
+    offset: int = Field(default=0, ge=0)
+
+
+# Lectures envoyees en POST pour garder le terme de recherche hors de l'adresse : main.py ne les inscrit pas au journal
+# d'audit, comme un GET.
+LECTURES_PAR_POST = {"/tickets/recherche"}
+
+
 @router.get("/tickets", dependencies=[Depends(require_roles("informatique", "demandeur"))])
 def list_tickets(
     statut: str | None = None,
@@ -293,54 +313,71 @@ def list_tickets(
     niveau_securite: str | None = None,
     user_id: int | None = None,
     asset_id: int | None = None,
-    q: str = Query(default="", max_length=80),
+    q: str | None = Query(default=None, include_in_schema=False),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
 ):
+    """Tickets visibles du compte, filtres sans terme de recherche. Un ?q= est refuse plutot qu'ignore : un ancien client
+    recevrait sinon la liste entiere en la croyant filtree. La recherche passe par POST /tickets/recherche."""
+    if q is not None:
+        raise HTTPException(400, "La recherche de tickets se fait par POST /tickets/recherche : le terme ne doit pas figurer dans l'adresse")
+    # model_construct : les parametres sont deja valides par Query, et une valeur longue ne doit pas finir en 500.
+    filtres = RechercheTicketsIn.model_construct(statut=statut, nature=nature, criticite=criticite, canal=canal, niveau_securite=niveau_securite,
+                                                 user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
+    return _lister_tickets(filtres, ctx, session)
+
+
+@router.post("/tickets/recherche", dependencies=[Depends(require_roles("informatique"))])
+def rechercher_tickets(
+    data: RechercheTicketsIn,
+    ctx=Depends(demandeur_dep),
+    session: Session = Depends(get_session),
+):
+    """Meme liste que GET /tickets, filtree par un terme (reference, titre, nom ou prenom du salarie, marque ou modele).
+    POST pour que le terme reste dans le corps : il ne passe ni dans les journaux d'acces (Nginx, uvicorn) ni dans
+    l'historique du navigateur. Une lecture, reservee a l'informatique : le portail salarie n'a pas de recherche, la route
+    reste hors de la liste blanche du demandeur (refus par defaut)."""
+    return _lister_tickets(data, ctx, session)
+
+
+def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     account, dem_user = ctx
     stmt = select(Ticket).where(Ticket.anonymise_le == None)  # noqa: E711
     if account.role == Role.demandeur:
         # Regle 1 §2 : filtre SQL strict sur user_id, jamais apres chargement
         stmt = stmt.where(Ticket.user_id == dem_user.id)
     else:
-        if canal:
-            stmt = stmt.where(Ticket.canal == canal)
-        if niveau_securite:
-            stmt = stmt.where(Ticket.niveau_securite == niveau_securite)
-        if user_id is not None:
-            stmt = stmt.where(Ticket.user_id == user_id)
-        if asset_id is not None:
-            stmt = stmt.where(Ticket.asset_id == asset_id)
-    if statut:
-        stmt = stmt.where(Ticket.statut == statut)
-    if nature:
-        stmt = stmt.where(Ticket.nature_code == nature)
-    if criticite:
-        stmt = stmt.where(Ticket.criticite == criticite)
+        if f.canal:
+            stmt = stmt.where(Ticket.canal == f.canal)
+        if f.niveau_securite:
+            stmt = stmt.where(Ticket.niveau_securite == f.niveau_securite)
+        if f.user_id is not None:
+            stmt = stmt.where(Ticket.user_id == f.user_id)
+        if f.asset_id is not None:
+            stmt = stmt.where(Ticket.asset_id == f.asset_id)
+    if f.statut:
+        stmt = stmt.where(Ticket.statut == f.statut)
+    if f.nature:
+        stmt = stmt.where(Ticket.nature_code == f.nature)
+    if f.criticite:
+        stmt = stmt.where(Ticket.criticite == f.criticite)
 
     rows = session.exec(stmt.order_by(Ticket.cree_le.desc(), Ticket.id.desc())).all()
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        termes = [t for t in fold(q).split(" ") if t]
-        if termes:
-            rows = [
-                t for t in rows
-                if all(terme in fold(" ".join(filter(None, [t.reference, t.titre, t.materiel_marque, t.materiel_modele]))) for terme in termes)
-            ]
-        total = len(rows)
-        page = rows[offset:offset + limit]
+        page = rows[f.offset:f.offset + f.limit]
         return {
             "items": [_serialize_ticket_portail(t, natures_map=natures_map) for t in page],
-            "total": total,
+            "total": len(rows),
         }
 
     users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, rows)
     now = utcnow()
     delais = svc.delais_cibles(session)
 
-    termes = [t for t in fold(q).split(" ") if t]
+    termes = [t for t in fold(f.q).split(" ") if t]
     if termes:
         filtrees = []
         for t in rows:
@@ -353,8 +390,7 @@ def list_tickets(
                 filtrees.append(t)
         rows = filtrees
 
-    total = len(rows)
-    page = rows[offset:offset + limit]
+    page = rows[f.offset:f.offset + f.limit]
     return {
         "items": [
             _serialize_ticket(
@@ -363,7 +399,7 @@ def list_tickets(
             )
             for t in page
         ],
-        "total": total,
+        "total": len(rows),
     }
 
 

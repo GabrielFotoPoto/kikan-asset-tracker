@@ -115,15 +115,16 @@ export const mentionMessage = (c) => (c.interne
   ? { texte: "Note interne IT - invisible du salarié", ton: "attention" }
   : { texte: "Public", ton: "neutre" });
 
-// Filtres de la liste des tickets vers la requete GET /tickets (seuls les filtres remplis partent).
-export function requeteTickets({ statut, nature, criticite, securite, q } = {}) {
-  const qs = new URLSearchParams();
-  if (statut) qs.set("statut", statut);
-  if (nature) qs.set("nature", nature);
-  if (criticite) qs.set("criticite", criticite);
-  if (securite) qs.set("niveau_securite", securite);
-  if (q && q.trim()) qs.set("q", q.trim());
-  return `/tickets?${qs.toString()}`;
+// Filtres de la liste des tickets vers le corps de POST /tickets/recherche (seuls les filtres remplis partent). Le terme,
+// souvent un nom de salarie, reste dans le corps : jamais dans l'adresse, les journaux d'acces ni l'historique du navigateur.
+export function corpsRechercheTickets({ statut, nature, criticite, securite, q } = {}) {
+  const corps = {};
+  if (statut) corps.statut = statut;
+  if (nature) corps.nature = nature;
+  if (criticite) corps.criticite = criticite;
+  if (securite) corps.niveau_securite = securite;
+  if (q && q.trim()) corps.q = q.trim();
+  return corps;
 }
 
 // Materiel a preselectionner depuis le lien « Signaler un problème » de Mon materiel (?asset=) : un identifiant entier,
