@@ -22,6 +22,9 @@
 - GET /users/{id} : complete pour informatique et rh (formulaire de modification), reduite pour lecture.
 - Regles existantes inchangees : 404 hors perimetre (identique a inexistant), 403 pour une ecriture refusee au role,
   PUT d'une fiche complete par rh conserve l'e-mail. Le refus du demandeur (403) est couvert par portail_demandeur_check.
+- PUT partiel : un champ absent garde sa valeur en base (une ligne de liste renvoyee telle quelle n'efface ni e-mail ni
+  acronyme), un "email": null explicite l'efface.
+- Fiche rh sans e-mail ni acronyme : cles presentes a null. Valeurs historiques hors bornes de saisie : lecture sans 500.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/users_minimisation_check.py
@@ -171,6 +174,64 @@ s, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
 show("rh : la modification conserve l'e-mail et l'acronyme", f.get("email") == EMAIL and f.get("acronyme") == "ZZU", f)
 s, _ = j("PUT", f"/users/{ub['id']}", {"nom": "ZZUMAutre", "prenom": "ZZUMCam", "entite_id": EB}, TOK["rh"])
 show("rh : PUT d'un salarie hors perimetre -> 404", s == 404, f"HTTP {s}")
+
+# --- PUT partiel (relecture Gemini-Neon) : un champ absent garde sa valeur en base, un null explicite l'efface ---
+s, liste = j("GET", "/users", token=TOK["rh"])
+corps = {k: v for k, v in (ligne(liste, ua["id"]) or {}).items() if k != "id"}  # ligne de liste : ni e-mail ni acronyme
+corps["service"] = "ZZUM Achats"
+s, r = j("PUT", f"/users/{ua['id']}", corps, TOK["rh"])
+show("rh : PUT d'une ligne de GET /users renvoyee telle quelle", s == 200 and r.get("service") == "ZZUM Achats", f"HTTP {s}")
+s, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
+show("rh : PUT sans cle email ni acronyme conserve l'e-mail et l'acronyme",
+     f.get("email") == EMAIL and f.get("acronyme") == "ZZU" and f.get("service") == "ZZUM Achats", f)
+s, r = j("PUT", f"/users/{ua['id']}", {"nom": "ZZUMFictif", "prenom": "ZZUMAlex"}, TOK["rh"])
+s2, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
+show("rh : PUT reduit a nom et prenom ne vide aucun autre champ (entite comprise)",
+     s == 200 and f.get("entite_id") == EA and f.get("matricule") == "ZZUM-A" and f.get("email") == EMAIL
+     and f.get("service") == "ZZUM Achats" and f.get("date_arrivee") == "2026-01-05", f"HTTP {s}")
+s, r = j("PUT", f"/users/{ua['id']}", {"nom": "ZZUMFictif", "prenom": "ZZUMAlex", "email": None, "acronyme": None}, TOK["rh"])
+s2, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
+show("rh : PUT avec \"email\": null efface l'e-mail", s == 200 and "email" in f and f["email"] is None, f"HTTP {s}")
+show("rh : \"acronyme\": null garde l'acronyme (toujours un acronyme pour nommer les PDF)", f.get("acronyme") == "ZZU", f)
+
+# --- Fiche complete pour rh : cles email et acronyme presentes meme a null (ficheComplete() de l'interface en depend) ---
+from sqlmodel import Session  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import User  # noqa: E402
+
+
+def en_base(uid, **valeurs):
+    """Ecrit directement en base, hors API : valeurs vides ou historiques que la saisie n'accepte plus."""
+    with Session(engine) as session:
+        u = session.get(User, uid)
+        for k, v in valeurs.items():
+            setattr(u, k, v)
+        session.add(u)
+        session.commit()
+
+
+s, uc = j("POST", "/users", {"matricule": "ZZUM-C", "nom": "ZZUMVide", "prenom": "ZZUMSans", "entite_id": EA,
+                              "statut": "actif"}, ADM)
+show("salarie fictif de l'entite A sans e-mail", s == 201, f"HTTP {s}")
+en_base(uc["id"], email=None, acronyme=None)
+s, f = j("GET", f"/users/{uc['id']}", token=TOK["rh"])
+show("rh : GET /users/{id} porte \"email\": null et \"acronyme\": null",
+     s == 200 and "email" in f and f["email"] is None and "acronyme" in f and f["acronyme"] is None, f)
+CHAMPS_FORMULAIRE = {"matricule", "acronyme", "nom", "prenom", "entite_id", "service", "code_poste", "email", "statut",
+                     "date_arrivee", "date_sortie"}
+show("rh : la fiche sans e-mail reste complete pour le formulaire", s == 200 and CHAMPS_FORMULAIRE <= set(f))
+
+# --- Valeurs historiques hors des bornes de saisie : la lecture reste possible (pas de 500) ---
+NOM_LONG = "ZZUM" + "N" * 246  # borne de saisie : 200
+en_base(uc["id"], nom=NOM_LONG, acronyme="ZZ", email="zzum." + "e" * 200 + "@exemple.test")  # acronyme : 3 lettres
+for role in ("informatique", "rh", "lecture"):
+    s, liste = j("GET", "/users", token=TOK[role])
+    lc = ligne(liste, uc["id"])
+    show(f"{role} : GET /users lisible avec des valeurs historiques hors bornes", s == 200 and lc and lc["nom"] == NOM_LONG,
+         f"HTTP {s}")
+    s, f = j("GET", f"/users/{uc['id']}", token=TOK[role])
+    show(f"{role} : GET /users/{{id}} lisible avec des valeurs historiques hors bornes", s == 200 and f["nom"] == NOM_LONG,
+         f"HTTP {s}")
 
 # --- Q toujours refuse dans l'adresse (#284) ---
 s, _ = j("GET", "/users?q=ZZUM", token=TOK["lecture"])

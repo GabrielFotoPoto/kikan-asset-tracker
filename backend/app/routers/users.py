@@ -125,6 +125,17 @@ def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope
     return salarie_lu(visible_user(session, scope, user_id), account)
 
 
+def _garder_les_champs_absents(data: UserSaisie, actuel: User) -> None:
+    """Un champ absent de la requete garde sa valeur en base ; un null explicite (`"email": null`) l'efface.
+
+    GET /users ne renvoie plus l'e-mail ni l'acronyme aux roles autres qu'informatique : un client qui renverrait une ligne
+    de cette liste telle quelle ne doit pas effacer ces champs en silence. La protection est cote serveur, pas seulement
+    dans le formulaire de l'interface."""
+    for champ in UserSaisie.model_fields:
+        if champ not in data.model_fields_set:
+            setattr(data, champ, getattr(actuel, champ))
+
+
 @router.put("/{user_id}", response_model=User)
 def update_user(
     user_id: int, data: UserSaisie,
@@ -132,6 +143,7 @@ def update_user(
     scope: Scope = Depends(scope_dep),
 ):
     obj = visible_user(session, scope, user_id)
+    _garder_les_champs_absents(data, obj)
     require_in_scope(scope, data.entite_id)  # ni sortir un salarie du perimetre, ni y en introduire un hors perimetre
     _identifiants_libres(session, data, obj)
     _check_entite(session, data.entite_id)

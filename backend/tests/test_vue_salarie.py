@@ -86,3 +86,25 @@ def test_champs_vides_gardes_dans_la_liste_reduite():
 
 def test_champs_liste_sans_donnee_de_contact():
     assert not ({"email", "acronyme", "compteur_documents"} & set(CHAMPS_LISTE))
+
+
+@pytest.mark.parametrize("role", ["informatique", "rh"])
+def test_fiche_complete_garde_email_et_acronyme_null(role):
+    """Malgre exclude_unset, la fiche complete porte les cles email et acronyme a null : ficheComplete() de l'interface
+    (frontend/src/ficheSalarie.js) en depend pour ouvrir le formulaire."""
+    lu = json_de(salarie_lu(salarie(email=None, acronyme=None), compte(role)))
+    assert "email" in lu and lu["email"] is None
+    assert "acronyme" in lu and lu["acronyme"] is None
+
+
+@pytest.mark.parametrize("role", ["informatique", "rh", "lecture"])
+def test_valeurs_historiques_hors_bornes_restent_lisibles(role):
+    """Une lecture ne repasse pas les controles de saisie : un nom trop long ou un acronyme qui ne fait pas 3 lettres,
+    ecrits avant la borne ou hors API, ne levent pas d'erreur (sinon GET /users repondrait 500)."""
+    u = salarie()
+    u.nom, u.email, u.acronyme = "N" * 250, "e" * 210 + "@exemple.test", "ZZ"  # bornes : 200, 200, 3 lettres
+    vue = salaries_listes([u], compte(role))[0] if role == "informatique" else salarie_lu(u, compte(role))
+    lu = json_de(vue)
+    assert lu["nom"] == "N" * 250
+    if role != "lecture":
+        assert lu["acronyme"] == "ZZ" and lu["email"].startswith("eee")

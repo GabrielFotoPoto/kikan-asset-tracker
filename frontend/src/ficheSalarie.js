@@ -34,3 +34,27 @@ export const CHAMPS_FORMULAIRE = ["matricule", "acronyme", "nom", "prenom", "ent
 export function ficheComplete(fiche) {
   return Boolean(fiche) && CHAMPS_FORMULAIRE.every((k) => k in fiche);
 }
+
+// Chargement de la fiche a modifier : seule la derniere demande compte. Deux clics rapides sur « Modifier » lancent deux
+// lectures dont les reponses peuvent arriver dans le desordre ; une reponse perimee (demande suivante ou abandon) est ignoree,
+// sinon le formulaire afficherait un salarie et enregistrerait sur un autre.
+// Resultat de charger(id) : { etat: "ok", fiche } | { etat: "incomplete" } | { etat: "erreur", erreur } | { etat: "perimee" }.
+export function chargeurDeFiche(lire) {
+  let derniere = 0;
+  return {
+    async charger(id) {
+      const demande = ++derniere;
+      let resultat;
+      try {
+        const fiche = await lire(id);
+        resultat = ficheComplete(fiche) ? { etat: "ok", fiche } : { etat: "incomplete" };
+      } catch (erreur) {
+        resultat = { etat: "erreur", erreur };
+      }
+      return demande === derniere ? resultat : { etat: "perimee" };
+    },
+    abandonner() {
+      derniere += 1;
+    },
+  };
+}

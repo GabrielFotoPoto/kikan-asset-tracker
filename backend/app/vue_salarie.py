@@ -47,13 +47,20 @@ class UserLu(UserBase):
     maj_le: Optional[datetime] = None
 
 
+def _lu(champs: dict) -> UserLu:
+    # Une lecture ne repasse pas les controles de saisie (_longueurs, _acronyme) : une valeur historique hors des bornes
+    # actuelles (anterieure a la borne, ou ecrite hors API) reste lisible au lieu de faire echouer la liste (500).
+    # Chaque champ transmis est marque fourni : un e-mail ou un acronyme vide part en null, il n'est pas omis.
+    return UserLu.model_construct(_fields_set=set(champs), **champs)
+
+
 def _reduite(user: User) -> UserLu:
     champs = user.model_dump()
-    return UserLu(**{k: champs[k] for k in CHAMPS_LISTE})
+    return _lu({k: champs[k] for k in CHAMPS_LISTE})
 
 
 def _complete(user: User) -> UserLu:
-    return UserLu(**user.model_dump())
+    return _lu(user.model_dump())
 
 
 def salaries_listes(users: list[User], account: Account) -> list[UserLu]:

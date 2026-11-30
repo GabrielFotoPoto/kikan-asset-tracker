@@ -20,7 +20,7 @@
 // Tests du formulaire de modification d'un salarie : node --test frontend/src/ficheSalarie.test.js (aucune dependance).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAMPS_FORMULAIRE, ficheComplete, formulaireSalarie } from "./ficheSalarie.js";
+import { CHAMPS_FORMULAIRE, chargeurDeFiche, ficheComplete, formulaireSalarie } from "./ficheSalarie.js";
 
 const complete = {
   id: 4, matricule: "ZZ-004", acronyme: "ZZF", nom: "Fictif", prenom: "Alex", entite_id: 2, service: "Compta",
@@ -57,4 +57,58 @@ test("une fiche complete sans e-mail (null) reste complete", () => {
 
 test("entite absente : chaine vide, pas undefined", () => {
   assert.equal(formulaireSalarie({ ...complete, entite_id: null }).entite_id, "");
+});
+
+// Lecture simulee : chaque demande attend que le test la resolve ou la rejette, dans l'ordre choisi.
+function lectureManuelle() {
+  const attentes = new Map();
+  const lire = (id) => new Promise((resolve, reject) => attentes.set(id, { resolve, reject }));
+  return { lire, attentes };
+}
+
+test("deux clics rapides : la premiere reponse arrivee en retard est ignoree", async () => {
+  const { lire, attentes } = lectureManuelle();
+  const chargeur = chargeurDeFiche(lire);
+  const premier = chargeur.charger(1);
+  const second = chargeur.charger(2);
+  attentes.get(2).resolve({ ...complete, id: 2 });
+  attentes.get(1).resolve({ ...complete, id: 1 });
+  assert.deepEqual(await premier, { etat: "perimee" });
+  const r = await second;
+  assert.equal(r.etat, "ok");
+  assert.equal(r.fiche.id, 2);
+});
+
+test("echec de lecture : erreur rendue (le formulaire se referme), pas de fiche", async () => {
+  const { lire, attentes } = lectureManuelle();
+  const chargeur = chargeurDeFiche(lire);
+  const demande = chargeur.charger(1);
+  const panne = new Error("Salarié introuvable");
+  attentes.get(1).reject(panne);
+  assert.deepEqual(await demande, { etat: "erreur", erreur: panne });
+});
+
+test("echec d'une demande perimee : ignore aussi", async () => {
+  const { lire, attentes } = lectureManuelle();
+  const chargeur = chargeurDeFiche(lire);
+  const premier = chargeur.charger(1);
+  const second = chargeur.charger(2);
+  attentes.get(1).reject(new Error("panne"));
+  attentes.get(2).resolve({ ...complete, id: 2 });
+  assert.deepEqual(await premier, { etat: "perimee" });
+  assert.equal((await second).etat, "ok");
+});
+
+test("fiche reduite recue : incomplete, jamais ouverte en modification", async () => {
+  const chargeur = chargeurDeFiche(async () => reduite);
+  assert.deepEqual(await chargeur.charger(4), { etat: "incomplete" });
+});
+
+test("Annuler pendant la lecture : la reponse arrivee ensuite est ignoree", async () => {
+  const { lire, attentes } = lectureManuelle();
+  const chargeur = chargeurDeFiche(lire);
+  const demande = chargeur.charger(1);
+  chargeur.abandonner();
+  attentes.get(1).resolve(complete);
+  assert.deepEqual(await demande, { etat: "perimee" });
 });
