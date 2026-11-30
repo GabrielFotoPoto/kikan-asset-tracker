@@ -19,7 +19,7 @@
 
 // Logique d'affichage du domaine Cycle de vie (Remises, Sorties, Chartes, signature, parcours d'arrivee et de depart) :
 // fonctions pures, testees par cycle.test.js. Les regles metier restent au serveur ; ici, des libelles et des mises en forme.
-import { formaterDate } from "./format.js";
+import { formaterDate, libelleStatutSalarie } from "./format.js";
 
 // Description courte d'un materiel : type, marque et modele.
 export const descriptionMateriel = (a) => [a.type, a.marque, a.modele].filter(Boolean).join(" ") || "Matériel";
@@ -29,6 +29,12 @@ export function avancementParcours(etapes = []) {
   const concernees = (Array.isArray(etapes) ? etapes : []).filter((e) => e.etat !== "sans_objet");
   const faites = concernees.filter((e) => e.etat === "fait").length;
   return { faites, total: concernees.length, part: concernees.length ? faites / concernees.length : 0 };
+}
+
+// Etapes du parcours d'arrivee a afficher : le detail de l'etape « Fiche créée » est le code du statut du salarie
+// (prevu, actif...), montre avec son libelle. L'API v1 garde le code tel quel.
+export function etapesArrivee(etapes = []) {
+  return (Array.isArray(etapes) ? etapes : []).map((e) => (e.cle === "fiche" ? { ...e, detail: libelleStatutSalarie(e.detail) } : e));
 }
 
 export function texteAvancement({ faites, total }) {
@@ -79,4 +85,13 @@ export function recapConstat(choisis, total) {
   if (choisis === 0) return "Cochez au moins un matériel à constater non restitué.";
   if (choisis === total) return "Tous les matériels étant traités, le salarié passera automatiquement au statut Sorti avec réserve.";
   return "Il restera du matériel affecté à ce salarié.";
+}
+
+// Salarie a preselectionner dans la feuille « Nouvelle remise » depuis le lien ?user= (page Besoins, parcours d'arrivee) :
+// un identifiant entier, parmi les salaries que l'appelant voit (GET /users, deja borne a sa portee par le serveur).
+// Sinon null : le parametre est ignore sans message.
+export function salariePreselectionne(param, salaries = []) {
+  if (typeof param !== "string" || !/^[1-9][0-9]{0,15}$/.test(param)) return null;
+  const trouve = (Array.isArray(salaries) ? salaries : []).find((u) => String(u.id) === param);
+  return trouve ? String(trouve.id) : null;
 }

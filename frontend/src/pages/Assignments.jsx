@@ -30,7 +30,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { champsCharte, documentRemise, libelleBesoin, libelleCharte, peutSigner } from "../cycle.js";
+import { champsCharte, documentRemise, libelleBesoin, libelleCharte, peutSigner, salariePreselectionne } from "../cycle.js";
 import { formaterDateHeure } from "../format.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
@@ -76,8 +76,16 @@ export default function Assignments() {
   };
   const fermer = () => { setFeuilleOuverte(false); setErrFeuille(null); };
 
+  // ?user= est lu une fois les salaries charges, et une seule fois par valeur : recharger la liste apres une creation ne
+  // rouvre pas la feuille. Un identifiant invalide ou hors de la portee de l'appelant est ignore sans message.
   const userParam = params.get("user");
-  useEffect(() => { if (userParam && writable) ouvrir(userParam); }, [userParam, writable]);
+  const paramLu = useRef(null);
+  useEffect(() => {
+    if (!writable || items === null || !userParam || paramLu.current === userParam) return;
+    paramLu.current = userParam;
+    const id = salariePreselectionne(userParam, users);
+    if (id) ouvrir(id);
+  }, [userParam, writable, items, users]);
 
   const userName = (id) => {
     const u = users.find((x) => x.id === id);
