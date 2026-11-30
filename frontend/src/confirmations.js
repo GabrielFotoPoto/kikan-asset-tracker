@@ -43,6 +43,19 @@ const BOUTONS = {
   "acces.attribuer": "Valider et enregistrer l'accès",
   "retraits_acces.retirer": "Valider et retirer l'accès",
   "echeances.reporter": "Valider et reporter l'échéance",
+  "application_creation.creer": "Valider et créer l'application",
+  "application_modification.modifier": "Valider et modifier l'application",
+  "application_suppression.supprimer": "Valider et supprimer l'application",
+  "nature_creation.creer": "Valider et créer la nature",
+  "nature_modification.modifier": "Valider et modifier la nature",
+  "parametres_tickets.modifier": "Valider et enregistrer les paramètres",
+  "liste_creation.creer": "Valider et ajouter au référentiel",
+  "liste_modification.modifier": "Valider et modifier le référentiel",
+  "liste_suppression.supprimer": "Valider et supprimer du référentiel",
+  "categorie_gammes.modifier": "Valider et enregistrer les gammes",
+  "fusion_catalogue.fusionner": "Valider et fusionner le catalogue",
+  "cout_remplacement.enregistrer": "Valider et enregistrer le coût",
+  "cout_suppression.supprimer": "Valider et supprimer le coût",
 };
 
 export function libelleBouton(operation) {
@@ -158,6 +171,10 @@ export function empreinteLisible(hex) {
   return String(hex || "").replace(/(.{4})(?=.)/g, "$1 ");
 }
 
+const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
+  "nature_creation", "nature_modification", "parametres_tickets", "liste_creation", "liste_modification",
+  "liste_suppression", "categorie_gammes", "fusion_catalogue", "cout_remplacement", "cout_suppression"]);
+
 // Lien vers l'element ecrit (aucune donnee personnelle dans l'adresse : seulement l'identifiant Kikan).
 export function lienReference(operation, reference) {
   if (!reference) return null;
@@ -169,18 +186,28 @@ export function lienReference(operation, reference) {
   if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: "Ouvrir la page Remises" };
   if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: "Ouvrir la page Accès" };
   if (operation === "echeances.reporter") return { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" };
+  const genre = String(operation || "").split(".")[0];
+  if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
 }
 
 const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", corrections: "Fiche salarié", besoins: "Besoin",
   statuts: "Statut du besoin", departs: "Départ", clotures: "Départ", remises: "Remise",
-  non_restitutions: "Non-restitution", acces: "Accès applicatif", retraits_acces: "Accès applicatif", echeances: "Échéance" };
-const RESULTATS = { cree: "créé", modifie: "modifié", lie: "lié", inchange: "inchangé" };
-// Accord du participe avec un objet feminin (une arrivee, une fiche, une remise).
-const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions"]);
+  non_restitutions: "Non-restitution", acces: "Accès applicatif", retraits_acces: "Accès applicatif", echeances: "Échéance",
+  application_creation: "Application", application_modification: "Application", application_suppression: "Application",
+  nature_creation: "Nature de ticket", nature_modification: "Nature de ticket", parametres_tickets: "Paramètres des tickets",
+  liste_creation: "Élément de référentiel", liste_modification: "Élément de référentiel",
+  liste_suppression: "Élément de référentiel", categorie_gammes: "Gammes de la catégorie",
+  fusion_catalogue: "Catalogue matériel", cout_remplacement: "Coût de remplacement", cout_suppression: "Coût de remplacement" };
+const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
+// Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
+const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
+  "application_creation", "application_modification", "application_suppression",
+  "nature_creation", "nature_modification"]);
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
 const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "retraits_acces.retirer": "Accès applicatif retiré",
-  "echeances.reporter": "Échéance reportée" };
+  "echeances.reporter": "Échéance reportée", "parametres_tickets.modifier": "Paramètres des tickets enregistrés",
+  "categorie_gammes.modifier": "Gammes enregistrées", "fusion_catalogue.fusionner": "Catalogue matériel fusionné" };
 
 export function texteRecu(operation, resultat, reference) {
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;

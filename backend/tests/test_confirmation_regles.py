@@ -139,8 +139,25 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/remises"), ("POST", "/v1/remises/{remise_id}/non-restitution"),
                                    ("POST", "/v1/users/{id_externe}/applications"),
                                    ("DELETE", "/v1/acces-applicatifs/{acces_id}"),
-                                   ("POST", "/v1/assets/{id_externe}/report-echeance")}
-    assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
+                                   ("POST", "/v1/assets/{id_externe}/report-echeance"),
+                                   ("POST", "/v1/applications"), ("PUT", "/v1/applications/{application_id}"),
+                                   ("DELETE", "/v1/applications/{application_id}"),
+                                   ("POST", "/v1/tickets/natures"),
+                                   ("PUT", "/v1/tickets/natures/{nature_id}"),
+                                   ("PUT", "/v1/parametres/tickets"),
+                                   ("POST", "/v1/parametres/types"), ("PUT", "/v1/parametres/types/{item_id}"),
+                                   ("DELETE", "/v1/parametres/types/{item_id}"),
+                                   ("POST", "/v1/parametres/services"), ("PUT", "/v1/parametres/services/{item_id}"),
+                                   ("DELETE", "/v1/parametres/services/{item_id}"),
+                                   ("POST", "/v1/parametres/categories-besoin"),
+                                   ("PUT", "/v1/parametres/categories-besoin/{item_id}"),
+                                   ("DELETE", "/v1/parametres/categories-besoin/{item_id}"),
+                                   ("PUT", "/v1/parametres/categories-besoin/{item_id}/gammes"),
+                                   ("POST", "/v1/parametres/marques/fusion"),
+                                   ("POST", "/v1/parametres/modeles/fusion"),
+                                   ("PUT", "/v1/parametres/couts"),
+                                   ("DELETE", "/v1/parametres/couts/{cout_id}")}
+    assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
 
 # --- Empreinte ---
@@ -186,7 +203,13 @@ def test_chaque_operation_a_un_libelle():
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
                                  "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer",
                                  "clotures.depart", "remises.creer", "non_restitutions.constater", "acces.attribuer",
-                                 "retraits_acces.retirer", "echeances.reporter"}
+                                 "retraits_acces.retirer", "echeances.reporter",
+                                 "application_creation.creer", "application_modification.modifier",
+                                 "application_suppression.supprimer",
+                                 "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
+                                 "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
+                                 "categorie_gammes.modifier", "fusion_catalogue.fusionner",
+                                 "cout_remplacement.enregistrer", "cout_suppression.supprimer"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

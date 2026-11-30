@@ -21,20 +21,21 @@ Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : 
 100 elements au plus, simulation avec ?dry_run=1. Voir docs/API.md.
 """
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, arrivees, attachments as att_svc, besoins_api,
                confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service, echeance_api,
-               echeance_regles, integration, postes, postes_demandes, referentiels, remise_api, remise_regles, remise_service,
-               resultats,
-               tickets as tickets_svc)
+               echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service, postes, postes_demandes,
+               referentiels, remise_api, remise_regles, remise_service, resultats, tickets as tickets_svc)
 from ..accents import replier, sql_replier
+from ..asset_catalog import AssetCatalog
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
@@ -42,7 +43,8 @@ from ..auth import client_ip
 from ..besoins_regles import OUVERTS
 from ..db import get_session
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
-                      EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User)
+                      CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
+                      TicketNature, User)
 from .arrivee import parcours_arrivee
 from .parcours import parcours_depart_salarie
 
@@ -51,7 +53,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.12.0"
+API_V1_VERSION = "1.13.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -2066,3 +2068,666 @@ def upload_ticket_attachment_v1(
     session.add(locked)
     session.commit()
     return {"id": att.id, "nom": att.display_name, "mime_type": att.mime_type, "taille": att.size_bytes, "cree_le": att.cree_le}
+
+
+# --- Parametrage et catalogues (lot 1a, partie 1) ---
+
+ADMIN_PARAMETRAGE = ("Reserve a l'informatique (portee globale), avec un jeton assistant seulement "
+                     "(?dry_run=true puis validation humaine) ; un jeton outil recoit 403.")
+LECTURE_PARAMETRAGE = DROIT_INSUFFISANT + " ; ou jeton a portee limitee (portee globale requise)"
+ECRITURE_PARAMETRAGE = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+
+
+def _exiger_portee_globale(auth: ApiAuth) -> None:
+    if not auth.scope.globale:
+        raise HTTPException(403, parametrage_regles.PORTEE_GLOBALE_REQUISE)
+
+
+class ApplicationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nom: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    entite_code: str | None = Field(default=None, max_length=100)
+    actif: bool = True
+
+
+class ApplicationModificationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nom: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    entite_code: str | None = Field(default=None, max_length=100)
+    actif: bool | None = None
+
+
+class ApplicationEcriteOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int | None = None
+    nom: str
+    description: str | None = None
+    entite_code: str | None = None
+    actif: bool
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ApplicationSupprimeeOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int
+    nom: str
+    entite_code: str | None = None
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class NatureCreationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=2, max_length=50)
+    libelle: str = Field(min_length=1, max_length=100)
+    signale_securite: bool = False
+    actif: bool = True
+    ordre: int = Field(default=100, ge=0, le=9999)
+
+
+class NatureModificationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str | None = Field(default=None, min_length=1, max_length=100)
+    signale_securite: bool | None = None
+    actif: bool | None = None
+    ordre: int | None = Field(default=None, ge=0, le=9999)
+
+
+class NatureEcriteOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int | None = None
+    code: str
+    libelle: str
+    signale_securite: bool
+    actif: bool
+    ordre: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ParametresTicketsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cloture_auto_jours: int = Field(ge=0, le=tickets_svc.CLOTURE_AUTO_MAX)
+    delais_cibles_heures: dict[str, int]
+    pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
+    pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO,
+                                              le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+
+
+class ParametresTicketsOut(BaseModel):
+    cloture_auto_jours: int
+    delais_cibles_heures: dict[str, int]
+    pj_taille_max_mio: int
+    pj_plafond_global_mio: int
+
+
+class ParametresTicketsEcritsOut(ParametresTicketsOut):
+    simulation: bool
+    resultat: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ListeElementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nom: str = Field(min_length=1, max_length=100)
+    actif: bool = True
+
+
+class ListeElementEcritOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int | None = None
+    nom: str
+    actif: bool
+    utilise: int
+    mis_a_jour: int = 0
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ListeElementSupprimeOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int
+    nom: str
+    couts_supprimes: int = 0
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class GammesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    gammes: list[str] = Field(default_factory=list, max_length=10)
+
+
+class GammesEcritesOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int
+    nom: str
+    gammes: list[str]
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class CatalogueGroupeOut(BaseModel):
+    nom: str
+    count: int
+
+
+SourceFusion = Annotated[str, StringConstraints(min_length=1, max_length=100)]
+
+
+class FusionMarquesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sources: list[SourceFusion] = Field(min_length=1, max_length=200)
+    cible: str = Field(min_length=1, max_length=100)
+
+
+class FusionModelesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    marque: str = Field(min_length=1, max_length=100)
+    sources: list[SourceFusion] = Field(min_length=1, max_length=200)
+    cible: str = Field(min_length=1, max_length=100)
+
+
+class FusionOut(BaseModel):
+    simulation: bool
+    resultat: str
+    catalogue: Literal["marques", "modeles"]
+    marque: str | None = None
+    sources: list[str]
+    cible: str
+    materiels: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class CoutRemplacementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: str = Field(min_length=1, max_length=100)
+    marque: str | None = Field(default=None, max_length=100)
+    modele: str | None = Field(default=None, max_length=100)
+    montant: Decimal = Field(ge=0, le=Decimal("1000000"), max_digits=9, decimal_places=2)
+
+
+class CoutRemplacementOut(BaseModel):
+    id: int
+    type: str
+    marque: str | None = None
+    modele: str | None = None
+    montant: float
+    utilise: int
+
+
+class CoutRemplacementEcritOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int | None = None
+    type: str
+    marque: str | None = None
+    modele: str | None = None
+    montant: float
+    utilise: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class CoutRemplacementSupprimeOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int
+    type: str
+    marque: str | None = None
+    modele: str | None = None
+    montant: float
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/materiel/catalogue/marques", response_model=list[str],
+            summary="Marques distinctes du materiel visible dans le perimetre",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_lecture"))
+def catalogue_marques_v1(q: str | None = Query(default=None, max_length=100),
+                         limit: int = Query(default=20, ge=1, le=50),
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("assets_lecture")
+    return [i["nom"] for i in AssetCatalog(session, auth.scope).suggest_marques(q, limit)]
+
+
+@router.get("/materiel/catalogue/modeles", response_model=list[str],
+            summary="Modeles distincts du materiel visible dans le perimetre (filtre marque facultatif)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_lecture"))
+def catalogue_modeles_v1(marque: str | None = Query(default=None, max_length=100),
+                         type: str | None = Query(default=None, max_length=100),
+                         q: str | None = Query(default=None, max_length=100),
+                         limit: int = Query(default=20, ge=1, le=50),
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("assets_lecture")
+    return [i["nom"] for i in AssetCatalog(session, auth.scope).suggest_modeles(marque, type, q, limit)]
+
+
+@router.post("/applications", response_model=ApplicationEcriteOut, response_model_exclude_unset=True,
+             summary="Creer une application au catalogue",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 409: "Application deja presente dans cette portee",
+                                 422: "Donnees invalides ou entite inconnue", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_ecriture"))
+def creer_application_v1(request: Request, data: ApplicationIn, dry_run: bool = False,
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "application_creation", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.creer_application(session, auth.scope, item, profil=profil), dry_run)
+    audit(auth.actor, "api_application_creation_simulation" if dry_run else "api_application_creation",
+          target=None if dry_run else f"applications/{resultat['id']}", ip=client_ip(request),
+          detail=f"{resultat['nom']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+               "nom": resultat["nom"], "description": resultat["description"], "entite_code": resultat["entite_code"],
+               "actif": resultat["actif"]}
+    if auth.assistant:
+        contenu = {"nom": resultat["nom"], "description": resultat["description"], "entite_code": resultat["entite_code"],
+                   "actif": resultat["actif"]}
+        reponse["confirmation"] = _proposer(session, auth, "application_creation", contenu, resultats.CREE, None,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.put("/applications/{application_id}", response_model=ApplicationEcriteOut, response_model_exclude_unset=True,
+            summary="Modifier une application du catalogue (les champs omis sont conserves)",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                409: "Application deja presente dans cette portee",
+                                422: "Donnees invalides ou entite inconnue", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_application_v1(request: Request, data: ApplicationModificationIn,
+                            application_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "application_modification", data.model_dump(exclude_unset=True))
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.modifier_application(
+        session, auth.scope, application_id, item, profil=profil), dry_run)
+    audit(auth.actor, "api_application_modification_simulation" if dry_run else "api_application_modification",
+          target=f"applications/{application_id}", ip=client_ip(request), detail=f"{resultat['nom']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": application_id,
+               "nom": resultat["nom"], "description": resultat["description"], "entite_code": resultat["entite_code"],
+               "actif": resultat["actif"]}
+    if auth.assistant:
+        contenu = {"application_id": application_id, "nom_precedent": resultat["nom_precedent"], "nom": resultat["nom"],
+                   "description_precedente": resultat["description_precedente"], "description": resultat["description"],
+                   "entite_code_precedent": resultat["entite_code_precedent"], "entite_code": resultat["entite_code"],
+                   "actif_precedent": resultat["actif_precedent"], "actif": resultat["actif"]}
+        reponse["confirmation"] = _proposer(session, auth, "application_modification", contenu, resultats.MODIFIE,
+                                            application_id, resultat["etat"])
+    return reponse
+
+
+@router.delete("/applications/{application_id}", response_model=ApplicationSupprimeeOut, response_model_exclude_unset=True,
+               summary="Supprimer une application du catalogue (seulement si aucun acces n'y est attribue)",
+               description=ADMIN_PARAMETRAGE,
+               responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                   409: "Des acces sont encore attribues a cette application", 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("parametrage_suppression"))
+def supprimer_application_v1(request: Request, application_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_suppression")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.supprimer_application(
+        session, auth.scope, application_id, profil=profil), dry_run)
+    audit(auth.actor, "api_application_suppression_simulation" if dry_run else "api_application_suppression",
+          target=f"applications/{application_id}", ip=client_ip(request), detail=f"{resultat['nom']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": application_id,
+               "nom": resultat["nom"], "entite_code": resultat["entite_code"]}
+    if auth.assistant:
+        contenu = {"application_id": application_id, "nom": resultat["nom"], "entite_code": resultat["entite_code"]}
+        reponse["confirmation"] = _proposer(session, auth, "application_suppression", contenu, resultats.SUPPRIME,
+                                            application_id, resultat["etat"])
+    return reponse
+
+
+@router.post("/tickets/natures", response_model=NatureEcriteOut, response_model_exclude_unset=True,
+             summary="Creer une nature de ticket",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 409: "Code de nature deja present",
+                                 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_ecriture"))
+def creer_nature_ticket_v1(request: Request, data: NatureCreationIn, dry_run: bool = False,
+                           auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "nature_creation", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.creer_nature_ticket(session, auth.scope, item, profil=profil), dry_run)
+    audit(auth.actor, "api_nature_ticket_creation_simulation" if dry_run else "api_nature_ticket_creation",
+          target=None if dry_run else f"natures_ticket/{resultat['id']}", ip=client_ip(request),
+          detail=f"{resultat['code']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+               "code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
+               "actif": resultat["actif"], "ordre": resultat["ordre"]}
+    if auth.assistant:
+        contenu = {"code": resultat["code"], "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
+                   "actif": resultat["actif"], "ordre": resultat["ordre"]}
+        reponse["confirmation"] = _proposer(session, auth, "nature_creation", contenu, resultats.CREE, None, resultat["etat"])
+    return reponse
+
+
+@router.put("/tickets/natures/{nature_id}", response_model=NatureEcriteOut, response_model_exclude_unset=True,
+            summary="Modifier une nature de ticket",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE, 422: "Donnees invalides",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_nature_ticket_v1(request: Request, data: NatureModificationIn,
+                              nature_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "nature_modification", data.model_dump(exclude_unset=True))
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.modifier_nature_ticket(
+        session, auth.scope, nature_id, item, profil=profil), dry_run)
+    audit(auth.actor, "api_nature_ticket_modification_simulation" if dry_run else "api_nature_ticket_modification",
+          target=f"natures_ticket/{nature_id}", ip=client_ip(request), detail=f"{resultat['code']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": nature_id, "code": resultat["code"],
+               "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
+               "actif": resultat["actif"], "ordre": resultat["ordre"]}
+    if auth.assistant:
+        contenu = {"nature_id": nature_id, "code": resultat["code"], "libelle_precedent": resultat["libelle_precedent"],
+                   "libelle": resultat["libelle"], "signale_securite": resultat["signale_securite"],
+                   "actif": resultat["actif"], "ordre": resultat["ordre"]}
+        reponse["confirmation"] = _proposer(session, auth, "nature_modification", contenu, resultats.MODIFIE, nature_id,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/tickets", response_model=ParametresTicketsOut,
+            summary="Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lire_parametres_tickets_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return tickets_svc.charger_parametres(session)
+
+
+@router.put("/parametres/tickets", response_model=ParametresTicketsEcritsOut, response_model_exclude_unset=True,
+            summary="Modifier les parametres globaux des tickets",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametre hors bornes", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_parametres_tickets_v1(request: Request, data: ParametresTicketsIn, dry_run: bool = False,
+                                   auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = data.model_dump()
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.modifier_parametres_tickets(
+        session, auth.scope, item, profil=profil), dry_run)
+    audit(auth.actor, "api_parametres_tickets_simulation" if dry_run else "api_parametres_tickets",
+          target="parametres/tickets", ip=client_ip(request),
+          detail=f"cloture_auto={resultat['cloture_auto_jours']}j" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"],
+               "cloture_auto_jours": resultat["cloture_auto_jours"],
+               "delais_cibles_heures": resultat["delais_cibles_heures"],
+               "pj_taille_max_mio": resultat["pj_taille_max_mio"],
+               "pj_plafond_global_mio": resultat["pj_plafond_global_mio"]}
+    if auth.assistant:
+        contenu = {"cloture_auto_jours": resultat["cloture_auto_jours"],
+                   "delais_cibles_heures": resultat["delais_cibles_heures"],
+                   "pj_taille_max_mio": resultat["pj_taille_max_mio"],
+                   "pj_plafond_global_mio": resultat["pj_plafond_global_mio"]}
+        reponse["confirmation"] = _proposer(session, auth, "parametres_tickets", contenu, resultats.MODIFIE, 0,
+                                            resultat["etat"])
+    return reponse
+
+
+def _enregistrer_liste_v1(kind: str, singulier: str, pluriel: str) -> None:
+    slug = kind.replace("-", "_")
+
+    @router.post(f"/parametres/{kind}", response_model=ListeElementEcritOut, response_model_exclude_unset=True,
+                 summary=f"Ajouter un element au referentiel {pluriel}",
+                 description=ADMIN_PARAMETRAGE,
+                 responses=_erreurs({403: ECRITURE_PARAMETRAGE, 409: "Element deja present",
+                                     422: "Nom invalide", 429: TROP_EN_ATTENTE}),
+                 openapi_extra=_droit("parametrage_ecriture"), name=f"creer_{slug}_v1")
+    def _creer(request: Request, data: ListeElementIn, dry_run: bool = False,
+               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+        auth.need("parametrage_ecriture")
+        _refuser_assistant_hors_simulation(auth, dry_run)
+        item = _normaliser_assistant(session, auth, "liste_creation", data.model_dump())
+        profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+        resultat = _appliquer(session, lambda: parametrage_api.creer_liste(session, auth.scope, kind, item, profil=profil), dry_run)
+        audit(auth.actor, f"api_parametrage_{slug}_creation_simulation" if dry_run else f"api_parametrage_{slug}_creation",
+              target=None if dry_run else f"{kind}/{resultat['id']}", ip=client_ip(request),
+              detail=f"{resultat['nom']}" + _pour(auth))
+        reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+                   "nom": resultat["nom"], "actif": resultat["actif"], "utilise": resultat["utilise"], "mis_a_jour": 0}
+        if auth.assistant:
+            contenu = {"liste": kind, "nom": resultat["nom"], "actif": resultat["actif"]}
+            reponse["confirmation"] = _proposer(session, auth, "liste_creation", contenu, resultats.CREE, None, resultat["etat"])
+        return reponse
+
+    @router.put(f"/parametres/{kind}/{{item_id}}", response_model=ListeElementEcritOut, response_model_exclude_unset=True,
+                summary=f"Modifier ou renommer un {singulier} (renommage en cascade)",
+                description=ADMIN_PARAMETRAGE,
+                responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE, 409: "Nom deja present",
+                                    422: "Nom invalide", 429: TROP_EN_ATTENTE}),
+                openapi_extra=_droit("parametrage_ecriture"), name=f"modifier_{slug}_v1")
+    def _modifier(request: Request, data: ListeElementIn, item_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                  auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+        auth.need("parametrage_ecriture")
+        _refuser_assistant_hors_simulation(auth, dry_run)
+        item = _normaliser_assistant(session, auth, "liste_modification", data.model_dump())
+        profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+        resultat = _appliquer(session, lambda: parametrage_api.modifier_liste(
+            session, auth.scope, kind, item_id, item, profil=profil), dry_run)
+        audit(auth.actor, f"api_parametrage_{slug}_modification_simulation" if dry_run else f"api_parametrage_{slug}_modification",
+              target=f"{kind}/{item_id}", ip=client_ip(request),
+              detail=f"{resultat['nom_precedent']} -> {resultat['nom']}, maj={resultat['mis_a_jour']}" + _pour(auth))
+        reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": item_id, "nom": resultat["nom"],
+                   "actif": resultat["actif"], "utilise": resultat["utilise"], "mis_a_jour": resultat["mis_a_jour"]}
+        if auth.assistant:
+            contenu = {"liste": kind, "item_id": item_id, "nom_precedent": resultat["nom_precedent"], "nom": resultat["nom"],
+                       "actif_precedent": resultat["actif_precedent"], "actif": resultat["actif"],
+                       "mis_a_jour": resultat["mis_a_jour"]}
+            reponse["confirmation"] = _proposer(session, auth, "liste_modification", contenu, resultats.MODIFIE, item_id,
+                                                resultat["etat"])
+        return reponse
+
+    @router.delete(f"/parametres/{kind}/{{item_id}}", response_model=ListeElementSupprimeOut, response_model_exclude_unset=True,
+                   summary=f"Supprimer un {singulier} non utilise",
+                   description=ADMIN_PARAMETRAGE,
+                   responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                       409: "Element encore utilise : desactivez-le plutot", 429: TROP_EN_ATTENTE}),
+                   openapi_extra=_droit("parametrage_suppression"), name=f"supprimer_{slug}_v1")
+    def _supprimer(request: Request, item_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                   auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+        auth.need("parametrage_suppression")
+        _refuser_assistant_hors_simulation(auth, dry_run)
+        profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+        resultat = _appliquer(session, lambda: parametrage_api.supprimer_liste(
+            session, auth.scope, kind, item_id, profil=profil), dry_run)
+        audit(auth.actor, f"api_parametrage_{slug}_suppression_simulation" if dry_run else f"api_parametrage_{slug}_suppression",
+              target=f"{kind}/{item_id}", ip=client_ip(request),
+              detail=f"{resultat['nom']}" + (f", couts_supprimes={resultat['couts_supprimes']}" if kind == "types" else "")
+              + _pour(auth))
+        reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": item_id, "nom": resultat["nom"],
+                   "couts_supprimes": resultat["couts_supprimes"]}
+        if auth.assistant:
+            contenu = {"liste": kind, "item_id": item_id, "nom": resultat["nom"],
+                       "couts_supprimes": resultat["couts_supprimes"] if kind == "types" else None}
+            reponse["confirmation"] = _proposer(session, auth, "liste_suppression", contenu, resultats.SUPPRIME, item_id,
+                                                resultat["etat"])
+        return reponse
+
+
+_enregistrer_liste_v1("types", "type de materiel", "types de materiel")
+_enregistrer_liste_v1("services", "service", "services")
+_enregistrer_liste_v1("categories-besoin", "categorie de besoin", "categories de besoin")
+
+
+@router.put("/parametres/categories-besoin/{item_id}/gammes", response_model=GammesEcritesOut,
+            response_model_exclude_unset=True,
+            summary="Definir les gammes proposees pour une categorie de besoin",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE, 422: "Gamme invalide",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def definir_gammes_v1(request: Request, data: GammesIn, item_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "categorie_gammes", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.definir_gammes(
+        session, auth.scope, item_id, item["gammes"], profil=profil), dry_run)
+    audit(auth.actor, "api_categorie_gammes_simulation" if dry_run else "api_categorie_gammes",
+          target=f"categories-besoin/{item_id}", ip=client_ip(request),
+          detail=f"{len(resultat['gammes'])} gamme(s)" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": item_id,
+               "nom": resultat["nom"], "gammes": resultat["gammes"]}
+    if auth.assistant:
+        contenu = {"item_id": item_id, "nom": resultat["nom"], "gammes_precedentes": resultat["gammes_precedentes"],
+                   "gammes": resultat["gammes"]}
+        reponse["confirmation"] = _proposer(session, auth, "categorie_gammes", contenu, resultats.MODIFIE, item_id,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/marques", response_model=list[CatalogueGroupeOut],
+            summary="Lister les marques du parc et le nombre de materiels associes (portee globale)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lister_marques_param_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return parametrage_service.groupes_catalogue(session, Asset.marque)
+
+
+@router.post("/parametres/marques/fusion", response_model=FusionOut, response_model_exclude_unset=True,
+             summary="Fusionner des marques du catalogue materiel vers une marque cible (irreversible)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametres de fusion invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_fusion"))
+def fusionner_marques_v1(request: Request, data: FusionMarquesIn, dry_run: bool = False,
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_fusion")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "fusion_catalogue", {**data.model_dump(), "catalogue": "marques", "marque": None})
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.fusionner_catalogue(
+        session, auth.scope, "marques", item, profil=profil), dry_run)
+    audit(auth.actor, "api_fusion_marques_simulation" if dry_run else "api_fusion_marques",
+          target="catalogue/marques", ip=client_ip(request),
+          detail=f"{len(resultat['sources'])} source(s) -> {resultat['cible']}, {resultat['materiels']} materiel(s)" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "catalogue": "marques", "marque": None,
+               "sources": resultat["sources"], "cible": resultat["cible"], "materiels": resultat["materiels"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {"catalogue": "marques", "marque": None, "sources": resultat["sources"], "cible": resultat["cible"],
+                   "materiels": resultat["materiels"]}
+        reponse["confirmation"] = _proposer(session, auth, "fusion_catalogue", contenu, resultats.MODIFIE, 0, resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/modeles", response_model=list[CatalogueGroupeOut],
+            summary="Lister les modeles d'une marque et le nombre de materiels associes (portee globale)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lister_modeles_param_v1(marque: str = Query(..., min_length=1, max_length=100),
+                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    return parametrage_service.groupes_catalogue(session, Asset.modele, Asset.marque == marque)
+
+
+@router.post("/parametres/modeles/fusion", response_model=FusionOut, response_model_exclude_unset=True,
+             summary="Fusionner des modeles d'une marque vers un modele cible (irreversible)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 422: "Parametres de fusion invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_fusion"))
+def fusionner_modeles_v1(request: Request, data: FusionModelesIn, dry_run: bool = False,
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_fusion")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "fusion_catalogue", {**data.model_dump(), "catalogue": "modeles"})
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.fusionner_catalogue(
+        session, auth.scope, "modeles", item, profil=profil), dry_run)
+    audit(auth.actor, "api_fusion_modeles_simulation" if dry_run else "api_fusion_modeles",
+          target="catalogue/modeles", ip=client_ip(request),
+          detail=f"{resultat['marque']}: {len(resultat['sources'])} source(s) -> {resultat['cible']}, "
+                 f"{resultat['materiels']} materiel(s)" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "catalogue": "modeles",
+               "marque": resultat["marque"], "sources": resultat["sources"], "cible": resultat["cible"],
+               "materiels": resultat["materiels"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {"catalogue": "modeles", "marque": resultat["marque"], "sources": resultat["sources"],
+                   "cible": resultat["cible"], "materiels": resultat["materiels"]}
+        reponse["confirmation"] = _proposer(session, auth, "fusion_catalogue", contenu, resultats.MODIFIE, 0, resultat["etat"])
+    return reponse
+
+
+@router.get("/parametres/couts", response_model=list[CoutRemplacementOut],
+            summary="Lister les couts de remplacement estimes (portee globale)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
+def lister_couts_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_lecture")
+    _exiger_portee_globale(auth)
+    rows = session.exec(select(CoutRemplacement)).all()
+    rows.sort(key=lambda c: (c.type.lower(), (c.marque or "").lower(), (c.modele or "").lower()))
+    return [parametrage_service.cout_sortie(session, c) for c in rows]
+
+
+@router.put("/parametres/couts", response_model=CoutRemplacementEcritOut, response_model_exclude_unset=True,
+            summary="Creer ou mettre a jour un cout de remplacement estime (par type, ou type + marque + modele)",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 409: "Cout deja present (conflit concurrent)",
+                                422: "Type inconnu, montant invalide ou couple marque/modele incomplet",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def enregistrer_cout_v1(request: Request, data: CoutRemplacementIn, dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "cout_remplacement", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.enregistrer_cout(
+        session, auth.scope, item, profil=profil, acteur=auth.actor), dry_run)
+    cree = resultat["resultat"] == resultats.CREE
+    audit(auth.actor, "api_cout_remplacement_simulation" if dry_run else "api_cout_remplacement",
+          target=None if dry_run and cree else f"couts/{resultat['id']}", ip=client_ip(request),
+          detail=f"{resultat['type']}, {resultat['montant']} EUR" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run and cree else resultat["id"],
+               "type": resultat["type"], "marque": resultat["marque"], "modele": resultat["modele"],
+               "montant": resultat["montant"], "utilise": resultat["utilise"]}
+    if auth.assistant:
+        contenu = {"type": resultat["type"], "marque": resultat["marque"], "modele": resultat["modele"],
+                   "montant": f"{resultat['montant']:.2f}"}
+        reponse["confirmation"] = _proposer(
+            session, auth, "cout_remplacement", contenu,
+            resultats.CREE if resultat["resultat"] == resultats.CREE else resultats.MODIFIE,
+            None if cree else resultat["id"], resultat["etat"],
+        )
+    return reponse
+
+
+@router.delete("/parametres/couts/{cout_id}", response_model=CoutRemplacementSupprimeOut, response_model_exclude_unset=True,
+               summary="Supprimer un cout de remplacement estime",
+               description=ADMIN_PARAMETRAGE,
+               responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("parametrage_suppression"))
+def supprimer_cout_v1(request: Request, cout_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_suppression")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: parametrage_api.supprimer_cout(session, auth.scope, cout_id, profil=profil), dry_run)
+    audit(auth.actor, "api_cout_remplacement_suppression_simulation" if dry_run else "api_cout_remplacement_suppression",
+          target=f"couts/{cout_id}", ip=client_ip(request), detail=f"{resultat['type']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": cout_id, "type": resultat["type"],
+               "marque": resultat["marque"], "modele": resultat["modele"], "montant": resultat["montant"]}
+    if auth.assistant:
+        contenu = {"cout_id": cout_id, "type": resultat["type"], "marque": resultat["marque"], "modele": resultat["modele"],
+                   "montant": resultat["montant"]}
+        reponse["confirmation"] = _proposer(session, auth, "cout_suppression", contenu, resultats.SUPPRIME, cout_id,
+                                            resultat["etat"])
+    return reponse
+

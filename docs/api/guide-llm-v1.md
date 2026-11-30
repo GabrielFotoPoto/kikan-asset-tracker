@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.12.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.13.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -23,12 +23,15 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
 - Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. Droits et perimetre = ceux du jeton ET de cette personne. Ses `id_externe` lui sont propres (ceux d'un collegue ou d'un autre systeme n'y existent pas : retrouver la fiche par matricule, e-mail ou numero de serie). Demande de poste : faite pour cette personne, relue seulement par elle, 10 en attente au plus (429).
 - Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. `PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}`, `POST /v1/arrivees`, `POST /v1/besoins`, `POST /v1/besoins/{id}/statut`, `POST /v1/users/{id_externe}/depart`, `POST /v1/users/{id_externe}/depart/cloture`, `POST /v1/remises`, `POST /v1/remises/{id}/non-restitution`, `POST /v1/users/{id_externe}/applications`, `DELETE /v1/acces-applicatifs/{id}` ou `POST /v1/assets/{id_externe}/report-echeance` avec `?dry_run=true` renvoie `confirmation` (`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire `GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. Le contenu est normalise avant le recapitulatif (espaces reduits, graphie du referentiel) ; caractere invisible ou de controle = `refuse`. Fiche existante retrouvee : operation `users.lier` (seuls ses champs vides sont completes, une valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).
+- Parametrage (lot 1a) : catalogue materiel en lecture (`GET /v1/materiel/catalogue/{marques,modeles}`, droit assets_lecture) ; parametres globaux en lecture (`GET /v1/parametres/{tickets,marques,modeles,couts}`, droit parametrage_lecture, portee globale). Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, couts, fusions) : informatique uniquement, portee globale, jeton assistant sous validation humaine (droits parametrage_ecriture, parametrage_suppression, parametrage_fusion) ; un jeton outil recoit 403.
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
 
 Entrees (* = requis, =valeur par defaut) :
 - AccesIn : application_id*:int, acces:bool=true, note:str?
+- ApplicationIn : nom*:str, description:str?, entite_code:str?, actif:bool=true
+- ApplicationModificationIn : nom*:str, description:str?, entite_code:str?, actif:bool?
 - ArriveeIn : id_externe*:str, nom*:str, prenom*:str, date_arrivee*:date, matricule:str?, email:str?, service:str?, entite_code:str?, code_poste:str?, acronyme:str?, homonyme:creer?, besoins:[BesoinSouhaiteIn]
 - AssetBatch : items*:[AssetIn]
 - AssetIn : id_externe*:str, type*:str, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?, entite_code:str?, notes:str?
@@ -36,9 +39,17 @@ Entrees (* = requis, =valeur par defaut) :
 - BesoinCreationIn : id_externe*:str, salarie_id_externe*:str, categorie*:str, gamme:str?, quantite:int=1, commentaire:str?, date_souhaitee:date?
 - BesoinSouhaiteIn : categorie*:str, gamme:str?, quantite:int=1, commentaire:str?, date_souhaitee:date?
 - CorrectionIn : nom:str?, prenom:str?, matricule:str?, email:str?, service:str?, entite_code:str?, code_poste:str?, date_arrivee:date?, acronyme:str?, statut:prevu|actif?
+- CoutRemplacementIn : type*:str, marque:str?, modele:str?, montant*:num|str
 - DemandePosteIn : libelle*:str, motif:str?
 - DepartIn : date_sortie*:date
+- FusionMarquesIn : sources*:[str], cible*:str
+- FusionModelesIn : marque*:str, sources*:[str], cible*:str
+- GammesIn : gammes:[str]
+- ListeElementIn : nom*:str, actif:bool=true
+- NatureCreationIn : code*:str, libelle*:str, signale_securite:bool, actif:bool=true, ordre:int=100
+- NatureModificationIn : libelle:str?, signale_securite:bool?, actif:bool?, ordre:int?
 - NonRestitutionIn : materiel_ids*:[int], motif*:perte|vol|refus_de_restituer|salarie_injoignable|autre
+- ParametresTicketsIn : cloture_auto_jours*:int, delais_cibles_heures*:{str:int}, pj_taille_max_mio:int?, pj_plafond_global_mio:int?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
 - ReportEcheanceIn : echeance*:date, motif:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
@@ -52,12 +63,15 @@ Entrees (* = requis, =valeur par defaut) :
 Sorties (tous les champs sont presents ; ? = peut etre null) :
 - AccesEcritOut : simulation:bool, resultat:cree|modifie|inchange, id:int?, id_externe:str, application_id:int, acces:bool, note:str?, acces_precedent:bool?, confirmation:ConfirmationProposeeOut?
 - AccesOut : id:int, application_id:int, application_nom:str?, application_active:bool, acces:bool, note:str?, date_maj:date-time
+- ApplicationEcriteOut : simulation:bool, resultat:str, id:int?, nom:str, description:str?, entite_code:str?, actif:bool, confirmation:ConfirmationProposeeOut?
 - ApplicationOut : id:int, nom:str, description:str?, entite_code:str?, actif:bool
+- ApplicationSupprimeeOut : simulation:bool, resultat:str, id:int, nom:str, entite_code:str?, confirmation:ConfirmationProposeeOut?
 - ArriveeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, statut:str, besoins:[int], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - AssetOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:str, entite_code:str?
 - BesoinCreeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, statut:demande|en_preparation|satisfait|annule, date_souhaitee:date?, confirmation:ConfirmationProposeeOut?
 - BesoinOut : id:int, id_externe:str?, salarie_id_externe:str?, entite_code:str?, categorie:str, gamme:str?, quantite:int, commentaire:str?, date_souhaitee:date?, statut:demande|en_preparation|satisfait|annule, cree_le:date-time, maj_le:date-time
 - BesoinParcoursOut : id:int, categorie:str, gamme:str?, quantite:int, statut:demande|en_preparation|satisfait|annule
+- CatalogueGroupeOut : nom:str, count:int
 - ChampRecapitulatif : champ:str, libelle:str, valeur:str?
 - ClotureOut : simulation:bool, resultat:modifie, id_externe:str, statut:sorti, statut_precedent:en_depart, date_sortie:date?, confirmation:ConfirmationProposeeOut?
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
@@ -65,19 +79,29 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
 - ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
+- CoutRemplacementEcritOut : simulation:bool, resultat:str, id:int?, type:str, marque:str?, modele:str?, montant:num, utilise:int, confirmation:ConfirmationProposeeOut?
+- CoutRemplacementOut : id:int, type:str, marque:str?, modele:str?, montant:num, utilise:int
+- CoutRemplacementSupprimeOut : simulation:bool, resultat:str, id:int, type:str, marque:str?, modele:str?, montant:num, confirmation:ConfirmationProposeeOut?
 - DemandePosteDetailOut : id:int, libelle_propose:str, statut:en_attente|acceptee|refusee, cree_le:date-time, traite_le:date-time?, code_poste:str?, commentaire:str?
 - DemandePosteOut : id:int, statut:en_attente
 - DepartOut : simulation:bool, resultat:modifie|inchange, id_externe:str, statut:en_depart, statut_precedent:str, date_sortie:date, nb_materiels_detenus:int, confirmation:ConfirmationProposeeOut?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
+- FusionOut : simulation:bool, resultat:str, catalogue:marques|modeles, marque:str?, sources:[str], cible:str, materiels:int, confirmation:ConfirmationProposeeOut?
+- GammesEcritesOut : simulation:bool, resultat:str, id:int, nom:str, gammes:[str], confirmation:ConfirmationProposeeOut?
 - JournalParcoursOut : quand:str, texte:str
+- ListeElementEcritOut : simulation:bool, resultat:str, id:int?, nom:str, actif:bool, utilise:int, mis_a_jour:int, confirmation:ConfirmationProposeeOut?
+- ListeElementSupprimeOut : simulation:bool, resultat:str, id:int, nom:str, couts_supprimes:int, confirmation:ConfirmationProposeeOut?
 - LotOut : simulation:bool, resume:{str:int}, resultats:[ResultatElement]
 - MaterielDetenuOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?
 - MaterielRemiseOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, etat:detenu|rendu|non_restitue
 - MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str, usage:outil|assistant
+- NatureEcriteOut : simulation:bool, resultat:str, id:int?, code:str, libelle:str, signale_securite:bool, actif:bool, ordre:int, confirmation:ConfirmationProposeeOut?
 - NatureOut : code:str, libelle:str, signale_securite:bool
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
+- ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
+- ParametresTicketsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
@@ -101,7 +125,10 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 
 - DELETE /v1/acces-applicatifs/{acces_id} | applications_ecriture | ?dry_run:bool=false | 200 RetraitAccesOut | 401 403 404 422 429 503 : Retirer un acces applicatif (la ligne est supprimee). Quel que soit le statut du salarie (un depart se termine par le retrait de ses acces). RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.
 - GET /v1/applications | applications_lecture | ?limit:int=100 (1-500) ?offset:int=0 ?actif:bool? | 200 [ApplicationOut] | 401 403 422 429 503 : Catalogue des applications du perimetre (pagine). Catalogue commun et applications des entites du perimetre, actives ou non. Ordre : nom.
+- POST /v1/applications | parametrage_ecriture | ?dry_run:bool=false ApplicationIn | 200 ApplicationEcriteOut | 401 403 409 422 429 503 : Creer une application au catalogue. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- DELETE /v1/applications/{application_id} | parametrage_suppression | ?dry_run:bool=false | 200 ApplicationSupprimeeOut | 401 403 404 409 422 429 503 : Supprimer une application du catalogue (seulement si aucun acces n'y est attribue). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - GET /v1/applications/{application_id} | applications_lecture | - | 200 ApplicationOut | 401 403 404 422 429 503 : Lire une application du catalogue
+- PUT /v1/applications/{application_id} | parametrage_ecriture | ?dry_run:bool=false ApplicationModificationIn | 200 ApplicationEcriteOut | 401 403 404 409 422 429 503 : Modifier une application du catalogue (les champs omis sont conserves). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - POST /v1/arrivees | arrivees_ecriture | ?dry_run:bool=false ArriveeIn | 200 ArriveeOut | 401 403 409 422 429 503 : Declarer une arrivee : fiche du salarie et besoins de materiel, en une seule operation. Idempotent par id_externe : renvoyer la meme arrivee repond inchange sans rien ecrire. Une personne deja connue n'est jamais liee ici (matricule ou e-mail pris : 409 ; meme nom et prenom dans le perimetre : 409 sauf homonyme = creer). Jeton assistant : ?dry_run=true seulement, puis confirmation.
 - GET /v1/assets | assets_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [AssetOut] | 401 403 422 429 503 : Lister le materiel du perimetre (pagine)
 - POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 503 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe). Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).
@@ -111,7 +138,28 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/besoins | besoins_ecriture | ?dry_run:bool=false BesoinCreationIn | 200 BesoinCreeOut | 401 403 404 409 422 429 503 : Declarer un besoin de materiel pour un salarie du perimetre. Idempotent par id_externe du besoin : le renvoyer repond inchange sans rien ecrire. Le besoin est cree en demande ; une arrivee avec ses besoins passe par POST /v1/arrivees. Jeton assistant : ?dry_run=true seulement, puis confirmation.
 - POST /v1/besoins/{besoin_id}/statut | besoins_statut | ?dry_run:bool=false StatutBesoinIn | 200 StatutBesoinOut | 401 403 404 409 422 429 503 : Changer le statut d'un besoin de materiel. Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne (rh : annuler un besoin encore en demande seulement). satisfait ne resulte que d'une remise (409). Jeton assistant : ?dry_run=true seulement, puis confirmation.
 - GET /v1/confirmations/{confirmation_id} | tout jeton | - | 200 ConfirmationStatutOut | 401 404 422 429 503 : Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic). Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture.
+- GET /v1/materiel/catalogue/marques | assets_lecture | ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Marques distinctes du materiel visible dans le perimetre
+- GET /v1/materiel/catalogue/modeles | assets_lecture | ?marque:str? ?type:str? ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Modeles distincts du materiel visible dans le perimetre (filtre marque facultatif)
 - GET /v1/me | tout jeton | - | 200 MeOut | 401 422 429 503 : Identite, droits et perimetre du jeton
+- POST /v1/parametres/categories-besoin | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel categories de besoin. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- DELETE /v1/parametres/categories-besoin/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un categorie de besoin non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/parametres/categories-besoin/{item_id} | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 404 409 422 429 503 : Modifier ou renommer un categorie de besoin (renommage en cascade). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/parametres/categories-besoin/{item_id}/gammes | parametrage_ecriture | ?dry_run:bool=false GammesIn | 200 GammesEcritesOut | 401 403 404 422 429 503 : Definir les gammes proposees pour une categorie de besoin. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/parametres/couts | parametrage_lecture | - | 200 [CoutRemplacementOut] | 401 403 422 429 503 : Lister les couts de remplacement estimes (portee globale)
+- PUT /v1/parametres/couts | parametrage_ecriture | ?dry_run:bool=false CoutRemplacementIn | 200 CoutRemplacementEcritOut | 401 403 409 422 429 503 : Creer ou mettre a jour un cout de remplacement estime (par type, ou type + marque + modele). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- DELETE /v1/parametres/couts/{cout_id} | parametrage_suppression | ?dry_run:bool=false | 200 CoutRemplacementSupprimeOut | 401 403 404 422 429 503 : Supprimer un cout de remplacement estime. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/parametres/marques | parametrage_lecture | - | 200 [CatalogueGroupeOut] | 401 403 422 429 503 : Lister les marques du parc et le nombre de materiels associes (portee globale)
+- POST /v1/parametres/marques/fusion | parametrage_fusion | ?dry_run:bool=false FusionMarquesIn | 200 FusionOut | 401 403 422 429 503 : Fusionner des marques du catalogue materiel vers une marque cible (irreversible). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/parametres/modeles | parametrage_lecture | ?marque:str | 200 [CatalogueGroupeOut] | 401 403 422 429 503 : Lister les modeles d'une marque et le nombre de materiels associes (portee globale)
+- POST /v1/parametres/modeles/fusion | parametrage_fusion | ?dry_run:bool=false FusionModelesIn | 200 FusionOut | 401 403 422 429 503 : Fusionner des modeles d'une marque vers un modele cible (irreversible). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- POST /v1/parametres/services | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel services. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- DELETE /v1/parametres/services/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un service non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/parametres/services/{item_id} | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 404 409 422 429 503 : Modifier ou renommer un service (renommage en cascade). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/parametres/tickets | parametrage_lecture | - | 200 ParametresTicketsOut | 401 403 422 429 503 : Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)
+- PUT /v1/parametres/tickets | parametrage_ecriture | ?dry_run:bool=false ParametresTicketsIn | 200 ParametresTicketsEcritsOut | 401 403 422 429 503 : Modifier les parametres globaux des tickets. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- POST /v1/parametres/types | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel types de materiel. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- DELETE /v1/parametres/types/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un type de materiel non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/parametres/types/{item_id} | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 404 409 422 429 503 : Modifier ou renommer un type de materiel (renommage en cascade). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - POST /v1/referentiels/postes/demandes | postes_demande | DemandePosteIn | 202 DemandePosteOut | 401 403 409 422 429 503 : Demander l'ajout d'un poste absent du referentiel (la liste ne change qu'apres validation par l'informatique)
 - GET /v1/referentiels/postes/demandes/{demande_id} | postes_demande | - | 200 DemandePosteDetailOut | 401 403 404 422 429 503 : Statut d'une demande d'ajout de poste faite par ce jeton (un jeton n'est pas prevenu : il relit). Jeton assistant : seulement les demandes faites pour la personne qui a delegue la conversation.
 - GET /v1/referentiels/{type} | referentiels_lecture | - | 200 ReferentielOut | 304 401 403 404 422 429 503 : Valeurs autorisees d'un referentiel (actives seulement), a lire avant d'ecrire. Envoyer l'ETag recu dans If-None-Match : 304 sans corps tant que la liste n'a pas change.
@@ -122,6 +170,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/remises/{remise_id}/non-restitution | remises_ecriture | ?dry_run:bool=false NonRestitutionIn | 200 NonRestitutionOut | 401 403 404 409 422 429 503 : Constater la non-restitution de materiel d'une remise (perte, vol, refus...) : definitif. Salarie en depart seulement. Le materiel passe non_restitue ; s'il ne detient plus rien, son depart se cloture (sorti, acces coupe). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.
 - GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 503 : Lister les tickets du perimetre (pagine, filtres)
 - GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 503 : Natures de ticket actives
+- POST /v1/tickets/natures | parametrage_ecriture | ?dry_run:bool=false NatureCreationIn | 200 NatureEcriteOut | 401 403 409 422 429 503 : Creer une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/tickets/natures/{nature_id} | parametrage_ecriture | ?dry_run:bool=false NatureModificationIn | 200 NatureEcriteOut | 401 403 404 422 429 503 : Modifier une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 503 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange.
 - GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 503 : Lire un ticket et ses commentaires
 - POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 503 : Ajouter un commentaire (interne : droit tickets_interne en plus)
@@ -146,7 +196,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - canal (TicketDetailOut, TicketOut) : portail, it, api, email
 - criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
 - niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
-- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter
+- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
 - statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue
