@@ -19,6 +19,7 @@
 
 import { useMemo, useState } from "react";
 import { fold } from "../tableau.js";
+import Bouton from "./charte/Bouton.jsx";
 
 const PAS = 20;
 
@@ -44,22 +45,22 @@ export default function SelectionMateriel({ items, choisis, onBasculer, onVider 
   const montres = trouves.slice(0, limite);
 
   const ligne = (a) => (
-    <label key={a.id} className="check" style={{ marginBottom: 4 }}>
+    <label key={a.id} className="k-case">
       <input type="checkbox" checked={choisis.includes(a.id)} onChange={() => onBasculer(a.id)} />
-      <span>{libelle(a)} <span className="muted">({serie(a)})</span></span>
+      <span>{libelle(a)} <span className="k-id muted">{serie(a)}</span></span>
     </label>
   );
 
   return (
-    <div>
-      <input style={{ width: "100%" }} type="search" value={recherche} placeholder="Rechercher (type, marque, modèle, série...)"
+    <div className="k-pile">
+      <input className="k-saisie" type="search" value={recherche} placeholder="Rechercher (type, marque, modèle, série...)"
              aria-label="Rechercher dans le matériel en stock"
              onChange={(e) => { setRecherche(e.target.value); setLimite(PAS); }} />
       {selection.length > 0 && (
-        <div style={{ margin: "10px 0" }}>
-          <div className="row" style={{ justifyContent: "space-between" }}>
+        <div className="k-pile k-selection-choisie">
+          <div className="k-rangee k-entre">
             <strong>Sélection : {selection.length}</strong>
-            {onVider && <button type="button" className="ghost" onClick={onVider}>Tout désélectionner</button>}
+            {onVider && <Bouton variante="discret" onClick={onVider}>Tout désélectionner</Bouton>}
           </div>
           {selection.map(ligne)}
         </div>
@@ -70,12 +71,12 @@ export default function SelectionMateriel({ items, choisis, onBasculer, onVider 
       )}
       {montres.map(ligne)}
       {trouves.length > 0 && (
-        <div className="row" style={{ marginTop: 8 }}>
+        <div className="k-rangee">
           <span className="muted" role="status">{montres.length} sur {trouves.length} matériel(s) en stock{termes.length ? " (recherche)" : ""}</span>
           {trouves.length > montres.length && (
-            <button type="button" className="ghost" onClick={() => setLimite((n) => n + PAS)}>
+            <Bouton petit onClick={() => setLimite((n) => n + PAS)}>
               Afficher {Math.min(PAS, trouves.length - montres.length)} de plus
-            </button>
+            </Bouton>
           )}
         </div>
       )}

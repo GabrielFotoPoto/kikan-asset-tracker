@@ -17,26 +17,35 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
-
-const HORIZONS = [[0, "Échéances dépassées seulement"], [1, "Jusqu'à 1 mois"], [3, "Jusqu'à 3 mois"], [6, "Jusqu'à 6 mois"], [12, "Jusqu'à 12 mois"]];
-const BADGE = { en_retard: "badge bad", ce_mois: "badge", a_venir: "badge ok" };
+import { Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import CarteChiffre from "../components/charte/CarteChiffre.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Segmente from "../components/charte/Segmente.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { formaterDate } from "../format.js";
+import { HORIZONS, identifiantMateriel, situationEcheance } from "../parc.js";
 
 const dansTroisMois = () => { const d = new Date(); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 10); };
 
 // Renouvellements (informatique) : l'informatique decide quand renouveler ; l'echeance n'est qu'un repere. Elle peut renouveler
-// avant ou apres, ou reporter (ou avancer) l'echeance, avec un motif facultatif.
+// avant ou apres, ou reporter (ou avancer) l'echeance, avec un motif facultatif, dans une feuille.
 export default function Renouvellements() {
   const [data, setData] = useState(null);
   const [entites, setEntites] = useState([]);
   const [horizon, setHorizon] = useState(3);
   const [entiteId, setEntiteId] = useState("");
-  const [edit, setEdit] = useState(null);   // { id, nouvelle, motif }
+  const [report, setReport] = useState(null);   // { materiel, nouvelle, motif } : feuille de report ouverte
+  const [errReport, setErrReport] = useState(null);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
+  const titreListe = useRef(null);
 
   const charger = () => {
     const q = new URLSearchParams({ horizon_mois: String(horizon) });
@@ -46,103 +55,109 @@ export default function Renouvellements() {
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { setErr(null); charger(); }, [horizon, entiteId]);
 
+  const ouvrirReport = (i) => { setErrReport(null); setReport({ materiel: i, nouvelle: dansTroisMois(), motif: "" }); };
+  // nouvelle = null : aucun renouvellement prevu, l'echeance est supprimee.
   const reporter = async (nouvelle) => {
-    setErr(null); setMsg(null);
+    setErrReport(null); setMsg(null);
     try {
-      await api.post(`/renouvellements/${edit.id}/reporter`, { nouvelle, motif: edit.motif.trim() || null });
-      setMsg(nouvelle ? `Échéance reportée au ${nouvelle}.` : "Aucun renouvellement prévu : l'échéance est supprimée.");
-      setEdit(null);
-      charger();
-    } catch (ex) { setErr(errorText(ex)); }
+      await api.post(`/renouvellements/${report.materiel.id}/reporter`, { nouvelle, motif: report.motif.trim() || null });
+      setMsg(nouvelle ? `Échéance reportée au ${formaterDate(nouvelle)}.` : "Aucun renouvellement prévu : l'échéance est supprimée.");
+      setReport(null);
+      await charger();
+      // Si la ligne sort de l'horizon, le bouton Reporter... qui reprenait le focus a disparu : le titre de la liste le reprend.
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+    } catch (ex) { setErrReport(errorText(ex)); }
   };
+
+  const colonnes = [
+    {
+      cle: "echeance", titre: "Échéance", rendu: (i) => {
+        const s = situationEcheance(i);
+        return (
+          <>
+            <span className="chiffres">{formaterDate(i.echeance)}</span>{" "}
+            <BadgeStatut ton={s.ton}>{s.libelle}</BadgeStatut>
+            {i.dernier_report && (
+              <div className="muted">
+                Échéance modifiée le {formaterDate(i.dernier_report.le)} ({formaterDate(i.dernier_report.ancienne, "aucune")} vers {formaterDate(i.dernier_report.nouvelle, "aucune")})
+                {i.dernier_report.motif ? ` : ${i.dernier_report.motif}` : ""}
+              </div>
+            )}
+          </>
+        );
+      },
+    },
+    { cle: "materiel", titre: "Matériel", rendu: (i) => <>{[i.type, i.marque, i.modele].filter(Boolean).join(" ")}<div className="k-id muted">{identifiantMateriel(i)}</div></> },
+    { cle: "detenteur", titre: "Détenteur", rendu: (i) => (i.detenteur ? i.detenteur.nom : <BadgeStatut domaine="materiel" code="stock" />) },
+    { cle: "entite", titre: "Entité", rendu: (i) => i.entite || "-" },
+    {
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (i) => (
+        <div className="k-rangee">
+          {i.detenteur && <Link to={`/renouveler?asset=${i.id}`} className="k-btn k-btn-secondaire k-btn-petit">Renouveler</Link>}
+          <Bouton petit onClick={() => ouvrirReport(i)}>Reporter…</Bouton>
+        </div>
+      ),
+    },
+  ];
 
   const t = data?.totaux;
   return (
     <div>
       <h1>Renouvellements</h1>
-      <p className="muted">
+      <p className="k-intro">
         Vous décidez quand renouveler : l'échéance n'est qu'un repère. Renouvelez avant ou après, ou reportez l'échéance d'un matériel qui peut encore servir.
         Le renouvellement remet le nouveau matériel et récupère l'ancien en une seule opération, avec un seul document signé.
       </p>
       <Feedback err={err} msg={msg} />
 
-      <div className="card">
-        <div className="row">
-          <label>Horizon
-            <select value={horizon} onChange={(e) => setHorizon(Number(e.target.value))}>
-              {HORIZONS.map(([m, l]) => <option key={m} value={m}>{l}</option>)}
-            </select>
-          </label>
-          <label>Filiale / entité (sous-entités incluses)
-            <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-              <option value="">toutes</option>
-              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-            </select>
-          </label>
+      <section className="card k-filtres" aria-label="Filtres">
+        <div className="k-champ">
+          <span className="k-libelle">Horizon</span>
+          <Segmente libelle="Horizon" options={HORIZONS} valeur={horizon} onChange={setHorizon} />
         </div>
-      </div>
+        <Champ libelle="Filiale / entité (sous-entités incluses)" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+          <option value="">Toutes</option>
+          {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+        </Champ>
+      </section>
 
       {t && (
-        <div className="tiles">
-          <div className="card tile"><div className="n" style={t.en_retard ? { color: "var(--danger)" } : undefined}>{t.en_retard}</div><div className="l">Échéances dépassées</div></div>
-          <div className="card tile"><div className="n">{t.ce_mois}</div><div className="l">Ce mois-ci</div></div>
-          <div className="card tile"><div className="n">{t.a_venir}</div><div className="l">À venir (dans l'horizon)</div></div>
-        </div>
+        <ul className="k-chiffres" aria-label="Chiffres clés">
+          <CarteChiffre valeur={t.en_retard} libelle="Échéances dépassées" alerte={t.en_retard > 0} aide={t.en_retard > 0 ? "En retard : à traiter" : undefined} />
+          <CarteChiffre valeur={t.ce_mois} libelle="Ce mois-ci" />
+          <CarteChiffre valeur={t.a_venir} libelle="À venir (dans l'horizon)" />
+        </ul>
       )}
 
-      <div className="card">
-        {!data ? <p className="muted">Chargement...</p> : data.items.length === 0 ? <p className="muted">Aucun matériel à renouveler sur cet horizon.</p> : (
-          <div className="table-scroll">
-            <table>
-              <thead><tr><th>Échéance</th><th>Matériel</th><th>Détenteur</th><th>Entité</th><th></th></tr></thead>
-              <tbody>
-                {data.items.map((i) => (
-                  <Fragment key={i.id}>
-                    <tr>
-                      <td>
-                        {i.echeance}
-                        <div><span className={BADGE[i.situation]}>{i.jours < 0 ? `dépassée de ${-i.jours} j` : i.jours === 0 ? "aujourd'hui" : `dans ${i.jours} j`}</span></div>
-                        {i.dernier_report && (
-                          <div className="muted">
-                            Échéance modifiée le {i.dernier_report.le} ({i.dernier_report.ancienne || "aucune"} vers {i.dernier_report.nouvelle || "aucune"})
-                            {i.dernier_report.motif ? ` : ${i.dernier_report.motif}` : ""}
-                          </div>
-                        )}
-                      </td>
-                      <td>{i.type} {i.marque} {i.modele}<div className="muted">{i.identifiant_interne || i.numero_serie || i.id}</div></td>
-                      <td>{i.detenteur ? i.detenteur.nom : <span className="muted">en stock</span>}</td>
-                      <td>{i.entite || "-"}</td>
-                      <td>
-                        <div className="row">
-                          {i.detenteur && <Link to={`/renouveler?asset=${i.id}`} className="ghost" style={{ padding: "6px 10px" }}>Renouveler</Link>}
-                          <button className="ghost" onClick={() => setEdit(edit?.id === i.id ? null : { id: i.id, nouvelle: dansTroisMois(), motif: "" })}>Reporter</button>
-                        </div>
-                      </td>
-                    </tr>
-                    {edit?.id === i.id && (
-                      <tr>
-                        <td colSpan={5}>
-                          <div className="row">
-                            <label>Nouvelle échéance
-                              <input type="date" value={edit.nouvelle} min={data.date} onChange={(e) => setEdit({ ...edit, nouvelle: e.target.value })} />
-                            </label>
-                            <label style={{ flex: 1 }}>Motif (facultatif)
-                              <input value={edit.motif} maxLength={200} placeholder="ex. matériel encore en bon état" onChange={(e) => setEdit({ ...edit, motif: e.target.value })} />
-                            </label>
-                            <button disabled={!edit.nouvelle} onClick={() => reporter(edit.nouvelle)}>Enregistrer</button>
-                            <button className="ghost" onClick={() => reporter(null)}>Aucun renouvellement prévu</button>
-                            <button className="ghost" onClick={() => setEdit(null)}>Annuler</button>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <section className="card" aria-labelledby="titre-liste-renouvellements">
+        <h2 id="titre-liste-renouvellements" ref={titreListe} tabIndex={-1}>Matériel à renouveler</h2>
+        {!data ? <Loading label="Chargement des renouvellements" /> : (
+          <Tableau legende="Matériel à renouveler, de l'échéance la plus ancienne à la plus lointaine" legendeMasquee colonnes={colonnes} lignes={data.items}
+                   vide="Aucun matériel à renouveler sur cet horizon." empilable />
         )}
-      </div>
+      </section>
+
+      <Feuille ouverte={!!report} onFermer={() => setReport(null)}
+               titre={report ? `Reporter l'échéance de ${identifiantMateriel(report.materiel)}` : ""}>
+        {report && (
+          <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); reporter(report.nouvelle); }}>
+            <p className="muted">
+              {[report.materiel.type, report.materiel.marque, report.materiel.modele].filter(Boolean).join(" ")}, échéance actuelle
+              le {formaterDate(report.materiel.echeance)}.
+            </p>
+            <Champ libelle="Nouvelle échéance" type="date" required value={report.nouvelle} min={data?.date}
+                   onChange={(e) => setReport({ ...report, nouvelle: e.target.value })} />
+            <Champ libelle="Motif (facultatif)" value={report.motif} maxLength={200} placeholder="ex. matériel encore en bon état"
+                   onChange={(e) => setReport({ ...report, motif: e.target.value })} />
+            {errReport && <p className="k-msg-erreur" role="alert">{`! ${errReport}`}</p>}
+            <div className="k-rangee fin">
+              <Bouton onClick={() => setReport(null)}>Annuler</Bouton>
+              <Bouton onClick={() => reporter(null)}>Aucun renouvellement prévu</Bouton>
+              <Bouton variante="principal" type="submit" disabled={!report.nouvelle} raccourci="Ctrl Entrée">Enregistrer</Bouton>
+            </div>
+          </form>
+        )}
+      </Feuille>
     </div>
   );
 }

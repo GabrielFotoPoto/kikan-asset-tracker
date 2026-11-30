@@ -29,7 +29,11 @@ export default function PanneauDetail({ titre, onFermer, children }) {
   useEffect(() => {
     origine.current = document.activeElement;
     titreRef.current?.focus();
-    return () => { if (origine.current?.isConnected) origine.current.focus(); };
+    // Le focus n'est rendu que s'il etait dans le panneau (perdu avec lui) : quand on ouvre une autre ligne, il reste sur elle.
+    return () => {
+      const actif = document.activeElement;
+      if (origine.current?.isConnected && (!actif || actif === document.body)) origine.current.focus();
+    };
   }, []);
   return (
     <aside className="k-panneau" aria-labelledby={idTitre}

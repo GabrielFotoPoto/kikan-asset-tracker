@@ -18,24 +18,27 @@
  */
 
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { peutAnnuler, peutCorriger } from "../besoins.js";
-import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { formaterDate } from "../format.js";
+import { codesStatut, statut as statutDe } from "../statuts.js";
 
-const STATUTS = { demande: "Demande", en_preparation: "En préparation", satisfait: "Satisfait", annule: "Annulé" };
-const BADGE = { demande: "badge", en_preparation: "badge", satisfait: "badge ok", annule: "badge bad" };
-const empty = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", date_souhaitee: "" };
-const row = { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 };
+const VIDE = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", date_souhaitee: "" };
 
 // Besoins de materiel : souhaits exprimes par les RH a l'entree d'un salarie (categorie et gamme), corriges par eux tant qu'ils sont en
 // demande, suivis par l'informatique, soldes par la remise. Les RH ne voient que leur perimetre (filtre par le serveur).
 export default function Besoins() {
   const { user } = useAuth();
-  const navigate = useNavigate();
+  const confirm = useConfirm();
   const [params] = useSearchParams();
   const writable = canWrite(user.role, "besoins");
   const it = user.role === "informatique";
@@ -44,7 +47,7 @@ export default function Besoins() {
   const [choix, setChoix] = useState([]);
   const [filtre, setFiltre] = useState("ouverts");
   const [forUser, setForUser] = useState(params.get("user") || "");
-  const [form, setForm] = useState({ ...empty, user_id: params.get("user") || "" });
+  const [form, setForm] = useState({ ...VIDE, user_id: params.get("user") || "" });
   const [editing, setEditing] = useState(null);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -63,6 +66,7 @@ export default function Besoins() {
     try { await fn(); if (ok) setMsg(ok); await load(); } catch (ex) { setErr(errorText(ex)); }
   };
 
+  const annulerSaisie = () => { setEditing(null); setForm({ ...VIDE, user_id: forUser }); };
   const submit = (e) => {
     e.preventDefault();
     const payload = {
@@ -70,124 +74,124 @@ export default function Besoins() {
       commentaire: form.commentaire || null, date_souhaitee: form.date_souhaitee || null,
     };
     if (editing) {
-      run(async () => { await api.put(`/besoins/${editing}`, payload); setEditing(null); setForm({ ...empty, user_id: forUser }); }, "Besoin modifié.");
+      run(async () => { await api.put(`/besoins/${editing}`, payload); annulerSaisie(); }, "Besoin modifié.");
     } else {
       if (!form.user_id || !form.type) { setErr("Choisissez un salarié et un type de matériel."); return; }
-      run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...empty, user_id: form.user_id }); }, "Besoin enregistré.");
+      run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...VIDE, user_id: form.user_id }); }, "Besoin enregistré.");
     }
   };
 
+  // A la modification, le focus va au premier champ modifiable du formulaire (le type) : au clavier, on n'a pas a remonter.
   const startEdit = (b) => {
     setEditing(b.id);
     setForm({ user_id: String(b.user_id), type: b.type, gamme: b.gamme || "", quantite: b.quantite, commentaire: b.commentaire || "", date_souhaitee: b.date_souhaitee || "" });
-    window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => {
+      const premier = document.getElementById("besoin-type");
+      premier?.scrollIntoView({ block: "center" });
+      premier?.focus();
+    });
+  };
+  const changerStatut = (b, s, ok) => run(() => api.post(`/besoins/${b.id}/statut`, { statut: s }), ok);
+  const annulerBesoin = async (b) => {
+    const valide = await confirm({
+      title: "Annuler ce besoin ?",
+      message: `${b.quantite} x ${b.type} pour ${b.salarie}. Le besoin passe au statut Annulé et sort de la liste à traiter.`,
+      confirmLabel: "Confirmer l'annulation",
+      danger: true,
+    });
+    if (valide) changerStatut(b, "annule", "Besoin annulé.");
   };
   const gammes = choix.find((c) => c.nom === form.type)?.gammes || [];
-  const statut = (b, s, ok) => run(() => api.post(`/besoins/${b.id}/statut`, { statut: s }), ok);
   const selectedUser = users.find((u) => String(u.id) === String(form.user_id));
+
+  // Actions d'une ligne, selon le role et le statut (memes regles que le serveur, voir besoins.js).
+  const actionsDe = (b) => {
+    const ouvert = b.statut !== "satisfait" && b.statut !== "annule";
+    return (
+      <div className="k-rangee">
+        {peutCorriger(b, user.role) && <Bouton petit onClick={() => startEdit(b)}>Modifier</Bouton>}
+        {it && b.statut === "demande" && <Bouton petit onClick={() => changerStatut(b, "en_preparation", "Besoin mis en préparation.")}>Prendre en charge</Bouton>}
+        {it && b.statut === "en_preparation" && <Bouton petit onClick={() => changerStatut(b, "demande", "Besoin remis en demande.")}>Remettre en demande</Bouton>}
+        {it && ouvert && <Link to={`/remises?user=${b.user_id}`} className="k-btn k-btn-secondaire k-btn-petit">Remettre le matériel</Link>}
+        {peutAnnuler(b, user.role) && <Bouton petit variante="discret" onClick={() => annulerBesoin(b)}>Annuler le besoin…</Bouton>}
+      </div>
+    );
+  };
+
+  const colonnes = [
+    { cle: "salarie", titre: "Salarié", rendu: (b) => <>{b.salarie}{b.matricule && <div className="k-id muted">{b.matricule}</div>}</> },
+    { cle: "date_arrivee", titre: "Arrivée", rendu: (b) => <span className="chiffres">{formaterDate(b.date_arrivee)}</span> },
+    { cle: "materiel", titre: "Matériel", rendu: (b) => <>{b.quantite} x {b.type}{b.gamme && <div className="muted">Gamme : {b.gamme}</div>}</> },
+    { cle: "date_souhaitee", titre: "Souhaité le", rendu: (b) => <span className="chiffres">{formaterDate(b.date_souhaitee)}</span> },
+    { cle: "commentaire", titre: "Précisions", rendu: (b) => b.commentaire || "-" },
+    {
+      cle: "statut", titre: "Statut", rendu: (b) => (
+        <>
+          <BadgeStatut domaine="besoin" code={b.statut} />
+          {b.statut === "satisfait" && b.assignment_id && <div className="muted">Remise <span className="k-id">n° {b.assignment_id}</span></div>}
+        </>
+      ),
+    },
+    writable && { cle: "actions", titre: "Actions", classe: "k-actions", rendu: actionsDe },
+  ].filter(Boolean);
 
   return (
     <div>
       <h1>Besoins de matériel</h1>
-      <p className="muted">
-        Les RH expriment un souhait à l'arrivée d'un salarié (catégorie de matériel et gamme) depuis le formulaire d'entrée ou ici, et peuvent
-        le corriger ou l'annuler tant qu'il est en demande ; l'informatique choisit le matériel précis, le prépare puis le remet depuis la
-        page Remises, ce qui solde automatiquement le besoin.
+      <p className="k-intro">
+        Les RH expriment un souhait à l'arrivée d'un salarié (catégorie de matériel et gamme) et peuvent le corriger ou l'annuler
+        tant qu'il est en demande. L'informatique choisit le matériel précis, le prépare puis le remet depuis la page Remises, ce qui
+        solde automatiquement le besoin.
       </p>
       <Feedback err={err} msg={msg} />
 
       {writable && (
-        <div className="card">
-          <h2>{editing ? "Modifier un besoin" : "Déclarer un besoin"}</h2>
-          <form onSubmit={submit}>
-            <div className="grid">
-              <label>Salarié
-                <select value={form.user_id} disabled={!!editing} onChange={(e) => setForm({ ...form, user_id: e.target.value })}>
-                  <option value="">-</option>
-                  {users.filter((u) => u.statut !== "sorti").map((u) => (
-                    <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.statut === "prevu" ? " (arrivée prévue)" : ""}</option>
-                  ))}
-                </select>
-              </label>
-              <label>Type de matériel
-                <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, gamme: "" })}>
-                  <option value="">-</option>
-                  {choix.map((c) => <option key={c.nom} value={c.nom}>{c.nom}</option>)}
-                </select>
-              </label>
-              {gammes.length > 0 && (
-                <label>Gamme
-                  <select value={form.gamme} onChange={(e) => setForm({ ...form, gamme: e.target.value })}>
-                    <option value="">Non précisée</option>
-                    {gammes.map((g) => <option key={g} value={g}>{g}</option>)}
-                  </select>
-                </label>
-              )}
-              <label>Quantité
-                <input type="number" min="1" max="20" value={form.quantite} onChange={(e) => setForm({ ...form, quantite: e.target.value })} />
-              </label>
-              <label>Date souhaitée {selectedUser?.date_arrivee && !form.date_souhaitee && <span className="muted">(par défaut : arrivée le {selectedUser.date_arrivee})</span>}
-                <input type="date" value={form.date_souhaitee} onChange={(e) => setForm({ ...form, date_souhaitee: e.target.value })} />
-              </label>
-            </div>
-            <label>Précisions (facultatif, 200 caractères)
-              <input value={form.commentaire} maxLength={200} onChange={(e) => setForm({ ...form, commentaire: e.target.value })} placeholder="ex. avec double écran" />
-            </label>
-            <div className="row" style={{ marginTop: 10 }}>
-              <button type="submit">{editing ? "Enregistrer" : "Ajouter le besoin"}</button>
-              {editing && <button type="button" className="ghost" onClick={() => { setEditing(null); setForm({ ...empty, user_id: forUser }); }}>Annuler</button>}
+        <section className="card" aria-labelledby="titre-besoin">
+          <h2 id="titre-besoin">{editing ? "Modifier un besoin" : "Déclarer un besoin"}</h2>
+          <form className="k-grille-form" onSubmit={submit}>
+            <Champ libelle="Salarié" element="select" value={form.user_id} disabled={!!editing} onChange={(e) => setForm({ ...form, user_id: e.target.value })}>
+              <option value="">-</option>
+              {users.filter((u) => u.statut !== "sorti").map((u) => (
+                <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.statut === "prevu" ? " (arrivée prévue)" : ""}</option>
+              ))}
+            </Champ>
+            <Champ libelle="Type de matériel" id="besoin-type" element="select" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, gamme: "" })}>
+              <option value="">-</option>
+              {choix.map((c) => <option key={c.nom} value={c.nom}>{c.nom}</option>)}
+            </Champ>
+            {gammes.length > 0 && (
+              <Champ libelle="Gamme" element="select" value={form.gamme} onChange={(e) => setForm({ ...form, gamme: e.target.value })}>
+                <option value="">Non précisée</option>
+                {gammes.map((g) => <option key={g} value={g}>{g}</option>)}
+              </Champ>
+            )}
+            <Champ libelle="Quantité" type="number" min="1" max="20" value={form.quantite} onChange={(e) => setForm({ ...form, quantite: e.target.value })} />
+            <Champ libelle="Date souhaitée" type="date" value={form.date_souhaitee} onChange={(e) => setForm({ ...form, date_souhaitee: e.target.value })}
+                   aide={selectedUser?.date_arrivee && !form.date_souhaitee ? `Par défaut : arrivée le ${formaterDate(selectedUser.date_arrivee)}` : undefined} />
+            <Champ libelle="Précisions (facultatif, 200 caractères)" className="k-pleine" value={form.commentaire} maxLength={200}
+                   onChange={(e) => setForm({ ...form, commentaire: e.target.value })} placeholder="ex. avec double écran" />
+            <div className="k-rangee k-pleine">
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">{editing ? "Enregistrer" : "Ajouter le besoin"}</Bouton>
+              {editing && <Bouton onClick={annulerSaisie}>Annuler</Bouton>}
             </div>
           </form>
-        </div>
+        </section>
       )}
 
-      <div className="card">
-        <div className="row" style={{ marginBottom: 10 }}>
-          <label style={row}>Afficher :
-            <select style={{ width: "auto" }} value={filtre} onChange={(e) => setFiltre(e.target.value)}>
-              <option value="ouverts">À traiter (demande, en préparation)</option>
-              <option value="">Tous</option>
-              {Object.entries(STATUTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </label>
-          {forUser && <button className="ghost" onClick={() => setForUser("")}>Voir tous les salariés</button>}
+      <section className="card" aria-labelledby="titre-liste-besoins">
+        <h2 id="titre-liste-besoins">Liste des besoins</h2>
+        <div className="k-filtres">
+          <Champ libelle="Afficher" element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
+            <option value="ouverts">À traiter (demande, en préparation)</option>
+            <option value="">Tous</option>
+            {codesStatut("besoin").map((k) => <option key={k} value={k}>{statutDe("besoin", k).libelle}</option>)}
+          </Champ>
+          {forUser && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => setForUser("")}>Voir tous les salariés</Bouton></div>}
         </div>
         {items.length === 0 ? <Empty title="Aucun besoin pour ce filtre" hint="Les demandes de matériel saisies par les RH apparaîtront ici." /> : (
-          <table>
-            <thead><tr><th>Salarié</th><th>Arrivée</th><th>Matériel</th><th>Souhaité le</th><th>Précisions</th><th>Statut</th>{writable && <th></th>}</tr></thead>
-            <tbody>
-              {items.map((b) => (
-                <tr key={b.id}>
-                  <td>{b.salarie}{b.matricule && <div className="muted">{b.matricule}</div>}</td>
-                  <td>{b.date_arrivee || "-"}</td>
-                  <td>{b.quantite} x {b.type}{b.gamme && <div className="muted">Gamme : {b.gamme}</div>}</td>
-                  <td>{b.date_souhaitee || "-"}</td>
-                  <td>{b.commentaire || "-"}</td>
-                  <td>
-                    <span className={BADGE[b.statut]}>{STATUTS[b.statut]}</span>
-                    {b.statut === "satisfait" && b.assignment_id && <div className="muted">remise #{b.assignment_id}</div>}
-                  </td>
-                  {writable && (
-                    <td>
-                      <div className="row">
-                        {peutCorriger(b, user.role) && <button className="ghost" onClick={() => startEdit(b)}>Modifier</button>}
-                        {it && b.statut === "demande" && <button className="ghost" onClick={() => statut(b, "en_preparation", "Besoin mis en préparation.")}>Prendre en charge</button>}
-                        {it && b.statut === "en_preparation" && <button className="ghost" onClick={() => statut(b, "demande", "Besoin remis en demande.")}>Remettre en demande</button>}
-                        {it && b.statut !== "satisfait" && b.statut !== "annule" && (
-                          <button onClick={() => navigate(`/remises?user=${b.user_id}`)}>Remettre le matériel</button>
-                        )}
-                        {peutAnnuler(b, user.role) && (
-                          <ConfirmButton confirmLabel="Confirmer l'annulation" onConfirm={() => statut(b, "annule", "Besoin annulé.")}>Annuler</ConfirmButton>
-                        )}
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Tableau legende="Besoins de matériel" legendeMasquee colonnes={colonnes} lignes={items} empilable />
         )}
-      </div>
+      </section>
     </div>
   );
 }

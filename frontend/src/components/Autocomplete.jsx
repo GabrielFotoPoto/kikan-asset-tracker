@@ -39,7 +39,7 @@ function rankLocal(items, value, limit = 20) {
  * ou `items` (liste locale de noms). La valeur reste libre : une valeur inedite est acceptee.
  */
 // id : a relier a un <label htmlFor> place hors du composant (un <label> qui engloberait la liste capterait ses clics).
-export default function Autocomplete({ id, value, onChange, fetcher, items, placeholder, nouveau = "Nouvelle valeur", required, disabled }) {
+export default function Autocomplete({ id, value, onChange, fetcher, items, placeholder, nouveau = "Nouvelle valeur", required, disabled, className }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [list, setList] = useState([]);
@@ -79,8 +79,8 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
     } else if (e.key === "Enter" && open && active >= 0 && list[active]) {
       e.preventDefault();  // ne valide pas le formulaire : on choisit la suggestion
       pick(list[active].nom);
-    } else if (e.key === "Escape" && open) {
-      e.preventDefault();
+    } else if (e.key === "Escape" && open && list.length > 0) {
+      e.preventDefault();  // ferme la liste seulement ; sans liste visible, Echap ferme la feuille qui contient le champ
       setOpen(false);
     }
   };
@@ -93,6 +93,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
     <div className="ac-wrap">
       <input
         id={id}
+        className={className}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
