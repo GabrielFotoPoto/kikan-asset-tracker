@@ -89,9 +89,9 @@ for role in ("rh", "lecture"):
 print("== Donnees fictives ==")
 s, ent = call("POST", "/entites", {"code": "ZZTQ", "nom": "ZZTQ Entite fictive"}, IT)
 EID = ent["id"] if s in (200, 201) else None
-s, u1 = call("POST", "/users", {"matricule": "ZZTQ001", "nom": NOM, "prenom": "Camille", "email": "camille.zztq@example.invalid",
+s, u1 = call("POST", "/users", {"matricule": "ZZTQ001", "nom": NOM, "prenom": "Camille", "email": "camille.zztq@exemple.test",
                                 "entite_id": EID, "statut": "actif"}, IT)
-s2, u2 = call("POST", "/users", {"matricule": "ZZTQ002", "nom": "Tqautre", "prenom": "Alex", "email": "alex.zztq@example.invalid",
+s2, u2 = call("POST", "/users", {"matricule": "ZZTQ002", "nom": "Tqautre", "prenom": "Alex", "email": "alex.zztq@exemple.test",
                                  "entite_id": EID, "statut": "actif"}, IT)
 show("deux salaries fictifs crees", s in (200, 201) and s2 in (200, 201), (s, s2))
 
@@ -107,8 +107,11 @@ T2 = ticket("ZZTQ Clavier fictif", u2["id"])
 T3 = ticket("ZZTQ Message suspect fictif", u1["id"], signaler_securite=True)
 show("ticket de securite cree au niveau signale", T3["niveau_securite"] == "signale", T3["niveau_securite"])
 
-# Compte portail du salarie 1 (role demandeur)
+# Compte portail du salarie 1 (role demandeur). Son identifiant est l'e-mail : @exemple.test est efface par cleanup_test_data.sql.
 s, cpt = call("POST", f"/users/{u1['id']}/compte-demandeur", {"mode": "mot_de_passe"}, IT)
+show("compte portail du salarie 1 cree", s == 201 and isinstance(cpt, dict) and cpt.get("username"), s)
+if s != 201:
+    sys.exit(1)
 s, lg = call("POST", "/auth/login", {"username": cpt["username"], "password": cpt["mot_de_passe_provisoire"]})
 s, ch = call("POST", "/auth/change-password", {"old_password": cpt["mot_de_passe_provisoire"], "new_password": "Zztq-Portail-2026!"},
              lg["access_token"])
