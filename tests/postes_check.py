@@ -520,11 +520,18 @@ show("/v1 : le jeton lit le refus et le commentaire", s == 200 and r.get("statut
 
 print("== Profils de jetons : un LLM par profil (RH, DSI), validation toujours humaine ==")
 from app.apitoken import DROITS  # noqa: E402
+from app import confirmation_regles as _cr  # noqa: E402
 from app.openapi_v1 import texte_v1  # noqa: E402
-show("aucun droit de jeton ne permet de valider une demande de poste", "postes_demande" in DROITS
-     and not any("valid" in d or "accept" in d for d in DROITS), DROITS)
+show("postes_validation reserve a l'informatique (jamais rh) et sous confirmation 0c",
+     "postes_demande" in DROITS and "postes_validation" in DROITS
+     and "postes_validation" in _cr.ROLE_DROITS["informatique"]
+     and "postes_validation" not in _cr.ROLE_DROITS["rh"], DROITS)
 chemins_v1 = json.loads(texte_v1())["paths"]
-show("contrat /v1 : aucune route d'acceptation ni de refus de demande", not any(("accepter" in c or "refuser" in c) for c in chemins_v1),
+show("contrat /v1 : acceptation et refus de demande declares dans CONFIRMABLES (0c obligatoire)",
+     ("POST", "/v1/parametres/postes/demandes/{demande_id}/accepter") in _cr.CONFIRMABLES
+     and ("POST", "/v1/parametres/postes/demandes/{demande_id}/refuser") in _cr.CONFIRMABLES
+     and "/v1/parametres/postes/demandes/{demande_id}/accepter" in chemins_v1
+     and "/v1/parametres/postes/demandes/{demande_id}/refuser" in chemins_v1,
      sorted(c for c in chemins_v1 if "postes" in c))
 PROFIL_RH = jeton("ZZPO profil RH", ["postes_demande", "referentiels_lecture"])
 PROFIL_DSI = jeton("ZZPO profil DSI", list(DROITS))
@@ -548,9 +555,11 @@ for nom, tok in (("profil RH", PROFIL_RH), ("profil DSI (tous les droits)", PROF
     for action, corps in (("accepter", {"libelle": "ZZPO Profil RH"}), ("refuser", {"commentaire": "non"})):
         s, r = j("POST", f"/parametres/postes/demandes/{D_PROFIL}/{action}", corps, tok)
         show(f"{nom} : jamais de validation ({action} refuse, 401)", s == 401, (s, r))
-        s, r = j("POST", f"/v1/referentiels/postes/demandes/{D_PROFIL}/{action}", corps, tok)
-        show(f"{nom} : aucune route /v1 pour {action} (404 ou 405)", s in (404, 405), (s, r))
+        s, r = j("POST", f"/v1/parametres/postes/demandes/{D_PROFIL}/{action}?dry_run=true", corps, tok)
+        show(f"{nom} : jeton outil refuse sur /v1/parametres/postes/demandes/{{id}}/{action} (403)", s == 403, (s, r))
     show(f"{nom} : liste des demandes a traiter refusee (401)", j("GET", "/parametres/postes/demandes", token=tok)[0] == 401)
+    show(f"{nom} : GET /v1/parametres/postes/demandes refuse au jeton outil (403)",
+         j("GET", "/v1/parametres/postes/demandes", token=tok)[0] == 403)
 statut = sql("SELECT statut, traite_par_account_id FROM poste_demandes WHERE id = :i", i=D_PROFIL)
 show("la demande reste en attente, sans validateur, apres toutes les tentatives des jetons", statut == [("en_attente", None)], statut)
 show("aucun poste cree par un jeton", poste("ZZPO-PROFIL-RH") is None)

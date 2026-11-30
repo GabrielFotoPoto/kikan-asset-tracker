@@ -79,7 +79,7 @@ def motif_affichable(exc: Exception) -> str:
 
 
 def a_controle(texte: str) -> bool:
-    return any(unicodedata.category(c) == "Cc" for c in texte)
+    return any(unicodedata.category(c).startswith("C") for c in texte)
 
 
 def _sans_accents(texte: str) -> str:

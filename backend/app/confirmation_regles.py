@@ -47,6 +47,7 @@ ROLE_DROITS = {
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
+        "postes_validation", "postes_code_ecriture",
     }),
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
@@ -93,7 +94,13 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/parametres/marques/fusion"): "fusion_catalogue",
                 ("POST", "/v1/parametres/modeles/fusion"): "fusion_catalogue",
                 ("PUT", "/v1/parametres/couts"): "cout_remplacement",
-                ("DELETE", "/v1/parametres/couts/{cout_id}"): "cout_suppression"}
+                ("DELETE", "/v1/parametres/couts/{cout_id}"): "cout_suppression",
+                ("POST", "/v1/parametres/postes/demandes/{demande_id}/accepter"): "poste_demande_acceptation",
+                ("POST", "/v1/parametres/postes/demandes/{demande_id}/refuser"): "poste_demande_refus",
+                ("POST", "/v1/parametres/postes"): "poste_creation",
+                ("PUT", "/v1/parametres/postes/{poste_id}"): "poste_modification",
+                ("PUT", "/v1/parametres/postes/{poste_id}/code"): "poste_code",
+                ("POST", "/v1/parametres/postes/import"): "postes_import"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
@@ -107,15 +114,20 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "liste_creation": "parametrage_ecriture", "liste_modification": "parametrage_ecriture",
                   "liste_suppression": "parametrage_suppression", "categorie_gammes": "parametrage_ecriture",
                   "fusion_catalogue": "parametrage_fusion", "cout_remplacement": "parametrage_ecriture",
-                  "cout_suppression": "parametrage_suppression"}
+                  "cout_suppression": "parametrage_suppression",
+                  "poste_demande_acceptation": "postes_validation", "poste_demande_refus": "postes_validation",
+                  "poste_creation": "parametrage_ecriture", "poste_modification": "parametrage_ecriture",
+                  "poste_code": "postes_code_ecriture", "postes_import": "parametrage_ecriture"}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
+GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
+                 "poste_code", "postes_import")
 GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
                       "nature_creation", "nature_modification", "parametres_tickets",
                       "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
-                      "fusion_catalogue", "cout_remplacement", "cout_suppression")
+                      "fusion_catalogue", "cout_remplacement", "cout_suppression") + GENRES_POSTES
 # Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin, une remise ou un acces applicatif n'a
 # pas d'entite propre.
 GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
@@ -160,6 +172,12 @@ OPERATIONS = {
     "fusion_catalogue.fusionner": "Fusion de valeurs du catalogue matériel (irréversible)",
     "cout_remplacement.enregistrer": "Enregistrement d'un coût de remplacement",
     "cout_suppression.supprimer": "Suppression d'un coût de remplacement (définitive)",
+    "poste_demande_acceptation.accepter": "Acceptation d'une demande de poste et création du poste",
+    "poste_demande_refus.refuser": "Refus d'une demande de poste",
+    "poste_creation.creer": "Création d'un poste au référentiel",
+    "poste_modification.modifier": "Modification d'un poste du référentiel",
+    "poste_code.changer": "Changement du code d'un poste (mise à jour en cascade des salariés)",
+    "postes_import.importer": "Import CSV de postes (création seulement)",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -226,6 +244,18 @@ CHAMPS = {
                           ("montant", "Montant (EUR)")),
     "cout_suppression": (("cout_id", "Numéro du coût"), ("type", "Type de matériel"), ("marque", "Marque"),
                          ("modele", "Modèle"), ("montant", "Montant (EUR)")),
+    "poste_demande_acceptation": (("demande_id", "Numéro de la demande"), ("code", "Code du poste"),
+                                  ("libelle", "Libellé"), ("alias", "Alias"), ("commentaire", "Commentaire")),
+    "poste_demande_refus": (("demande_id", "Numéro de la demande"), ("libelle_propose", "Libellé proposé"),
+                            ("commentaire", "Commentaire")),
+    "poste_creation": (("code", "Code"), ("libelle", "Libellé"), ("alias", "Alias")),
+    "poste_modification": (("poste_id", "Numéro du poste"), ("code", "Code"), ("libelle_precedent", "Libellé actuel"),
+                           ("libelle", "Nouveau libellé"), ("alias", "Alias"), ("actif_precedent", "Actif actuellement"),
+                           ("actif", "Actif")),
+    "poste_code": (("poste_id", "Numéro du poste"), ("ancien", "Code actuel"), ("nouveau", "Nouveau code"),
+                   ("salaries", "Salariés mis à jour en cascade")),
+    "postes_import": (("empreinte", "Empreinte SHA-256 du fichier"), ("a_creer", "Postes à créer"),
+                      ("ignores", "Lignes ignorées"), ("refuses", "Lignes refusées")),
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
@@ -297,6 +327,12 @@ _OPERATIONS_FIXES = {
     "fusion_catalogue": "fusion_catalogue.fusionner",
     "cout_remplacement": "cout_remplacement.enregistrer",
     "cout_suppression": "cout_suppression.supprimer",
+    "poste_demande_acceptation": "poste_demande_acceptation.accepter",
+    "poste_demande_refus": "poste_demande_refus.refuser",
+    "poste_creation": "poste_creation.creer",
+    "poste_modification": "poste_modification.modifier",
+    "poste_code": "poste_code.changer",
+    "postes_import": "postes_import.importer",
 }
 
 
@@ -331,7 +367,10 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "liste_creation": "liste_creation", "liste_modification": "liste_item",
                 "liste_suppression": "liste_item", "categorie_gammes": "categorie_gammes",
                 "fusion_catalogue": "fusion_catalogue", "cout_remplacement": "cout_remplacement",
-                "cout_suppression": "cout_suppression"}
+                "cout_suppression": "cout_suppression",
+                "poste_demande_acceptation": "poste_demande", "poste_demande_refus": "poste_demande",
+                "poste_creation": "poste_creation", "poste_modification": "poste",
+                "poste_code": "poste", "postes_import": "postes_import"}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
@@ -343,7 +382,11 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "liste_creation": "api_parametrage_creation", "liste_modification": "api_parametrage_modification",
                "liste_suppression": "api_parametrage_suppression", "categorie_gammes": "api_categorie_gammes",
                "fusion_catalogue": "api_catalogue_fusion", "cout_remplacement": "api_cout_remplacement",
-               "cout_suppression": "api_cout_remplacement_suppression"}
+               "cout_suppression": "api_cout_remplacement_suppression",
+               "poste_demande_acceptation": "api_poste_demande_acceptee",
+               "poste_demande_refus": "api_poste_demande_refusee",
+               "poste_creation": "api_poste_creation", "poste_modification": "api_poste_modification",
+               "poste_code": "api_poste_code_change", "postes_import": "api_postes_import"}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -387,6 +430,14 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"couts/{contenu['type'].lower()}/{(contenu.get('marque') or '').lower()}/{(contenu.get('modele') or '').lower()}"
     if genre == "cout_suppression":
         return f"couts/{contenu['cout_id']}"
+    if genre in ("poste_demande_acceptation", "poste_demande_refus"):
+        return f"postes/demandes/{contenu['demande_id']}"
+    if genre == "poste_creation":
+        return f"postes/nouveau/{(contenu.get('code') or contenu['libelle']).lower()}"
+    if genre in ("poste_modification", "poste_code"):
+        return f"postes/{contenu['poste_id']}"
+    if genre == "postes_import":
+        return f"postes/import/{contenu['empreinte'][:16]}"
     return contenu["id_externe"]
 
 
@@ -503,8 +554,9 @@ def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | Non
     if contexte is not None:
         lignes = [{"champ": champ, "libelle": CHAMPS_CONTEXTE[champ], "valeur": contexte.get(champ)}
                   for champ in CONTEXTE_DE[genre]]
-    return lignes + [{"champ": champ, "libelle": libelle_champ, "valeur": _texte(contenu.get(champ))}
-                     for champ, libelle_champ in CHAMPS[genre]]
+    lignes += [{"champ": champ, "libelle": libelle_champ, "valeur": _texte(contenu.get(champ))}
+               for champ, libelle_champ in CHAMPS[genre]]
+    return lignes + (_lignes_import_postes(contenu) if genre == "postes_import" else [])
 
 
 def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujourd_hui: date | None = None,
@@ -543,6 +595,34 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
         return lignes
     statut = statut_a_la_creation(contenu.get("date_arrivee"), aujourd_hui or jour_local())
     return lignes + [{"champ": "statut", "libelle": "Statut à la création", "valeur": statut}] + _lignes_besoins(contenu)
+
+
+IMPORT_APERCU_MAX = 25
+
+
+def _lignes_import_postes(contenu: dict) -> list[dict]:
+    """Detail des postes a creer (code et libelle) et des lignes refusees (avec motif), plafonne par carte."""
+    lignes: list[dict] = []
+    creations = contenu.get("creations") or []
+    for rang, c in enumerate(creations[:IMPORT_APERCU_MAX]):
+        code = c.get("code") or ""
+        lib = c.get("libelle") or ""
+        lignes.append({"champ": f"creations.{rang}", "libelle": f"Poste à créer {rang + 1}",
+                       "valeur": f"{code} : {lib}" if code else lib})
+    if len(creations) > IMPORT_APERCU_MAX:
+        lignes.append({"champ": "creations.suite", "libelle": "Autres postes à créer",
+                       "valeur": f"+ {len(creations) - IMPORT_APERCU_MAX} autres"})
+    refus = contenu.get("refus_details") or []
+    for rang, r in enumerate(refus[:IMPORT_APERCU_MAX]):
+        num = r.get("ligne", rang + 1)
+        ident = " : ".join(p for p in (r.get("code"), r.get("libelle")) if p) or f"ligne {num}"
+        msg = r.get("message") or "refusée"
+        lignes.append({"champ": f"refus.{rang}", "libelle": f"Ligne refusée {num}",
+                       "valeur": f"{ident} ({msg})"})
+    if len(refus) > IMPORT_APERCU_MAX:
+        lignes.append({"champ": "refus.suite", "libelle": "Autres lignes refusées",
+                       "valeur": f"+ {len(refus) - IMPORT_APERCU_MAX} autres"})
+    return lignes
 
 
 def libelle(operation: str, recap: list[dict] | None = None) -> str:

@@ -35,13 +35,14 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (acces_api, arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, echeance_api, resultats,
-               integration, mailer, parametrage_api, postes, remise_api)
+               integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, RevokedToken, Service, TicketNature, User, UserApplication, utcnow)
+                     Confirmation, CoutRemplacement, Entite, Poste, PosteDemande, RevokedToken, Service, TicketNature, User,
+                     UserApplication, utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -66,7 +67,9 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket",
          "liste_creation": "referentiel", "liste_modification": "referentiel", "liste_suppression": "referentiel",
          "categorie_gammes": "categorie_besoin", "fusion_catalogue": "catalogue",
-         "cout_remplacement": "cout", "cout_suppression": "cout"}
+         "cout_remplacement": "cout", "cout_suppression": "cout",
+         "poste_demande_acceptation": "poste", "poste_demande_refus": "poste_demande",
+         "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
@@ -74,7 +77,9 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None,
           "liste_creation": None, "liste_modification": None, "liste_suppression": None,
           "categorie_gammes": BesoinCategorie, "fusion_catalogue": None,
-          "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement}
+          "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement,
+          "poste_demande_acceptation": PosteDemande, "poste_demande_refus": PosteDemande,
+          "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -278,7 +283,13 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "categorie_gammes": {},
           "fusion_catalogue": {"marque": 100, "cible": 100},
           "cout_remplacement": {"type": 100, "marque": 100, "modele": 100},
-          "cout_suppression": {}}
+          "cout_suppression": {},
+          "poste_demande_acceptation": {"libelle": 100, "code": 30, "commentaire": 200},
+          "poste_demande_refus": {"commentaire": 200},
+          "poste_creation": {"libelle": 100, "code": 30},
+          "poste_modification": {"libelle": 100},
+          "poste_code": {"code": 30},
+          "postes_import": {}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -382,6 +393,11 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         if refus:
             return contenu, refus
         contenu["sources"] = propres
+    elif genre in ("poste_demande_acceptation", "poste_creation", "poste_modification"):
+        propres, refus = _liste_textes_propres(list(contenu.get("alias") or []), postes.MAX_ALIAS, "alias")
+        if refus:
+            return contenu, refus
+        contenu["alias"] = [a for a in propres if a]
     return contenu, None
 
 
@@ -731,6 +747,32 @@ def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, pro
     return parametrage_api.supprimer_cout(session, portee, int(contenu["cout_id"]), profil=profil)
 
 
+def _ecrire_postes(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str, acteur: str) -> dict:
+    from .routers.api_v1 import (PosteAcceptationIn, PosteCodeIn, PosteCreationIn, PosteModificationIn, PosteRefusIn)
+
+    if genre == "poste_demande_acceptation":
+        item = PosteAcceptationIn.model_validate({c: contenu.get(c) for c in PosteAcceptationIn.model_fields}).model_dump()
+        return postes_api.accepter_demande(session, portee, int(contenu["demande_id"]), item,
+                                           profil=profil, account=account, acteur=acteur, ecrire_audit=True)
+    if genre == "poste_demande_refus":
+        item = PosteRefusIn.model_validate({c: contenu.get(c) for c in PosteRefusIn.model_fields}).model_dump()
+        return postes_api.refuser_demande(session, portee, int(contenu["demande_id"]), item,
+                                          profil=profil, account=account, acteur=acteur, ecrire_audit=True)
+    if genre == "poste_creation":
+        item = PosteCreationIn.model_validate({c: contenu.get(c) for c in PosteCreationIn.model_fields}).model_dump()
+        return postes_api.creer_poste(session, portee, item, profil=profil, acteur=acteur, ecrire_audit=True)
+    if genre == "poste_modification":
+        item = PosteModificationIn.model_validate({c: contenu.get(c) for c in PosteModificationIn.model_fields}).model_dump()
+        return postes_api.modifier_poste(session, portee, int(contenu["poste_id"]), item,
+                                         profil=profil, acteur=acteur, ecrire_audit=True)
+    if genre == "poste_code":
+        item = PosteCodeIn.model_validate({"code": contenu.get("nouveau"), "salaries": contenu.get("salaries")}).model_dump()
+        return postes_api.changer_code_poste(session, portee, int(contenu["poste_id"]), item,
+                                             profil=profil, acteur=acteur, ecrire_audit=True)
+    return postes_api.importer_postes(session, portee, str(contenu.get("texte") or ""), profil=profil, acteur=acteur,
+                                      simulation=False, empreinte_attendue=contenu.get("empreinte"), ecrire_audit=True)
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -742,6 +784,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     contenu.pop(ETAT_ATTENDU, None)
     acteur = f"api:{token.nom}"
+    if genre in regles.GENRES_POSTES:
+        return _ecrire_postes(session, genre, contenu, portee, account, _role(account), acteur)
     if genre in regles.GENRES_PARAMETRAGE:
         return _ecrire_parametrage(session, genre, contenu, portee, _role(account), acteur)
     if genre == "besoins":
@@ -854,7 +898,7 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     return (regles.action_clic(genre), f"{OBJET[genre]}s/{conf.reference}", base)
 
 
-def valider(session: Session, conf_id: str, clic: Clic) -> dict:
+def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     """Clic = ecriture par Kikan, sous verrou de ligne : un second clic simultane attend puis recoit 409 (usage unique)."""
     account = clic.account
     conf = _de_ce_compte(session, conf_id, account, verrou=True)
@@ -880,6 +924,8 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     _effacer(conf)
     session.add(conf)
     session.commit()
+    if taches is not None and resultat.get("demande_mail_id"):
+        taches.add_task(postes_demandes.envoyer_mail_traitement, int(resultat["demande_mail_id"]))
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
     audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
