@@ -55,3 +55,23 @@ test("trierDeparts departage les dates egales par nom puis prenom", () => {
   const res = trierDeparts(input);
   assert.deepEqual(res.map((u) => u.id), [2, 3, 1]);
 });
+
+test("trierDeparts sans date (role lecture) : en_depart puis sorti, chacun par nom puis prenom", () => {
+  const input = [
+    { id: 1, nom: "Martin", prenom: "Élise", statut: "en_depart" },
+    { id: 2, nom: "Bernard", prenom: "Hugo", statut: "en_depart" },
+    { id: 3, nom: "Durand", prenom: "Inès", statut: "sorti" },
+    { id: 4, nom: "Albert", prenom: "Noé", statut: "sorti" },
+    { id: 5, nom: "Actif", prenom: "Zoé", statut: "actif" },
+  ];
+  assert.deepEqual(trierDeparts(input, { parDate: false }).map((u) => u.id), [2, 1, 4, 3]);
+});
+
+test("trierDeparts sans date ignore une date eventuelle : l'ordre ne trahit pas la date de sortie", () => {
+  const input = [
+    { id: 1, nom: "Martin", prenom: "A", statut: "en_depart", date_sortie: "2026-12-01" },
+    { id: 2, nom: "Bernard", prenom: "B", statut: "en_depart", date_sortie: "2027-06-01" },
+  ];
+  assert.deepEqual(trierDeparts(input, { parDate: false }).map((u) => u.id), [2, 1]);
+  assert.deepEqual(trierDeparts(input).map((u) => u.id), [1, 2]);
+});

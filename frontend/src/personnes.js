@@ -29,6 +29,19 @@ export const nomSalarie = (u) => [u.prenom, u.nom].filter(Boolean).join(" ") || 
 // Recherche locale des salaries : une seule regle, partagee avec les tests de rechercheSalaries.js.
 export { filtrerSalaries } from "./rechercheSalaries.js";
 
+// Roles qui recoivent le service, le poste et les dates d'arrivee et de sortie des salaries (GET /users, voir
+// backend/app/vue_salarie.py). Tout autre role (lecture) ne les recoit pas : ses ecrans n'en font ni colonne, ni ligne,
+// ni tri (une colonne de tirets laisserait croire que la donnee est vide). Refus par defaut, comme le serveur.
+export const voitServiceEtDates = (role) => role === "rh" || role === "informatique";
+
+// Colonnes triables de la liste Utilisateurs : [cle, libelle]. "nom_tri" (nom puis prenom) et "filiale" sont calculees par
+// la page. Sans le service, le poste et la date d'arrivee, le role lecture ne trie que sur ce qu'il recoit ; une valeur
+// de tri retiree reste dans l'adresse mais est ignoree (useTableau).
+const COLONNES_SALARIES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"],
+  ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivée"]];
+const COLONNES_DETAILLEES = new Set(["service", "poste", "date_arrivee"]);
+export const colonnesTriSalaries = (detaille) => COLONNES_SALARIES.filter(([c]) => detaille || !COLONNES_DETAILLEES.has(c));
+
 // Le depart (en depart, sorti) se declare depuis la page Sorties : ces statuts sont figes dans la fiche.
 const SAISISSABLES = ["prevu", "actif"];
 export const salarieVerrouille = (code) => code === "en_depart" || code === "sorti";
@@ -54,21 +67,23 @@ export function actionsSalarie(u, { ecrit, informatique }) {
 }
 
 // Lignes de la fiche d'un salarie dans l'inspecteur : [libelle, valeur, identifiant ?]. Les roles qui ne modifient pas les
-// salaries voient les memes informations qu'avant dans la liste (ni e-mail, ni acronyme, ni date de sortie).
+// salaries voient les memes informations que dans la liste (ni e-mail, ni acronyme, ni date de sortie). detaille : le role
+// recoit le service, le poste et la date d'arrivee (voitServiceEtDates) ; sinon ces lignes n'existent pas.
 // GET /users ne porte l'e-mail et l'acronyme que pour l'informatique : un champ absent de la ligne n'est pas affiche (un
 // tiret laisserait croire qu'il est vide) ; les RH le retrouvent dans le formulaire de modification (fiche complete).
-export function ficheSalarie(u, { ecrit, entite, poste }) {
-  const lignes = [
+export function ficheSalarie(u, { ecrit, detaille, entite, poste }) {
+  return [
     ["Matricule", u.matricule || "-", true],
     ...(ecrit && "acronyme" in u ? [["Acronyme", u.acronyme || "-", true]] : []),
     ...(ecrit && "email" in u ? [["E-mail", u.email || "-", false]] : []),
     ["Filiale / entité", entite || "-", false],
-    ["Service", u.service || "-", false],
-    ["Poste", poste || "-", false],
-    ["Arrivée", formaterDate(u.date_arrivee), false],
-    ...(ecrit ? [["Sortie", formaterDate(u.date_sortie), false]] : []),
+    ...(detaille ? [
+      ["Service", u.service || "-", false],
+      ["Poste", poste || "-", false],
+      ["Arrivée", formaterDate(u.date_arrivee), false],
+    ] : []),
+    ...(ecrit && detaille ? [["Sortie", formaterDate(u.date_sortie), false]] : []),
   ];
-  return lignes;
 }
 
 // Ton de la charte pour une pastille calculee par revuePeriode.js (classe d'avant : badge ok, warn, bad, info).

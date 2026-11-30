@@ -25,12 +25,14 @@ const cmpNom = (a, b) =>
  * Filtre et trie les "Departs a suivre" du tableau de bord :
  * - salaries en_depart d'abord, par date_sortie croissante (les plus proches en premier, sans date en fin) ;
  * - salaries sorti ensuite, par date_sortie decroissante (les plus recents en premier, sans date en fin).
+ * parDate faux (role lecture, qui ne recoit pas la date de sortie) : dans chaque statut, par nom puis prenom.
  */
-export function trierDeparts(users) {
+export function trierDeparts(users, { parDate = true } = {}) {
   return (users || [])
     .filter((u) => u.statut === "en_depart" || u.statut === "sorti")
     .sort((a, b) => {
       if (a.statut !== b.statut) return a.statut === "en_depart" ? -1 : 1;
+      if (!parDate) return cmpNom(a, b);
       const da = a.date_sortie || "";
       const db = b.date_sortie || "";
       if (da !== db) {

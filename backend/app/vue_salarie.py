@@ -17,12 +17,14 @@
 
 """Fiche salarie renvoyee par /users selon le role (RGPD, minimisation).
 
-- Liste `GET /users` : l'informatique recoit la fiche complete ; les autres roles ne recoivent que les champs que leurs
-  ecrans affichent (CHAMPS_LISTE : nom, matricule, entite, service, poste, statut, dates d'arrivee et de sortie).
+- Liste `GET /users` : l'informatique recoit la fiche complete ; rh recoit les champs que ses ecrans affichent
+  (CHAMPS_LISTE : nom, matricule, entite, service, poste, statut, dates d'arrivee et de sortie) ; tout autre role
+  (lecture) ne recoit que CHAMPS_LECTURE : ni service, ni poste, ni dates d'arrivee et de sortie.
   L'e-mail, l'acronyme, le compteur de documents et les dates techniques ne partent plus en masse vers le navigateur.
 - Fiche `GET /users/{id}` : complete pour les roles qui ecrivent la fiche (informatique et rh, dans leur perimetre :
-  le formulaire de modification en a besoin) ; reduite aux memes champs que la liste pour le role lecture.
+  le formulaire de modification en a besoin) ; reduite a CHAMPS_LECTURE pour tout autre role.
 
+Refus par defaut : un role qui n'est ni informatique ni rh recoit la vue la plus courte.
 Un champ retire est ABSENT de la reponse (ni vide ni null). Point de passage unique des lectures de fiche de /users.
 """
 from datetime import datetime
@@ -32,8 +34,11 @@ from .models import Account, Role, User, UserBase
 
 CHAMPS_LISTE = ("id", "matricule", "nom", "prenom", "entite_id", "service", "code_poste", "statut", "date_arrivee",
                 "date_sortie")
+# Role lecture : de quoi reconnaitre un salarie et son statut, sans son service, son poste ni ses dates (arrivee, sortie).
+CHAMPS_LECTURE = ("id", "matricule", "nom", "prenom", "entite_id", "statut")
 # Tuples : `in` compare par egalite, le role peut arriver en str ou en Role.
 ROLES_LISTE_COMPLETE = (Role.informatique,)
+ROLES_LISTE_DETAILLEE = (Role.rh,)
 ROLES_FICHE_COMPLETE = (Role.informatique, Role.rh)
 
 
@@ -54,19 +59,33 @@ def _lu(champs: dict) -> UserLu:
     return UserLu.model_construct(_fields_set=set(champs), **champs)
 
 
-def _reduite(user: User) -> UserLu:
+def _restreinte(user: User, cles: tuple[str, ...]) -> UserLu:
     champs = user.model_dump()
-    return _lu({k: champs[k] for k in CHAMPS_LISTE})
+    return _lu({k: champs[k] for k in cles})
+
+
+def _detaillee(user: User) -> UserLu:
+    return _restreinte(user, CHAMPS_LISTE)
+
+
+def _minimale(user: User) -> UserLu:
+    return _restreinte(user, CHAMPS_LECTURE)
 
 
 def _complete(user: User) -> UserLu:
     return _lu(user.model_dump())
 
 
+def _vue_liste(role):
+    if role in ROLES_LISTE_COMPLETE:
+        return _complete
+    return _detaillee if role in ROLES_LISTE_DETAILLEE else _minimale
+
+
 def salaries_listes(users: list[User], account: Account) -> list[UserLu]:
-    vue = _complete if account.role in ROLES_LISTE_COMPLETE else _reduite
+    vue = _vue_liste(account.role)
     return [vue(u) for u in users]
 
 
 def salarie_lu(user: User, account: Account) -> UserLu:
-    return _complete(user) if account.role in ROLES_FICHE_COMPLETE else _reduite(user)
+    return _complete(user) if account.role in ROLES_FICHE_COMPLETE else _minimale(user)

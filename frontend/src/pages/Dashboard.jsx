@@ -29,6 +29,7 @@ import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { trierDeparts } from "../departs.js";
 import { formaterDate } from "../format.js";
+import { voitServiceEtDates } from "../personnes.js";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -57,7 +58,9 @@ export default function Dashboard() {
   }, []);
 
   const byStatus = (s) => assets.filter((a) => a.statut === s).length;
-  const sortants = trierDeparts(users);
+  // Le role lecture ne recoit pas la date de sortie (GET /users) : ni colonne ni ligne de detail, tri par nom.
+  const avecDate = voitServiceEtDates(user.role);
+  const sortants = trierDeparts(users, { parDate: avecDate });
   // Chaque carte mene a la liste deja filtree ; une alerte non nulle passe en rouge et le dit en mots.
   const cartes = [
     { cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs", aide: "Ouvre Utilisateurs" },
@@ -71,8 +74,8 @@ export default function Dashboard() {
   const colonnesDeparts = [
     { cle: "salarie", titre: "Salarié", rendu: (u) => `${u.prenom || ""} ${u.nom || ""}`.trim() },
     { cle: "statut", titre: "Statut", rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
-    { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
-  ];
+    avecDate && { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
+  ].filter(Boolean);
 
   return (
     <div>
@@ -100,7 +103,7 @@ export default function Dashboard() {
         <section className="card" aria-labelledby="titre-departs">
           <h2 id="titre-departs">Départs à suivre</h2>
           <p className="muted">Entrée ou un clic ouvre le détail d'une ligne.</p>
-          <Tableau legende="Salariés en départ, du plus proche au plus lointain" colonnes={colonnesDeparts} lignes={sortants}
+          <Tableau legende={avecDate ? "Salariés en départ, du plus proche au plus lointain" : "Salariés en départ, par nom"} colonnes={colonnesDeparts} lignes={sortants}
                    vide="Aucun départ en cours." onOuvrir={setDetail} />
         </section>
         {detail && (
@@ -108,7 +111,7 @@ export default function Dashboard() {
             <dl className="k-liste-def">
               <dt>Statut</dt><dd><BadgeStatut domaine="salarie" code={detail.statut} /></dd>
               <dt>Matricule</dt><dd className="k-id">{detail.matricule || "-"}</dd>
-              <dt>Date de sortie</dt><dd className="chiffres">{formaterDate(detail.date_sortie)}</dd>
+              {avecDate && <><dt>Date de sortie</dt><dd className="chiffres">{formaterDate(detail.date_sortie)}</dd></>}
             </dl>
             <div className="k-rangee"><Link className="k-btn k-btn-principal" to={`/depart/${detail.id}`}>Suivre le parcours de départ</Link></div>
           </PanneauDetail>

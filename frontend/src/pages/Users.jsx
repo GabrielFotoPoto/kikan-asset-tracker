@@ -38,7 +38,10 @@ import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { chargeurDeFiche, formulaireSalarie } from "../ficheSalarie.js";
 import { formaterDate } from "../format.js";
-import { actionsSalarie, choixStatutSalarie, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille } from "../personnes.js";
+import {
+  actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille,
+  voitServiceEtDates,
+} from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -47,8 +50,6 @@ const LOT_SUPPRESSION_MAX = 500;
 const LOT_PORTAIL_MAX = 200;
 
 const cle = (v) => (v || "").trim().toLowerCase();
-// Colonnes triables : "nom_tri" (nom puis prenom) et "filiale" sont calculees plus bas. Sans tri choisi : les derniers ajoutes d'abord.
-const COLONNES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"], ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivée"]];
 
 // Utilisateurs (salaries) : liste triee, recherche locale (le terme ne part jamais dans une adresse), inspecteur a la
 // demande (panneau de detail), ajout et modification dans une feuille, actions en lot avec apercu (informatique).
@@ -58,6 +59,10 @@ export default function Users() {
   const demanderSuppression = useDialogueSuppression();
   const writable = canWrite(user.role, "users");
   const informatique = user.role === "informatique";
+  // Le role lecture ne recoit ni service, ni poste, ni dates (GET /users) : ni colonne, ni tri, ni ligne de fiche.
+  const detaille = voitServiceEtDates(user.role);
+  // Colonnes triables ; sans tri choisi : les derniers ajoutes d'abord.
+  const colonnesTri = colonnesTriSalaries(detaille);
   const [items, setItems] = useState(null);
   const [entites, setEntites] = useState([]);
   const [services, setServices] = useState([]);
@@ -83,7 +88,7 @@ export default function Users() {
   const [params, setParams] = useSearchParams();
   const etatNavigation = useLocation().state;
   const { tri, sens, taille, page, setParam, changerTri, choisirTri, inverserSens, changerTaille, changerPage } =
-    useTableau(params, setParams, COLONNES);
+    useTableau(params, setParams, colonnesTri);
   const qArrivee = etatNavigation?.q ?? null;
   const [saisie, setSaisie] = useState(qArrivee || "");
   useEffect(() => { if (qArrivee !== null) setSaisie(qArrivee); }, [qArrivee]);
@@ -92,8 +97,9 @@ export default function Users() {
   const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
-  useEffect(() => { api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
-  useEffect(() => { api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
+  // Services et postes ne servent qu'au formulaire et aux colonnes Service et Poste : inutiles au role lecture.
+  useEffect(() => { if (writable) api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
+  useEffect(() => { if (detaille) api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
 
   const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "";
   const lignes = useMemo(() => (items || []).map((u) => ({
@@ -249,11 +255,11 @@ export default function Users() {
     { cle: "matricule", titre: "Matricule", triable: true, rendu: (u) => (u.matricule ? <span className="k-id">{u.matricule}</span> : "-") },
     { cle: "nom_tri", titre: "Nom", triable: true, rendu: nomSalarie },
     { cle: "filiale", titre: "Filiale", triable: true, rendu: (u) => u.filiale || "-" },
-    { cle: "service", titre: "Service", triable: true, rendu: (u) => u.service || "-" },
-    { cle: "poste", titre: "Poste", triable: true },
+    detaille && { cle: "service", titre: "Service", triable: true, rendu: (u) => u.service || "-" },
+    detaille && { cle: "poste", titre: "Poste", triable: true },
     { cle: "statut", titre: "Statut", triable: true, rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
-    { cle: "date_arrivee", titre: "Arrivée", triable: true, classe: "chiffres", rendu: (u) => formaterDate(u.date_arrivee) },
-  ];
+    detaille && { cle: "date_arrivee", titre: "Arrivée", triable: true, classe: "chiffres", rendu: (u) => formaterDate(u.date_arrivee) },
+  ].filter(Boolean);
 
   return (
     <div>
@@ -303,7 +309,7 @@ export default function Users() {
                 <div className="k-tri-mobile">
                   <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
                     <option value="">Derniers ajoutés</option>
-                    {COLONNES.map(([c, libelle]) => <option key={c} value={c}>{libelle}</option>)}
+                    {colonnesTri.map(([c, libelle]) => <option key={c} value={c}>{libelle}</option>)}
                   </Champ>
                   {tri && (
                     <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
@@ -321,7 +327,7 @@ export default function Users() {
             )}
         </section>
         {detail && (
-          <Inspecteur key={detail.id} u={detail} ecrit={writable} informatique={informatique}
+          <Inspecteur key={detail.id} u={detail} ecrit={writable} detaille={detaille} informatique={informatique}
                       onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer}
                       onComptePortail={creerComptePortail} />
         )}
@@ -354,13 +360,13 @@ export default function Users() {
 
 // Inspecteur d'un salarie : sa fiche et ses actions, a cote de la liste. Les roles en lecture voient les colonnes de la
 // liste, rien de plus (minimisation).
-function Inspecteur({ u, ecrit, informatique, onFermer, onModifier, onSupprimer, onComptePortail }) {
+function Inspecteur({ u, ecrit, detaille, informatique, onFermer, onModifier, onSupprimer, onComptePortail }) {
   const actions = actionsSalarie(u, { ecrit, informatique });
   return (
     <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer}>
       <div className="k-badges"><BadgeStatut domaine="salarie" code={u.statut} /></div>
       <dl className="k-liste-def">
-        {ficheSalarie(u, { ecrit, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
+        {ficheSalarie(u, { ecrit, detaille, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
           <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
         ))}
       </dl>

@@ -19,7 +19,7 @@ partis et l'anonymisation des anciens tickets se font par une **purge RGPD** enc
 |---|---|---|
 | **informatique** | l'équipe informatique | tout : matériel, remises, restitutions, signatures, **tickets et statistiques de tickets**, entités, import, paramétrage, comptes (dont comptes portail salariés), stockage, sauvegarde, RGPD, journal d'audit |
 | **rh** | le service RH | entrées et départs des salariés, **souhaits de matériel** à l'entrée, puis ajout et correction sur la page **Besoins** de leur périmètre tant que l'informatique ne les a pas pris en charge, accès applicatifs, décisions de la revue des accès ; lecture du reste (sans accès au module Tickets) |
-| **lecture** | contrôle, direction | consulter et exporter, sans rien modifier (sans accès au module Tickets) |
+| **lecture** | contrôle, direction | consulter et exporter, sans rien modifier (sans accès au module Tickets). Des salariés, ne voit que le nom, le prénom, le matricule, l'entité et le statut : ni service, ni poste, ni dates d'arrivée et de sortie |
 | **demandeur** | tout salarié actif | **portail salarié** uniquement : ouvrir et suivre **ses propres tickets** (*Mes tickets*), consulter **son matériel affecté** (*Mon matériel*), gérer *Mon compte* et consulter *À propos*. Aucun accès au reste de Kikan (refus par défaut) |
 
 Les comptes **RH** et **lecture** peuvent être **limités à des entités** (par exemple une seule filiale) : ils ne voient alors que les salariés, le matériel et les accès de ces
@@ -46,7 +46,7 @@ Le menu de gauche liste les pages selon votre rôle, regroupées en sections que
 ![Tableau de bord](captures/interface-tableau-de-bord.png)
 
 - les **chiffres clés** : nombre de salariés, de matériels, de matériels affectés et en stock, **besoins à traiter**, **anomalies d'accès** (en rouge, avec la mention « À traiter », s'il y en a) ; chaque carte mène à la page concernée ;
-- la liste des **départs à suivre** (salariés partis ou en cours de départ) : un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme (capture ci-dessous) ;
+- la liste des **départs à suivre** (salariés partis ou en cours de départ) : un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme (capture ci-dessous). Pour un compte **lecture**, la liste n'a pas de date de sortie et se trie par nom ;
 - pour l'informatique, une **alerte** si la dernière sauvegarde est ancienne ou a échoué.
 
 ![Panneau de détail d'un départ](captures/charte-panneau-detail.png)
@@ -113,7 +113,7 @@ Page **Utilisateurs**, bouton **Ajouter un salarié…** : la fiche s'ouvre dans
 
 L'**acronyme** à trois lettres (proposé à partir du prénom et du nom, modifiable) sert à nommer les PDF du salarié.
 
-**Fiche d'un salarié** : un clic ou **Entrée** sur une ligne (la liste se parcourt aux flèches) ouvre sa fiche à droite de la liste, avec ses actions : **Modifier…**, **Parcours d'arrivée**, **Besoins**, et pour l'informatique **Renouveler**, **Créer le compte portail** et **Supprimer…**. Échap referme la fiche. Le statut s'affiche en toutes lettres (*Prévu*, *Actif*, *En départ*, *Sorti*) et le matricule en chasse fixe. Les comptes en **lecture** voient les mêmes informations que dans la liste, sans e-mail ni action.
+**Fiche d'un salarié** : un clic ou **Entrée** sur une ligne (la liste se parcourt aux flèches) ouvre sa fiche à droite de la liste, avec ses actions : **Modifier…**, **Parcours d'arrivée**, **Besoins**, et pour l'informatique **Renouveler**, **Créer le compte portail** et **Supprimer…**. Échap referme la fiche. Le statut s'affiche en toutes lettres (*Prévu*, *Actif*, *En départ*, *Sorti*) et le matricule en chasse fixe. Les comptes en **lecture** voient les mêmes informations que dans la liste, sans e-mail ni action : leur liste n'a que les colonnes Matricule, Nom, Filiale et Statut (ni service, ni poste, ni date d'arrivée, et pas de tri sur ces champs), et leur fiche se limite au matricule, à l'entité et au statut.
 
 ![Fiche d'un salarié ouverte à côté de la liste](captures/personnes-utilisateurs-inspecteur.png)
 
@@ -206,7 +206,7 @@ Page **Sorties** :
 2. À la restitution, **Restituer et signer** (RH ou informatique) ouvre l'écran de signature : le salarié reconnaît avoir **restitué** le matériel listé. Un PDF scellé de **restitution** est produit.
 3. Le matériel repasse « rendu » et le salarié passe **« sorti »**. Il n'est pas supprimé : il sera purgé plus tard (section 7).
 
-Tant que du matériel n'est pas revenu, le salarié reste affiché dans **Départs en cours - matériel à récupérer** et les rappels continuent.
+Tant que du matériel n'est pas revenu, le salarié reste affiché dans **Départs en cours - matériel à récupérer** et les rappels continuent. Un compte **lecture** voit cette liste sans la colonne *Date de sortie*.
 
 Le bouton **Suivre le parcours** de la liste (adresse `/depart/:id`) ouvre le **parcours de départ guidé en étapes** : il rassemble sur une seule page en lecture seule l'avancement du départ (départ déclaré, matériel à récupérer avec son numéro de série pour l'identifier formellement à la remise en main propre, restitution signée, nombre d'accès applicatifs encore actifs, passage au statut « sorti » et, pour l'informatique uniquement, la date à partir de laquelle la purge RGPD sera possible), le journal des faits horodatés et le bouton vers la prochaine action.
 

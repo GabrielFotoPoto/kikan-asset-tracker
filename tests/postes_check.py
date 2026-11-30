@@ -330,8 +330,10 @@ show("modification : nouveau poste actif", s == 200 and r.get("code_poste") == "
 j("PUT", f"/parametres/postes/{cond['id']}", {"libelle": cond["libelle"], "alias": [], "actif": False}, ADM)
 s, r = j("PUT", f"/users/{u4['id']}", {**base, "nom": "Fictif4b", "code_poste": "ZZPO-CONDUCTEUR"}, RH)
 show("poste desactive depuis : la fiche le garde quand on l'enregistre (200)", s == 200 and r.get("code_poste") == "ZZPO-CONDUCTEUR", (s, r))
+s, r = j("GET", f"/users/{u4['id']}", token=RH)
+show("rh : poste visible sur la fiche", s == 200 and r.get("code_poste") == "ZZPO-CONDUCTEUR", (s, r))
 s, r = j("GET", f"/users/{u4['id']}", token=LECT)
-show("lecture : poste visible sur la fiche", s == 200 and r.get("code_poste") == "ZZPO-CONDUCTEUR", (s, r))
+show("lecture : poste absent de la fiche (role lecture minimise)", s == 200 and "code_poste" not in r, (s, r))
 j("PUT", f"/parametres/postes/{cond['id']}", {"libelle": cond["libelle"], "alias": [], "actif": True}, ADM)
 
 print("== /v1 : code_poste en ecriture et en lecture ==")
