@@ -17,78 +17,78 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
-import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Interrupteur from "../components/charte/Interrupteur.jsx";
+import PanneauDetail from "../components/charte/PanneauDetail.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import {
+  actionsCompte, corpsCreationCompte, corpsModificationCompte, editionCompte, horodatage, libellePerimetre, libelleRole, origineCompte,
+  ROLES_COMPTE,
+} from "../pilotage.js";
 
-const ROLES = [["informatique", "Informatique"], ["rh", "RH"], ["lecture", "Lecture seule"]];
-const empty = { username: "", nom_affiche: "", email: "", role: "rh", portee: { globale: false, ids: [] } };
-
-// Portee d'un compte RH ou lecture : toute l'organisation, ou des entites choisies (sous-entites incluses).
-function ScopePicker({ value, entites, onChange }) {
-  const { globale, ids } = value;
-  const toggle = (id) => onChange({ globale: false, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
-  return (
-    <div className="scope-picker">
-      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}><input type="radio" style={{ width: "auto" }} checked={globale} onChange={() => onChange({ globale: true, ids: [] })} /> Toute l'organisation</label>
-      <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}><input type="radio" style={{ width: "auto" }} checked={!globale} onChange={() => onChange({ globale: false, ids })} /> Entités choisies (sous-entités incluses)</label>
-      {!globale && (
-        <div className="muted" style={{ columns: 2, marginLeft: 20 }}>
-          {entites.map((e) => (
-            <label key={e.id} style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, margin: "2px 0" }}>
-              <input type="checkbox" style={{ width: "auto" }} checked={ids.includes(e.id)} onChange={() => toggle(e.id)} /> {e.nom}
-            </label>
-          ))}
-          {entites.length === 0 && <span>Aucune entité : créez-en dans la page Entités.</span>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function scopeLabel(a, entites) {
-  if (a.role === "informatique" || a.portee_globale) return "Toute l'organisation";
-  if (!a.entites.length) return "Aucune (à définir)";
-  return a.entites.map((id) => entites.find((e) => e.id === id)?.nom || "?").join(", ");
-}
-
-const fmt = (d) => (d ? d.replace("T", " ").slice(0, 16) : "jamais");
+const VIDE = { username: "", nom_affiche: "", email: "", role: "rh", portee: { globale: false, ids: [] } };
 
 // Gestion des comptes (informatique) : comptes nominatifs, mot de passe provisoire affiche une seule fois.
+// Liste, inspecteur a cote (detail et actions du compte), creation et modification dans une feuille.
 export default function Comptes() {
   const { user } = useAuth();
+  const confirmer = useConfirm();
   const [items, setItems] = useState([]);
   const [entites, setEntites] = useState([]);
-  const [form, setForm] = useState(empty);
-  const [editing, setEditing] = useState(null);
+  const [creation, setCreation] = useState(false);
+  const [form, setForm] = useState(VIDE);
+  const [edition, setEdition] = useState(null);   // compte en modification dans la feuille
+  const [liaison, setLiaison] = useState(null);   // { compte, upn } : feuille « Lier à Microsoft 365 »
   const [secret, setSecret] = useState(null);
-  const [linking, setLinking] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [detailId, setDetailId] = useState(null);
+  const [errFeuille, setErrFeuille] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
 
   const load = () => api.get("/auth/accounts").then(setItems).catch((e) => setErr(errorText(e)));
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
 
-  const clear = () => { setErr(null); setMsg(null); };
+  const clear = () => { setErr(null); setMsg(null); setErrFeuille(null); };
   const showSecret = (username, pwd) => { setSecret({ username, pwd }); setCopied(false); };
+  const detail = items.find((a) => a.id === detailId) || null;
 
-  const create = async (e) => {
+  // Envoi depuis une feuille : l'erreur reste dans la feuille, ouverte ; pas de double envoi.
+  const envoyer = async (action) => {
+    if (envoi) return;
+    clear(); setEnvoi(true);
+    try { await action(); } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+  };
+
+  const create = (e) => {
     e.preventDefault();
-    clear();
-    try {
-      const r = await api.post("/auth/accounts", {
-        username: form.username, role: form.role,
-        nom_affiche: form.nom_affiche || null, email: form.email || null,
-        ...(form.role === "informatique" ? {} : { portee_globale: form.portee.globale, entites: form.portee.ids }),
-      });
-      setForm(empty);
+    envoyer(async () => {
+      const r = await api.post("/auth/accounts", corpsCreationCompte(form));
+      setForm(VIDE);
+      setCreation(false);
       showSecret(r.username, r.mot_de_passe_provisoire);
       setMsg(`Compte ${r.username} créé.`);
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    });
+  };
+
+  const enregistrerModification = (e) => {
+    e.preventDefault();
+    envoyer(async () => {
+      await api.put(`/auth/accounts/${edition.id}`, corpsModificationCompte(edition));
+      setMsg(`Compte ${edition.username} modifié.`);
+      setEdition(null);
+      load();
+    });
   };
 
   const update = async (a, patch, okMsg) => {
@@ -96,12 +96,17 @@ export default function Comptes() {
     try {
       await api.put(`/auth/accounts/${a.id}`, patch);
       if (okMsg) setMsg(okMsg);
-      setEditing(null);
       load();
     } catch (ex) { setErr(errorText(ex)); }
   };
 
   const reset = async (a) => {
+    const ok = await confirmer({
+      title: `Réinitialiser le mot de passe de ${a.username} ?`,
+      message: "Un mot de passe provisoire est généré et ses sessions ouvertes sont fermées.",
+      confirmLabel: "Confirmer la réinitialisation",
+    });
+    if (!ok) return;
     clear();
     try {
       const r = await api.post(`/auth/accounts/${a.id}/reset-password`, {});
@@ -111,18 +116,35 @@ export default function Comptes() {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  const link = async (a, upn) => {
-    clear();
-    try {
-      await api.post(`/auth/accounts/${a.id}/lier-sso`, { upn });
-      setMsg(`Liaison préparée : la première connexion Microsoft 365 de ${upn} sera rattachée au compte ${a.username}.`);
+  const link = (e) => {
+    e.preventDefault();
+    const { compte, upn } = liaison;
+    envoyer(async () => {
+      await api.post(`/auth/accounts/${compte.id}/lier-sso`, { upn });
+      setMsg(`Liaison préparée : la première connexion Microsoft 365 de ${upn} sera rattachée au compte ${compte.username}.`);
+      setLiaison(null);
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    });
   };
 
   const unlink = async (a) => {
+    const ok = await confirmer({
+      title: `Délier ${a.username} de Microsoft 365 ?`,
+      message: "Le compte ne pourra plus se connecter par Microsoft 365 tant qu'il n'est pas lié à nouveau.",
+      confirmLabel: "Confirmer",
+    });
+    if (!ok) return;
     clear();
     try { await api.post(`/auth/accounts/${a.id}/delier-sso`, {}); setMsg(`Compte ${a.username} délié de Microsoft 365.`); load(); } catch (ex) { setErr(errorText(ex)); }
+  };
+
+  const desactiver = async (a) => {
+    const ok = await confirmer({
+      title: `Désactiver le compte ${a.username} ?`,
+      message: "Ses sessions ouvertes sont fermées immédiatement. Le compte reste dans les journaux et peut être réactivé.",
+      confirmLabel: "Confirmer la désactivation",
+    });
+    if (ok) update(a, { actif: false }, `Compte ${a.username} désactivé.`);
   };
 
   const copy = async () => {
@@ -131,132 +153,201 @@ export default function Comptes() {
 
   const generic = items.find((a) => a.username === "admin" && !a.nom_affiche && a.actif);
 
+  const colonnes = [
+    {
+      cle: "username", titre: "Identifiant", rendu: (a) => (
+        <span className="k-badges"><span className="k-id">{a.username}</span>{a.username === user.username && <BadgeStatut ton="info">Vous</BadgeStatut>}</span>
+      ),
+    },
+    { cle: "nom_affiche", titre: "Nom", rendu: (a) => a.nom_affiche || "-" },
+    { cle: "role", titre: "Rôle", rendu: (a) => libelleRole(a.role) },
+    { cle: "perimetre", titre: "Périmètre", rendu: (a) => libellePerimetre(a, entites) },
+    { cle: "origine", titre: "Origine", rendu: (a) => <BadgeStatut ton="neutre">{origineCompte(a)}</BadgeStatut> },
+    { cle: "etat", titre: "État", rendu: (a) => <EtatCompte compte={a} /> },
+    { cle: "derniere_connexion", titre: "Dernière connexion", rendu: (a) => <span className="chiffres">{horodatage(a.derniere_connexion)}</span> },
+  ];
+
   return (
     <div>
-      <h1>Comptes</h1>
+      <div className="k-entete-page">
+        <h1>Comptes</h1>
+        <Bouton variante="principal" onClick={() => { clear(); setForm(VIDE); setCreation(true); }}>Nouveau compte…</Bouton>
+      </div>
+      <p className="k-intro">
+        Les comptes ne se suppriment pas (les journaux d'audit y font référence) : on les désactive. Changer le rôle, réinitialiser
+        le mot de passe ou désactiver un compte ferme immédiatement ses sessions ouvertes.
+      </p>
       <Feedback err={err} msg={msg} />
 
-      {secret && (
-        <div className="warn" style={{ marginBottom: 14 }}>
-          <p style={{ margin: "0 0 6px" }}>
-            Mot de passe provisoire de <b>{secret.username}</b> : il <b>n'est affiché qu'une seule fois</b>. Transmettez-le à la
-            personne ; elle devra le remplacer à sa première connexion.
-          </p>
-          <div className="row">
-            <code style={{ fontSize: 18, letterSpacing: 1 }}>{secret.pwd}</code>
-            <button className="ghost" onClick={copy}>{copied ? "Copié" : "Copier"}</button>
-            <button onClick={() => setSecret(null)}>J'ai noté le mot de passe</button>
-          </div>
-        </div>
-      )}
-
       {generic && (
-        <p className="muted">
+        <p className="k-encadre attention k-marge-bas">
           Le compte générique « admin » existe encore. Créez des comptes nominatifs (un par personne), puis désactivez-le
           depuis un autre compte informatique.
         </p>
       )}
 
-      <div className="card">
-        <h2>Nouveau compte</h2>
-        <form className="grid" onSubmit={create}>
-          <label>Identifiant<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })}
-                                  placeholder="prenom.nom" required /></label>
-          <label>Nom de la personne<input value={form.nom_affiche} maxLength={120} onChange={(e) => setForm({ ...form, nom_affiche: e.target.value })} /></label>
-          <label>E-mail<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-          <label>Rôle
-            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-              {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          </label>
-          {form.role !== "informatique" && (
-            <div style={{ gridColumn: "1 / -1" }}>
-              <strong>Périmètre</strong>
-              <ScopePicker value={form.portee} entites={entites} onChange={(portee) => setForm({ ...form, portee })} />
-            </div>
-          )}
-          <div style={{ alignSelf: "end" }}><button type="submit">Créer le compte</button></div>
-        </form>
-        <p className="muted">Identifiant : 3 à 64 caractères, minuscules, chiffres et . _ - @ (non modifiable ensuite). Un mot de passe provisoire est généré.</p>
+      <div className={detail ? "k-avec-panneau" : undefined}>
+        <section className="card" aria-labelledby="titre-liste-comptes">
+          <div className="k-entete-liste">
+            <h2 id="titre-liste-comptes">Liste des comptes</h2>
+            <p className="muted">{items.length} compte(s)</p>
+          </div>
+          <p className="muted">Entrée ou un clic ouvre le détail d'un compte.</p>
+          <Tableau legende="Comptes" legendeMasquee colonnes={colonnes} lignes={items} empilable vide="Aucun compte."
+                   onOuvrir={(a) => setDetailId(a.id)} onActualiser={load} ligneActive={detailId ?? undefined} idLigne={(a) => `compte-${a.id}`} />
+        </section>
+        {detail && (
+          <InspecteurCompte key={detail.id} compte={detail} entites={entites} moi={detail.username === user.username}
+                            onFermer={() => setDetailId(null)}
+                            onModifier={() => { clear(); setEdition(editionCompte(detail)); }}
+                            onReinitialiser={() => reset(detail)}
+                            onLier={() => { clear(); setLiaison({ compte: detail, upn: detail.sso_upn || "" }); }}
+                            onDelier={() => unlink(detail)}
+                            onDesactiver={() => desactiver(detail)}
+                            onReactiver={() => update(detail, { actif: true }, `Compte ${detail.username} réactivé.`)}
+                            onSecours={(v) => update(detail, { secours: v }, `Compte ${detail.username} : secours ${v ? "activé" : "retiré"}.`)} />
+        )}
       </div>
 
-      <div className="card">
-        <table>
-          <thead><tr><th>Identifiant</th><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Périmètre</th><th>Origine</th><th>Secours</th><th>État</th><th>Dernière connexion</th><th></th></tr></thead>
-          <tbody>
-            {items.map((a) => {
-              const me = a.username === user.username;
-              const edit = editing && editing.id === a.id;
-              return (
-                <tr key={a.id}>
-                  <td>{a.username}{me && <span className="badge" style={{ marginLeft: 6 }}>vous</span>}</td>
-                  <td>{edit ? <input aria-label={`Nom de ${a.username}`} value={editing.nom_affiche} onChange={(e) => setEditing({ ...editing, nom_affiche: e.target.value })} /> : (a.nom_affiche || "-")}</td>
-                  <td>{edit ? <input aria-label={`E-mail de ${a.username}`} value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /> : (a.email || "-")}</td>
-                  <td>
-                    {edit ? (
-                      <select aria-label={`Rôle de ${a.username}`} value={editing.role} disabled={a.sso_lie} title={a.sso_lie ? "Rôle géré par Microsoft 365" : ""} onChange={(e) => setEditing({ ...editing, role: e.target.value })}>
-                        {ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                      </select>
-                    ) : (ROLES.find(([v]) => v === a.role)?.[1] || a.role)}
-                  </td>
-                  <td>
-                    {edit && editing.role !== "informatique" ? (
-                      <ScopePicker value={editing.portee} entites={entites} onChange={(portee) => setEditing({ ...editing, portee })} />
-                    ) : scopeLabel(a, entites)}
-                  </td>
-                  <td>
-                    {a.source_auth === "sso" ? <span className="badge">Microsoft 365</span> : a.source_auth === "ldap" ? <span className="badge">AD / LDAP</span> : a.sso_lie ? <span className="badge">local + Microsoft 365</span> : <span className="badge">local</span>}
-                    {a.sso_upn && <div className="muted">{a.sso_upn}{a.sso_lie ? "" : " (liaison en attente)"}</div>}
-                  </td>
-                  <td>
-                    {a.source_auth === "sso" || a.source_auth === "ldap" ? "-" : (
-                      <input aria-label={`Compte de secours : ${a.username}`} type="checkbox" checked={a.secours} title="Compte de secours : connexion par mot de passe autorisée quand le SSO est actif"
-                             onChange={(e) => update(a, { secours: e.target.checked }, `Compte ${a.username} : secours ${e.target.checked ? "activé" : "retiré"}.`)} />
-                    )}
-                  </td>
-                  <td>
-                    <span className={a.actif ? "badge ok" : "badge bad"}>{a.actif ? "actif" : "désactivé"}</span>
-                    {a.must_change_password && <span className="badge" style={{ marginLeft: 6 }}>mot de passe à changer</span>}
-                  </td>
-                  <td>{fmt(a.derniere_connexion)}</td>
-                  <td>
-                    <div className="row">
-                      {edit ? (
-                        <>
-                          <button onClick={() => update(a, { nom_affiche: editing.nom_affiche, email: editing.email, role: editing.role, ...(editing.role === "informatique" ? {} : { portee_globale: editing.portee.globale, entites: editing.portee.ids }) }, `Compte ${a.username} modifié.`)}>Enregistrer</button>
-                          <button className="ghost" onClick={() => setEditing(null)}>Annuler</button>
-                        </>
-                      ) : (
-                        <>
-                          <button className="ghost" onClick={() => setEditing({ id: a.id, nom_affiche: a.nom_affiche || "", email: a.email || "", role: a.role, portee: { globale: a.role !== "informatique" && a.portee_globale, ids: a.entites || [] } })}>Modifier</button>
-                          {a.source_auth === "local" && <ConfirmButton confirmLabel="Confirmer la réinitialisation" onConfirm={() => reset(a)}>Réinitialiser le mot de passe</ConfirmButton>}
-                          {a.source_auth === "local" && !a.sso_lie && (linking && linking.id === a.id ? (
-                            <span className="row">
-                              <input aria-label={`Compte Microsoft 365 à lier à ${a.username}`} value={linking.upn} placeholder="prenom.nom@domaine" onChange={(e) => setLinking({ ...linking, upn: e.target.value })} />
-                              <button onClick={async () => { await link(a, linking.upn); setLinking(null); }}>Lier</button>
-                              <button className="ghost" onClick={() => setLinking(null)}>Annuler</button>
-                            </span>
-                          ) : <button className="ghost" onClick={() => setLinking({ id: a.id, upn: a.sso_upn || "" })}>Lier à Microsoft 365</button>)}
-                          {a.source_auth === "local" && (a.sso_lie || a.sso_upn) && (
-                            <ConfirmButton confirmLabel="Confirmer" onConfirm={() => unlink(a)}>Délier de Microsoft 365</ConfirmButton>
-                          )}
-                          {a.actif
-                            ? (!me && <ConfirmButton confirmLabel="Confirmer la désactivation" onConfirm={() => update(a, { actif: false }, `Compte ${a.username} désactivé.`)}>Désactiver</ConfirmButton>)
-                            : <button className="ghost" onClick={() => update(a, { actif: true }, `Compte ${a.username} réactivé.`)}>Réactiver</button>}
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="muted">
-          Les comptes ne se suppriment pas (les journaux d'audit y font référence) : on les désactive. Changer le rôle, réinitialiser
-          le mot de passe ou désactiver un compte ferme immédiatement ses sessions ouvertes.
-        </p>
-      </div>
+      <Feuille ouverte={creation} onFermer={() => setCreation(false)} titre="Nouveau compte">
+        <FormulaireCompte valeur={form} onChange={setForm} entites={entites} creation erreur={errFeuille} envoi={envoi}
+                          onSubmit={create} onAnnuler={() => setCreation(false)} />
+      </Feuille>
+
+      <Feuille ouverte={!!edition} onFermer={() => setEdition(null)} titre={edition ? `Modifier le compte ${edition.username}` : "Modifier le compte"}>
+        {edition && (
+          <FormulaireCompte valeur={edition} onChange={setEdition} entites={entites} roleVerrouille={edition.sso_lie} erreur={errFeuille} envoi={envoi}
+                            onSubmit={enregistrerModification} onAnnuler={() => setEdition(null)} />
+        )}
+      </Feuille>
+
+      <Feuille ouverte={!!liaison} onFermer={() => setLiaison(null)} titre={liaison ? `Lier ${liaison.compte.username} à Microsoft 365` : "Lier à Microsoft 365"}>
+        {liaison && (
+          <form className="k-formulaire" onSubmit={link}>
+            <Champ libelle="Compte Microsoft 365" value={liaison.upn} placeholder="prenom.nom@domaine" required spellCheck={false}
+                   aide="La première connexion Microsoft 365 de ce compte sera rattachée au compte Kikan."
+                   onChange={(e) => setLiaison({ ...liaison, upn: e.target.value })} />
+            {errFeuille && <p className="k-msg-erreur" role="alert">{`! ${errFeuille}`}</p>}
+            <div className="k-rangee fin">
+              <Bouton onClick={() => setLiaison(null)}>Annuler</Bouton>
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>Lier</Bouton>
+            </div>
+          </form>
+        )}
+      </Feuille>
+
+      {/* Mot de passe montre une seule fois : Echap ne ferme pas, seul le bouton « J'ai noté » le fait. */}
+      <Feuille ouverte={!!secret} onFermer={() => setSecret(null)} echapFerme={false} titre="Mot de passe provisoire">
+        {secret && (
+          <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); setSecret(null); }}>
+            <p>
+              Mot de passe provisoire de <strong className="k-id">{secret.username}</strong> : il <strong>n'est affiché qu'une seule fois</strong>.
+              Transmettez-le à la personne ; elle devra le remplacer à sa première connexion.
+            </p>
+            <p className="k-secret-affiche"><code className="k-id">{secret.pwd}</code></p>
+            <div className="k-rangee fin">
+              <Bouton onClick={copy}>{copied ? "Copié" : "Copier"}</Bouton>
+              <Bouton variante="principal" type="submit">J'ai noté le mot de passe</Bouton>
+            </div>
+          </form>
+        )}
+      </Feuille>
     </div>
+  );
+}
+
+function EtatCompte({ compte }) {
+  return (
+    <span className="k-badges">
+      <BadgeStatut ton={compte.actif ? "ok" : "danger"}>{compte.actif ? "Actif" : "Désactivé"}</BadgeStatut>
+      {compte.must_change_password && <BadgeStatut ton="attention">Mot de passe à changer</BadgeStatut>}
+    </span>
+  );
+}
+
+// Inspecteur d'un compte : son detail et ses actions (memes conditions qu'avant la charte, verifiees par le serveur).
+function InspecteurCompte({ compte, entites, moi, onFermer, onModifier, onReinitialiser, onLier, onDelier, onDesactiver, onReactiver, onSecours }) {
+  const actions = actionsCompte(compte, moi);
+  return (
+    <PanneauDetail titre={compte.nom_affiche || compte.username} onFermer={onFermer}>
+      <EtatCompte compte={compte} />
+      <dl className="k-liste-def">
+        <dt>Identifiant</dt><dd className="k-id">{compte.username}</dd>
+        <dt>E-mail</dt><dd>{compte.email || "-"}</dd>
+        <dt>Rôle</dt><dd>{libelleRole(compte.role)}</dd>
+        <dt>Périmètre</dt><dd>{libellePerimetre(compte, entites)}</dd>
+        <dt>Origine</dt><dd>{origineCompte(compte)}</dd>
+        {compte.sso_upn && <><dt>Microsoft 365</dt><dd><span className="k-id k-coupe">{compte.sso_upn}</span>{compte.sso_lie ? "" : " (liaison en attente)"}</dd></>}
+        <dt>Dernière connexion</dt><dd className="chiffres">{horodatage(compte.derniere_connexion)}</dd>
+      </dl>
+      {actions.secours && (
+        <Interrupteur libelle="Compte de secours" coche={compte.secours} onChange={onSecours}
+                      aide="Connexion par mot de passe autorisée quand le SSO est actif." />
+      )}
+      <div className="k-rangee">
+        <Bouton onClick={onModifier}>Modifier…</Bouton>
+        {actions.reinitialiser && <Bouton onClick={onReinitialiser}>Réinitialiser le mot de passe…</Bouton>}
+        {actions.lier && <Bouton onClick={onLier}>Lier à Microsoft 365…</Bouton>}
+        {actions.delier && <Bouton onClick={onDelier}>Délier de Microsoft 365…</Bouton>}
+        {actions.desactiver && <Bouton onClick={onDesactiver}>Désactiver…</Bouton>}
+        {actions.reactiver && <Bouton onClick={onReactiver}>Réactiver</Bouton>}
+      </div>
+    </PanneauDetail>
+  );
+}
+
+// Formulaire de la feuille, creation ou modification. Un compte informatique couvre toute l'organisation.
+function FormulaireCompte({ valeur, onChange, entites, creation = false, roleVerrouille = false, erreur, envoi, onSubmit, onAnnuler }) {
+  const set = (k) => (e) => onChange({ ...valeur, [k]: e.target.value });
+  return (
+    <form className="k-formulaire" onSubmit={onSubmit}>
+      <div className="k-grille-form">
+        {creation && (
+          <Champ libelle="Identifiant" value={valeur.username} onChange={set("username")} placeholder="prenom.nom" required spellCheck={false}
+                 aide="3 à 64 caractères, minuscules, chiffres et . _ - @ (non modifiable ensuite). Un mot de passe provisoire est généré." className="k-pleine" />
+        )}
+        <Champ libelle="Nom de la personne" value={valeur.nom_affiche} maxLength={120} onChange={set("nom_affiche")} />
+        <Champ libelle="E-mail" type="email" value={valeur.email} onChange={set("email")} />
+        <Champ libelle="Rôle" element="select" value={valeur.role} onChange={set("role")} disabled={roleVerrouille}
+               aide={roleVerrouille ? "Rôle géré par Microsoft 365." : undefined}>
+          {ROLES_COMPTE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </Champ>
+        {valeur.role !== "informatique" && (
+          <div className="k-pleine">
+            <ChoixPerimetre valeur={valeur.portee} entites={entites} onChange={(portee) => onChange({ ...valeur, portee })} />
+          </div>
+        )}
+      </div>
+      {erreur && <p className="k-msg-erreur" role="alert">{`! ${erreur}`}</p>}
+      <div className="k-rangee fin">
+        <Bouton onClick={onAnnuler}>Annuler</Bouton>
+        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{creation ? "Créer le compte" : "Enregistrer"}</Bouton>
+      </div>
+    </form>
+  );
+}
+
+// Perimetre d'un compte RH ou lecture : toute l'organisation, ou des entites choisies (sous-entites incluses).
+function ChoixPerimetre({ valeur, entites, onChange }) {
+  const { globale, ids } = valeur;
+  const nom = useId();
+  const basculer = (id) => onChange({ globale: false, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] });
+  return (
+    <fieldset className="k-groupe-cases">
+      <legend>Périmètre</legend>
+      <label className="k-case"><input type="radio" name={nom} checked={globale} onChange={() => onChange({ globale: true, ids: [] })} />Toute l'organisation</label>
+      <label className="k-case"><input type="radio" name={nom} checked={!globale} onChange={() => onChange({ globale: false, ids })} />Entités choisies (sous-entités incluses)</label>
+      {!globale && (
+        entites.length === 0
+          ? <p className="k-aide k-retrait">Aucune entité : créez-en dans la page Entités.</p>
+          : (
+            <ul className="k-liste-cases k-retrait k-colonnes-cases">
+              {entites.map((e) => (
+                <li key={e.id}><label className="k-case"><input type="checkbox" checked={ids.includes(e.id)} onChange={() => basculer(e.id)} />{e.nom}</label></li>
+              ))}
+            </ul>
+          )
+      )}
+    </fieldset>
   );
 }

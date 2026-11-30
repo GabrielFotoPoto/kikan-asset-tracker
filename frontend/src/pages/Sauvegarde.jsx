@@ -20,43 +20,51 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
-
-const fmt = (d) => (d ? String(d).replace("T", " ").slice(0, 16) + " (UTC)" : "jamais");
-const size = (n) => (n == null ? "-" : n > 1048576 ? `${(n / 1048576).toFixed(1)} Mio` : `${Math.max(1, Math.round(n / 1024))} Kio`);
+import { Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import { etatSauvegarde, horodatageUtc, tailleSauvegarde } from "../pilotage.js";
 
 // Etat de la sauvegarde (lecture seule) : l'outil de sauvegarde ecrit son etat, Kikan l'affiche et alerte si elle est ancienne.
 export default function Sauvegarde() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState(null);
   useEffect(() => { api.get("/backup/status").then(setS).catch((e) => setErr(errorText(e))); }, []);
+  const etat = etatSauvegarde(s);
 
   return (
     <div>
-      <h1>Sauvegarde</h1>
+      <div className="k-entete-page">
+        <h1>Sauvegarde</h1>
+      </div>
       <Feedback err={err} />
+      {!s && !err && <Loading label="Chargement de l'état de la sauvegarde" />}
       {s && (
-        <div className="card">
-          <h2>Dernière sauvegarde {s.alerte ? <span className="badge bad">à vérifier</span> : <span className="badge ok">à jour</span>}</h2>
+        <section className="card" aria-labelledby="titre-sauvegarde">
+          <div className="k-entete-liste">
+            <h2 id="titre-sauvegarde">Dernière sauvegarde</h2>
+            <BadgeStatut ton={etat.ton}>{etat.libelle}</BadgeStatut>
+          </div>
           {!s.configure ? (
-            <p className="err">{s.message}</p>
+            <p className="k-encadre danger k-espace-haut">{s.message}</p>
           ) : (
-            <table>
-              <tbody>
-                <tr><td>Dernière sauvegarde réussie</td><td>{fmt(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</td></tr>
-                <tr><td>Fichier</td><td>{s.fichier || "-"} ({size(s.taille)})</td></tr>
-                <tr><td>Destination</td><td>{s.destination || "-"}</td></tr>
-                <tr><td>Rétention</td><td>{s.retention || "-"} ; {s.conserves ?? "-"} sauvegarde(s) conservée(s)</td></tr>
-                <tr><td>Durée</td><td>{s.duree_s != null ? `${s.duree_s} s` : "-"}</td></tr>
-                {s.dernier_echec && <tr><td>Dernier échec</td><td className="err">{fmt(s.dernier_echec)} : {s.message}</td></tr>}
-              </tbody>
-            </table>
+            <dl className="k-liste-def k-espace-haut">
+              <dt>Dernière sauvegarde réussie</dt>
+              <dd>{horodatageUtc(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</dd>
+              <dt>Fichier</dt><dd><span className="k-id k-coupe">{s.fichier || "-"}</span> ({tailleSauvegarde(s.taille)})</dd>
+              <dt>Destination</dt><dd>{s.destination || "-"}</dd>
+              <dt>Rétention</dt><dd>{s.retention || "-"} ; {s.conserves ?? "-"} sauvegarde(s) conservée(s)</dd>
+              <dt>Durée</dt><dd>{s.duree_s != null ? `${s.duree_s} s` : "-"}</dd>
+              {s.dernier_echec && (
+                <><dt>Dernier échec</dt><dd><BadgeStatut ton="danger">Échec</BadgeStatut> {horodatageUtc(s.dernier_echec)} : {s.message}</dd></>
+              )}
+            </dl>
           )}
-          <p className="muted" style={{ marginTop: 12 }}>
+          <p className="k-aide k-espace-haut">
             Alerte si la dernière sauvegarde date de plus de {s.seuil_heures} h ou si la dernière tentative a échoué. Kikan ne lance pas les
             sauvegardes : elles sont planifiées sur le serveur (docs/SAUVEGARDE.md). La clé privée de déchiffrement doit être conservée
             <strong> hors du serveur</strong> : sans elle, aucune sauvegarde ne peut être restaurée.
           </p>
-        </div>
+        </section>
       )}
     </div>
   );

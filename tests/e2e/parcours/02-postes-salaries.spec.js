@@ -22,7 +22,7 @@ test.describe.configure({ mode: "serial" });
 test("Parametrage > Postes : ajouter un poste", async ({ page }) => {
   await page.goto("/parametres");
   await expect(page.getByRole("heading", { name: "Paramétrage" })).toBeVisible();
-  await page.getByRole("button", { name: "Postes", exact: true }).click();
+  await page.getByRole("navigation", { name: "Sections du paramétrage" }).getByRole("link", { name: "Postes", exact: true }).click();  // reglages : sections en liens (charte, lot 5)
 
   const ajout = page.locator("form").filter({ has: page.getByPlaceholder("Ex. Agent de silo") });
   await ajout.getByLabel("Libellé").fill(POSTE);

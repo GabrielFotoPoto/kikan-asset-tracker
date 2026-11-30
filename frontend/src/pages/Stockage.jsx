@@ -20,20 +20,32 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
-import ConfirmButton from "../components/ConfirmButton.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { descriptionEmplacement, EMPLACEMENTS, libelleEmplacement, mio, resultatTest } from "../pilotage.js";
 
-const LABELS = {
-  local: "Volume local",
-  smb: "Lecteur réseau (SMB)",
-  webdav: "Partage web (WebDAV)",
-  sharepoint: "SharePoint Online",
-  docuware: "DocuWare",
-};
-const DESC = { site: "Site", bibliotheque: "Bibliothèque", dossier: "Dossier", armoire: "Armoire", champs_associes: "Champs d'index associés" };
+// Emplacement d'un stockage (site, bibliotheque, dossier...) : paires libelle / valeur.
+function Description({ description }) {
+  const paires = descriptionEmplacement(description);
+  if (!paires.length) return null;
+  return (
+    <dl className="k-liste-def k-espace-haut">
+      {paires.map((p) => <div key={p.cle}><dt>{p.libelle}</dt><dd><strong>{p.valeur}</strong></dd></div>)}
+    </dl>
+  );
+}
+
+// Resultat d'un test de connexion : le mot (OK ou Echec) porte l'information, le cadre la renforce.
+function ResultatTest({ test }) {
+  if (!test) return null;
+  return <p className={`k-encadre ${test.ok ? "ok" : "danger"} k-espace-haut`} role="status">{resultatTest(test)}</p>;
+}
 
 export default function Stockage() {
   const { user } = useAuth();
+  const confirmer = useConfirm();
   const [status, setStatus] = useState(null);
   const [test, setTest] = useState(null);
   const [sync, setSync] = useState(null);
@@ -61,127 +73,108 @@ export default function Stockage() {
   const doPjSync = () => run(async () => { setPjSync(await api.post("/storage/pieces-jointes/sync", {})); await load(); });
 
   const doCopy = (dry) => run(async () => { setCopy(await api.post(`/storage/migrer?dry_run=${dry}`, {})); if (!dry) await load(); });
+  const copierMaintenant = async () => {
+    const ok = await confirmer({
+      title: "Copier les documents vers le stockage actif ?",
+      message: "Chaque copie est relue et comparée à l'empreinte enregistrée ; rien n'est supprimé de l'ancien emplacement.",
+      confirmLabel: "Confirmer la copie",
+    });
+    if (ok) doCopy(false);
+  };
 
   const pending = status?.documents?.en_attente_de_depot ?? 0;
   const pj = status?.pieces_jointes;
   const pjPending = pj?.en_attente_de_depot ?? 0;
-  const fmtMio = (b) => `${((b || 0) / (1024 * 1024)).toFixed(1)} Mio`;
+  const lignesEmplacements = status ? Object.keys(EMPLACEMENTS).map((b) => ({ id: b, nombre: status.documents.par_backend[b] || 0 })) : [];
 
   return (
     <div>
-      <h1>Stockage des documents</h1>
+      <div className="k-entete-page">
+        <h1>Stockage des documents</h1>
+      </div>
       <Feedback err={err} />
 
       {status && (
-        <div className="card">
-          <h2>Stockage actif : {LABELS[status.active] || status.active}</h2>
-          <p className="muted">
+        <section className="card" aria-labelledby="titre-stockage-actif">
+          <h2 id="titre-stockage-actif">Stockage actif : {libelleEmplacement(status.active)}</h2>
+          <p className="k-aide">
             Les PDF scellés sont rangés par année (AAAA/). La configuration se fait dans le fichier .env
             du serveur (KIKAN_STORAGE_BACKEND et variables associées), jamais dans l'interface.
           </p>
           {status.documents_seulement && (
-            <p className="muted">
+            <p className="k-aide">
               Ce service ne reçoit que les <strong>PDF scellés</strong> (remises et restitutions) ; les chartes restent dans le volume local de Kikan.
             </p>
           )}
-          {status.description && Object.keys(status.description).length > 0 && (
-            <p className="muted">
-              {Object.entries(status.description).map(([k, v]) => (
-                <span key={k} style={{ marginRight: 16 }}>{DESC[k] || k} : <strong>{Array.isArray(v) ? v.join(", ") : String(v)}</strong></span>
-              ))}
-            </p>
-          )}
-          <table>
-            <thead><tr><th>Emplacement</th><th>Documents</th></tr></thead>
-            <tbody>
-              {Object.keys(LABELS).map((b) => (
-                <tr key={b}>
-                  <td>{LABELS[b]}</td>
-                  <td>{status.documents.par_backend[b] || 0}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Description description={status.description} />
+          <Tableau legende="Documents par emplacement" colonnes={[
+            { cle: "emplacement", titre: "Emplacement", rendu: (l) => libelleEmplacement(l.id) },
+            { cle: "nombre", titre: "Documents", classe: "k-nombre" },
+          ]} lignes={lignesEmplacements} />
           {pending > 0 && (
-            <p className="err" style={{ marginTop: 12 }}>
+            <p className="k-encadre attention k-espace-haut">
               {pending} document(s) en attente de dépôt sur le partage (conservés en local).
             </p>
           )}
-        </div>
+        </section>
       )}
 
-      <div className="card">
-        <h2>Actions</h2>
-        <div className="row">
-          <button onClick={doTest} disabled={busy}>Tester la connexion</button>
-          <button className="ghost" onClick={doSync} disabled={busy || pending === 0}>
-            Reprendre les dépôts en attente
-          </button>
+      <section className="card" aria-labelledby="titre-actions-stockage">
+        <h2 id="titre-actions-stockage">Actions</h2>
+        <div className="k-rangee">
+          <Bouton variante="principal" onClick={doTest} disabled={busy}>Tester la connexion</Bouton>
+          <Bouton onClick={doSync} disabled={busy || pending === 0}>Reprendre les dépôts en attente</Bouton>
         </div>
-        {test && (
-          <p className={test.ok ? "muted" : "err"} style={{ marginTop: 12 }}>
-            {test.ok ? "OK" : "Échec"} - {LABELS[test.backend] || test.backend} : {test.detail} ({test.latency_ms} ms)
+        <ResultatTest test={test} />
+        {sync && (
+          <p className="k-aide k-espace-haut" role="status">
+            Reprise : {sync.synced} déposé(s), {sync.failed} échec(s) sur {sync.pending} en attente.
+            {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.signature_id || e.attachment_id}: {e.detail}]</span>)}
           </p>
         )}
         {status && status.active !== "local" && (
-          <div style={{ marginTop: 16 }}>
-            <strong>Copier vers le stockage actif</strong>
-            <p className="muted">
+          <div className="k-pile k-espace-haut">
+            <h3>Copier vers le stockage actif</h3>
+            <p className="k-aide">
               Copie les documents rangés sur un autre emplacement distant (SMB, WebDAV...) vers le stockage actif. Chaque copie est relue et
               comparée à l'empreinte enregistrée ; rien n'est supprimé de l'ancien emplacement. Les anciens emplacements doivent rester configurés.
             </p>
-            <div className="row">
-              <button className="ghost" onClick={() => doCopy(true)} disabled={busy}>Voir ce qui serait copié</button>
-              <ConfirmButton confirmLabel="Confirmer la copie" onConfirm={() => doCopy(false)}>Copier maintenant</ConfirmButton>
+            <div className="k-rangee">
+              <Bouton onClick={() => doCopy(true)} disabled={busy}>Voir ce qui serait copié</Bouton>
+              <Bouton onClick={copierMaintenant} disabled={busy}>Copier maintenant…</Bouton>
             </div>
             {copy && (
-              <p className={copy.echecs ? "err" : "muted"} style={{ marginTop: 8 }}>
+              <p className={copy.echecs ? "k-encadre danger" : "k-aide"} role="status">
                 {copy.simulation ? `Simulation : ${copy.a_copier} document(s) à copier.` : `Copie : ${copy.copies} document(s) copié(s), ${copy.echecs} échec(s) sur ${copy.a_copier}.`}
-                {copy.erreurs?.map((e, i) => <span key={i} className="err"> [{e.signature_id ? `signature ${e.signature_id} : ` : ""}{e.detail}]</span>)}
+                {copy.erreurs?.map((e, i) => <span key={i}> [{e.signature_id ? `signature ${e.signature_id} : ` : ""}{e.detail}]</span>)}
               </p>
             )}
           </div>
         )}
-        {sync && (
-          <p className="muted" style={{ marginTop: 12 }}>
-            Reprise : {sync.synced} déposé(s), {sync.failed} échec(s) sur {sync.pending} en attente.
-            {sync.errors?.map((e, i) => <span key={i} className="err"> [{e.signature_id || e.attachment_id}: {e.detail}]</span>)}
-          </p>
-        )}
-      </div>
+      </section>
 
       {pj && (
-        <div className="card">
-          <h2>Stockage des pièces jointes : {LABELS[pj.active] || pj.active}</h2>
-          <p className="muted">
+        <section className="card" aria-labelledby="titre-stockage-pj">
+          <h2 id="titre-stockage-pj">Stockage des pièces jointes : {libelleEmplacement(pj.active)}</h2>
+          <p className="k-aide">
             Configuré indépendamment par <code>KIKAN_ATTACHMENTS_BACKEND</code> et <code>KIKAN_ATTACHMENTS_*</code> dans le fichier .env
-            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilisé : <strong>{fmtMio(pj.volume_octets)}</strong> / <strong>{fmtMio(pj.plafond_octets)}</strong> ({pj.total} fichier(s)).
+            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilisé : <strong>{mio(pj.volume_octets)}</strong> / <strong>{mio(pj.plafond_octets)}</strong> ({pj.total} fichier(s)).
           </p>
-          {pj.description && Object.keys(pj.description).length > 0 && (
-            <p className="muted">
-              {Object.entries(pj.description).map(([k, v]) => (
-                <span key={k} style={{ marginRight: 16 }}>{DESC[k] || k} : <strong>{Array.isArray(v) ? v.join(", ") : String(v)}</strong></span>
-              ))}
-            </p>
-          )}
+          <Description description={pj.description} />
           {pjPending > 0 && (
-            <p className="err">{pjPending} pièce(s) jointe(s) en attente de dépôt sur le partage (conservées dans le tampon local).</p>
+            <p className="k-encadre attention k-espace-haut">{pjPending} pièce(s) jointe(s) en attente de dépôt sur le partage (conservées dans le tampon local).</p>
           )}
-          <div className="row">
-            <button onClick={doPjTest} disabled={busy}>Tester la connexion PJ</button>
-            <button className="ghost" onClick={doPjSync} disabled={busy || pjPending === 0}>Reprendre les dépôts PJ</button>
+          <div className="k-rangee k-espace-haut">
+            <Bouton onClick={doPjTest} disabled={busy}>Tester la connexion PJ</Bouton>
+            <Bouton onClick={doPjSync} disabled={busy || pjPending === 0}>Reprendre les dépôts PJ</Bouton>
           </div>
-          {pjTest && (
-            <p className={pjTest.ok ? "muted" : "err"} style={{ marginTop: 10 }}>
-              {pjTest.ok ? "OK" : "Échec"} - {LABELS[pjTest.backend] || pjTest.backend} : {pjTest.detail} ({pjTest.latency_ms} ms)
-            </p>
-          )}
+          <ResultatTest test={pjTest} />
           {pjSync && (
-            <p className="muted" style={{ marginTop: 10 }}>
+            <p className="k-aide k-espace-haut" role="status">
               Reprise PJ : {pjSync.synced} déposé(s), {pjSync.failed} échec(s) sur {pjSync.pending} en attente.
             </p>
           )}
-        </div>
+        </section>
       )}
     </div>
   );

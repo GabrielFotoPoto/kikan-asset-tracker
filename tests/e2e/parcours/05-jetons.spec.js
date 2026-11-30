@@ -19,7 +19,7 @@ const NOM_JETON = `Inventaire essai ${PASSAGE}`;
 
 test("Jeton d'API : cree, utilisable une fois copie, puis refuse apres revocation", async ({ page, playwright }) => {
   await page.goto("/parametres");
-  await page.getByRole("button", { name: "Intégrations", exact: true }).click();
+  await page.getByRole("navigation", { name: "Sections du paramétrage" }).getByRole("link", { name: "Intégrations", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Jetons d'accès à l'API" })).toBeVisible();
 
   await page.getByLabel("Nom du jeton").fill(NOM_JETON);
@@ -46,7 +46,7 @@ test("Jeton d'API : cree, utilisable une fois copie, puis refuse apres revocatio
     const ligne = page.getByRole("row").filter({ hasText: NOM_JETON });
     await expect(ligne).toContainText("actif");
     await ligne.getByRole("button", { name: "Révoquer" }).click();
-    await ligne.getByRole("button", { name: "Confirmer la révocation" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirmer la révocation" }).click();  // fenetre commune (charte, lot 5)
     await expect(ligne).toContainText("révoqué");
 
     expect((await externe.get("/api/v1/me", avecJeton)).status(), "jeton revoque : refuse").toBe(401);

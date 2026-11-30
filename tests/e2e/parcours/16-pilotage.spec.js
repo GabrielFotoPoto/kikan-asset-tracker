@@ -1,0 +1,133 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Domaine Pilotage et administration (charte Clarte, lot 5) : Comptes (feuille de creation, mot de passe montre une seule
+// fois, inspecteur, confirmation de desactivation), Statistiques (vues Parc et Tickets reservees a l'informatique), Journal
+// d'audit (filtres), droits (rh et lecture sans les pages d'administration), aucun style en ligne et pas de defilement
+// horizontal a 320 px. Donnees fictives, suffixe propre au passage ; chaque test cree ses donnees.
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
+
+const ENTETES = { "X-Kikan-Request": "1" };
+let compteur = 0;
+
+function suffixe() {
+  compteur += 1;
+  return `${PASSAGE}${compteur}`.toLowerCase();
+}
+
+test("Comptes : création dans une feuille, mot de passe montré une seule fois, inspecteur et désactivation confirmée", async ({ page }) => {
+  const identifiant = `essai.pil.${suffixe()}`;
+  await page.goto("/comptes");
+  await expect(page.getByRole("heading", { name: "Comptes", level: 1 })).toBeVisible();
+
+  await page.getByRole("button", { name: "Nouveau compte…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau compte" });
+  await expect(feuille).toBeVisible();
+  await feuille.getByLabel("Identifiant").fill(identifiant);
+  await feuille.getByLabel("Nom de la personne").fill("Compte fictif pilotage");
+  await feuille.getByLabel("Rôle").selectOption("lecture");
+  await feuille.getByLabel("Toute l'organisation").check();
+  await feuille.getByRole("button", { name: "Créer le compte" }).click();
+
+  // Le mot de passe provisoire n'est montre qu'une fois : Echap ne ferme pas la feuille, seul « J'ai noté » le fait.
+  const secret = page.getByRole("dialog", { name: "Mot de passe provisoire" });
+  await expect(secret).toBeVisible();
+  await expect(secret).toContainText(identifiant);
+  await page.keyboard.press("Escape");
+  await expect(secret).toBeVisible();
+  await secret.getByRole("button", { name: "J'ai noté le mot de passe" }).click();
+  await expect(secret).toBeHidden();
+
+  // La ligne ouvre l'inspecteur ; la desactivation passe par une confirmation, qu'on peut annuler.
+  const ligne = page.getByRole("table", { name: "Comptes" }).getByRole("row").filter({ hasText: identifiant });
+  await ligne.click();
+  const panneau = page.getByRole("complementary").filter({ hasText: identifiant });
+  await expect(panneau.getByRole("switch", { name: /Compte de secours/ })).toBeVisible();
+  await panneau.getByRole("button", { name: "Désactiver…" }).click();
+  const confirmation = page.getByRole("dialog", { name: `Désactiver le compte ${identifiant} ?` });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Annuler" }).click();
+  await expect(ligne).toContainText("Actif");
+  await panneau.getByRole("button", { name: "Désactiver…" }).click();
+  await confirmation.getByRole("button", { name: "Confirmer la désactivation" }).click();
+  await expect(ligne).toContainText("Désactivé");
+});
+
+test("Statistiques : vues Parc et Tickets pour l'informatique, adresse ?tab=tickets", async ({ page }) => {
+  await page.goto("/statistiques");
+  await expect(page.getByRole("heading", { name: "Statistiques du parc", level: 1 })).toBeVisible();
+  const vues = page.getByRole("group", { name: "Statistiques affichées" });
+  await expect(vues.getByRole("button", { name: "Parc matériel" })).toHaveAttribute("aria-pressed", "true");
+  await vues.getByRole("button", { name: "Tickets" }).click();
+  await expect(page).toHaveURL(/tab=tickets/);
+  await expect(page.getByRole("heading", { name: "1. Activité et backlog" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Chiffres clés des tickets" })).toBeVisible();
+});
+
+test("Journal d'audit : filtre par compte dans l'adresse, liste triable", async ({ page }) => {
+  await page.goto("/journal");
+  await expect(page.getByRole("heading", { name: "Journal d'audit", level: 1 })).toBeVisible();
+  await page.getByLabel("Compte", { exact: true }).fill("admin");
+  await page.getByRole("button", { name: "Filtrer" }).click();
+  await expect(page).toHaveURL(/compte=admin/);
+  const tableau = page.getByRole("table", { name: "Journal d'audit, page affichée" });
+  await expect(tableau.getByRole("columnheader", { name: "Date (UTC)" })).toBeVisible();
+});
+
+test("Droits : les rôles rh et lecture n'ont aucune page d'administration ni la vue Tickets des statistiques", async ({ page, browser }) => {
+  const { baseURL } = test.info().project.use;
+  for (const role of ["rh", "lecture"]) {
+    const compte = { username: `${role}.pil.${suffixe()}`, password: `Pi-${randomBytes(12).toString("hex")}-Aa1` };
+    await apiPost(page.request, "/auth/accounts", { ...compte, role, portee_globale: true, nom_affiche: `Essai ${role}` });
+    const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+    try {
+      const vue = await contexte.newPage();
+      await seConnecter(vue, compte);
+      await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+      for (const chemin of ["/rgpd", "/import", "/parametres", "/comptes"]) {
+        await vue.goto(chemin);
+        await expect(vue, `${chemin} pour ${role}`).toHaveURL(/\/$/);
+      }
+      const r = await vue.request.get("/api/auth/accounts", { headers: ENTETES });
+      expect([403, 404], `GET /auth/accounts pour ${role}`).toContain(r.status());
+      await vue.goto("/statistiques?tab=tickets");
+      await expect(vue.getByRole("heading", { name: "Statistiques du parc", level: 1 })).toBeVisible();
+      await expect(vue.getByRole("group", { name: "Statistiques affichées" })).toHaveCount(0);
+    } finally {
+      await contexte.close();
+    }
+  }
+});
+
+test("Pilotage et administration : aucun style en ligne, pas de défilement horizontal à 320 px", async ({ page }) => {
+  const chemins = ["/rapports", "/statistiques", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/sauvegarde", "/journal"];
+  for (const chemin of chemins) {
+    await page.goto(chemin);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await page.waitForLoadState("networkidle");
+    expect(await page.locator("#contenu [style]").count(), `attribut style dans ${chemin}`).toBe(0);
+  }
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const chemin of chemins) {
+    await page.goto(chemin);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await page.waitForLoadState("networkidle");
+    const mesures = await page.evaluate(() => ({
+      page: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      listes: [...document.querySelectorAll("#contenu .k-defile")].filter((z) => z.scrollWidth > z.clientWidth).length,
+    }));
+    expect(mesures.page, `défilement horizontal de la page ${chemin}`).toBe(false);
+    expect(mesures.listes, `liste qui défile horizontalement dans ${chemin}`).toBe(0);
+  }
+});

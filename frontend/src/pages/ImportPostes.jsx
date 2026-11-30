@@ -19,8 +19,18 @@
 
 import { useState } from "react";
 import { api, errorText } from "../api.js";
+import { GroupeReglages } from "../components/Reglages.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { octetsEnBase64 } from "../fichiers.js";
 import { EXEMPLE_CSV, aCreer, resultatImport } from "../postes.js";
+
+const COLONNES = [
+  { cle: "ligne", titre: "Ligne", classe: "k-nombre" },
+  { cle: "code", titre: "Code", rendu: (l) => <span className="k-id">{l.code || "-"}</span> },
+  { cle: "libelle", titre: "Libellé" },
+  { cle: "resultat", titre: "Résultat", rendu: resultatImport },
+];
 
 // Parametrage > Postes : import d'une liste de postes en CSV (lot 0b-2). Simulation d'abord ; l'import reel cree seulement
 // les postes nouveaux et il est refuse si le fichier a change depuis la simulation.
@@ -51,38 +61,32 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
 
   const n = aCreer(rapport);
   return (
-    <div className="card">
-      <h2 style={{ marginTop: 0 }}>Importer une liste de postes (CSV)</h2>
-      <p className="muted">
+    <GroupeReglages titre="Importer une liste de postes (CSV)"
+      aide={<>
         Pour la première installation. Fichier CSV d'Excel (UTF-8 ou Windows-1252), séparateur point-virgule, une ligne d'en-tête <code>code;libelle;alias</code>.
         Alias séparés par des virgules ; un code vide est proposé depuis le libellé. Une ligne dont le code existe déjà est ignorée :
         l'import ne modifie ni ne désactive jamais un poste existant. Le fichier ne contient aucune donnée personnelle.
-      </p>
-      <pre className="muted" style={{ margin: "0 0 10px" }}>{EXEMPLE_CSV}</pre>
-      <div className="row" style={{ alignItems: "center" }}>
-        <input type="file" accept=".csv,text/csv" aria-label="Fichier CSV des postes" onChange={choisir} />
-        <button type="button" disabled={!contenu} onClick={() => envoyer(true)}>Simuler</button>
-        <button type="button" disabled={n === 0} onClick={() => envoyer(false)}>Importer {n} poste(s)</button>
+      </>}>
+      <pre className="k-exemple">{EXEMPLE_CSV}</pre>
+      <div className="k-rangee">
+        <label className="k-btn k-btn-secondaire k-depot">
+          <input type="file" className="visually-hidden" accept=".csv,text/csv" onChange={choisir} />
+          {nom ? "Changer de fichier CSV…" : "Choisir le fichier CSV des postes…"}
+        </label>
+        {nom && <span className="k-id k-coupe">{nom}</span>}
+        <Bouton disabled={!contenu} onClick={() => envoyer(true)}>Simuler</Bouton>
+        <Bouton variante="principal" disabled={n === 0} onClick={() => envoyer(false)}>Importer {n} poste(s)</Bouton>
       </div>
       {rapport && (
-        <>
+        <div className="k-pile k-espace-haut">
           <p className="muted">
             {rapport.simulation ? `Simulation de ${nom} : rien n'est encore écrit.` : `Import de ${nom} réalisé.`}
             {rapport.simulation && " L'import réel est refusé si le fichier a changé depuis la simulation."}
           </p>
-          {rapport.mention_encodage && <p className="warn">{rapport.mention_encodage}</p>}
-          <table>
-            <thead><tr><th>Ligne</th><th>Code</th><th>Libellé</th><th>Résultat</th></tr></thead>
-            <tbody>
-              {rapport.lignes.map((l) => (
-                <tr key={l.ligne}>
-                  <td>{l.ligne}</td><td><code>{l.code || "-"}</code></td><td>{l.libelle}</td><td>{resultatImport(l)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
+          {rapport.mention_encodage && <p className="k-encadre attention">{rapport.mention_encodage}</p>}
+          <Tableau legende="Résultat ligne par ligne" legendeMasquee colonnes={COLONNES} lignes={rapport.lignes} cleLigne={(l) => l.ligne} empilable />
+        </div>
       )}
-    </div>
+    </GroupeReglages>
   );
 }

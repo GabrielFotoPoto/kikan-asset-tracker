@@ -25,7 +25,11 @@ import { Feedback } from "../components/Notifications.jsx";
 import { ligneAuditAlerte } from "../confirmations.js";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
-import ThTri from "../components/ThTri.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { horodatageAudit } from "../pilotage.js";
 import { pagination } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -33,13 +37,27 @@ import { useTableau } from "../useTableau.js";
 // serveur (GET /audit?limit&offset&tri&sens, nombre total dans X-Total-Count), la page ne charge que les lignes affichees.
 // "Confirme par" et "Detail" ne sont pas triables. Sans tri choisi : les plus recentes d'abord.
 // "Compte" est l'identite technique (api:<jeton> pour un assistant), "Confirme par" la personne qui a valide (lot 0c) ;
-// les tentatives refusees et les demandes signalees sont en rouge.
+// les tentatives refusees et les demandes signalees portent un badge « Alerte » (le mot, pas seulement la couleur).
 const COLONNES = [["ts", "Date (UTC)"], ["actor", "Compte"], ["action", "Action"], ["status", "Statut"], ["ip", "IP"]];
+
+const colonnesTableau = [
+  { cle: "ts", titre: "Date (UTC)", triable: true, rendu: (r) => <span className="chiffres">{horodatageAudit(r.ts)}</span> },
+  { cle: "actor", titre: "Compte", triable: true, rendu: (r) => <span className="k-id k-coupe">{r.actor}</span> },
+  { cle: "confirme_par", titre: "Confirmé par", rendu: (r) => (r.confirme_par ? <span className="k-id">{r.confirme_par}</span> : "-") },
+  { cle: "action", titre: "Action", triable: true, rendu: (r) => <span className="k-coupe">{r.action}{r.target ? ` (${r.target})` : ""}</span> },
+  {
+    cle: "status", titre: "Statut", triable: true, rendu: (r) => (
+      <span className="k-badges">{r.status ?? "-"}{ligneAuditAlerte(r) && <BadgeStatut ton="danger">Alerte</BadgeStatut>}</span>
+    ),
+  },
+  { cle: "ip", titre: "IP", triable: true, rendu: (r) => (r.ip ? <span className="k-id">{r.ip}</span> : "-") },
+  { cle: "detail", titre: "Détail", rendu: (r) => <span className="k-coupe">{r.detail || ""}</span> },
+];
 
 export default function Audit() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const { tri, sens, taille, page, changerTri, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
+  const { tri, sens, taille, page, changerTri, choisirTri, inverserSens, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
   // Filtres appliques (dans l'adresse) ; la saisie en cours reste locale jusqu'au bouton Filtrer ou a Entree.
   const compte = params.get("compte") || "";
   const action = params.get("action") || "";
@@ -97,52 +115,50 @@ export default function Audit() {
 
   return (
     <div>
-      <h1>Journal d'audit</h1>
+      <div className="k-entete-page">
+        <h1>Journal d'audit</h1>
+      </div>
       <Feedback err={err} />
-      <div className="card">
-        <form className="row" onSubmit={filtrer}>
-          <label>Compte<input value={saisieCompte} onChange={(e) => setSaisieCompte(e.target.value)} /></label>
-          <label>Confirmé par<input value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder="compte qui a validé" /></label>
-          <label>Action (début)<input value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder="ex: POST, login" /></label>
-          <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "end" }}>
-            <input type="checkbox" style={{ width: "auto" }} checked={saisieConfirmees} onChange={(e) => setSaisieConfirmees(e.target.checked)} />
+      <section className="card" aria-labelledby="titre-filtres-audit">
+        <h2 id="titre-filtres-audit">Filtrer le journal</h2>
+        <form className="k-filtres" onSubmit={filtrer}>
+          <Champ libelle="Compte" value={saisieCompte} onChange={(e) => setSaisieCompte(e.target.value)} />
+          <Champ libelle="Confirmé par" value={saisieConfirmePar} onChange={(e) => setSaisieConfirmePar(e.target.value)} placeholder="compte qui a validé" />
+          <Champ libelle="Action (début)" value={saisieAction} onChange={(e) => setSaisieAction(e.target.value)} placeholder="ex. : POST, login" />
+          <label className="k-case k-filtre-case">
+            <input type="checkbox" checked={saisieConfirmees} onChange={(e) => setSaisieConfirmees(e.target.checked)} />
             Seulement les écritures confirmées
           </label>
-          <div style={{ alignSelf: "end" }}><button type="submit">Filtrer</button></div>
+          <div className="k-filtre-case"><Bouton variante="principal" type="submit">Filtrer</Bouton></div>
         </form>
-      </div>
-      <div className="card">
+      </section>
+      <section className="card" aria-labelledby="titre-entrees-audit">
+        <div className="k-entete-liste">
+          <h2 id="titre-entrees-audit">Entrées</h2>
+          {rows && <p className="muted" role="status">{total} entrée(s)</p>}
+        </div>
         {rows === null ? <Loading label="Chargement du journal" />
           : rows.length === 0 ? <Empty title="Aucune entrée ne correspond" hint="Vérifiez le compte ou le début de l'action." />
           : (
           <>
-          <div className="table-scroll">
-          <table>
-            <thead><tr>
-              {COLONNES.slice(0, 2).map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
-              <th>Confirmé par</th>
-              {COLONNES.slice(2).map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
-              <th>Détail</th>
-            </tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className={ligneAuditAlerte(r) ? "ligne-alerte" : undefined}>
-                  <td>{(r.ts || "").replace("T", " ").slice(0, 19)}</td>
-                  <td>{r.actor}</td>
-                  <td>{r.confirme_par || "-"}</td>
-                  <td>{r.action}{r.target ? ` (${r.target})` : ""}</td>
-                  <td>{r.status ?? "-"}</td>
-                  <td>{r.ip || "-"}</td>
-                  <td>{r.detail || ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-          <Pagination pag={pag} taille={taille} objet="entrée(s)" onTaille={changerTaille} onPage={changerPage} />
+            {/* Sur petit ecran (cartes, sans en-tetes de colonnes) : le tri se choisit ici. */}
+            <div className="k-tri-mobile">
+              <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
+                <option value="">Plus récentes d'abord</option>
+                {COLONNES.map(([cle, libelle]) => <option key={cle} value={cle}>{libelle}</option>)}
+              </Champ>
+              {tri && (
+                <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
+                  {sens === "asc" ? "▲ Croissant" : "▼ Décroissant"}
+                </Bouton>
+              )}
+            </div>
+            <Tableau legende="Journal d'audit, page affichée" legendeMasquee colonnes={colonnesTableau} lignes={rows} empilable
+                     tri={{ tri, sens, onTri: changerTri }} />
+            <Pagination pag={pag} taille={taille} objet="entrée(s)" onTaille={changerTaille} onPage={changerPage} />
           </>
           )}
-      </div>
+      </section>
     </div>
   );
 }

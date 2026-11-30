@@ -23,7 +23,13 @@ import { api, downloadFile } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import CarteChiffre from "../components/charte/CarteChiffre.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Segmente from "../components/charte/Segmente.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { libelleCanalTicket } from "../format.js";
+import { barres, heures, requeteStats } from "../pilotage.js";
 
 const CRITICITES = [
   ["faible", "Faible"],
@@ -41,29 +47,53 @@ const SOUS_CAT_LABELS = {
   autre: "Autre",
 };
 
-function Bars({ items, label, value }) {
-  const max = Math.max(1, ...items.map((i) => i[value]));
+const VUES = [["parc", "Parc matériel"], ["tickets", "Tickets"]];
+
+// Barre horizontale proportionnelle au plus grand nombre : dessin seulement (le nombre est ecrit dans la cellule voisine).
+// SVG et attributs de presentation : aucune regle de style en ligne (preparation du retrait de 'unsafe-inline').
+function Barre({ part }) {
   return (
-    <table>
-      <tbody>
-        {items.map((it, idx) => (
-          <tr key={idx}>
-            <td style={{ width: "45%" }}>{label(it)}</td>
-            <td>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <div style={{ height: 14, width: `${(it[value] / max) * 100}%`, minWidth: 2, background: "var(--brand)", borderRadius: 3 }} />
-                <span className="muted">{it[value]}</span>
-              </div>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <svg className="k-barre" aria-hidden="true" focusable="false">
+      {part > 0 && <rect width={`${part}%`} height="100%" rx="3" />}
+    </svg>
   );
 }
 
-function fmtH(v) {
-  return v === null || v === undefined ? "-" : `${v} h`;
+// Repartition : un tableau (libelle, nombre, barre), lisible sans la barre et par les lecteurs d'ecran.
+function Repartition({ legende, items, libelle, valeur = "count", titreLibelle = "Libellé" }) {
+  const colonnes = [
+    { cle: "libelle", titre: titreLibelle },
+    { cle: "nombre", titre: "Nombre", classe: "k-nombre" },
+    { cle: "barre", titre: "Part du plus grand", classe: "k-col-barre", rendu: (l) => <Barre part={l.part} /> },
+  ];
+  return <Tableau legende={legende} legendeMasquee colonnes={colonnes} lignes={barres(items, valeur, libelle)} cleLigne={(l) => l.rang} empilable />;
+}
+
+function Exports({ formats, onExporter }) {
+  const libelles = { csv: "Exporter CSV", xlsx: "Exporter Excel", pdf: "Exporter PDF" };
+  return (
+    <div className="k-rangee k-exports">
+      {formats.map((f) => <Bouton key={f} onClick={() => onExporter(f)}>{libelles[f]}</Bouton>)}
+    </div>
+  );
+}
+
+function ChampsPeriode({ du, au, setDu, setAu }) {
+  return (
+    <>
+      <Champ libelle="Période : du" type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
+      <Champ libelle="au" type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
+    </>
+  );
+}
+
+function ChampEntite({ entites, valeur, onChange }) {
+  return (
+    <Champ libelle="Filiale / entité (sous-entités incluses)" element="select" value={valeur} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Toutes</option>
+      {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+    </Champ>
+  );
 }
 
 function StatsTickets({ entites }) {
@@ -76,15 +106,7 @@ function StatsTickets({ entites }) {
   const [nature, setNature] = useState("");
   const [criticite, setCriticite] = useState("");
 
-  const query = (fmt) => {
-    const p = new URLSearchParams({ format: fmt });
-    if (entiteId) p.set("entite_id", entiteId);
-    if (du) p.set("du", du);
-    if (au) p.set("au", au);
-    if (nature) p.set("nature", nature);
-    if (criticite) p.set("criticite", criticite);
-    return `/stats/tickets?${p}`;
-  };
+  const query = (fmt) => requeteStats("/stats/tickets", fmt, { entite_id: entiteId, du, au, nature, criticite });
 
   useEffect(() => {
     api.get("/tickets/natures").then((r) => setNatures(Array.isArray(r) ? r : [])).catch(() => {});
@@ -105,42 +127,28 @@ function StatsTickets({ entites }) {
   };
 
   const filtres = (
-    <div className="card">
-      <div className="row">
-        <label>Filiale / entité (sous-entités incluses)
-          <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-            <option value="">toutes</option>
-            {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-          </select>
-        </label>
-        <label>Période : du
-          <input type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
-        </label>
-        <label>au
-          <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
-        </label>
-        <label>Nature
-          <select value={nature} onChange={(e) => setNature(e.target.value)}>
-            <option value="">toutes</option>
-            {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
-          </select>
-        </label>
-        <label>Criticité
-          <select value={criticite} onChange={(e) => setCriticite(e.target.value)}>
-            <option value="">toutes</option>
-            {CRITICITES.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-          </select>
-        </label>
+    <section className="card" aria-labelledby="titre-filtres-stats-tickets">
+      <h2 id="titre-filtres-stats-tickets">Filtres et exports</h2>
+      <div className="k-filtres">
+        <ChampEntite entites={entites} valeur={entiteId} onChange={setEntiteId} />
+        <ChampsPeriode du={du} au={au} setDu={setDu} setAu={setAu} />
+        <Champ libelle="Nature" element="select" value={nature} onChange={(e) => setNature(e.target.value)}>
+          <option value="">Toutes</option>
+          {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
+        </Champ>
+        <Champ libelle="Criticité" element="select" value={criticite} onChange={(e) => setCriticite(e.target.value)}>
+          <option value="">Toutes</option>
+          {CRITICITES.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+        </Champ>
         {(entiteId || du || au || nature || criticite) && (
-          <button className="ghost" onClick={resetFilters}>Effacer les filtres</button>
+          <div className="k-filtre-case"><Bouton variante="discret" onClick={resetFilters}>Effacer les filtres</Bouton></div>
         )}
-        <button onClick={() => dl("csv")}>Exporter CSV</button>
-        <button onClick={() => dl("xlsx")}>Exporter Excel</button>
       </div>
-      <p className="muted">
+      <Exports formats={["csv", "xlsx"]} onExporter={dl} />
+      <p className="k-aide">
         Indicateurs agrégés strictement sans donnée nominative (réservé au rôle informatique). Le stock ouvert décrit l'instant présent.
       </p>
-    </div>
+    </section>
   );
 
   if (!data) {
@@ -165,99 +173,94 @@ function StatsTickets({ entites }) {
       <Feedback err={err} />
       {filtres}
 
-      <div className="tiles">
-        <div className="card tile"><div className="n">{a.crees}</div><div className="l">Tickets créés</div></div>
-        <div className="card tile"><div className="n">{a.resolus}</div><div className="l">Tickets résolus</div></div>
-        <div className="card tile"><div className="n">{a.stock_ouvert.total}</div><div className="l">Stock ouvert actuel</div></div>
-        <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net médian</div></div>
-      </div>
+      <ul className="k-chiffres" aria-label="Chiffres clés des tickets">
+        <CarteChiffre valeur={a.crees} libelle="Tickets créés" />
+        <CarteChiffre valeur={a.resolus} libelle="Tickets résolus" />
+        <CarteChiffre valeur={a.stock_ouvert.total} libelle="Stock ouvert actuel" />
+        <CarteChiffre valeur={heures(r.mttr_heures.mediane)} libelle="MTTR net médian" />
+      </ul>
 
-      <div className="card">
-        <h2>1. Activité et backlog</h2>
+      <section className="card" aria-labelledby="titre-stats-activite">
+        <h2 id="titre-stats-activite">1. Activité et backlog</h2>
         <p className="muted">
           Fermés : {a.fermes} - Annulés : {a.annules} - Stock ouvert : {a.stock_ouvert.total}
         </p>
-        <div className="row" style={{ alignItems: "flex-start" }}>
-          <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
+        <div className="k-deux-colonnes">
+          <div>
             <h3>Stock ouvert par criticité</h3>
-            <Bars items={stockCrit} value="count" label={(i) => i.label} />
+            <Repartition legende="Stock ouvert par criticité" items={stockCrit} libelle={(i) => i.label} titreLibelle="Criticité" />
           </div>
-          <div style={{ flex: 1, minWidth: "min(100%, 260px)" }}>
+          <div>
             <h3>Stock ouvert par ancienneté</h3>
-            <Bars items={stockAnc} value="count" label={(i) => i.label} />
+            <Repartition legende="Stock ouvert par ancienneté" items={stockAnc} libelle={(i) => i.label} titreLibelle="Ancienneté" />
           </div>
         </div>
         {a.evolution_mensuelle.length > 0 && (
-          <div style={{ marginTop: 14 }}>
+          <>
             <h3>Évolution mensuelle</h3>
-            <table>
-              <thead><tr><th>Mois</th><th>Créés</th><th>Résolus</th></tr></thead>
-              <tbody>
-                {a.evolution_mensuelle.map((m) => (
-                  <tr key={m.mois}><td>{m.mois}</td><td>{m.crees}</td><td>{m.resolus}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <Tableau legende="Évolution mensuelle des tickets" legendeMasquee lignes={a.evolution_mensuelle} cleLigne={(m) => m.mois} empilable colonnes={[
+              { cle: "mois", titre: "Mois" },
+              { cle: "crees", titre: "Créés", classe: "k-nombre" },
+              { cle: "resolus", titre: "Résolus", classe: "k-nombre" },
+            ]} />
+          </>
         )}
         {a.par_canal.length > 0 && (
-          <div style={{ marginTop: 14 }}>
+          <>
             <h3>Répartition par canal</h3>
-            <Bars items={a.par_canal} value="count" label={(i) => libelleCanalTicket(i.canal)} />
-          </div>
+            <Repartition legende="Tickets par canal" items={a.par_canal} libelle={(i) => libelleCanalTicket(i.canal)} titreLibelle="Canal" />
+          </>
         )}
-      </div>
+      </section>
 
-      <div className="card">
-        <h2>2. Réactivité et qualité</h2>
-        <div className="tiles">
-          <div className="card tile"><div className="n">{fmtH(r.mtta_heures.mediane)}</div><div className="l">MTTA médiane (moy. {fmtH(r.mtta_heures.moyenne)})</div></div>
-          <div className="card tile"><div className="n">{fmtH(r.mttr_heures.mediane)}</div><div className="l">MTTR net médian (moy. {fmtH(r.mttr_heures.moyenne)})</div></div>
-          <div className="card tile"><div className="n">{r.reouvertures.taux_pourcent}%</div><div className="l">Réouvertures ({r.reouvertures.tickets_reouverts} / {r.reouvertures.tickets_resolus})</div></div>
-        </div>
-      </div>
+      <section className="card" aria-labelledby="titre-stats-reactivite">
+        <h2 id="titre-stats-reactivite">2. Réactivité et qualité</h2>
+        <ul className="k-chiffres k-chiffres-carte" aria-label="Réactivité et qualité">
+          <CarteChiffre valeur={heures(r.mtta_heures.mediane)} libelle="MTTA médiane" aide={`Moyenne : ${heures(r.mtta_heures.moyenne)}`} />
+          <CarteChiffre valeur={heures(r.mttr_heures.mediane)} libelle="MTTR net médian" aide={`Moyenne : ${heures(r.mttr_heures.moyenne)}`} />
+          <CarteChiffre valeur={`${r.reouvertures.taux_pourcent}%`} libelle="Réouvertures"
+                        aide={`${r.reouvertures.tickets_reouverts} sur ${r.reouvertures.tickets_resolus} ticket(s) résolu(s)`} />
+        </ul>
+      </section>
 
-      <div className="card">
-        <h2>3. Fiabilité du parc matériel</h2>
+      <section className="card" aria-labelledby="titre-stats-fiabilite">
+        <h2 id="titre-stats-fiabilite">3. Fiabilité du parc matériel</h2>
         <h3>Répartition par nature</h3>
         {f.par_nature.length === 0 ? <p className="muted">Aucun ticket sur la période.</p> : (
-          <Bars items={f.par_nature} value="count" label={(i) => i.libelle} />
+          <Repartition legende="Tickets par nature" items={f.par_nature} libelle={(i) => i.libelle} titreLibelle="Nature" />
         )}
-        <h3 style={{ marginTop: 14 }}>Modèles les plus touchés (pannes matériel)</h3>
+        <h3>Modèles les plus touchés (pannes matériel)</h3>
         {f.top_materiels.length === 0 ? <p className="muted">Aucune panne matériel sur la période.</p> : (
-          <table>
-            <thead><tr><th>Type</th><th>Marque</th><th>Modèle</th><th>Incidents</th><th>Parc</th><th>Taux</th></tr></thead>
-            <tbody>
-              {f.top_materiels.map((m, idx) => (
-                <tr key={idx}>
-                  <td>{m.type}</td><td>{m.marque}</td><td>{m.modele}</td>
-                  <td>{m.incidents}</td><td>{m.parc}</td>
-                  <td>{m.taux_pourcent !== null ? `${m.taux_pourcent}%` : "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Tableau legende="Modèles les plus touchés" legendeMasquee lignes={f.top_materiels.map((m, rang) => ({ ...m, rang }))} cleLigne={(m) => m.rang} empilable colonnes={[
+            { cle: "type", titre: "Type" },
+            { cle: "marque", titre: "Marque" },
+            { cle: "modele", titre: "Modèle" },
+            { cle: "incidents", titre: "Incidents", classe: "k-nombre" },
+            { cle: "parc", titre: "Parc", classe: "k-nombre" },
+            { cle: "taux_pourcent", titre: "Taux", classe: "k-nombre", rendu: (m) => (m.taux_pourcent !== null ? `${m.taux_pourcent}%` : "-") },
+          ]} />
         )}
-      </div>
+      </section>
 
-      <div className="card">
-        <h2>4. Pilotage sécurité</h2>
-        <div className="tiles">
-          <div className="card tile"><div className="n">{sec.signales_total}</div><div className="l">Signalés (dem. {sec.par_origine.demandeur} / IT {sec.par_origine.informatique})</div></div>
-          <div className="card tile"><div className="n">{sec.escalades_incident}</div><div className="l">Escalades en incident</div></div>
-          <div className="card tile"><div className="n">{sec.taux_sans_suite_pourcent}%</div><div className="l">Classes sans suite ({sec.classes_sans_suite})</div></div>
-          <div className="card tile"><div className="n">{sec.violations_potentielles}</div><div className="l">Violations potentielles</div></div>
-        </div>
+      <section className="card" aria-labelledby="titre-stats-securite">
+        <h2 id="titre-stats-securite">4. Pilotage sécurité</h2>
+        <ul className="k-chiffres k-chiffres-carte" aria-label="Pilotage sécurité">
+          <CarteChiffre valeur={sec.signales_total} libelle="Signalés" aide={`Demandeurs : ${sec.par_origine.demandeur} - informatique : ${sec.par_origine.informatique}`} />
+          <CarteChiffre valeur={sec.escalades_incident} libelle="Escalades en incident" />
+          <CarteChiffre valeur={`${sec.taux_sans_suite_pourcent}%`} libelle="Classés sans suite" aide={`${sec.classes_sans_suite} signalement(s)`} />
+          <CarteChiffre valeur={sec.violations_potentielles} libelle="Violations potentielles" />
+        </ul>
         <p className="muted">
-          Délai moyen de qualification : {fmtH(sec.qualification_moyenne_heures)} - Rétrogradations : {sec.retrogradations}
+          Délai moyen de qualification : {heures(sec.qualification_moyenne_heures)} - Rétrogradations : {sec.retrogradations}
         </p>
         {sec.par_sous_categorie.length > 0 && (
-          <div style={{ marginTop: 10 }}>
+          <>
             <h3>Répartition par sous-catégorie</h3>
-            <Bars items={sec.par_sous_categorie} value="count" label={(i) => SOUS_CAT_LABELS[i.sous_categorie] || i.sous_categorie} />
-          </div>
+            <Repartition legende="Signalements par sous-catégorie" items={sec.par_sous_categorie}
+                         libelle={(i) => SOUS_CAT_LABELS[i.sous_categorie] || i.sous_categorie} titreLibelle="Sous-catégorie" />
+          </>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -276,13 +279,7 @@ export default function Stats() {
   const [du, setDu] = useState("");
   const [au, setAu] = useState("");
 
-  const query = (fmt) => {
-    const p = new URLSearchParams({ format: fmt });
-    if (entiteId) p.set("entite_id", entiteId);
-    if (du) p.set("du", du);
-    if (au) p.set("au", au);
-    return `/stats?${p}`;
-  };
+  const query = (fmt) => requeteStats("/stats", fmt, { entite_id: entiteId, du, au });
   useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => {
     if (tab !== "parc") return;
@@ -302,52 +299,42 @@ export default function Stats() {
     setSearchParams(p, { replace: true });
   };
 
-  const tabBar = isIt && (
-    <div className="row" style={{ marginBottom: 14 }}>
-      <button className={tab === "parc" ? "" : "ghost"} onClick={() => switchTab("parc")}>Parc matériel</button>
-      <button className={tab === "tickets" ? "" : "ghost"} onClick={() => switchTab("tickets")}>Tickets</button>
-    </div>
+  const entete = (
+    <>
+      <div className="k-entete-page">
+        <h1>{tab === "tickets" ? "Statistiques" : "Statistiques du parc"}</h1>
+      </div>
+      {isIt && <Segmente libelle="Statistiques affichées" options={VUES} valeur={tab} onChange={switchTab} className="k-vues" />}
+    </>
   );
 
   if (tab === "tickets") {
     return (
       <div>
-        <h1>Statistiques</h1>
-        {tabBar}
+        {entete}
         <StatsTickets entites={entites} />
       </div>
     );
   }
 
   const filtres = (
-    <div className="card">
-      <div className="row">
-        <label>Filiale / entité (sous-entités incluses)
-          <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-            <option value="">toutes</option>
-            {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-          </select>
-        </label>
-        <label>Période : du
-          <input type="date" value={du} max={au || undefined} onChange={(e) => setDu(e.target.value)} />
-        </label>
-        <label>au
-          <input type="date" value={au} min={du || undefined} onChange={(e) => setAu(e.target.value)} />
-        </label>
-        {(du || au) && <button className="ghost" onClick={() => { setDu(""); setAu(""); }}>Effacer la période</button>}
-        <button onClick={() => dl("csv")}>Exporter CSV</button>
-        <button onClick={() => dl("xlsx")}>Exporter Excel</button>
-        <button onClick={() => dl("pdf")}>Exporter PDF</button>
+    <section className="card" aria-labelledby="titre-filtres-stats">
+      <h2 id="titre-filtres-stats">Filtres et exports</h2>
+      <div className="k-filtres">
+        <ChampEntite entites={entites} valeur={entiteId} onChange={setEntiteId} />
+        <ChampsPeriode du={du} au={au} setDu={setDu} setAu={setAu} />
+        {(du || au) && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => { setDu(""); setAu(""); }}>Effacer la période</Bouton></div>}
       </div>
-      <p className="muted">
+      <Exports formats={["csv", "xlsx", "pdf"]} onExporter={dl} />
+      <p className="k-aide">
         Les répartitions décrivent le parc à ce jour ; la période porte sur les mouvements (remises, restitutions, achats)
         et sur la fenêtre des renouvellements (sans période : 12 mois à partir d'aujourd'hui).
       </p>
-    </div>
+    </section>
   );
 
   if (!s) return (
-    <div><h1>Statistiques</h1>{tabBar}{filtres}
+    <div>{entete}{filtres}
       {err ? <ErrorState message={err} onRetry={() => { setErr(null); api.get(query("json")).then(setS).catch((e) => setErr(e.message)); }} /> : <Loading />}</div>
   );
   const ren = s.renouvellements;
@@ -355,68 +342,62 @@ export default function Stats() {
 
   return (
     <div>
-      <h1>Statistiques du parc</h1>
-      {tabBar}
+      {entete}
       <Feedback err={err} />
       {filtres}
-      <div className="tiles">
-        <div className="card tile"><div className="n">{s.actifs_total}</div><div className="l">Actifs au total</div></div>
-        <div className="card tile"><div className="n">{s.taux_equipement.pourcentage}%</div><div className="l">Salariés actifs équipés</div></div>
-        <div className="card tile"><div className="n">{s.age_moyen_annees ?? "-"}</div><div className="l">Âge moyen du parc (ans)</div></div>
-        <div className="card tile"><div className="n">{ren.count}</div><div className="l">Renouvellements du {ren.du} au {ren.au}</div></div>
-      </div>
+      <ul className="k-chiffres" aria-label="Chiffres clés du parc">
+        <CarteChiffre valeur={s.actifs_total} libelle="Actifs au total" />
+        <CarteChiffre valeur={`${s.taux_equipement.pourcentage}%`} libelle="Salariés actifs équipés" />
+        <CarteChiffre valeur={s.age_moyen_annees ?? "-"} libelle="Âge moyen du parc (ans)" />
+        <CarteChiffre valeur={ren.count} libelle={`Renouvellements du ${ren.du} au ${ren.au}`} />
+      </ul>
 
       {mv && (
-        <div className="card">
-          <h2>Mouvements de la période</h2>
+        <section className="card" aria-labelledby="titre-stats-mouvements">
+          <h2 id="titre-stats-mouvements">Mouvements de la période</h2>
           <p>{mv.remis} matériel(s) remis - {mv.restitues} restitué(s) - {mv.achetes} acheté(s)</p>
           {mv.par_mois.length > 0 && (
-            <table>
-              <thead><tr><th>Mois</th><th>Remis</th><th>Restitués</th><th>Achetés</th></tr></thead>
-              <tbody>
-                {mv.par_mois.map((m) => (
-                  <tr key={m.mois}><td>{m.mois}</td><td>{m.remis}</td><td>{m.restitues}</td><td>{m.achetes}</td></tr>
-                ))}
-              </tbody>
-            </table>
+            <Tableau legende="Mouvements par mois" legendeMasquee lignes={mv.par_mois} cleLigne={(m) => m.mois} empilable colonnes={[
+              { cle: "mois", titre: "Mois" },
+              { cle: "remis", titre: "Remis", classe: "k-nombre" },
+              { cle: "restitues", titre: "Restitués", classe: "k-nombre" },
+              { cle: "achetes", titre: "Achetés", classe: "k-nombre" },
+            ]} />
           )}
-        </div>
+        </section>
       )}
 
-      <div className="card">
-        <h2>Modèles les plus distribués</h2>
+      <section className="card" aria-labelledby="titre-stats-modeles">
+        <h2 id="titre-stats-modeles">Modèles les plus distribués</h2>
         {s.top_modeles.length === 0 ? <p className="muted">Aucun actif affecté.</p> :
-          <Bars items={s.top_modeles} value="count" label={(i) => `${i.type} ${i.marque} ${i.modele}`} />}
-      </div>
+          <Repartition legende="Modèles les plus distribués" items={s.top_modeles} libelle={(i) => `${i.type} ${i.marque} ${i.modele}`} titreLibelle="Modèle" />}
+      </section>
 
-      <div className="card">
-        <h2>Répartition par entité</h2>
+      <section className="card" aria-labelledby="titre-stats-entites">
+        <h2 id="titre-stats-entites">Répartition par entité</h2>
         {s.par_entite.length === 0 ? <p className="muted">-</p> :
-          <Bars items={s.par_entite} value="count" label={(i) => i.entite} />}
-      </div>
+          <Repartition legende="Actifs par entité" items={s.par_entite} libelle={(i) => i.entite} titreLibelle="Entité" />}
+      </section>
 
-      <div className="card">
-        <h2>Répartition par service</h2>
+      {/* Role lecture : le serveur applique le seuil de 5 detenteurs (ou masque la repartition) ; l'ecran affiche ce qu'il recoit. */}
+      <section className="card" aria-labelledby="titre-stats-services">
+        <h2 id="titre-stats-services">Répartition par service</h2>
         {s.par_service_masque ? <p className="muted">{s.par_service_masque}.</p> : s.par_service.length === 0 ? <p className="muted">-</p> :
-          <Bars items={s.par_service} value="count" label={(i) => i.service} />}
-      </div>
+          <Repartition legende="Actifs par service" items={s.par_service} libelle={(i) => i.service} titreLibelle="Service" />}
+      </section>
 
-      <div className="card">
-        <h2>Renouvellements du {ren.du} au {ren.au}</h2>
+      <section className="card" aria-labelledby="titre-stats-renouvellements">
+        <h2 id="titre-stats-renouvellements">Renouvellements du {ren.du} au {ren.au}</h2>
         {ren.count === 0 ? <p className="muted">Aucun.</p> : (
-          <table>
-            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modèle</th><th>Échéance</th></tr></thead>
-            <tbody>
-              {ren.items.map((r) => (
-                <tr key={r.id}>
-                  <td>{r.identifiant_interne || "-"}</td><td>{r.type}</td>
-                  <td>{r.marque}</td><td>{r.modele}</td><td>{r.echeance}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <Tableau legende="Renouvellements de la période" legendeMasquee lignes={ren.items} empilable colonnes={[
+            { cle: "identifiant_interne", titre: "Id interne", rendu: (r) => (r.identifiant_interne ? <span className="k-id">{r.identifiant_interne}</span> : "-") },
+            { cle: "type", titre: "Type" },
+            { cle: "marque", titre: "Marque" },
+            { cle: "modele", titre: "Modèle" },
+            { cle: "echeance", titre: "Échéance" },
+          ]} />
         )}
-      </div>
+      </section>
     </div>
   );
 }
