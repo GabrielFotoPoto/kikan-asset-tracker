@@ -1,0 +1,134 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Logique d'affichage du domaine Support et portail (Tickets, fiche ticket, Mes tickets, Mon materiel) : fonctions pures,
+// testees par support.test.js. Les regles metier (transitions permises, droits, niveaux de securite) restent au serveur ;
+// ici, des libelles, des choix de presentation et la validation des parametres d'adresse.
+import { libelleSecuriteTicket, libelleStatutTicket } from "./format.js";
+
+export const PIECES_JOINTES_MAX = 5;
+export const FORMATS_PIECES_JOINTES = ".png,.jpg,.jpeg,.webp,.pdf,.txt,.log";
+
+export const estFinal = (statut) => statut === "ferme" || statut === "annule";
+
+// Actions de statut proposees sur une fiche : une seule principale par etat ; « confirmer » demande une confirmation avant
+// un etat final sans retour (annulation). Le serveur reste juge de chaque transition.
+const TRANSITIONS_INFORMATIQUE = {
+  nouveau: [
+    { statut: "en_cours", label: "Prendre en charge", principal: true },
+    { statut: "annule", label: "Annuler le ticket…", confirmer: true },
+  ],
+  en_cours: [
+    { statut: "resolu", label: "Marquer résolu", principal: true },
+    { statut: "en_attente", label: "Mettre en attente" },
+  ],
+  en_attente: [{ statut: "en_cours", label: "Reprendre en cours", principal: true }],
+  resolu: [
+    { statut: "ferme", label: "Fermer définitivement", principal: true },
+    { statut: "en_cours", label: "Réouvrir" },
+  ],
+};
+
+const TRANSITIONS_PORTAIL = {
+  nouveau: [{ statut: "annule", label: "Annuler le ticket…", confirmer: true }],
+  resolu: [
+    { statut: "ferme", label: "Confirmer la clôture", principal: true },
+    { statut: "en_cours", label: "Réouvrir" },
+  ],
+};
+
+export function transitionsTicket(statut, { portail = false } = {}) {
+  return (portail ? TRANSITIONS_PORTAIL : TRANSITIONS_INFORMATIQUE)[statut] || [];
+}
+
+export const messageTransition = (statut) => `Statut passé à « ${libelleStatutTicket(statut)} ».`;
+
+// Changements de niveau de securite proposes a l'informatique selon le niveau courant (aucune action sur un ticket clos).
+const ACTIONS_SECURITE = {
+  aucun: [{ niveau: "signale", label: "Signaler un événement de sécurité" }],
+  signale: [{ niveau: "incident", label: "Escalader en incident" }, { niveau: "sans_suite", label: "Classer sans suite" }],
+  incident: [{ niveau: "sans_suite", label: "Rétrograder sans suite" }, { niveau: "signale", label: "Rétrograder en signalé" }],
+  sans_suite: [{ niveau: "signale", label: "Reprendre en signalé" }, { niveau: "incident", label: "Escalader en incident" }],
+};
+
+export const actionsSecurite = (niveau) => ACTIONS_SECURITE[niveau] || [];
+export const messageNiveauSecurite = (niveau) => `Niveau de sécurité passé à « ${libelleSecuriteTicket(niveau)} ».`;
+// Signale ou incident : le dossier demande une attention (cadre rouge de la carte, badge en ton danger).
+export const securiteActive = (niveau) => niveau === "signale" || niveau === "incident";
+
+// Duree lisible (delais de prise en charge et de resolution) : « 42 s », « 12 min », « 3 h 05 min ».
+export function formatDuree(sec) {
+  if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return "-";
+  if (sec < 60) return `${sec} s`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+}
+
+const versDate = (iso) => new Date(iso.endsWith("Z") ? iso : `${iso}Z`);
+
+// Date UTC du serveur vers la valeur d'un champ datetime-local (heure locale).
+export function versSaisieLocale(iso) {
+  if (!iso) return "";
+  const d = versDate(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// Suivi indicatif du delai de 72 h (RGPD art. 33) depuis la decouverte d'une violation.
+export function texteDelai72h(iso, maintenant = Date.now()) {
+  if (!iso) return null;
+  const d = versDate(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const heures = Math.round((d.getTime() + 72 * 3600 * 1000 - maintenant) / (3600 * 1000));
+  return heures >= 0 ? `environ ${heures} h restantes` : "délai indicatif de 72 h dépassé";
+}
+
+export const tailleFichier = (octets) => `${Math.max(1, Math.round((Number(octets) || 0) / 1024))} Kio`;
+
+export const peutAjouterPieceJointe = (ticket) =>
+  !estFinal(ticket.statut) && (ticket.pieces_jointes || []).length < PIECES_JOINTES_MAX;
+
+// Identifiant d'un materiel (identifiant interne, sinon numero de serie, sinon numero technique).
+export const identifiantMateriel = (a) => a.identifiant_interne || a.numero_serie || `n° ${a.id}`;
+export const nomMateriel = (a) => [a.marque, a.modele].filter(Boolean).join(" ") || a.type || "Matériel";
+
+// Mention d'un echange : public (vu du salarie) ou note interne de l'informatique (jamais envoyee au portail par le serveur).
+export const mentionMessage = (c) => (c.interne
+  ? { texte: "Note interne IT - invisible du salarié", ton: "attention" }
+  : { texte: "Public", ton: "neutre" });
+
+// Filtres de la liste des tickets vers la requete GET /tickets (seuls les filtres remplis partent).
+export function requeteTickets({ statut, nature, criticite, securite, q } = {}) {
+  const qs = new URLSearchParams();
+  if (statut) qs.set("statut", statut);
+  if (nature) qs.set("nature", nature);
+  if (criticite) qs.set("criticite", criticite);
+  if (securite) qs.set("niveau_securite", securite);
+  if (q && q.trim()) qs.set("q", q.trim());
+  return `/tickets?${qs.toString()}`;
+}
+
+// Materiel a preselectionner depuis le lien « Signaler un problème » de Mon materiel (?asset=) : un identifiant entier,
+// parmi le materiel affecte au salarie (GET /mon-espace/materiel). Sinon "" : le parametre est ignore sans message.
+export function materielPreselectionne(param, materiel = []) {
+  if (typeof param !== "string" || !/^[1-9][0-9]{0,15}$/.test(param)) return "";
+  return (Array.isArray(materiel) ? materiel : []).some((a) => String(a.id) === param) ? param : "";
+}

@@ -1,0 +1,229 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Domaine Support et portail (charte Clarte, lot 5) : liste des tickets (feuille de creation, liste au clavier), fiche
+// ticket (une action principale, confirmation d'annulation, note interne, piece jointe, securite), portail salarie (Mon
+// materiel, feuille ouverte par « Signaler un problème », notes internes jamais montrees), droits (rh et lecture sans
+// acces aux tickets), aucun style en ligne et pas de defilement horizontal a 320 px. Donnees fictives, suffixe propre au
+// passage ; chaque test cree ses donnees pour pouvoir etre rejoue seul.
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
+
+const ENTETES = { "X-Kikan-Request": "1" };
+let compteur = 0;
+
+function suffixe() {
+  compteur += 1;
+  return `${PASSAGE}${compteur}`;
+}
+
+async function ticketInterne(request, complement = {}) {
+  return apiPost(request, "/tickets", {
+    nature_code: "panne_materiel", criticite: "moyenne", titre: `Ticket fictif ${suffixe()}`, description: "Donnée fictive de test.", ...complement,
+  });
+}
+
+// Salarie fictif avec un materiel remis et un compte portail ; renvoie une page connectee au portail (contexte a fermer).
+async function salarieDuPortail(page, browser) {
+  const n = suffixe();
+  const u = await apiPost(page.request, "/users", {
+    nom: `Portail${n}`, prenom: "Alix", matricule: `E2E-SP-${n}`, email: `alix.portail${n.toLowerCase()}@exemple.test`, statut: "actif",
+  });
+  const asset = await apiPost(page.request, "/assets", {
+    identifiant_interne: `E2E-SP-${n}`, type: "PC portable", marque: "Marque fictive", modele: "Modèle 14", numero_serie: `SN-SP-${n}`, statut: "stock",
+  });
+  await apiPost(page.request, "/assignments", { user_id: u.id, asset_ids: [asset.id], cree_par: "informatique", sans_charte: true });
+  const compte = await apiPost(page.request, `/users/${u.id}/compte-demandeur`, { mode: "mot_de_passe" });
+
+  const { baseURL } = test.info().project.use;
+  const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+  const connexion = await contexte.request.post("/api/auth/login", {
+    headers: ENTETES, data: { username: compte.username, password: compte.mot_de_passe_provisoire } });
+  expect(connexion.status(), "connexion du salarié").toBe(200);
+  const changement = await contexte.request.post("/api/auth/change-password", {
+    headers: ENTETES, data: { old_password: compte.mot_de_passe_provisoire, new_password: `Sp-${randomBytes(12).toString("hex")}-Aa1` } });
+  expect(changement.status(), "mot de passe provisoire remplacé").toBe(200);
+  const vue = await contexte.newPage();
+  await vue.goto("/");
+  await vue.evaluate(() => localStorage.setItem("kikan_session", "1"));
+  await vue.reload();
+  await expect(vue.getByRole("heading", { name: "Mes tickets" })).toBeVisible();
+  return { vue, contexte, user: u, asset };
+}
+
+test("Tickets : une action principale, feuille ouverte par ?nouveau=1, liste parcourue au clavier", async ({ page }) => {
+  const t = await ticketInterne(page.request);
+  await page.goto("/tickets");
+  await expect(page).toHaveTitle("Tickets - Kikan");
+  await expect(page.locator("h1")).toHaveText("Tickets");
+  await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Chiffres du support" }).locator("li")).toHaveCount(5);
+
+  await page.goto("/tickets?nouveau=1");
+  const feuille = page.getByRole("dialog", { name: "Nouveau ticket" });
+  await expect(feuille).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(feuille).toBeHidden();
+  await expect(page).toHaveURL(/\/tickets$/);
+
+  // Filtre par recherche, puis Entree sur la ligne ouvre la fiche.
+  await page.getByRole("searchbox", { name: "Rechercher" }).fill(t.reference);
+  const ligne = page.getByRole("row").filter({ hasText: t.titre });
+  await expect(ligne).toHaveCount(1);
+  await expect(ligne.locator(".k-id")).toHaveText(t.reference);
+  await expect(ligne).toContainText("Moyenne");
+  await expect(ligne).toContainText("Nouveau");
+  await ligne.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/tickets/${t.id}$`));
+});
+
+test("Fiche ticket : confirmation d'annulation, prise en charge, note interne, pièce jointe et sécurité", async ({ page }) => {
+  const t = await ticketInterne(page.request);
+  await page.goto(`/tickets/${t.id}`);
+  await expect(page).toHaveTitle("Fiche ticket - Kikan");
+  await expect(page.locator("h1 .k-id")).toHaveText(t.reference);
+  const entete = page.locator(".k-entete-ticket");
+  await expect(entete.locator(".k-btn-principal")).toHaveCount(1);
+
+  // Annuler demande une confirmation ; refuser laisse le ticket tel quel et rend le focus.
+  const annuler = entete.getByRole("button", { name: "Annuler le ticket…" });
+  await annuler.click();
+  const dialogue = page.getByRole("alertdialog", { name: "Annuler ce ticket ?" });
+  await expect(dialogue).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialogue).toBeHidden();
+  await expect(annuler).toBeFocused();
+  await expect(entete.locator(".k-badge").first()).toHaveText("Nouveau");
+
+  await entete.getByRole("button", { name: "Prendre en charge" }).click();
+  await expect(entete.locator(".k-badge").first()).toHaveText("En cours");
+  await expect(page.getByText("Statut passé à « En cours ».")).toBeVisible();
+
+  // Note interne : choix dans le controle segmente, envoi par Ctrl Entree.
+  await page.getByRole("group", { name: "Type de message" }).getByRole("button", { name: "Note interne IT" }).click();
+  const note = `Note interne fictive ${PASSAGE}`;
+  await page.getByRole("textbox", { name: "Note interne" }).fill(note);
+  await page.keyboard.press("Control+Enter");
+  const message = page.getByRole("list", { name: "Échanges" }).locator("li").filter({ hasText: note });
+  await expect(message).toContainText("Note interne IT - invisible du salarié");
+  await expect(message).toHaveClass(/interne/);
+
+  // Piece jointe : depot, puis suppression par le dialogue commun.
+  await page.getByLabel("Ajouter un fichier").setInputFiles({ name: "journal-fictif.txt", mimeType: "text/plain", buffer: Buffer.from("trace fictive\n") });
+  const piece = page.locator(".k-piece").filter({ hasText: "journal-fictif.txt" });
+  await expect(piece).toBeVisible();
+  await piece.getByRole("button", { name: /^Supprimer/ }).click();
+  const suppression = page.getByRole("alertdialog", { name: "Supprimer cette pièce jointe ?" });
+  await suppression.getByRole("button", { name: "Supprimer" }).click();
+  await expect(piece).toHaveCount(0);
+
+  // Securite : signaler met la carte en alerte et le badge en toutes lettres.
+  const securite = page.locator("section").filter({ has: page.getByRole("heading", { name: "Sécurité et dossier d'investigation" }) });
+  await securite.getByRole("button", { name: "Signaler un événement de sécurité" }).click();
+  await expect(securite).toContainText("Niveau : Signalé");
+  await expect(securite).toHaveClass(/k-carte-alerte/);
+  await expect(entete).toContainText("Sécurité : Signalé");
+});
+
+test("Portail : Signaler un problème ouvre la feuille avec le matériel, notes internes jamais montrées", async ({ page, browser }) => {
+  const { vue, contexte, asset } = await salarieDuPortail(page, browser);
+  try {
+    await vue.goto("/mon-materiel");
+    await expect(vue).toHaveTitle("Mon matériel - Kikan");
+    const ligne = vue.getByRole("row").filter({ hasText: asset.identifiant_interne });
+    await expect(ligne.locator(".k-id")).toHaveText(asset.identifiant_interne);
+    await ligne.getByRole("link", { name: /Signaler un problème/ }).click();
+
+    const feuille = vue.getByRole("dialog", { name: "Ouvrir un ticket" });
+    await expect(feuille).toBeVisible();
+    await expect(feuille.getByRole("combobox", { name: /^Matériel concerné/ })).toHaveValue(String(asset.id));
+    await feuille.getByRole("textbox", { name: "Objet" }).fill(`Clavier fictif ${PASSAGE}`);
+    await feuille.getByRole("button", { name: "Envoyer le ticket" }).click();
+    await expect(vue).toHaveURL(/\/mes-tickets\/\d+$/);
+    const id = Number(vue.url().split("/").pop());
+    await expect(vue.locator("h1")).toContainText(`Clavier fictif ${PASSAGE}`);
+
+    // L'informatique repond publiquement et ajoute une note interne : le salarie ne voit que la reponse publique.
+    await apiPost(page.request, `/tickets/${id}/commentaires`, { contenu: `Réponse publique ${PASSAGE}`, interne: false });
+    await apiPost(page.request, `/tickets/${id}/commentaires`, { contenu: `Secret interne ${PASSAGE}`, interne: true });
+    await vue.reload();
+    await expect(vue.getByText(`Réponse publique ${PASSAGE}`)).toBeVisible();
+    await expect(vue.locator("#contenu")).not.toContainText(`Secret interne ${PASSAGE}`);
+    await expect(vue.locator("#contenu")).not.toContainText("Note interne");
+    await expect(vue.locator(".k-entete-ticket").getByRole("button", { name: "Annuler le ticket…" })).toBeVisible();
+
+    // Materiel inconnu ou mal forme dans l'adresse : la feuille s'ouvre sans materiel choisi.
+    for (const p of ["999999999", "abc"]) {
+      await vue.goto(`/mes-tickets?nouveau=1&asset=${p}`);
+      await expect(feuille).toBeVisible();
+      await expect(feuille.getByRole("combobox", { name: /^Matériel concerné/ })).toHaveValue("");
+    }
+  } finally {
+    await contexte.close();
+  }
+});
+
+test("Droits : les rôles rh et lecture n'ont ni la page Tickets ni sa fiche", async ({ page, browser }) => {
+  const t = await ticketInterne(page.request);
+  const { baseURL } = test.info().project.use;
+  for (const role of ["rh", "lecture"]) {
+    const compte = { username: `${role}.sp.${PASSAGE.toLowerCase()}`, password: `Sp-${randomBytes(12).toString("hex")}-Aa1` };
+    await apiPost(page.request, "/auth/accounts", { ...compte, role, portee_globale: true, nom_affiche: `Essai ${role}` });
+    const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+    try {
+      const vue = await contexte.newPage();
+      await seConnecter(vue, compte);
+      await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+      await expect(vue.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Tickets" })).toHaveCount(0);
+      for (const chemin of ["/tickets", `/tickets/${t.id}`]) {
+        await vue.goto(chemin);
+        await expect(vue).toHaveURL(/\/$/);
+        await expect(vue.locator("#contenu")).not.toContainText(t.reference);
+      }
+      const r = await vue.request.get(`/api/tickets/${t.id}`, { headers: ENTETES });
+      expect([403, 404], `GET /tickets/{id} pour ${role}`).toContain(r.status());
+    } finally {
+      await contexte.close();
+    }
+  }
+});
+
+test("Support et portail : aucun style en ligne, pas de défilement horizontal à 320 px", async ({ page, browser }) => {
+  const t = await ticketInterne(page.request);
+  const { vue, contexte } = await salarieDuPortail(page, browser);
+  try {
+    const sien = await apiPost(vue.request, "/tickets", { nature_code: "panne_materiel", criticite: "faible", titre: `Souris fictive ${suffixe()}` });
+    const parcours = [[page, "/tickets"], [page, `/tickets/${t.id}`], [vue, "/mes-tickets"], [vue, "/mon-materiel"], [vue, `/mes-tickets/${sien.id}`]];
+    for (const [p, chemin] of parcours) {
+      await p.goto(chemin);
+      await expect(p.locator("h1")).toHaveCount(1);
+      await p.waitForLoadState("networkidle");
+      expect(await p.locator("#contenu [style]").count(), `attribut style dans ${chemin}`).toBe(0);
+    }
+    for (const [p, chemin] of parcours) {
+      await p.setViewportSize({ width: 320, height: 800 });
+      await p.goto(chemin);
+      await expect(p.locator("h1")).toHaveCount(1);
+      await p.waitForLoadState("networkidle");
+      const mesures = await p.evaluate(() => ({
+        page: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        listes: [...document.querySelectorAll("#contenu .k-defile")].filter((z) => z.scrollWidth > z.clientWidth).length,
+      }));
+      expect(mesures.page, `défilement horizontal de la page ${chemin}`).toBe(false);
+      expect(mesures.listes, `liste qui défile horizontalement dans ${chemin}`).toBe(0);
+    }
+  } finally {
+    await contexte.close();
+  }
+});

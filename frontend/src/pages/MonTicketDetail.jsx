@@ -1,7 +1,7 @@
 /*
  * Kikan - suivi des actifs et remise de materiel signee
  * Copyright (C) 2026 Gabriel Chollet
- * Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,16 +20,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
+import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/FicheTicket.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
-import { formaterDateHeure, libelleStatutTicket } from "../format.js";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import { estFinal, transitionsTicket } from "../support.js";
 
+// Portail salarie, fiche d'un de ses tickets : description, echanges publics (le serveur ne renvoie jamais les notes
+// internes), pieces jointes ; annulation d'un ticket nouveau, confirmation de cloture ou reouverture d'un ticket resolu.
 export default function MonTicketDetail() {
   const { id } = useParams();
+  const confirmer = useConfirm();
   const [ticket, setTicket] = useState(null);
-  const [thumbs, setThumbs] = useState({});
+  const [vignettes, setVignettes] = useState({});
   const [contenu, setContenu] = useState("");
-  const [uploading, setUploading] = useState(false);
+  const [envoi, setEnvoi] = useState(false);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -39,12 +47,12 @@ export default function MonTicketDetail() {
     try {
       const t = await api.get(`/tickets/${id}`);
       setTicket(t);
-      const imgs = (t.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
+      const images = (t.pieces_jointes || []).filter((p) => p.mime_type.startsWith("image/"));
       const map = {};
-      await Promise.all(imgs.map(async (p) => {
-        try { map[p.id] = await fetchDataUrl(`/tickets/${id}/pieces-jointes/${p.id}`); } catch { /* ignore */ }
+      await Promise.all(images.map(async (p) => {
+        try { map[p.id] = await fetchDataUrl(`/tickets/${id}/pieces-jointes/${p.id}`); } catch { /* vignette facultative */ }
       }));
-      setThumbs(map);
+      setVignettes(map);
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -54,128 +62,104 @@ export default function MonTicketDetail() {
 
   useEffect(() => { load(); }, [load]);
 
-  const transition = async (st) => {
+  const agir = async (appel, message) => {
     setErr(null); setMsg(null);
     try {
-      await api.post(`/tickets/${id}/statut`, { statut: st });
-      setMsg("Ticket mis à jour.");
+      await appel();
+      setMsg(message);
       await load();
-    } catch (e) { setErr(errorText(e)); }
+      return true;
+    } catch (e) {
+      setErr(errorText(e));
+      return false;
+    }
+  };
+
+  const transition = async (a) => {
+    if (a.confirmer && !(await confirmer({
+      title: "Annuler ce ticket ?", message: "L'informatique ne traitera pas un ticket annulé.", confirmLabel: "Annuler le ticket", danger: true,
+    }))) return;
+    await agir(() => api.post(`/tickets/${id}/statut`, { statut: a.statut }), "Ticket mis à jour.");
   };
 
   const publier = async (e) => {
     e.preventDefault();
     if (!contenu.trim()) return;
-    setErr(null); setMsg(null);
-    try {
-      await api.post(`/tickets/${id}/commentaires`, { contenu, interne: false });
-      setContenu("");
-      setMsg("Réponse envoyée.");
-      await load();
-    } catch (e2) { setErr(errorText(e2)); }
+    if (await agir(() => api.post(`/tickets/${id}/commentaires`, { contenu, interne: false }), "Réponse envoyée.")) setContenu("");
   };
 
-  const onUpload = async (e) => {
-    const file = e.target.files?.[0];
+  const deposer = async (e) => {
+    const fichier = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
-    setErr(null); setMsg(null); setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      await postForm(`/tickets/${id}/pieces-jointes`, fd);
-      setMsg("Pièce jointe ajoutée.");
-      await load();
-    } catch (e2) { setErr(errorText(e2)); } finally { setUploading(false); }
+    if (!fichier) return;
+    setEnvoi(true);
+    const fd = new FormData();
+    fd.append("file", fichier);
+    await agir(() => postForm(`/tickets/${id}/pieces-jointes`, fd), "Pièce jointe ajoutée.");
+    setEnvoi(false);
   };
 
-  if (loading) return <Loading />;
-  if (!ticket) return <div><Feedback err={err || "Ticket introuvable."} /><Link to="/mes-tickets">Retour à Mes tickets</Link></div>;
+  if (loading && !ticket) return <Loading label="Chargement du ticket" />;
+  if (!ticket) {
+    return (
+      <div>
+        <h1>Ticket introuvable</h1>
+        <Feedback err={err} />
+        <Link to="/mes-tickets">Retour à Mes tickets</Link>
+      </div>
+    );
+  }
 
-  const estFinal = ticket.statut === "ferme" || ticket.statut === "annule";
+  const clos = estFinal(ticket.statut);
+  const transitions = transitionsTicket(ticket.statut, { portail: true });
 
   return (
     <div>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-        <div>
-          <Link to="/mes-tickets">&larr; Retour à Mes tickets</Link>
-          <h1 style={{ margin: "6px 0 2px" }}>{ticket.reference} - {ticket.titre}</h1>
-          <div className="row">
-            <span className="badge">{libelleStatutTicket(ticket.statut)}</span>
-            {ticket.signalement_securite && <span className="badge">Signalement de sécurité pris en compte</span>}
+      <EnteteTicket
+        ticket={ticket}
+        retour={{ vers: "/mes-tickets", texte: "Retour à Mes tickets" }}
+        badges={<>
+          <BadgeStatut domaine="ticket" code={ticket.statut} />
+          {ticket.signalement_securite && <BadgeStatut ton="info">Signalement de sécurité pris en compte</BadgeStatut>}
+        </>}
+        actions={transitions.length > 0 && (
+          <div className="k-rangee">
+            {transitions.map((a) => (
+              <Bouton key={a.statut} variante={a.principal ? "principal" : "secondaire"} onClick={() => transition(a)}>{a.label}</Bouton>
+            ))}
           </div>
-        </div>
-        <div className="row">
-          {ticket.statut === "nouveau" && <button className="ghost" onClick={() => transition("annule")}>Annuler le ticket</button>}
-          {ticket.statut === "resolu" && (
-            <>
-              <button onClick={() => transition("ferme")}>Confirmer la clôture</button>
-              <button className="ghost" onClick={() => transition("en_cours")}>Réouvrir</button>
-            </>
-          )}
-        </div>
-      </div>
-
+        )}
+      />
       <Feedback err={err} msg={msg} />
 
-      <div className="card">
-        <h2>Description</h2>
-        <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{ticket.description || <span className="muted">Aucune description.</span>}</p>
-      </div>
+      <div className="k-fiche-ticket">
+        <div className="k-pile">
+          <section className="card" aria-labelledby="titre-description">
+            <h2 id="titre-description">Description</h2>
+            <p className="k-message-texte">{ticket.description || <span className="muted">Aucune description.</span>}</p>
+          </section>
 
-      <div className="card">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-          <h2 style={{ margin: 0 }}>Pièces jointes ({(ticket.pieces_jointes || []).length} / 5)</h2>
-          {!estFinal && (ticket.pieces_jointes || []).length < 5 && (
-            <label className="depot-fichier">
-              <input type="file" className="visually-hidden" onChange={onUpload} disabled={uploading}
-                accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.log" />
-              <span className="chip">{uploading ? "Envoi..." : "+ Ajouter un fichier"}</span>
-            </label>
-          )}
+          <section className="card" aria-labelledby="titre-echanges">
+            <h2 id="titre-echanges">Échanges</h2>
+            <ListeMessages commentaires={ticket.commentaires} vide="Aucun échange pour le moment." />
+            {!clos && (
+              <form className="k-pile k-compositeur" onSubmit={publier}>
+                <Champ element="textarea" rows={3} libelle="Ajouter une précision" value={contenu}
+                       onChange={(e) => setContenu(e.target.value)} maxLength={4000} required />
+                <div className="k-rangee fin">
+                  <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">Envoyer</Bouton>
+                </div>
+              </form>
+            )}
+          </section>
         </div>
-        {(ticket.pieces_jointes || []).length === 0 ? <p className="muted">Aucune pièce jointe.</p> : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {ticket.pieces_jointes.map((pj) => (
-              <div key={pj.id} className="row" style={{ justifyContent: "space-between", alignItems: "center", padding: 8, border: "1px solid var(--line)", borderRadius: 8 }}>
-                <div className="row" style={{ alignItems: "center", gap: 10 }}>
-                  {thumbs[pj.id] && <img src={thumbs[pj.id]} alt={pj.display_name} style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 6 }} />}
-                  <div>
-                    <div><strong>{pj.display_name}</strong></div>
-                    <div className="muted">{pj.mime_type} - {Math.max(1, Math.round(pj.size_bytes / 1024))} Kio</div>
-                  </div>
-                </div>
-                <button type="button" className="ghost btn-petit" onClick={() => downloadFile(`/tickets/${id}/pieces-jointes/${pj.id}`, pj.display_name).catch((e) => setErr(errorText(e)))}>
-                  Télécharger
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
-      <div className="card">
-        <h2>Échanges</h2>
-        {(ticket.commentaires || []).length === 0 ? <p className="muted">Aucun échange pour le moment.</p> : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
-            {ticket.commentaires.map((c) => (
-              <div key={c.id} className="card" style={{ marginBottom: 0 }}>
-                <div className="row" style={{ justifyContent: "space-between", marginBottom: 4 }}>
-                  <strong>{c.auteur}</strong>
-                  <span className="muted">{formaterDateHeure(c.cree_le)}</span>
-                </div>
-                <div style={{ whiteSpace: "pre-wrap" }}>{c.contenu}</div>
-              </div>
-            ))}
-          </div>
-        )}
-        {!estFinal && (
-          <form onSubmit={publier} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <textarea rows={3} value={contenu} onChange={(e) => setContenu(e.target.value)} maxLength={4000}
-              aria-label="Ajouter une précision au ticket" placeholder="Ajouter une précision..." required />
-            <div className="row"><button type="submit">Envoyer</button></div>
-          </form>
-        )}
+        <div className="k-pile">
+          <CartePiecesJointes
+            ticket={ticket} vignettes={vignettes} envoi={envoi} onDeposer={deposer}
+            onTelecharger={(pj) => downloadFile(`/tickets/${id}/pieces-jointes/${pj.id}`, pj.display_name).catch((e) => setErr(errorText(e)))}
+          />
+        </div>
       </div>
     </div>
   );

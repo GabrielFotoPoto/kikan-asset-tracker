@@ -58,6 +58,8 @@ const PAIRES = [
   ["--ok", "--card", GRAPHIQUE, "interrupteur active"],
   ["--warn", "--warn-bg", TEXTE, "badge attention"],
   ["--warn", "--card", TEXTE, "texte attention"],
+  ["--ink", "--warn-bg", TEXTE, "note interne d'un ticket"],
+  ["--muted", "--warn-bg", TEXTE, "date d'une note interne"],
   ["--danger", "--danger-bg", TEXTE, "badge danger"],
   ["--err-ink", "--err-bg", TEXTE, "message d'erreur encadre"],
   ["--accent", "--card", GRAPHIQUE, "repere orange (aujourd'hui, etape courante)"],

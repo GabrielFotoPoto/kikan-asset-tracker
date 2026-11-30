@@ -254,10 +254,11 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 
 ![Liste des tickets IT](captures/tickets-liste.png)
 
-- Les **5 tuiles** en haut résument l'activité en cours : *Nouveaux*, *En cours*, *En attente*, *Sécurité à qualifier* et *Délai cible dépassé*.
+- Les **5 chiffres** en haut résument l'activité en cours : *Nouveaux*, *En cours*, *En attente*, *Sécurité à qualifier* et *Délai cible dépassé* (en rouge, avec une phrase qui le dit, dès qu'il y en a un).
 - Les filtres portent sur le statut, la nature, la criticité, le niveau de sécurité et la recherche par référence, titre ou salarié.
+- Statut, criticité et niveau de sécurité s'écrivent en toutes lettres dans un badge coloré ; la référence (`TKT-2026-0004`) est en chasse fixe. Un clic ou **Entrée** sur une ligne ouvre la fiche (la liste se parcourt aux flèches, **R** l'actualise). Sur téléphone, chaque ticket devient une carte.
 
-**Créer un ticket côté informatique** (bouton **+ Nouveau ticket**) :
+**Créer un ticket côté informatique** (bouton **Nouveau ticket…**, ou *Créer un ticket* dans la palette Ctrl K) : le formulaire s'ouvre dans une **feuille** ; **Ctrl Entrée** crée le ticket et ouvre sa fiche, **Échap** ferme sans rien créer.
 
 ![Création d'un ticket IT avec filtrage du matériel par salarié](captures/tickets-creation-materiel.png)
 
@@ -269,8 +270,9 @@ Page **Tickets** (section *Support*, réservée au rôle `informatique` ; aucun 
 
 ![Fiche ticket IT avec dossier d'investigation sécurité et pièce jointe](captures/tickets-detail-securite.png)
 
-- **Cycle de vie** : *Prendre en charge*, *Mettre en attente* (le temps d'attente est déduit du MTTR net), *Marquer résolu* (clôture automatique après 7 jours par défaut, réglable, sauf tickets de sécurité) ou *Annuler*.
-- **Échanges et pièces jointes** : distinguez les **réponses publiques** (visibles par le salarié) des **notes internes IT** (strictement invisibles du salarié). Jusqu'à 5 pièces jointes par ticket (PNG, JPEG, WEBP réencodés sans métadonnées EXIF, PDF, TXT, LOG).
+- **Fiche en deux colonnes** : à gauche la description et les échanges, à droite les informations et la qualification (nature, criticité qualifiée), le dossier de sécurité et les pièces jointes. Sur un écran étroit, les colonnes passent l'une sous l'autre.
+- **Cycle de vie** : une seule action principale selon l'état (*Prendre en charge*, *Marquer résolu*, *Reprendre en cours*, *Fermer définitivement*), à côté des actions secondaires *Mettre en attente* (le temps d'attente est déduit du MTTR net), *Réouvrir* ou **Annuler le ticket…**, qui demande confirmation (un ticket annulé ne se modifie plus). *Marquer résolu* déclenche la clôture automatique après 7 jours par défaut (réglable, sauf tickets de sécurité).
+- **Échanges et pièces jointes** : choisissez **Réponse publique** (visible par le salarié) ou **Note interne IT** (strictement invisible du salarié) au-dessus du champ, puis **Ctrl Entrée** ou le bouton. Une note interne se reconnaît à son fond **et** à la mention « Note interne IT - invisible du salarié ». Jusqu'à 5 pièces jointes par ticket (PNG, JPEG, WEBP réencodés sans métadonnées EXIF, PDF, TXT, LOG) ; **Supprimer…** passe par la fenêtre de confirmation commune.
 - **Événement et incident de sécurité** : un ticket signalé peut être qualifié en **Incident** ou classé **Sans suite**. Le dossier d'investigation (IT uniquement) suit la sous-catégorie, le confinement, la cause racine, les actions correctives et, en cas de **violation potentielle de données personnelles**, le délai indicatif de **72 h DPO / CNIL (RGPD art. 33)**. Le détail complet est dans [TICKETS.md](TICKETS.md).
 
 ### 5.9 Portail salarié : Mes tickets et Mon matériel (demandeur)
@@ -279,12 +281,15 @@ Les salariés actifs disposant d'un accès portail (compte local, Microsoft 365 
 
 ![Portail salarié - Mes tickets](captures/tickets-portail-demandeur.png)
 
-- **Ouvrir un ticket** (bouton **+ Ouvrir un ticket**) : choisissez la nature, l'urgence ressentie, éventuellement un matériel parmi **vos actifs actuellement affectés**, décrivez le besoin et cochez si nécessaire la case d'événement de sécurité.
+- **Ouvrir un ticket** (bouton **Ouvrir un ticket…**, formulaire dans une feuille) : choisissez la nature, l'urgence ressentie, éventuellement un matériel parmi **vos actifs actuellement affectés**, décrivez le besoin et cochez si nécessaire la case d'événement de sécurité ; **Ctrl Entrée** envoie le ticket. Sur téléphone, vos tickets s'affichent en cartes.
 
 ![Portail salarié - Ouvrir un ticket](captures/tickets-portail-nouveau.png)
 
-- **Suivre et répondre** : consultez l'avancement, ajoutez des précisions ou une pièce jointe, annulez un ticket encore *Nouveau*, ou confirmez la clôture / rouvrez un ticket *Résolu*. Les notes internes IT ne sont jamais visibles.
-- **Mon matériel** : liste en lecture seule du matériel qui vous est actuellement affecté, avec la date de remise et un lien **Signaler un problème** qui préremplit directement un nouveau ticket sur cet équipement.
+- **Suivre et répondre** : consultez l'avancement, ajoutez des précisions ou une pièce jointe, annulez un ticket encore *Nouveau* (**Annuler le ticket…**, après confirmation), ou confirmez la clôture / rouvrez un ticket *Résolu*. Les notes internes IT ne sont jamais visibles (le serveur ne les envoie pas au portail).
+
+![Portail salarié - fiche d'un ticket](captures/support-portail-ticket.png)
+
+- **Mon matériel** : liste en lecture seule du matériel qui vous est actuellement affecté, avec son identifiant, la date de remise et un bouton **Signaler un problème** qui ouvre la feuille *Ouvrir un ticket*, le matériel déjà choisi.
 
 ![Portail salarié - Mon matériel](captures/tickets-portail-materiel.png)
 

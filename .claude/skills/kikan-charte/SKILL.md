@@ -150,3 +150,16 @@ Classes ajoutées : `k-entete-parcours`, `k-surtitre`, `k-recit`, `k-progres`, `
 `k-jalon`, `k-etape*`, `k-journal`, `k-liste-nue`, `k-coupe` (identifiant long qui peut passer à la ligne),
 `k-visionneuse` (pages d'une charte), `k-texte-charte`, `k-case-signature` (case agrandie en mode tablette),
 `k-encadre.ok`. Mode tablette (`/signer/...`) : `.mode-signature .k-btn` porte les boutons à 56 px.
+
+Domaine Support et portail (quatrième migré) : *Tickets* sur le modèle d'*Entités* (bouton principal **Nouveau ticket…** qui
+ouvre une feuille, `?nouveau=1` de la palette l'ouvre aussi ; chiffres en `CarteChiffre` ; liste en `Tableau` empilable dont
+`onOuvrir` mène à la fiche). Fiches ticket (informatique et portail) : `components/FicheTicket.jsx` (`EnteteTicket` : retour,
+h1 avec la référence en `k-id`, badges, actions de statut ; `ListeMessages` : échanges, note interne au fond `--warn-bg` **et**
+mention écrite ; `CartePiecesJointes` : dépôt par un `<label>` en bouton qui garde le focus visible, vignettes, suppression par
+`useDialogueSuppression`) ; une seule action principale par état et confirmation avant **Annuler le ticket…**
+(`transitionsTicket` dans `frontend/src/support.js`) ; type de message (public ou note interne) en `Segmente`. Portail :
+*Mes tickets* (feuille **Ouvrir un ticket…**, `?nouveau=1&asset=` n'accepte qu'un matériel affecté au salarié,
+`materielPreselectionne`) et *Mon matériel* en `Tableau` empilable. Statuts `ticket_criticite` et `ticket_securite` dans
+`statuts.js`. Classes ajoutées : `k-entete-ticket`, `k-retour`, `k-fiche-ticket` (deux colonnes, une sous 960 px),
+`k-carte-alerte`, `k-qualification`, `k-messages`, `k-message`, `k-message-tete`, `k-message-texte`, `k-compositeur`,
+`k-depot`, `k-pieces`, `k-piece`, `k-piece-nom`, `k-vignette`, `k-encadre-ticket`.

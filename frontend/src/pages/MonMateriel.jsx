@@ -1,7 +1,7 @@
 /*
  * Kikan - suivi des actifs et remise de materiel signee
  * Copyright (C) 2026 Gabriel Chollet
- * Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,47 +22,48 @@ import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty, Loading } from "../components/State.jsx";
-import { formaterDateHeure } from "../format.js";
+import Tableau from "../components/charte/Tableau.jsx";
+import { formaterDate } from "../format.js";
+import { identifiantMateriel, nomMateriel } from "../support.js";
 
+// Portail salarie, Mon materiel : materiel affecte au salarie, en lecture seule (cartes sur telephone) ; chaque ligne
+// propose de signaler un probleme (feuille « Ouvrir un ticket » de Mes tickets, le materiel deja choisi).
 export default function MonMateriel() {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState(null);
   const [err, setErr] = useState(null);
 
   useEffect(() => {
     api.get("/mon-espace/materiel")
       .then((r) => setItems(r || []))
-      .catch((e) => setErr(errorText(e)))
-      .finally(() => setLoading(false));
+      .catch((e) => { setErr(errorText(e)); setItems([]); });
   }, []);
+
+  const colonnes = [
+    { cle: "nom", titre: "Matériel", rendu: (a) => <strong>{nomMateriel(a)}</strong> },
+    { cle: "type", titre: "Type", rendu: (a) => a.type || "-" },
+    { cle: "identifiant", titre: "Identifiant", rendu: (a) => <span className="k-id">{identifiantMateriel(a)}</span> },
+    { cle: "date_remise", titre: "Remis le", rendu: (a) => <span className="chiffres">{formaterDate(a.date_remise)}</span> },
+    {
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (a) => (
+        <Link to={`/mes-tickets?nouveau=1&asset=${a.id}`} className="k-btn k-btn-secondaire k-btn-petit"
+              aria-label={`Signaler un problème : ${nomMateriel(a)} ${identifiantMateriel(a)}`}>
+          Signaler un problème
+        </Link>
+      ),
+    },
+  ];
 
   return (
     <div>
       <h1>Mon matériel</h1>
-      <p className="muted">Liste en lecture seule du matériel qui vous est actuellement affecté.</p>
+      <p className="k-intro">Le matériel qui vous est actuellement affecté, en lecture seule. Un problème ? Signalez-le depuis la ligne concernée.</p>
       <Feedback err={err} />
-      <div className="card">
-        {loading ? <Loading /> : items.length === 0 ? <Empty message="Aucun matériel ne vous est affecté." /> : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr><th>Type</th><th>Marque et modèle</th><th>Identifiant</th><th>Date de remise</th><th></th></tr>
-              </thead>
-              <tbody>
-                {items.map((a) => (
-                  <tr key={a.id}>
-                    <td>{a.type}</td>
-                    <td><strong>{a.marque} {a.modele}</strong></td>
-                    <td>{a.identifiant_interne || a.numero_serie || "-"}</td>
-                    <td>{formaterDateHeure(a.date_remise)}</td>
-                    <td><Link to={`/mes-tickets?nouveau=1&asset=${a.id}`}>Signaler un problème</Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      <section className="card" aria-labelledby="titre-mon-materiel">
+        <h2 id="titre-mon-materiel">Matériel affecté</h2>
+        {items === null ? <Loading label="Chargement de votre matériel" />
+          : items.length === 0 ? <Empty title="Aucun matériel ne vous est affecté" hint="Le matériel qui vous sera remis apparaîtra ici." />
+          : <Tableau legende="Mon matériel" legendeMasquee colonnes={colonnes} lignes={items} empilable />}
+      </section>
     </div>
   );
 }

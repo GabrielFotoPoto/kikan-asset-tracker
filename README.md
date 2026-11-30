@@ -208,7 +208,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Thème sombre](docs/captures/interface-theme-sombre.png)
 
-- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions), des personnes et du cycle de vie (remises, sorties, chartes, parcours) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
+- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions), des personnes, du cycle de vie (remises, sorties, chartes, parcours) et du support (tickets, portail salarié) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
   plein écran sans menu, avec de grandes zones tactiles.
 
 ![Matériel sur téléphone](docs/captures/interface-mobile.png)
@@ -223,6 +223,13 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 ![Parcours de départ sur téléphone](docs/captures/cycle-parcours-depart-mobile.png)
 ![Sorties en thème sombre](docs/captures/cycle-sorties-sombre.png)
 ![Chartes informatiques](docs/captures/cycle-chartes.png)
+
+- **Tickets et portail salarié** : création dans une **feuille** (*Nouveau ticket…*, *Ouvrir un ticket…* ; le lien *Signaler un problème* de *Mon matériel* l'ouvre, le matériel déjà choisi),
+  liste parcourue au clavier (Entrée ouvre la fiche), fiche en deux colonnes (description et échanges ; informations, sécurité, pièces jointes), une seule action principale,
+  note interne IT distinguée par un fond **et** une mention écrite, référence du ticket en chasse fixe.
+
+![Fiche ticket en thème sombre](docs/captures/support-ticket-sombre.png)
+![Portail salarié sur téléphone](docs/captures/support-portail-mobile.png)
 
 - **Accessibilité** (objectif WCAG 2.2 AA) : lien d'évitement, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés
   (bordures de champs et couleur d'avertissement corrigées), repères de page, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`) et

@@ -19,9 +19,9 @@ const TITRE = `Ecran qui scintille ${PASSAGE}`;
 test("Tickets : creer un ticket interne, voir sa fiche puis le retrouver dans la liste", async ({ page }) => {
   await page.goto("/tickets");
   await expect(page.getByRole("heading", { name: "Tickets", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "+ Nouveau ticket" }).click();
+  await page.getByRole("button", { name: "Nouveau ticket…" }).click();
 
-  const saisie = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Nouveau ticket" }) });
+  const saisie = page.getByRole("dialog", { name: "Nouveau ticket" });
   await expect(saisie.getByLabel("Nature").locator("option")).not.toHaveCount(0);
   await saisie.getByLabel("Criticité").selectOption({ index: 1 });
   await saisie.getByLabel("Titre").fill(TITRE);
@@ -31,13 +31,13 @@ test("Tickets : creer un ticket interne, voir sa fiche puis le retrouver dans la
   // La creation ouvre directement la fiche du ticket.
   await expect(page).toHaveURL(/\/tickets\/\d+$/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(TITRE);
-  await expect(page.getByRole("heading", { name: "Informations & qualification" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Informations et qualification" })).toBeVisible();
   await expect(page.getByText("l'ecran du poste scintille")).toBeVisible();
-  const reference = (await page.getByRole("heading", { level: 1 }).innerText()).split(" - ")[0];
+  const reference = await page.getByRole("heading", { level: 1 }).locator(".k-id").innerText();
   expect(reference).toMatch(/^TKT-\d{4}-\d+$/);
 
   // Retour a la liste : le ticket se retrouve par sa reference.
   await page.getByRole("link", { name: "Retour aux tickets" }).click();
-  await page.getByPlaceholder("Rechercher ref, titre, salarié...").fill(reference);
-  await expect(page.getByRole("link", { name: TITRE })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Rechercher" }).fill(reference);
+  await expect(page.getByRole("row").filter({ hasText: TITRE })).toHaveCount(1);
 });
