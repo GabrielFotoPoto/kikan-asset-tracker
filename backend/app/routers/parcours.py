@@ -59,10 +59,12 @@ def _charger_donnees_depart(session: Session, user_id: int):
         sigs = session.exec(select(Signature).where(Signature.assignment_id.in_(aids)).order_by(Signature.id)).all()
     user_apps = session.exec(select(UserApplication).where(UserApplication.user_id == user_id).order_by(UserApplication.id)).all()
 
+    # Memes conditions que detentions.conditions_detention : affectation en cours, actif affecte, ligne ni rendue ni constatee.
+    en_cours = {a.id for a in assignments if a.statut == "en_cours"}
     seen_assets: set[int] = set()
     actifs_detenus: list[Asset] = []
     for link, asset in rows:
-        if (asset.statut == AssetStatus.affecte and link.date_retour is None
+        if (link.assignment_id in en_cours and asset.statut == AssetStatus.affecte and link.date_retour is None
                 and link.non_restitue_le is None and asset.id not in seen_assets):
             seen_assets.add(asset.id)
             actifs_detenus.append(asset)

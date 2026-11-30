@@ -29,7 +29,8 @@ from sqlmodel import Session, select
 from .arrivees import lever
 from .auth import desactiver_compte_salarie
 from .depart_regles import refus_cloture, refus_declaration
-from .models import Asset, AssetStatus, Assignment, AssignmentAsset, EmployeeStatus, User
+from .detentions import lignes_detenues
+from .models import Asset, EmployeeStatus, User
 
 
 def statut_de(user: User) -> str:
@@ -43,17 +44,9 @@ def verrouiller(session: Session, user: User) -> User:
 
 
 def detenus(session: Session, user_id: int) -> list[tuple[Asset, int]]:
-    """Materiel encore affecte a ce salarie, avec l'identifiant de l'affectation."""
-    aids = [a.id for a in session.exec(select(Assignment).where(Assignment.user_id == user_id)).all()]
-    if not aids:
-        return []
-    liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id.in_(aids))).all()
-    resultat = []
-    for lien in liens:
-        asset = session.get(Asset, lien.asset_id)
-        if asset and asset.statut == AssetStatus.affecte:
-            resultat.append((asset, lien.assignment_id))
-    return resultat
+    """Materiel encore detenu par ce salarie, avec l'identifiant de l'affectation : jamais une ancienne ligne rendue ou
+    constatee, meme si l'actif a depuis ete remis a quelqu'un d'autre (detentions.conditions_detention)."""
+    return lignes_detenues(session, user_id)
 
 
 def _passer_sorti(session: Session, user: User) -> None:

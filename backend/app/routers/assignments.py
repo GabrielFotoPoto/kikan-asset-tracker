@@ -28,6 +28,7 @@ from sqlmodel import Session, SQLModel, select
 from ..audit import audit
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..db import get_session
+from ..detentions import conditions_detention, ligne_soldee
 from ..lecture_minimisee import refuser_sans_detail
 from .policies import read_pdf
 from ..models import (
@@ -197,8 +198,7 @@ def _detenus(session: Session, user_id: int) -> dict[int, tuple[Asset, list[Assi
         select(AssignmentAsset, Asset, Assignment)
         .join(Asset, Asset.id == AssignmentAsset.asset_id)
         .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
-        .where(Assignment.user_id == user_id, Assignment.statut == "en_cours", Asset.statut == AssetStatus.affecte,
-               AssignmentAsset.date_retour.is_(None))
+        .where(Assignment.user_id == user_id, *conditions_detention())
     ).all()
     out: dict[int, tuple[Asset, list[AssignmentAsset]]] = {}
     for link, asset, _ in rows:
@@ -361,7 +361,7 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
     fermees = []
     for aid in sorted(ouvertes):
         liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)).all()
-        if all(l.date_retour is not None or session.get(Asset, l.asset_id).statut != AssetStatus.affecte for l in liens):
+        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in liens):
             ancienne = session.get(Assignment, aid)
             ancienne.date_restitution = now
             ancienne.statut = "restitue"
