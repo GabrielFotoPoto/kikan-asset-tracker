@@ -34,7 +34,7 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import arrivees, besoins_api, besoins_service, confirmation_regles as regles, integration, mailer, postes
+from . import arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, integration, mailer, postes
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
@@ -58,8 +58,10 @@ MESSAGES = {
     "perimetre_retire": "Élément hors de votre périmètre : rien n'a été écrit",
     "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
 }
-OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin", "statuts": "besoin"}
-MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin}
+OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin", "statuts": "besoin",
+         "departs": "user", "clotures": "user"}
+MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
+          "departs": User, "clotures": User}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -247,7 +249,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "assets": {"id_externe": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
                      "identifiant_interne": 100, "notes": 500, "entite_code": 100},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
-          "statuts": {}}
+          "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -444,7 +446,7 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
     """Valeurs actuelles de l'element que la simulation a designe (fiche liee ou retrouvee), dans le perimetre du compte ;
     None pour une creation."""
     genre = regles.genre_de(conf.operation)
-    if conf.objet_id is None or genre in regles.GENRES_BESOIN:
+    if conf.objet_id is None or genre in regles.GENRES_CONTEXTE:
         return None
     objet = session.get(MODELE[genre], conf.objet_id)
     if objet is None or not compute_scope(session, account).allows(objet.entite_id):
@@ -467,14 +469,16 @@ def _pris(session: Session, conf: Confirmation, avant: dict | None) -> dict[str,
             if integration.identifiant_pris(session, "email", email, sauf=conf.objet_id) else {})
 
 
-def _contexte_besoin(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
-    """Carte d'un besoin : le salarie (et, pour un statut, le besoin vise), relus dans le perimetre du compte ;
-    salarie null hors perimetre ou introuvable (le clic sera refuse). None pour les autres operations."""
+def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
+    """Carte d'un besoin ou d'un depart : le salarie (et, pour un statut de besoin, le besoin vise), relus dans le perimetre
+    du compte ; salarie null hors perimetre ou introuvable (le clic sera refuse). None pour les autres operations."""
     genre = regles.genre_de(conf.operation)
-    if genre not in regles.GENRES_BESOIN:
+    if genre not in regles.GENRES_CONTEXTE:
         return None
     besoin = session.get(Besoin, conf.objet_id) if genre == "statuts" and conf.objet_id else None
-    if genre == "statuts":
+    if genre in regles.GENRES_DEPART:   # la fiche que la simulation a designee (un lien refait depuis : clic refuse)
+        user = session.get(User, conf.objet_id) if conf.objet_id else None
+    elif genre == "statuts":
         user = session.get(User, besoin.user_id) if besoin else None
     else:
         ext = (conf.contenu or {}).get("salarie_id_externe")
@@ -501,7 +505,7 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
     if conf.statut == "en_attente":
         avant = _avant(session, conf, token, account)
         recap = regles.recapitulatif(conf.operation, conf.contenu or {}, avant, pris=_pris(session, conf, avant),
-                                     contexte=_contexte_besoin(session, conf, token, account))
+                                     contexte=_contexte(session, conf, token, account))
     return {
         "id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "motif": conf.motif,
         "operation": conf.operation, "libelle": regles.libelle(conf.operation, recap),
@@ -564,9 +568,9 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
 
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
-    changement de statut suit les regles du role de la personne, relu au moment du clic."""
+    changement de statut de besoin, un depart et sa cloture suivent les regles du role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
-    from .routers.api_v1 import ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, StatutBesoinIn, UserIn
+    from .routers.api_v1 import ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, StatutBesoinIn, UserIn
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     contenu.pop(ETAT_ATTENDU, None)
@@ -578,6 +582,11 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         statut = StatutBesoinIn.model_validate({"statut": contenu.get("statut")}).statut
         return besoins_api.changer_statut(session, portee, int(contenu["besoin_id"]), statut, profil=_role(account),
                                           acteur=acteur)
+    if genre == "departs":
+        date_sortie = DepartIn.model_validate({"date_sortie": contenu.get("date_sortie")}).date_sortie
+        return depart_api.declarer_depart(session, systeme, portee, contenu["id_externe"], date_sortie, profil=_role(account))
+    if genre == "clotures":
+        return depart_api.cloturer_depart(session, systeme, portee, contenu["id_externe"], profil=_role(account))
     if genre == "arrivees":
         item = ArriveeIn.model_validate(contenu).model_dump()
         return arrivees.creer_arrivee(session, systeme, portee, item, strict=True, acteur=f"api:{token.nom}")
@@ -601,7 +610,7 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
     point = session.begin_nested()
     try:
         resultat = _ecrire(session, conf, token, account, portee)
-    except besoins_api.RefusDeRole:   # permis a la simulation : le role de la personne a change depuis
+    except arrivees.RefusDeRole:   # permis a la simulation : le role de la personne a change depuis
         point.rollback()
         _refuser(session, conf, regles.Verdict(403, "annulee", "droit_retire"))
     except arrivees.Refus as exc:   # perimetre retire, valeur prise entre-temps... : rien n'est ecrit

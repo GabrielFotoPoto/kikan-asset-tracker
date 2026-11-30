@@ -17,22 +17,51 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
-import { EncartProchaineAction, EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
+import { EncartProchaineAction, EnteteParcours, EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { descriptionMateriel, recapConstat } from "../cycle.js";
 import { formaterDate } from "../format.js";
 import { MOTIFS_NON_RESTITUTION, formaterQuand, libelleMotif } from "../parcours.js";
 
 // Parcours de depart d'un salarie (SPEC.md 6.3bis) : parcours calcule par GET /parcours/depart/{id}.
-// Voie d'exception : constat de non-restitution (informatique) et cloture sans materiel (RH/informatique).
+// Voies d'exception, chacune dans une feuille : constat de non-restitution (informatique) et cloture sans materiel
+// (RH ou informatique). La feuille piege le focus, se ferme par Echap et rend le focus au declencheur.
 const ACTIONS_DEPART = {
   depart: "Déclarer le départ",
   restitution: "Restituer et signer",
-  sorti: "Clôturer le départ",
+  sorti: "Clôturer le départ…",
 };
+
+function Identifiants({ a }) {
+  if (!a.numero_serie && !a.identifiant_interne) return "-";
+  return (
+    <span className="k-badges">
+      {a.numero_serie && <span className="k-id">{a.numero_serie}</span>}
+      {a.identifiant_interne && <span className="k-id muted">{a.identifiant_interne}</span>}
+    </span>
+  );
+}
+
+const COLONNES_A_RECUPERER = [
+  { cle: "materiel", titre: "Matériel", rendu: descriptionMateriel },
+  { cle: "identifiants", titre: "N° de série, id interne", rendu: (a) => <Identifiants a={a} /> },
+];
+
+const COLONNES_NON_RESTITUES = [
+  { cle: "materiel", titre: "Matériel", rendu: (a) => <>{descriptionMateriel(a)}{a.numero_serie && <div className="k-id muted">{a.numero_serie}</div>}</> },
+  { cle: "motif", titre: "Motif", rendu: (a) => libelleMotif(a.motif) },
+  { cle: "constate", titre: "Constaté le", rendu: (a) => <span className="chiffres">{formaterQuand(a.constate_le) || "-"}</span> },
+  { cle: "statut", titre: "Statut", rendu: () => <BadgeStatut domaine="materiel" code="non_restitue" /> },
+];
 
 export default function DepartParcours() {
   const { id } = useParams();
@@ -41,23 +70,18 @@ export default function DepartParcours() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
 
-  // Etat du constat de non-restitution (informatique)
+  // Constat de non-restitution (informatique)
   const [constatOpen, setConstatOpen] = useState(false);
   const [selAssets, setSelAssets] = useState(new Set());
   const [motif, setMotif] = useState("perte");
   const [confirmeConstat, setConfirmeConstat] = useState(false);
   const [busyConstat, setBusyConstat] = useState(false);
   const [errConstat, setErrConstat] = useState(null);
-  const constatRef = useRef(null);
-  const btnConstatRef = useRef(null);
-  const origineConstatRef = useRef(null);
 
-  // Etat de la cloture sans materiel (RH ou informatique)
+  // Cloture sans materiel (RH ou informatique)
   const [clotureOpen, setClotureOpen] = useState(false);
   const [busyCloture, setBusyCloture] = useState(false);
   const [errCloture, setErrCloture] = useState(null);
-  const clotureRef = useRef(null);
-  const origineClotureRef = useRef(null);
 
   const load = () => {
     setErr(null);
@@ -65,61 +89,25 @@ export default function DepartParcours() {
   };
   useEffect(() => { setData(null); load(); }, [id]);
 
-  useEffect(() => {
-    if (constatOpen && constatRef.current) {
-      constatRef.current.focus();
-    } else if (!constatOpen && origineConstatRef.current) {
-      const cible = btnConstatRef.current || origineConstatRef.current;
-      origineConstatRef.current = null;
-      if (cible && typeof cible.focus === "function") {
-        cible.focus();
-      }
-    }
-  }, [constatOpen]);
-
-  useEffect(() => {
-    if (clotureOpen && clotureRef.current) {
-      clotureRef.current.focus();
-    } else if (!clotureOpen && origineClotureRef.current) {
-      const cible = origineClotureRef.current;
-      origineClotureRef.current = null;
-      if (typeof cible.focus === "function") {
-        cible.focus();
-      }
-    }
-  }, [clotureOpen]);
-
   if (err) return <div><h1>Parcours de départ</h1><ErrorState message={err} onRetry={load} /></div>;
   if (!data) return <div><h1>Parcours de départ</h1><Loading label="Chargement du parcours" /></div>;
 
   const s = data.salarie;
   const mats = data.materiel_a_recuperer || [];
   const nr = data.materiels_non_restitues || [];
-  const estEnDepart = s.statut === "en_depart";
-  const peutConstater = user.role === "informatique" && estEnDepart && mats.length > 0;
+  const peutConstater = user.role === "informatique" && s.statut === "en_depart" && mats.length > 0;
 
   const ouvrirConstat = () => {
-    origineConstatRef.current = document.activeElement;
     setSelAssets(new Set());
     setMotif("perte");
     setConfirmeConstat(false);
     setErrConstat(null);
     setConstatOpen(true);
   };
+  const fermerConstat = () => { if (!busyConstat) setConstatOpen(false); };
 
-  const fermerConstat = () => {
-    setConstatOpen(false);
-  };
-
-  const ouvrirCloture = () => {
-    origineClotureRef.current = document.activeElement;
-    setErrCloture(null);
-    setClotureOpen(true);
-  };
-
-  const fermerCloture = () => {
-    setClotureOpen(false);
-  };
+  const ouvrirCloture = () => { setErrCloture(null); setClotureOpen(true); };
+  const fermerCloture = () => { if (!busyCloture) setClotureOpen(false); };
 
   const toggleAsset = (aid) => {
     const next = new Set(selAssets);
@@ -130,15 +118,11 @@ export default function DepartParcours() {
 
   const validerConstat = async (e) => {
     e.preventDefault();
-    if (selAssets.size === 0 || !confirmeConstat) return;
+    if (selAssets.size === 0 || !confirmeConstat || busyConstat) return;
     setBusyConstat(true);
     setErrConstat(null);
     try {
-      await api.post("/lifecycle/non-restitue", {
-        user_id: Number(id),
-        asset_ids: Array.from(selAssets),
-        motif,
-      });
+      await api.post("/lifecycle/non-restitue", { user_id: Number(id), asset_ids: Array.from(selAssets), motif });
       setConstatOpen(false);
       load();
     } catch (ex) {
@@ -148,7 +132,9 @@ export default function DepartParcours() {
     }
   };
 
-  const validerCloture = async () => {
+  const validerCloture = async (e) => {
+    e.preventDefault();
+    if (busyCloture) return;
     setBusyCloture(true);
     setErrCloture(null);
     try {
@@ -162,208 +148,122 @@ export default function DepartParcours() {
     }
   };
 
+  const surtitre = [
+    s.date_sortie ? `Sortie prévue le ${formaterDate(s.date_sortie)}` : "Aucune date de sortie déclarée",
+    s.service,
+  ];
+
   return (
     <div>
-      <div className="row entete-parcours">
-        <div>
-          <h1 className="mb4">Départ de {s.prenom} {s.nom}</h1>
-          <p className="muted m0">
-            {[s.service, s.date_sortie ? `sortie prévue le ${formaterDate(s.date_sortie)}` : "aucune date de sortie déclarée", `statut ${s.statut}`].filter(Boolean).join(" - ")}
-          </p>
-        </div>
-        <PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} reserves={data.reserves} action={data.prochaine_action} />
-      </div>
-
-      <EtapesParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
-
-      {clotureOpen && (
-        <section
-          className="card panneau-confirmation"
-          aria-labelledby="titre-cloture"
-          tabIndex={-1}
-          ref={clotureRef}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !busyCloture) fermerCloture();
-          }}
-        >
-          <h2 id="titre-cloture">Clôturer le départ de {s.prenom} {s.nom} ?</h2>
-          <p className="muted constat-bloc">
-            Ce salarié ne détient plus aucun matériel. La clôture passera définitivement son statut à Sorti.
-          </p>
-          {errCloture && <p className="err constat-bloc" role="alert">{errCloture}</p>}
-          <div className="row">
-            <button type="button" onClick={validerCloture} disabled={busyCloture} aria-busy={busyCloture}>
-              {busyCloture ? "Clôture en cours..." : "Confirmer la clôture"}
-            </button>
-            <button type="button" className="ghost" onClick={fermerCloture} disabled={busyCloture}>
-              Annuler
-            </button>
-          </div>
-        </section>
-      )}
-
-      {constatOpen && (
-        <section
-          className="card panneau-constat"
-          aria-labelledby="titre-constat"
-          tabIndex={-1}
-          ref={constatRef}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !busyConstat) fermerConstat();
-          }}
-        >
-          <h2 id="titre-constat">Constat de non-restitution (informatique seule)</h2>
-          <p className="muted constat-bloc">
-            Action exceptionnelle constatée pour un salarié parti avec du matériel qui ne sera pas récupéré. L'actif passe au statut non restitué et sort des renouvellements.
-          </p>
-
-          <form onSubmit={validerConstat}>
-            <div className="constat-bloc">
-              <strong>Sélectionner les matériels non restitués :</strong>
-              <div className="constat-actifs">
-                {mats.map((a) => (
-                  <label key={a.id} className="constat-choix">
-                    <input
-                      type="checkbox"
-                      checked={selAssets.has(a.id)}
-                      onChange={() => toggleAsset(a.id)}
-                    />
-                    <span>
-                      <strong>{a.type}</strong> {[a.marque, a.modele].filter(Boolean).join(" ")}
-                      {a.numero_serie ? <span className="muted">{` - S/N ${a.numero_serie}`}</span> : null}
-                      {a.identifiant_interne ? <span className="badge">{a.identifiant_interne}</span> : null}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="constat-bloc">
-              <label htmlFor="motif-select">
-                <strong>Motif de non-restitution (obligatoire) :</strong>
-              </label>
-              <select
-                id="motif-select"
-                className="constat-motif"
-                value={motif}
-                onChange={(e) => setMotif(e.target.value)}
-              >
-                {MOTIFS_NON_RESTITUTION.map((m) => (
-                  <option key={m.code} value={m.code}>{m.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="warn constat-bloc">
-              <p className="m0">
-                <strong>Récapitulatif :</strong> {selAssets.size} matériel(s) sélectionné(s).
-                {selAssets.size === 0
-                  ? " Cochez au moins un matériel à constater non restitué."
-                  : selAssets.size === mats.length
-                  ? " Tous les matériels étant traités, le salarié passera automatiquement au statut Sorti avec réserve."
-                  : " Il restera du matériel affecté à ce salarié."}
-              </p>
-            </div>
-
-            <label className="constat-consent">
-              <input
-                type="checkbox"
-                id="confirme-constat"
-                checked={confirmeConstat}
-                onChange={(e) => setConfirmeConstat(e.target.checked)}
-              />
-              <span>
-                Je confirme le constat d'impossibilité de restitution pour ce(s) matériel(s). Cette action est irréversible et consignée au journal d'audit.
-              </span>
-            </label>
-
-            {errConstat && <p className="err constat-bloc" role="alert">{errConstat}</p>}
-
-            <div className="row">
-              <button type="submit" disabled={selAssets.size === 0 || !confirmeConstat || busyConstat} aria-busy={busyConstat}>
-                {busyConstat ? "Enregistrement en cours..." : "Valider le constat"}
-              </button>
-              <button type="button" className="ghost" onClick={fermerConstat} disabled={busyConstat}>
-                Annuler
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
-
-      <div className="deux-colonnes">
-        <div className="card">
-          <div className="row entete-carte">
-            <h2 className="m0">Matériel à récupérer ({mats.length})</h2>
-            {peutConstater && !constatOpen && (
-              <button type="button" className="ghost btn-petit" ref={btnConstatRef} onClick={ouvrirConstat}>
-                Constater une non-restitution...
-              </button>
-            )}
-          </div>
-
-          {mats.length === 0 ? (
-            <p className="muted mt8">Aucun matériel actuellement détenu par ce salarié.</p>
-          ) : (
-            <ul className="liste-simple mt8">
-              {mats.map((a) => (
-                <li key={a.id}>
-                  <span>
-                    <strong>{a.type}</strong> {[a.marque, a.modele].filter(Boolean).join(" ")}
-                    {a.numero_serie ? <span className="muted">{` - S/N ${a.numero_serie}`}</span> : null}
-                  </span>
-                  {a.identifiant_interne ? <span className="badge">{a.identifiant_interne}</span> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {user.role === "informatique" && nr.length > 0 && (
-            <div className="bloc-non-restitues">
-              <h3>Matériel(s) non restitué(s) ({nr.length})</h3>
-              <ul className="liste-simple">
-                {nr.map((a) => (
-                  <li key={a.id}>
-                    <span>
-                      <strong>{a.type}</strong> {[a.marque, a.modele].filter(Boolean).join(" ")}
-                      {a.numero_serie ? <span className="muted">{` - S/N ${a.numero_serie}`}</span> : null}
-                      <span className="muted">{` - Motif : ${libelleMotif(a.motif)}`}</span>
-                      {a.constate_le ? <span className="muted">{` (${formaterQuand(a.constate_le)})`}</span> : null}
-                    </span>
-                    <span className="badge warn">non restitué</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <p className="muted mt12 m0">
-            {data.acces_restants > 0 ? (
-              <>
-                <strong>{data.acces_restants} accès applicatif(s) actif(s)</strong> à retirer (étape informative) -{" "}
-                <Link to="/acces">ouvrir Accès applicatifs</Link>.
-              </>
-            ) : (
-              "Aucun accès applicatif actif."
-            )}
-          </p>
-        </div>
-        <JournalParcours journal={data.journal} />
-      </div>
+      <EnteteParcours
+        surtitre={surtitre}
+        titre={`Départ de ${s.prenom} ${s.nom}`}
+        etapes={data.etapes}
+        badges={(
+          <>
+            <BadgeStatut domaine="salarie" code={s.statut} />
+            <PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} reserves={data.reserves} action={data.prochaine_action} />
+          </>
+        )}
+      />
 
       <EncartProchaineAction
         action={data.prochaine_action}
         role={user.role}
         libellesBouton={ACTIONS_DEPART}
         onNaviguer={navigate}
-        onAction={(actId) => {
-          if (actId === "cloturer_depart") {
-            ouvrirCloture();
-          }
-        }}
+        onAction={(actId) => { if (actId === "cloturer_depart") ouvrirCloture(); }}
         reserves={data.reserves}
         texteTermine="matériel restitué et salarié sorti."
       />
+
+      <div className="k-parcours">
+        <EtapesParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
+        <div>
+          <section className="card" aria-labelledby="titre-a-recuperer">
+            <div className="k-entete-liste">
+              <h2 id="titre-a-recuperer">Matériel à récupérer ({mats.length})</h2>
+              {peutConstater && <Bouton petit onClick={ouvrirConstat}>Constater une non-restitution…</Bouton>}
+            </div>
+            <Tableau legende="Matériel à récupérer" legendeMasquee colonnes={COLONNES_A_RECUPERER} lignes={mats}
+                     vide="Aucun matériel actuellement détenu par ce salarié." empilable />
+            <p className="muted">
+              {data.acces_restants > 0 ? (
+                <>
+                  <strong>{data.acces_restants} accès applicatif(s) actif(s)</strong> à retirer (étape informative) -{" "}
+                  <Link to="/acces">ouvrir Accès applicatifs</Link>.
+                </>
+              ) : (
+                "Aucun accès applicatif actif."
+              )}
+            </p>
+          </section>
+
+          {user.role === "informatique" && nr.length > 0 && (
+            <section className="card" aria-labelledby="titre-non-restitues">
+              <h2 id="titre-non-restitues">Matériel non restitué ({nr.length})</h2>
+              <Tableau legende="Matériel non restitué" legendeMasquee colonnes={COLONNES_NON_RESTITUES} lignes={nr} empilable />
+            </section>
+          )}
+
+          <JournalParcours journal={data.journal} />
+        </div>
+      </div>
+
+      <Feuille ouverte={clotureOpen} onFermer={fermerCloture} titre={`Clôturer le départ de ${s.prenom} ${s.nom} ?`}>
+        <form className="k-formulaire" onSubmit={validerCloture}>
+          <p>Ce salarié ne détient plus aucun matériel. La clôture passera définitivement son statut à Sorti.</p>
+          {errCloture && <p className="k-msg-erreur" role="alert">{`! ${errCloture}`}</p>}
+          <div className="k-rangee fin">
+            <Bouton onClick={fermerCloture} disabled={busyCloture}>Annuler</Bouton>
+            <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={busyCloture} aria-busy={busyCloture}>
+              {busyCloture ? "Clôture en cours…" : "Clôturer le départ"}
+            </Bouton>
+          </div>
+        </form>
+      </Feuille>
+
+      {peutConstater && (
+        <Feuille ouverte={constatOpen} onFermer={fermerConstat} titre="Constater une non-restitution">
+          <form className="k-formulaire" onSubmit={validerConstat}>
+            <p className="muted">
+              Action exceptionnelle, réservée à l'informatique, pour un salarié parti avec du matériel qui ne sera pas récupéré.
+              Le matériel passe au statut Non restitué et sort des renouvellements.
+            </p>
+            <fieldset className="k-groupe-cases">
+              <legend>Matériel non restitué</legend>
+              {mats.map((a) => (
+                <label key={a.id} className="k-case">
+                  <input type="checkbox" checked={selAssets.has(a.id)} onChange={() => toggleAsset(a.id)} />
+                  <span>
+                    {descriptionMateriel(a)}
+                    {a.numero_serie && <> <span className="k-id muted">{a.numero_serie}</span></>}
+                    {a.identifiant_interne && <> <span className="k-id muted">{a.identifiant_interne}</span></>}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <Champ libelle="Motif de non-restitution" element="select" required value={motif} onChange={(e) => setMotif(e.target.value)}>
+              {MOTIFS_NON_RESTITUTION.map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}
+            </Champ>
+            <p className="k-encadre attention">
+              <span><strong>Récapitulatif :</strong> {selAssets.size} matériel(s) sélectionné(s). {recapConstat(selAssets.size, mats.length)}</span>
+            </p>
+            <label className="k-case">
+              <input type="checkbox" checked={confirmeConstat} onChange={(e) => setConfirmeConstat(e.target.checked)} />
+              <span>Je confirme le constat d'impossibilité de restitution pour ce(s) matériel(s). Cette action est irréversible et consignée au journal d'audit.</span>
+            </label>
+            {errConstat && <p className="k-msg-erreur" role="alert">{`! ${errConstat}`}</p>}
+            <div className="k-rangee fin">
+              <Bouton onClick={fermerConstat} disabled={busyConstat}>Annuler</Bouton>
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" aria-busy={busyConstat}
+                      disabled={selAssets.size === 0 || !confirmeConstat || busyConstat}>
+                {busyConstat ? "Enregistrement en cours…" : "Valider le constat"}
+              </Bouton>
+            </div>
+          </form>
+        </Feuille>
+      )}
     </div>
   );
 }

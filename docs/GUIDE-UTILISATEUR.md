@@ -121,6 +121,10 @@ La recherche (nom, prénom ou matricule, sans tenir compte des accents) se fait 
 
 Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N résultats*, jusqu'à 500) : *Supprimer la sélection…* ouvre une fenêtre de confirmation avec le récapitulatif et demande de taper `SUPPRIMER` avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD). *Créer les comptes portail* crée en une fois les comptes des salariés actifs cochés (200 au plus) : les mots de passe provisoires s'affichent **une seule fois** dans une feuille, à noter avant de la fermer.
 
+**Parcours d'arrivée** (bouton *Parcours d'arrivée* de la fiche) : la page dit en une phrase où en est l'arrivée (« 3 étapes sur 5 sont faites. »), propose la **prochaine action** dans un encadré avec son bouton, puis montre les cinq étapes en **frise verticale** (étape en cours entourée d'orange), le matériel demandé avec son statut en toutes lettres et le journal du parcours. Même vue pour les RH et l'informatique.
+
+![Parcours d'arrivée en frise](captures/interface-parcours-arrivee.png)
+
 #### Ajouter ou corriger les besoins d'un arrivant (RH)
 
 Depuis le **parcours d'arrivée** du salarié (bouton *Parcours d'arrivée* de sa fiche, ou *Saisir les besoins* dans la prochaine action), le lien
@@ -170,20 +174,22 @@ Page **Matériel** : le bouton **Ajouter du matériel…**, en haut à droite, o
 
 ### 5.4 Remettre du matériel (informatique)
 
-Page **Remises**, carte **Nouvelle remise** :
+Page **Remises**, bouton **Nouvelle remise…** en haut à droite : le formulaire s'ouvre dans une **feuille** au-dessus de la liste (Ctrl Entrée crée l'affectation, Échap ferme sans rien créer). Le bouton *Remettre le matériel* de la page **Besoins** et le bouton *Ouvrir la remise* de la prochaine action d'un **parcours d'arrivée** ouvrent la même feuille, le salarié déjà choisi. Si le lien désigne un salarié hors de votre périmètre, ou s'il est mal formé, la page s'ouvre simplement, sans feuille ni message.
 
 ![Page Remises](captures/guide-remises.png)
 
-1. Choisissez le **salarié**. Ses **besoins ouverts** apparaissent et sont proposés d'office.
-2. Choisissez la **charte jointe** : « Automatique » applique la charte de son entité (ou de l'entité parente, ou la charte globale).
-3. Cochez le **matériel en stock** à remettre, puis **Créer l'affectation**.
-4. Dans la liste des **affectations**, une remise « non signée » attend la signature : bouton **Signer**.
+1. Choisissez le **salarié**. Ses **besoins ouverts** apparaissent et sont cochés d'office : ils seront soldés par la remise.
+2. Choisissez la **charte jointe** : « Automatique » applique la charte de son entité (ou de l'entité parente, ou la charte globale) ; la charte retenue s'affiche sous le champ.
+3. Cochez le **matériel en stock** à remettre (la recherche porte sur le type, la marque, le modèle et le numéro de série), puis **Créer l'affectation**.
+4. Dans la liste des **affectations**, une remise qui attend la signature porte la pastille **Non signée** et le bouton **Signer** ; le statut s'écrit en toutes lettres (*En cours*, *Restituée*, *Échange*) et le numéro de la remise en chasse fixe. Sur un téléphone, chaque remise devient une carte et le tri se choisit dans le menu **Trier par**.
+
+![Feuille Nouvelle remise : besoins ouverts proposés et matériel en stock](captures/besoins-remise-solde.png)
 
 **La signature** se fait avec le salarié, de préférence sur une **tablette** :
 
 ![Écran de signature](captures/guide-signature.png)
 
-1. L'écran rappelle le salarié (nom repris de sa fiche, **non modifiable**), le matériel remis et la charte.
+1. L'écran rappelle le salarié (nom repris de sa fiche, **non modifiable**), le matériel remis (numéro de série et identifiant interne en chasse fixe) et la charte. Sur tablette, le menu disparaît et les boutons grandissent ; une seule action principale, **Valider et signer**.
 2. Le salarié coche **« Je reconnais avoir reçu le matériel ci-dessus »**, **signe dans le cadre** (le bouton *Effacer* recommence), puis **Valider et signer**.
 3. Kikan produit le **PDF**, y insère la signature, la date et l'heure, le salarié et le compte qui conduit la remise, puis le **scelle**. Une remise ne se signe **qu'une seule fois**.
 4. Le bouton **PDF scellé** de la liste affiche ou télécharge le document.
@@ -196,7 +202,7 @@ Page **Sorties** :
 
 ![Page Sorties](captures/guide-sorties.png)
 
-1. **Déclarer un départ** : choisissez le salarié et la **date de sortie** (RH ou informatique). Le salarié passe « en départ » ; des **rappels** préviennent avant la date, puis si du matériel n'est pas revenu.
+1. **Déclarer un départ…** (bouton en haut à droite) ouvre une **feuille** : choisissez le salarié et la **date de sortie** (RH ou informatique), puis **Enregistrer le départ** (ou Ctrl Entrée). Le salarié passe « en départ » ; des **rappels** préviennent avant la date, puis si du matériel n'est pas revenu.
 2. À la restitution, **Restituer et signer** (RH ou informatique) ouvre l'écran de signature : le salarié reconnaît avoir **restitué** le matériel listé. Un PDF scellé de **restitution** est produit.
 3. Le matériel repasse « rendu » et le salarié passe **« sorti »**. Il n'est pas supprimé : il sera purgé plus tard (section 7).
 
@@ -204,10 +210,16 @@ Tant que du matériel n'est pas revenu, le salarié reste affiché dans **Dépar
 
 Le bouton **Suivre le parcours** de la liste (adresse `/depart/:id`) ouvre le **parcours de départ guidé en étapes** : il rassemble sur une seule page en lecture seule l'avancement du départ (départ déclaré, matériel à récupérer avec son numéro de série pour l'identifier formellement à la remise en main propre, restitution signée, nombre d'accès applicatifs encore actifs, passage au statut « sorti » et, pour l'informatique uniquement, la date à partir de laquelle la purge RGPD sera possible), le journal des faits horodatés et le bouton vers la prochaine action.
 
+En haut, une phrase dit l'avancement (« 2 étapes sur 6 sont faites. »), soulignée par une barre ; juste en dessous, l'encadré **Prochaine action** porte le bouton à utiliser. Les étapes forment une **frise verticale** : une coche pour une étape faite, l'étape en cours entourée d'orange, qui agit (RH, informatique) écrit dans une pastille. Le parcours d'arrivée (section 5.1) suit la même présentation.
+
+![Parcours de départ en frise](captures/cycle-parcours-depart.png)
+
 #### Cas particuliers : matériel non restitué et clôture sans matériel
 
-- **Matériel non restitué (informatique)** : en cas de perte, de vol, de refus de restituer ou de salarié injoignable, l'informatique peut enregistrer un **constat de non-restitution** depuis le parcours de départ (`/depart/:id`). Vous cochez les matériels concernés, choisissez le motif dans la liste fermée (*perte*, *vol*, *refus de restituer*, *salarié injoignable*, *autre*) et confirmez. Le matériel passe au statut **non restitué** et sort des détentions du salarié. Ce statut bloque toute réaffectation ou réforme directe. Le motif reste confidentiel : seule l'informatique y a accès. Si tous les matériels restants sont constatés non restitués, le salarié passe automatiquement au statut **sorti**.
-- **Clôture du départ sans matériel (RH ou informatique)** : lorsqu'un salarié part sans détenir aucun matériel (par exemple un collaborateur disposant uniquement d'accès applicatifs), le bouton **Clôturer le départ** dans le parcours de départ permet aux RH et à l'informatique de passer directement le salarié au statut **sorti** à sa date de sortie.
+- **Matériel non restitué (informatique)** : en cas de perte, de vol, de refus de restituer ou de salarié injoignable, l'informatique peut enregistrer un **constat de non-restitution** depuis le parcours de départ (`/depart/:id`), bouton **Constater une non-restitution…** : une **feuille** s'ouvre, vous cochez les matériels concernés, choisissez le motif dans la liste fermée (*perte*, *vol*, *refus de restituer*, *salarié injoignable*, *autre*), cochez la confirmation (action irréversible) et validez. Échap ferme la feuille sans rien enregistrer. Le matériel passe au statut **non restitué** et sort des détentions du salarié. Ce statut bloque toute réaffectation ou réforme directe. Le motif reste confidentiel : seule l'informatique y a accès. Si tous les matériels restants sont constatés non restitués, le salarié passe automatiquement au statut **sorti**.
+- **Clôture du départ sans matériel (RH ou informatique)** : lorsqu'un salarié part sans détenir aucun matériel (par exemple un collaborateur disposant uniquement d'accès applicatifs), le bouton **Clôturer le départ…** dans le parcours de départ ouvre une feuille de confirmation ; **Clôturer le départ** y passe directement le salarié au statut **sorti** à sa date de sortie (RH et informatique).
+
+![Feuille du constat de non-restitution](captures/cycle-parcours-depart-constat.png)
 
 ### 5.6 Accès aux applications (RH et informatique)
 
@@ -412,7 +424,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | Page | Pour quoi faire |
 |---|---|
 | **Entités** | le groupe et ses filiales (parent, activation) : **Ajouter une entité…** et **Modifier…** ouvrent une feuille. Une entité utilisée se désactive, elle ne se supprime pas (**Supprimer…** la refuse) |
-| **Chartes** | déposer la charte (Word, PDF ou Markdown), globale ou par entité. Une nouvelle version **archive** l'ancienne ; les documents déjà signés ne changent pas |
+| **Chartes** | **Déposer une charte…** ouvre une feuille : portée (globale ou par entité), titre, fichier (Word, PDF ou Markdown). Une nouvelle version **archive** l'ancienne : la feuille l'annonce et demande **Confirmer le remplacement** ; les documents déjà signés ne changent pas. **Archiver…** passe par une fenêtre de confirmation |
 | **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès. Toujours **simulation d'abord**, puis import réel « tout ou rien ». Un import réalisé peut être **annulé** tant que rien de ce qu'il a créé n'est utilisé |
 | **Paramétrage** | types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | créer des comptes nominatifs, choisir le rôle et le **périmètre** (RH, lecture), réinitialiser un mot de passe, désactiver. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |

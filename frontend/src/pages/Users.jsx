@@ -36,6 +36,7 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Feuille from "../components/charte/Feuille.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { chargeurDeFiche, formulaireSalarie } from "../ficheSalarie.js";
 import { formaterDate } from "../format.js";
 import { actionsSalarie, choixStatutSalarie, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
@@ -72,6 +73,9 @@ export default function Users() {
   const [choix, setChoix] = useState([]);             // categories de besoin actives, avec leurs gammes
   const [portailRes, setPortailRes] = useState(null); // comptes portail crees : mots de passe montres une seule fois
   const [envoi, setEnvoi] = useState(false);          // enregistrement en cours : pas de double envoi
+  const [lectureFiche, setLectureFiche] = useState(null);  // salarie dont la fiche complete est en cours de lecture
+  const chargeurFiche = useRef(null);
+  if (!chargeurFiche.current) chargeurFiche.current = chargeurDeFiche((id) => api.get(`/users/${id}`));
   const titreListe = useRef(null);
 
   // La palette Ctrl K mene ici avec le salarie cherche, par l'etat de navigation (jamais de nom dans l'adresse).
@@ -103,20 +107,33 @@ export default function Users() {
 
   // ---- Feuille d'ajout et de modification ----
   const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setBesoins({}); setErrFeuille(null); setFeuilleOuverte(true); };
-  const ouvrirModification = (u) => {
-    setEditing(u);
-    setForm({
-      matricule: u.matricule || "", acronyme: u.acronyme || "", nom: u.nom, prenom: u.prenom, entite_id: u.entite_id ?? "",
-      service: u.service || "", code_poste: u.code_poste || "", email: u.email || "", statut: u.statut,
-      date_arrivee: u.date_arrivee || "", date_sortie: u.date_sortie || "",
-    });
-    setErrFeuille(null); setFeuilleOuverte(true);
+  // La ligne de liste ne porte pas l'e-mail ni l'acronyme pour les roles autres qu'informatique (GET /users minimise) :
+  // le formulaire se remplit depuis la fiche complete GET /users/{id}, sinon l'enregistrement les effacerait. Pendant la
+  // lecture, la feuille montre l'etat de chargement a la place du formulaire (aucun envoi possible) ; seule la derniere
+  // demande compte, et un echec referme la feuille au lieu de la laisser sur un autre salarie.
+  const ouvrirModification = async (u) => {
+    setErr(null); setMsg(null); setErrFeuille(null);
+    setEditing(null); setForm(VIDE);
+    setLectureFiche(u); setFeuilleOuverte(true);
+    const r = await chargeurFiche.current.charger(u.id);
+    if (r.etat === "perimee") return;  // une autre demande (ou la fermeture de la feuille) a pris la main
+    setLectureFiche(null);
+    if (r.etat !== "ok") {
+      setFeuilleOuverte(false);
+      setErr(r.etat === "erreur" ? errorText(r.erreur) : "Fiche incomplète : modification impossible sans risque d'effacer des champs.");
+      return;
+    }
+    setEditing(r.fiche);
+    setForm(formulaireSalarie(r.fiche));
   };
-  const fermerFeuille = () => { setFeuilleOuverte(false); setErrFeuille(null); };
+  const fermerFeuille = () => {
+    chargeurFiche.current.abandonner();
+    setLectureFiche(null); setFeuilleOuverte(false); setErrFeuille(null);
+  };
 
   const enregistrer = async (e) => {
     e.preventDefault();
-    if (envoi) return;
+    if (envoi || lectureFiche) return;
     setErrFeuille(null); setErr(null); setMsg(null);
     const payload = {
       ...form,
@@ -312,10 +329,17 @@ export default function Users() {
 
       {writable && (
         <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille}
-                 titre={editing ? `Modifier la fiche de ${nomSalarie(editing)}` : "Ajouter un salarié"}>
-          <FormulaireSalarie form={form} setForm={setForm} editing={editing} entites={entites} services={services}
-                             postes={postes} choix={choix} besoins={besoins} setBesoins={setBesoins}
-                             erreur={errFeuille} envoi={envoi} onSubmit={enregistrer} onAnnuler={fermerFeuille} />
+                 titre={editing || lectureFiche ? `Modifier la fiche de ${nomSalarie(editing || lectureFiche)}` : "Ajouter un salarié"}>
+          {lectureFiche ? (
+            <div className="k-formulaire">
+              <Loading label="Chargement de la fiche" />
+              <div className="k-rangee fin"><Bouton onClick={fermerFeuille}>Annuler</Bouton></div>
+            </div>
+          ) : (
+            <FormulaireSalarie form={form} setForm={setForm} editing={editing} entites={entites} services={services}
+                               postes={postes} choix={choix} besoins={besoins} setBesoins={setBesoins}
+                               erreur={errFeuille} envoi={envoi} onSubmit={enregistrer} onAnnuler={fermerFeuille} />
+          )}
         </Feuille>
       )}
 

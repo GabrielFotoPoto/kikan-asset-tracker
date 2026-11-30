@@ -201,7 +201,7 @@ def _prochaine_action(
     courante: dict | None,
     etat: EtatDepart,
     user_id: int,
-    role: Role,
+    role: Role | None,
 ) -> dict | None:
     """Determine la prochaine action a proposer selon l'etape courante et le role."""
     autorise = role in (Role.rh, Role.informatique)
@@ -283,13 +283,19 @@ def parcours_depart(
     account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
-    user = visible_user(session, scope, user_id)
+    return parcours_depart_salarie(session, visible_user(session, scope, user_id), account.role)
+
+
+def parcours_depart_salarie(session: Session, user: User, role: Role | None) -> dict:
+    """Parcours de depart d'un salarie deja controle dans le perimetre ; commun a l'ecran et a l'API /v1
+    (GET /v1/users/{id_externe}/parcours-depart, role None : ni etape de purge ni motif de non-restitution)."""
+    user_id = user.id
     actifs_detenus, retours, non_restitues, sigs_restit, sigs_echange, nb_acces = _charger_donnees_depart(session, user_id)
     etat = _construire_etat_depart(
         user, len(actifs_detenus), bool(sigs_restit or retours), bool(non_restitues), nb_acces
     )
     etapes = _etapes_depart(user, etat)
-    if account.role == Role.informatique:
+    if role == Role.informatique:
         etapes.append(_etape_purge(session, user, etat.today))
 
     courante = next((e for e in etapes if e["etat"] == COURANTE), None)
@@ -305,13 +311,13 @@ def parcours_depart(
         },
         "etapes": etapes,
         "etape_courante": courante["cle"] if courante else None,
-        "prochaine_action": _prochaine_action(courante, etat, user_id, account.role),
+        "prochaine_action": _prochaine_action(courante, etat, user_id, role),
         "materiel_a_recuperer": [_serialiser_actif(a) for a in actifs_detenus],
         "acces_restants": nb_acces,
         "reserves": _reserves_depart(etat, len(non_restitues)),
         "journal": _journal_depart(sigs_restit, sigs_echange, retours, non_restitues),
     }
-    if account.role == Role.informatique:
+    if role == Role.informatique:
         resultat["materiels_non_restitues"] = [
             {**_serialiser_actif(a), "motif": link.motif_non_restitution, "constate_le": _iso(link.non_restitue_le)}
             for link, a in non_restitues

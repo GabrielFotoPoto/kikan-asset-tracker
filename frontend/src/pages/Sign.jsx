@@ -22,9 +22,26 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api, downloadFile } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
-import { MessageErreur } from "../components/State.jsx";
+import { Loading, MessageErreur } from "../components/State.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { declarationSignature } from "../cycle.js";
+
+const COLONNES_MATERIEL = [
+  { cle: "type", titre: "Type", rendu: (a) => a.type || "-" },
+  { cle: "marque", titre: "Marque", rendu: (a) => a.marque || "-" },
+  { cle: "modele", titre: "Modèle", rendu: (a) => a.modele || "-" },
+  { cle: "numero_serie", titre: "N° de série", rendu: (a) => (a.numero_serie ? <span className="k-id">{a.numero_serie}</span> : "-") },
+  { cle: "identifiant_interne", titre: "Id interne", rendu: (a) => (a.identifiant_interne ? <span className="k-id">{a.identifiant_interne}</span> : "-") },
+];
+
+const COLONNES_ACCES = [
+  { cle: "application", titre: "Application" },
+  { cle: "niveau", titre: "Niveau / précision", rendu: (a) => a.niveau || "-" },
+];
 
 // Ecran de signature sur tablette : /signer/remise/:id (id d'affectation) ou /signer/restitution/:id (id salarie).
+// Mode tablette (App) : sans menu, grandes zones tactiles ; une seule action principale, « Valider et signer ».
 export default function Sign() {
   const { mode, id } = useParams();
   const navigate = useNavigate();
@@ -37,6 +54,7 @@ export default function Sign() {
   const [err, setErr] = useState(null);
 
   const isRestitution = mode === "restitution";
+  const retour = isRestitution ? "/sorties" : "/remises";
 
   const loadRecap = () => {
     const path = isRestitution ? `/lifecycle/recap/${id}` : `/assignments/${id}/recap`;
@@ -76,30 +94,27 @@ export default function Sign() {
   };
 
   if (err && !recap) return <div><h1>Signature</h1><MessageErreur>{err}</MessageErreur></div>;
-  if (!recap) return <div><h1>Signature</h1><p className="muted">Chargement...</p></div>;
+  if (!recap) return <div><h1>Signature</h1><Loading label="Chargement du récapitulatif" /></div>;
 
   const s = recap.salarie;
   const titre = isRestitution ? "Restitution de matériel" : "Remise de matériel";
+  const telecharger = () => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`);
 
   if (done) {
     return (
       <div>
         <h1>{titre}</h1>
-        <div className="card">
-          <h2>Document signé et scellé</h2>
+        <section className="card k-pile" aria-labelledby="titre-signe">
+          <h2 id="titre-signe">Document signé et scellé</h2>
           <p className="muted">
             Signature enregistrée pour {s.prenom} {s.nom}
             {done.methode === "confirmation" ? " (simple confirmation, sans signature manuscrite)." : "."}
           </p>
-          <div className="row">
-            {!isRestitution && (
-              <button onClick={() => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`)}>
-                Télécharger le PDF scellé
-              </button>
-            )}
-            <button className="ghost" onClick={() => navigate(isRestitution ? "/sorties" : "/remises")}>Retour</button>
+          <div className="k-rangee">
+            {!isRestitution && <Bouton variante="principal" onClick={telecharger}>Télécharger le PDF scellé</Bouton>}
+            <Bouton onClick={() => navigate(retour)}>Retour</Bouton>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
@@ -108,13 +123,13 @@ export default function Sign() {
     return (
       <div>
         <h1>{titre}</h1>
-        <div className="card">
+        <section className="card k-pile" aria-label="Remise déjà signée">
           <p>Cette remise est déjà signée.</p>
-          <div className="row">
-            <button onClick={() => downloadFile(`/assignments/${id}/document`, `remise_${id}.pdf`)}>Télécharger le PDF scellé</button>
-            <button className="ghost" onClick={() => navigate("/remises")}>Retour</button>
+          <div className="k-rangee">
+            <Bouton variante="principal" onClick={telecharger}>Télécharger le PDF scellé</Bouton>
+            <Bouton onClick={() => navigate("/remises")}>Retour</Bouton>
           </div>
-        </div>
+        </section>
       </div>
     );
   }
@@ -123,91 +138,68 @@ export default function Sign() {
     return (
       <div>
         <h1>{titre}</h1>
-        <div className="card">
+        <section className="card k-pile" aria-label="Rien à restituer">
           <p>Aucun matériel à restituer pour {s.prenom} {s.nom}.</p>
-          <button className="ghost" onClick={() => navigate("/sorties")}>Retour</button>
-        </div>
+          <div className="k-rangee"><Bouton onClick={() => navigate("/sorties")}>Retour</Bouton></div>
+        </section>
       </div>
     );
   }
-
-  const declaration = isRestitution
-    ? "Je reconnais avoir restitué le matériel ci-dessus."
-    : "Je reconnais avoir reçu le matériel ci-dessus"
-      + (recap.acces_remise ? " et avoir pris connaissance des accès applicatifs qui m'ont été accordés" : "")
-      + (recap.charte ? (recap.acces_remise ? "," : "") + " et j'accepte la charte informatique ci-dessus." : ".");
 
   return (
     <div>
       <h1>{titre}</h1>
       <MessageErreur>{err}</MessageErreur>
 
-      <div className="card">
-        <h2>{s.prenom} {s.nom}</h2>
+      <section className="card" aria-labelledby="titre-salarie">
+        <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
         <p className="muted">
-          {[s.matricule && `Matricule ${s.matricule}`, s.entite, s.service].filter(Boolean).join(" - ")}
+          {[s.matricule && <span key="m">Matricule <span className="k-id">{s.matricule}</span></span>, s.entite, s.service]
+            .filter(Boolean).map((m, i) => <span key={i}>{i > 0 && " - "}{m}</span>)}
         </p>
-        <table>
-          <thead><tr><th>Type</th><th>Marque</th><th>Modèle</th><th>N de série</th><th>Id interne</th></tr></thead>
-          <tbody>
-            {recap.materiel.map((a, i) => (
-              <tr key={i}>
-                <td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td>
-                <td>{a.numero_serie || "-"}</td><td>{a.identifiant_interne || "-"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+        <Tableau legende={isRestitution ? "Matériel restitué" : "Matériel remis"} colonnes={COLONNES_MATERIEL}
+                 lignes={recap.materiel.map((a, i) => ({ ...a, rang: i }))} cleLigne={(a) => a.rang} empilable />
+      </section>
 
       {!isRestitution && recap.acces_remise && (
-        <div className="card">
-          <h2>Accès applicatifs accordés</h2>
-          {recap.acces_remise.liste.length === 0 ? (
-            <p className="muted">Aucun accès applicatif enregistré à ce jour.</p>
-          ) : (
-            <table>
-              <thead><tr><th>Application</th><th>Niveau / précision</th></tr></thead>
-              <tbody>
-                {recap.acces_remise.liste.map((a, i) => <tr key={i}><td>{a.application}</td><td>{a.niveau || "-"}</td></tr>)}
-              </tbody>
-            </table>
-          )}
+        <section className="card" aria-labelledby="titre-acces-remise">
+          <h2 id="titre-acces-remise">Accès applicatifs accordés</h2>
+          <Tableau legende="Accès applicatifs accordés" legendeMasquee colonnes={COLONNES_ACCES}
+                   lignes={recap.acces_remise.liste.map((a, i) => ({ ...a, rang: i }))} cleLigne={(a) => a.rang}
+                   vide="Aucun accès applicatif enregistré à ce jour." empilable />
           <p className="muted">Cette liste sera reproduite dans le document signé.</p>
-        </div>
+        </section>
       )}
 
       {!isRestitution && recap.charte && (
-        <div className="card">
-          <h2>{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}
+        <section className="card" aria-labelledby="titre-charte-remise">
+          <h2 id="titre-charte-remise">{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}
             {recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h2>
           <p className="muted">Faites défiler pour lire la charte avant de signer. Elle sera jointe au document signé.</p>
           {recap.charte.nb_pages
             ? <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />
-            : <div className="charte">{recap.charte.texte}</div>}
-        </div>
+            : <div className="k-texte-charte" tabIndex={0} role="region" aria-label="Texte de la charte, défilable">{recap.charte.texte}</div>}
+        </section>
       )}
 
-      <div className="card">
-        <label className="check">
+      <section className="card k-pile" aria-labelledby="titre-signature">
+        <h2 id="titre-signature">Signature</h2>
+        <label className="k-case k-case-signature">
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{declaration}</span>
+          <span>{declarationSignature(isRestitution, recap)}</span>
         </label>
-        <p className="muted" style={{ margin: "14px 0 6px" }}>
+        <p className="muted">
           {recap.signature_obligatoire ? "Signature de l'employé :" : "Signature de l'employé (facultative) :"}
         </p>
         <SignaturePad ref={pad} onChange={setEmpty} />
-        <div className="row" style={{ marginTop: 14 }}>
-          <button className="ghost" onClick={() => pad.current.clear()} disabled={busy || empty}>Effacer</button>
-          <button
-            onClick={submit}
-            disabled={busy || !consent || (recap.signature_obligatoire && empty)}
-          >
-            {busy ? "Signature en cours..." : "Valider et signer"}
-          </button>
-          <button className="ghost" onClick={() => navigate(isRestitution ? "/sorties" : "/remises")} disabled={busy}>Annuler</button>
+        <div className="k-rangee">
+          <Bouton onClick={() => pad.current.clear()} disabled={busy || empty}>Effacer</Bouton>
+          <Bouton variante="principal" onClick={submit} disabled={busy || !consent || (recap.signature_obligatoire && empty)}>
+            {busy ? "Signature en cours…" : "Valider et signer"}
+          </Bouton>
+          <Bouton variante="discret" onClick={() => navigate(retour)} disabled={busy}>Annuler</Bouton>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

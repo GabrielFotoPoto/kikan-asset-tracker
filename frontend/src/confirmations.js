@@ -36,6 +36,8 @@ const BOUTONS = {
   "corrections.salarie": "Valider et corriger la fiche",
   "besoins.creer": "Valider et créer le besoin",
   "statuts.besoin": "Valider et changer le statut",
+  "departs.declarer": "Valider et déclarer le départ",
+  "clotures.depart": "Valider et clôturer le départ",
 };
 
 export function libelleBouton(operation) {
@@ -158,11 +160,12 @@ export function lienReference(operation, reference) {
   if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: "Ouvrir la fiche du matériel" };
   if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
   if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: "Ouvrir la page Besoins" };
+  if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: "Ouvrir le parcours de départ" };
   return null;
 }
 
 const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", corrections: "Fiche salarié", besoins: "Besoin",
-  statuts: "Statut du besoin" };
+  statuts: "Statut du besoin", departs: "Départ", clotures: "Départ" };
 const RESULTATS = { cree: "créé", modifie: "modifié", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche).
 const FEMININS = new Set(["arrivees", "corrections"]);
