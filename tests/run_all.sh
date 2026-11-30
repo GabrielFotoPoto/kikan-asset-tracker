@@ -14,7 +14,7 @@
 #   tests/run_all.sh pytest_backend              # seulement les tests unitaires du backend (backend/tests, pytest)
 #
 # Prerequis : Docker, un fichier .env (POSTGRES_PASSWORD, KIKAN_ADMIN_PASSWORD, KIKAN_SECRET_KEY) ; la pile db, converter et api
-# est demarree par ce script. Code de sortie 1 si une suite echoue.
+# est demarree par ce script. Code de sortie 1 si une suite echoue, 2 si un garde-fou arrete le script avant Docker (voir plus bas).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
@@ -22,17 +22,62 @@ export MSYS_NO_PATHCONV=1
 # Pile de TEST separee de votre instance : autre projet Docker (conteneurs, reseau et volumes propres), autre port, et un fichier
 # d'environnement reduit aux secrets. Les tests creent puis effacent des donnees et des reglages : ils ne touchent jamais a votre base
 # ni a votre .env (adresse publique, e-mails...). KIKAN_TEST_PREFIX et KIKAN_TEST_API_PORT permettent de changer le nom et le port.
+#
+# Garde-fou 1 : sans .env ni KIKAN_TEST_PREFIX, le script viserait la pile partagee kiktest avec les secrets pris dans
+# l'environnement de la session, qui peuvent differer de ceux de son volume (incident du 29/11 : API en boucle de redemarrage).
+if [ ! -f .env ] && [ -z "${KIKAN_TEST_PREFIX:-}" ]; then
+  cat >&2 <<EOF
+ARRET : aucun fichier .env dans $(pwd) et KIKAN_TEST_PREFIX n'est pas defini.
+Sans .env, les mots de passe viendraient de l'environnement de la session et pourraient differer de ceux du volume de la pile
+de test partagee kiktest : Postgres les refuserait et l'API redemarrerait en boucle. Aucune pile Docker n'a ete touchee.
+Que faire :
+  - lancer le script depuis le dossier du depot qui contient le .env ;
+  - ou definir un prefixe propre a ce passage pour creer une pile de test separee, par exemple :
+      KIKAN_TEST_PREFIX=kt-essai KIKAN_TEST_API_PORT=8091 bash tests/run_all.sh
+EOF
+  exit 2
+fi
 PFX="${KIKAN_TEST_PREFIX:-kiktest}"
 export COMPOSE_PROJECT_NAME="$PFX" KIKAN_PREFIX="$PFX" KIKAN_API_PORT="${KIKAN_TEST_API_PORT:-8081}"
 TESTENV=".env.test.tmp"
-grep -E '^(POSTGRES_PASSWORD|KIKAN_ADMIN_USER|KIKAN_ADMIN_PASSWORD|KIKAN_SECRET_KEY)=' .env > "$TESTENV" 2>/dev/null
+TEST_VARS='POSTGRES_PASSWORD|KIKAN_ADMIN_USER|KIKAN_ADMIN_PASSWORD|KIKAN_SECRET_KEY'
+if [ -f .env ]; then
+  grep -E "^($TEST_VARS)=" .env > "$TESTENV"
+  # Docker Compose fait passer les variables du shell avant celles de --env-file : avec un .env, lui seul fait foi.
+  unset POSTGRES_PASSWORD KIKAN_ADMIN_USER KIKAN_ADMIN_PASSWORD KIKAN_SECRET_KEY KIKAN_UPDATE_CHECK KIKAN_ENV
+else
+  : > "$TESTENV"  # sans .env (prefixe propre exige plus haut) : secrets pris dans l'environnement
+fi
 echo "KIKAN_UPDATE_CHECK=false" >> "$TESTENV"
 echo "KIKAN_ENV=development" >> "$TESTENV"  # la pile de test tourne en developpement (cle de session generee, /docs expose)
 trap 'rm -f "$TESTENV"' EXIT
 dc() { docker compose --env-file "$TESTENV" "$@"; }
 
-ENV_ADMIN_PW=$(grep '^KIKAN_ADMIN_PASSWORD=' .env | cut -d= -f2-)
-[ -n "$ENV_ADMIN_PW" ] || { echo "KIKAN_ADMIN_PASSWORD absent de .env" >&2; exit 1; }
+# valeur_env <NOM> : valeur dans .env, comme la lit Docker Compose (derniere occurrence, guillemets et fin de ligne Windows retires)
+valeur_env() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d '\r' | sed -E "s/^\"(.*)\"$/\\1/; s/^'(.*)'$/\\1/"; }
+if [ -f .env ]; then
+  ENV_ADMIN_PW=$(valeur_env KIKAN_ADMIN_PASSWORD)
+  DB_PW=$(valeur_env POSTGRES_PASSWORD)
+else
+  ENV_ADMIN_PW="${KIKAN_ADMIN_PASSWORD:-}"
+  DB_PW="${POSTGRES_PASSWORD:-}"
+fi
+[ -n "$ENV_ADMIN_PW" ] || { echo "KIKAN_ADMIN_PASSWORD absent (.env ou environnement)" >&2; exit 1; }
+
+# Garde-fou 2 : Postgres ne relit pas POSTGRES_PASSWORD quand le volume existe deja. Si la base de cette pile existe avec un autre
+# mot de passe, recreer l'API la mettrait en boucle de redemarrage : on s'arrete avant. Les mots de passe ne sont jamais affiches.
+EXISTING_DB_PW=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$PFX-db" 2>/dev/null | grep '^POSTGRES_PASSWORD=' | cut -d= -f2-)
+if [ -n "$EXISTING_DB_PW" ] && [ "$EXISTING_DB_PW" != "$DB_PW" ]; then
+  cat >&2 <<EOF
+ARRET : la base existante de la pile de test $PFX ($PFX-db) a ete creee avec un autre mot de passe que celui de ce passage
+(source : $([ -f .env ] && echo "$(pwd)/.env" || echo "environnement de la session")). Aucune pile Docker n'a ete modifiee.
+Que faire :
+  - lancer le script depuis le dossier dont le .env a servi a creer la pile $PFX ;
+  - ou choisir un autre prefixe (KIKAN_TEST_PREFIX=...) pour creer une pile de test separee.
+EOF
+  exit 2
+fi
+unset EXISTING_DB_PW DB_PW
 WITH_BACKUP=0
 WITH_BROWSER=0
 ONLY=()

@@ -31,6 +31,17 @@ votre instance ni à votre `.env`. Pour la supprimer : `docker compose -p kiktes
 le port. Les suites lancées à la main (`docker exec -i ... kikan-api`, voir SECURITY.md) visent la pile qui porte ce nom : remplacer par `kiktest-api`
 pour la pile de test. `run_all.sh` **recrée l'API au début de chaque passage** : les limiteurs de débit et de connexion gardent leurs compteurs en mémoire, donc une suite relancée à la main dans la même minute peut échouer à tort (par exemple `security_check`) ; redémarrer le conteneur de l'API entre deux exécutions.
 
+**Garde-fous de `run_all.sh`** (avant tout appel à Docker, code de sortie 2, message en français, aucun mot de passe affiché) :
+- **sans `.env` dans le dossier du dépôt et sans `KIKAN_TEST_PREFIX`**, le script s'arrête : il viserait sinon la pile partagée `kiktest` avec les
+  secrets de l'environnement de la session, qui peuvent différer de ceux de son volume. Lancer le script depuis le dossier qui contient le `.env`, ou
+  définir un préfixe propre (`KIKAN_TEST_PREFIX=kt-essai KIKAN_TEST_API_PORT=8091 bash tests/run_all.sh`) : la pile séparée prend alors ses secrets
+  (`POSTGRES_PASSWORD`, `KIKAN_ADMIN_PASSWORD`, `KIKAN_SECRET_KEY`) dans l'environnement ;
+- **avec un `.env`, lui seul fait foi** : les variables de secrets de la session sont ignorées (Docker Compose les ferait passer avant `--env-file`) ;
+- **si la base de la pile visée (`<préfixe>-db`) existe avec un autre mot de passe**, le script s'arrête : Postgres ne relit pas `POSTGRES_PASSWORD`
+  quand le volume existe déjà, et l'API redémarrerait en boucle. Relancer depuis le dossier dont le `.env` a créé la pile, ou changer de préfixe.
+
+Ces garde-fous sont vérifiés par `tests/hygiene_check.py` sur une copie du script, avec un faux `docker` et des secrets fictifs.
+
 ## Réglages GitHub
 
 **En place** (à contrôler de temps en temps, dans *Settings* du dépôt) :
