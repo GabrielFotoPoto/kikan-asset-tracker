@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { acronymePropose } from "../translitteration.js";
 import { canWrite, useAuth } from "../auth.jsx";
@@ -56,11 +56,13 @@ export default function Users() {
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
   const premierChamp = useRef(null);
-  // ?q= : la palette de recherche mene ici avec le salarie cherche deja filtre.
+  // La palette Ctrl K mene ici avec le salarie cherche deja filtre, par l'etat de navigation (pas de nom dans l'adresse) ;
+  // ?q= reste accepte pour les liens existants.
   const [params, setParams] = useSearchParams();
+  const etatNavigation = useLocation().state;
   const { tri, sens, taille, page, setParam, changerTri, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
-  const [q, setQ] = useState(params.get("q") || "");
-  const qAdresse = params.get("q");
+  const qAdresse = params.get("q") ?? etatNavigation?.q ?? null;
+  const [q, setQ] = useState(qAdresse || "");
   useEffect(() => { if (qAdresse !== null) setQ(qAdresse); }, [qAdresse]);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);

@@ -131,6 +131,25 @@ export const CAPTURES = [
       await page.waitForTimeout(400);  // resultats de la recherche (requete differee a la frappe)
     },
   },
+  // Socle de la charte « Clarte » (lot 4) : ecrans temoins
+  { nom: "charte-mon-compte", chemin: "/compte", hauteur: 1100 },
+  {
+    nom: "charte-feuille", chemin: "/compte",
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Changer le mot de passe…" }).click();
+      await page.getByRole("dialog", { name: "Changer le mot de passe" }).waitFor();
+      await page.waitForTimeout(400);  // fin de l'animation d'ouverture de la feuille
+    },
+  },
+  {
+    nom: "charte-panneau-detail", chemin: "/", hauteur: 1296,
+    preparer: async (page) => {
+      await page.getByRole("table", { name: /Salariés en départ/ }).locator("tbody tr").first().click();
+      await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+      await page.waitForTimeout(300);
+    },
+  },
+  { nom: "charte-tableau-de-bord-sombre", chemin: "/", theme: "dark", hauteur: 1296 },
   // Confirmation prouvee (lot 0c-2)
   { nom: "confirmation-carte", chemin: carteEnAttente, cadre: "contenu" },
   {

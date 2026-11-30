@@ -22,7 +22,6 @@ import { NavLink, useLocation } from "react-router-dom";
 import { ACCUEIL, A_VALIDER, SECTIONS, sectionDe, visible } from "../nav.js";
 import { aValiderVisible } from "../confirmations.js";
 import { useCompteurs } from "../compteurs.jsx";
-import { usePalette } from "./Palette.jsx";
 
 const CLE = "kikan_nav";
 
@@ -35,11 +34,9 @@ const ecrire = (pref) => {
 
 export default function NavPrincipale({ role }) {
   const { pathname } = useLocation();
-  const { ouvrir } = usePalette();
   const { valeurs: compteurs } = useCompteurs();
   const [pref, setPref] = useState(lire);
   const actuelle = sectionDe(pathname)?.section.id;
-  const touche = /Mac/i.test(navigator.platform || "") ? "Cmd K" : "Ctrl K";
 
   const ouverte = (s) => (pref[s.id] !== undefined ? pref[s.id] : !s.replie);
 
@@ -58,15 +55,12 @@ export default function NavPrincipale({ role }) {
 
   return (
     <nav aria-label="Navigation principale">
-      <button type="button" className="nav-search" onClick={ouvrir}>
-        <span>Rechercher</span><kbd>{touche}</kbd>
-      </button>
       <NavLink to={ACCUEIL.to} end>{ACCUEIL.label}</NavLink>
       {aValiderVisible(compteurs.confirmations) && (
         <NavLink to={A_VALIDER.to}>
           <span>{A_VALIDER.label}</span>
           {compteurs.confirmations.en_attente > 0 && (
-            <span className="nav-badge alerte" aria-label={`${compteurs.confirmations.en_attente} à valider`}>{compteurs.confirmations.en_attente}</span>
+            <span className="k-nb-menu alerte" aria-label={`${compteurs.confirmations.en_attente} à valider`}>{compteurs.confirmations.en_attente}</span>
           )}
         </NavLink>
       )}
@@ -75,10 +69,10 @@ export default function NavPrincipale({ role }) {
         if (!items.length) return null;
         const id = "nav-" + s.id;
         return (
-          <div key={s.id} className="nav-section">
-            <button type="button" className="nav-section-titre" aria-expanded={ouverte(s)} aria-controls={id} onClick={() => basculer(s)}>
+          <div key={s.id} className="k-section">
+            <button type="button" className="k-section-titre" aria-expanded={ouverte(s)} aria-controls={id} onClick={() => basculer(s)}>
               <span>{s.label}</span>
-              <span aria-hidden="true" className={ouverte(s) ? "nav-chevron ouvert" : "nav-chevron"}>{"▾"}</span>
+              <span aria-hidden="true" className="k-chevron">{"▾"}</span>
             </button>
             {ouverte(s) && (
               <div id={id}>
@@ -87,7 +81,7 @@ export default function NavPrincipale({ role }) {
                   return (
                     <NavLink key={i.to} to={i.to}>
                       <span>{i.label}</span>
-                      {n > 0 && <span className={i.alerte ? "nav-badge alerte" : "nav-badge"} aria-label={`${n} à traiter`}>{n}</span>}
+                      {n > 0 && <span className={i.alerte ? "k-nb-menu alerte" : "k-nb-menu"} aria-label={`${n} à traiter`}>{n}</span>}
                     </NavLink>
                   );
                 })}
@@ -96,7 +90,7 @@ export default function NavPrincipale({ role }) {
           </div>
         );
       })}
-      <NavLink to="/compte" className="nav-compte">Mon compte</NavLink>
+      <div className="k-section"><NavLink to="/compte">Mon compte</NavLink></div>
     </nav>
   );
 }

@@ -17,7 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Structure de navigation unique : la barre laterale, le fil d'Ariane et la palette de recherche s'y appuient.
+// Structure de navigation unique : la barre laterale et le fil d'Ariane s'y appuient. La palette Ctrl K recoit ses pages et
+// actions du serveur (backend/app/palette_registre.py), aligne sur SECTIONS par un test de contrat (pytest).
 // roles : seuls ces roles voient l'entree ; sauf : ces roles ne la voient pas ; badge : cle d'un compteur (NavPrincipale).
 const IT = ["informatique"];
 
@@ -108,13 +109,3 @@ export function titreDocument(pathname) {
   const libelle = special ? special[1] : fil(pathname).at(-1)?.label;
   return libelle ? `${libelle} - Kikan` : "Kikan";
 }
-
-// Actions proposees par la palette ; droit = domaine d'ecriture a avoir (voir canWrite dans auth.jsx).
-export const ACTIONS = [
-  { label: "Créer un ticket", to: "/tickets?nouveau=1", droit: "tickets" },
-  { label: "Ajouter du matériel", to: "/materiel", droit: "materiel" },
-  { label: "Ajouter un salarié", to: "/utilisateurs", droit: "users" },
-  { label: "Créer une remise", to: "/remises", droit: "remises" },
-  { label: "Déclarer un départ", to: "/sorties", droit: "users" },
-  { label: "Importer un fichier", to: "/import", droit: "import" },
-];

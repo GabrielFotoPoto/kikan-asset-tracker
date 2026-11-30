@@ -342,7 +342,7 @@ from fastapi.routing import iter_route_contexts  # noqa: E402
 from app.main import app  # noqa: E402
 
 DATA = ("/users", "/assets", "/assignments", "/lifecycle", "/user-applications", "/applications", "/entites", "/policies",
-        "/reports", "/stats", "/besoins", "/search", "/arrivee")
+        "/reports", "/stats", "/besoins", "/palette", "/arrivee")
 # Referentiels globaux (listes de parametrage sans entite ni donnee personnelle), identiques pour toutes les entites :
 # - /assets/catalogue/types et /users/catalogue/services : types de materiel et services des salaries ;
 # - /besoins/categories et /besoins/choix : categories de besoin (et leurs gammes) gerees par l'informatique, sans entite.

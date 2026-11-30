@@ -66,7 +66,7 @@ from .routers import (
     revues,
     rgpd,
     arrivee,
-    search,
+    palette,
     stats,
     storage_admin,
     tickets as tickets_router,
@@ -256,7 +256,7 @@ app.include_router(revues.router_recherche)
 app.include_router(revue_periode.router)
 app.include_router(user_apps.router)
 app.include_router(stats.router)
-app.include_router(search.router)
+app.include_router(palette.router)
 app.include_router(arrivee.router)
 app.include_router(parcours.router)
 app.include_router(branding.router)

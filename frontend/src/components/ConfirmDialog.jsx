@@ -67,7 +67,8 @@ export function ConfirmProvider({ children }) {
           aria-describedby="confirm-detail"
           onCancel={(e) => { e.preventDefault(); finish(false); }}
         >
-          <form onSubmit={(e) => { e.preventDefault(); if (autorise) finish(true); }}>
+          {/* Suppression : Ctrl Entree ne confirme pas (il faut viser le bouton), pour ne jamais detruire par reflexe. */}
+          <form data-ctrl-entree={opts.danger ? "non" : undefined} onSubmit={(e) => { e.preventDefault(); if (autorise) finish(true); }}>
             <h2 id="confirm-titre">{opts.title}</h2>
             <div id="confirm-detail" className="confirm-detail">{opts.message}</div>
             {opts.details}
@@ -79,8 +80,8 @@ export function ConfirmProvider({ children }) {
               </label>
             )}
             <div className="row confirm-actions">
-              <button type="button" className="ghost" data-initial onClick={() => finish(false)}>Annuler</button>
-              <button type="submit" className={opts.danger ? "danger" : ""} disabled={!autorise}>{opts.confirmLabel || "Confirmer"}</button>
+              <button type="button" className="k-btn k-btn-secondaire" data-initial onClick={() => finish(false)}>Annuler</button>
+              <button type="submit" className={opts.danger ? "k-btn k-btn-danger" : "k-btn k-btn-principal"} disabled={!autorise}>{opts.confirmLabel || "Confirmer"}</button>
             </div>
           </form>
         </dialog>
