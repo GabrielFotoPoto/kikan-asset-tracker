@@ -29,8 +29,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { descriptionMateriel, recapConstat } from "../cycle.js";
-import { formaterDate } from "../format.js";
-import { MOTIFS_NON_RESTITUTION, formaterQuand, libelleMotif } from "../parcours.js";
+import { MOTIFS_NON_RESTITUTION, formaterQuand, libelleMotif, surtitreDepart } from "../parcours.js";
 
 // Parcours de depart d'un salarie (SPEC.md 6.3bis) : parcours calcule par GET /parcours/depart/{id}.
 // Voies d'exception, chacune dans une feuille : constat de non-restitution (informatique) et cloture sans materiel
@@ -148,10 +147,7 @@ export default function DepartParcours() {
     }
   };
 
-  const surtitre = [
-    s.date_sortie ? `Sortie prévue le ${formaterDate(s.date_sortie)}` : "Aucune date de sortie déclarée",
-    s.service,
-  ];
+  const surtitre = surtitreDepart(s);
 
   return (
     <div>

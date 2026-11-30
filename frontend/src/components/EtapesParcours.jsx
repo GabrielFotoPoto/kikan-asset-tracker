@@ -20,7 +20,7 @@
 // Composants visuels partages entre le parcours d'arrivee (/arrivee/:id) et le parcours de depart (/depart/:id) : en-tete
 // (surtitre, nom, avancement), frise verticale des etapes, journal et prochaine action. Maquette Clarte, ecran « parcours ».
 import { avancementParcours, texteAvancement } from "../cycle.js";
-import { QUI_LIBELLES, declencherAction, formaterQuand, libelleEtatEtape, peutAgir, resumeParcours } from "../parcours.js";
+import { QUI_LIBELLES, declencherAction, etapeEnRetard, formaterQuand, libelleEtatEtape, peutAgir, resumeParcours } from "../parcours.js";
 import BadgeStatut from "./charte/BadgeStatut.jsx";
 import Bouton from "./charte/Bouton.jsx";
 
@@ -74,7 +74,7 @@ export function EtapesParcours({ etapes = [], etapeCourante = null }) {
                 <span className="visually-hidden">{`Étape ${i + 1} (${libelleEtatEtape(e.etat, courante)}) : `}</span>
                 {e.titre}
               </span>
-              {e.detail && <span className={e.retard_jours ? "k-etape-detail retard" : "k-etape-detail"}>{e.detail}</span>}
+              {e.detail && <span className={etapeEnRetard(e) ? "k-etape-detail retard" : "k-etape-detail"}>{e.detail}</span>}
               <span className="k-etape-qui"><BadgeStatut ton={e.qui === "informatique" ? "info" : "neutre"}>{QUI_LIBELLES[e.qui] || e.qui}</BadgeStatut></span>
             </div>
           </li>

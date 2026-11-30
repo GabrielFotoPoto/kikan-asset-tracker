@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
+import { colonnesPourRole } from "../lectureMinimisee.js";
 import { peutAnnuler, peutCorriger } from "../besoins.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -118,7 +119,8 @@ export default function Besoins() {
     );
   };
 
-  const colonnes = [
+  // Role lecture : pas de colonne Arrivee (GET /besoins ne lui renvoie pas la date d'arrivee, et trie par date souhaitee).
+  const colonnes = colonnesPourRole([
     { cle: "salarie", titre: "Salarié", rendu: (b) => <>{b.salarie}{b.matricule && <div className="k-id muted">{b.matricule}</div>}</> },
     { cle: "date_arrivee", titre: "Arrivée", rendu: (b) => <span className="chiffres">{formaterDate(b.date_arrivee)}</span> },
     { cle: "materiel", titre: "Matériel", rendu: (b) => <>{b.quantite} x {b.type}{b.gamme && <div className="muted">Gamme : {b.gamme}</div>}</> },
@@ -133,7 +135,7 @@ export default function Besoins() {
       ),
     },
     writable && { cle: "actions", titre: "Actions", classe: "k-actions", rendu: actionsDe },
-  ].filter(Boolean);
+  ].filter(Boolean), user.role, ["date_arrivee"]);
 
   return (
     <div>

@@ -34,6 +34,7 @@ from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verr
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..scope import Scope, scope_dep, visible_user
 from ..db import get_session
+from ..lecture_minimisee import refuser_sans_detail
 from ..models import (
     Account,
     Asset,
@@ -123,8 +124,11 @@ def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depend
 
 
 @router.get("/recap/{user_id}")
-def recap(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    """Recapitulatif affiche sur la tablette avant la signature de la restitution."""
+def recap(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+          account: Account = Depends(get_current_account)):
+    """Recapitulatif affiche sur la tablette avant la signature de la restitution. Role lecture : 404 comme un salarie
+    inexistant (il ne signe pas, et le recapitulatif porte le service du salarie)."""
+    refuser_sans_detail(account.role, "Utilisateur introuvable")
     user = visible_user(session, scope, user_id)
     entite = session.get(Entite, user.entite_id) if user.entite_id else None
     return {

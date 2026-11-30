@@ -19,9 +19,14 @@
 
 import { useEffect, useState } from "react";
 import { api, downloadFile } from "../api.js";
+import { useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { voitServiceEtDates } from "../lectureMinimisee.js";
 
 export default function Reports() {
+  const { user } = useAuth();
+  // Role lecture : ni colonne Service a l'ecran ni dans les exports (le serveur la retire aussi des fichiers).
+  const avecService = voitServiceEtDates(user.role);
   const [entites, setEntites] = useState([]);
   const [entiteId, setEntiteId] = useState("");
   const [data, setData] = useState({ date: "", count: 0, rows: [] });
@@ -60,13 +65,13 @@ export default function Reports() {
       <div className="card">
         <table>
           <thead><tr>
-            <th>Entité</th><th>Service</th><th>Salarié</th><th>Type</th><th>Marque</th>
+            <th>Entité</th>{avecService && <th>Service</th>}<th>Salarié</th><th>Type</th><th>Marque</th>
             <th>Modèle</th><th>N série</th><th>Remise</th>
           </tr></thead>
           <tbody>
             {data.rows.map((r, i) => (
               <tr key={i}>
-                <td>{r.entite}</td><td>{r.service}</td><td>{r.prenom} {r.nom}</td>
+                <td>{r.entite}</td>{avecService && <td>{r.service}</td>}<td>{r.prenom} {r.nom}</td>
                 <td>{r.type}</td><td>{r.marque}</td><td>{r.modele}</td>
                 <td>{r.numero_serie}</td><td>{r.date_remise}</td>
               </tr>

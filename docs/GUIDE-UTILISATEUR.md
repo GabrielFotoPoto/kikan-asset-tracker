@@ -121,7 +121,7 @@ La recherche (nom, prénom ou matricule, sans tenir compte des accents) se fait 
 
 Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N résultats*, jusqu'à 500) : *Supprimer la sélection…* ouvre une fenêtre de confirmation avec le récapitulatif et demande de taper `SUPPRIMER` avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD). *Créer les comptes portail* crée en une fois les comptes des salariés actifs cochés (200 au plus) : les mots de passe provisoires s'affichent **une seule fois** dans une feuille, à noter avant de la fermer.
 
-**Parcours d'arrivée** (bouton *Parcours d'arrivée* de la fiche) : la page dit en une phrase où en est l'arrivée (« 3 étapes sur 5 sont faites. »), propose la **prochaine action** dans un encadré avec son bouton, puis montre les cinq étapes en **frise verticale** (étape en cours entourée d'orange), le matériel demandé avec son statut en toutes lettres et le journal du parcours. Même vue pour les RH et l'informatique.
+**Parcours d'arrivée** (bouton *Parcours d'arrivée* de la fiche ; les comptes **lecture** n'y ont pas accès) : la page dit en une phrase où en est l'arrivée (« 3 étapes sur 5 sont faites. »), propose la **prochaine action** dans un encadré avec son bouton, puis montre les cinq étapes en **frise verticale** (étape en cours entourée d'orange), le matériel demandé avec son statut en toutes lettres et le journal du parcours. Même vue pour les RH et l'informatique.
 
 ![Parcours d'arrivée en frise](captures/interface-parcours-arrivee.png)
 
@@ -140,7 +140,7 @@ Depuis le **parcours d'arrivée** du salarié (bouton *Parcours d'arrivée* de s
 
 ### 5.2 Suivre les besoins de matériel (informatique)
 
-Page **Besoins** (informatique ; lecture seule pour le rôle lecture ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **Demande**, **En préparation**, **Satisfait** (ou **Annulé**), statut toujours écrit en toutes lettres dans sa pastille. La **gamme** souhaitée figure sous le matériel. Sur un écran étroit (téléphone), chaque besoin devient une carte.
+Page **Besoins** (informatique ; lecture seule pour le rôle lecture, sans la date d'arrivée du salarié et triée par date souhaitée ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **Demande**, **En préparation**, **Satisfait** (ou **Annulé**), statut toujours écrit en toutes lettres dans sa pastille. La **gamme** souhaitée figure sous le matériel. Sur un écran étroit (téléphone), chaque besoin devient une carte.
 
 ![Besoins à traiter, avec la gamme souhaitée](captures/besoins-file-informatique.png)
 
@@ -210,7 +210,7 @@ Tant que du matériel n'est pas revenu, le salarié reste affiché dans **Dépar
 
 Le bouton **Suivre le parcours** de la liste (adresse `/depart/:id`) ouvre le **parcours de départ guidé en étapes** : il rassemble sur une seule page en lecture seule l'avancement du départ (départ déclaré, matériel à récupérer avec son numéro de série pour l'identifier formellement à la remise en main propre, restitution signée, nombre d'accès applicatifs encore actifs, passage au statut « sorti » et, pour l'informatique uniquement, la date à partir de laquelle la purge RGPD sera possible), le journal des faits horodatés et le bouton vers la prochaine action.
 
-En haut, une phrase dit l'avancement (« 2 étapes sur 6 sont faites. »), soulignée par une barre ; juste en dessous, l'encadré **Prochaine action** porte le bouton à utiliser. Les étapes forment une **frise verticale** : une coche pour une étape faite, l'étape en cours entourée d'orange, qui agit (RH, informatique) écrit dans une pastille. Le parcours d'arrivée (section 5.1) suit la même présentation.
+En haut, une phrase dit l'avancement (« 2 étapes sur 6 sont faites. »), soulignée par une barre ; juste en dessous, l'encadré **Prochaine action** porte le bouton à utiliser. Les étapes forment une **frise verticale** : une coche pour une étape faite, l'étape en cours entourée d'orange, qui agit (RH, informatique) écrit dans une pastille. Le parcours d'arrivée (section 5.1) suit la même présentation. Un compte **lecture** voit le parcours sans date de sortie ni service, et un retard sans nombre de jours (« en retard »).
 
 ![Parcours de départ en frise](captures/cycle-parcours-depart.png)
 
@@ -334,11 +334,11 @@ et les refus signalés sont en rouge.
 
 | Page | Pour quoi faire |
 |---|---|
-| **Rapports** | la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** |
-| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; onglet **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) |
+| **Rapports** | la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) |
+| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; onglet **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, les services de moins de 5 salariés sont regroupés dans « Autres services » |
 | **Renouvellements** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
 | **Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
-| **Revue des accès** | anomalies d'accès, rapport « qui a accès à quoi » et **campagnes de revue** (section 6.1) |
+| **Revue des accès** | anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
 | **À propos** (lien en bas du menu, tous les comptes) | version de Kikan et date de publication, licence, auteur, composants et licences tierces |
 | **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte** et **Action** |
 

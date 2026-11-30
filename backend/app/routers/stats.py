@@ -24,7 +24,7 @@ restitutions, achats, par mois) et la fenetre des renouvellements ; sans periode
 """
 import io
 import statistics
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from xml.sax.saxutils import escape
 
@@ -46,6 +46,7 @@ from ..db import get_session
 from ..theme import BLEU_MARQUE
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from ..polices_pdf import feuille_de_styles, style_tableau
+from ..lecture_minimisee import regrouper_petits_services, voit_service_et_dates
 from ..models import (
     Asset,
     AssetStatus,
@@ -70,7 +71,9 @@ router = APIRouter(
 
 
 def calculer(session: Session, scope: Scope, entite_id: int | None = None,
-             du: date | None = None, au: date | None = None) -> dict:
+             du: date | None = None, au: date | None = None, seuil_service: bool = False) -> dict:
+    """seuil_service (role lecture) : les services de moins de 5 salaries detenteurs sont regroupes dans « Autres
+    services », pour qu'une personne ne soit pas reconnaissable (app/lecture_minimisee.py)."""
     if du and au and du > au:
         raise HTTPException(422, "La date de début est postérieure à la date de fin")
     scope, entite = restreindre_entite(session, scope, entite_id)
@@ -98,10 +101,12 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
 
     par_entite = Counter(entites.get(a.entite_id, "(non rattaché)") for a in affecte)
     services = Counter()
+    detenteurs = defaultdict(set)
     for a in affecte:
         uid = asset_user.get(a.id)
         svc = (users[uid].service if uid in users else None) or "(non renseigné)"
         services[svc] += 1
+        detenteurs[svc].add(uid)
 
     today = jour_local()
 
@@ -138,7 +143,8 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
         "actifs_par_statut": dict(par_statut),
         "top_modeles": top_modeles,
         "par_entite": [{"entite": k, "count": v} for k, v in par_entite.most_common()],
-        "par_service": [{"service": k, "count": v} for k, v in services.most_common()],
+        "par_service": (regrouper_petits_services(services, detenteurs) if seuil_service
+                        else [{"service": k, "count": v} for k, v in services.most_common()]),
         "renouvellements_12m": {"count": len(renouv), "items": renouv},
         "renouvellements": {"du": debut.isoformat(), "au": (au or debut + timedelta(days=365)).isoformat(),
                             "count": len(fenetre), "items": fenetre},
@@ -291,7 +297,7 @@ def stats(
     scope: Scope = Depends(scope_dep),
     account: Account = Depends(get_current_account),
 ):
-    resultat = calculer(session, scope, entite_id, du, au)
+    resultat = calculer(session, scope, entite_id, du, au, seuil_service=not voit_service_et_dates(account.role))
     if account.role == Role.rh:  # le suivi des besoins de materiel n'est pas visible des RH
         resultat["besoins_a_traiter"] = None
     jour = jour_local().isoformat()

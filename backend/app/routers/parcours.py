@@ -31,6 +31,7 @@ from sqlmodel import Session, select
 
 from ..auth import get_current_account
 from ..db import get_session
+from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, EmployeeStatus, Role, Signature, User, UserApplication
 from ..parcours import _etape, _iso
 from ..purge import add_months, retention_mois
@@ -123,8 +124,11 @@ def _detail_restitution(restitue: bool, non_restitue: bool) -> str:
     return DETAILS_RESTITUTION[(bool(restitue), bool(non_restitue))]
 
 
-def _etapes_materiel_et_sortie(user: User, etat: EtatDepart) -> tuple[dict, dict, dict]:
-    """Construit les etapes 2 (materiel), 3 (restitution) et 5 (sorti) lorsque le depart est declare."""
+def _etapes_materiel_et_sortie(user: User, etat: EtatDepart, detaille: bool) -> tuple[dict, dict, dict]:
+    """Construit les etapes 2 (materiel), 3 (restitution) et 5 (sorti) lorsque le depart est declare.
+
+    detaille faux (role lecture) : le retard est dit sans nombre de jours (en_retard au lieu de retard_jours), car le
+    nombre de jours et la date du jour redonnent la date de sortie."""
     if etat.nb_restants > 0:
         mat_e = _etape("materiel", "Matériel à récupérer", "Automatique", FAIT, f"{etat.nb_restants} matériel(s) à récupérer")
         retard_jours = (
@@ -133,9 +137,14 @@ def _etapes_materiel_et_sortie(user: User, etat: EtatDepart) -> tuple[dict, dict
             else None
         )
         detail_r = f"{etat.nb_restants} matériel(s) restant(s)"
-        if retard_jours:
+        if retard_jours and detaille:
             detail_r += f" - en retard de {retard_jours} jour(s)"
-        restit_e = _etape("restitution", "Matériel récupéré", "RH ou informatique", COURANTE, detail_r, retard_jours=retard_jours)
+            restit_e = _etape("restitution", "Matériel récupéré", "RH ou informatique", COURANTE, detail_r, retard_jours=retard_jours)
+        elif retard_jours:
+            restit_e = _etape("restitution", "Matériel récupéré", "RH ou informatique", COURANTE, detail_r + " - en retard",
+                              en_retard=True)
+        else:
+            restit_e = _etape("restitution", "Matériel récupéré", "RH ou informatique", COURANTE, detail_r)
         sorti_e = _etape(
             "sorti", "Salarié sorti", "Automatique",
             FAIT if etat.est_sorti else A_VENIR,
@@ -158,8 +167,9 @@ def _etapes_materiel_et_sortie(user: User, etat: EtatDepart) -> tuple[dict, dict
     return mat_e, restit_e, sorti_e
 
 
-def _etapes_depart(user: User, etat: EtatDepart) -> list[dict]:
-    """Construit les 5 etapes communes (1 a 5) du parcours de depart."""
+def _etapes_depart(user: User, etat: EtatDepart, detaille: bool = True) -> list[dict]:
+    """Construit les 5 etapes communes (1 a 5) du parcours de depart. detaille faux (role lecture) : aucune date de sortie
+    ni nombre de jours de retard dans les textes."""
     if not etat.depart_declare:
         return [
             _etape("depart", "Départ déclaré", "RH ou informatique", COURANTE, "Aucun départ déclaré"),
@@ -173,9 +183,9 @@ def _etapes_depart(user: User, etat: EtatDepart) -> list[dict]:
 
     depart_e = _etape(
         "depart", "Départ déclaré", "RH ou informatique", FAIT,
-        f"Sortie le {user.date_sortie.strftime('%d/%m/%Y')}" if user.date_sortie else "Départ déclaré",
+        f"Sortie le {user.date_sortie.strftime('%d/%m/%Y')}" if user.date_sortie and detaille else "Départ déclaré",
     )
-    mat_e, restit_e, sorti_e = _etapes_materiel_et_sortie(user, etat)
+    mat_e, restit_e, sorti_e = _etapes_materiel_et_sortie(user, etat, detaille)
     acces_e = _etape(
         "acces", "Accès applicatifs retirés", "RH ou informatique",
         FAIT if etat.nb_acces == 0 else A_VENIR,
@@ -294,21 +304,25 @@ def parcours_depart_salarie(session: Session, user: User, role: Role | None) -> 
     etat = _construire_etat_depart(
         user, len(actifs_detenus), bool(sigs_restit or retours), bool(non_restitues), nb_acces
     )
-    etapes = _etapes_depart(user, etat)
+    # Role lecture : ni service, ni date de sortie, ni nombre de jours de retard (vue minimisee, app/lecture_minimisee.py).
+    # L'API /v1 (role None) garde la vue detaillee : son contrat ne change pas.
+    detaille = role is None or voit_service_et_dates(role)
+    etapes = _etapes_depart(user, etat, detaille)
     if role == Role.informatique:
         etapes.append(_etape_purge(session, user, etat.today))
 
     courante = next((e for e in etapes if e["etat"] == COURANTE), None)
+    salarie = {
+        "id": user.id,
+        "nom": user.nom,
+        "prenom": user.prenom,
+        "service": user.service,
+        "entite_id": user.entite_id,
+        "statut": etat.statut_val,
+        "date_sortie": user.date_sortie.isoformat() if user.date_sortie else None,
+    }
     resultat = {
-        "salarie": {
-            "id": user.id,
-            "nom": user.nom,
-            "prenom": user.prenom,
-            "service": user.service,
-            "entite_id": user.entite_id,
-            "statut": etat.statut_val,
-            "date_sortie": user.date_sortie.isoformat() if user.date_sortie else None,
-        },
+        "salarie": salarie if detaille else sans_champs(salarie, "service", "date_sortie"),
         "etapes": etapes,
         "etape_courante": courante["cle"] if courante else None,
         "prochaine_action": _prochaine_action(courante, etat, user_id, role),

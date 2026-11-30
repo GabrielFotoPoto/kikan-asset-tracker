@@ -256,7 +256,8 @@ for role_label, tok in [("IT", IT), ("RH", RA), ("lecture", LA)]:
         f"C4/C7 - ni matricule ni email dans la reponse ({role_label})",
         "matricule" not in parsed["salarie"] and "email" not in parsed["salarie"]
         and "ZZDP-UACT" not in raw_txt and "alice.zzdp@exemple.test" not in raw_txt
-        and set(parsed["salarie"].keys()) == {"id", "nom", "prenom", "service", "entite_id", "statut", "date_sortie"},
+        and set(parsed["salarie"].keys()) == ({"id", "nom", "prenom", "entite_id", "statut"} if role_label == "lecture"
+                                              else {"id", "nom", "prenom", "service", "entite_id", "statut", "date_sortie"}),
         sorted(parsed["salarie"].keys()),
     )
 

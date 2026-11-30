@@ -101,6 +101,21 @@ Le champ `notes` d'un matériel est un texte libre (2 000 caractères à l'écra
 
 Une demande d'ajout de poste garde le libellé proposé, un motif court (200 caractères, avec l'avertissement « ne pas indiquer de nom de salarié »), le compte ou le jeton demandeur, la décision, le commentaire du validateur et le compte validateur ; **aucun salarié**. Elle est visible du rôle informatique et de son demandeur (un jeton ne lit que les siennes). Une demande **traitée** est effacée **automatiquement 12 mois après son traitement** par le planificateur (passage toutes les 5 minutes, entrée d'audit `postes_demandes_purge` avec le seul nombre) ; une demande en attente reste jusqu'à son traitement. La notification et l'e-mail au demandeur ne contiennent que le libellé, la décision et le commentaire.
 
+## Rôle lecture : service, poste et dates retirés des autres écrans
+
+En plus de la fiche salarié (`GET /users`, section plus haut), le rôle `lecture` ne reçoit le service, le poste et les dates d'arrivée et de sortie par aucune autre route. La règle est unique côté serveur (`backend/app/lecture_minimisee.py`, refus par défaut : seuls `informatique` et `rh` les reçoivent). Un champ retiré est **absent** de la réponse.
+
+| Écran ou route | Rôle `lecture` | `rh` et `informatique` |
+|---|---|---|
+| Parcours de départ `GET /parcours/depart/{id}` | sans service ni date de sortie ; « Départ déclaré » sans date ; retard dit sans nombre de jours (`en_retard`) | inchangé (date, `retard_jours`) |
+| Parcours d'arrivée, récapitulatifs de remise et de restitution | `404`, comme une ressource inexistante | inchangé |
+| Besoins `GET /besoins`, `GET /besoins/ouverts/{id}` | sans date d'arrivée ; tri par date souhaitée puis nom | inchangé |
+| Rapports `GET /reports/holdings` (JSON, CSV, Excel, PDF) | sans colonne Service ; `?service=` refusé (`400`) | inchangé |
+| Revue des accès `GET /revues/acces` (JSON, CSV, Excel) | sans service ; anomalie « date de sortie dépassée » gardée | inchangé |
+| Statistiques `GET /stats` (écran et exports) | services de moins de 5 salariés détenteurs regroupés dans « Autres services » | inchangé |
+
+Le nombre de jours de retard est retiré parce qu'avec la date du jour il redonne la date de sortie ; l'ordre de tri des besoins par date d'arrivée est remplacé pour la même raison. Le seuil de 5 salariés détenteurs évite qu'un petit service rende une personne reconnaissable à travers un comptage. Aucune donnée nouvelle n'est collectée ; conservation et effacement inchangés. L'API `/v1` (jetons) n'est pas concernée.
+
 ## Tickets et pièces jointes (v0.9)
 
 Les tickets, leurs pièces jointes et leurs statistiques anonymes sont intégrés à la page *RGPD* en trois étapes manuelles réservées au rôle `informatique` :

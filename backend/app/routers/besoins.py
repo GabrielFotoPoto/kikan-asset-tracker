@@ -38,6 +38,7 @@ from .. import besoins_service
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
 from ..besoins_regles import OUVERTS, STATUTS, controler_correction, pour_role, refus_statut
+from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..db import get_session
 from ..models import Account, Besoin, BesoinCategorie, User
 from ..scope import Scope, scope_dep, visible_user
@@ -142,6 +143,10 @@ def _out(session: Session, b: Besoin, users: dict[int, User] | None = None) -> d
     }
 
 
+def _sans_date_arrivee(item: dict) -> dict:
+    return sans_champs(item, "date_arrivee")
+
+
 def _visible(session: Session, scope: Scope, besoin_id: int, *, verrou: bool = False) -> Besoin:
     """Besoin d'un salarie du perimetre (404 sinon). verrou : ligne verrouillee et relue en base (populate_existing) avant
     une ecriture, sinon une remise validee entre la lecture et l'ecriture serait ecrasee (besoin solde rouvert ou corrige)."""
@@ -193,17 +198,24 @@ def list_besoins(
     rows = session.exec(stmt.order_by(Besoin.id.desc())).all()
     users = {u.id: u for _, u in rows}
     items = [pour_role(account.role, _out(session, b, users)) for b, _ in rows]
+    if not voit_service_et_dates(account.role):
+        # Role lecture : ni date d'arrivee, ni ordre qui en depend (l'ordre seul la trahirait). Les besoins ouverts
+        # d'abord, par date souhaitee la plus proche, puis par nom.
+        items.sort(key=lambda x: (x["statut"] not in OUVERTS, x["date_souhaitee"] or date.max, x["salarie"].lower()))
+        return [_sans_date_arrivee(x) for x in items]
     # Les besoins ouverts d'abord, par date d'arrivee ou date souhaitee la plus proche.
     items.sort(key=lambda x: (x["statut"] not in OUVERTS, x["date_souhaitee"] or x["date_arrivee"] or date.max))
     return items
 
 
 @router.get("/ouverts/{user_id}", dependencies=[SUIVI_LECTURE])
-def open_for_user(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    """Besoins encore ouverts d'un salarie (proposes a la creation d'une remise)."""
+def open_for_user(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                  account: Account = Depends(get_current_account)):
+    """Besoins encore ouverts d'un salarie (proposes a la creation d'une remise). Role lecture : sans date d'arrivee."""
     visible_user(session, scope, user_id)
     rows = session.exec(select(Besoin).where(Besoin.user_id == user_id, Besoin.statut.in_(OUVERTS)).order_by(Besoin.id)).all()
-    return [_out(session, b) for b in rows]
+    items = [_out(session, b) for b in rows]
+    return items if voit_service_et_dates(account.role) else [_sans_date_arrivee(x) for x in items]
 
 
 @router.post("", status_code=201, dependencies=[SAISIE])

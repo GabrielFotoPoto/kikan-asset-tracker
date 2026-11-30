@@ -29,7 +29,8 @@ from sqlmodel import Session, select
 
 from ..auth import get_current_account
 from ..db import get_session
-from ..models import Application, Assignment, Besoin, Signature, User, UserApplication
+from ..lecture_minimisee import refuser_sans_detail
+from ..models import Account, Application, Assignment, Besoin, Signature, User, UserApplication
 from ..parcours import _etape, _iso
 from ..scope import Scope, scope_dep, visible_user
 
@@ -39,7 +40,11 @@ FAIT, EN_COURS, A_FAIRE = "fait", "en_cours", "a_faire"
 
 
 @router.get("/{user_id}")
-def parcours(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def parcours(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+             account: Account = Depends(get_current_account)):
+    # Role lecture : 404 comme un salarie inexistant (aucun lien n'y mene ; le parcours porte le service et la date
+    # d'arrivee). Le contrat /v1 (parcours_arrivee) n'est pas concerne.
+    refuser_sans_detail(account.role, "Utilisateur introuvable")
     return parcours_arrivee(session, visible_user(session, scope, user_id))
 
 
