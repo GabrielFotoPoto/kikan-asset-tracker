@@ -44,12 +44,15 @@ ROLE_DROITS = {
         "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
         "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
+        "remises_lecture", "remises_ecriture", "documents_lecture",
     }),
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
-    # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties.
+    # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
+    # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
+    # l'informatique : remise_regles).
     "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande",
                      "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut",
-                     "depart_ecriture"}),
+                     "depart_ecriture", "remises_lecture", "documents_lecture"}),
 }
 
 STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
@@ -61,17 +64,23 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/arrivees"): "arrivees", ("PATCH", "/v1/users/{id_externe}"): "corrections",
                 ("POST", "/v1/besoins"): "besoins", ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
                 ("POST", "/v1/users/{id_externe}/depart"): "departs",
-                ("POST", "/v1/users/{id_externe}/depart/cloture"): "clotures"}
+                ("POST", "/v1/users/{id_externe}/depart/cloture"): "clotures",
+                ("POST", "/v1/remises"): "remises", ("POST", "/v1/remises/{remise_id}/non-restitution"): "non_restitutions"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
                   "corrections": "users_correction", "besoins": "besoins_ecriture", "statuts": "besoins_statut",
-                  "departs": "depart_ecriture", "clotures": "depart_ecriture"}
+                  "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",
+                  "non_restitutions": "remises_ecriture"}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
+GENRES_REMISE = ("remises", "non_restitutions")
+# Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin ou une remise n'a pas d'entite propre.
+GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE
 # Le nom du salarie n'est pas dans le contenu : la carte le relit dans le perimetre de la personne (contexte), sans jamais le
 # renvoyer a l'assistant. Lignes de contexte de chaque genre, dans l'ordre de la carte.
-CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",)}
+CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
+               "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel")}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
 
 OPERATIONS = {
@@ -87,6 +96,8 @@ OPERATIONS = {
     "statuts.besoin": "Changement de statut d'un besoin de matériel",
     "departs.declarer": "Départ d'un salarié (déclaration ou nouvelle date de sortie)",
     "clotures.depart": "Clôture du départ d'un salarié : il passe sorti, son accès à Kikan est coupé",
+    "remises.creer": "Remise de matériel à un salarié (à signer ensuite dans Kikan)",
+    "non_restitutions.constater": "Constat de non-restitution de matériel (définitif)",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -110,9 +121,15 @@ CHAMPS = {
                 ("date_sortie_precedente", "Date de sortie actuelle"), ("date_sortie", "Date de sortie")),
     "clotures": (("id_externe", "Identifiant externe du salarié"), ("date_sortie", "Date de sortie"),
                  ("statut_precedent", "Statut actuel"), ("statut", "Nouveau statut")),
+    "remises": (("id_externe", "Identifiant externe de la remise"), ("salarie_id_externe", "Identifiant externe du salarié"),
+                ("materiel_ids", "Numéros du matériel"), ("besoin_ids", "Numéros des besoins soldés"),
+                ("charte_jointe", "Charte jointe")),
+    "non_restitutions": (("remise_id", "Numéro de la remise"), ("materiel_ids", "Numéros du matériel"), ("motif", "Motif"),
+                         ("statut_salarie_precedent", "Statut actuel du salarié"),
+                         ("cloture_du_depart", "Clôture du départ (le salarié passe sorti, son accès à Kikan est coupé)")),
 }
-# Lignes de la carte d'un besoin relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
-CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin"}
+# Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
+CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés"}
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
 
@@ -170,6 +187,10 @@ def operation_de(genre: str, resultat_simule: str) -> str:
         return "departs.declarer"
     if genre == "clotures":
         return "clotures.depart"
+    if genre == "remises":
+        return "remises.creer"
+    if genre == "non_restitutions":
+        return "non_restitutions.constater"
     if resultat_simule == "cree":
         return f"{genre}.creer"
     if resultat_simule == "lie":
@@ -193,11 +214,16 @@ def genre_de(operation: str) -> str:
 # remplacerait le changement de statut en attente du besoin 42 (et inversement).
 # Le depart d'un salarie (declaration, puis cloture) est un objet metier distinct de sa fiche : proposer un depart ne
 # remplace pas une correction de la fiche en attente, mais une nouvelle date remplace la cloture en attente (et inversement).
+# Une remise a creer (designee par son id_externe, texte libre) et le constat de non-restitution d'une remise existante
+# (designee par son identifiant Kikan) ont chacun leur espace : un id_externe "remises/42" ne remplace pas un constat en
+# attente sur la remise 42, ni l'inverse.
 ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset", "besoins": "besoin",
-                "statuts": "statut_besoin", "departs": "depart", "clotures": "depart"}
+                "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
+                "non_restitutions": "non_restitution"}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
-ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture"}
+ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
+               "remises": "api_remise", "non_restitutions": "api_non_restitution"}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -213,6 +239,8 @@ def cible_de(genre: str, contenu: dict) -> str:
     l'ancienne) : l'id_externe, ou le besoin vise par un changement de statut (sans id_externe)."""
     if genre == "statuts":
         return f"besoins/{contenu['besoin_id']}"
+    if genre == "non_restitutions":
+        return f"remises/{contenu['remise_id']}"
     return contenu["id_externe"]
 
 
@@ -252,6 +280,12 @@ LIER_SANS_MODIFIER = "Lier une fiche salarié existante, sans la modifier"
 
 
 def _texte(valeur) -> str | None:
+    """Valeur lisible sur la carte : une liste (numeros du materiel, des besoins) separee par des virgules, un booleen en
+    oui ou non."""
+    if isinstance(valeur, bool):
+        return "oui" if valeur else "non"
+    if isinstance(valeur, list):
+        valeur = ", ".join(str(v) for v in valeur)
     return None if valeur in (None, "") else str(valeur)
 
 
@@ -311,8 +345,9 @@ def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
 
 
 def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | None) -> list[dict]:
-    """Besoin, statut de besoin, depart ou cloture : les champs du contenu ; sur la carte (contexte relu par Kikan dans le
-    perimetre de la personne, jamais renvoye a l'assistant), d'abord le salarie et, pour un statut, le besoin vise. La
+    """Besoin, statut de besoin, depart, cloture, remise ou non-restitution : les champs du contenu ; sur la carte (contexte
+    relu par Kikan dans le perimetre de la personne, jamais renvoye a l'assistant), d'abord le salarie et, selon le genre, le
+    besoin vise, le materiel et les besoins soldes. La
     situation de depart (statut, date de sortie actuelle) est dans le contenu (donc dans l'empreinte) et revue au clic
     (etat_attendu)."""
     lignes = []

@@ -1174,7 +1174,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater",
             "title": "Operation",
             "type": "string"
           },
@@ -1227,7 +1227,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater",
             "title": "Operation",
             "type": "string"
           },
@@ -1995,6 +1995,103 @@
         "title": "MaterielDetenuOut",
         "type": "object"
       },
+      "MaterielRemiseOut": {
+        "properties": {
+          "etat": {
+            "description": "Au titre de cette remise : detenu (encore affecte), rendu (restitue, echange ou plus porte par cette remise), non_restitue (constat)",
+            "enum": [
+              "detenu",
+              "rendu",
+              "non_restitue"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe du materiel pour ce jeton, null si non lie",
+            "title": "Id Externe"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "marque": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marque"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "id",
+          "id_externe",
+          "type",
+          "marque",
+          "modele",
+          "numero_serie",
+          "identifiant_interne",
+          "etat"
+        ],
+        "title": "MaterielRemiseOut",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "api_version": {
@@ -2082,6 +2179,107 @@
           "signale_securite"
         ],
         "title": "NatureOut",
+        "type": "object"
+      },
+      "NonRestitutionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "materiel_ids": {
+            "description": "Identifiants Kikan du materiel de cette remise, encore detenu par le salarie",
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Materiel Ids",
+            "type": "array"
+          },
+          "motif": {
+            "description": "Motif du constat",
+            "enum": [
+              "perte",
+              "vol",
+              "refus_de_restituer",
+              "salarie_injoignable",
+              "autre"
+            ],
+            "title": "Motif",
+            "type": "string"
+          }
+        },
+        "required": [
+          "materiel_ids",
+          "motif"
+        ],
+        "title": "NonRestitutionIn",
+        "type": "object"
+      },
+      "NonRestitutionOut": {
+        "properties": {
+          "cloture_du_depart": {
+            "description": "true : le salarie ne detient plus rien, son depart se cloture (sorti, acces a Kikan coupe)",
+            "title": "Cloture Du Depart",
+            "type": "boolean"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "description": "Identifiant Kikan de la remise",
+            "title": "Id",
+            "type": "integer"
+          },
+          "materiel_ids": {
+            "description": "Materiel constate non restitue (statut non_restitue)",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Materiel Ids",
+            "type": "array"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut_salarie": {
+            "enum": [
+              "en_depart",
+              "sorti"
+            ],
+            "title": "Statut Salarie",
+            "type": "string"
+          },
+          "statut_salarie_precedent": {
+            "const": "en_depart",
+            "title": "Statut Salarie Precedent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "materiel_ids",
+          "statut_salarie_precedent",
+          "statut_salarie",
+          "cloture_du_depart"
+        ],
+        "title": "NonRestitutionOut",
         "type": "object"
       },
       "ParcoursArriveeOut": {
@@ -2348,6 +2546,284 @@
           "elements"
         ],
         "title": "ReferentielOut",
+        "type": "object"
+      },
+      "RemiseCreeeOut": {
+        "properties": {
+          "besoins_soldes": {
+            "description": "Besoins passes a satisfait par cette remise",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Besoins Soldes",
+            "type": "array"
+          },
+          "charte_jointe": {
+            "description": "Charte qui s'applique a l'entite du salarie, jointe d'office si elle existe",
+            "title": "Charte Jointe",
+            "type": "boolean"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant Kikan de la remise, null en simulation d'une creation",
+            "title": "Id"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "materiel_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Materiel Ids",
+            "type": "array"
+          },
+          "resultat": {
+            "description": "inchange : cet id_externe est deja enregistre, rien n'est ecrit",
+            "enum": [
+              "cree",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "signee": {
+            "description": "cree : toujours false, la remise est a signer par le salarie dans Kikan (jamais par l'API) ; inchange : etat reel de la remise deja enregistree (true si le salarie l'a signee depuis)",
+            "title": "Signee",
+            "type": "boolean"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "signee",
+          "materiel_ids",
+          "besoins_soldes",
+          "charte_jointe"
+        ],
+        "title": "RemiseCreeeOut",
+        "type": "object"
+      },
+      "RemiseIn": {
+        "additionalProperties": false,
+        "properties": {
+          "besoin_ids": {
+            "description": "Identifiants Kikan des besoins ouverts de ce salarie que la remise solde (GET /v1/besoins)",
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "title": "Besoin Ids",
+            "type": "array"
+          },
+          "id_externe": {
+            "description": "Cle de la remise : la renvoyer ne cree jamais de doublon",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "materiel_ids": {
+            "description": "Identifiants Kikan du materiel a remettre (GET /v1/assets), en stock et dans le perimetre",
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Materiel Ids",
+            "type": "array"
+          },
+          "salarie_id_externe": {
+            "description": "id_externe d'un salarie du perimetre",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Salarie Id Externe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_externe",
+          "salarie_id_externe",
+          "materiel_ids"
+        ],
+        "title": "RemiseIn",
+        "type": "object"
+      },
+      "RemiseOut": {
+        "properties": {
+          "besoins_soldes": {
+            "description": "Identifiants Kikan des besoins soldes par cette remise",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Besoins Soldes",
+            "type": "array"
+          },
+          "charte_jointe": {
+            "title": "Charte Jointe",
+            "type": "boolean"
+          },
+          "date_remise": {
+            "description": "UTC, creation de la remise",
+            "format": "date-time",
+            "title": "Date Remise",
+            "type": "string"
+          },
+          "date_restitution": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC, restitution signee de tout le materiel, sinon null",
+            "title": "Date Restitution"
+          },
+          "date_signature": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC, null tant qu'elle n'est pas signee",
+            "title": "Date Signature"
+          },
+          "documents": {
+            "description": "Documents scelles disponibles : GET /v1/remises/{id}/document?type=... (droit documents_lecture)",
+            "items": {
+              "enum": [
+                "remise",
+                "restitution",
+                "echange"
+              ],
+              "type": "string"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Code"
+          },
+          "id": {
+            "description": "Identifiant Kikan de la remise",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe de la remise pour ce jeton, null si elle a ete creee ailleurs",
+            "title": "Id Externe"
+          },
+          "materiels": {
+            "items": {
+              "$ref": "#/components/schemas/MaterielRemiseOut"
+            },
+            "title": "Materiels",
+            "type": "array"
+          },
+          "salarie_id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (ni nom ni identifiant interne du salarie)",
+            "title": "Salarie Id Externe"
+          },
+          "signee": {
+            "description": "false : a signer par le salarie dans Kikan (jamais par l'API)",
+            "title": "Signee",
+            "type": "boolean"
+          },
+          "statut": {
+            "description": "restitue : plus aucun materiel detenu au titre de cette remise",
+            "enum": [
+              "en_cours",
+              "restitue"
+            ],
+            "title": "Statut",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "remise",
+              "echange"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "id_externe",
+          "salarie_id_externe",
+          "entite_code",
+          "type",
+          "statut",
+          "signee",
+          "date_remise",
+          "date_signature",
+          "date_restitution",
+          "charte_jointe",
+          "materiels",
+          "besoins_soldes",
+          "documents"
+        ],
+        "title": "RemiseOut",
         "type": "object"
       },
       "ResultatElement": {
@@ -3644,7 +4120,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.10.0"
+    "version": "1.11.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5283,6 +5759,800 @@
           "api-v1"
         ],
         "x-kikan-droit": "referentiels_lecture"
+      }
+    },
+    "/v1/remises": {
+      "get": {
+        "description": "salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu ou hors perimetre) ; materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.",
+        "operationId": "list_remises_v1_v1_remises_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "salarie_id_externe",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Salarie Id Externe"
+            }
+          },
+          {
+            "in": "query",
+            "name": "materiel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Materiel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "statut",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en_cours",
+                    "restitue"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Statut"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RemiseOut"
+                  },
+                  "title": "Response List Remises V1 V1 Remises Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les remises de materiel du perimetre (pagine, filtres)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "remises_lecture"
+      },
+      "post": {
+        "description": "Le materiel passe affecte, les besoins designes sont soldes, la charte de l'entite est jointe. Idempotent par id_externe. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "operationId": "creer_remise_v1_v1_remises_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemiseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemiseCreeeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil, ou personne qui n'est pas de l'informatique"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee) (salarie ou materiel)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Salarie sorti, materiel deja affecte, reforme ou non restitue, besoin deja clos, ou identifiant externe deja utilise hors du perimetre"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides, besoin inconnu ou d'un autre salarie"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Creer une remise de materiel a signer (la signature du salarie se fait dans Kikan)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "remises_ecriture"
+      }
+    },
+    "/v1/remises/{remise_id}": {
+      "get": {
+        "operationId": "get_remise_v1_v1_remises__remise_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remise_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Remise Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemiseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire une remise de materiel",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "remises_lecture"
+      }
+    },
+    "/v1/remises/{remise_id}/document": {
+      "get": {
+        "description": "type : remise (par defaut), restitution ou echange (voir documents de la remise). Document signe : droit documents_lecture, distinct de la lecture des remises. Chaque lecture est tracee.",
+        "operationId": "document_remise_v1_v1_remises__remise_id__document_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remise_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Remise Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "default": "remise",
+              "enum": [
+                "remise",
+                "restitution",
+                "echange"
+              ],
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "PDF scelle, tel que signe"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee) ; ou aucun document de ce type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Integrite du document non verifiee (empreinte differente) : stockage altere"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "PDF scelle d'une remise, de sa restitution ou d'un echange (signe par le salarie dans Kikan)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "documents_lecture"
+      }
+    },
+    "/v1/remises/{remise_id}/non-restitution": {
+      "post": {
+        "description": "Salarie en depart seulement. Le materiel passe non_restitue ; s'il ne detient plus rien, son depart se cloture (sorti, acces coupe). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "operationId": "constater_non_restitution_v1_v1_remises__remise_id__non_restitution_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "remise_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Remise Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NonRestitutionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NonRestitutionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil, ou personne qui n'est pas de l'informatique"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Salarie pas en depart, ou materiel non detenu au titre de cette remise (ou deja traite)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Constater la non-restitution de materiel d'une remise (perte, vol, refus...) : definitif",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "remises_ecriture"
       }
     },
     "/v1/tickets": {

@@ -154,7 +154,10 @@ def verifier_document(doc, texte_commite, texte_exporte):
     sans_sortie, sans_erreurs, droits_faux = [], [], []
     for (methode, chemin), op in sorted(operations.items()):
         succes = [r for code, r in op["responses"].items() if code.startswith("2")]
-        if not succes or not all(r.get("content", {}).get("application/json", {}).get("schema") for r in succes):
+        # JSON decrit par son schema ; seule exception, un PDF scelle (GET /v1/remises/{remise_id}/document) : binaire.
+        if not succes or not all(r.get("content", {}).get("application/json", {}).get("schema")
+                                 or r.get("content", {}).get("application/pdf", {}).get("schema", {}).get("format") == "binary"
+                                 for r in succes):
             sans_sortie.append(f"{methode} {chemin}")
         if not {"401", "429"} <= set(op["responses"]):
             sans_erreurs.append(f"{methode} {chemin}")

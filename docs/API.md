@@ -78,6 +78,11 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/users/{id_externe}/materiel-detenu` | `assets_lecture` | Matériel encore affecté au salarié, à récupérer |
 | `GET /v1/users/{id_externe}/parcours-depart` | `users_lecture` | Parcours de départ : étapes, étape courante, prochaine action, matériel et accès restants, journal |
 | `POST /v1/users/{id_externe}/depart/cloture` | `depart_ecriture` | Clôture d'un départ sans matériel : le salarié passe `sorti` (jeton assistant seulement, `403` pour un jeton outil) |
+| `GET /v1/remises?salarie_id_externe=&materiel_id=&statut=&limit=100&offset=0` | `remises_lecture` | Remises de matériel du périmètre, matériel et son état, signature, besoins soldés, documents (voir [Remises](#remise-et-restitution-hors-signature-contrat-1110-lot-0d-4)) |
+| `GET /v1/remises/{remise_id}` | `remises_lecture` | Une remise (identifiant Kikan) |
+| `GET /v1/remises/{remise_id}/document?type=remise` | `documents_lecture` | PDF scellé de la remise, de sa restitution ou d'un échange (droit distinct, lecture tracée) |
+| `POST /v1/remises` | `remises_ecriture` | Remise à signer (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
+| `POST /v1/remises/{remise_id}/non-restitution` | `remises_ecriture` | Constat définitif de non-restitution (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -399,6 +404,59 @@ la précédente du même salarié, mais pas une correction de sa fiche en attent
 Paramétrage > Intégrations. Pour un jeton assistant, il fait partie des droits des rôles `rh` et `informatique`.
 
 **Purge RGPD** : une fiche purgée répond `404` sur les quatre routes (son `id_externe` est supprimé avec elle).
+
+### Remise et restitution hors signature (contrat 1.11.0, lot 0d-4)
+
+Une remise est désignée par son identifiant Kikan (`id`) ; inexistante ou d'un salarié hors périmètre : `404`, même message. Les
+règles sont celles de l'écran Remises (une seule fonction, `remise_service`, appelée par l'interface et par `/v1`). La signature du
+salarié sur la tablette, le témoin connecté, la restitution signée et l'échange restent dans Kikan (exclusion `signature-humaine`).
+
+**Lecture** (`GET /v1/remises`, `GET /v1/remises/{remise_id}`, droit `remises_lecture`) : `id`, `id_externe` de la remise pour ce
+jeton (`null` si elle a été créée ailleurs), `salarie_id_externe` (jamais le nom ni l'identifiant interne du salarié),
+`entite_code`, `type` (`remise` ou `echange`), `statut` (`en_cours`, `restitue`), `signee`, `date_remise`, `date_signature`,
+`date_restitution`, `charte_jointe`, `materiels` (`id`, `id_externe`, `type`, `marque`, `modele`, `numero_serie`,
+`identifiant_interne`, `etat` au titre de cette remise : `detenu`, `rendu` ou `non_restitue`), `besoins_soldes` et `documents`
+disponibles. Filtres : `salarie_id_externe` (`404` s'il est inconnu ou hors périmètre), `materiel_id` (le détenteur d'un matériel :
+la remise où il est `detenu`), `statut`. Ni motif de non-restitution, ni notes du matériel (réservés à l'écran de l'informatique).
+
+**Document scellé** (`GET /v1/remises/{remise_id}/document?type=remise|restitution|echange`, droit `documents_lecture`) : le PDF tel
+qu'il a été signé, contrôlé par son empreinte (`500` si le stockage a été altéré). Droit **distinct** de la lecture des remises : le
+PDF porte le nom et la signature du salarié. Nom de fichier neutre (`remise_42.pdf`), `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` ; chaque lecture est tracée (`api_remise_document`, cible `remises/{id}`, adresse IP ; pour un
+jeton assistant, le compte qui a délégué la conversation et le numéro de la délégation).
+
+**Création d'une remise à signer** (`POST /v1/remises`, droit `remises_ecriture`) :
+`{"id_externe": "...", "salarie_id_externe": "...", "materiel_ids": [12], "besoin_ids": [7]}`. Le matériel (identifiants Kikan, en
+stock, du périmètre) passe `affecte`, les besoins désignés passent `satisfait`, la charte qui s'applique à l'entité du salarié est
+jointe d'office. La remise attend la signature du salarié dans Kikan (`signee: false`). Idempotente par `id_externe` : la renvoyer
+répond `inchange`, avec l'état réel de la remise déjà enregistrée (`signee: true` si le salarié l'a signée depuis). Refus : salarié `sorti`, matériel déjà affecté, réformé ou non restitué, besoin déjà clos (`409`) ; salarié ou
+matériel inconnu ou hors périmètre (`404`) ; besoin inconnu ou d'un autre salarié (`422`, `400` à l'écran).
+
+**Constat de non-restitution** (`POST /v1/remises/{remise_id}/non-restitution`, droit `remises_ecriture`) :
+`{"materiel_ids": [12], "motif": "perte"}` (motifs : `perte`, `vol`, `refus_de_restituer`, `salarie_injoignable`, `autre`). Salarié en départ seulement
+(`409` sinon) ; matériel encore détenu au titre de cette remise (`409` sinon). Le matériel passe `non_restitue`, **définitivement** ;
+si le salarié ne détient plus rien, son départ se clôture (`cloture_du_depart: true`, salarié `sorti`, accès coupé).
+
+| Qui | Lecture des remises | PDF scellé | Création, constat |
+|---|---|---|---|
+| Jeton outil | `remises_lecture` | `documents_lecture` | **non** : `403`, même en simulation |
+| Jeton assistant (rôle `informatique`) | oui | oui | sous confirmation |
+| Jeton assistant (rôle `rh`) | oui | oui | **non** : `403`, comme à l'écran |
+| Écran | tous les rôles | tous les rôles | informatique |
+
+**Jeton assistant** : `?dry_run=true` renvoie une `confirmation` (opérations `remises.creer` et `non_restitutions.constater`). La
+carte nomme le salarié, décrit le matériel et les besoins soldés (relus par Kikan dans le périmètre de la personne, jamais renvoyés à
+l'assistant) ; pour un constat, elle annonce le motif et si le départ se clôturera. La situation vue à la simulation (statut du
+salarié, matériel et son statut, besoins et leur statut, charte ; matériel détenu pour un constat) est revue au clic sous verrou :
+matériel remis ailleurs, besoin pris en charge, restitution signée entre-temps, et rien n'est écrit (`annulee`,
+`situation_modifiee`). Remplacement par objet métier : une nouvelle simulation de la même remise (même `id_externe`) ou d'un
+constat sur la même remise remplace la précédente ; création et constat ont chacun leur espace.
+
+**Droits** : `remises_lecture`, `remises_ecriture` et `documents_lecture` sont nouveaux ; un jeton existant ne gagne rien (cases dans
+Paramétrage > Intégrations). Pour un jeton assistant : rôle `informatique`, les trois ; rôle `rh`, la lecture des remises et des
+documents (comme à l'écran Remises), jamais `remises_ecriture`.
+
+**Purge RGPD** : les remises d'un salarié purgé disparaissent avec lui (`404`, absentes des listes) ; leur `id_externe` est supprimé.
 
 ### Tickets (`/v1/tickets*`)
 

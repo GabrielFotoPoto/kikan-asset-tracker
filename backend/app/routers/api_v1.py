@@ -21,7 +21,7 @@ Authentification par jeton d'API uniquement (pas de session). Idempotent (cle : 
 100 elements au plus, simulation avec ?dry_run=1. Voir docs/API.md.
 """
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,15 +30,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from .. import (arrivees, attachments as att_svc, besoins_api, confirmation_regles as regles, confirmations, depart_api,
-               depart_regles, depart_service, integration, postes, postes_demandes, referentiels, tickets as tickets_svc)
+               depart_regles, depart_service, integration, postes, postes_demandes, referentiels, remise_api, remise_regles,
+               remise_service, tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
+from ..auth import client_ip
 from ..besoins_regles import OUVERTS
 from ..db import get_session
-from ..models import (Asset, AssetStatus, Besoin, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
-                      TicketNature, User)
+from ..models import (MOTIFS_NON_RESTITUTION, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus, Entite,
+                      ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User)
 from .arrivee import parcours_arrivee
 from .parcours import parcours_depart_salarie
 
@@ -47,7 +49,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.10.0"
+API_V1_VERSION = "1.11.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -546,6 +548,86 @@ class ParcoursDepartOut(BaseModel):
     acces_restants: int = Field(description="Acces applicatifs encore ouverts")
     reserves: list[str] = Field(description="Salarie sorti : ce qui reste a faire (acces a retirer, materiel non restitue)")
     journal: list[JournalParcoursOut] = Field(description="12 derniers evenements, du plus recent au plus ancien")
+
+
+Id = Annotated[int, Field(ge=1, le=2_147_483_647)]
+
+
+class RemiseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_externe: str = Field(min_length=1, max_length=100, description="Cle de la remise : la renvoyer ne cree jamais de doublon")
+    salarie_id_externe: str = Field(min_length=1, max_length=100, description="id_externe d'un salarie du perimetre")
+    materiel_ids: list[Id] = Field(min_length=1, max_length=50, description=(
+        "Identifiants Kikan du materiel a remettre (GET /v1/assets), en stock et dans le perimetre"))
+    besoin_ids: list[Id] = Field(default_factory=list, max_length=50, description=(
+        "Identifiants Kikan des besoins ouverts de ce salarie que la remise solde (GET /v1/besoins)"))
+
+
+class RemiseCreeeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["cree", "inchange"] = Field(description="inchange : cet id_externe est deja enregistre, rien n'est ecrit")
+    id: int | None = Field(description="Identifiant Kikan de la remise, null en simulation d'une creation")
+    id_externe: str
+    signee: bool = Field(description=(
+        "cree : toujours false, la remise est a signer par le salarie dans Kikan (jamais par l'API) ; inchange : etat reel de "
+        "la remise deja enregistree (true si le salarie l'a signee depuis)"))
+    materiel_ids: list[int]
+    besoins_soldes: list[int] = Field(description="Besoins passes a satisfait par cette remise")
+    charte_jointe: bool = Field(description="Charte qui s'applique a l'entite du salarie, jointe d'office si elle existe")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"))
+
+
+class MaterielRemiseOut(BaseModel):
+    id: int
+    id_externe: str | None = Field(description="Identifiant externe du materiel pour ce jeton, null si non lie")
+    type: str | None
+    marque: str | None
+    modele: str | None
+    numero_serie: str | None
+    identifiant_interne: str | None
+    etat: Literal["detenu", "rendu", "non_restitue"] = Field(description=(
+        "Au titre de cette remise : detenu (encore affecte), rendu (restitue, echange ou plus porte par cette remise), "
+        "non_restitue (constat)"))
+
+
+class RemiseOut(BaseModel):
+    id: int = Field(description="Identifiant Kikan de la remise")
+    id_externe: str | None = Field(description="Identifiant externe de la remise pour ce jeton, null si elle a ete creee ailleurs")
+    salarie_id_externe: str | None = Field(description=(
+        "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (ni nom ni identifiant interne du salarie)"))
+    entite_code: str | None
+    type: Literal["remise", "echange"]
+    statut: Literal["en_cours", "restitue"] = Field(description="restitue : plus aucun materiel detenu au titre de cette remise")
+    signee: bool = Field(description="false : a signer par le salarie dans Kikan (jamais par l'API)")
+    date_remise: datetime = Field(description="UTC, creation de la remise")
+    date_signature: datetime | None = Field(description="UTC, null tant qu'elle n'est pas signee")
+    date_restitution: datetime | None = Field(description="UTC, restitution signee de tout le materiel, sinon null")
+    charte_jointe: bool
+    materiels: list[MaterielRemiseOut]
+    besoins_soldes: list[int] = Field(description="Identifiants Kikan des besoins soldes par cette remise")
+    documents: list[Literal["remise", "restitution", "echange"]] = Field(description=(
+        "Documents scelles disponibles : GET /v1/remises/{id}/document?type=... (droit documents_lecture)"))
+
+
+class NonRestitutionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    materiel_ids: list[Id] = Field(min_length=1, max_length=50, description=(
+        "Identifiants Kikan du materiel de cette remise, encore detenu par le salarie"))
+    motif: Literal[MOTIFS_NON_RESTITUTION] = Field(description="Motif du constat")
+
+
+class NonRestitutionOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"]
+    id: int = Field(description="Identifiant Kikan de la remise")
+    materiel_ids: list[int] = Field(description="Materiel constate non restitue (statut non_restitue)")
+    statut_salarie_precedent: Literal["en_depart"]
+    statut_salarie: Literal["en_depart", "sorti"]
+    cloture_du_depart: bool = Field(description=(
+        "true : le salarie ne detient plus rien, son depart se cloture (sorti, acces a Kikan coupe)"))
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
 
 
 class AssetPut(AssetIn):
@@ -1101,6 +1183,140 @@ def parcours_depart_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = D
             "prochaine_action": {c: prochaine[c] for c in ("etape", "qui", "texte")} if prochaine else None,
             "nb_materiels_detenus": len(parcours["materiel_a_recuperer"]), "acces_restants": parcours["acces_restants"],
             "reserves": parcours["reserves"], "journal": parcours["journal"]}
+
+
+def _remise(session: Session, auth: ApiAuth, remise_id: int):
+    try:
+        return remise_api.remise_visible(session, auth.scope, remise_id)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+
+
+@router.get("/remises", response_model=list[RemiseOut], summary="Lister les remises de materiel du perimetre (pagine, filtres)",
+            description=("salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu ou hors perimetre) ; "
+                         "materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou "
+                         "restitue. Ordre : identifiant croissant."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("remises_lecture"))
+def list_remises_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                    salarie_id_externe: str | None = Query(None, min_length=1, max_length=100),
+                    materiel_id: int | None = Query(None, ge=1, le=2_147_483_647),
+                    statut: Literal["en_cours", "restitue"] | None = None,
+                    auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("remises_lecture")
+    stmt = auth.scope.assignments(select(Assignment))
+    if salarie_id_externe is not None:
+        stmt = stmt.where(Assignment.user_id == _salarie(session, auth, salarie_id_externe).id)
+    if materiel_id is not None:
+        stmt = stmt.where(Assignment.id.in_(select(AssignmentAsset.assignment_id).where(AssignmentAsset.asset_id == materiel_id)))
+    if statut is not None:
+        stmt = stmt.where(Assignment.statut == statut)
+    remises = session.exec(stmt.order_by(Assignment.id).offset(offset).limit(limit)).all()
+    return remise_api.vues(session, auth.systeme, remises)
+
+
+@router.get("/remises/{remise_id}", response_model=RemiseOut, summary="Lire une remise de materiel",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("remises_lecture"))
+def get_remise_v1(remise_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("remises_lecture")
+    remise, _ = _remise(session, auth, remise_id)
+    return remise_api.vues(session, auth.systeme, [remise])[0]
+
+
+@router.get("/remises/{remise_id}/document", response_class=Response,
+            summary="PDF scelle d'une remise, de sa restitution ou d'un echange (signe par le salarie dans Kikan)",
+            description=("type : remise (par defaut), restitution ou echange (voir documents de la remise). Document signe : "
+                         "droit documents_lecture, distinct de la lecture des remises. Chaque lecture est tracee."),
+            responses={200: {"content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+                             "description": "PDF scelle, tel que signe"},
+                       **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE + " ; ou aucun document de ce type",
+                                   500: "Integrite du document non verifiee (empreinte differente) : stockage altere"})},
+            openapi_extra=_droit("documents_lecture"))
+def document_remise_v1(request: Request, remise_id: int = Path(ge=1, le=2_147_483_647),
+                       type: Literal["remise", "restitution", "echange"] = "remise",
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("documents_lecture")
+    remise, _ = _remise(session, auth, remise_id)
+    try:
+        data, _ = remise_service.document_scelle(session, remise.id, type)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    # Lecture d'un document signe : qui (jeton, et pour un assistant le compte qui a delegue la conversation et sa
+    # delegation, comme une demande de poste) et d'ou (adresse IP).
+    pour = f", pour {auth.account.username}, delegation {auth.delegation.id}" if auth.assistant and auth.account else ""
+    audit(auth.actor, "api_remise_document", target=f"remises/{remise.id}", ip=client_ip(request),
+          detail=f"document {type}" + pour)
+    # Nom neutre : celui du fichier range porte le nom du salarie.
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{type}_{remise.id}.pdf"', "Cache-Control": "no-store",
+                             "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/remises", response_model=RemiseCreeeOut, response_model_exclude_unset=True,
+             summary="Creer une remise de materiel a signer (la signature du salarie se fait dans Kikan)",
+             description=("Le materiel passe affecte, les besoins designes sont soldes, la charte de l'entite est jointe. "
+                          "Idempotent par id_externe. Reserve a l'informatique : jeton assistant (?dry_run=true puis "
+                          "confirmation par la personne) ; un jeton outil recoit 403."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                 404: INTROUVABLE + " (salarie ou materiel)",
+                                 409: ("Salarie sorti, materiel deja affecte, reforme ou non restitue, besoin deja clos, ou "
+                                       "identifiant externe deja utilise hors du perimetre"),
+                                 422: "Donnees invalides, besoin inconnu ou d'un autre salarie", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("remises_ecriture"))
+def creer_remise_v1(data: RemiseIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("remises_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(data.id_externe)
+    _id_externe_propre(data.salarie_id_externe)
+    item = _normaliser_assistant(session, auth, "remises", data.model_dump())
+    profil = _profil(auth, remise_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: remise_api.creer_remise(session, auth.systeme, auth.scope, item, profil=profil,
+                                                                   acteur=auth.actor), dry_run)
+    cree = resultat["resultat"] == "cree"
+    audit(auth.actor, "api_remise_simulation" if dry_run else "api_remise",
+          target=None if dry_run and cree else f"remises/{resultat['id']}",
+          detail=f"{resultat['resultat']}, {len(resultat['materiel_ids'])} materiel(s), {len(resultat['besoins_soldes'])} besoin(s)")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run and cree else resultat["id"],
+               "id_externe": data.id_externe, "signee": resultat["signee"], "materiel_ids": resultat["materiel_ids"],
+               "besoins_soldes": resultat["besoins_soldes"], "charte_jointe": resultat["charte_jointe"]}
+    if auth.assistant and cree:
+        contenu = {**RemiseIn.model_validate(item).model_dump(mode="json"), "charte_jointe": resultat["charte_jointe"]}
+        reponse["confirmation"] = _proposer(session, auth, "remises", contenu, "cree", None, resultat["etat"],
+                                            entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.post("/remises/{remise_id}/non-restitution", response_model=NonRestitutionOut, response_model_exclude_unset=True,
+             summary="Constater la non-restitution de materiel d'une remise (perte, vol, refus...) : definitif",
+             description=("Salarie en depart seulement. Le materiel passe non_restitue ; s'il ne detient plus rien, son depart "
+                          "se cloture (sorti, acces coupe). Reserve a l'informatique : jeton assistant (?dry_run=true puis "
+                          "confirmation par la personne) ; un jeton outil recoit 403."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                 404: INTROUVABLE,
+                                 409: "Salarie pas en depart, ou materiel non detenu au titre de cette remise (ou deja traite)",
+                                 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("remises_ecriture"))
+def constater_non_restitution_v1(data: NonRestitutionIn, remise_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                                 auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("remises_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, remise_regles.PROFIL_OUTIL)
+    item = data.model_dump()
+    resultat = _appliquer(session, lambda: remise_api.constater(session, auth.scope, remise_id, item, profil=profil), dry_run)
+    audit(auth.actor, "api_non_restitution_simulation" if dry_run else "api_non_restitution", target=f"remises/{resultat['id']}",
+          detail=f"{len(resultat['materiel_ids'])} actif(s), motif:{data.motif}, "
+                 f"{resultat['statut_salarie_precedent']} -> {resultat['statut_salarie']}")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"],
+               "materiel_ids": resultat["materiel_ids"], "statut_salarie_precedent": resultat["statut_salarie_precedent"],
+               "statut_salarie": resultat["statut_salarie"], "cloture_du_depart": resultat["cloture_du_depart"]}
+    if auth.assistant:
+        contenu = {"remise_id": remise_id, "materiel_ids": resultat["materiel_ids"], "motif": data.motif,
+                   "statut_salarie_precedent": resultat["statut_salarie_precedent"],
+                   "cloture_du_depart": resultat["cloture_du_depart"]}
+        reponse["confirmation"] = _proposer(session, auth, "non_restitutions", contenu, "modifie", resultat["id"],
+                                            resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
 
 
 @router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,

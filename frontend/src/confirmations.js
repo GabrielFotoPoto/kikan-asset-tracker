@@ -38,6 +38,8 @@ const BOUTONS = {
   "statuts.besoin": "Valider et changer le statut",
   "departs.declarer": "Valider et déclarer le départ",
   "clotures.depart": "Valider et clôturer le départ",
+  "remises.creer": "Valider et créer la remise",
+  "non_restitutions.constater": "Valider et constater la non-restitution",
 };
 
 export function libelleBouton(operation) {
@@ -161,16 +163,21 @@ export function lienReference(operation, reference) {
   if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
   if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: "Ouvrir la page Besoins" };
   if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: "Ouvrir le parcours de départ" };
+  if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: "Ouvrir la page Remises" };
   return null;
 }
 
 const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", corrections: "Fiche salarié", besoins: "Besoin",
-  statuts: "Statut du besoin", departs: "Départ", clotures: "Départ" };
+  statuts: "Statut du besoin", departs: "Départ", clotures: "Départ", remises: "Remise",
+  non_restitutions: "Non-restitution" };
 const RESULTATS = { cree: "créé", modifie: "modifié", lie: "lié", inchange: "inchangé" };
-// Accord du participe avec un objet feminin (une arrivee, une fiche).
-const FEMININS = new Set(["arrivees", "corrections"]);
+// Accord du participe avec un objet feminin (une arrivee, une fiche, une remise).
+const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions"]);
+// Recu dont le participe generique ne convient pas (un constat n'est pas "modifie").
+const RECUS = { "non_restitutions.constater": "Non-restitution constatée" };
 
 export function texteRecu(operation, resultat, reference) {
+  if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;
   const genre = String(operation || "").split(".")[0];
   const objet = OBJETS[genre] || "Élément";
   const participe = RESULTATS[resultat] || resultat || "enregistré";

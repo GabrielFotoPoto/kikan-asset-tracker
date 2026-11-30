@@ -32,6 +32,7 @@ from ..arrivees import Refus
 from ..audit import audit
 from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verrouiller
 from ..detentions import ligne_soldee
+from ..remise_service import constater_non_restitution
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..scope import Scope, scope_dep, visible_user
 from ..db import get_session
@@ -42,7 +43,6 @@ from ..models import (
     AssetStatus,
     Assignment,
     AssignmentAsset,
-    EmployeeStatus,
     Entite,
     MOTIFS_NON_RESTITUTION,
     Signature,
@@ -238,41 +238,6 @@ def restituer(
     return signature
 
 
-def _restant(session: Session, user_id: int, just_returned: list[Asset]) -> list[Asset]:
-    returned_ids = {a.id for a in just_returned}
-    return [a for a, _ in detenus(session, user_id) if a.id not in returned_ids]
-
-
-def _marquer_actifs_non_restitues(
-    session: Session, cibles: list[tuple[Asset, int]], motif: str, now: datetime
-) -> set[int]:
-    """Passe les actifs verrouilles au statut non_restitue et renseigne le constat sur les lignes d'affectation."""
-    assignment_ids: set[int] = set()
-    for asset, assignment_id in cibles:
-        asset.statut = AssetStatus.non_restitue
-        asset.maj_le = now
-        session.add(asset)
-        assignment_ids.add(assignment_id)
-        link = session.get(AssignmentAsset, (assignment_id, asset.id))
-        if link is not None:
-            link.non_restitue_le = now
-            link.motif_non_restitution = motif
-            session.add(link)
-    return assignment_ids
-
-
-def _cloturer_affectations_soldees(session: Session, assignment_ids: set[int]) -> None:
-    """Marque restitue les affectations dont toutes les lignes sont soldees (sans renseigner date_restitution) : un actif
-    rendu puis remis a un autre salarie ne retient plus l'ancienne affectation."""
-    for asg_id in assignment_ids:
-        links = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == asg_id)).all()
-        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in links):
-            assignment = session.get(Assignment, asg_id)
-            if assignment and assignment.statut != "restitue":
-                assignment.statut = "restitue"
-                session.add(assignment)
-
-
 @router.post("/non-restitue", dependencies=[Depends(require_roles("informatique"))])
 def constat_non_restitue(
     data: NonRestitueRequest,
@@ -280,39 +245,22 @@ def constat_non_restitue(
     account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
-    """Constat d'impossibilite de restitution d'actifs (reserve a l'informatique seule)."""
-    # Verrou sur le salarie : deux constats/restitutions simultanes se suivent.
-    user = verrouiller(session, visible_user(session, scope, data.user_id))
-    if user.statut != EmployeeStatus.en_depart:
-        raise HTTPException(409, "Le salarié doit être en cours de départ")
-
-    held_map = {a.id: (a, aid) for a, aid in detenus(session, data.user_id)}
-    for aid in data.asset_ids:
-        if aid not in held_map:
-            raise HTTPException(409, "Matériel non détenu par ce salarié ou déjà traité")
-
-    ids_sorted = sorted(set(data.asset_ids))
-    locked = {
-        a.id: a
-        for a in session.exec(select(Asset).where(Asset.id.in_(ids_sorted)).order_by(Asset.id).with_for_update()).all()
-    }
-    now = datetime.utcnow()
-    cibles = [(locked[aid], held_map[aid][1]) for aid in ids_sorted]
-    assignment_ids = _marquer_actifs_non_restitues(session, cibles, data.motif, now)
-    _cloturer_affectations_soldees(session, assignment_ids)
-
-    session.flush()
-    cloturer_si_vide(session, user)
+    """Constat d'impossibilite de restitution d'actifs (reserve a l'informatique seule ; regles communes avec l'API /v1 :
+    remise_service)."""
+    user = visible_user(session, scope, data.user_id)
+    try:
+        constat = constater_non_restitution(session, user, data.asset_ids, data.motif, profil=account.role)
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
-
-    statut_str = user.statut.value if hasattr(user.statut, "value") else str(user.statut)
     audit(account.username, "constat_non_restitution", target=f"user:{user.id}",
-          detail=f"{len(ids_sorted)} actif(s), motif:{data.motif}")
+          detail=f"{len(constat['actifs'])} actif(s), motif:{data.motif}")
     return {
         "user_id": user.id,
-        "statut_salarie": statut_str,
-        "actifs_constates": ids_sorted,
-        "non_restitue_le": now.isoformat(),
+        "statut_salarie": constat["statut"],
+        "actifs_constates": constat["actifs"],
+        "non_restitue_le": constat["le"].isoformat(),
     }
 
 

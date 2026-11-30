@@ -35,6 +35,11 @@ export const DROITS_API = [
   ["besoins_ecriture", "Déclarer des besoins de matériel pour un salarié", "Déclarer des besoins"],
   ["besoins_statut", "Changer le statut des besoins (prise en charge, retour en demande, annulation)", "Changer le statut des besoins"],
   ["depart_ecriture", "Déclarer les départs ; les clôturer seulement avec un jeton assistant (validation humaine)", "Déclarer les départs"],
+  ["remises_lecture", "Lire les remises de matériel du périmètre (sans le nom du salarié)", "Lire les remises"],
+  ["remises_ecriture", "Créer des remises à signer et constater une non-restitution : informatique, avec un jeton assistant seulement (validation humaine)",
+    "Créer des remises"],
+  ["documents_lecture", "Lire les PDF scellés signés (remises, restitutions, échanges) : droit sensible, nom et signature du salarié",
+    "Lire les documents signés"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -103,11 +108,12 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
 
 // Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel, l'arrivee et la correction d'un salarie d'un
 // assistant passent par la validation humaine, comme la declaration et le statut d'un besoin, la declaration et la cloture
-// d'un depart (operations confirmables des lots 0c, 0d-1, 0d-2 et 0d-3 ; voir CONFIRMABLES et
+// d'un depart, la creation d'une remise et le constat de non-restitution (operations confirmables des lots 0c, 0d-1 a 0d-4 ;
+// voir CONFIRMABLES et
 // DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est refusee a un assistant par le
 // serveur (apitoken.py).
 const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
-  "besoins_statut", "depart_ecriture"];
+  "besoins_statut", "depart_ecriture", "remises_ecriture"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 
