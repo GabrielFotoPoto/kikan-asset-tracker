@@ -25,6 +25,7 @@ import { EncartProchaineAction, EnteteParcours, EtapesParcours, JournalParcours,
 import { ErrorState, Loading } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { etapesArrivee } from "../cycle.js";
 import { formaterDate } from "../format.js";
 
 // Parcours d'arrivee d'un salarie : les cinq etapes, de la fiche RH a la remise signee et aux acces. Meme vue pour les
@@ -78,7 +79,7 @@ export default function Arrivant() {
       />
 
       <div className="k-parcours">
-        <EtapesParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
+        <EtapesParcours etapes={etapesArrivee(data.etapes)} etapeCourante={data.etape_courante} />
         <div>
           <section className="card" aria-labelledby="titre-besoins-arrivee">
             <h2 id="titre-besoins-arrivee">Matériel demandé</h2>

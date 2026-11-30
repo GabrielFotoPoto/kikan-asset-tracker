@@ -53,6 +53,14 @@ test("Remises : un seul h1, une seule action principale, feuille ouverte d'offic
   await expect(feuille.getByRole("alert")).toContainText("au moins un matériel");
   await page.keyboard.press("Escape");
   await expect(feuille).toBeHidden();
+
+  // Identifiant mal forme ou inconnu : parametre ignore sans message, la feuille reste fermee une fois la liste chargee.
+  for (const p of ["abc", `${u.id}.0`, "999999999"]) {
+    await page.goto(`/remises?user=${p}`);
+    await expect(page.getByRole("table", { name: "Affectations, page affichée" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Nouvelle remise" })).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }
 });
 
 test("Sorties : déclarer un départ dans la feuille, puis clôturer le parcours sans matériel", async ({ page }) => {
@@ -132,6 +140,9 @@ test("Parcours d'arrivée : en-tête, frise et matériel demandé", async ({ pag
   await expect(page.locator(".k-surtitre .k-id")).toHaveText(u.matricule);
   const frise = page.getByRole("list", { name: "Avancement du parcours" });
   await expect(frise.locator("li[aria-current=step]")).toHaveCount(1);
+  // Detail de l'etape « Fiche créée » : le libelle du statut, pas son code.
+  await expect(frise.locator("li").first()).toContainText("Prévu");
+  await expect(frise).not.toContainText("prevu");
   await expect(page.getByText("Aucun besoin saisi pour ce salarié.")).toBeVisible();
 });
 

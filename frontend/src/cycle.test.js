@@ -25,8 +25,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  avancementParcours, champsCharte, declarationSignature, descriptionMateriel, documentRemise, libelleBesoin, libelleCharte,
-  peutSigner, recapConstat, texteAvancement,
+  avancementParcours, champsCharte, declarationSignature, descriptionMateriel, documentRemise, etapesArrivee, libelleBesoin,
+  libelleCharte, peutSigner, recapConstat, salariePreselectionne, texteAvancement,
 } from "./cycle.js";
 import { statut } from "./statuts.js";
 
@@ -85,6 +85,37 @@ test("déclaration signée : restitution, remise, accès et charte", () => {
     + " et j'accepte la charte informatique ci-dessus.");
   assert.equal(declarationSignature(false, { acces_remise: { liste: [] } }),
     "Je reconnais avoir reçu le matériel ci-dessus et avoir pris connaissance des accès applicatifs qui m'ont été accordés.");
+});
+
+test("lien ?user= de la page Remises : un entier, parmi les salariés visibles, sinon ignoré", () => {
+  const visibles = [{ id: 4, nom: "Fictif" }, { id: 12, nom: "Exemple" }];
+  assert.equal(salariePreselectionne("12", visibles), "12");
+  assert.equal(salariePreselectionne("4", visibles), "4");
+  // Hors de la portee de l'appelant (absent de GET /users) : ignore.
+  assert.equal(salariePreselectionne("99", visibles), null);
+  // Pas un entier positif ecrit simplement : ignore, meme si la conversion retrouverait un salarie visible.
+  for (const p of ["", "abc", "4.0", "04", " 4", "4 ", "-4", "0", "1e1", "0x4", "4;12", "12345678901234567"]) {
+    assert.equal(salariePreselectionne(p, visibles), null, p);
+  }
+  assert.equal(salariePreselectionne(null, visibles), null);
+  assert.equal(salariePreselectionne(undefined, visibles), null);
+  assert.equal(salariePreselectionne("4", null), null);
+  assert.equal(salariePreselectionne("4", []), null);
+});
+
+test("parcours d'arrivée : l'étape « Fiche créée » montre le libellé du statut, pas son code", () => {
+  const etapes = [
+    { cle: "fiche", titre: "Fiche créée", etat: "fait", detail: "prevu" },
+    { cle: "besoins", titre: "Besoins saisis", etat: "a_faire", detail: "Aucun besoin saisi" },
+  ];
+  const affichees = etapesArrivee(etapes);
+  assert.equal(affichees[0].detail, "Prévu");
+  assert.equal(affichees[1], etapes[1]);
+  assert.equal(etapes[0].detail, "prevu", "les données reçues ne sont pas modifiées");
+  assert.equal(etapesArrivee([{ cle: "fiche", detail: "actif" }])[0].detail, "Actif");
+  assert.equal(etapesArrivee([{ cle: "fiche", detail: "en_depart" }])[0].detail, "En départ");
+  assert.equal(etapesArrivee([{ cle: "fiche", detail: "inconnu" }])[0].detail, "inconnu");
+  assert.deepEqual(etapesArrivee(null), []);
 });
 
 test("constat de non-restitution : récapitulatif selon la sélection", () => {

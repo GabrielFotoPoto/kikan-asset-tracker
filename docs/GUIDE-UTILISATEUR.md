@@ -174,7 +174,7 @@ Page **Matériel** : le bouton **Ajouter du matériel…**, en haut à droite, o
 
 ### 5.4 Remettre du matériel (informatique)
 
-Page **Remises**, bouton **Nouvelle remise…** en haut à droite : le formulaire s'ouvre dans une **feuille** au-dessus de la liste (Ctrl Entrée crée l'affectation, Échap ferme sans rien créer). Le bouton *Remettre le matériel* de la page **Besoins** ouvre la même feuille, le salarié déjà choisi.
+Page **Remises**, bouton **Nouvelle remise…** en haut à droite : le formulaire s'ouvre dans une **feuille** au-dessus de la liste (Ctrl Entrée crée l'affectation, Échap ferme sans rien créer). Le bouton *Remettre le matériel* de la page **Besoins** et le bouton *Ouvrir la remise* de la prochaine action d'un **parcours d'arrivée** ouvrent la même feuille, le salarié déjà choisi. Si le lien désigne un salarié hors de votre périmètre, ou s'il est mal formé, la page s'ouvre simplement, sans feuille ni message.
 
 ![Page Remises](captures/guide-remises.png)
 
