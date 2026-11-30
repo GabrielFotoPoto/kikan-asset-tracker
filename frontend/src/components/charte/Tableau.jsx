@@ -19,11 +19,24 @@
 
 import { useEffect, useRef, useState } from "react";
 import { actionListe, lettresActives, rangSuivant, surChangementLettres } from "../../raccourcis.js";
+import ThTri from "../ThTri.jsx";
 
-// Tableau de la charte (legende attendue : elle nomme le tableau et sa zone de defilement). colonnes : [{ cle, titre, rendu?(ligne), classe? }]. Avec onOuvrir, la liste devient navigable
-// au clavier : une seule ligne dans l'ordre de tabulation (tabindex mobile), fleches, Debut, Fin, Entree pour ouvrir, et
-// J / K / E / R (suivante, precedente, modifier, actualiser) quand la liste a le focus et que les lettres sont actives.
-export default function Tableau({ legende, colonnes, lignes, cleLigne = (l) => l.id, onOuvrir, onModifier, onActualiser, vide = "Aucune ligne." }) {
+// Un clic sur une commande d'une cellule (case, bouton, lien) garde son effet et n'ouvre pas la ligne.
+const COMMANDE = "input, button, a, select, textarea, label";
+
+// Tableau de la charte (legende attendue : elle nomme le tableau et sa zone de defilement ; legendeMasquee la reserve aux
+// lecteurs d'ecran quand un titre visible la precede deja).
+// colonnes : [{ cle, titre, rendu?(ligne), classe?, triable? }]. Options :
+// - onOuvrir : liste navigable au clavier (tabindex mobile, fleches, Debut, Fin, Entree pour ouvrir, J / K / E / R quand
+//   la liste a le focus et que les lettres sont actives) ;
+// - tri { tri, sens, onTri } : en-tetes triables (bouton et aria-sort) pour les colonnes triable ;
+// - selection { choisis (Set d'ids), basculer(ligne), cocherTout(valeur), libelle(ligne) } : colonne de cases a cocher ;
+// - ligneActive : id de la ligne ouverte dans un panneau (mise en relief et aria-current) ; idLigne(ligne) : id du <tr> ;
+// - empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant chaque valeur), sans defilement lateral.
+export default function Tableau({
+  legende, colonnes, lignes, cleLigne = (l) => l.id, onOuvrir, onModifier, onActualiser, vide = "Aucune ligne.",
+  tri, selection, ligneActive, idLigne, empilable = false, legendeMasquee = false,
+}) {
   const navigable = typeof onOuvrir === "function";
   const [rang, setRang] = useState(0);
   const [lettres, setLettres] = useState(lettresActives);
@@ -46,23 +59,57 @@ export default function Tableau({ legende, colonnes, lignes, cleLigne = (l) => l
     }
     e.preventDefault();
   };
+  const surClic = (e, l, i) => {
+    if (e.target.closest(COMMANDE)) return;
+    setRang(i);
+    onOuvrir(l);
+  };
 
   if (!lignes.length) return <p className="muted">{vide}</p>;
+  const toutCoche = selection && lignes.every((l) => selection.choisis.has(cleLigne(l)));
+  const classes = ["k-tableau", empilable && "k-empilable"].filter(Boolean).join(" ");
   return (
     <div className="k-defile" {...(navigable || !legende ? {} : { tabIndex: 0, role: "region", "aria-label": legende })}>
-      <table className="k-tableau">
-        <caption className={legende ? undefined : "visually-hidden"}>{legende}</caption>
+      <table className={classes}>
+        <caption className={legende && !legendeMasquee ? undefined : "visually-hidden"}>{legende}</caption>
         <thead>
-          <tr>{colonnes.map((c) => <th key={c.cle} scope="col" className={c.classe}>{c.titre}</th>)}</tr>
+          <tr>
+            {selection && (
+              <th scope="col" className="k-col-case">
+                <input type="checkbox" className="k-coche" aria-label="Sélectionner les lignes de la page" checked={toutCoche}
+                       onChange={() => selection.cocherTout(!toutCoche)} />
+              </th>
+            )}
+            {colonnes.map((c) => (tri && c.triable
+              ? <ThTri key={c.cle} cle={c.cle} tri={tri.tri} sens={tri.sens} onTri={tri.onTri}>{c.titre}</ThTri>
+              : <th key={c.cle} scope="col" className={c.classe}>{c.titre}</th>))}
+          </tr>
         </thead>
         <tbody ref={corps} onKeyDown={navigable ? surTouche : undefined}>
-          {lignes.map((l, i) => (
-            <tr key={cleLigne(l)} tabIndex={navigable ? (i === rang ? 0 : -1) : undefined}
-                onFocus={navigable ? () => setRang(i) : undefined}
-                onClick={navigable ? () => { setRang(i); onOuvrir(l); } : undefined}>
-              {colonnes.map((c) => <td key={c.cle} className={c.classe}>{c.rendu ? c.rendu(l) : l[c.cle]}</td>)}
-            </tr>
-          ))}
+          {lignes.map((l, i) => {
+            const cle = cleLigne(l);
+            const active = ligneActive !== undefined && ligneActive === cle;
+            return (
+              <tr key={cle} id={idLigne ? idLigne(l) : undefined} className={active ? "k-ligne-active" : undefined}
+                  aria-current={active ? "true" : undefined}
+                  tabIndex={navigable ? (i === rang ? 0 : -1) : undefined}
+                  onFocus={navigable ? (e) => { if (e.target === e.currentTarget) setRang(i); } : undefined}
+                  onClick={navigable ? (e) => surClic(e, l, i) : undefined}>
+                {selection && (
+                  <td className="k-col-case">
+                    <input type="checkbox" className="k-coche" aria-label={`Sélectionner ${selection.libelle(l)}`}
+                           checked={selection.choisis.has(cle)} onChange={() => selection.basculer(l)} />
+                  </td>
+                )}
+                {colonnes.map((c) => (
+                  <td key={c.cle} className={c.classe} data-titre={empilable ? c.titre : undefined}>
+                    {/* Empilable : une seule boite de valeur, pour que le titre de colonne et la valeur forment deux colonnes. */}
+                    {empilable ? <div className="k-valeur">{c.rendu ? c.rendu(l) : l[c.cle]}</div> : (c.rendu ? c.rendu(l) : l[c.cle])}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

@@ -22,36 +22,47 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
-import ConfirmButton from "../components/ConfirmButton.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback, useNotify } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading } from "../components/State.jsx";
-import ThTri from "../components/ThTri.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import PanneauDetail from "../components/charte/PanneauDetail.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { formaterDate } from "../format.js";
 import { messageMateriel } from "../materiel.js";
+import { choixStatutMateriel, identifiantMateriel, mentionRetour, nomMateriel, statutFige } from "../parc.js";
+import { codesStatut, statut } from "../statuts.js";
 import { fold, paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
-const FILTRES = ["stock", "affecte", "rendu", "reforme", "non_restitue"];
-// Les statuts affecte et rendu viennent de la remise et de la restitution, jamais d'une saisie manuelle.
-const SAISISSABLES = ["stock", "reforme"];
 const DATES = ["date_achat", "fin_garantie", "echeance_renouvellement"];
 const TEXTES = ["identifiant_interne", "type", "marque", "modele", "numero_serie", "notes"];
 // Colonnes triables, dans l'ordre du tableau. Sans tri choisi : les derniers ajoutes d'abord (id decroissant).
 const COLONNES = [
   ["identifiant_interne", "Id interne"], ["type", "Type"], ["marque", "Marque"],
-  ["modele", "Modèle"], ["numero_serie", "N série"], ["statut", "Statut"],
+  ["modele", "Modèle"], ["numero_serie", "N° de série"], ["statut", "Statut"],
 ];
-const empty = {
+const VIDE = {
   identifiant_interne: "", type: "", marque: "", modele: "", numero_serie: "",
   date_achat: "", fin_garantie: "", echeance_renouvellement: "", statut: "stock", entite_id: "", notes: "",
 };
+const ROUTES_LOT = { suppression: "/assets/suppression-lot", reforme: "/assets/reforme-lot" };
+const LOT_MAX = 500;
+const libelleStatut = (code) => statut("materiel", code).libelle;
 
+// Materiel : liste filtree et triee (filtres dans l'adresse, lien partageable), inspecteur a la demande (panneau de detail),
+// ajout et modification dans une feuille, actions en lot avec apercu. ?asset=ID (etiquettes QR) ouvre l'inspecteur.
 export default function Assets() {
   const { user } = useAuth();
   const writable = canWrite(user.role, "materiel");
   const notify = useNotify();
-  // Les filtres vivent dans l'adresse : un lien copie retrouve la meme vue ; ?asset=ID ouvre un actif (lien des etiquettes QR).
+  const confirm = useConfirm();
+  const demanderSuppression = useDialogueSuppression();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") || "";
   const filtre = params.get("statut") || "";
@@ -66,46 +77,44 @@ export default function Assets() {
   const [items, setItems] = useState(null);
   const [entites, setEntites] = useState([]);
   const [types, setTypes] = useState([]);
-  const [form, setForm] = useState(empty);
-  const [editing, setEditing] = useState(null);
+  const [retours, setRetours] = useState({});
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
+  const [detailId, setDetailId] = useState(null);     // materiel ouvert dans l'inspecteur
+  const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [editing, setEditing] = useState(null);       // materiel en modification dans la feuille (null : ajout)
+  const [form, setForm] = useState(VIDE);
+  const [errFeuille, setErrFeuille] = useState(null);
+  const titreListe = useRef(null);
 
   const load = () => api.get("/assets").then(setItems).catch((e) => setErr(errorText(e)));
-  useEffect(() => { api.get("/entites").then(setEntites); }, []);
-  useEffect(() => { load(); }, []);
+  useEffect(() => { api.get("/entites").then(setEntites).catch(() => {}); load(); }, []);
   useEffect(() => { api.get("/assets/catalogue/types").then(setTypes).catch(() => {}); }, [items]);
-  // Retours en stock : materiels deja remis puis restitues, remis en stock (id -> date du dernier retour). Calcule par le serveur.
-  const [retours, setRetours] = useState({});
+  // Retours en stock : materiels deja remis puis restitues (id -> date du dernier retour), calcules par le serveur.
   useEffect(() => {
     api.get("/assets/retours-stock").then((r) => setRetours(Object.fromEntries(r.map((x) => [x.asset_id, x.retour_le])))).catch(() => {});
   }, [items]);
 
-  const lockedStatus = editing && (editing.statut === "affecte" || editing.statut === "non_restitue");
-  const options = editing && editing.statut === "rendu" ? ["rendu", ...SAISISSABLES] : SAISISSABLES;
+  const detail = items?.find((a) => a.id === detailId) || null;
+  const nomEntite = (id) => entites.find((e) => e.id === id)?.nom || "-";
 
-  const startEdit = (a) => {
-    setEditing(a);
-    const f = { ...empty, statut: a.statut, entite_id: a.entite_id ?? "" };
+  // ---- Feuille d'ajout et de modification ----
+  const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
+  const ouvrirModification = (a) => {
+    const f = { ...VIDE, statut: a.statut, entite_id: a.entite_id ?? "" };
     for (const k of [...TEXTES, ...DATES]) f[k] = a[k] || "";
-    setForm(f);
-    setErr(null); setMsg(null);
-    // Le focus suit le defilement : au clavier, on arrive sur le premier champ du formulaire au lieu de rester sur la ligne du tableau.
-    requestAnimationFrame(() => {
-      const premier = document.getElementById("materiel-type");
-      premier?.scrollIntoView({ block: "center" });
-      premier?.focus();
-    });
+    setEditing(a); setForm(f); setErrFeuille(null); setFeuilleOuverte(true);
   };
-  const cancel = () => { setEditing(null); setForm(empty); setErr(null); };
+  const fermerFeuille = () => { setFeuilleOuverte(false); setErrFeuille(null); };
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
-  const submit = async (e) => {
+  const enregistrer = async (e) => {
     e.preventDefault();
-    setErr(null); setMsg(null);
+    setErrFeuille(null); setErr(null); setMsg(null);
     const manque = messageMateriel({ ...form, id_externe: editing?.id_externe });
     if (manque) {
-      setErr(manque);
-      // Premier champ manquant dans l'ordre du formulaire : le type, sinon l'id interne (ou, a defaut, le numero de serie).
+      setErrFeuille(manque);
+      // Premier champ manquant dans l'ordre du formulaire : le type, sinon l'id interne.
       document.getElementById(form.type.trim() ? "materiel-id-interne" : "materiel-type")?.focus();
       return;
     }
@@ -114,40 +123,39 @@ export default function Assets() {
     // Champs non affiches dans le formulaire : conserves tels quels a la modification.
     if (editing) { payload.source = editing.source; payload.id_externe = editing.id_externe; }
     try {
-      if (editing) {
-        await api.put(`/assets/${editing.id}`, payload);
-        setMsg("Matériel modifié.");
-      } else {
-        await api.post("/assets", payload);
-        setMsg("Matériel ajouté.");
-      }
-      cancel();
+      if (editing) await api.put(`/assets/${editing.id}`, payload);
+      else await api.post("/assets", payload);
+      setMsg(editing ? "Matériel modifié." : "Matériel ajouté.");
+      fermerFeuille();
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); }
   };
 
-  const remove = async (a) => {
+  // ---- Suppression d'un materiel (inspecteur) ----
+  const supprimer = async (a) => {
     setErr(null); setMsg(null);
+    const ok = await demanderSuppression({
+      quoi: "ce matériel",
+      elements: [{ cle: a.id, libelle: `${a.type || "Matériel"} ${nomMateriel(a)}`, detail: identifiantMateriel(a) }],
+      consequence: "Cette suppression est définitive. Un matériel déjà remis n'est jamais supprimé : passez-le au statut Réformé.",
+    });
+    if (!ok) return;
     try {
       await api.del(`/assets/${a.id}`);
       setMsg("Matériel supprimé.");
-      if (editing && editing.id === a.id) cancel();
-      load();
+      setDetailId(null);
+      await load();
+      // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-
-  // Selection multiple (informatique) : portee sur toute la liste filtree, pas seulement la page affichee.
-  // La suppression passe toujours par un apercu (simulation) qui liste ce qui serait supprime ou refuse.
+  // ---- Selection multiple (informatique) : portee sur toute la liste filtree, pas seulement la page affichee ----
+  // La suppression et la mise au rebut passent toujours par un apercu (simulation) affiche dans la fenetre de confirmation.
   const [sel, setSel] = useState(() => new Set());
   const [lotBusy, setLotBusy] = useState(false);
-  const confirm = useConfirm();
-  const basculer = (id) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const basculer = (a) => setSel((cur) => { const n = new Set(cur); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); return n; });
   const cocher = (liste, valeur) => setSel((cur) => { const n = new Set(cur); liste.forEach((a) => (valeur ? n.add(a.id) : n.delete(a.id))); return n; });
-  // action : "suppression" ou "reforme" (mise au rebut) ; les deux passent par un apercu (simulation) affiche dans la
-  // fenetre de confirmation commune (focus piege, Echap, focus rendu au declencheur) avant d'agir.
-  const ROUTES_LOT = { suppression: "/assets/suppression-lot", reforme: "/assets/reforme-lot" };
   const lancerLot = async (action) => {
     setErr(null); setMsg(null); setLotBusy(true);
     try {
@@ -155,17 +163,18 @@ export default function Assets() {
       const ok = action === "reforme" ? apercu.reformes : apercu.supprimes;
       const verbe = action === "reforme" ? "réformer" : "supprimer";
       if (ok.length === 0) {
-        setErr(`Aucun matériel à ${verbe} : ${apercu.refuses.map((x) => `${x.identifiant || `n ${x.id}`} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        setErr(`Aucun matériel à ${verbe} : ${apercu.refuses.map((x) => `${x.identifiant || `n° ${x.id}`} (${x.raison})`).slice(0, 5).join(" ; ")}`);
         return;
       }
       const valide = await confirm({
         title: `${action === "reforme" ? "Réformer" : "Supprimer"} ${ok.length} matériel(s) ?`,
         message: action === "reforme"
-          ? "Le matériel passe au statut réformé et sort des prévisions et des rappels ; son historique de remise est conservé. Un matériel actuellement remis est refusé."
-          : "Cette suppression est définitive. Un matériel déjà remis n'est jamais supprimé : passez-le au statut réformé.",
+          ? "Le matériel passe au statut Réformé et sort des prévisions et des rappels ; son historique de remise est conservé. Un matériel actuellement remis est refusé."
+          : "Cette suppression est définitive. Un matériel déjà remis n'est jamais supprimé : passez-le au statut Réformé.",
         details: <ApercuLot apercu={apercu} />,
         confirmLabel: `Confirmer : ${verbe} ${ok.length} matériel(s)`,
         danger: true,
+        requireText: action === "suppression" ? "SUPPRIMER" : undefined,  // suppression de masse : mot a taper (charte)
       });
       if (!valide) return;
       const r = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: false });
@@ -175,7 +184,7 @@ export default function Assets() {
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
 
-
+  // ---- Recherche et filtres ----
   // La saisie reste dans un etat local (sinon la valeur du champ suit l'adresse avec du retard et perd des lettres)
   // et gagne l'adresse apres 250 ms ; l'adresse ne reecrase la saisie que si elle change de l'exterieur.
   const [saisie, setSaisie] = useState(q);
@@ -194,7 +203,7 @@ export default function Assets() {
     if (cle === "type") setParam("typesauf", "");
     setParam(cle, "");
   };
-  const clearFilters = () => {
+  const effacerFiltres = () => {
     poussee.current = ""; setSaisie("");
     setParams((prev) => {
       const p = new URLSearchParams(prev);
@@ -202,7 +211,7 @@ export default function Assets() {
       return p;
     }, { replace: true });
   };
-  const copyLink = () => navigator.clipboard?.writeText(window.location.href)
+  const copierLien = () => navigator.clipboard?.writeText(window.location.href)
     .then(() => notify.ok("Lien copié."))
     .catch(() => notify.err("Copie impossible : copiez l'adresse dans la barre du navigateur."));
 
@@ -226,27 +235,16 @@ export default function Assets() {
   const triees = useMemo(() => (tri ? trier(visibles, tri, sens) : trier(visibles, "id", "desc")), [visibles, tri, sens]);
   const pag = useMemo(() => paginer(triees, page, taille), [triees, page, taille]);
   const selNb = sel.size;
-  const pageToute = writable && pag.tranche.length > 0 && pag.tranche.every((a) => sel.has(a.id));
   const filtreToute = triees.length > 0 && triees.every((a) => sel.has(a.id));
   const chips = [
     saisie.trim() && { cle: "q", texte: `Recherche : ${saisie.trim()}` },
-    filtre && { cle: "statut", texte: `Statut : ${filtre}` },
+    filtre && { cle: "statut", texte: `Statut : ${libelleStatut(filtre)}` },
     filtreType && { cle: "type", texte: `Type : ${filtreTypeSauf ? "tous sauf " : ""}${filtreType}` },
     filtreRetour && { cle: "retour", texte: "Retours en stock" },
     filtreEntite && { cle: "entite", texte: `Entité : ${entites.find((e) => String(e.id) === filtreEntite)?.nom || filtreEntite}` },
   ].filter(Boolean);
 
-  // Actions d'une ligne : memes boutons dans le tableau et dans les cartes.
-  const actionsDe = (a) => (
-    <div className="row">
-      <button className="ghost" onClick={() => startEdit(a)}>Modifier</button>
-      {a.statut === "affecte" && <Link to={`/renouveler?asset=${a.id}`} className="ghost" style={{ padding: "6px 10px" }}>Renouveler</Link>}
-      {a.statut !== "non_restitue" && <ConfirmButton onConfirm={() => remove(a)}>Supprimer</ConfirmButton>}
-    </div>
-  );
-
-  // Lien profond ?asset=ID : un compte qui peut ecrire ouvre l'actif en modification, les autres le voient repere dans la liste.
-  // Avec la pagination, l'actif vise peut etre sur une autre page : on affiche d'abord la page qui le contient.
+  // Lien profond ?asset=ID : ouvre l'inspecteur et affiche la page qui contient le materiel (pagination).
   const cibleTraitee = useRef(false);
   const adefiler = useRef(null);
   useEffect(() => {
@@ -254,10 +252,10 @@ export default function Assets() {
     cibleTraitee.current = true;
     const a = items.find((x) => x.id === idCible);
     if (!a) { setErr("Ce matériel n'existe pas ou n'est pas dans votre périmètre."); return; }
-    if (writable) { startEdit(a); return; }
     const rang = triees.findIndex((x) => x.id === a.id);
     if (rang >= 0) setParam("page", String(Math.floor(rang / taille) + 1));
     adefiler.current = a.id;
+    setDetailId(a.id);
   }, [idCible, items]);
   useEffect(() => {
     if (adefiler.current === null) return;
@@ -267,199 +265,225 @@ export default function Assets() {
     requestAnimationFrame(() => ligne.scrollIntoView({ block: "center" }));
   }, [pag.page, items]);
 
+  const colonnes = [
+    { cle: "identifiant_interne", titre: "Id interne", triable: true, rendu: (a) => (a.identifiant_interne ? <span className="k-id">{a.identifiant_interne}</span> : "-") },
+    { cle: "type", titre: "Type", triable: true, rendu: (a) => a.type || "-" },
+    { cle: "marque", titre: "Marque", triable: true, rendu: (a) => a.marque || "-" },
+    { cle: "modele", titre: "Modèle", triable: true, rendu: (a) => a.modele || "-" },
+    { cle: "numero_serie", titre: "N° de série", triable: true, rendu: (a) => (a.numero_serie ? <span className="k-id">{a.numero_serie}</span> : "-") },
+    {
+      cle: "statut", titre: "Statut", triable: true, rendu: (a) => (
+        <span className="k-badges">
+          <BadgeStatut domaine="materiel" code={a.statut} />
+          {retours[a.id] && <BadgeStatut>{mentionRetour(retours[a.id])}</BadgeStatut>}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+      <div className="k-entete-page">
         <h1>Matériel</h1>
-        {user.role === "informatique" && <Link to="/import" style={{ fontSize: "0.9em" }}>Importer un fichier</Link>}
+        <div className="k-rangee">
+          {user.role === "informatique" && <Link to="/import" className="k-btn k-btn-secondaire">Importer un fichier</Link>}
+          {writable && <Bouton variante="principal" onClick={ouvrirAjout}>Ajouter du matériel…</Bouton>}
+        </div>
       </div>
       <Feedback err={err} msg={msg} />
-      {writable && (
-      <div className="card">
-        <h2>{editing ? `Modifier : ${editing.type || "matériel"} ${editing.numero_serie || editing.identifiant_interne || ""}` : "Ajouter"}</h2>
-        <p className="muted" id="materiel-obligatoire">Obligatoire : le type, et le numéro de série ou l'id interne.</p>
-        <form className="grid" onSubmit={submit} aria-describedby="materiel-obligatoire">
-          <div className="champ">
-            <label htmlFor="materiel-type">Type</label>
-            <Autocomplete id="materiel-type" required value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
-                          onChange={(v) => setForm({ ...form, type: v })} />
-          </div>
-          <label>Id interne<input id="materiel-id-interne" value={form.identifiant_interne} onChange={set("identifiant_interne")} /></label>
-          <label>N de série<input id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} /></label>
-          <div className="champ">
-            <label htmlFor="materiel-marque">Marque</label>
-            <Autocomplete id="materiel-marque" value={form.marque} nouveau="Nouvelle marque"
-                          fetcher={(q) => api.get(`/assets/catalogue/marques?detail=true&q=${encodeURIComponent(q)}`)}
-                          onChange={(v) => setForm({ ...form, marque: v })} />
-          </div>
-          <div className="champ">
-            <label htmlFor="materiel-modele">Modèle</label>
-            <Autocomplete id="materiel-modele" value={form.modele} nouveau="Nouveau modèle"
-                          placeholder={form.marque ? "Modèles de cette marque" : "Choisissez d'abord la marque"}
-                          fetcher={(q) => api.get(`/assets/catalogue/modeles?detail=true&marque=${encodeURIComponent(form.marque || "")}&type=${encodeURIComponent(form.type || "")}&q=${encodeURIComponent(q)}`)}
-                          onChange={(v) => setForm({ ...form, modele: v })} />
-          </div>
-          <label>Statut
-            <select value={form.statut} disabled={lockedStatus} onChange={set("statut")}>
-              {lockedStatus ? <option value={form.statut}>{form.statut}</option> : options.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-          <label>Date d'achat<input type="date" value={form.date_achat} onChange={set("date_achat")} /></label>
-          <label>Fin de garantie<input type="date" value={form.fin_garantie} onChange={set("fin_garantie")} /></label>
-          <label>Échéance renouvellement<input type="date" value={form.echeance_renouvellement} onChange={set("echeance_renouvellement")} /></label>
-          <label>Filiale / entité
-            <select value={form.entite_id} onChange={set("entite_id")}>
-              <option value="">-</option>
-              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-            </select>
-          </label>
-          <label>Notes<input value={form.notes} onChange={set("notes")} /></label>
-          <div className="row" style={{ alignSelf: "end" }}>
-            <button type="submit">{editing ? "Enregistrer" : "Ajouter"}</button>
-            {editing && <button type="button" className="ghost" onClick={cancel}>Annuler</button>}
-          </div>
-        </form>
-        {lockedStatus && (
-          <p className="muted">
-            {editing?.statut === "non_restitue"
-              ? "Ce matériel est déclaré non restitué : son statut est figé."
-              : "Ce matériel est affecté : il se libère par la restitution du salarié (page Sorties)."}
-          </p>
-        )}
-      </div>
-      )}
-      <div className="card">
-        <div className="filtres">
-          <label>Recherche
-            <input type="search" value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder="N de série, marque, modèle, id interne" />
-          </label>
-          <label>Statut
-            <select value={filtre} onChange={(e) => setParam("statut", e.target.value)}>
-              <option value="">tous</option>
-              {FILTRES.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-          <div className="champ">
-            <label htmlFor="filtre-type">Type</label>
-            <select id="filtre-type" value={filtreType} onChange={(e) => setParam("type", e.target.value)}>
-              <option value="">tous</option>
+
+      <section className="card" aria-label="Recherche et filtres">
+        <div className="k-filtres">
+          <Champ libelle="Rechercher" type="search" value={saisie} onChange={(e) => setSaisie(e.target.value)}
+                 placeholder="N° de série, marque, modèle, id interne" className="k-filtre-large" />
+          <Champ libelle="Statut" element="select" value={filtre} onChange={(e) => setParam("statut", e.target.value)}>
+            <option value="">Tous</option>
+            {codesStatut("materiel").map((s) => <option key={s} value={s}>{libelleStatut(s)}</option>)}
+          </Champ>
+          <div className="k-champ">
+            <Champ libelle="Type" element="select" value={filtreType} onChange={(e) => setParam("type", e.target.value)}>
+              <option value="">Tous</option>
               {typesDispos.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <span className="row" style={{ gap: 6, alignItems: "center", marginTop: 4 }}>
-              <input type="checkbox" style={{ width: "auto" }} id="type-sauf" checked={filtreTypeSauf} disabled={!filtreType}
+            </Champ>
+            <label className="k-case">
+              <input type="checkbox" checked={filtreTypeSauf} disabled={!filtreType}
                      onChange={(e) => setParam("typesauf", e.target.checked ? "1" : "")} />
-              <label htmlFor="type-sauf" style={{ margin: 0 }}>Tous sauf ce type</label>
-            </span>
+              Tous sauf ce type
+            </label>
           </div>
-          <label>Filiale / entité
-            <select value={filtreEntite} onChange={(e) => setParam("entite", e.target.value)}>
-              <option value="">toutes</option>
-              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-            </select>
+          <Champ libelle="Filiale / entité" element="select" value={filtreEntite} onChange={(e) => setParam("entite", e.target.value)}>
+            <option value="">Toutes</option>
+            {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+          </Champ>
+          <label className="k-case k-filtre-case">
+            <input type="checkbox" checked={filtreRetour} onChange={(e) => setParam("retour", e.target.checked ? "1" : "")} />
+            Seulement les retours en stock ({Object.keys(retours).length})
           </label>
-          <div className="champ">
-            <span>Retours</span>
-            <span className="row" style={{ gap: 6, alignItems: "center", marginTop: 4 }}>
-              <input type="checkbox" style={{ width: "auto" }} id="filtre-retours" checked={filtreRetour}
-                     onChange={(e) => setParam("retour", e.target.checked ? "1" : "")} />
-              <label htmlFor="filtre-retours" style={{ margin: 0 }}>Seulement les retours en stock ({Object.keys(retours).length})</label>
-            </span>
-          </div>
         </div>
         {chips.length > 0 && (
-          <div className="row chips">
+          <div className="k-rangee k-puces">
             <span className="muted">Filtres actifs :</span>
             {chips.map((c) => (
-              <button key={c.cle} type="button" className="chip" aria-label={`Retirer le filtre ${c.texte}`} onClick={() => retirer(c.cle)}>
+              <Bouton key={c.cle} petit aria-label={`Retirer le filtre ${c.texte}`} onClick={() => retirer(c.cle)}>
                 {c.texte} <span aria-hidden="true">{"×"}</span>
-              </button>
+              </Bouton>
             ))}
-            <button type="button" className="ghost" onClick={clearFilters}>Tout effacer</button>
-            <button type="button" className="ghost" onClick={copyLink}>Copier le lien</button>
+            <Bouton variante="discret" onClick={effacerFiltres}>Tout effacer</Bouton>
+            <Bouton variante="discret" onClick={copierLien}>Copier le lien</Bouton>
           </div>
         )}
-        {items && <p className="muted" role="status"><strong>{visibles.length} résultat(s)</strong> sur {items.length} actif(s)</p>}
-        {writable && items && items.length > 0 && visibles.length > 0 && (
-          <div className="row" style={{ alignItems: "center", gap: 8 }}>
-            <button type="button" className="ghost" onClick={() => cocher(triees, !filtreToute)}>
-              {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} résultat(s)
-            </button>
-            {selNb > 0 && <>
-              <strong>{selNb} sélectionné(s)</strong>
-              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la sélection</button>
-              <button type="button" className="ghost" onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > 500}>Réformer la sélection...</button>
-              <button type="button" className="ghost" onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > 500}>Supprimer la sélection...</button>
-              {selNb > 500 && <span className="err" role="alert">500 matériels au plus par suppression.</span>}
-            </>}
+      </section>
+
+      <div className={detail ? "k-avec-panneau" : undefined}>
+        <section className="card" aria-labelledby="titre-liste-materiel">
+          <div className="k-entete-liste">
+            <h2 id="titre-liste-materiel" ref={titreListe} tabIndex={-1}>Liste du matériel</h2>
+            {items && <p className="muted" role="status"><strong>{visibles.length} résultat(s)</strong> sur {items.length} matériel(s)</p>}
           </div>
+          {writable && items && items.length > 0 && visibles.length > 0 && (
+            <div className="k-rangee k-barre-selection">
+              <Bouton petit onClick={() => cocher(triees, !filtreToute)}>
+                {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} résultat(s)
+              </Bouton>
+              {selNb > 0 && <>
+                <strong>{selNb} sélectionné(s)</strong>
+                <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
+                <Bouton petit onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > LOT_MAX}>Réformer la sélection…</Bouton>
+                <Bouton petit onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > LOT_MAX}>Supprimer la sélection…</Bouton>
+                {selNb > LOT_MAX && <span className="k-msg-erreur" role="alert">{`! ${LOT_MAX} matériels au plus par action en lot.`}</span>}
+              </>}
+            </div>
+          )}
+          {items === null ? <Loading label="Chargement du matériel" />
+            : items.length === 0 ? <Empty title="Aucun matériel enregistré" hint={writable ? "Ajoutez un équipement ou importez un fichier." : "Le matériel est saisi par l'informatique."} />
+            : visibles.length === 0 ? (
+              <Empty title="Aucun matériel ne correspond" hint="Vérifiez l'orthographe ou retirez un filtre.">
+                <Bouton onClick={effacerFiltres}>Effacer les filtres</Bouton>
+              </Empty>
+            ) : (
+              <>
+                <p className="muted">Entrée ou un clic ouvre le détail d'une ligne.</p>
+                {/* Sur petit ecran, les en-tetes de colonnes sont masques : le tri se choisit ici. */}
+                <div className="k-tri-mobile">
+                  <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
+                    <option value="">Derniers ajoutés</option>
+                    {COLONNES.map(([cle, libelle]) => <option key={cle} value={cle}>{libelle}</option>)}
+                  </Champ>
+                  {tri && (
+                    <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
+                      {sens === "asc" ? "▲ Croissant" : "▼ Décroissant"}
+                    </Bouton>
+                  )}
+                </div>
+                <Tableau legende="Matériel, page affichée" legendeMasquee colonnes={colonnes} lignes={pag.tranche} empilable
+                         tri={{ tri, sens, onTri: changerTri }} onOuvrir={(a) => setDetailId(a.id)}
+                         onModifier={writable ? ouvrirModification : undefined} onActualiser={load}
+                         ligneActive={detailId ?? undefined} idLigne={(a) => `actif-${a.id}`}
+                         selection={writable ? { choisis: sel, basculer, cocherTout: (v) => cocher(pag.tranche, v), libelle: identifiantMateriel } : undefined} />
+                <Pagination pag={pag} taille={taille} objet="matériel(s)" onTaille={changerTaille} onPage={changerPage} />
+              </>
+            )}
+        </section>
+        {detail && (
+          <Inspecteur key={detail.id} a={detail} retour={retours[detail.id]} entite={nomEntite(detail.entite_id)} writable={writable}
+                      onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer} />
         )}
-        {items === null ? <Loading label="Chargement du matériel" />
-          : items.length === 0 ? <Empty title="Aucun matériel enregistré" hint={writable ? "Ajoutez un équipement avec le formulaire ci-dessus ou importez un fichier." : "Le matériel est saisi par l'informatique."} />
-          : visibles.length === 0 ? (
-            <Empty title="Aucun matériel ne correspond" hint="Vérifiez l'orthographe ou retirez un filtre.">
-              <button type="button" className="ghost" onClick={clearFilters}>Effacer les filtres</button>
-            </Empty>
-          ) : (
-        <>
-        <div className="table-scroll vue-tableau">
-        <table>
-          <thead><tr>
-            {writable && <th><input type="checkbox" aria-label="Sélectionner les lignes de la page" checked={pageToute} onChange={() => cocher(pag.tranche, !pageToute)} /></th>}
-            {COLONNES.map(([cle, libelle]) => <ThTri key={cle} cle={cle} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
-            {writable && <th></th>}
-          </tr></thead>
-          <tbody>
-            {pag.tranche.map((a) => (
-              <tr key={a.id} id={`actif-${a.id}`} className={a.id === idCible ? "row-cible" : undefined} aria-current={a.id === idCible ? "true" : undefined}>
-                {writable && <td><input type="checkbox" aria-label={`Sélectionner ${a.identifiant_interne || a.numero_serie || a.id}`} checked={sel.has(a.id)} onChange={() => basculer(a.id)} /></td>}
-                <td>{a.identifiant_interne || "-"}</td>
-                <td>{a.type || "-"}</td>
-                <td>{a.marque || "-"}</td>
-                <td>{a.modele || "-"}</td>
-                <td>{a.numero_serie || "-"}</td>
-                <td><span className="badge">{a.statut}</span>{retours[a.id] && <span className="badge" title="Déjà remis puis restitué, de nouveau en stock">{" "}Déjà remis, retour du {String(retours[a.id]).slice(0, 10).split("-").reverse().join("/")}</span>}</td>
-                {writable && <td>{actionsDe(a)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-        {/* Meme liste en cartes sur petit ecran (le tableau est alors masque par le CSS). */}
-        <div className="tri-cartes">
-          <label>Trier par
-            <select value={tri} onChange={(e) => choisirTri(e.target.value)}>
-              <option value="">Derniers ajoutés</option>
-              {COLONNES.map(([cle, libelle]) => <option key={cle} value={cle}>{libelle}</option>)}
-            </select>
-          </label>
-          {tri && (
-            <button type="button" className="ghost" onClick={inverserSens}
-                    aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
-              {sens === "asc" ? "\u25B2 Croissant" : "\u25BC Décroissant"}
-            </button>
-          )}
-        </div>
-        <ul className="cartes">
-          {pag.tranche.map((a) => (
-            <li key={a.id} className={a.id === idCible ? "carte row-cible" : "carte"}>
-              {writable && <label style={{ display: "flex", flexDirection: "row", gap: 8, alignItems: "center" }}><input type="checkbox" style={{ width: "auto" }} checked={sel.has(a.id)} onChange={() => basculer(a.id)} /> Sélectionner</label>}
-              <div className="carte-tete">
-                <strong>{[a.marque, a.modele].filter(Boolean).join(" ") || a.type || "Matériel"}</strong>
-                <span className="badge">{a.statut}</span>
-              </div>
-              {retours[a.id] && <div className="muted">Déjà remis, retour du {String(retours[a.id]).slice(0, 10).split("-").reverse().join("/")}</div>}
-              <div className="muted">{[a.type, a.identifiant_interne].filter(Boolean).join(" - ")}</div>
-              {a.numero_serie && <code className="carte-serie">{a.numero_serie}</code>}
-              {writable && actionsDe(a)}
-            </li>
-          ))}
-        </ul>
-        <Pagination pag={pag} taille={taille} objet="matériel(s)" onTaille={changerTaille}
-                    onPage={changerPage} />
-        </>
-          )}
       </div>
+
+      {writable && (
+        <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille}
+                 titre={editing ? `Modifier ${editing.type || "le matériel"} ${identifiantMateriel(editing)}` : "Ajouter du matériel"}>
+          <FormulaireMateriel form={form} setForm={setForm} set={set} types={types} entites={entites} editing={editing}
+                              erreur={errFeuille} onSubmit={enregistrer} onAnnuler={fermerFeuille} />
+        </Feuille>
+      )}
     </div>
+  );
+}
+
+// Inspecteur d'un materiel : toutes ses informations et ses actions, a cote de la liste.
+function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onSupprimer }) {
+  return (
+    <PanneauDetail titre={nomMateriel(a)} onFermer={onFermer}>
+      <div className="k-badges">
+        <BadgeStatut domaine="materiel" code={a.statut} />
+        {retour && <BadgeStatut>{mentionRetour(retour)}</BadgeStatut>}
+      </div>
+      <dl className="k-liste-def">
+        <dt>Type</dt><dd>{a.type || "-"}</dd>
+        <dt>Id interne</dt><dd className="k-id">{a.identifiant_interne || "-"}</dd>
+        <dt>N° de série</dt><dd className="k-id">{a.numero_serie || "-"}</dd>
+        {writable && a.id_externe && <><dt>Id externe</dt><dd className="k-id">{a.id_externe}</dd></>}
+        <dt>Filiale / entité</dt><dd>{entite}</dd>
+        <dt>Date d'achat</dt><dd className="chiffres">{formaterDate(a.date_achat)}</dd>
+        <dt>Fin de garantie</dt><dd className="chiffres">{formaterDate(a.fin_garantie)}</dd>
+        <dt>Renouvellement</dt><dd className="chiffres">{formaterDate(a.echeance_renouvellement)}</dd>
+        {/* Notes libres (peuvent citer une personne) : montrees aux seuls comptes qui gerent le materiel (minimisation). */}
+        {writable && a.notes && <><dt>Notes</dt><dd>{a.notes}</dd></>}
+      </dl>
+      {statutFige(a.statut) && (
+        <p className="muted">
+          {a.statut === "non_restitue"
+            ? "Ce matériel est déclaré non restitué : son statut est figé."
+            : "Ce matériel est affecté : il se libère par la restitution du salarié (page Sorties)."}
+        </p>
+      )}
+      {writable && (
+        <div className="k-rangee">
+          <Bouton onClick={() => onModifier(a)}>Modifier…</Bouton>
+          {a.statut === "affecte" && <Link to={`/renouveler?asset=${a.id}`} className="k-btn k-btn-secondaire">Renouveler</Link>}
+          {a.statut !== "non_restitue" && <Bouton variante="danger" onClick={() => onSupprimer(a)}>Supprimer…</Bouton>}
+        </div>
+      )}
+    </PanneauDetail>
+  );
+}
+
+// Formulaire de la feuille : le type d'abord (premier champ, focus a l'ouverture), puis les identifiants.
+function FormulaireMateriel({ form, setForm, set, types, entites, editing, erreur, onSubmit, onAnnuler }) {
+  const fige = editing && statutFige(editing.statut);
+  const aideStatut = !fige ? undefined
+    : editing.statut === "non_restitue" ? "Déclaré non restitué : statut figé." : "Affecté : se libère par la restitution (page Sorties).";
+  return (
+    <form className="k-formulaire k-grille-form" onSubmit={onSubmit} aria-describedby="materiel-obligatoire">
+      <p className="k-aide k-pleine" id="materiel-obligatoire">Obligatoire : le type, et le numéro de série ou l'id interne.</p>
+      <div className="k-champ">
+        <label className="k-libelle" htmlFor="materiel-type">Type</label>
+        <Autocomplete className="k-saisie" id="materiel-type" required value={form.type} items={types} placeholder="PC portable, Smartphone..." nouveau="Nouveau type"
+                      onChange={(v) => setForm({ ...form, type: v })} />
+      </div>
+      <Champ libelle="Id interne" id="materiel-id-interne" value={form.identifiant_interne} onChange={set("identifiant_interne")} />
+      <Champ libelle="N° de série" id="materiel-serie" value={form.numero_serie} onChange={set("numero_serie")} />
+      <div className="k-champ">
+        <label className="k-libelle" htmlFor="materiel-marque">Marque</label>
+        <Autocomplete className="k-saisie" id="materiel-marque" value={form.marque} nouveau="Nouvelle marque"
+                      fetcher={(t) => api.get(`/assets/catalogue/marques?detail=true&q=${encodeURIComponent(t)}`)}
+                      onChange={(v) => setForm({ ...form, marque: v })} />
+      </div>
+      <div className="k-champ">
+        <label className="k-libelle" htmlFor="materiel-modele">Modèle</label>
+        <Autocomplete className="k-saisie" id="materiel-modele" value={form.modele} nouveau="Nouveau modèle"
+                      placeholder={form.marque ? "Modèles de cette marque" : "Choisissez d'abord la marque"}
+                      fetcher={(t) => api.get(`/assets/catalogue/modeles?detail=true&marque=${encodeURIComponent(form.marque || "")}&type=${encodeURIComponent(form.type || "")}&q=${encodeURIComponent(t)}`)}
+                      onChange={(v) => setForm({ ...form, modele: v })} />
+      </div>
+      <Champ libelle="Statut" element="select" value={form.statut} disabled={fige} onChange={set("statut")} aide={aideStatut}>
+        {choixStatutMateriel(editing ? editing.statut : null).map(([c, l]) => <option key={c} value={c}>{l}</option>)}
+      </Champ>
+      <Champ libelle="Date d'achat" type="date" value={form.date_achat} onChange={set("date_achat")} />
+      <Champ libelle="Fin de garantie" type="date" value={form.fin_garantie} onChange={set("fin_garantie")} />
+      <Champ libelle="Échéance de renouvellement" type="date" value={form.echeance_renouvellement} onChange={set("echeance_renouvellement")} />
+      <Champ libelle="Filiale / entité" element="select" value={form.entite_id} onChange={set("entite_id")}>
+        <option value="">-</option>
+        {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+      </Champ>
+      <Champ libelle="Notes" className="k-pleine" value={form.notes} onChange={set("notes")} />
+      {erreur && <p className="k-msg-erreur k-pleine" role="alert">{`! ${erreur}`}</p>}
+      <div className="k-rangee fin k-pleine">
+        <Bouton onClick={onAnnuler}>Annuler</Bouton>
+        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">{editing ? "Enregistrer" : "Ajouter"}</Bouton>
+      </div>
+    </form>
   );
 }
 
@@ -470,15 +494,15 @@ function ApercuLot({ apercu }) {
       {apercu.refuses.length > 0 && (
         <div>
           <strong>{apercu.refuses.length} refusé(s) :</strong>
-          <ul>{apercu.refuses.map((r) => <li key={r.id}>{r.identifiant ? `${r.identifiant} (n ${r.id})` : `n ${r.id}`} : {r.raison}</li>)}</ul>
+          <ul>{apercu.refuses.map((r) => <li key={r.id}>{r.identifiant ? <><span className="k-id">{r.identifiant}</span> (n° {r.id})</> : `n° ${r.id}`} : {r.raison}</li>)}</ul>
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Matériel concerné">
-          <table>
-            <thead><tr><th>Id interne</th><th>Type</th><th>Marque</th><th>Modèle</th><th>N série</th></tr></thead>
+        <div className="k-defile apercu-lot" tabIndex={0} role="region" aria-label="Matériel concerné">
+          <table className="k-tableau">
+            <thead><tr><th scope="col">Id interne</th><th scope="col">Type</th><th scope="col">Marque</th><th scope="col">Modèle</th><th scope="col">N° de série</th></tr></thead>
             <tbody>{apercu.apercu.map((a) => (
-              <tr key={a.id}><td>{a.identifiant || "-"}</td><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td>{a.numero_serie || "-"}</td></tr>
+              <tr key={a.id}><td className="k-id">{a.identifiant || "-"}</td><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td className="k-id">{a.numero_serie || "-"}</td></tr>
             ))}</tbody>
           </table>
         </div>

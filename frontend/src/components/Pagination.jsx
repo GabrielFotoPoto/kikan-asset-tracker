@@ -18,6 +18,7 @@
  */
 
 import { TAILLES, pagesAffichees } from "../tableau.js";
+import Bouton from "./charte/Bouton.jsx";
 
 // Barre de pagination d'une liste : plage affichee, nombre de lignes par page, precedent / numeros / suivant.
 // `pag` vient de paginer() (tableau.js) ; la page courante et la taille sont gardees par la page, dans l'adresse.
@@ -29,7 +30,7 @@ export default function Pagination({ pag, taille, onPage, onTaille, objet = "ré
         <strong>{pag.de}-{pag.a}</strong> sur {pag.total} {objet}
       </p>
       <label className="pagination-taille">Lignes par page
-        <select value={taille} onChange={(e) => onTaille(Number(e.target.value))}>
+        <select className="k-saisie" value={taille} onChange={(e) => onTaille(Number(e.target.value))}>
           {TAILLES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </label>
@@ -37,25 +38,24 @@ export default function Pagination({ pag, taille, onPage, onTaille, objet = "ré
         <nav aria-label="Pagination">
           <ul>
             <li>
-              <button type="button" className="ghost" disabled={pag.page <= 1} onClick={() => onPage(pag.page - 1)}>
-                <span aria-hidden="true">{"‹"} </span>Précédent
-              </button>
+              <Bouton petit disabled={pag.page <= 1} onClick={() => onPage(pag.page - 1)}>
+                <span aria-hidden="true">{"‹"}</span>Précédent
+              </Bouton>
             </li>
             {pagesAffichees(pag.page, pag.pages).map((n, i) => (
               <li key={`${n}-${i}`}>
                 {n === "…"
                   ? <span className="pagination-trou" aria-hidden="true">{n}</span>
                   : (
-                    <button type="button" className={n === pag.page ? undefined : "ghost"}
-                            aria-current={n === pag.page ? "page" : undefined}
-                            aria-label={`Page ${n}`} onClick={() => onPage(n)}>{n}</button>
+                    <Bouton petit aria-current={n === pag.page ? "page" : undefined}
+                            aria-label={`Page ${n}`} onClick={() => onPage(n)}>{n}</Bouton>
                   )}
               </li>
             ))}
             <li>
-              <button type="button" className="ghost" disabled={pag.page >= pag.pages} onClick={() => onPage(pag.page + 1)}>
-                Suivant<span aria-hidden="true"> {"›"}</span>
-              </button>
+              <Bouton petit disabled={pag.page >= pag.pages} onClick={() => onPage(pag.page + 1)}>
+                Suivant<span aria-hidden="true">{"›"}</span>
+              </Bouton>
             </li>
           </ul>
         </nav>

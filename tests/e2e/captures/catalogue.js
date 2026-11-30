@@ -150,6 +150,34 @@ export const CAPTURES = [
     },
   },
   { nom: "charte-tableau-de-bord-sombre", chemin: "/", theme: "dark", hauteur: 1296 },
+  // Domaine Parc (lot 5) : inspecteur d'un materiel, feuille d'ajout, report d'echeance, Materiel en sombre
+  {
+    nom: "parc-materiel-inspecteur", chemin: "/materiel", hauteur: 1100,
+    preparer: async (page) => {
+      await page.getByRole("table", { name: /Matériel, page affichée/ }).locator("tbody tr").first().click();
+      await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture du panneau
+    },
+  },
+  {
+    nom: "parc-materiel-feuille", chemin: "/materiel", hauteur: 1000,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Ajouter du matériel…" }).click();
+      await page.getByRole("dialog", { name: "Ajouter du matériel" }).waitFor();
+      await page.keyboard.press("Tab");  // quitte le champ Type : ferme sa liste de suggestions
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    nom: "parc-renouvellements-report", chemin: "/renouvellements", hauteur: 1000,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "12 mois" }).click();
+      await page.getByRole("button", { name: "Reporter…" }).first().click();
+      await page.getByRole("dialog", { name: /Reporter l'échéance/ }).waitFor();
+      await page.waitForTimeout(400);
+    },
+  },
+  { nom: "parc-materiel-sombre", chemin: "/materiel", theme: "dark", hauteur: 1100 },
   // Confirmation prouvee (lot 0c-2)
   { nom: "confirmation-carte", chemin: carteEnAttente, cadre: "contenu" },
   {

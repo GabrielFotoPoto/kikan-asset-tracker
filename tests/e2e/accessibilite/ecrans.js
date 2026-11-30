@@ -38,7 +38,7 @@ async function arriveePrevue(page) {
 // Toute la page est cochee : une seule ligne peut etre un materiel deja remis, refuse sans fenetre.
 async function apercuSuppressionLot(page) {
   await page.getByRole("checkbox", { name: "Sélectionner les lignes de la page" }).check();
-  await page.getByRole("button", { name: "Supprimer la sélection..." }).click();
+  await page.getByRole("button", { name: "Supprimer la sélection…" }).click();
   await page.getByRole("alertdialog").waitFor();
 }
 
@@ -88,6 +88,23 @@ async function panneauDepart(page) {
   const ligne = page.getByRole("table", { name: /Salariés en départ/ }).locator("tbody tr").first();
   await ligne.click();
   await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+}
+
+// Etats du domaine Parc (lot 5) : inspecteur d'un materiel, feuille d'ajout, feuille de report d'une echeance.
+async function inspecteurMateriel(page) {
+  await page.getByRole("table", { name: /Matériel, page affichée/ }).locator("tbody tr").first().click();
+  await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+}
+
+async function feuilleAjoutMateriel(page) {
+  await page.getByRole("button", { name: "Ajouter du matériel…" }).click();
+  await page.getByRole("dialog", { name: "Ajouter du matériel" }).waitFor();
+}
+
+async function feuilleReport(page) {
+  await page.getByRole("button", { name: "12 mois" }).click();
+  await page.getByRole("button", { name: "Reporter…" }).first().click();
+  await page.getByRole("dialog", { name: /Reporter l'échéance/ }).waitFor();
 }
 
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
@@ -146,4 +163,10 @@ export const ECRANS = [
   { nom: "charte-feuille-mot-de-passe", chemin: "/compte", preparer: feuilleMotDePasse },
   { nom: "charte-panneau-detail", chemin: "/", preparer: panneauDepart },
   { nom: "charte-mon-compte-320px", chemin: "/compte", largeur: 320 },
+  // Domaine Parc (lot 5)
+  { nom: "parc-materiel-inspecteur", chemin: "/materiel", preparer: inspecteurMateriel },
+  { nom: "parc-materiel-feuille-ajout", chemin: "/materiel", preparer: feuilleAjoutMateriel },
+  { nom: "parc-renouvellements-feuille-report", chemin: "/renouvellements", preparer: feuilleReport },
+  { nom: "parc-besoins-320px", chemin: "/besoins", largeur: 320 },
+  { nom: "parc-previsions-320px", chemin: "/previsions", largeur: 320 },
 ];

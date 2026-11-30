@@ -122,7 +122,7 @@ Depuis le **parcours d'arrivée** du salarié (bouton *Parcours* de la liste, ou
 (le bouton *Besoins* de la liste des salariés y mène aussi).
 
 - **Ajouter le besoin** : catégorie, gamme, quantité, date souhaitée (par défaut la date d'arrivée) et précisions facultatives.
-- **Modifier** et **Annuler** (en deux temps) restent possibles **tant que le besoin est en demande**. Dès que l'informatique l'a
+- **Modifier** et **Annuler le besoin…** (confirmé dans une fenêtre) restent possibles **tant que le besoin est en demande**. Dès que l'informatique l'a
   pris en charge (« en préparation »), il n'est plus modifiable par les RH : demandez la correction à l'informatique.
 - Vous ne voyez que les besoins des salariés de **votre périmètre** ; ni le compte informatique qui les traite, ni la remise qui les solde.
 
@@ -130,7 +130,7 @@ Depuis le **parcours d'arrivée** du salarié (bouton *Parcours* de la liste, ou
 
 ### 5.2 Suivre les besoins de matériel (informatique)
 
-Page **Besoins** (informatique ; lecture seule pour le rôle lecture ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **demande**, **en préparation**, **satisfait** (ou **annulé**). La **gamme** souhaitée figure sous le matériel.
+Page **Besoins** (informatique ; lecture seule pour le rôle lecture ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **Demande**, **En préparation**, **Satisfait** (ou **Annulé**), statut toujours écrit en toutes lettres dans sa pastille. La **gamme** souhaitée figure sous le matériel. Sur un écran étroit (téléphone), chaque besoin devient une carte.
 
 ![Besoins à traiter, avec la gamme souhaitée](captures/besoins-file-informatique.png)
 
@@ -141,16 +141,25 @@ Page **Besoins** (informatique ; lecture seule pour le rôle lecture ; pour les 
 
 ### 5.3 Ajouter du matériel (informatique)
 
-Page **Matériel** (ou **Importer un fichier** en haut à droite pour reprendre un parc existant).
+Page **Matériel** : le bouton **Ajouter du matériel…**, en haut à droite, ouvre une **feuille** (fenêtre qui monte du bas) avec le formulaire ; **Importer un fichier**, à côté, reprend un parc existant.
 
 ![Page Matériel](captures/guide-materiel.png)
+
+- **Consulter** : un clic sur une ligne, ou **Entrée** sur la ligne qui a le focus (flèches pour passer d'une ligne à l'autre), ouvre l'**inspecteur** à droite de la liste : toutes les informations du matériel et ses actions (**Modifier…**, **Renouveler** pour un matériel affecté, **Supprimer…**). **Échap** ou le bouton **×** le referme et rend le focus à la ligne. Le lien d'une étiquette QR (`?asset=`) ouvre directement l'inspecteur du matériel.
+- **Modifier…** ouvre la même feuille, déjà remplie ; **Ctrl Entrée** enregistre, **Échap** ferme sans enregistrer.
+- Le **statut** est toujours écrit en toutes lettres (*En stock*, *Affecté*, *Rendu*, *Réformé*, *Non restitué*), la couleur ne fait que le souligner ; l'identifiant interne et le numéro de série sont en chasse fixe, plus faciles à relire caractère par caractère.
+- Sur un écran étroit, chaque ligne devient une carte et le tri se choisit dans le menu **Trier par**.
+
+![Inspecteur d'un matériel](captures/parc-materiel-inspecteur.png)
+
+![Feuille d'ajout d'un matériel](captures/parc-materiel-feuille.png)
 
 - Les champs **Type**, **Marque** et **Modèle** proposent des suggestions pendant la saisie (insensibles à la casse et aux accents) ; une valeur nouvelle est acceptée.
 - Un matériel porte un **identifiant interne**, un **numéro de série**, des dates (achat, fin de garantie, **échéance de renouvellement**), un statut et une entité.
 - **Obligatoire** : le **type** (premier champ du formulaire), et le **numéro de série** ou l'**identifiant interne**. Un formulaire incomplet est refusé, à l'écran comme par le serveur, avec la liste de ce qui manque ; l'entité reste facultative. Les imports (fichier, GLPI, API `/v1`) gardent leurs propres règles.
 - L'identifiant interne et le numéro de série sont **uniques**, majuscules et minuscules confondues (une valeur vide n'est pas comparée). Il en va de même du **matricule** d'un salarié et du **code** d'une entité : un doublon est refusé avec un message clair, même si deux personnes saisissent la même valeur au même instant. Les champs texte ont une longueur maximale (par exemple 200 caractères pour un nom, 2 000 pour une note) ; un texte trop long est refusé.
 - Les statuts **affecté**, **rendu** et **non restitué** viennent des remises, restitutions et constats de départ : on ne les saisit pas directement. Un matériel qui a déjà été remis ne se supprime pas ; on le passe en **réformé** (un matériel non restitué ne peut être ni réaffecté ni réformé tant qu'il n'est pas retrouvé).
-- **Sélection multiple** : une case par ligne, *Cocher les N résultats* (jusqu'à 500) et le filtre de type *Tous sauf ce type*. *Supprimer la sélection* ouvre d'abord une fenêtre de confirmation avec le récapitulatif (ce qui serait supprimé, ce qui est refusé et pourquoi) ; *Réformer la sélection* fonctionne de la même façon.
+- **Sélection multiple** : une case par ligne, *Cocher les N résultats* (jusqu'à 500) et le filtre de type *Tous sauf ce type*. *Supprimer la sélection…* ouvre d'abord une fenêtre de confirmation avec le récapitulatif (ce qui serait supprimé, ce qui est refusé et pourquoi) ; *Réformer la sélection…* fonctionne de la même façon. La suppression d'un seul matériel (*Supprimer…* dans l'inspecteur) passe par la même fenêtre, le focus de départ sur *Annuler*.
 - **Retours en stock** : un matériel qui a déjà été remis, puis restitué et remis en stock, porte la pastille *Déjà remis, retour du …*. La case *Seulement les retours en stock*, dans la barre de filtres de la liste (visible par tous les rôles qui voient le matériel), les isole pour décider, matériel par matériel ou en lot, de les remettre en circulation ou de les réformer. Ce repérage est calculé à partir de l'historique des remises : il n'y a rien à saisir, et la pastille disparaît quand le matériel repart ou est réformé.
 
 ### 5.4 Remettre du matériel (informatique)
@@ -204,7 +213,7 @@ propres à une entité. Une application sans accès peut être supprimée ; sino
 L'informatique décide du renouvellement, **avant ou après l'échéance** : la date de renouvellement n'est qu'un repère (pages Renouvellements, section 6.4, et Prévisions ; rappels). Pour renouveler, un seul geste remet le nouveau
 matériel **et** récupère l'ancien, avec **un seul document signé**.
 
-1. Lancez l'opération depuis la page **Renouvellements** (bouton **Renouveler**), la page **Matériel** (bouton **Renouveler** sur un matériel affecté : le salarié est reconnu automatiquement) ou **Utilisateurs** (bouton **Renouveler** d'un salarié en poste).
+1. Lancez l'opération depuis la page **Renouvellements** (bouton **Renouveler**), la page **Matériel** (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement) ou **Utilisateurs** (bouton **Renouveler** d'un salarié en poste).
 2. À gauche, **cochez le matériel à récupérer** et choisissez son **devenir** : *Rendu* (à traiter ensuite), *Retour en stock* ou *À réformer*. À droite, **cochez le nouveau matériel** en stock (recherche par type, marque, modèle ou série).
 3. Au besoin : soldez les **besoins ouverts** du salarié, **joignez la charte** (case décochée par défaut : le salarié l'a déjà signée à son arrivée) et indiquez un **motif** (facultatif).
 
@@ -347,7 +356,7 @@ La page **Prévisions** répond à « combien faudra-t-il prévoir, et quand ? �
 
 1. **Choisir** l'entité (ses sous-entités sont comprises) et la période des échéances. Sans choix : du mois en cours aux 12 mois suivants.
 2. **Lire** le budget estimé, le nombre de matériels à renouveler, puis le détail par **mois**, **année**, **type** et **entité**.
-3. **Exporter** en CSV, Excel (les montants restent des nombres, additionnables) ou PDF.
+3. **Exporter** (boutons **CSV**, **Excel** et **PDF**) : dans Excel, les montants restent des nombres, additionnables.
 
 Le budget est la somme des **coûts de remplacement** des matériels dont l'échéance de renouvellement tombe dans la période (matériel réformé exclu). Ces coûts
 sont saisis par l'informatique dans **Paramétrage, Coûts de remplacement** : un montant par type, et si besoin une exception pour un modèle précis (marque et modèle).
@@ -371,12 +380,14 @@ Pour le rôle **informatique**, un second onglet **Tickets** regroupe des indica
 ### 6.4 Renouvellements (informatique)
 
 La page **Renouvellements** liste le matériel **en stock ou affecté** dont l'échéance de renouvellement est **dépassée** ou proche, avec son **détenteur** : un tableau de bord de décision pour l'informatique, qui est **seule à décider** du renouvellement. Choisissez un **horizon**
-(échéances dépassées seulement, 1, 3, 6 ou 12 mois) et, si besoin, une entité. La tuile **« Échéances de renouvellement dépassées »** du tableau de bord y mène.
+dans le contrôle segmenté (*Dépassées* seulement, *1 mois*, *3 mois*, *6 mois* ou *12 mois*) et, si besoin, une entité. La carte **« Échéances de renouvellement dépassées »** du tableau de bord y mène ; en haut de la page, trois chiffres clés (dépassées, ce mois-ci, à venir) résument l'horizon choisi. La pastille de chaque échéance dit l'écart en toutes lettres (*Dépassée de 12 j*, *Dans 40 j*).
 
 ![Page Renouvellements](captures/renouvellements.png)
 
 - **Renouveler** (matériel détenu) ouvre l'échange (section 5.7) : le nouveau matériel est remis et l'ancien récupéré en une seule opération, avec un seul document signé.
-- **Reporter** : l'échéance n'est qu'un repère. Vous pouvez la **repousser** (le matériel peut encore servir) ou l'**avancer**, avec une nouvelle date (aujourd'hui ou plus tard) et, si vous le souhaitez, un **motif**. *Aucun renouvellement prévu* supprime l'échéance.
+- **Reporter…** ouvre une feuille : l'échéance n'est qu'un repère. Vous pouvez la **repousser** (le matériel peut encore servir) ou l'**avancer**, avec une nouvelle date (aujourd'hui ou plus tard) et, si vous le souhaitez, un **motif** ; **Enregistrer** (ou Ctrl Entrée) valide, **Échap** ferme sans rien changer. *Aucun renouvellement prévu* supprime l'échéance.
+
+  ![Report d'une échéance dans une feuille](captures/parc-renouvellements-report.png)
   Le dernier report et son motif restent affichés sous l'échéance ; le journal d'audit ne garde que les dates.
 - Un matériel **rendu ou réformé** n'apparaît plus : il n'est plus à renouveler, et il sort aussi des prévisions et des rappels.
 

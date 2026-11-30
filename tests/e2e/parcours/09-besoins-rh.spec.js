@@ -76,10 +76,11 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
     await expect(vue.getByRole("row").filter({ hasText: `2 x ${CAT}` })).toBeVisible();
     await vue.locator("#contenu").screenshot({ path: test.info().outputPath("besoins-rh.png"), animations: "disabled" });
 
-    // Annulation du second, en deux temps.
+    // Annulation du second, confirmee dans la fenetre commune (focus de depart sur Annuler).
     const ligne2 = vue.getByRole("row").filter({ hasText: CAT2 });
-    await ligne2.getByRole("button", { name: "Annuler" }).click();
-    await ligne2.getByRole("button", { name: "Confirmer l'annulation" }).click();
+    await ligne2.getByRole("button", { name: "Annuler le besoin…" }).click();
+    const fenetre = vue.getByRole("alertdialog", { name: "Annuler ce besoin ?" });
+    await fenetre.getByRole("button", { name: "Confirmer l'annulation" }).click();
     await expect(vue.getByText("Besoin annulé.")).toBeVisible();
     await expect(vue.getByRole("row").filter({ hasText: CAT2 })).toHaveCount(0);  // filtre par defaut : a traiter
 

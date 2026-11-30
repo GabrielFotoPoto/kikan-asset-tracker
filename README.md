@@ -185,10 +185,12 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Recherche globale](docs/captures/interface-recherche-globale.png)
 
-- **Matériel** : recherche et filtres (statut, type, entité) **dans l'adresse** : copiez le lien pour retrouver la même vue. `/materiel?asset=<id>` ouvre un actif
-  (en modification pour les comptes qui peuvent écrire, repéré dans la liste pour les autres) : c'est l'adresse prévue pour de futures étiquettes QR.
+- **Matériel** : recherche et filtres (statut, type, entité) **dans l'adresse** : copiez le lien pour retrouver la même vue. Liste navigable au clavier (Entrée ouvre
+  l'**inspecteur** à côté de la liste), ajout et modification dans une **feuille**, statuts en libellés et identifiants en chasse fixe. `/materiel?asset=<id>` ouvre
+  l'inspecteur de l'actif : c'est l'adresse prévue pour de futures étiquettes QR.
 
 ![Recherche et filtres du matériel](docs/captures/interface-materiel-filtres.png)
+![Matériel en thème sombre, inspecteur fermé](docs/captures/parc-materiel-sombre.png)
 
 - **Retours d'action** : notifications en bas à droite (succès annoncés poliment aux lecteurs d'écran et retirés au bout de 6 s, erreurs conservées jusqu'à leur
   fermeture) et fenêtre de confirmation à la place des boîtes du navigateur ; la purge RGPD demande de taper `PURGER`.
@@ -200,7 +202,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Thème sombre](docs/captures/interface-theme-sombre.png)
 
-- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants, matériel en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
+- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
   plein écran sans menu, avec de grandes zones tactiles.
 
 ![Matériel sur téléphone](docs/captures/interface-mobile.png)

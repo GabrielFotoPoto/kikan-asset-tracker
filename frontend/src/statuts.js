@@ -31,6 +31,12 @@ const STATUTS = {
     reforme: ["Réformé", "neutre"],
     non_restitue: ["Non restitué", "danger"],
   },
+  besoin: {
+    demande: ["Demande", "info"],
+    en_preparation: ["En préparation", "attention"],
+    satisfait: ["Satisfait", "ok"],
+    annule: ["Annulé", "neutre"],
+  },
   salarie: {
     prevu: [STATUT_SALARIE_LABELS.prevu, "info"],
     actif: [STATUT_SALARIE_LABELS.actif, "ok"],
@@ -46,6 +52,9 @@ const STATUTS = {
     annule: [STATUT_TICKET_LABELS.annule, "neutre"],
   },
 };
+
+// Codes d'un domaine, dans l'ordre de declaration (listes de filtres).
+export const codesStatut = (domaine) => Object.keys(STATUTS[domaine] || {});
 
 // { libelle, ton } d'un statut ; un code inconnu reste lisible tel quel, en ton neutre.
 export function statut(domaine, code) {
