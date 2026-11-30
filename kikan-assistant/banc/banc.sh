@@ -17,6 +17,9 @@
 # KIKAN_TEST_API_PORT (8097).
 # Serveur de modele natif sur l'hote (macOS avec Metal, voir macos/llm-natif.sh) : BANC_LLM_URL (par exemple
 # http://host.docker.internal:8080), BANC_LLM_CLE et BANC_LLM_NOM facultatifs. Le service llm n'est alors pas demarre.
+# Tout le script est un seul bloc { ... } : Bash le lit en entier avant de l'executer. Un script lu au fil de l'eau qui est
+# modifie pendant qu'il tourne peut reprendre au mauvais endroit (incident du 30/11 : une partie de "fin" executee).
+{
 set -euo pipefail
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
@@ -70,6 +73,7 @@ cmd_pile() {
     echo "La pile $PFX existe deja : ./banc.sh fin pour la detruire d'abord." >&2; exit 2
   fi
   umask 077
+  [ -d "$ETAT/kikan.json" ] && rmdir "$ETAT/kikan.json"   # dossier vide laisse par un montage Docker sans fichier
   # Secrets propres a cette pile jetable : generes ici, jamais affiches.
   { echo "POSTGRES_PASSWORD=$(secret)"; echo "KIKAN_ADMIN_USER=admin"; echo "KIKAN_ADMIN_PASSWORD=$(secret)";
     echo "KIKAN_SECRET_KEY=$(secret)$(secret)"; echo "KIKAN_ENV=development"; echo "KIKAN_UPDATE_CHECK=false"; } > "$ETAT/kikan.env"
@@ -111,8 +115,14 @@ demarrer_llm() {
   dc_banc up -d --force-recreate --wait llm >/dev/null
 }
 
+exiger_pile() {
+  # Sans ce fichier, Docker creerait un dossier a sa place (montage du secret) : on s'arrete avant.
+  [ -f "$ETAT/kikan.json" ] || { echo "Pile Kikan de test absente ou non amorcee : ./banc.sh pile" >&2; exit 2; }
+}
+
 cmd_modele() {
   local cle="$1"; shift
+  exiger_pile
   demarrer_llm "$cle" 1
   dc_banc --profile banc build banc >/dev/null
   dc_banc --profile banc run --rm banc banc.executer --modele "$cle" "$@"
@@ -120,6 +130,7 @@ cmd_modele() {
 
 cmd_isolation() {
   local cle="$1"; shift
+  exiger_pile
   dc_banc --profile banc build banc >/dev/null
   local valeurs="8192 0"
   [ -n "$LLM_HOTE" ] && valeurs="${BANC_CACHE_RAM:-8192}"   # serveur de l'hote : un seul reglage, celui de son lancement
@@ -131,12 +142,14 @@ cmd_isolation() {
 
 cmd_cache_hybride() {
   local cle="$1"; shift
+  exiger_pile
   demarrer_llm "$cle" 1
   dc_banc --profile banc build banc >/dev/null
   dc_banc --profile banc run --rm banc banc.cache_hybride --modele "$cle" "$@"
 }
 
 cmd_rapport() {
+  exiger_pile
   dc_banc --profile banc build banc >/dev/null
   dc_banc --profile banc run --rm --no-deps banc banc.rapport "$@"
 }
@@ -154,7 +167,7 @@ cmd_fin() {
     dc_kikan down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   docker network rm kikan-banc-interne >/dev/null 2>&1 || true
-  rm -f "$ETAT/kikan.env" "$ETAT/kikan.json"
+  rm -f "$ETAT/kikan.env"; rm -rf "$ETAT/kikan.json"
   echo "Pile $PFX detruite (conteneurs, reseaux, volumes). Les modeles restent dans le volume kikan-banc-modeles."
 }
 
@@ -170,3 +183,5 @@ case "$action" in
   fin) cmd_fin ;;
   *) sed -n '4,20p' "$0"; exit 1 ;;
 esac
+exit $?
+}

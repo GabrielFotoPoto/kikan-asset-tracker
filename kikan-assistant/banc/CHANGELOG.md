@@ -15,8 +15,15 @@
   GGUF vérifiés, clé d'API jetable, pic de mémoire relevé ; option documentée avec `mlx_lm.server` (non vérifiée).
 - Serveur sans mesures de llama-server (mlx_lm.server) : débits estimés depuis le temps mur, marqués `timings_estimes`.
 - Tests : 27 tests unitaires (point d'accès configurable, import de tous les modules).
+- Second passage (familles Mistral et Qwen) et son rapport : Qwen3.5-9B 37/42, Qwen3.5-4B 34/42, Ministral 3 8B 32/42,
+  Ministral 3 14B 31/42, Ministral 3 3B et Mistral Small 3.2 24B 26/42, Qwen3-8B 24/42, Qwen3-4B 8/42.
 
+### Corrigé
+- `banc.sh` et `macos/llm-natif.sh` sont lus en entier avant d'être exécutés (un script modifié pendant qu'il tournait a
+  rejoué une partie de `fin`) ; le banc refuse de démarrer sans pile amorcée (Docker aurait créé un dossier à la place du
+  fichier de secrets).
 
+## [0.1.0] - 2026-11-30
 
 ### Ajouté
 - Banc reproductible du lot A0 : projet Compose séparé (`llama-server` de llama.cpp b12855 sur processeur seul, limité à

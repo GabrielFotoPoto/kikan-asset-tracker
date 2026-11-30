@@ -1,5 +1,8 @@
 # Banc A0 de l'assistant Kikan : premier passage (30/11/2026, poste Windows x86)
 
+> **Remplacé pour la recommandation par le [second passage](2026-11-30-windows-ryzen-9950x3d-passage-2.md)** (décision du
+> 30/11 : familles Mistral et Qwen). Ce premier passage reste la référence pour Granite, SmolLM3 et LFM3.
+
 Rapport généré complet (tableaux, détail par scénario) : [rapport-genere.md](2026-11-30-windows-ryzen-9950x3d/rapport-genere.md).
 Réponses brutes des modèles et appels d'outils : `2026-11-30-windows-ryzen-9950x3d/*.jsonl` (données fictives uniquement ;
 JSON réécrit avec l'échappement ASCII de Python, sans perte, pour respecter la règle du dépôt sur les tirets longs).

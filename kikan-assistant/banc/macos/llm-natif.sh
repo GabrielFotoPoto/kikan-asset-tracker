@@ -16,6 +16,7 @@
 # Variables : BANC_DOSSIER_MODELES (~/kikan-banc-modeles), BANC_PORT (8080), BANC_CTX (16384), BANC_ECOUTE (127.0.0.1 ;
 # 0.0.0.0 seulement si Docker ne joint pas l'hote, la cle d'API protege alors le serveur), BANC_NGL (999 = toutes les
 # couches sur le GPU ; 0 = processeur seul, pour comparer).
+{   # script lu en entier avant execution (voir banc.sh)
 set -euo pipefail
 cd "$(dirname "$0")"
 BANC="$(cd .. && pwd)"
@@ -121,3 +122,5 @@ case "$action" in
   cache-hybride) cmd_cache_hybride "$@" ;;
   *) sed -n '4,19p' "$0"; exit 1 ;;
 esac
+exit $?
+}

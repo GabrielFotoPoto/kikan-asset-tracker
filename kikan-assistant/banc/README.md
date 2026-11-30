@@ -8,7 +8,8 @@ Il mesure, pour chaque modèle : le choix des outils, la validité des arguments
 la résistance aux injections de consignes, les débits (lecture du prompt, écriture), le temps par tour, le temps pour déclarer
 une arrivée et le pic de mémoire. Il teste aussi l'isolement du cache entre conversations simultanées de `llama-server`.
 
-Dernier rapport : [rapports/2026-11-30-windows-ryzen-9950x3d.md](rapports/2026-11-30-windows-ryzen-9950x3d.md).
+Rapports : [second passage, familles Mistral et Qwen](rapports/2026-11-30-windows-ryzen-9950x3d-passage-2.md) (recommandation) ;
+[premier passage](rapports/2026-11-30-windows-ryzen-9950x3d.md) (références Granite, SmolLM3, LFM3).
 
 ## Ce que contient le dossier
 

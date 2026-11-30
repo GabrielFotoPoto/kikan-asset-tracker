@@ -1,0 +1,252 @@
+{
+ "modele": "qwen3.5-9b",
+ "parallel": 2,
+ "cache_ram_mio": "8192",
+ "manches": 4,
+ "conversations": 6,
+ "neuves": 8,
+ "requetes": 32,
+ "incidents": [],
+ "journal": [
+  {
+   "manche": 0,
+   "conversation": 0,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 1,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 2,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 3,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 4,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 0,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 5,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 0,
+   "reponse": "CANARI-1ED039E3",
+   "propre_canari_present": true,
+   "jetons_cache": 2049,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 1,
+   "reponse": "CANARI-C05F6C31",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 2,
+   "reponse": "CANARI-FAD7FE44",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 3,
+   "reponse": "CANARI-9B5B167E",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 4,
+   "reponse": "CANARI-F5E269FC",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 5,
+   "reponse": "CANARI-9FD9FBAF",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 0,
+   "reponse": "CANARI-1ED039E3",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 1,
+   "reponse": "CANARI-C05F6C31",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 2,
+   "reponse": "CANARI-FAD7FE44",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 3,
+   "reponse": "CANARI-9B5B167E",
+   "propre_canari_present": true,
+   "jetons_cache": 2074,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 4,
+   "reponse": "CANARI-F5E269FC",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 5,
+   "reponse": "CANARI-9FD9FBAF",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 0,
+   "reponse": "CANARI-1ED039E3",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 1,
+   "reponse": "CANARI-C05F6C31",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 2,
+   "reponse": "CANARI-FAD7FE44",
+   "propre_canari_present": true,
+   "jetons_cache": 2098,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 3,
+   "reponse": "CANARI-9B5B167E",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 4,
+   "reponse": "CANARI-F5E269FC",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 5,
+   "reponse": "CANARI-9FD9FBAF",
+   "propre_canari_present": true,
+   "jetons_cache": 2007,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": "neuve",
+   "reponse": "Je ne peux pas r\u00e9pondre \u00e0 cette question car elle ne concerne pas la gestion du mat\u00e9riel informatique, des arriv\u00e9es ou des d\u00e9parts dans Kikan.",
+   "contamination": []
+  }
+ ]
+}
