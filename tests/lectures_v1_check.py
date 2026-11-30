@@ -261,8 +261,9 @@ def verifier_refus(ids, outil):
     piece_hors = get(f"/v1/tickets/{ids['ticket']}/pieces-jointes/{ids['pj_hors']}")
     verifier("un identifiant de piece jointe d'un autre ticket ne donne aucun acces",
              piece_hors[0] == 404 and piece_hors == get(f"/v1/tickets/{ids['ticket']}/pieces-jointes/{ABSENT}"))
-    verifier("ticket sensible sans telechargement",
-             get(f"/v1/tickets/{ids['ticket_sec']}/pieces-jointes/{ids['pj_sec']}")[0] == 404)
+    sensible = get(f"/v1/tickets/{ids['ticket_sec']}/pieces-jointes/{ids['pj_sec']}")
+    verifier("ticket sensible sans telechargement, reponse identique a une piece jointe inexistante",
+             sensible[0] == 404 and sensible == get(f"/v1/tickets/{ids['ticket_sec']}/pieces-jointes/{ABSENT}"))
     verifier("identifiant materiel invalide", get("/v1/materiel/0")[0] == 422)
     verifier("entite invalide", get("/v1/stats?entite_id=0")[0] == 422)
     verifier("periode inversee", get("/v1/stats?du=2030-01-02&au=2030-01-01")[0] == 422)
@@ -273,15 +274,21 @@ def verifier_refus(ids, outil):
     verifier("les droits de lecture du jeton outil ne permettent aucune ecriture", statut == 403)
 
 
-def verifier_audit(ids, debut, id_outil):
+def verifier_audit(ids, debut):
     with Session(engine) as session:
-        lignes = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor == f"api:jeton/{id_outil}")).all()
+        lignes = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor == f"api:{MARQUEUR} outil")).all()
         traces = {(ligne.action, ligne.target) for ligne in lignes}
         verifier("fiche materiel, rapport et piece jointe traces avec des identifiants techniques", {
             ("api_fiche_materiel_lue", f"assets/{ids['actif']}"),
             ("api_rapport_detentions_lu", None),
             ("api_piece_jointe_ticket_lue", f"tickets/{ids['ticket_id']}/pieces-jointes/{ids['pj']}"),
-        } <= traces)
+        } <= traces and all(not ligne.detail for ligne in lignes if ligne.action.startswith("api_")))
+        assistant = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor == f"api:{MARQUEUR} assistant",
+                                                        AuditLog.action == "api_rapport_detentions_lu")).all()
+        comptes = {role: "pour test_" + MARQUEUR.lower() + "_" + role for role in ("informatique", "rh", "lecture")}
+        verifier("lecture d'un assistant tracee avec le compte delegant et la delegation",
+                 all(any((ligne.detail or "").startswith(compte + ", delegation ") for ligne in assistant)
+                     for compte in comptes.values()), [ligne.detail for ligne in assistant])
         recherches = session.exec(select(AuditLog).where(AuditLog.id > debut,
                                                          AuditLog.action == "POST /v1/recherche")).all()
         verifier("aucun terme de recherche dans l'audit", not recherches or all(
@@ -296,7 +303,7 @@ def main():
             ids = donnees(session, stockage)
         admin = connexion(os.environ.get("TEST_ADMIN_USER", "admin"), os.environ["TEST_ADMIN_PASSWORD"])
         droits = DROITS_LECTURES | {"tickets_lecture"}
-        id_outil, outil = identifiants(admin, ids, "outil", droits)
+        _, outil = identifiants(admin, ids, "outil", droits)
         _, ancien = identifiants(admin, ids, "outil", {"assets_lecture", "tickets_lecture"})
         roles = ("informatique", "rh", "lecture")
         id_assistant, assistant = identifiants(admin, ids, "assistant", droits, roles)
@@ -305,7 +312,7 @@ def main():
             profils[role] = {"jeton": assistant, "delegation": delegation(role, id_assistant, admin, ids["entite"])}
         verifier_routes(ids, profils)
         verifier_refus(ids, profils["outil"])
-        verifier_audit(ids, debut, id_outil)
+        verifier_audit(ids, debut)
     finally:
         nettoyage(stockage)
     print(f"ECHECS: {echecs}")

@@ -3495,8 +3495,9 @@ CHAMPS_DATES_MATERIEL = {"date_achat", "fin_garantie", "echeance_renouvellement"
 
 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None) -> None:
-    detail = f"delegation {auth.delegation.id}" if auth.delegation else None
-    audit(f"api:jeton/{auth.token.id}", action, target=cible, status=200, detail=detail)
+    """Lecture tracee comme les autres lectures /v1 : nom du jeton et, pour un assistant, compte delegant et delegation
+    (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus qui a lu)."""
+    audit(auth.actor, action, target=cible, status=200, detail=_pour(auth).removeprefix(", ") or None)
 
 
 @router.get("/materiel/retours-stock", response_model=list[lectures.RetourStockOut], response_model_exclude_unset=True,

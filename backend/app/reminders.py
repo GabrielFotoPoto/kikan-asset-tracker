@@ -380,7 +380,7 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
     body += "\nCe message est généré automatiquement.\n"
     attachments = []
     if cfg.rapport_pj != "aucune":
-        rows = reports._rows(session, None, None, GLOBAL)
+        rows = reports.lignes_detention(session, None, None, GLOBAL)
         jour = now.date().isoformat()
         if cfg.rapport_pj == "xlsx":
             from . import xlsx_io
