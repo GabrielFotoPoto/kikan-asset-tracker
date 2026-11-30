@@ -29,10 +29,10 @@ from .models import Role
 
 # Tuple : `in` compare par egalite, le role peut arriver en str ou en Role.
 ROLES_DETAILLES = (Role.informatique, Role.rh)
-# Statistiques par service : un service de moins de SEUIL_SERVICE salaries est regroupe dans AUTRES_SERVICES, pour qu'une
-# personne ne soit pas reconnaissable a travers un comptage.
+# Statistiques par service : aucune ligne publiee pour lecture ne compte moins de SEUIL_SERVICE salaries detenteurs, pour
+# qu'une personne ne soit pas reconnaissable a travers un comptage. Les petits services sont regroupes dans AUTRES_SERVICES.
 SEUIL_SERVICE = 5
-AUTRES_SERVICES = "Autres services (moins de 5 salariés)"
+AUTRES_SERVICES = "Autres services (regroupés)"
 
 
 def voit_service_et_dates(role) -> bool:
@@ -52,14 +52,25 @@ def sans_champs(donnees: dict, *champs: str) -> dict:
 
 
 def regrouper_petits_services(materiels: dict[str, int], detenteurs: dict[str, set], seuil: int = SEUIL_SERVICE) -> list[dict]:
-    """Repartition du materiel affecte par service, ou les services de moins de `seuil` salaries detenteurs sont regroupes
-    dans une seule ligne AUTRES_SERVICES (placee en dernier). Ordre : nombre de materiels decroissant, puis nom.
+    """Repartition du materiel affecte par service ou chaque ligne publiee compte au moins `seuil` salaries detenteurs.
 
-    Le seuil porte sur les salaries detenteurs comptes dans la statistique, pas sur l'effectif theorique du service : c'est
-    ce nombre qui rend une personne reconnaissable a travers un comptage."""
-    gardes = {s: n for s, n in materiels.items() if len(detenteurs.get(s, ())) >= seuil}
-    autres = sum(n for s, n in materiels.items() if s not in gardes)
-    lignes = [{"service": s, "count": n} for s, n in sorted(gardes.items(), key=lambda x: (-x[1], x[0]))]
-    if autres:
-        lignes.append({"service": AUTRES_SERVICES, "count": autres})
+    Les services de moins de `seuil` detenteurs vont dans une ligne AUTRES_SERVICES (placee en dernier). Si ce regroupement
+    compte lui-meme moins de `seuil` detenteurs, le plus petit service garde le rejoint, et ainsi de suite : la ligne
+    AUTRES_SERVICES ne revele donc jamais un petit service seul. La somme des lignes reste le total du materiel affecte :
+    aucune ligne masquee ne se deduit par soustraction. Moins de `seuil` detenteurs en tout : aucune ligne.
+
+    Le seuil porte sur les salaries detenteurs comptes dans la statistique (des ensembles disjoints : un salarie a un seul
+    service), pas sur l'effectif theorique du service."""
+    def nb(service: str) -> int:
+        return len(detenteurs.get(service, ()))
+
+    gardes = sorted((s for s in materiels if nb(s) >= seuil), key=lambda s: (nb(s), materiels[s], s))
+    regroupes = [s for s in materiels if nb(s) < seuil]
+    while regroupes and sum(nb(s) for s in regroupes) < seuil and gardes:
+        regroupes.append(gardes.pop(0))
+    if regroupes and sum(nb(s) for s in regroupes) < seuil:
+        return []
+    lignes = [{"service": s, "count": materiels[s]} for s in sorted(gardes, key=lambda s: (-materiels[s], s))]
+    if regroupes:
+        lignes.append({"service": AUTRES_SERVICES, "count": sum(materiels[s] for s in regroupes)})
     return lignes

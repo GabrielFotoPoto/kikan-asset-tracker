@@ -22,11 +22,13 @@ espace fine ou un symbole sortaient en carre noir. Liberation Sans a les metriqu
 le latin etendu, le grec et le cyrillique ; ReportLab n'embarque que le sous-ensemble des caracteres utilises."""
 import threading
 from pathlib import Path
+from xml.sax.saxutils import escape
 
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib import colors
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import TableStyle
+from reportlab.platypus import Paragraph, Table, TableStyle
 
 DOSSIER = Path(__file__).resolve().parent / "polices"
 POLICE, POLICE_GRAS, POLICE_ITALIQUE, POLICE_GRAS_ITALIQUE = "Kikan", "Kikan-Gras", "Kikan-Italique", "Kikan-GrasItalique"
@@ -73,3 +75,27 @@ def style_tableau(commandes: list) -> TableStyle:
     """TableStyle dont les cellules ecrites en texte simple (hors Paragraph) utilisent aussi la police embarquee."""
     enregistrer()
     return TableStyle([("FONTNAME", (0, 0), (-1, -1), POLICE)] + list(commandes))
+
+
+# Longueur affichee d'une cellule de tableau PDF : au-dela, la ligne pourrait depasser la hauteur d'une page (LayoutError).
+# La valeur entiere reste dans les exports CSV et Excel.
+CELLULE_MAX = 500
+
+
+def _cellule(valeur, style: ParagraphStyle) -> Paragraph:
+    texte = "" if valeur is None else str(valeur)
+    if len(texte) > CELLULE_MAX:
+        texte = texte[:CELLULE_MAX] + "[...]"
+    return Paragraph(escape(texte), style)
+
+
+def tableau_ajuste(entetes: list[str], lignes: list[list], largeurs: list[float], taille: float = 7) -> Table:
+    """Tableau a colonnes de largeur fixe dont chaque cellule est un Paragraph echappe : le texte passe a la ligne, y
+    compris un long mot sans espace (wordWrap CJK, coupure a n'importe quel caractere), au lieu de deborder de la page.
+    Une ligne plus haute que la page se coupe entre deux pages (splitInRow) : une valeur historique hors bornes ne fait donc
+    pas echouer la mise en page (LayoutError, puis 500)."""
+    enregistrer()
+    corps = ParagraphStyle("cellule", fontName=POLICE, fontSize=taille, leading=taille * 1.2, wordWrap="CJK")
+    tete = ParagraphStyle("entete", parent=corps, textColor=colors.white)
+    data = [[_cellule(e, tete) for e in entetes]] + [[_cellule(c, corps) for c in ligne] for ligne in lignes]
+    return Table(data, repeatRows=1, colWidths=largeurs, hAlign="LEFT", splitInRow=1)

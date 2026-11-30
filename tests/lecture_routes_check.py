@@ -22,11 +22,15 @@ et de sortie. Pour chaque route, champs recus par informatique, rh et lecture (l
   en_retard (sans retard_jours ni nombre de jours) ; rh et informatique inchanges ;
 - GET /arrivee/{id}, GET /lifecycle/recap/{id}, GET /assignments/{id}/recap : 404 pour lecture, meme corps qu'une
   ressource inexistante ; 200 inchange pour rh et informatique ;
-- GET /besoins, GET /besoins/ouverts/{id} : sans date_arrivee pour lecture, tri par date souhaitee puis nom ;
-- GET /reports/holdings (json, csv, xlsx, pdf) : sans colonne service pour lecture, ?service= refuse (400) ;
+- GET /besoins, GET /besoins/ouverts/{id} : ni date_arrivee ni date_souhaitee pour lecture (la date souhaitee vaut la
+  date d'arrivee par defaut), tri par nom du salarie ;
+- GET /reports/holdings (json, csv, xlsx, pdf) : sans colonne service pour lecture (texte du PDF lu), ?service= refuse
+  (400, message neutre) ;
 - GET /revues/acces (json, csv, xlsx) : sans service pour lecture ; anomalie "date de sortie depassee" gardee ;
-- GET /stats : services de moins de 5 salaries detenteurs regroupes pour lecture (json et exports), inchange sinon ;
-- valeurs historiques hors bornes (service trop long) : lecture sans 500.
+- GET /stats : pour lecture, chaque ligne par service compte au moins 5 detenteurs (le regroupement aussi), un detenteur
+  hors perimetre ou absent n'est pas compte, et ?entite_id= masque la repartition par service (pas de soustraction
+  entre perimetres) ; json et exports (csv, xlsx, pdf) ; inchange sinon ;
+- valeurs historiques hors bornes (304 caracteres sans espace) : json, csv, xlsx et pdf sans 500, pour chaque role.
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/lecture_routes_check.py
@@ -45,20 +49,23 @@ import urllib.request
 from datetime import date, timedelta
 
 import openpyxl
+from pypdf import PdfReader
 from sqlmodel import Session
 
 from app.db import engine
-from app.models import User
+from app.models import Asset, AssetStatus, User
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 TEST_PW = "Zz-" + secrets.token_urlsafe(18) + "-9a"
-SERVICE, GRAND, PETIT = "ZZLR Tresorerie", "ZZLR Grand", "ZZLR Petit"
+SERVICE, GRAND, MOYEN, PETIT, PARTIS = "ZZLR Tresorerie", "ZZLR Grand", "ZZLR Moyen", "ZZLR Petit", "ZZLR Partis"
 ARRIVEE = "2025-02-03"
 SORTIE = date.today() - timedelta(days=3)
 SORTIE_ISO, SORTIE_FR = SORTIE.isoformat(), SORTIE.strftime("%d/%m/%Y")
-AUTRES = "Autres services (moins de 5 salari\u00e9s)"
+AUTRES = "Autres services (regroup\u00e9s)"
+MASQUE = "R\u00e9partition par service disponible sans filtre par entit\u00e9"
+NEUTRE = "Param\u00e8tre non pris en charge"
 fails = 0
 
 
@@ -124,6 +131,24 @@ def en_base(uid, **valeurs):
         session.commit()
 
 
+def actif_en_base(asset_id, **valeurs):
+    with Session(engine) as session:
+        a = session.get(Asset, asset_id)
+        for k, v in valeurs.items():
+            setattr(a, k, v)
+        session.add(a)
+        session.commit()
+
+
+def texte_pdf(corps):
+    """Texte du PDF sans espaces ni retours a la ligne (une cellule etroite coupe un mot n'importe ou)."""
+    return "".join("".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(corps)).pages).split())
+
+
+def compact(texte):
+    return "".join(texte.split())
+
+
 def salarie(matricule, service, arrivee=None, entite_id=None):
     corps = {"matricule": matricule, "nom": "ZZLR" + matricule[-2:], "prenom": "ZZLR" + matricule[-2:], "service": service,
              "entite_id": entite_id, "statut": "actif"}
@@ -136,7 +161,21 @@ def salarie(matricule, service, arrivee=None, entite_id=None):
 def remettre(uid, n_serie, entite_id):
     s, a = j("POST", "/assets", {"type": "PC", "marque": "ZZLR", "numero_serie": n_serie, "entite_id": entite_id}, ADM)
     s2, asg = j("POST", "/assignments", {"user_id": uid, "asset_ids": [a["id"]], "sans_charte": True}, ADM)
-    return asg if s == 201 and s2 in (200, 201) else None
+    if s == 201 and s2 in (200, 201):
+        ACTIF_DE[uid] = a["id"]
+        return asg
+    return None
+
+
+ACTIF_DE = {}
+
+
+def actif_affecte_sans_detenteur(n_serie, entite_id):
+    s, a = j("POST", "/assets", {"type": "PC", "marque": "ZZLR", "numero_serie": n_serie, "entite_id": entite_id}, ADM)
+    if s != 201:
+        return None
+    actif_en_base(a["id"], statut=AssetStatus.affecte)  # valeur historique : affecte sans remise en cours
+    return a
 
 
 def fuites(corps, *marqueurs):
@@ -183,12 +222,21 @@ show("acces applicatif fictif de U", s in (200, 201) and s2 in (200, 201), f"HTT
 s, _ = j("POST", f"/lifecycle/depart/{U['id']}", {"date_sortie": (date.today() + timedelta(days=30)).isoformat()}, ADM)
 show("depart declare pour U", s in (200, 201), f"HTTP {s}")
 en_base(U["id"], date_sortie=SORTIE)  # date passee, materiel non rendu : etape de restitution en retard
-# Statistiques : 5 detenteurs dans GRAND (garde), 1 dans PETIT et 1 dans SERVICE (regroupes pour lecture)
+# Statistiques (materiel de l'entite A) : 5 detenteurs dans GRAND et dans MOYEN, 1 dans PETIT et 1 dans SERVICE ; 4
+# materiels detenus par des salaries passes ensuite dans l'entite B (hors perimetre de lecture A) et 1 materiel affecte
+# sans detenteur : ces 5 materiels sont "(non renseigne)" pour lecture A, sans aucun detenteur compte.
 for k in range(1, 6):
     g = salarie(f"ZZLR-G{k}", GRAND, entite_id=EA)
     remettre(g["id"], f"ZZLR-SN-G{k}", EA)
+    m = salarie(f"ZZLR-M{k}", MOYEN, entite_id=EA)
+    remettre(m["id"], f"ZZLR-SN-M{k}", EA)
 p = salarie("ZZLR-P1", PETIT, entite_id=EA)
 remettre(p["id"], "ZZLR-SN-P1", EA)
+for k in range(1, 5):
+    o = salarie(f"ZZLR-O{k}", PARTIS, entite_id=EA)
+    remettre(o["id"], f"ZZLR-SN-O{k}", EA)
+    en_base(o["id"], entite_id=EB)
+show("materiel affecte sans detenteur", actif_affecte_sans_detenteur("ZZLR-SN-N1", EA) is not None)
 INEXISTANT = 2000000000
 
 # ---------------------------------------------------------------- GET /parcours/depart/{id}
@@ -250,18 +298,27 @@ for role in LECTURES:
     s, corps = call("GET", "/besoins", token=TOK[role])
     liste = json.loads(corps) if s == 200 else []
     zz = besoins_zz(liste)
-    show(f"{role} : GET /besoins sans date d'arrivee (aucune ligne)", s == 200 and len(zz) == 4
-         and all("date_arrivee" not in b for b in liste), f"HTTP {s}")
-    show(f"{role} : GET /besoins ni cle ni valeur de date d'arrivee", not fuites(corps, '"date_arrivee"', ARRIVEE))
-    show(f"{role} : tri par date souhaitee, puis par nom a date egale", [NOMS[b["user_id"]] for b in zz] == ["W", "U", "V", "X"],
-         [NOMS[b["user_id"]] for b in zz])
+    show(f"{role} : GET /besoins sans date d'arrivee ni date souhaitee (aucune ligne)", s == 200 and len(zz) == 4
+         and all("date_arrivee" not in b and "date_souhaitee" not in b for b in liste), f"HTTP {s}")
+    # W n'a pas de date souhaitee : le serveur a pris sa date d'arrivee, qui ne doit apparaitre nulle part pour lecture.
+    show(f"{role} : GET /besoins ni cle ni valeur de date (arrivee de W 2026-06-01 comprise)",
+         not fuites(corps, '"date_arrivee"', '"date_souhaitee"', ARRIVEE, "2026-06-01", "2026-09-01"),
+         fuites(corps, '"date_arrivee"', '"date_souhaitee"', ARRIVEE, "2026-06-01", "2026-09-01"))
+    show(f"{role} : tri par nom du salarie (pas par date : W n'est pas en tete)",
+         [NOMS[b["user_id"]] for b in zz] == ["U", "V", "W", "X"], [NOMS[b["user_id"]] for b in zz])
 s, liste = j("GET", f"/besoins/ouverts/{U['id']}", token=TOK["informatique"])
 show("informatique : GET /besoins/ouverts/{id} avec date d'arrivee", s == 200 and liste and liste[0].get("date_arrivee") == ARRIVEE)
+s, liste = j("GET", f"/besoins/ouverts/{W['id']}", token=TOK["informatique"])
+show("informatique : date souhaitee de W = sa date d'arrivee (regle metier inchangee)", s == 200 and liste
+     and liste[0].get("date_souhaitee") == "2026-06-01", liste)
 for role in LECTURES:
     s, corps = call("GET", f"/besoins/ouverts/{U['id']}", token=TOK[role])
     liste = json.loads(corps) if s == 200 else []
-    show(f"{role} : GET /besoins/ouverts/{{id}} sans date d'arrivee", s == 200 and liste and all("date_arrivee" not in b for b in liste)
-         and not fuites(corps, ARRIVEE), f"HTTP {s}")
+    show(f"{role} : GET /besoins/ouverts/{{id}} sans date d'arrivee ni date souhaitee", s == 200 and liste
+         and all("date_arrivee" not in b and "date_souhaitee" not in b for b in liste) and not fuites(corps, ARRIVEE), f"HTTP {s}")
+    s, corps = call("GET", f"/besoins/ouverts/{W['id']}", token=TOK[role])
+    show(f"{role} : GET /besoins/ouverts/{{W}} sans la date d'arrivee de W (2026-06-01)", s == 200 and json.loads(corps)
+         and not fuites(corps, "2026-06-01", '"date_souhaitee"'), f"HTTP {s}")
 s, _ = j("GET", f"/besoins/ouverts/{U['id']}", token=TOK["rh"])
 show("rh : GET /besoins/ouverts/{id} toujours refuse (403, inchange)", s == 403, f"HTTP {s}")
 
@@ -275,6 +332,9 @@ for role in DETAILLES:
     show(f"{role} : export CSV avec Service", s == 200 and "Service" in entete and SERVICE.encode() in corps, entete)
     s, corps = call("GET", f"/reports/holdings?service={SERVICE.replace(' ', '%20')}", token=TOK[role])
     show(f"{role} : filtre ?service= toujours accepte", s == 200, f"HTTP {s}")
+    s, corps = call("GET", f"/reports/holdings?format=pdf&entite_id={EA}", token=TOK[role])
+    texte = texte_pdf(corps) if s == 200 else ""
+    show(f"{role} : texte du PDF avec Service et sa valeur", "Service" in texte and compact(SERVICE) in texte, f"HTTP {s}")
 for role in LECTURES:
     s, corps = call("GET", f"/reports/holdings?entite_id={EA}", token=TOK[role])
     r = json.loads(corps) if s == 200 else {"rows": []}
@@ -289,10 +349,13 @@ for role in LECTURES:
     show(f"{role} : export Excel sans Service", s == 200 and "Service" not in entete and "Entite" in entete
          and not any(v in (SERVICE, GRAND, PETIT) for ligne in lignes for v in ligne), entete)
     s, corps = call("GET", f"/reports/holdings?format=pdf&entite_id={EA}", token=TOK[role])
-    show(f"{role} : export PDF produit (colonnes verifiees par pytest)", s == 200 and corps[:4] == b"%PDF", f"HTTP {s}")
+    texte = texte_pdf(corps) if s == 200 and corps[:4] == b"%PDF" else ""
+    show(f"{role} : texte du PDF sans Service ni valeur de service", bool(texte) and "Entit" in texte and "Service" not in texte
+         and not fuites(texte, *(compact(v) for v in (SERVICE, GRAND, MOYEN, PETIT))), f"HTTP {s}")
     for valeur in (SERVICE.replace(" ", "%20"), ""):
         s, corps = call("GET", f"/reports/holdings?service={valeur}", token=TOK[role])
-        show(f"{role} : filtre ?service={valeur or '(vide)'} refuse (400)", s == 400 and not fuites(corps, SERVICE), f"HTTP {s}")
+        show(f"{role} : filtre ?service={valeur or '(vide)'} refuse (400, message neutre)", s == 400
+             and (json.loads(corps) or {}).get("detail") == NEUTRE and not fuites(corps, SERVICE), f"HTTP {s} {corps[:80]!r}")
 
 # ---------------------------------------------------------------- Revue des acces
 print("== Revue des acces ==")
@@ -329,27 +392,71 @@ s, r = j("GET", f"/stats?entite_id={EA}", token=TOK["informatique"])
 par = {x["service"]: x["count"] for x in (r or {}).get("par_service", [])}
 show("informatique : repartition par service inchangee", par.get(PETIT) == 1 and AUTRES not in par, par)
 s, r = j("GET", "/stats", token=TOK["lecture"])
-show("lecture (entite A) : services de moins de 5 detenteurs regroupes", s == 200 and r["par_service"] ==
-     [{"service": GRAND, "count": 5}, {"service": AUTRES, "count": 2}], r and r.get("par_service"))
+# 2 detenteurs dans les petits services (PETIT, SERVICE) et 0 pour les 5 materiels "(non renseigne)" : le regroupement
+# compterait moins de 5 detenteurs, GRAND (le plus petit service garde, a egalite avec MOYEN) le rejoint.
+show("lecture (entite A) : chaque ligne a au moins 5 detenteurs, regroupement compris", s == 200 and r["par_service"] ==
+     [{"service": MOYEN, "count": 5}, {"service": AUTRES, "count": 12}], r and r.get("par_service"))
+show("lecture (entite A) : la somme des lignes est le total du materiel affecte (rien a soustraire)",
+     s == 200 and sum(x["count"] for x in r["par_service"]) == r["actifs_par_statut"].get("affecte"), r and r.get("actifs_par_statut"))
+
+
+def texte_export(fmt, s, corps):
+    if s != 200:
+        return ""
+    if fmt == "pdf":
+        return texte_pdf(corps) if corps[:4] == b"%PDF" else ""
+    if fmt == "xlsx":
+        return " ".join(str(v) for f in openpyxl.load_workbook(io.BytesIO(corps), read_only=True).worksheets
+                        for ligne in f.iter_rows(values_only=True) for v in ligne if v is not None)
+    return corps.decode("utf-8-sig", "replace")
+
+
 for role in LECTURES:
     s, corps = call("GET", "/stats", token=TOK[role])
-    show(f"{role} : aucun petit service nomme dans les statistiques", s == 200 and not fuites(corps, PETIT, SERVICE), fuites(corps, PETIT, SERVICE))
-    s, corps = call("GET", "/stats?format=csv", token=TOK[role])
-    show(f"{role} : export CSV des statistiques sans petit service", s == 200 and not fuites(corps, PETIT, SERVICE)
-         and AUTRES.encode() in corps, f"HTTP {s}")
-    s, corps = call("GET", "/stats?format=xlsx", token=TOK[role])
-    valeurs = [v for f in openpyxl.load_workbook(io.BytesIO(corps), read_only=True).worksheets
-               for ligne in f.iter_rows(values_only=True) for v in ligne] if s == 200 else []
-    show(f"{role} : export Excel des statistiques sans petit service", s == 200 and PETIT not in valeurs and SERVICE not in valeurs
-         and AUTRES in valeurs, f"HTTP {s}")
+    show(f"{role} : aucun petit service nomme dans les statistiques", s == 200 and not fuites(corps, PETIT, SERVICE, PARTIS),
+         fuites(corps, PETIT, SERVICE, PARTIS))
+    for fmt in ("csv", "xlsx", "pdf"):
+        s, corps = call("GET", f"/stats?format={fmt}", token=TOK[role])
+        texte = texte_export(fmt, s, corps)
+        cherche = compact if fmt == "pdf" else (lambda x: x)
+        show(f"{role} : export {fmt} des statistiques sans petit service", bool(texte) and cherche(AUTRES) in texte
+             and not fuites(texte, cherche(PETIT), cherche(SERVICE)), f"HTTP {s}")
+    # Filtre par entite : pas de repartition par service (sinon toutes entites - entite A = comptes de l'entite B)
+    s, r = j("GET", f"/stats?entite_id={EA}", token=TOK[role])
+    show(f"{role} : ?entite_id= sans repartition par service (pas de soustraction)", s == 200 and r["par_service"] == []
+         and r.get("par_service_masque") == MASQUE and r["filtres"]["entite_id"] == EA, r and r.get("par_service"))
+    for fmt in ("csv", "xlsx", "pdf"):
+        s, corps = call("GET", f"/stats?format={fmt}&entite_id={EA}", token=TOK[role])
+        texte = texte_export(fmt, s, corps)
+        cherche = compact if fmt == "pdf" else (lambda x: x)
+        show(f"{role} : export {fmt} avec ?entite_id= sans aucun service", bool(texte) and cherche(MASQUE) in texte
+             and not fuites(texte, *(cherche(v) for v in (GRAND, MOYEN, PETIT, SERVICE, AUTRES))), f"HTTP {s}")
+for role in DETAILLES:
+    s, r = j("GET", f"/stats?entite_id={EA}", token=TOK[role])
+    par = {x["service"]: x["count"] for x in (r or {}).get("par_service", [])}
+    show(f"{role} : ?entite_id= garde la repartition par service nommee", par.get(MOYEN) == 5 and par.get(PETIT) == 1
+         and "par_service_masque" not in (r or {}), par)
 
 # ---------------------------------------------------------------- Valeurs historiques hors bornes : pas de 500
 print("== Valeurs historiques hors bornes ==")
-en_base(U["id"], service="ZZLR" + "S" * 300)  # borne de saisie : 100
+LONG_SERVICE = "ZZLR" + "S" * 300  # 304 caracteres sans espace ; borne de saisie : 100
+LONG_MODELE = "ZZLR" + "M" * 300
+en_base(U["id"], service=LONG_SERVICE)
+actif_en_base(ACTIF_DE[U["id"]], modele=LONG_MODELE, marque=LONG_MODELE)
 for role in ("informatique", "rh") + LECTURES:
     codes = [call("GET", chemin, token=TOK[role])[0] for chemin in (
         f"/parcours/depart/{U['id']}", "/besoins", f"/reports/holdings?entite_id={EA}", "/revues/acces", "/stats")]
     show(f"{role} : parcours, besoins, rapports, revue et statistiques lisibles (pas de 500)", codes == [200] * 5, codes)
+    for chemin in (f"/reports/holdings?entite_id={EA}&format=", "/stats?format="):
+        for fmt in ("csv", "xlsx", "pdf"):
+            s, corps = call("GET", chemin + fmt, token=TOK[role])
+            texte = texte_export(fmt, s, corps)
+            nom = chemin.split("?")[0] + " " + fmt
+            show(f"{role} : {nom} avec valeurs de 304 caracteres (pas de 500)", s == 200 and bool(texte), f"HTTP {s}")
+            if role in LECTURES:
+                show(f"{role} : {nom} sans le service hors bornes", compact(LONG_SERVICE) not in compact(texte), f"HTTP {s}")
+            elif chemin.startswith("/reports") and fmt != "pdf":
+                show(f"{role} : {nom} garde la valeur entiere", LONG_SERVICE in texte and LONG_MODELE in texte, f"HTTP {s}")
 
 print(f"\n{fails} echec(s)")
 sys.exit(1 if fails else 0)

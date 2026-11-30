@@ -55,19 +55,61 @@ def test_sans_champs_retire_les_cles_sans_toucher_l_original():
     assert "service" in d
 
 
+def _detenteurs_par_ligne(lignes, materiels, detenteurs):
+    """Nombre de detenteurs de chaque ligne publiee (la ligne Autres reunit les services non nommes)."""
+    nommes = {x["service"] for x in lignes} - {AUTRES_SERVICES}
+    autres = set().union(*(detenteurs.get(s, set()) for s in materiels if s not in nommes))
+    return {x["service"]: (len(autres) if x["service"] == AUTRES_SERVICES else len(detenteurs[x["service"]])) for x in lignes}
+
+
 def test_seuil_des_services():
-    materiels = {"ZZ Logistique": 22, "ZZ Compta": 14, "ZZ Paie": 2, "(non renseign\u00e9)": 3}
-    detenteurs = {"ZZ Logistique": set(range(9)), "ZZ Compta": set(range(5)), "ZZ Paie": {1, 2}, "(non renseign\u00e9)": {7}}
+    materiels = {"ZZ Logistique": 22, "ZZ Compta": 14, "ZZ Paie": 2, "ZZ Achats": 1, "(non renseign\u00e9)": 3}
+    detenteurs = {"ZZ Logistique": set(range(9)), "ZZ Compta": set(range(10, 15)), "ZZ Paie": {20, 21},
+                  "ZZ Achats": {22, 23}, "(non renseign\u00e9)": {24}}
     assert regrouper_petits_services(materiels, detenteurs) == [
         {"service": "ZZ Logistique", "count": 22}, {"service": "ZZ Compta", "count": 14},
-        {"service": AUTRES_SERVICES, "count": 5},
+        {"service": AUTRES_SERVICES, "count": 6},
     ]
 
 
 def test_seuil_exactement_cinq_detenteurs_garde_le_service():
     assert SEUIL_SERVICE == 5
-    lignes = regrouper_petits_services({"ZZ A": 7, "ZZ B": 4}, {"ZZ A": set(range(5)), "ZZ B": set(range(4))})
-    assert lignes == [{"service": "ZZ A", "count": 7}, {"service": AUTRES_SERVICES, "count": 4}]
+    lignes = regrouper_petits_services({"ZZ A": 7, "ZZ B": 4, "ZZ C": 3},
+                                       {"ZZ A": set(range(5)), "ZZ B": {10, 11, 12}, "ZZ C": {13, 14}})
+    assert lignes == [{"service": "ZZ A", "count": 7}, {"service": AUTRES_SERVICES, "count": 7}]
+
+
+def test_autres_avec_un_seul_petit_service_absorbe_le_plus_petit_service_garde():
+    """Un regroupement de moins de 5 detenteurs (ici un seul petit service) n'est jamais publie : le plus petit service garde
+    le rejoint, et la somme des lignes reste le total (rien a deduire par soustraction)."""
+    materiels = {"ZZ Grand": 30, "ZZ Moyen": 6, "ZZ Seul": 2}
+    detenteurs = {"ZZ Grand": set(range(12)), "ZZ Moyen": set(range(20, 25)), "ZZ Seul": {30}}
+    lignes = regrouper_petits_services(materiels, detenteurs)
+    assert lignes == [{"service": "ZZ Grand", "count": 30}, {"service": AUTRES_SERVICES, "count": 8}]
+    assert sum(x["count"] for x in lignes) == sum(materiels.values())
+
+
+def test_moins_de_cinq_detenteurs_en_tout_aucune_ligne():
+    assert regrouper_petits_services({"ZZ A": 9, "ZZ B": 1}, {"ZZ A": {1, 2, 3}, "ZZ B": {4}}) == []
+    assert regrouper_petits_services({"(non renseign\u00e9)": 4}, {}) == []
+
+
+@pytest.mark.parametrize("graine", range(40))
+def test_aucune_ligne_publiee_sous_le_seuil(graine):
+    """Propriete, sur des repartitions tirees au hasard : chaque ligne publiee compte au moins 5 detenteurs, et la somme
+    des lignes publiees est le total du materiel (ou rien n'est publie)."""
+    import random
+    hasard = random.Random(graine)
+    materiels, detenteurs, prochain = {}, {}, 0
+    for k in range(hasard.randint(1, 8)):
+        n = hasard.randint(0, 9)
+        detenteurs[f"ZZ S{k}"] = set(range(prochain, prochain + n))
+        prochain += n
+        materiels[f"ZZ S{k}"] = n + hasard.randint(0, 5) or 1
+    lignes = regrouper_petits_services(materiels, detenteurs)
+    assert all(n >= SEUIL_SERVICE for n in _detenteurs_par_ligne(lignes, materiels, detenteurs).values())
+    assert sum(x["count"] for x in lignes) in (0, sum(materiels.values()))
+    assert [x["service"] for x in lignes].count(AUTRES_SERVICES) <= 1
 
 
 def test_seuil_sans_petit_service_pas_de_ligne_autres():
@@ -76,7 +118,7 @@ def test_seuil_sans_petit_service_pas_de_ligne_autres():
 
 
 def test_seuil_tri_par_nombre_puis_nom():
-    tous = {s: set(range(5)) for s in ("ZZ B", "ZZ A", "ZZ C")}
+    tous = {s: set(range(i * 10, i * 10 + 5)) for i, s in enumerate(("ZZ B", "ZZ A", "ZZ C"))}
     lignes = regrouper_petits_services({"ZZ B": 3, "ZZ A": 3, "ZZ C": 9}, tous)
     assert [x["service"] for x in lignes] == ["ZZ C", "ZZ A", "ZZ B"]
 
@@ -139,16 +181,47 @@ def test_pdf_rapport_colonnes_selon_le_role(monkeypatch, colonnes, avec_service)
     """Le tableau du PDF reprend exactement les colonnes passees : sans Service ni sa valeur pour le role lecture."""
     from app.routers import reports
     vu = {}
-    vrai_tableau = reports.Table
+    vrai_tableau = reports.tableau_ajuste
 
-    def espion(data, *args, **kwargs):
-        vu["data"] = data
-        return vrai_tableau(data, *args, **kwargs)
+    def espion(entetes, lignes, *args, **kwargs):
+        vu["entetes"], vu["lignes"] = entetes, lignes
+        return vrai_tableau(entetes, lignes, *args, **kwargs)
 
-    monkeypatch.setattr(reports, "Table", espion)
+    monkeypatch.setattr(reports, "tableau_ajuste", espion)
     ligne = {k: "ZZ" for k, _ in COLUMNS} | {"service": "ZZ Tresorerie"}
     if not avec_service:
         ligne = sans_champs(ligne, "service")
     assert reports._pdf([ligne], "2026-11-30", None, colonnes)[:4] == b"%PDF"
-    assert ("Service" in vu["data"][0]) is avec_service
-    assert ("ZZ Tresorerie" in vu["data"][1]) is avec_service
+    assert ("Service" in vu["entetes"]) is avec_service
+    assert ("ZZ Tresorerie" in vu["lignes"][0]) is avec_service
+
+
+@pytest.mark.parametrize("colonnes", [COLUMNS, COLUMNS_LECTURE])
+def test_pdf_rapport_valeurs_historiques_tres_longues(colonnes):
+    """Valeurs historiques hors bornes (304 caracteres, mot sans espace, balises) : le PDF se construit (pas de LayoutError)."""
+    from app.routers import reports
+    long_mot = "ZZ" + "W" * 302
+    lignes = [{k: long_mot for k, _ in COLUMNS}, {k: "<b>ZZ & </i>" + "x " * 200 for k, _ in COLUMNS}]
+    lignes = [{k: v for k, v in l.items() if k in dict(colonnes)} for l in lignes]
+    assert reports._pdf(lignes * 30, "2026-11-30", None, colonnes)[:4] == b"%PDF"
+
+
+def test_pdf_statistiques_valeurs_historiques_tres_longues():
+    from app.routers import stats
+    long_mot = "ZZ" + "W" * 302
+    s = {"filtres": {"entite": None, "du": None, "au": None}, "actifs_total": 1,
+         "taux_equipement": {"salaries_actifs": 1, "equipes": 1, "pourcentage": 100.0}, "age_moyen_annees": None,
+         "besoins_a_traiter": 0, "actifs_par_statut": {"affecte": 1},
+         "top_modeles": [{"type": long_mot, "marque": long_mot, "modele": long_mot, "count": 1}] * 10,
+         "par_entite": [{"entite": long_mot, "count": 1}], "par_service": [{"service": long_mot, "count": 1}],
+         "renouvellements": {"du": "2026-01-01", "au": "2026-12-31", "count": 1,
+                             "items": [{"identifiant_interne": long_mot, "type": long_mot, "marque": "ZZ", "modele": "<i>",
+                                        "echeance": "2026-06-01"}]}}
+    assert stats._pdf(s, "2026-11-30", None)[:4] == b"%PDF"
+
+
+def test_cellule_pdf_tronquee_au_dela_de_la_limite():
+    from app.polices_pdf import CELLULE_MAX, _cellule
+    from reportlab.lib.styles import ParagraphStyle
+    p = _cellule("Z" * (CELLULE_MAX + 50), ParagraphStyle("t"))
+    assert p.getPlainText().endswith("[...]") and len(p.getPlainText()) == CELLULE_MAX + 5

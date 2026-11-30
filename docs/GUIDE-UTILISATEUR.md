@@ -140,7 +140,7 @@ Depuis le **parcours d'arrivée** du salarié (bouton *Parcours d'arrivée* de s
 
 ### 5.2 Suivre les besoins de matériel (informatique)
 
-Page **Besoins** (informatique ; lecture seule pour le rôle lecture, sans la date d'arrivée du salarié et triée par date souhaitée ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **Demande**, **En préparation**, **Satisfait** (ou **Annulé**), statut toujours écrit en toutes lettres dans sa pastille. La **gamme** souhaitée figure sous le matériel. Sur un écran étroit (téléphone), chaque besoin devient une carte.
+Page **Besoins** (informatique ; lecture seule pour le rôle lecture, sans la date d'arrivée ni la date souhaitée, et triée par nom du salarié ; pour les RH, ajout et correction des besoins en demande de leur périmètre, voir ci-dessus) : un besoin passe par **Demande**, **En préparation**, **Satisfait** (ou **Annulé**), statut toujours écrit en toutes lettres dans sa pastille. La **gamme** souhaitée figure sous le matériel. Sur un écran étroit (téléphone), chaque besoin devient une carte.
 
 ![Besoins à traiter, avec la gamme souhaitée](captures/besoins-file-informatique.png)
 
@@ -335,7 +335,7 @@ et les refus signalés sont en rouge.
 | Page | Pour quoi faire |
 |---|---|
 | **Rapports** | la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) |
-| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; onglet **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, les services de moins de 5 salariés sont regroupés dans « Autres services » |
+| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; onglet **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
 | **Renouvellements** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
 | **Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
 | **Revue des accès** | anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |

@@ -119,7 +119,8 @@ export default function Besoins() {
     );
   };
 
-  // Role lecture : pas de colonne Arrivee (GET /besoins ne lui renvoie pas la date d'arrivee, et trie par date souhaitee).
+  // Role lecture : ni colonne Arrivee ni colonne Souhaite le (GET /besoins ne lui renvoie aucune des deux dates : la date
+  // souhaitee vaut la date d'arrivee par defaut ; la liste lui arrive triee par nom du salarie).
   const colonnes = colonnesPourRole([
     { cle: "salarie", titre: "Salarié", rendu: (b) => <>{b.salarie}{b.matricule && <div className="k-id muted">{b.matricule}</div>}</> },
     { cle: "date_arrivee", titre: "Arrivée", rendu: (b) => <span className="chiffres">{formaterDate(b.date_arrivee)}</span> },
@@ -135,7 +136,7 @@ export default function Besoins() {
       ),
     },
     writable && { cle: "actions", titre: "Actions", classe: "k-actions", rendu: actionsDe },
-  ].filter(Boolean), user.role, ["date_arrivee"]);
+  ].filter(Boolean), user.role, ["date_arrivee", "date_souhaitee"]);
 
   return (
     <div>

@@ -24,7 +24,7 @@ from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from .. import xlsx_io
 from ..scope import GLOBAL, Scope, scope_dep
@@ -37,7 +37,7 @@ from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, Entite, User
-from ..polices_pdf import feuille_de_styles, style_tableau
+from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
 
 router = APIRouter(
     prefix="/reports", tags=["reports"],
@@ -125,15 +125,15 @@ def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: lis
         Paragraph(f"Édité le {jour} - {len(rows)} ligne(s)", styles["Normal"]),
         Spacer(1, 6 * mm),
     ]
-    data = [[label for _, label in columns]]
-    for r in rows:
-        data.append([r[key] for key, _ in columns])
-    table = Table(data, repeatRows=1)
+    largeur = doc.width / len(columns)
+    table = tableau_ajuste([label for _, label in columns], [[r[key] for key, _ in columns] for r in rows],
+                           [largeur] * len(columns))
     table.setStyle(style_tableau([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
         ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef2f7")]),
     ]))
     story.append(table)
@@ -159,7 +159,7 @@ def holdings_report(
     if not voit_service_et_dates(account.role):
         # Role lecture : ni colonne Service, ni filtre par service (filtrer redonnerait le service de chacun).
         if service is not None:
-            raise HTTPException(400, "Le filtre par service n'est pas disponible pour ce rôle")
+            raise HTTPException(400, "Paramètre non pris en charge")
         columns = COLUMNS_LECTURE
     rows = _rows(session, entite_id, service, scope)
     if columns is COLUMNS_LECTURE:

@@ -109,12 +109,12 @@ En plus de la fiche salarié (`GET /users`, section plus haut), le rôle `lectur
 |---|---|---|
 | Parcours de départ `GET /parcours/depart/{id}` | sans service ni date de sortie ; « Départ déclaré » sans date ; retard dit sans nombre de jours (`en_retard`) | inchangé (date, `retard_jours`) |
 | Parcours d'arrivée, récapitulatifs de remise et de restitution | `404`, comme une ressource inexistante | inchangé |
-| Besoins `GET /besoins`, `GET /besoins/ouverts/{id}` | sans date d'arrivée ; tri par date souhaitée puis nom | inchangé |
-| Rapports `GET /reports/holdings` (JSON, CSV, Excel, PDF) | sans colonne Service ; `?service=` refusé (`400`) | inchangé |
+| Besoins `GET /besoins`, `GET /besoins/ouverts/{id}` | sans date d'arrivée ni date souhaitée (qui vaut la date d'arrivée par défaut) ; tri par nom du salarié | inchangé |
+| Rapports `GET /reports/holdings` (JSON, CSV, Excel, PDF) | sans colonne Service ; `?service=` refusé (`400`, « Paramètre non pris en charge ») | inchangé |
 | Revue des accès `GET /revues/acces` (JSON, CSV, Excel) | sans service ; anomalie « date de sortie dépassée » gardée | inchangé |
-| Statistiques `GET /stats` (écran et exports) | services de moins de 5 salariés détenteurs regroupés dans « Autres services » | inchangé |
+| Statistiques `GET /stats` (écran et exports) | aucune ligne par service sous 5 salariés détenteurs, regroupement « Autres services (regroupés) » compris ; pas de répartition par service avec `?entite_id=` | inchangé |
 
-Le nombre de jours de retard est retiré parce qu'avec la date du jour il redonne la date de sortie ; l'ordre de tri des besoins par date d'arrivée est remplacé pour la même raison. Le seuil de 5 salariés détenteurs évite qu'un petit service rende une personne reconnaissable à travers un comptage. Aucune donnée nouvelle n'est collectée ; conservation et effacement inchangés. L'API `/v1` (jetons) n'est pas concernée.
+Le nombre de jours de retard est retiré parce qu'avec la date du jour il redonne la date de sortie ; la date souhaitée d'un besoin est retirée parce qu'elle vaut la date d'arrivée quand les RH ne la saisissent pas, et la liste des besoins est triée par nom pour que l'ordre ne trahisse aucune des deux dates. Le seuil de 5 salariés détenteurs évite qu'un petit service rende une personne reconnaissable à travers un comptage : il s'applique à chaque ligne publiée, regroupement compris, et la somme des lignes reste le total, si bien qu'aucune ligne masquée ne se déduit par soustraction ; la répartition par service n'est pas donnée avec un filtre par entité, pour qu'une comparaison entre deux périmètres ne redonne pas les comptes d'une autre entité. Aucune donnée nouvelle n'est collectée ; conservation et effacement inchangés. L'API `/v1` (jetons) n'est pas concernée.
 
 ## Tickets et pièces jointes (v0.9)
 
