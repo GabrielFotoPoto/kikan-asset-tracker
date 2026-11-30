@@ -56,6 +56,15 @@ const STATUTS = {
     en_cours: ["En cours", "info"],
     cloturee: ["Clôturée", "ok"],
   },
+  // Cycle de vie : une remise reste en cours tant que du matériel n'est pas revenu ; une charte active est jointe aux remises.
+  remise: {
+    en_cours: ["En cours", "info"],
+    restitue: ["Restituée", "neutre"],
+  },
+  charte: {
+    active: ["Active", "ok"],
+    archivee: ["Archivée", "neutre"],
+  },
   decision_revue: {
     a_traiter: ["À traiter", "attention"],
     maintenu: ["Maintenu", "ok"],

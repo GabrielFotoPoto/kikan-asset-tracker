@@ -86,26 +86,26 @@ export function resumeParcours(etapes = [], etapeCourante = null, reserves = [],
     return {
       termine: false,
       avecReserve: false,
-      classe: "pastille attention",
+      ton: "attention",
       texte: `Étape ${indice + 1} sur ${liste.length} : ${liste[indice].titre}`,
     };
   }
   if (action && action.action_id) {
-    return { termine: false, avecReserve: false, classe: "pastille attention", texte: "Clôture du départ en attente" };
+    return { termine: false, avecReserve: false, ton: "attention", texte: "Clôture du départ en attente" };
   }
   const nbReserves = Array.isArray(reserves) ? reserves.length : 0;
   if (nbReserves > 0) {
     return {
       termine: true,
       avecReserve: true,
-      classe: "pastille attention",
+      ton: "attention",
       texte: `Parcours terminé (avec réserve : ${reserves.join(", ")})`,
     };
   }
   return {
     termine: true,
     avecReserve: false,
-    classe: "pastille ok",
+    ton: "ok",
     texte: "Parcours terminé",
   };
 }

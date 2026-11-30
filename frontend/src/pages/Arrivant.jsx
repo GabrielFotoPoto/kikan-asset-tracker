@@ -21,18 +21,25 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
-import { EncartProchaineAction, EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
+import { EncartProchaineAction, EnteteParcours, EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
 import { ErrorState, Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { formaterDate } from "../format.js";
 
 // Parcours d'arrivee d'un salarie : les cinq etapes, de la fiche RH a la remise signee et aux acces. Meme vue pour les
 // RH (qui suivent) et l'informatique (qui agit) ; l'avancement est calcule par le serveur (GET /arrivee/{id}).
-const STATUTS_BESOIN = { demande: "Demande", en_preparation: "En préparation", satisfait: "Satisfait", annule: "Annulé" };
 const ACTIONS = {
   besoins: "Saisir les besoins",
   preparation: "Préparer le matériel",
   remise: "Ouvrir la remise",
   acces: "Accorder les accès",
 };
+
+const COLONNES_BESOINS = [
+  { cle: "type", titre: "Matériel", rendu: (b) => <>{b.type}{b.gamme ? ` (${b.gamme})` : ""}{b.quantite > 1 ? ` x${b.quantite}` : ""}</> },
+  { cle: "statut", titre: "Statut", rendu: (b) => <BadgeStatut domaine="besoin" code={b.statut} /> },
+];
 
 export default function Arrivant() {
   const { id } = useParams();
@@ -51,40 +58,16 @@ export default function Arrivant() {
   if (!data) return <div><h1>Parcours d'arrivée</h1><Loading label="Chargement du parcours" /></div>;
 
   const s = data.salarie;
+  const surtitre = [
+    s.date_arrivee && `Arrivée le ${formaterDate(s.date_arrivee)}`,
+    s.service,
+    s.matricule && <>Matricule <span className="k-id">{s.matricule}</span></>,
+  ];
 
   return (
     <div>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-        <div>
-          <h1 style={{ marginBottom: 4 }}>Arrivée de {s.prenom} {s.nom}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {[s.matricule && `Matricule ${s.matricule}`, s.service, s.date_arrivee && `arrivé le ${s.date_arrivee}`].filter(Boolean).join(" - ")}
-          </p>
-        </div>
-        <PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
-      </div>
-
-      <EtapesParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
-
-      <div className="deux-colonnes">
-        <div className="card">
-          <h2>Matériel demandé</h2>
-          {data.besoins.length === 0 ? <p className="muted">Aucun besoin saisi pour ce salarié.</p> : (
-            <ul className="liste-simple">
-              {data.besoins.map((b) => (
-                <li key={b.id}>
-                  <span><strong>{b.type}</strong>{b.gamme ? ` (${b.gamme})` : ""}{b.quantite > 1 ? ` x${b.quantite}` : ""}</span>
-                  <span className="badge">{STATUTS_BESOIN[b.statut] || b.statut}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {canWrite(user.role, "besoins") && s.statut !== "sorti" && (
-            <p style={{ marginBottom: 0 }}><Link to={`/besoins?user=${s.id}`}>Ajouter ou corriger les besoins</Link></p>
-          )}
-        </div>
-        <JournalParcours journal={data.journal} />
-      </div>
+      <EnteteParcours surtitre={surtitre} titre={`Arrivée de ${s.prenom} ${s.nom}`} etapes={data.etapes}
+                      badges={<PastilleParcours etapes={data.etapes} etapeCourante={data.etape_courante} />} />
 
       <EncartProchaineAction
         action={data.prochaine_action}
@@ -93,6 +76,21 @@ export default function Arrivant() {
         onNaviguer={navigate}
         texteTermine="remise signée et accès accordés."
       />
+
+      <div className="k-parcours">
+        <EtapesParcours etapes={data.etapes} etapeCourante={data.etape_courante} />
+        <div>
+          <section className="card" aria-labelledby="titre-besoins-arrivee">
+            <h2 id="titre-besoins-arrivee">Matériel demandé</h2>
+            <Tableau legende="Matériel demandé" legendeMasquee colonnes={COLONNES_BESOINS} lignes={data.besoins}
+                     vide="Aucun besoin saisi pour ce salarié." empilable />
+            {canWrite(user.role, "besoins") && s.statut !== "sorti" && (
+              <p><Link to={`/besoins?user=${s.id}`}>Ajouter ou corriger les besoins</Link></p>
+            )}
+          </section>
+          <JournalParcours journal={data.journal} />
+        </div>
+      </div>
     </div>
   );
 }
