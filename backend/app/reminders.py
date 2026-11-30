@@ -470,7 +470,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
             return None
         with Session(engine) as session:
             if not manual:
-                from . import confirmations, postes_demandes, tickets as tickets_svc
+                from . import confirmations, postes_demandes, purge, tickets as tickets_svc
                 try:
                     confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
                 except Exception:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
@@ -480,6 +480,11 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                 purgees = postes_demandes.purger(session)   # demandes de poste traitees, ou en attente, depuis plus de 12 mois
                 if purgees:
                     audit("systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
+                try:
+                    purge.purger_chartes_orphelines(session)   # fichiers de charte sans ligne en base depuis plus de 24 h
+                except Exception:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
+                    session.rollback()
+                    log.exception("Echec de la purge des fichiers de charte orphelins")
             cfg = mailer.load_config(session)
             if not cfg.actif or not cfg.pret:
                 return None

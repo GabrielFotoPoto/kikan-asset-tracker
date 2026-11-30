@@ -306,6 +306,11 @@ def texte_du_fichier(fichier_base64: str) -> tuple[str, str]:
         raise PosteInvalide(f"Fichier illisible : {exc}") from exc
 
 
+def decouper_lignes_csv(texte: str) -> list[str]:
+    """Decoupe un texte CSV sur CRLF, LF ou CR uniquement (jamais sur U+2028, U+2029, VT, FF ni NEL comme str.splitlines)."""
+    return texte.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
 def lire_csv(texte) -> list[LigneImport]:
     """Texte du fichier (deja decode, voir texte_du_fichier), separateur point-virgule, en-tete code;libelle;alias ; alias separes par des virgules. Lignes vides ignorees.
 
@@ -314,7 +319,7 @@ def lire_csv(texte) -> list[LigneImport]:
         raise PosteInvalide("Fichier vide")
     if len(texte) > IMPORT_MAX_CARACTERES:
         raise PosteInvalide(f"Fichier trop gros : {IMPORT_MAX_CARACTERES} caractères au plus")
-    lignes = texte.lstrip("\ufeff").splitlines()
+    lignes = decouper_lignes_csv(texte.lstrip("\ufeff"))
     entete = tuple(cle(c) for c in lignes[0].split(";"))
     if entete != IMPORT_ENTETE:
         raise PosteInvalide("En-tête attendue : code;libelle;alias")

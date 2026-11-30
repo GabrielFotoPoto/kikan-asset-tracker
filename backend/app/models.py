@@ -529,6 +529,9 @@ class ApiToken(SQLModel, table=True):
     expire_le: date
     actif: bool = True
     cree_par: Optional[str] = None
+    cree_par_account_id: Optional[int] = Field(
+        default=None, sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True),
+    )
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     derniere_utilisation: Optional[NaiveDatetime] = None
     utilisations: int = 0

@@ -36,11 +36,11 @@ from sqlmodel import Session, select
 from . import appsettings, tickets as tickets_svc
 from .audit import audit
 from .filestore import (
-    DOCUMENT_ONLY, StorageError, delete_attachment, delete_document,
-    mettre_en_quarantaine, mettre_en_quarantaine_attachment, parse_reference, sortir_de_quarantaine,
+    DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
+    mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
 )
 from .models import (
-    Assignment, AssignmentAsset, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
+    Assignment, AssignmentAsset, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
 )
 
 log = logging.getLogger("kikan.purge")
@@ -278,3 +278,50 @@ def etat(session: Session, today: date | None = None) -> dict:
             "tickets_clos": len(tickets_svc.candidats_tickets_clos(session, today)),
             "tickets_stats": len(tickets_svc.candidats_stats_tickets(session, today)),
             "audit": audit_count}
+
+
+CHARTE_ORPHELINE_AGE_HEURES = 24
+
+
+def purger_chartes_orphelines(
+    session: Session,
+    actor: str = "systeme",
+    now: datetime | None = None,
+    age_min_heures: int = CHARTE_ORPHELINE_AGE_HEURES,
+) -> dict:
+    """Supprime les fichiers de chartes restes sur le stockage sans aucune ligne Policy en base (ni fichier_ref ni source_ref)
+    et modifies depuis plus de 24 h (par defaut). Les fichiers references (chartes actives ou archivees) et les fichiers
+    recents (<= 24 h, marge pour un depot en cours) sont conserves."""
+    limite = (now or utcnow()) - timedelta(hours=age_min_heures)
+    connues: set[tuple[str, str]] = set()
+    for fichier_ref, source_ref in session.exec(select(Policy.fichier_ref, Policy.source_ref)).all():
+        for ref in (fichier_ref, source_ref):
+            if not ref:
+                continue
+            try:
+                connues.add(parse_reference(ref))
+            except StorageError:
+                pass
+
+    supprimes = conserves = recents = echecs = 0
+    for ref, modifie_le in lister_documents("chartes/"):
+        try:
+            cle = parse_reference(ref)
+        except StorageError:
+            continue
+        if cle in connues:
+            conserves += 1
+            continue
+        if modifie_le >= limite:
+            recents += 1
+            continue
+        if delete_document(ref):
+            supprimes += 1
+        else:
+            echecs += 1
+
+    if supprimes:
+        nettoyer_dossiers_vides("chartes/")
+        audit(actor, "purge_chartes_orphelines", detail=f"{supprimes} fichier(s)")
+    return {"supprimes": supprimes, "conserves": conserves, "recents": recents, "echecs": echecs}
+

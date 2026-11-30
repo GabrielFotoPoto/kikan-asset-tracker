@@ -28,6 +28,7 @@ Principes :
 """
 import base64
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
 import logging
 import os
@@ -131,6 +132,45 @@ class LocalBackend:
             pass
         except OSError as exc:
             raise StorageError(f"Suppression locale impossible : {exc.strerror or exc}") from exc
+
+    def list_prefix(self, prefix: str) -> list[tuple[str, datetime]]:
+        """Liste les fichiers sous un sous-dossier du volume local : (cle relative, mtime UTC naive)."""
+        base = self._path(prefix.strip("/"))
+        if not os.path.isdir(base):
+            return []
+        result: list[tuple[str, datetime]] = []
+        for dirpath, _, filenames in os.walk(base, followlinks=False):
+            for name in filenames:
+                full = os.path.join(dirpath, name)
+                if os.path.islink(full):
+                    continue
+                real = os.path.realpath(full)
+                if not real.startswith(self.root + os.sep):
+                    continue
+                rel = os.path.relpath(real, self.root).replace(os.sep, "/")
+                try:
+                    safe_key(rel)
+                    st = os.stat(real)
+                except (StorageError, OSError):
+                    continue
+                mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).replace(tzinfo=None)
+                result.append((rel, mtime))
+        result.sort(key=lambda item: item[0])
+        return result
+
+    def prune_empty_dirs(self, prefix: str) -> None:
+        """Supprime les sous-dossiers vides sous un prefixe, sans jamais supprimer le dossier prefixe lui-meme."""
+        base = self._path(prefix.strip("/"))
+        if not os.path.isdir(base):
+            return
+        base_real = os.path.realpath(base)
+        for dirpath, _, _ in os.walk(base, topdown=False, followlinks=False):
+            if os.path.realpath(dirpath) == base_real:
+                continue
+            try:
+                os.rmdir(dirpath)
+            except OSError:
+                pass
 
 
 # Messages lisibles pour les erreurs SMB les plus courantes (reconnues par le nom de la classe).
@@ -624,6 +664,40 @@ def delete_document(reference: str) -> bool:
     except StorageError as exc:
         log.warning("Suppression du document impossible : %s", exc)
         return False
+
+
+def lister_documents(prefix: str) -> list[tuple[str, datetime]]:
+    """Liste les documents stockes sous un prefixe (ex. 'chartes/') sur les moteurs qui supportent le listage.
+
+    Inspecte le volume local (et le moteur cible s'il differe et fournit `list_prefix`). Retourne [(reference, mtime_utc)]."""
+    safe_key(prefix.strip("/"))
+    moteurs = ["local"]
+    try:
+        cible = target_for(prefix)
+    except StorageError:
+        cible = "local"
+    if cible != "local":
+        moteurs.append(cible)
+    result: list[tuple[str, datetime]] = []
+    for nom in moteurs:
+        try:
+            engine = get_backend(nom)
+            lister = getattr(engine, "list_prefix", None)
+            if not callable(lister):
+                continue
+            for key, mtime in lister(prefix):
+                result.append((make_reference(nom, key), mtime))
+        except StorageError as exc:
+            log.warning("Listage du stockage (%s, %s) impossible : %s", nom, prefix, exc)
+    return result
+
+
+def nettoyer_dossiers_vides(prefix: str) -> None:
+    """Supprime les sous-dossiers locaux laisses vides sous un prefixe apres une purge."""
+    try:
+        get_backend("local").prune_empty_dirs(prefix)
+    except StorageError as exc:
+        log.warning("Nettoyage des dossiers vides (%s) impossible : %s", prefix, exc)
 
 
 QUARANTAINE = "A_PURGER"
