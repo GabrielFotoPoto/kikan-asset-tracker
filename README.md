@@ -208,17 +208,21 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Thème sombre](docs/captures/interface-theme-sombre.png)
 
-- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
+- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions), des personnes et du cycle de vie (remises, sorties, chartes, parcours) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
   plein écran sans menu, avec de grandes zones tactiles.
 
 ![Matériel sur téléphone](docs/captures/interface-mobile.png)
 ![Signature en mode tablette](docs/captures/interface-signature-tablette.png)
 
-- **Parcours « Nouvel arrivant »** : bouton **Parcours** de la liste des utilisateurs (salariés prévus ou actifs). Cinq étapes (fiche, besoins, préparation, remise signée, accès),
-  la prochaine action et un journal, **identiques pour les RH et l'informatique** (`GET /arrivee/{id}`) : les RH y voient
+- **Parcours « Nouvel arrivant »** : bouton **Parcours d'arrivée** de la fiche d'un salarié (prévu ou actif). Cinq étapes (fiche, besoins, préparation, remise signée, accès)
+  en **frise verticale**, une phrase d'avancement, la prochaine action dans un encadré et un journal, **identiques pour les RH et l'informatique** (`GET /arrivee/{id}`) : les RH y voient
   l'avancement sans jamais voir le matériel choisi ni un numéro de série. Une remise créée directement, sans besoin saisi, rend les deux premières étapes sans objet.
+  Le **parcours de départ** (`/depart/{id}`) suit la même présentation ; le constat de non-restitution et la clôture sans matériel s'y font dans une feuille.
 
 ![Parcours d'arrivée d'un salarié](docs/captures/interface-parcours-arrivee.png)
+![Parcours de départ sur téléphone](docs/captures/cycle-parcours-depart-mobile.png)
+![Sorties en thème sombre](docs/captures/cycle-sorties-sombre.png)
+![Chartes informatiques](docs/captures/cycle-chartes.png)
 
 - **Accessibilité** (objectif WCAG 2.2 AA) : lien d'évitement, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés
   (bordures de champs et couleur d'avertissement corrigées), repères de page, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`) et

@@ -22,8 +22,9 @@ import { useEffect, useState } from "react";
 import { fetchDataUrl } from "../api.js";
 import { MessageErreur } from "./State.jsx";
 
-// Affiche les pages d'une charte (images rendues par le serveur), page apres page.
-export default function PolicyViewer({ policyId, nbPages, maxHeight = 520 }) {
+// Affiche les pages d'une charte (images rendues par le serveur), page apres page, dans une zone defilable de hauteur bornee
+// (classe k-visionneuse : aucun style en ligne). La zone est focusable pour defiler au clavier.
+export default function PolicyViewer({ policyId, nbPages }) {
   const [pages, setPages] = useState([]);
   const [err, setErr] = useState(null);
 
@@ -47,11 +48,11 @@ export default function PolicyViewer({ policyId, nbPages, maxHeight = 520 }) {
   }, [policyId, nbPages]);
 
   return (
-    <div className="policy-viewer" style={{ maxHeight }}>
+    <div className="k-visionneuse" tabIndex={0} role="region" aria-label="Pages de la charte, défilable">
       {pages.map((src, i) => (
-        <img key={i} src={src} alt={`Charte, page ${i + 1} sur ${nbPages}`} className="policy-page" />
+        <img key={i} src={src} alt={`Charte, page ${i + 1} sur ${nbPages}`} className="k-visionneuse-page" />
       ))}
-      {pages.length < nbPages && !err && <p className="muted">Chargement des pages...</p>}
+      {pages.length < nbPages && !err && <p className="muted">Chargement des pages…</p>}
       <MessageErreur>{err}</MessageErreur>
     </div>
   );

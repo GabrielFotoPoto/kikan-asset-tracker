@@ -15,9 +15,9 @@
 // principale), sansSession (ecran vu avant connexion), session ("demandeur" : portail salarie), largeur (fenetre etroite,
 // en px), preparer (async (page) => {...} : ouvrir une fenetre...), themeChoisi (theme impose par le selecteur du menu,
 // contraire a celui du systeme), simuler (async (page) => {...} : reponses simulees posees avant le chargement, voir
-// simulations.js). Ecrans non couverts (etat particulier) : signature en cours, parcours de depart ;
+// simulations.js). Signature et parcours de depart : premiers elements du jeu de demonstration (cycleDeVie) ;
 // voir tests/e2e/README.md.
-import { ticketIncident } from "../captures/catalogue.js";
+import { departEnCours, remiseNonSignee, ticketIncident } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import { simulerGlpi, simulerRetraits, simulerRevueEnCours } from "./simulations.js";
 
@@ -124,6 +124,27 @@ async function feuilleAjoutEntite(page) {
   await page.getByRole("dialog", { name: "Ajouter une entité" }).waitFor();
 }
 
+// Etats du domaine Cycle de vie (lot 5) : feuilles de creation, de depot et de constat (adresses : catalogue.js).
+async function feuilleNouvelleRemise(page) {
+  await page.getByRole("button", { name: "Nouvelle remise…" }).click();
+  await page.getByRole("dialog", { name: "Nouvelle remise" }).waitFor();
+}
+
+async function feuilleDepart(page) {
+  await page.getByRole("button", { name: "Déclarer un départ…" }).click();
+  await page.getByRole("dialog", { name: "Déclarer un départ" }).waitFor();
+}
+
+async function feuilleCharte(page) {
+  await page.getByRole("button", { name: "Déposer une charte…" }).click();
+  await page.getByRole("dialog", { name: "Déposer une charte" }).waitFor();
+}
+
+async function feuilleConstat(page) {
+  await page.getByRole("button", { name: "Constater une non-restitution…" }).click();
+  await page.getByRole("dialog", { name: "Constater une non-restitution" }).waitFor();
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -193,4 +214,16 @@ export const ECRANS = [
   { nom: "personnes-entites-feuille-ajout", chemin: "/entites", preparer: feuilleAjoutEntite },
   { nom: "personnes-acces-salarie-320px", chemin: "/acces", largeur: 320, preparer: accesDunSalarie },
   { nom: "personnes-revue-en-cours-320px", chemin: "/revues", onglet: "Revues", largeur: 320, simuler: simulerRevueEnCours, preparer: revueOuverte },
+  // Domaine Cycle de vie (lot 5)
+  { nom: "cycle-remises-feuille", chemin: "/remises", preparer: feuilleNouvelleRemise },
+  { nom: "cycle-remises-320px", chemin: "/remises", largeur: 320 },
+  { nom: "cycle-sorties-feuille", chemin: "/sorties", preparer: feuilleDepart },
+  { nom: "cycle-sorties-320px", chemin: "/sorties", largeur: 320 },
+  { nom: "cycle-chartes-feuille", chemin: "/chartes", preparer: feuilleCharte },
+  { nom: "cycle-depart", chemin: departEnCours },
+  { nom: "cycle-depart-constat", chemin: departEnCours, preparer: feuilleConstat },
+  { nom: "cycle-depart-320px", chemin: departEnCours, largeur: 320 },
+  { nom: "cycle-arrivee-320px", chemin: arriveePrevue, largeur: 320 },
+  { nom: "cycle-signature", chemin: remiseNonSignee },
+  { nom: "cycle-signature-320px", chemin: remiseNonSignee, largeur: 320 },
 ];

@@ -20,23 +20,36 @@
 import { useEffect, useRef, useState } from "react";
 import { api, downloadFile, errorText, postForm } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
-import PolicyViewer from "../components/PolicyViewer.jsx";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import PolicyViewer from "../components/PolicyViewer.jsx";
+import { Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { libelleCharte } from "../cycle.js";
+import { formaterDate } from "../format.js";
 
 const FORMATS = { pdf: "PDF", markdown: "Markdown", docx: "Word" };
 
-// Chartes informatiques : fichier depose par l'informatique, globale ou propre a une entite.
+// Chartes informatiques : fichier depose par l'informatique dans une feuille, globale ou propre a une entite. Deposer une
+// nouvelle version archive l'ancienne : la feuille l'annonce et demande de confirmer le remplacement.
 export default function Policies() {
   const { user } = useAuth();
   const writable = canWrite(user.role, "chartes");
-  const fileRef = useRef(null);
-  const [items, setItems] = useState([]);
+  const confirmer = useConfirm();
+  const apercuRef = useRef(null);
+  const [items, setItems] = useState(null);
   const [entites, setEntites] = useState([]);
   const [applied, setApplied] = useState({});
   const [titre, setTitre] = useState("Charte informatique");
   const [entiteId, setEntiteId] = useState("");
   const [file, setFile] = useState(null);
-  const [confirm, setConfirm] = useState(null);
+  const [remplace, setRemplace] = useState(null);   // charte active de la portee, a confirmer avant remplacement
+  const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [errFeuille, setErrFeuille] = useState(null);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -54,22 +67,25 @@ export default function Policies() {
     );
     setApplied(Object.fromEntries(pairs));
   };
-  useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
+  useEffect(() => { load().catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); }); }, []);
 
-  const activeOfScope = () =>
-    items.find((p) => p.statut === "active" && String(p.entite_id ?? "") === String(entiteId));
-
-  const startUpload = (e) => {
-    e.preventDefault();
-    setErr(null); setMsg(null);
-    if (!file) { setErr("Choisir un fichier (PDF, Word ou Markdown)."); return; }
-    const old = activeOfScope();
-    if (old && !confirm) { setConfirm(old); return; }
-    send();
+  const ouvrir = () => {
+    setTitre("Charte informatique"); setEntiteId(""); setFile(null); setRemplace(null); setErrFeuille(null);
+    setFeuilleOuverte(true);
   };
+  const fermer = () => { if (!busy) { setFeuilleOuverte(false); setErrFeuille(null); } };
 
-  const send = async () => {
-    setBusy(true); setConfirm(null);
+  const activeDeLaPortee = () =>
+    (items || []).find((p) => p.statut === "active" && String(p.entite_id ?? "") === String(entiteId));
+
+  const deposer = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setErrFeuille(null); setErr(null); setMsg(null);
+    if (!file) { setErrFeuille("Choisissez un fichier (PDF, Word ou Markdown)."); return; }
+    const ancienne = activeDeLaPortee();
+    if (ancienne && !remplace) { setRemplace(ancienne); return; }  // premier envoi : annoncer le remplacement
+    setBusy(true);
     try {
       const form = new FormData();
       form.append("titre", titre);
@@ -77,15 +93,20 @@ export default function Policies() {
       form.append("file", file);
       const p = await postForm("/policies", form);
       setMsg(`Charte déposée : ${p.titre}, version ${p.version} (${p.portee}), ${p.nb_pages} page(s). Elle est maintenant jointe aux nouvelles remises.`);
-      setFile(null);
-      if (fileRef.current) fileRef.current.value = "";
+      setFeuilleOuverte(false);
       setPreview(p.id);
       await load();
-    } catch (ex) { setErr(errorText(ex)); } finally { setBusy(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setBusy(false); }
   };
 
-  const archive = async (p) => {
+  const archiver = async (p) => {
     setErr(null); setMsg(null);
+    const ok = await confirmer({
+      title: `Archiver la charte ${p.version} (${p.portee}) ?`,
+      message: "Elle ne sera plus jointe aux nouvelles remises. Les documents déjà signés ne changent pas et la version archivée reste consultable.",
+      confirmLabel: "Archiver",
+    });
+    if (!ok) return;
     try {
       await api.post(`/policies/${p.id}/archiver`, {});
       setMsg(`Charte ${p.version} archivée (${p.portee}).`);
@@ -94,116 +115,115 @@ export default function Policies() {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  const previewed = items.find((p) => p.id === preview);
-  const label = (p) => (p ? `${p.titre} ${p.version} (${p.portee})` : null);
+  const basculerApercu = (p) => {
+    const ouvre = preview !== p.id;
+    setPreview(ouvre ? p.id : null);
+    if (ouvre) requestAnimationFrame(() => apercuRef.current?.focus());
+  };
+
+  const previewed = (items || []).find((p) => p.id === preview);
+
+  const colonnes = [
+    { cle: "portee", titre: "Portée" },
+    { cle: "titre", titre: "Titre" },
+    { cle: "version", titre: "Version", rendu: (p) => <span className="k-id">{p.version}</span> },
+    { cle: "statut", titre: "Statut", rendu: (p) => <BadgeStatut domaine="charte" code={p.statut} /> },
+    { cle: "format", titre: "Format", rendu: (p) => FORMATS[p.format_source] || p.format_source },
+    { cle: "pages", titre: "Pages", classe: "k-nombre", rendu: (p) => p.nb_pages },
+    { cle: "depot", titre: "Dépôt", rendu: (p) => <><span className="chiffres">{formaterDate((p.depose_le || "").slice(0, 10))}</span> <span className="muted">{p.depose_par}</span></> },
+    {
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (p) => (
+        <div className="k-rangee">
+          <Bouton petit aria-pressed={preview === p.id} aria-label={`Aperçu de la charte ${p.version} (${p.portee})`} onClick={() => basculerApercu(p)}>
+            {preview === p.id ? "Masquer" : "Aperçu"}
+          </Bouton>
+          <Bouton petit aria-label={`PDF de la charte ${p.version} (${p.portee})`}
+                  onClick={() => downloadFile(`/policies/${p.id}/fichier`, `charte_${p.id}_${p.version}.pdf`)}>PDF</Bouton>
+          <Bouton petit aria-label={`Fichier original de la charte ${p.version} (${p.portee})`}
+                  onClick={() => downloadFile(`/policies/${p.id}/source`, p.source_nom || `charte_${p.id}`)}>Original</Bouton>
+          {writable && p.statut === "active" && (
+            <Bouton petit aria-label={`Archiver la charte ${p.version} (${p.portee})`} onClick={() => archiver(p)}>Archiver…</Bouton>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const lignesApplication = [
+    { id: "global", entite: <em>Sans entité</em>, charte: applied.global },
+    ...entites.map((x) => ({ id: x.id, entite: x.nom, charte: applied[x.id] })),
+  ];
+  const colonnesApplication = [
+    { cle: "entite", titre: "Entité" },
+    { cle: "charte", titre: "Charte jointe à la remise", rendu: (l) => libelleCharte(l.charte) || <span className="muted">Aucune</span> },
+  ];
 
   return (
     <div>
-      <h1>Chartes informatiques</h1>
-      <p className="muted">
+      <div className="k-entete-page">
+        <h1>Chartes informatiques</h1>
+        {writable && <Bouton variante="principal" onClick={ouvrir}>Déposer une charte…</Bouton>}
+      </div>
+      <p className="k-intro">
         Une charte globale s'applique à toutes les entités ; une entité peut avoir la sienne. À la remise, la charte de
         l'entité du salarié est jointe d'office (sinon celle de l'entité parente, sinon la charte globale). Pour mettre
         à jour une charte, déposez simplement le nouveau fichier : l'ancienne version est archivée et conservée.
       </p>
       <Feedback err={err} msg={msg} />
 
-      {writable && (
-        <div className="card">
-          <h2>Déposer une charte</h2>
-          <form className="grid" onSubmit={startUpload}>
-            <label>Portée
-              <select value={entiteId} onChange={(e) => { setEntiteId(e.target.value); setConfirm(null); }}>
-                <option value="">Globale (toutes les entités)</option>
-                {entites.map((x) => <option key={x.id} value={x.id}>Entité : {x.nom}</option>)}
-              </select>
-            </label>
-            <label>Titre
-              <input value={titre} maxLength={120} onChange={(e) => setTitre(e.target.value)} required />
-            </label>
-            <label>Fichier (Word, PDF ou Markdown)
-              <input ref={fileRef} type="file" accept=".docx,.pdf,.md,.markdown,.txt"
-                     onChange={(e) => { setFile(e.target.files[0] || null); setConfirm(null); }} />
-            </label>
-            <div style={{ alignSelf: "end" }}>
-              <button type="submit" disabled={busy}>{busy ? "Dépôt en cours..." : "Déposer"}</button>
-            </div>
-          </form>
-          {confirm && (
-            <div className="warn" style={{ marginTop: 12 }}>
-              <p style={{ margin: "0 0 8px" }}>
-                La version <b>{confirm.version}</b> ({confirm.portee}) sera archivée et remplacée par ce nouveau fichier.
-                Les documents déjà signés ne changent pas.
-              </p>
-              <div className="row">
-                <button onClick={send} disabled={busy}>Confirmer le remplacement</button>
-                <button className="ghost" onClick={() => setConfirm(null)}>Annuler</button>
-              </div>
-            </div>
-          )}
+      <section className="card" aria-labelledby="titre-chartes">
+        <div className="k-entete-liste">
+          <h2 id="titre-chartes">Chartes déposées</h2>
+          {items && <p className="muted">{items.length} charte(s)</p>}
         </div>
-      )}
-
-      <div className="card">
-        <h2>Chartes déposées</h2>
-        {items.length === 0 && <p className="muted">Aucune charte déposée : les remises sont signées sans charte.</p>}
-        {items.length > 0 && (
-          <table>
-            <thead>
-              <tr><th>Portée</th><th>Titre</th><th>Version</th><th>Statut</th><th>Format</th><th>Pages</th><th>Dépôt</th><th></th></tr>
-            </thead>
-            <tbody>
-              {items.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.portee}</td>
-                  <td>{p.titre}</td>
-                  <td>{p.version}</td>
-                  <td><span className={p.statut === "active" ? "badge ok" : "badge"}>{p.statut === "active" ? "active" : "archivée"}</span></td>
-                  <td>{FORMATS[p.format_source] || p.format_source}</td>
-                  <td>{p.nb_pages}</td>
-                  <td>{(p.depose_le || "").slice(0, 10)} <span className="muted">{p.depose_par}</span></td>
-                  <td>
-                    <div className="row">
-                      <button className="ghost" onClick={() => setPreview(preview === p.id ? null : p.id)}>
-                        {preview === p.id ? "Masquer" : "Aperçu"}
-                      </button>
-                      <button className="ghost" onClick={() => downloadFile(`/policies/${p.id}/fichier`, `charte_${p.id}_${p.version}.pdf`)}>PDF</button>
-                      <button className="ghost" onClick={() => downloadFile(`/policies/${p.id}/source`, p.source_nom || `charte_${p.id}`)}>Original</button>
-                      {writable && p.statut === "active" && <button className="ghost" onClick={() => archive(p)}>Archiver</button>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+        {items === null ? <Loading label="Chargement des chartes" />
+          : <Tableau legende="Chartes déposées" legendeMasquee colonnes={colonnes} lignes={items} empilable
+                     vide="Aucune charte déposée : les remises sont signées sans charte." />}
+      </section>
 
       {previewed && (
-        <div className="card">
-          <h2>Aperçu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))</h2>
-          <p className="muted">Empreinte SHA-256 : {previewed.sha256}</p>
+        <section className="card" aria-labelledby="titre-apercu">
+          <h2 id="titre-apercu" ref={apercuRef} tabIndex={-1}>
+            Aperçu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))
+          </h2>
+          <p className="muted">Empreinte SHA-256 : <span className="k-id k-coupe">{previewed.sha256}</span></p>
           <PolicyViewer policyId={previewed.id} nbPages={previewed.nb_pages} />
-        </div>
+        </section>
       )}
 
-      <div className="card">
-        <h2>Charte appliquée à chaque entité</h2>
-        <table>
-          <thead><tr><th>Entité</th><th>Charte jointe à la remise</th></tr></thead>
-          <tbody>
-            <tr>
-              <td><i>Sans entité</i></td>
-              <td>{label(applied.global) || <span className="muted">Aucune</span>}</td>
-            </tr>
-            {entites.map((x) => (
-              <tr key={x.id}>
-                <td>{x.nom}</td>
-                <td>{label(applied[x.id]) || <span className="muted">Aucune</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <section className="card" aria-labelledby="titre-application">
+        <h2 id="titre-application">Charte appliquée à chaque entité</h2>
+        <Tableau legende="Charte appliquée à chaque entité" legendeMasquee colonnes={colonnesApplication} lignes={lignesApplication} empilable />
+      </section>
+
+      {writable && (
+        <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre="Déposer une charte">
+          <form className="k-formulaire" onSubmit={deposer}>
+            <Champ libelle="Portée" element="select" value={entiteId} onChange={(e) => { setEntiteId(e.target.value); setRemplace(null); }}>
+              <option value="">Globale (toutes les entités)</option>
+              {entites.map((x) => <option key={x.id} value={x.id}>Entité : {x.nom}</option>)}
+            </Champ>
+            <Champ libelle="Titre" value={titre} maxLength={120} onChange={(e) => setTitre(e.target.value)} required />
+            <Champ libelle="Fichier (Word, PDF ou Markdown)" type="file" accept=".docx,.pdf,.md,.markdown,.txt"
+                   onChange={(e) => { setFile(e.target.files[0] || null); setRemplace(null); }} />
+            {remplace && (
+              <p className="k-encadre attention" role="status">
+                <span>
+                  La version <strong className="k-id">{remplace.version}</strong> ({remplace.portee}) sera archivée et remplacée par ce
+                  nouveau fichier. Les documents déjà signés ne changent pas.
+                </span>
+              </p>
+            )}
+            {errFeuille && <p className="k-msg-erreur" role="alert">{`! ${errFeuille}`}</p>}
+            <div className="k-rangee fin">
+              <Bouton onClick={fermer} disabled={busy}>Annuler</Bouton>
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={busy}>
+                {busy ? "Dépôt en cours…" : remplace ? "Confirmer le remplacement" : "Déposer"}
+              </Bouton>
+            </div>
+          </form>
+        </Feuille>
+      )}
     </div>
   );
 }
