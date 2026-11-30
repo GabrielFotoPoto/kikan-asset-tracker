@@ -89,6 +89,7 @@ def _creer_remise(session: Session, systeme: str, scope: Scope, item: dict, *, p
         if proprietaire is None or not scope.allows(proprietaire.entite_id):
             raise Refus(409, ID_EXTERNE_PRIS)
         return {"resultat": "inchange", "id": existante.id, "entite_id": proprietaire.entite_id,
+                "signee": bool(remise_service.dates_signature(session, [existante.id])),
                 "materiel_ids": _materiel_de(session, existante.id),
                 "besoins_soldes": _besoins_soldes(session, [existante.id]).get(existante.id, []),
                 "charte_jointe": existante.policy_id is not None}
@@ -101,7 +102,7 @@ def _creer_remise(session: Session, systeme: str, scope: Scope, item: dict, *, p
         raise _contrat_v1(exc) from exc
     session.add(ExternalLink(systeme=systeme, objet=OBJET, kikan_id=cree.assignment.id, externe_id=item["id_externe"]))
     session.flush()
-    return {"resultat": "cree", "id": cree.assignment.id, "entite_id": user.entite_id,
+    return {"resultat": "cree", "id": cree.assignment.id, "entite_id": user.entite_id, "signee": False,
             "materiel_ids": sorted(set(item["materiel_ids"])), "besoins_soldes": sorted(set(besoin_ids)),
             "charte_jointe": cree.assignment.policy_id is not None, "etat": empreinte_etat(cree.situation)}
 

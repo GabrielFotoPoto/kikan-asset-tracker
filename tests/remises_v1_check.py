@@ -27,7 +27,11 @@ depart), droits (chaque droit seul n'ouvre que lui-meme ; documents_lecture exig
 refusees, 403 ; assistant rh : lectures seulement), perimetre (404 identique a inexistant), etat (409 : salarie sorti ou pas en
 depart, materiel deja affecte ou non detenu), interface inchangee (meme fonction que /v1), confirmation (carte, clic, clic d'un
 autre compte, second clic, situation changee entre la carte et le clic, remplacement par objet metier, droit retire), purge
-RGPD (404), audit sans donnee personnelle. Cree des entites ZZRM*, des comptes sec_rm_*, des jetons ZZRM* (source zzrm), une
+RGPD (404), audit sans donnee personnelle ; relecture Gemini-Neon : materiel rendu puis remis a un autre salarie (constat
+refuse, remise soldee), materiel d'une autre entite detenu par un salarie du perimetre, reprise apres signature (signee reel),
+lecture du PDF tracee (compte delegant, delegation, IP, nosniff), situation de la carte (nom, entite, description du materiel,
+besoins) changee avant le clic, verrous du materiel et des besoins (ecriture concurrente tenue par un second fil).
+Cree des entites ZZRM*, des comptes sec_rm_*, des jetons ZZRM* (source zzrm), une
 categorie de besoin ZZRM, du materiel ZZRM et des salaries ZZRM (nettoyage : tests/cleanup_test_data.sql). Donnees fictives
 seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
@@ -36,9 +40,11 @@ import io
 import json
 import os
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 sys.path.insert(0, "/app")
 
@@ -48,7 +54,8 @@ from sqlmodel import Session, select  # noqa: E402
 from app import purge as purge_mod  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.models import Account, Asset, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
+from app.models import (Account, ApiDelegation, Asset, AssetStatus, Assignment, AssignmentAsset, AuditLog, Besoin,  # noqa: E402
+                        Confirmation, EmployeeStatus, ExternalLink, User)
 from app.remise_api import INTROUVABLE  # noqa: E402
 from app.remise_regles import NON_RESTITUTION_HUMAINE, PAS_EN_DEPART, REMISE_HUMAINE, SALARIE_SORTI  # noqa: E402
 from app.remise_service import DOCUMENT_INTROUVABLE, NON_DETENU  # noqa: E402
@@ -212,7 +219,8 @@ def arrivee(ext, entite):
 
 
 SALARIES = (("zzrm-a1", "ZZRMA"), ("zzrm-a2", "ZZRMA"), ("zzrm-a3", "ZZRMA"), ("zzrm-dep", "ZZRMA"), ("zzrm-dep2", "ZZRMA"),
-            ("zzrm-sorti", "ZZRMA"), ("zzrm-b1", "ZZRMB"), ("zzrm-purge", "ZZRMA"))
+            ("zzrm-sorti", "ZZRMA"), ("zzrm-b1", "ZZRMB"), ("zzrm-purge", "ZZRMA"), ("zzrm-a4", "ZZRMA"),
+            ("zzrm-dep3", "ZZRMA"), ("zzrm-dep4", "ZZRMA"), ("zzrm-dep5", "ZZRMA"))
 ID = {ext: arrivee(ext, ent) for ext, ent in SALARIES}
 show("salaries fictifs actifs (ZZRMA, et zzrm-b1 en ZZRMB)", all(ID.values()) and statut(ID["zzrm-a1"]) == "actif", ID)
 
@@ -230,8 +238,9 @@ def materiel(cle, entite="ZZRMA"):
     return r["id"]
 
 
-M = {cle: materiel(cle) for cle in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11")}
+M = {cle: materiel(cle) for cle in [str(n) for n in range(1, 24)]}
 M["B"] = materiel("B", "ZZRMB")
+M["B2"] = materiel("B2", "ZZRMB")
 show("materiel fictif en stock (ZZRMA, et un en ZZRMB)", all(M.values()), M)
 
 
@@ -317,8 +326,10 @@ show("PDF scelle : application/pdf, nom de fichier neutre, pas de cache", s == 2
      and h.get("Content-Type") == "application/pdf" and h.get("Content-Disposition") == f'inline; filename="remise_{R1}.pdf"'
      and h.get("Cache-Control") == "no-store", (s, h.get("Content-Type"), h.get("Content-Disposition")))
 lignes = [a for a in audit_depuis(debut) if a.action == "api_remise_document"]
-show("lecture du PDF tracee (cible technique, sans nom)", len(lignes) == 1 and lignes[0].target == f"remises/{R1}"
-     and sans_nom(f"{lignes[0].target} {lignes[0].detail}"), [(a.action, a.target, a.detail) for a in lignes])
+show("lecture du PDF tracee (cible technique, IP, sans nom ; jeton outil : pas de compte delegant)", len(lignes) == 1
+     and lignes[0].target == f"remises/{R1}" and bool(lignes[0].ip) and "pour " not in (lignes[0].detail or "")
+     and sans_nom(f"{lignes[0].target} {lignes[0].detail}"), [(a.action, a.target, a.ip, a.detail) for a in lignes])
+show("PDF : X-Content-Type-Options nosniff", h.get("X-Content-Type-Options") == "nosniff", h.get("X-Content-Type-Options"))
 s, corps, _ = document(R1, "restitution")
 show("aucun document de ce type -> 404", s == 404 and json.loads(corps)["detail"] == DOCUMENT_INTROUVABLE, (s, corps[:80]))
 s, _, _ = document(R1, "autre")
@@ -395,8 +406,19 @@ s1, _ = creer({"id_externe": "zzrm-r-rh", "salarie_id_externe": "zzrm-a2", "mate
 s2, _ = constater(R1, [M["1"]], token=ASSIST, dry=True, delegation=DEL_R)
 show("assistant rh : remise et constat refuses (403), comme a l'ecran", s1 == s2 == 403, (s1, s2))
 s1, r1 = lire(R1, token=ASSIST, delegation=DEL_R)
-s2, _, _ = document(R1, token=ASSIST, delegation=DEL_R)
+debut = max_audit()
+s2, _, h2 = document(R1, token=ASSIST, delegation=DEL_R)
 s3, _ = lire(RB, token=ASSIST, delegation=DEL_R)
+with Session(engine) as ses:
+    ID_DEL_R = ses.exec(select(ApiDelegation.id).where(ApiDelegation.token_id == TID,
+                                                       ApiDelegation.account_id == IDS_COMPTES["sec_rm_rh"])).first()
+lignes = [a for a in audit_depuis(debut) if a.action == "api_remise_document"]
+show("lecture du PDF par un assistant tracee : jeton, compte qui a delegue, delegation, IP, sans nom du salarie",
+     len(lignes) == 1 and lignes[0].actor == "api:ZZRM Assistant" and lignes[0].target == f"remises/{R1}"
+     and f"pour sec_rm_rh, delegation {ID_DEL_R}" in (lignes[0].detail or "") and bool(lignes[0].ip)
+     and sans_nom(f"{lignes[0].target} {lignes[0].detail}"), [(a.actor, a.target, a.ip, a.detail) for a in lignes])
+show("PDF lu par l'assistant : X-Content-Type-Options nosniff, pas de cache", s2 == 200
+     and h2.get("X-Content-Type-Options") == "nosniff" and h2.get("Cache-Control") == "no-store", dict(h2 or {}))
 show("assistant rh : lit la remise et le PDF de son perimetre, 404 hors perimetre", s1 == 200 and s2 == 200 and s3 == 404
      and r1["salarie_id_externe"] == "zzrm-a1", (s1, s2, s3))
 s, r = creer({"id_externe": "zzrm-r2", "salarie_id_externe": "zzrm-a2", "materiel_ids": [M["2"]]}, token=ASSIST,
@@ -442,8 +464,13 @@ show("remise creee : a signer, id_externe de l'assistant, besoin solde", s == 20
      and r["id_externe"] == "zzrm-r2" and r["besoins_soldes"] == [B2] and r["documents"] == []
      and [m["etat"] for m in r["materiels"]] == ["detenu"], (s, r))
 s, r = creer(corps, token=ASSIST, dry=True, delegation=DEL_I)
-show("renvoi du meme id_externe -> inchange, pas de confirmation", s == 200 and r["resultat"] == "inchange" and r["id"] == REF
-     and "confirmation" not in r, (s, r))
+show("renvoi du meme id_externe -> inchange, pas de confirmation, signee false (pas encore signee)", s == 200
+     and r["resultat"] == "inchange" and r["id"] == REF and r["signee"] is False and "confirmation" not in r, (s, r))
+s0, _ = adm("POST", f"/assignments/{REF}/sign", {"consent": True, "signature_image": SIG})
+s, r = creer(corps, token=ASSIST, dry=True, delegation=DEL_I)
+show("renvoi apres la signature reelle du salarie -> inchange, signee true (etat reel, plus false code en dur)", s0 == 201
+     and s == 200 and r["resultat"] == "inchange" and r["id"] == REF and r["signee"] is True and "confirmation" not in r,
+     (s0, s, r))
 
 print("== Situation changee entre la carte et le clic ==")
 s1, R = creer({"id_externe": "zzrm-r3", "salarie_id_externe": "zzrm-a3", "materiel_ids": [M["3"]]}, token=ASSIST, dry=True,
@@ -579,6 +606,192 @@ finally:
     role_force("sec_rm_info", "informatique", False)
 show("role passe a rh avant le clic : 403 droit_retire, rien ecrit", CONF is not None and s2 == 403
      and C["motif"] == "droit_retire" and statut_materiel(M["9"]) == "affecte" and statut(DEP2) == "en_depart", (s, s2, r2))
+
+
+def changer(table, obj_id, /, **valeurs):
+    """Valeurs changees en base (comme un collegue a l'ecran) ; rend les anciennes pour les remettre ensuite."""
+    with Session(engine) as ses:
+        obj = ses.get(table, obj_id)
+        anciennes = {k: getattr(obj, k) for k in valeurs}
+        for k, v in valeurs.items():
+            setattr(obj, k, v)
+        ses.add(obj)
+        ses.commit()
+    return anciennes
+
+
+def ligne_remise(remise_id, asset_id):
+    with Session(engine) as ses:
+        return ses.get(AssignmentAsset, (remise_id, asset_id))
+
+
+def statut_remise(remise_id):
+    with Session(engine) as ses:
+        r = ses.get(Assignment, remise_id)
+        return r.statut if r else None
+
+
+def tenir_verrou(ecrire, pret, delai=1.5):
+    """Ecriture concurrente : une transaction verrouille une ligne, l'ecrit, garde le verrou un moment puis valide."""
+    def fil():
+        with Session(engine) as ses:
+            ecrire(ses)
+            ses.flush()
+            pret.set()
+            time.sleep(delai)
+            ses.commit()
+    t = threading.Thread(target=fil)
+    t.start()
+    return t
+
+
+def remise_id_de(rep):
+    s, r = rep
+    return r["id"] if s == 201 else None
+
+
+print("== Situation de la carte changee avant le clic (empreinte : nom, entite, materiel, besoins) ==")
+A4 = ID["zzrm-a4"]
+
+
+def simuler_remise(ext, assets, besoins=()):
+    s, R = creer({"id_externe": ext, "salarie_id_externe": "zzrm-a4", "materiel_ids": assets, "besoin_ids": list(besoins)},
+                 token=ASSIST, dry=True, delegation=DEL_I)
+    return R.get("confirmation") if s == 200 else None
+
+
+def clic_refuse(conf, *assets):
+    s, _ = cliquer(conf, "sec_rm_info")
+    _, C = carte(conf, "sec_rm_info")
+    return conf is not None and s == 409 and C["motif"] == "situation_modifiee" \
+        and all(statut_materiel(a) == "stock" for a in assets)
+
+
+CONF = simuler_remise("zzrm-r-nom", [M["12"]])
+avant = changer(User, A4, prenom="ZZRM zzrm-a4 bis")
+show("prenom du salarie corrige avant le clic -> 409 situation_modifiee, rien ecrit", clic_refuse(CONF, M["12"]))
+changer(User, A4, **avant)
+CONF = simuler_remise("zzrm-r-ent", [M["12"]])
+avant = changer(User, A4, entite_id=ENT["ZZRMB"])
+show("salarie change d'entite avant le clic -> 409 situation_modifiee, rien ecrit", clic_refuse(CONF, M["12"]))
+changer(User, A4, **avant)
+for champ, valeur in (("type", "ZZRM ecran"), ("marque", "ZZRMX"), ("modele", "MX"), ("identifiant_interne", "ZZRM-ID-X"),
+                      ("numero_serie", "ZZRM-SN-X")):
+    CONF = simuler_remise("zzrm-r-mat-" + champ, [M["12"]])
+    avant = changer(Asset, M["12"], **{champ: valeur})
+    show(f"materiel modifie avant le clic ({champ}) -> 409 situation_modifiee, rien ecrit", clic_refuse(CONF, M["12"]))
+    changer(Asset, M["12"], **avant)
+BA4 = besoin("zzrm-b-a4", "zzrm-a4")
+for champ, valeur in (("type", "ZZRM Autre"), ("gamme", "ZZRM gamme"), ("quantite", 3),
+                      ("date_souhaitee", date.today() + timedelta(days=40)), ("commentaire", "ZZRM commentaire change")):
+    CONF = simuler_remise("zzrm-r-bes-" + champ, [M["12"]], [BA4])
+    avant = changer(Besoin, BA4, **{champ: valeur})
+    show(f"besoin modifie avant le clic ({champ}) -> 409 situation_modifiee, rien ecrit, besoin ouvert",
+         clic_refuse(CONF, M["12"]) and statut_besoin(BA4) == "demande")
+    changer(Besoin, BA4, **avant)
+CONF = simuler_remise("zzrm-r-ok", [M["12"]], [BA4])
+s, RECU = cliquer(CONF, "sec_rm_info")
+show("rien de change : le clic passe (materiel affecte, besoin satisfait)", s == 200 and statut_materiel(M["12"]) == "affecte"
+     and statut_besoin(BA4) == "satisfait", (s, RECU))
+with Session(engine) as ses:
+    contenus = [c.contenu for c in ses.exec(select(Confirmation).where(Confirmation.statut == "en_attente")).all()]
+show("aucune confirmation en attente ne garde en clair le nom ou la description lus pour l'empreinte",
+     not any("ZZRM-SN-" in json.dumps(c or {}) or "FICTIF" in json.dumps(c or {}) for c in contenus))
+
+print("== Verrou des besoins : prise en charge concurrente pendant le clic ==")
+BT = besoin("zzrm-b-a4-t", "zzrm-a4")
+CONF = simuler_remise("zzrm-r-toctou", [M["13"]], [BT])
+pret = threading.Event()
+
+
+def prendre_en_charge(ses):
+    b = ses.exec(select(Besoin).where(Besoin.id == BT).with_for_update()).one()
+    b.statut = "en_preparation"
+    ses.add(b)
+
+
+t = tenir_verrou(prendre_en_charge, pret)
+pret.wait(10)
+debut_clic = time.monotonic()
+s, _ = cliquer(CONF, "sec_rm_info")
+attente = time.monotonic() - debut_clic
+t.join()
+_, C = carte(CONF, "sec_rm_info")
+show("besoin pris en charge pendant le clic (verrou tenu) : le clic attend, voit le changement -> 409 situation_modifiee",
+     CONF is not None and s == 409 and C["motif"] == "situation_modifiee" and attente >= 1.0
+     and statut_materiel(M["13"]) == "stock" and statut_besoin(BT) == "en_preparation", (s, round(attente, 2), C and C["motif"]))
+
+print("== Verrou du materiel : restitution concurrente pendant un constat ==")
+DEP3 = ID["zzrm-dep3"]
+RD3 = remise_id_de(remise_ecran(DEP3, [M["14"], M["15"]]))
+call("POST", "/v1/users/zzrm-dep3/depart", {"date_sortie": SORTIE}, bearer=OUTIL)
+pret = threading.Event()
+
+
+def rendre(ses):
+    a = ses.exec(select(Asset).where(Asset.id == M["14"]).with_for_update()).one()
+    lien = ses.get(AssignmentAsset, (RD3, M["14"]))
+    a.statut, lien.date_retour = AssetStatus.rendu, datetime.utcnow()
+    ses.add(a)
+    ses.add(lien)
+
+
+t = tenir_verrou(rendre, pret)
+pret.wait(10)
+s, r = adm("POST", "/lifecycle/non-restitue", {"user_id": DEP3, "asset_ids": [M["14"]], "motif": "perte"})
+t.join()
+show("materiel rendu pendant le constat (verrou tenu) : relu sous verrou -> 409, reste rendu, pas de constat",
+     RD3 and s == 409 and r["detail"] == NON_DETENU and statut_materiel(M["14"]) == "rendu"
+     and ligne_remise(RD3, M["14"]).non_restitue_le is None, (s, r, statut_materiel(M["14"])))
+
+print("== Materiel rendu puis remis a un autre salarie : le constat ne le touche pas ==")
+DEP4 = ID["zzrm-dep4"]
+RD4 = remise_id_de(remise_ecran(DEP4, [M["16"], M["17"]]))
+s0, _ = adm("POST", "/lifecycle/restituer", {"user_id": DEP4, "asset_ids": [M["16"]], "consent": True, "signature_image": SIG})
+RA2 = remise_id_de(remise_ecran(ID["zzrm-a2"], [M["16"]]))
+call("POST", "/v1/users/zzrm-dep4/depart", {"date_sortie": SORTIE}, bearer=OUTIL)
+show("M16 remis a zzrm-dep4, rendu, puis remis a zzrm-a2", RD4 and RA2 and s0 == 201 and statut_materiel(M["16"]) == "affecte",
+     (RD4, s0, RA2))
+s1, r1 = constater(RD4, [M["16"]], token=ASSIST, dry=True, delegation=DEL_I)
+s2, r2 = adm("POST", "/lifecycle/non-restitue", {"user_id": DEP4, "asset_ids": [M["16"]], "motif": "perte"})
+show("constat de M16 au titre de l'ancienne remise (/v1 et ecran) -> 409, la remise de zzrm-a2 reste intacte",
+     s1 == s2 == 409 and r1["detail"] == r2["detail"] == NON_DETENU and "confirmation" not in r1
+     and statut_materiel(M["16"]) == "affecte" and ligne_remise(RA2, M["16"]).non_restitue_le is None
+     and statut_remise(RA2) == "en_cours", (s1, r1, s2, r2))
+s, R = constater(RD4, [M["17"]], token=ASSIST, dry=True, delegation=DEL_I)
+CONF = R.get("confirmation") if s == 200 else None
+s, RECU = cliquer(CONF, "sec_rm_info")
+show("constat du dernier materiel encore detenu : l'ancienne remise se solde (M16 rendu ne la retient plus)", s == 200
+     and statut_materiel(M["17"]) == "non_restitue" and statut_remise(RD4) == "restitue"
+     and statut_materiel(M["16"]) == "affecte" and statut_remise(RA2) == "en_cours", (s, statut_remise(RD4)))
+
+print("== Assistant limite a ZZRMA : materiel de ZZRMB detenu par un salarie de ZZRMA (choix 8) ==")
+DEP5 = ID["zzrm-dep5"]
+RD5 = remise_id_de(remise_ecran(DEP5, [M["B2"]]))
+call("POST", "/v1/users/zzrm-dep5/depart", {"date_sortie": SORTIE}, bearer=OUTIL)
+s, R = constater(RD5, [M["B2"]], token=ASSIST_L, dry=True, delegation=DEL_L)
+CONF = R.get("confirmation") if s == 200 else None
+s1, C = carte(CONF, "sec_rm_info")
+lc = {l["champ"]: l["valeur"] for l in (C or {}).get("recapitulatif") or []}
+s2, RECU = cliquer(CONF, "sec_rm_info")
+show("constat permis : remise du perimetre, materiel ZZRMB reellement detenu ; carte qui le decrit ; clic -> non restitue",
+     RD5 and CONF is not None and s1 == 200 and "ZZRM-ID-B2" in (lc.get("materiel") or "") and s2 == 200
+     and statut_materiel(M["B2"]) == "non_restitue" and statut_remise(RD5) == "restitue", (s, s1, s2, R))
+s, R = constater(RD5, [M["B2"]], token=ASSIST_L, dry=True, delegation=DEL_L)
+show("dernier materiel constate : depart cloture (sorti), un second constat -> 409", statut(DEP5) == "sorti" and s == 409
+     and R["detail"] == PAS_EN_DEPART, (s, R))
+
+print("== Constat : description du materiel changee avant le clic ==")
+DEP6 = ID["zzrm-dep2"]
+RD6 = remise_id_de(remise_ecran(DEP6, [M["18"]]))
+s, R = constater(RD6, [M["18"]], motif="perte", token=ASSIST, dry=True, delegation=DEL_I)
+CONF = R.get("confirmation") if s == 200 else None
+avant = changer(Asset, M["18"], modele="MZ")
+s2, _ = cliquer(CONF, "sec_rm_info")
+_, C = carte(CONF, "sec_rm_info")
+changer(Asset, M["18"], **avant)
+show("materiel modifie avant le clic du constat -> 409 situation_modifiee, rien ecrit", CONF is not None and s2 == 409
+     and C["motif"] == "situation_modifiee" and statut_materiel(M["18"]) == "affecte", (s, s2))
 
 print("== Purge RGPD : les remises d'un salarie purge repondent 404 ==")
 P_ID = ID["zzrm-purge"]

@@ -2607,8 +2607,7 @@
             "type": "string"
           },
           "signee": {
-            "const": false,
-            "description": "Une remise creee par l'API est a signer par le salarie dans Kikan",
+            "description": "cree : toujours false, la remise est a signer par le salarie dans Kikan (jamais par l'API) ; inchange : etat reel de la remise deja enregistree (true si le salarie l'a signee depuis)",
             "title": "Signee",
             "type": "boolean"
           },

@@ -36,6 +36,7 @@ from ..accents import replier, sql_replier
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
+from ..auth import client_ip
 from ..besoins_regles import OUVERTS
 from ..db import get_session
 from ..models import (MOTIFS_NON_RESTITUTION, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus, Entite,
@@ -567,7 +568,9 @@ class RemiseCreeeOut(BaseModel):
     resultat: Literal["cree", "inchange"] = Field(description="inchange : cet id_externe est deja enregistre, rien n'est ecrit")
     id: int | None = Field(description="Identifiant Kikan de la remise, null en simulation d'une creation")
     id_externe: str
-    signee: Literal[False] = Field(description="Une remise creee par l'API est a signer par le salarie dans Kikan")
+    signee: bool = Field(description=(
+        "cree : toujours false, la remise est a signer par le salarie dans Kikan (jamais par l'API) ; inchange : etat reel de "
+        "la remise deja enregistree (true si le salarie l'a signee depuis)"))
     materiel_ids: list[int]
     besoins_soldes: list[int] = Field(description="Besoins passes a satisfait par cette remise")
     charte_jointe: bool = Field(description="Charte qui s'applique a l'entite du salarie, jointe d'office si elle existe")
@@ -1229,7 +1232,7 @@ def get_remise_v1(remise_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth =
                        **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE + " ; ou aucun document de ce type",
                                    500: "Integrite du document non verifiee (empreinte differente) : stockage altere"})},
             openapi_extra=_droit("documents_lecture"))
-def document_remise_v1(remise_id: int = Path(ge=1, le=2_147_483_647),
+def document_remise_v1(request: Request, remise_id: int = Path(ge=1, le=2_147_483_647),
                        type: Literal["remise", "restitution", "echange"] = "remise",
                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("documents_lecture")
@@ -1238,10 +1241,15 @@ def document_remise_v1(remise_id: int = Path(ge=1, le=2_147_483_647),
         data, _ = remise_service.document_scelle(session, remise.id, type)
     except arrivees.Refus as exc:
         raise HTTPException(exc.code, exc.message) from exc
-    audit(auth.actor, "api_remise_document", target=f"remises/{remise.id}", detail=f"document {type}")
+    # Lecture d'un document signe : qui (jeton, et pour un assistant le compte qui a delegue la conversation et sa
+    # delegation, comme une demande de poste) et d'ou (adresse IP).
+    pour = f", pour {auth.account.username}, delegation {auth.delegation.id}" if auth.assistant and auth.account else ""
+    audit(auth.actor, "api_remise_document", target=f"remises/{remise.id}", ip=client_ip(request),
+          detail=f"document {type}" + pour)
     # Nom neutre : celui du fichier range porte le nom du salarie.
     return Response(content=data, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{type}_{remise.id}.pdf"', "Cache-Control": "no-store"})
+                    headers={"Content-Disposition": f'inline; filename="{type}_{remise.id}.pdf"', "Cache-Control": "no-store",
+                             "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/remises", response_model=RemiseCreeeOut, response_model_exclude_unset=True,
@@ -1270,7 +1278,7 @@ def creer_remise_v1(data: RemiseIn, dry_run: bool = False, auth: ApiAuth = Depen
           target=None if dry_run and cree else f"remises/{resultat['id']}",
           detail=f"{resultat['resultat']}, {len(resultat['materiel_ids'])} materiel(s), {len(resultat['besoins_soldes'])} besoin(s)")
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run and cree else resultat["id"],
-               "id_externe": data.id_externe, "signee": False, "materiel_ids": resultat["materiel_ids"],
+               "id_externe": data.id_externe, "signee": resultat["signee"], "materiel_ids": resultat["materiel_ids"],
                "besoins_soldes": resultat["besoins_soldes"], "charte_jointe": resultat["charte_jointe"]}
     if auth.assistant and cree:
         contenu = {**RemiseIn.model_validate(item).model_dump(mode="json"), "charte_jointe": resultat["charte_jointe"]}

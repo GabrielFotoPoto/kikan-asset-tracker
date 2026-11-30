@@ -38,7 +38,7 @@ from .depart_service import cloturer_si_vide, detenus, statut_de, verrouiller
 from .filestore import read_document, sha256_hex
 from .models import (MOTIFS_NON_RESTITUTION, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Policy, Signature,
                      User)
-from .remise_regles import refus_non_restitution, refus_remise, type_document
+from .remise_regles import etat_ligne, refus_non_restitution, refus_remise, type_document
 from .scope import Scope
 
 DONNEE_INVALIDE = 400   # code de l'ecran ; l'API /v1 repond 422 (remise_api)
@@ -63,10 +63,15 @@ class RemiseCreee:
 
 
 def _controler_besoins(session: Session, user: User, besoin_ids: list[int]) -> list[Besoin]:
-    """Besoins a solder, verifies avant de creer quoi que ce soit (le solde les relit ensuite sous verrou)."""
+    """Besoins a solder, verrouilles (ordre des identifiants) et relus en base avant de creer quoi que ce soit et avant de
+    lire la situation : une prise en charge ou une cloture simultanee est vue ici, et l'empreinte de la simulation, comparee au
+    clic, porte leur etat reel. Appele apres le verrou du materiel (meme ordre que le solde)."""
+    ids = sorted(set(besoin_ids))
+    verrouilles = {b.id: b for b in session.exec(select(Besoin).where(Besoin.id.in_(ids)).order_by(Besoin.id).with_for_update()
+                                                 .execution_options(populate_existing=True)).all()} if ids else {}
     besoins = []
     for bid in dict.fromkeys(besoin_ids):
-        besoin = session.get(Besoin, bid)
+        besoin = verrouilles.get(bid)
         if not besoin or besoin.user_id != user.id:
             raise Refus(DONNEE_INVALIDE, BESOIN_INVALIDE)
         if besoin.statut not in OUVERTS:
@@ -117,6 +122,23 @@ def _solder(session: Session, besoin_ids: list[int], user_id: int, assignment_id
         raise Refus(exc.status_code, exc.detail) from exc
 
 
+def _salarie_vu(user: User) -> dict:
+    """Salarie tel que la carte de confirmation le montre (nom, entite) : il entre dans l'empreinte de la situation, jamais en
+    clair dans la confirmation."""
+    return {"salarie_id": user.id, "statut": statut_de(user), "entite_id": user.entite_id, "nom": user.nom,
+            "prenom": user.prenom}
+
+
+def _materiel_vu(asset: Asset) -> list:
+    """Description du materiel affichee par la carte (type, marque, modele, identifiants)."""
+    return [asset.type, asset.marque, asset.modele, asset.identifiant_interne, asset.numero_serie]
+
+
+def _besoin_vu(besoin: Besoin) -> list:
+    """Ligne d'un besoin affichee par la carte (categorie, gamme, quantite, date souhaitee, commentaire)."""
+    return [besoin.type, besoin.gamme, besoin.quantite, besoin.date_souhaitee, besoin.commentaire]
+
+
 def creer_remise(session: Session, scope: Scope, user: User, asset_ids: list[int], besoin_ids: list[int], *,
                  profil: str | None, cree_par: str | None, acteur: str, policy_id: int | None = None,
                  sans_charte: bool = False) -> RemiseCreee:
@@ -126,14 +148,14 @@ def creer_remise(session: Session, scope: Scope, user: User, asset_ids: list[int
     lever(refus_remise(None, profil))
     user = verrouiller(session, user)
     lever(refus_remise(statut_de(user), profil))
-    besoins = _controler_besoins(session, user, besoin_ids)
     if not asset_ids:
         raise Refus(DONNEE_INVALIDE, MATERIEL_REQUIS)
+    # Ordre des verrous : salarie, materiel, puis besoins (celui du solde et de l'echange : pas d'interblocage).
     assets = _materiel_a_remettre(session, scope, asset_ids)
+    besoins = _controler_besoins(session, user, besoin_ids)
     charte = _charte(session, user, policy_id, sans_charte)
-    situation = {"salarie_id": user.id, "statut": statut_de(user),
-                 "materiel": [[a.id, statut_de(a), a.entite_id] for a in assets],
-                 "besoins": [[b.id, b.statut, b.user_id] for b in besoins], "charte": charte}
+    situation = {**_salarie_vu(user), "materiel": [[a.id, statut_de(a), a.entite_id, *_materiel_vu(a)] for a in assets],
+                 "besoins": [[b.id, b.statut, b.user_id, *_besoin_vu(b)] for b in besoins], "charte": charte}
     assignment = Assignment(user_id=user.id, policy_id=charte, cree_par=cree_par, statut="en_cours")
     session.add(assignment)
     session.flush()   # pas de commit ici : les verrous du materiel sont gardes jusqu'au commit final
@@ -164,37 +186,72 @@ def _marquer_non_restitues(session: Session, cibles: list[tuple[Asset, int]], mo
     return assignment_ids
 
 
+def _ligne_soldee(session: Session, lien: AssignmentAsset) -> bool:
+    """Ligne qui ne retient plus son affectation (comme l'echange) : rendue, constatee non restituee, ou materiel qui n'est
+    plus affecte. Un materiel rendu puis remis a un autre salarie est de nouveau affecte, mais sa ligne ici est rendue."""
+    asset = session.get(Asset, lien.asset_id)
+    return etat_ligne(non_restitue=lien.non_restitue_le is not None, rendu=lien.date_retour is not None, remise_en_cours=True,
+                      materiel_affecte=asset is not None and asset.statut == AssetStatus.affecte) != "detenu"
+
+
 def _cloturer_affectations_soldees(session: Session, assignment_ids: set[int]) -> None:
-    """Marque restitue les affectations dont plus aucun actif n'est au statut affecte (sans renseigner date_restitution)."""
+    """Marque restitue les affectations dont toutes les lignes sont soldees (sans renseigner date_restitution)."""
     for asg_id in assignment_ids:
         liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == asg_id)).all()
-        if all(session.get(Asset, l.asset_id).statut != AssetStatus.affecte for l in liens):
+        if all(_ligne_soldee(session, l) for l in liens):
             assignment = session.get(Assignment, asg_id)
             if assignment and assignment.statut != "restitue":
                 assignment.statut = "restitue"
                 session.add(assignment)
 
 
+def _lignes_ouvertes(session: Session, user_id: int, asset_ids: list[int]) -> dict[int, list[int]]:
+    """Affectations ouvertes de ce salarie qui portent encore chacun de ces materiels, relues en base et verrouillees : affectation
+    en cours, ligne ni rendue ni constatee. Une ancienne ligne (materiel rendu puis remis a un autre salarie) n'y figure pas."""
+    lignes: dict[int, list[int]] = {}
+    for lien in session.exec(
+            select(AssignmentAsset).join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
+            .where(AssignmentAsset.asset_id.in_(asset_ids), Assignment.user_id == user_id, Assignment.statut == "en_cours",
+                   AssignmentAsset.date_retour.is_(None), AssignmentAsset.non_restitue_le.is_(None))
+            .order_by(AssignmentAsset.asset_id, AssignmentAsset.assignment_id)
+            .with_for_update().execution_options(populate_existing=True)).all():
+        lignes.setdefault(lien.asset_id, []).append(lien.assignment_id)
+    return lignes
+
+
 def constater_non_restitution(session: Session, user: User, asset_ids: list[int], motif: str, *, profil: str | None,
                               remise_id: int | None = None) -> dict:
     """Constat d'impossibilite de restitution (perte, vol...) de materiel detenu par un salarie en depart ; remise_id : seul le
-    materiel de cette remise est vise. Le depart se cloture tout seul si le salarie ne detient plus rien (sorti)."""
+    materiel de cette remise est vise. Le depart se cloture tout seul si le salarie ne detient plus rien (sorti).
+
+    Apres le verrou du salarie, le materiel puis ses lignes d'affectation sont verrouilles et relus : le materiel doit etre
+    encore affecte et porte par une affectation ouverte de ce salarie (de cette remise si remise_id). Une restitution, un
+    echange ou un autre constat passes entre la lecture et l'ecriture sont vus ; un materiel rendu puis remis a un autre
+    salarie n'est jamais touche (409)."""
     lever(refus_non_restitution(None, profil))
     user = verrouiller(session, user)   # deux constats ou restitutions simultanes se suivent
     precedent = statut_de(user)
     lever(refus_non_restitution(precedent, profil))
     if motif not in MOTIFS_NON_RESTITUTION:
         raise Refus(DONNEE_INVALIDE, MOTIF_INVALIDE)
-    tous = detenus(session, user.id)
-    situation = {"salarie_id": user.id, "statut": precedent, "remise_id": remise_id,
-                 "detenus": sorted([a.id, aid] for a, aid in tous)}
-    vises = {a.id: (a, aid) for a, aid in tous if remise_id is None or aid == remise_id}
-    if not asset_ids or any(aid not in vises for aid in asset_ids):
+    if not asset_ids:
         raise Refus(409, NON_DETENU)
     ids = sorted(set(asset_ids))
-    verrouilles = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(ids)).order_by(Asset.id).with_for_update()).all()}
+    verrouilles = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(ids)).order_by(Asset.id).with_for_update()
+                                                 .execution_options(populate_existing=True)).all()}
+    ouvertes = _lignes_ouvertes(session, user.id, ids)
+    cibles = []
+    for aid in ids:
+        asset = verrouilles.get(aid)
+        remises = [r for r in ouvertes.get(aid, []) if remise_id is None or r == remise_id]
+        if asset is None or asset.statut != AssetStatus.affecte or not remises:
+            raise Refus(409, NON_DETENU)
+        cibles.append((asset, remises[0]))
+    situation = {**_salarie_vu(user), "remise_id": remise_id,
+                 "detenus": sorted([a.id, aid] for a, aid in detenus(session, user.id)),
+                 "materiel": [[a.id, *_materiel_vu(a)] for a, _ in cibles]}
     maintenant = datetime.utcnow()
-    affectations = _marquer_non_restitues(session, [(verrouilles[aid], vises[aid][1]) for aid in ids], motif, maintenant)
+    affectations = _marquer_non_restitues(session, cibles, motif, maintenant)
     _cloturer_affectations_soldees(session, affectations)
     session.flush()
     cloture = cloturer_si_vide(session, user)
@@ -239,6 +296,7 @@ def document_scelle(session: Session, assignment_id: int, type_doc: str) -> tupl
         raise Refus(404, DOCUMENT_INTROUVABLE)
     data = read_document(sig.ged_reference)
     if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
-        audit("systeme", "document_altere", target=sig.ged_reference, status=500)
+        audit("systeme", "document_altere", target=f"remises/{assignment_id}", status=500,
+              detail=f"document {type_doc}, signature {sig.id}")
         raise Refus(500, DOCUMENT_ALTERE)
     return data, sig

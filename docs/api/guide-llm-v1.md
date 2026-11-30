@@ -76,7 +76,7 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
 - ProchaineActionOut : etape:str, qui:rh|informatique|rh_ou_informatique, texte:str
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
-- RemiseCreeeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, signee:False, materiel_ids:[int], besoins_soldes:[int], charte_jointe:bool, confirmation:ConfirmationProposeeOut?
+- RemiseCreeeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, signee:bool, materiel_ids:[int], besoins_soldes:[int], charte_jointe:bool, confirmation:ConfirmationProposeeOut?
 - RemiseOut : id:int, id_externe:str?, salarie_id_externe:str?, entite_code:str?, type:remise|echange, statut:en_cours|restitue, signee:bool, date_remise:date-time, date_signature:date-time?, date_restitution:date-time?, charte_jointe:bool, materiels:[MaterielRemiseOut], besoins_soldes:[int], documents:[remise|restitution|echange]
 - ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - StatutBesoinOut : simulation:bool, resultat:modifie, id:int, statut:demande|en_preparation|satisfait|annule, statut_precedent:demande|en_preparation|satisfait|annule, confirmation:ConfirmationProposeeOut?

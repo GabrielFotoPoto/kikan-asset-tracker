@@ -421,14 +421,15 @@ la remise où il est `detenu`), `statut`. Ni motif de non-restitution, ni notes 
 
 **Document scellé** (`GET /v1/remises/{remise_id}/document?type=remise|restitution|echange`, droit `documents_lecture`) : le PDF tel
 qu'il a été signé, contrôlé par son empreinte (`500` si le stockage a été altéré). Droit **distinct** de la lecture des remises : le
-PDF porte le nom et la signature du salarié. Nom de fichier neutre (`remise_42.pdf`), `Cache-Control: no-store` ; chaque lecture
-est tracée (`api_remise_document`, cible `remises/{id}`).
+PDF porte le nom et la signature du salarié. Nom de fichier neutre (`remise_42.pdf`), `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` ; chaque lecture est tracée (`api_remise_document`, cible `remises/{id}`, adresse IP ; pour un
+jeton assistant, le compte qui a délégué la conversation et le numéro de la délégation).
 
 **Création d'une remise à signer** (`POST /v1/remises`, droit `remises_ecriture`) :
 `{"id_externe": "...", "salarie_id_externe": "...", "materiel_ids": [12], "besoin_ids": [7]}`. Le matériel (identifiants Kikan, en
 stock, du périmètre) passe `affecte`, les besoins désignés passent `satisfait`, la charte qui s'applique à l'entité du salarié est
 jointe d'office. La remise attend la signature du salarié dans Kikan (`signee: false`). Idempotente par `id_externe` : la renvoyer
-répond `inchange`. Refus : salarié `sorti`, matériel déjà affecté, réformé ou non restitué, besoin déjà clos (`409`) ; salarié ou
+répond `inchange`, avec l'état réel de la remise déjà enregistrée (`signee: true` si le salarié l'a signée depuis). Refus : salarié `sorti`, matériel déjà affecté, réformé ou non restitué, besoin déjà clos (`409`) ; salarié ou
 matériel inconnu ou hors périmètre (`404`) ; besoin inconnu ou d'un autre salarié (`422`, `400` à l'écran).
 
 **Constat de non-restitution** (`POST /v1/remises/{remise_id}/non-restitution`, droit `remises_ecriture`) :
