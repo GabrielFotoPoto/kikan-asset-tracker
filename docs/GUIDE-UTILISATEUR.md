@@ -82,7 +82,7 @@ Les listes **Matériel**, **Utilisateurs**, **Remises** et le **Journal d'audit*
 - **Trier** : cliquez sur l'en-tête d'une colonne. Un premier clic trie en croissant, un deuxième en décroissant, un troisième revient à l'ordre par défaut (les derniers ajoutés d'abord ; pour les remises, par date de remise). Le tri ignore la casse et les accents, place PC-2 avant PC-10 et met toujours les valeurs vides à la fin. Sur petit écran (cartes, sans en-têtes), un menu **Trier par** et un bouton de sens les remplacent.
 - **Paginer** : la barre sous la liste donne la plage affichée (« 21-40 sur 300 »), permet de passer de page en page et de choisir **10, 20 ou 50 lignes par page**. Au premier affichage, ce nombre dépend de l'écran (10 sur téléphone, 20 par défaut, 50 sur grand écran) ; votre choix est ensuite mémorisé dans votre navigateur.
 - **Rechercher et filtrer** : la recherche et les filtres portent sur toute la liste, pas seulement sur la page affichée, et ramènent à la première page.
-- **Partager une vue** : le tri, la page, la taille et les filtres sont dans l'adresse du navigateur. Copier le lien, ou revenir en arrière, retrouve la même vue.
+- **Partager une vue** : le tri, la page, la taille et les filtres sont dans l'adresse du navigateur. Copier le lien, ou revenir en arrière, retrouve la même vue. Exception : dans **Utilisateurs**, le nom cherché n'est jamais mis dans l'adresse (donnée personnelle) ; la recherche se fait dans votre navigateur, sur la liste de votre périmètre.
 
 Dans le **Journal d'audit**, le tri et la pagination sont faits par le serveur : toutes les entrées restent consultables, quelle que soit la taille du journal. Les filtres **Compte** et **Action** s'appliquent aussi avec la touche Entrée.
 
@@ -90,7 +90,7 @@ Dans le **Journal d'audit**, le tri et la pagination sont faits par le serveur :
 
 ### 5.1 Un salarié arrive (RH)
 
-Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
+Page **Utilisateurs**, bouton **Ajouter un salarié…** : la fiche s'ouvre dans une **feuille** au-dessus de la liste (Ctrl Entrée enregistre, Échap ferme sans enregistrer).
 
 ![Page Utilisateurs](captures/guide-utilisateurs.png)
 
@@ -109,17 +109,23 @@ Page **Utilisateurs**, formulaire **Ajouter (formulaire d'entrée)** :
    Les catégories et leurs gammes sont gérées par l'informatique (Paramétrage).
 
    ![Matériel souhaité et gamme, à l'entrée d'un salarié](captures/besoins-saisie-rh.png)
-3. **Ajouter**. **Modifier** corrige la fiche. Pour ajouter un besoin oublié ou corriger un souhait après la création, voir *Ajouter ou corriger les besoins d'un arrivant (RH)* ci-dessous.
+3. **Ajouter**. Pour corriger une fiche, ouvrez-la (clic ou Entrée sur sa ligne) puis **Modifier…**. Pour ajouter un besoin oublié ou corriger un souhait après la création, voir *Ajouter ou corriger les besoins d'un arrivant (RH)* ci-dessous.
 
 L'**acronyme** à trois lettres (proposé à partir du prénom et du nom, modifiable) sert à nommer les PDF du salarié.
 
-Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N affichés*, jusqu'à 500) : *Supprimer la sélection* ouvre une fenêtre de confirmation avec le récapitulatif avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD).
+**Fiche d'un salarié** : un clic ou **Entrée** sur une ligne (la liste se parcourt aux flèches) ouvre sa fiche à droite de la liste, avec ses actions : **Modifier…**, **Parcours d'arrivée**, **Besoins**, et pour l'informatique **Renouveler**, **Créer le compte portail** et **Supprimer…**. Échap referme la fiche. Le statut s'affiche en toutes lettres (*Prévu*, *Actif*, *En départ*, *Sorti*) et le matricule en chasse fixe. Les comptes en **lecture** voient les mêmes informations que dans la liste, sans e-mail ni action.
+
+![Fiche d'un salarié ouverte à côté de la liste](captures/personnes-utilisateurs-inspecteur.png)
+
+La recherche (nom, prénom ou matricule, sans tenir compte des accents) se fait dans votre navigateur : le nom cherché n'est jamais envoyé dans une adresse. Sur un téléphone, la liste devient une pile de cartes et le tri se choisit dans le menu **Trier par**.
+
+Pour le rôle **informatique**, la liste permet aussi la **sélection multiple** (une case par ligne et *Cocher les N résultats*, jusqu'à 500) : *Supprimer la sélection…* ouvre une fenêtre de confirmation avec le récapitulatif et demande de taper `SUPPRIMER` avant d'effacer les fiches sans historique (une fiche ayant une affectation, un accès applicatif ou un besoin est refusée et se conserve via le statut « sorti » puis la purge RGPD). *Créer les comptes portail* crée en une fois les comptes des salariés actifs cochés (200 au plus) : les mots de passe provisoires s'affichent **une seule fois** dans une feuille, à noter avant de la fermer.
 
 #### Ajouter ou corriger les besoins d'un arrivant (RH)
 
-Depuis le **parcours d'arrivée** du salarié (bouton *Parcours* de la liste, ou *Saisir les besoins* dans la prochaine action), le lien
+Depuis le **parcours d'arrivée** du salarié (bouton *Parcours d'arrivée* de sa fiche, ou *Saisir les besoins* dans la prochaine action), le lien
 **Ajouter ou corriger les besoins** ouvre la page **Besoins** filtrée sur cet arrivant, le salarié déjà choisi dans le formulaire
-(le bouton *Besoins* de la liste des salariés y mène aussi).
+(le bouton *Besoins* de la fiche du salarié y mène aussi).
 
 - **Ajouter le besoin** : catégorie, gamme, quantité, date souhaitée (par défaut la date d'arrivée) et précisions facultatives.
 - **Modifier** et **Annuler le besoin…** (confirmé dans une fenêtre) restent possibles **tant que le besoin est en demande**. Dès que l'informatique l'a
@@ -205,15 +211,17 @@ Le bouton **Suivre le parcours** de la liste (adresse `/depart/:id`) ouvre le **
 
 ### 5.6 Accès aux applications (RH et informatique)
 
-Page **Accès applicatifs** : le **catalogue des applications** (informatique) et, par salarié, les **accès accordés** avec une précision (profil, droits). Les applications peuvent être
+Page **Accès applicatifs** : choisissez un **salarié** pour voir ses **accès accordés**, avec une précision (profil, droits) ; cochez ou décochez puis **Enregistrer** sur la ligne de l'application. Plus bas, le **catalogue des applications** (informatique) : **Ajouter une application…** ouvre une feuille, chaque ligne a **Modifier…** et **Supprimer…**. Les applications peuvent être
 propres à une entité. Une application sans accès peut être supprimée ; sinon on la **désactive**. Un accès qui est retiré passe à « non » (l'historique est conservé).
+
+![Catalogue des applications et période de revue](captures/acces-catalogue-periode-revue.png)
 
 ### 5.7 Renouveler le matériel d'un salarié en poste (informatique)
 
 L'informatique décide du renouvellement, **avant ou après l'échéance** : la date de renouvellement n'est qu'un repère (pages Renouvellements, section 6.4, et Prévisions ; rappels). Pour renouveler, un seul geste remet le nouveau
 matériel **et** récupère l'ancien, avec **un seul document signé**.
 
-1. Lancez l'opération depuis la page **Renouvellements** (bouton **Renouveler**), la page **Matériel** (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement) ou **Utilisateurs** (bouton **Renouveler** d'un salarié en poste).
+1. Lancez l'opération depuis la page **Renouvellements** (bouton **Renouveler**), la page **Matériel** (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement) ou **Utilisateurs** (bouton **Renouveler** de la fiche d'un salarié en poste).
 2. À gauche, **cochez le matériel à récupérer** et choisissez son **devenir** : *Rendu* (à traiter ensuite), *Retour en stock* ou *À réformer*. À droite, **cochez le nouveau matériel** en stock (recherche par type, marque, modèle ou série).
 3. Au besoin : soldez les **besoins ouverts** du salarié, **joignez la charte** (case décochée par défaut : le salarié l'a déjà signée à son arrivée) et indiquez un **motif** (facultatif).
 
@@ -324,17 +332,17 @@ et les refus signalés sont en rouge.
 
 ### 6.1 Revue des droits d'accès
 
-Exigence de revue périodique de l'ISO 27001 (A.5.18). Voir le détail dans [REVUE-ACCES.md](REVUE-ACCES.md).
+Exigence de revue périodique de l'ISO 27001 (A.5.18). Voir le détail dans [REVUE-ACCES.md](REVUE-ACCES.md). Les quatre vues (**Anomalies**, **Qui a accès à quoi**, **Revues**, **Retraits à confirmer**) se choisissent par le contrôle segmenté sous le titre ; états et décisions s'affichent en toutes lettres (*À traiter*, *Maintenu*, *À retirer*).
 
 ![Anomalies d'accès](captures/revue-anomalies.png)
 
 1. **Anomalies** : accès actifs d'un salarié **sorti**, dont la date de sortie est **dépassée**, ou vers une application **désactivée**. À corriger sans attendre une campagne.
 2. **Lancer une revue** (informatique) : titre, date limite, entités et applications. Une ligne est créée pour chaque accès actif.
-3. **Décider** (RH dans leur périmètre, informatique) : cochez des lignes, puis **Maintenir** ou **À retirer** (commentaire facultatif).
+3. **Décider** (RH dans leur périmètre, informatique) : cochez des lignes (la case de l'en-tête coche toute la liste affichée), puis **Maintenir** ou **À retirer** (commentaire facultatif).
 
    ![Une revue en cours](captures/revue-campagne.png)
 
-4. **Clôturer** (informatique) une fois tout décidé : les accès « à retirer » passent à « non » dans Kikan, un **rapport PDF scellé** est enregistré, et les retraits deviennent des tâches.
+4. **Clôturer la revue…** (informatique) une fois tout décidé, après confirmation : les accès « à retirer » passent à « non » dans Kikan, un **rapport PDF scellé** est enregistré, et les retraits deviennent des tâches.
 5. **Retraits à confirmer** : Kikan est un registre ; une fois le droit retiré dans l'application concernée, l'informatique le confirme.
 
 **Période de la revue** : l'encadré **Revue périodique** (onglet Revues) indique la période fixée par votre SMSI, la dernière revue **complète** et la
@@ -403,7 +411,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 
 | Page | Pour quoi faire |
 |---|---|
-| **Entités** | le groupe et ses filiales (parent, activation). Une entité utilisée se désactive, elle ne se supprime pas |
+| **Entités** | le groupe et ses filiales (parent, activation) : **Ajouter une entité…** et **Modifier…** ouvrent une feuille. Une entité utilisée se désactive, elle ne se supprime pas (**Supprimer…** la refuse) |
 | **Chartes** | déposer la charte (Word, PDF ou Markdown), globale ou par entité. Une nouvelle version **archive** l'ancienne ; les documents déjà signés ne changent pas |
 | **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès. Toujours **simulation d'abord**, puis import réel « tout ou rien ». Un import réalisé peut être **annulé** tant que rien de ce qu'il a créé n'est utilisé |
 | **Paramétrage** | types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
@@ -497,7 +505,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 | Je veux... | Où | Qui |
 |---|---|---|
-| enregistrer l'arrivée d'un salarié | Utilisateurs, formulaire d'entrée | RH |
+| enregistrer l'arrivée d'un salarié | Utilisateurs, Ajouter un salarié… | RH |
 | valider ou refuser une action préparée par un assistant | À valider, puis Ouvrir (section 5.10) | RH, informatique |
 | signaler qu'il lui faut un PC ou un téléphone | cases « Matériel souhaité » et gamme, au formulaire d'entrée | RH |
 | remettre un PC et le faire signer | Remises, puis Signer | informatique |
@@ -521,7 +529,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | reprendre mon parc existant | Import (simulation puis import réel) | informatique |
 | corriger un import raté | Import, « Annuler cet import » | informatique |
 | importer depuis GLPI (avec filtres et correspondance des champs) | Paramétrage, Intégrations, GLPI (voir [GLPI.md](GLPI.md)) | informatique |
-| supprimer plusieurs salariés ou matériels d'un coup | Utilisateurs ou Matériel, cocher puis Supprimer la sélection | informatique |
+| supprimer plusieurs salariés ou matériels d'un coup | Utilisateurs ou Matériel, cocher puis Supprimer la sélection… (taper `SUPPRIMER`) | informatique |
 | créer le compte d'une nouvelle personne | Comptes | informatique |
 | limiter un compte à une filiale | Comptes, périmètre | informatique |
 | changer mon mot de passe | Mon compte | tous |

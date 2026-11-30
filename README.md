@@ -198,6 +198,12 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 ![Notification d'erreur](docs/captures/interface-notification-erreur.png)
 ![Fenêtre de confirmation](docs/captures/interface-confirmation.png)
 
+- **Utilisateurs** : liste navigable au clavier ; Entrée ouvre la **fiche du salarié** à côté de la liste, ajout et modification dans une **feuille**, statuts en libellés
+  et matricules en chasse fixe. La recherche (nom, prénom, matricule) se fait dans le navigateur : le nom cherché ne part jamais dans une adresse. Les comptes en lecture
+  voient la fiche sans e-mail ni action. *Entités* et *Accès applicatifs* : ajout et modification en feuille ; *Revue des accès* : vues en contrôle segmenté.
+
+![Fiche d'un salarié à côté de la liste](docs/captures/personnes-utilisateurs-inspecteur.png)
+
 - **Thème** : clair, sombre ou système (menu latéral, mémorisé par navigateur). Les couleurs sont définies une seule fois avec `light-dark()` dans `frontend/src/styles.css`.
 
 ![Thème sombre](docs/captures/interface-theme-sombre.png)
@@ -444,8 +450,8 @@ embarqué). Tout est facultatif et désactivé par défaut : **Paramétrage, ong
 
 ## Modification et suppression
 
-Les pages Entités, Utilisateurs, Matériel et Accès applicatifs (catalogue) offrent **Modifier** (formulaire
-pré-rempli) et **Supprimer** (confirmation en deux temps). Principe : **ce qui a une histoire ne se supprime pas, on le
+Les pages Entités, Utilisateurs, Matériel et Accès applicatifs (catalogue) offrent **Modifier…** (formulaire
+pré-rempli dans une feuille) et **Supprimer…** (fenêtre de confirmation commune, focus de départ sur *Annuler*). Principe : **ce qui a une histoire ne se supprime pas, on le
 désactive ou on l'archive** (traçabilité ISO 27001).
 
 | Élément | Suppression autorisée si | Sinon |
