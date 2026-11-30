@@ -19,9 +19,10 @@
 
 - Demandent : les roles rh et informatique (interface) et les jetons d'API ayant le droit postes_demande ; la demande
   n'ajoute rien a la liste. Doublon (poste actif ou demande en attente du meme libelle, sans accents ni casse) : refuse (409).
-  Un jeton assistant demande pour le compte qui lui a delegue la conversation : ce compte est le demandeur (il ne peut donc
-  pas la valider lui-meme, et seul son assistant la relit). Au plus MAX_EN_ATTENTE demandes en attente par compte, ou par
-  jeton outil (429, message neutre).
+  Une demande faite par un jeton est rattachee a un compte, qui en est le demandeur : celui qui lui a delegue la conversation
+  (jeton assistant, et seul son assistant la relit) ou celui qui l'a cree (jeton outil) ; ce compte ne peut donc pas la
+  valider lui-meme (confirme par l'utilisateur le 30/11/2026). Createur supprime : demande sans compte, comme avant. Au plus
+  MAX_EN_ATTENTE demandes en attente par compte, ou par jeton outil (429, message neutre).
 - Valide : le role informatique seulement ; personne ne traite sa propre demande (controle cote serveur). Accepter cree le
   poste (libelle corrigeable, code propose, alias) ; refuser accepte un commentaire court, visible du demandeur.
 - Prevenir : le compte demandeur voit le traitement dans l'application (notification a sa prochaine page) et recoit un e-mail
@@ -92,25 +93,38 @@ def _demande_en_attente(session: Session, libelle: str) -> PosteDemande | None:
     return None
 
 
-def _en_attente_du_demandeur(session: Session, account_id: int | None, token_id: int | None) -> int:
-    """Demandes en attente du compte demandeur (y compris par son assistant), sinon du jeton outil."""
-    stmt = select(func.count()).select_from(PosteDemande).where(PosteDemande.statut == "en_attente")
-    if account_id is not None:
-        stmt = stmt.where(PosteDemande.demande_par_account_id == account_id)
+def _en_attente_du_plafond(session: Session, account_id: int | None, token_id: int | None, jeton_outil: bool) -> int:
+    """Demandes en attente qui comptent dans le plafond : celles du jeton outil (meme rattachees a son createur), sinon celles
+    du compte demandeur, y compris par son assistant, mais pas celles de ses jetons outil (chacun a son propre plafond)."""
+    stmt = (select(func.count()).select_from(PosteDemande)
+            .outerjoin(ApiToken, ApiToken.id == PosteDemande.demande_par_token_id)
+            .where(PosteDemande.statut == "en_attente"))
+    if jeton_outil:
+        stmt = stmt.where(PosteDemande.demande_par_token_id == token_id)
     else:
-        stmt = stmt.where(PosteDemande.demande_par_token_id == token_id, PosteDemande.demande_par_account_id.is_(None))
+        stmt = stmt.where(PosteDemande.demande_par_account_id == account_id,
+                          or_(ApiToken.id.is_(None), ApiToken.confirmation_requise.is_(True)))
     return session.exec(stmt).one()
 
 
-def creer(session: Session, libelle, motif, *, account_id: int | None = None, token_id: int | None = None) -> PosteDemande:
-    """Nouvelle demande en attente. account_id : compte demandeur, ou compte delegant d'un jeton assistant (token_id).
+def compte_createur(session: Session, token: ApiToken) -> Account | None:
+    """Compte qui a cree le jeton (cree_par garde son identifiant, qui ne change jamais) ; None s'il a ete supprime."""
+    if not token.cree_par:
+        return None
+    return session.exec(select(Account).where(Account.username == token.cree_par)).first()
+
+
+def creer(session: Session, libelle, motif, *, account_id: int | None = None, token_id: int | None = None,
+          jeton_outil: bool = False) -> PosteDemande:
+    """Nouvelle demande en attente. account_id : compte demandeur, ou compte rattache a la demande d'un jeton (token_id) ;
+    jeton_outil : le plafond est celui du jeton, pas celui de son createur.
     429 au-dela du plafond, 422 si invalide, 409 si le poste existe deja ou si une demande est deja en attente."""
-    # Verrou du demandeur (compte, sinon jeton outil) : deux demandes simultanees sont comptees l'une apres l'autre.
-    if account_id is not None:
-        session.exec(select(Account.id).where(Account.id == account_id).with_for_update()).one()
-    else:
+    # Verrou de qui porte le plafond (jeton outil, sinon compte) : deux demandes simultanees sont comptees l'une apres l'autre.
+    if jeton_outil:
         session.exec(select(ApiToken.id).where(ApiToken.id == token_id).with_for_update()).one()
-    if _en_attente_du_demandeur(session, account_id, token_id) >= MAX_EN_ATTENTE:
+    else:
+        session.exec(select(Account.id).where(Account.id == account_id).with_for_update()).one()
+    if _en_attente_du_plafond(session, account_id, token_id, jeton_outil) >= MAX_EN_ATTENTE:
         raise TropDeDemandes(TROP_DE_DEMANDES)
     libelle = postes.nettoyer_libelle(libelle)
     motif = nettoyer_texte_court(motif, "Motif")
@@ -129,7 +143,8 @@ def _a_traiter(demande: PosteDemande, account: Account) -> None:
     if demande.statut != "en_attente":
         raise postes.PosteConflit("Demande déjà traitée")
     if demande.demande_par_account_id is not None and demande.demande_par_account_id == account.id:
-        raise DemandeInterdite("Vous ne pouvez pas traiter votre propre demande : un autre compte informatique doit le faire")
+        raise DemandeInterdite("Vous ne pouvez pas traiter votre propre demande (y compris celle d'un jeton que vous avez créé "
+                               "ou délégué) : un autre compte informatique doit le faire")
 
 
 def accepter(session: Session, demande: PosteDemande, account: Account, *, libelle, code=None, alias=None,

@@ -156,7 +156,13 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/parametres/marques/fusion"),
                                    ("POST", "/v1/parametres/modeles/fusion"),
                                    ("PUT", "/v1/parametres/couts"),
-                                   ("DELETE", "/v1/parametres/couts/{cout_id}")}
+                                   ("DELETE", "/v1/parametres/couts/{cout_id}"),
+                                   ("POST", "/v1/parametres/postes/demandes/{demande_id}/accepter"),
+                                   ("POST", "/v1/parametres/postes/demandes/{demande_id}/refuser"),
+                                   ("POST", "/v1/parametres/postes"),
+                                   ("PUT", "/v1/parametres/postes/{poste_id}"),
+                                   ("PUT", "/v1/parametres/postes/{poste_id}/code"),
+                                   ("POST", "/v1/parametres/postes/import")}
     assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
 
@@ -209,7 +215,10 @@ def test_chaque_operation_a_un_libelle():
                                  "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
                                  "liste_creation.creer", "liste_modification.modifier", "liste_suppression.supprimer",
                                  "categorie_gammes.modifier", "fusion_catalogue.fusionner",
-                                 "cout_remplacement.enregistrer", "cout_suppression.supprimer"}
+                                 "cout_remplacement.enregistrer", "cout_suppression.supprimer",
+                                 "poste_demande_acceptation.accepter", "poste_demande_refus.refuser",
+                                 "poste_creation.creer", "poste_modification.modifier",
+                                 "poste_code.changer", "postes_import.importer"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

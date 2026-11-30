@@ -32,8 +32,8 @@ from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, arrivees, attachments as att_svc, besoins_api,
                confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service, echeance_api,
-               echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service, postes, postes_demandes,
-               referentiels, remise_api, remise_regles, remise_service, resultats, tickets as tickets_svc)
+               echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service, postes, postes_api,
+               postes_demandes, referentiels, remise_api, remise_regles, remise_service, resultats, tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import normaliser_acronyme
@@ -53,7 +53,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.13.0"
+API_V1_VERSION = "1.14.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -878,11 +878,13 @@ def lire_referentiel(request: Request, response: Response,
              openapi_extra=_droit("postes_demande"))
 def demander_poste(data: DemandePosteIn, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("postes_demande")
-    # Jeton assistant : le compte qui a delegue la conversation est le demandeur (il ne pourra pas valider sa propre demande).
-    delegant = auth.account if auth.assistant else None
+    # Le demandeur rattache est le compte qui a delegue la conversation (assistant) ou celui qui a cree le jeton (outil) : il
+    # ne pourra pas valider cette demande lui-meme (confirme par l'utilisateur le 30/11/2026).
+    jeton_outil = not auth.assistant
+    demandeur = postes_demandes.compte_createur(session, auth.token) if jeton_outil else auth.account
     try:
         demande = postes_demandes.creer(session, data.libelle, data.motif, token_id=auth.token.id,
-                                        account_id=delegant.id if delegant else None)
+                                        account_id=demandeur.id if demandeur else None, jeton_outil=jeton_outil)
     except postes_demandes.TropDeDemandes as exc:
         raise HTTPException(429, str(exc)) from exc
     except postes.PosteConflit as exc:
@@ -890,7 +892,10 @@ def demander_poste(data: DemandePosteIn, auth: ApiAuth = Depends(api_auth), sess
     except postes.PosteInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
     session.commit()
-    pour = f", pour {delegant.username}, delegation {auth.delegation.id}" if delegant else ""
+    if jeton_outil:
+        pour = f", rattachee a {demandeur.username}" if demandeur else ""
+    else:
+        pour = f", pour {demandeur.username}, delegation {auth.delegation.id}"
     audit(auth.actor, "poste_demande", target=f"poste_demandes/{demande.id}", detail="demande d'ajout de poste" + pour)
     return {"id": demande.id, "statut": demande.statut}
 
@@ -2730,4 +2735,323 @@ def supprimer_cout_v1(request: Request, cout_id: int = Path(ge=1, le=2_147_483_6
         reponse["confirmation"] = _proposer(session, auth, "cout_suppression", contenu, resultats.SUPPRIME, cout_id,
                                             resultat["etat"])
     return reponse
+
+
+# --- Lot 1a (2/3) : postes et demandes de postes ---
+
+_POSTE_TEXTE = 400
+
+
+class PosteDemandeValidateurOut(BaseModel):
+    id: int
+    libelle_propose: str
+    statut: str
+    cree_le: datetime | None = None
+    traite_le: datetime | None = None
+    code_poste: str | None = None
+    commentaire: str | None = None
+    motif: str | None = None
+    demande_par: str
+    la_mienne: bool
+    traite_par: str | None = None
+
+
+class PostesDemandesListeOut(BaseModel):
+    en_attente: list[PosteDemandeValidateurOut]
+    traitees: list[PosteDemandeValidateurOut]
+
+
+class PosteAcceptationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str = Field(min_length=1, max_length=_POSTE_TEXTE)
+    code: str | None = Field(default=None, max_length=_POSTE_TEXTE)
+    alias: list[str] = Field(default_factory=list, max_length=postes.MAX_NB_ALIAS)
+    commentaire: str | None = Field(default=None, max_length=_POSTE_TEXTE)
+
+
+class PosteRefusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    commentaire: str | None = Field(default=None, max_length=_POSTE_TEXTE)
+
+
+class PosteDemandeTraiteeOut(BaseModel):
+    simulation: bool
+    resultat: str
+    demande_id: int
+    code_poste: str | None = None
+    demande: PosteDemandeValidateurOut
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class PosteCreationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str = Field(min_length=1, max_length=_POSTE_TEXTE)
+    code: str | None = Field(default=None, max_length=_POSTE_TEXTE)
+    alias: list[str] = Field(default_factory=list, max_length=postes.MAX_NB_ALIAS)
+
+
+class PosteModificationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    libelle: str = Field(min_length=1, max_length=_POSTE_TEXTE)
+    alias: list[str] = Field(default_factory=list, max_length=postes.MAX_NB_ALIAS)
+    actif: bool = True
+
+
+class PosteVueOut(BaseModel):
+    id: int
+    code: str
+    libelle: str
+    alias: list[str]
+    actif: bool
+    salaries: int
+
+
+class PosteEcritOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int | None = None
+    code: str
+    libelle: str
+    alias: list[str]
+    actif: bool
+    salaries: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class PosteCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=1, max_length=_POSTE_TEXTE)
+    salaries: int | None = Field(default=None, ge=0)
+
+
+class PosteCodeOut(BaseModel):
+    simulation: bool
+    resultat: str
+    id: int
+    ancien: str
+    nouveau: str
+    salaries: int
+    poste: PosteVueOut
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class PosteImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str | None = Field(default=None, max_length=postes.IMPORT_MAX_BASE64)
+    contenu: str | None = Field(default=None, max_length=postes.IMPORT_MAX_CARACTERES)
+
+
+class PosteImportLigneOut(BaseModel):
+    ligne: int
+    code: str
+    libelle: str
+    resultat: str
+    message: str | None = None
+
+
+class PosteImportOut(BaseModel):
+    simulation: bool
+    resultat: str
+    empreinte: str
+    resume: dict[str, int]
+    lignes: list[PosteImportLigneOut]
+    encodage: str | None = None
+    mention_encodage: str | None = None
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/parametres/postes/demandes", response_model=PostesDemandesListeOut,
+            summary="Lister les demandes de creation de poste en attente et traitees (assistant informatique, portee globale)",
+            description="Reserve a un jeton assistant delegue par un compte informatique en portee globale (jeton outil refuse 403).",
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE}), openapi_extra=_droit("postes_validation"))
+def lister_demandes_postes_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("postes_validation")
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    try:
+        return postes_api.lister_demandes(session, auth.scope, profil=profil, account=auth.account)
+    except arrivees.RefusDeRole as exc:
+        raise HTTPException(403, exc.message) from exc
+
+
+@router.post("/parametres/postes/demandes/{demande_id}/accepter", response_model=PosteDemandeTraiteeOut,
+             response_model_exclude_unset=True,
+             summary="Accepter une demande de poste et creer le poste associe (jamais sa propre demande)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                 409: "Demande deja traitee ou poste deja existant",
+                                 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("postes_validation"))
+def accepter_demande_poste_v1(request: Request, data: PosteAcceptationIn,
+                              demande_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("postes_validation")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if not auth.assistant:
+        raise HTTPException(403, parametrage_regles.ECRITURE_HUMAINE)
+    item = _normaliser_assistant(session, auth, "poste_demande_acceptation", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.accepter_demande(
+        session, auth.scope, demande_id, item, profil=profil, account=auth.account, acteur=auth.actor), True)
+    audit(auth.actor, "api_poste_demande_acceptee_simulation",
+          target=f"poste_demandes/{demande_id}", ip=client_ip(request),
+          detail=f"poste {resultat['code_poste']}" + _pour(auth))
+    contenu = {"demande_id": demande_id, "code": resultat["code_poste"], "libelle": resultat["libelle"],
+               "alias": resultat["alias"], "commentaire": resultat["commentaire"]}
+    return {"simulation": True, "resultat": resultat["resultat"], "demande_id": demande_id,
+            "code_poste": resultat["code_poste"], "demande": resultat["demande"],
+            "confirmation": _proposer(session, auth, "poste_demande_acceptation", contenu, resultats.CREE, None,
+                                      resultat["etat"])}
+
+
+@router.post("/parametres/postes/demandes/{demande_id}/refuser", response_model=PosteDemandeTraiteeOut,
+             response_model_exclude_unset=True,
+             summary="Refuser une demande de poste (jamais sa propre demande)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                 409: "Demande deja traitee", 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("postes_validation"))
+def refuser_demande_poste_v1(request: Request, data: PosteRefusIn,
+                             demande_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("postes_validation")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if not auth.assistant:
+        raise HTTPException(403, parametrage_regles.ECRITURE_HUMAINE)
+    item = _normaliser_assistant(session, auth, "poste_demande_refus", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.refuser_demande(
+        session, auth.scope, demande_id, item, profil=profil, account=auth.account, acteur=auth.actor), True)
+    audit(auth.actor, "api_poste_demande_refusee_simulation",
+          target=f"poste_demandes/{demande_id}", ip=client_ip(request), detail="demande refusee" + _pour(auth))
+    contenu = {"demande_id": demande_id, "libelle_propose": resultat["libelle_propose"],
+               "commentaire": resultat["commentaire"]}
+    return {"simulation": True, "resultat": resultat["resultat"], "demande_id": demande_id,
+            "code_poste": None, "demande": resultat["demande"],
+            "confirmation": _proposer(session, auth, "poste_demande_refus", contenu, resultats.MODIFIE, demande_id,
+                                      resultat["etat"])}
+
+
+@router.post("/parametres/postes", response_model=PosteEcritOut, response_model_exclude_unset=True,
+             summary="Creer un poste directement au referentiel (liste fermee)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 409: "Code, libelle ou alias deja utilise",
+                                 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_ecriture"))
+def creer_poste_v1(request: Request, data: PosteCreationIn, dry_run: bool = False,
+                   auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if not auth.assistant:
+        raise HTTPException(403, parametrage_regles.ECRITURE_HUMAINE)
+    item = _normaliser_assistant(session, auth, "poste_creation", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.creer_poste(
+        session, auth.scope, item, profil=profil, acteur=auth.actor), True)
+    audit(auth.actor, "api_poste_creation_simulation",
+          target=None, ip=client_ip(request), detail=f"{resultat['code']}" + _pour(auth))
+    contenu = {"code": resultat["code"], "libelle": resultat["libelle"], "alias": resultat["alias"]}
+    return {"simulation": True, "resultat": resultat["resultat"], "id": None,
+            "code": resultat["code"], "libelle": resultat["libelle"], "alias": resultat["alias"],
+            "actif": resultat["actif"], "salaries": resultat["salaries"],
+            "confirmation": _proposer(session, auth, "poste_creation", contenu, resultats.CREE, None,
+                                      resultat["etat"])}
+
+
+@router.put("/parametres/postes/{poste_id}", response_model=PosteEcritOut, response_model_exclude_unset=True,
+            summary="Modifier le libelle, les alias ou l'activation d'un poste",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                409: "Libelle ou alias deja utilise", 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("parametrage_ecriture"))
+def modifier_poste_v1(request: Request, data: PosteModificationIn,
+                      poste_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if not auth.assistant:
+        raise HTTPException(403, parametrage_regles.ECRITURE_HUMAINE)
+    item = _normaliser_assistant(session, auth, "poste_modification", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.modifier_poste(
+        session, auth.scope, poste_id, item, profil=profil, acteur=auth.actor), True)
+    audit(auth.actor, "api_poste_modification_simulation",
+          target=f"postes/{poste_id}", ip=client_ip(request), detail=f"{resultat['code']}" + _pour(auth))
+    reponse = {"simulation": True, "resultat": resultat["resultat"], "id": poste_id,
+               "code": resultat["code"], "libelle": resultat["libelle"], "alias": resultat["alias"],
+               "actif": resultat["actif"], "salaries": resultat["salaries"]}
+    if resultat["resultat"] == resultats.MODIFIE:
+        contenu = {"poste_id": poste_id, "code": resultat["code"], "libelle_precedent": resultat["libelle_precedent"],
+                   "libelle": resultat["libelle"], "alias": resultat["alias"],
+                   "actif_precedent": resultat["actif_precedent"], "actif": resultat["actif"]}
+        reponse["confirmation"] = _proposer(session, auth, "poste_modification", contenu, resultats.MODIFIE, poste_id,
+                                            resultat["etat"])
+    return reponse
+
+
+@router.put("/parametres/postes/{poste_id}/code", response_model=PosteCodeOut, response_model_exclude_unset=True,
+            summary="Changer le code d'un poste (risque eleve : cascade sur les salaries, ancien code garde en alias)",
+            description=ADMIN_PARAMETRAGE,
+            responses=_erreurs({403: ECRITURE_PARAMETRAGE, 404: INTROUVABLE,
+                                409: "Nouveau code deja pris ou nombre de salaries modifie",
+                                422: "Code invalide ou identique", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("postes_code_ecriture"))
+def changer_code_poste_v1(request: Request, data: PosteCodeIn,
+                          poste_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                          auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("postes_code_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if not auth.assistant:
+        raise HTTPException(403, parametrage_regles.ECRITURE_HUMAINE)
+    item = _normaliser_assistant(session, auth, "poste_code", data.model_dump())
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: postes_api.changer_code_poste(
+        session, auth.scope, poste_id, item, profil=profil, acteur=auth.actor), True)
+    audit(auth.actor, "api_poste_code_change_simulation",
+          target=f"postes/{poste_id}", ip=client_ip(request),
+          detail=f"{resultat['ancien']} -> {resultat['nouveau']} ({resultat['salaries']} salarie(s))" + _pour(auth))
+    contenu = {"poste_id": poste_id, "ancien": resultat["ancien"], "nouveau": resultat["nouveau"],
+               "salaries": resultat["salaries"]}
+    return {"simulation": True, "resultat": resultat["resultat"], "id": poste_id,
+            "ancien": resultat["ancien"], "nouveau": resultat["nouveau"],
+            "salaries": resultat["salaries"], "poste": resultat["poste"],
+            "confirmation": _proposer(session, auth, "poste_code", contenu, resultats.MODIFIE, poste_id,
+                                      resultat["etat"])}
+
+
+@router.post("/parametres/postes/import", response_model=PosteImportOut, response_model_exclude_unset=True,
+             summary="Importer des postes depuis un CSV (creation seulement, simulation puis confirmation)",
+             description=ADMIN_PARAMETRAGE,
+             responses=_erreurs({403: ECRITURE_PARAMETRAGE, 409: "Fichier modifie depuis la simulation",
+                                 422: "CSV invalide ou trop volumineux", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("parametrage_ecriture"))
+def importer_postes_v1(request: Request, data: PosteImportIn, dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("parametrage_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if not auth.assistant:
+        raise HTTPException(403, parametrage_regles.ECRITURE_HUMAINE)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    refus = parametrage_regles.refus_admin(profil, portee_globale=bool(auth.scope.globale))
+    if refus:
+        raise HTTPException(refus[0], refus[1])
+    try:
+        texte, meta = postes_api.preparer_csv_import(data.fichier, data.contenu)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    resultat = _appliquer(session, lambda: postes_api.importer_postes(
+        session, auth.scope, texte, profil=profil, acteur=auth.actor, simulation=True), True)
+    audit(auth.actor, "api_postes_import_simulation",
+          target="postes", ip=client_ip(request),
+          detail=f"a_creer={resultat['a_creer']} ignores={resultat['ignores']} refuses={resultat['refuses']}" + _pour(auth))
+    reponse = {"simulation": True, "resultat": resultat["resultat"], "empreinte": resultat["empreinte"],
+               "resume": resultat["resume"], "lignes": resultat["lignes"], **meta}
+    if resultat["resultat"] == resultats.CREE:
+        contenu = {"empreinte": resultat["empreinte"], "a_creer": resultat["a_creer"],
+                   "ignores": resultat["ignores"], "refuses": resultat["refuses"],
+                   "creations": resultat["creations"], "refus_details": resultat["refus_details"],
+                   "texte": texte}
+        reponse["confirmation"] = _proposer(session, auth, "postes_import", contenu, resultats.CREE, None,
+                                            resultat["etat"])
+    return reponse
+
 

@@ -136,7 +136,7 @@ Un outil (ou un assistant) qui rencontre un poste absent de la liste **le demand
 
 - `POST /v1/referentiels/postes/demandes` (droit `postes_demande`), corps `{"libelle": "...", "motif": "..."}` (libellé 100 caractères, motif facultatif 200 caractères, caractères de contrôle refusés, **jamais de nom de salarié** : décrivez le besoin) : `202 {"id": 12, "statut": "en_attente"}` ; `409` si un poste actif (libellé, code ou alias, sans accents ni casse) ou une demande en attente porte déjà ce libellé ; `422` si invalide. La demande ne mémorise aucun salarié.
 - **Un jeton n'est pas prévenu** du traitement : il relit `GET /v1/referentiels/postes/demandes/{id}` -> `{id, libelle_propose, statut, cree_le, traite_le, code_poste, commentaire}` ; `statut` vaut `en_attente`, `acceptee` (le `code_poste` créé est alors à envoyer dans les fiches), `refusee` (avec le `commentaire` de l'informatique) ou `annulee` (retirée dans Kikan par la personne pour qui elle a été faite). Un jeton ne lit que ses propres demandes : une autre répond `404`, comme une demande inexistante ou purgée.
-- **Validation** : rôle `informatique` seulement, dans *Paramétrage > Postes* ; personne ne traite sa propre demande (`403` côté serveur). Accepter crée le poste (libellé corrigeable, code proposé, alias). Aucune route `/v1` ne valide (décision du 2026-11-29 ; voir la couverture, lot 1a, et la confirmation humaine de 0c).
+- **Validation** : rôle `informatique` seulement, dans *Paramétrage > Postes* ; personne ne traite sa propre demande (`403` côté serveur). Une demande faite par un jeton est **rattachée à un compte**, qui en est le demandeur : celui qui a délégué la conversation (jeton assistant) ou celui qui a créé le jeton (jeton outil). Ce compte ne la valide pas lui-même, ni à la simulation ni au clic (`403`) ; il la voit comme la sienne, peut l'annuler et est prévenu du traitement (notification et e-mail). Si le créateur du jeton a été supprimé, la demande n'est rattachée à personne. Le plafond de demandes en attente reste compté par jeton outil (confirmé par l'utilisateur le 30/11/2026). Accepter crée le poste (libellé corrigeable, code proposé, alias). Aucune route `/v1` ne valide (décision du 2026-11-29 ; voir la couverture, lot 1a, et la confirmation humaine de 0c).
 - **Profils de jetons** (un assistant par profil, chacun avec son jeton) : **aucun jeton ne valide jamais** une demande, même un jeton qui a tous les droits (profil DSI) ; aucun droit de validation n'existe. Un profil RH limité reçoit seulement `postes_demande` et `referentiels_lecture` : il demande un poste, relit sa demande et lit les référentiels, et tout le reste lui est refusé (`403`). Les droits restent séparés pour composer ces profils.
 - **Conservation** : une demande traitée est effacée automatiquement 12 mois après son traitement ; une demande en attente reste jusqu'à son traitement.
 - **Attribuer le droit** : case « Lire les referentiels » de l'écran *Paramétrage > Intégrations*, **cochée par défaut** à la création d'un jeton (un outil lit les valeurs autorisées avant d'écrire ; aucune donnée personnelle). La liste des jetons affiche le droit sous ce libellé.
@@ -541,6 +541,20 @@ Paramétrage > Intégrations). `assets_ecriture` existait (matériel) ; pour un 
 
 **Purge RGPD** : les accès d'un salarié purgé sont supprimés avec lui (`404` ensuite) ; aucun identifiant externe nouveau (un accès
 est désigné par son identifiant Kikan).
+
+### Paramétrage et gestion des postes (contrats 1.13.0 et 1.14.0, lot 1a parties 1 et 2)
+
+Les routes de paramétrage global sont réservées au rôle **informatique en portée globale** (`403` pour `rh` ou une portée limitée).
+Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine prouvée (0c) : un jeton **outil** reçoit `403`, même avec `?dry_run=true`.
+
+- **Droits dédiés** : `parametrage_lecture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion` (lot 1a partie 1),
+  `postes_validation` (accepter ou refuser une demande de poste, jamais sa propre demande) et `postes_code_ecriture` (changement de code d'un poste avec mise à jour en cascade des salariés).
+- **Postes (`/v1/parametres/postes*`)** :
+  - `GET /v1/parametres/postes/demandes` (`postes_validation`) : demandes en attente et traitées (jeton assistant délégué par un compte informatique en portée globale, jeton outil refusé `403`) ;
+  - `POST /v1/parametres/postes/demandes/{demande_id}/accepter` et `/refuser` (`postes_validation`) : interdit sur sa propre demande à la simulation comme au clic (`403`), notification e-mail au demandeur après validation ;
+  - `POST /v1/parametres/postes`, `PUT /v1/parametres/postes/{poste_id}` (`parametrage_ecriture`) : création et modification (libellé, alias, actif) ;
+  - `PUT /v1/parametres/postes/{poste_id}/code` (`postes_code_ecriture`) : changement de code avec verrouillage des salariés concernés (`salaries` facultatif en entrée, ensemble et nombre contrôlés sous verrou au clic : `409 situation_modifiee` si modifiés), ancien code conservé en alias ;
+  - `POST /v1/parametres/postes/import` (`parametrage_ecriture`) : import CSV en création seulement (`fichier` base64 ou `contenu` texte, jamais les deux ; caractères invisibles `C*` refusés `422` ; carte détaillant les postes à créer et les lignes refusées avec plafond ; empreinte vérifiée entre simulation et clic).
 
 ### Tickets (`/v1/tickets*`)
 

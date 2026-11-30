@@ -52,6 +52,10 @@ export const DROITS_API = [
     "Supprimer du paramétrage"],
   ["parametrage_fusion", "Fusionner des marques ou modèles du catalogue matériel (irréversible) : informatique, avec un jeton assistant seulement (validation humaine)",
     "Fusionner le catalogue"],
+  ["postes_validation", "Accepter ou refuser une demande de poste (jamais sa propre demande) : informatique, avec un jeton assistant seulement (validation humaine)",
+    "Valider les demandes de poste"],
+  ["postes_code_ecriture", "Changer le code d'un poste (mise à jour en cascade des salariés) : informatique, avec un jeton assistant seulement (validation humaine)",
+    "Changer le code d'un poste"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -126,7 +130,8 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
 // serveur (apitoken.py).
 const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
   "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture",
-  "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion"];
+  "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
+  "postes_validation", "postes_code_ecriture"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

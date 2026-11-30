@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 121
+seuil_a_couvrir: 114
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -346,24 +346,26 @@ routes:
     v1: "GET /v1/referentiels/postes/demandes/{demande_id}"
     note: "Acquittement de la notification dans l'application ; un jeton n'est pas notifié, il relit le statut de sa demande."
   "POST /parametres/postes/import":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Import CSV de la liste initiale (création seulement, simulation d'abord) ; par API, avec la confirmation humaine de 0c."
+    v1: "POST /v1/parametres/postes/import"
+    note: "Import CSV (création seulement, simulation d'abord) : droit parametrage_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/postes/demandes":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/postes/demandes"
+    note: "Droit postes_validation, informatique, portee globale, jeton assistant uniquement (1a)."
   "POST /parametres/postes/demandes/{demande_id}/accepter":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Décision du 2026-11-29 : seul le rôle informatique valide, jamais sa propre demande ; une route /v1 n'est possible qu'avec la confirmation humaine prouvée d'un compte informatique (0c)."
+    v1: "POST /v1/parametres/postes/demandes/{demande_id}/accepter"
+    note: "Décision du 2026-11-29 : droit postes_validation, informatique, portee globale, jamais sa propre demande, jeton assistant sous confirmation prouvée (0c, 1a)."
   "POST /parametres/postes/demandes/{demande_id}/refuser":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Même règle que l'acceptation (rôle informatique seulement, confirmation humaine 0c)."
+    v1: "POST /v1/parametres/postes/demandes/{demande_id}/refuser"
+    note: "Droit postes_validation, informatique, portee globale, jamais sa propre demande, jeton assistant sous confirmation prouvée (0c, 1a)."
   "POST /parametres/postes":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Liste fermée : un outil externe ne crée pas de poste, il le demande (POST /v1/referentiels/postes/demandes, lot 0b-2) ; création par API seulement avec la confirmation humaine de 0c."
+    v1: "POST /v1/parametres/postes"
+    note: "Liste fermée : droit parametrage_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a) ; un outil externe passe par POST /v1/referentiels/postes/demandes."
   "PUT /parametres/postes/{poste_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/postes/{poste_id}"
+    note: "Droit parametrage_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "PUT /parametres/postes/{poste_id}/code":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé : le code est la clé de l'API, du script AD (0e) et du guide LLM ; changement réservé au rôle informatique, avec confirmation du nombre de salariés concernés. Exigera un droit dédié et la confirmation humaine prouvée de 0c."
+    v1: "PUT /v1/parametres/postes/{poste_id}/code"
+    note: "Risque élevé (clé API/AD/LLM, mise à jour en cascade des salariés) : droit postes_code_ecriture, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/couts":
     v1: "GET /v1/parametres/couts"
     note: "Droit parametrage_lecture, portee globale (1a)."
