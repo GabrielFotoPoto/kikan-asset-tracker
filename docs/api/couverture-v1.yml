@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 164
+seuil_a_couvrir: 159
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "0d-3": "Sortie : declaration, materiel detenu, parcours, cloture."
   "0d-4": "Remise et restitution hors signature : remises, document, non-restitution."
   "0d-5": "Acces applicatifs et report d'echeance."
   "1a-referentiels-et-parametrage": "Referentiels et catalogues en ecriture, couts, parametres des tickets, modele PDF, habillage, chartes."
@@ -57,7 +56,7 @@ routes:
     v1: "GET /v1/users/{id_externe}"
   "PUT /users/{user_id}":
     v1: "PATCH /v1/users/{id_externe}"
-    note: "Correction explicite (droit users_correction) ; PUT /v1/users/{id_externe} ne fait que compléter les champs vides. Le départ et la sortie restent hors de cette route (0d-3)."
+    note: "Correction explicite (droit users_correction) ; PUT /v1/users/{id_externe} ne fait que compléter les champs vides. Le départ et la sortie ont leurs routes : POST /v1/users/{id_externe}/depart et .../depart/cloture (0d-3)."
   "GET /users/catalogue/services":
     v1: "GET /v1/referentiels/{type}"
     note: "Type services."
@@ -159,13 +158,17 @@ routes:
   "POST /lifecycle/non-restitue":
     a_couvrir: {lot: "0d-4"}
   "POST /lifecycle/depart/{user_id}":
-    a_couvrir: {lot: "0d-3"}
+    v1: "POST /v1/users/{id_externe}/depart"
+    note: "Droit depart_ecriture ; même règle que l'écran (depart_regles) : un salarié sorti ne repart pas (409)."
   "POST /lifecycle/depart/{user_id}/cloturer":
-    a_couvrir: {lot: "0d-3"}
+    v1: "POST /v1/users/{id_externe}/depart/cloture"
+    note: "Risque élevé (sortie sans retour, accès coupé) : jeton assistant seulement, sous confirmation prouvée ; un jeton outil reçoit 403."
   "GET /lifecycle/holdings/{user_id}":
-    a_couvrir: {lot: "0d-3"}
+    v1: "GET /v1/users/{id_externe}/materiel-detenu"
+    note: "Droit assets_lecture."
   "GET /parcours/depart/{user_id}":
-    a_couvrir: {lot: "0d-3"}
+    v1: "GET /v1/users/{id_externe}/parcours-depart"
+    note: "Droit users_lecture ; sans l'étape de purge ni les motifs de non-restitution, réservés à l'écran de l'informatique."
 
   # ---- Besoins (besoins.py) ----
   "GET /besoins":
@@ -236,8 +239,8 @@ routes:
   "GET /tickets/compteurs":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "GET /tickets/materiel-salarie/{user_id}":
-    a_couvrir: {lot: "0d-3"}
-    note: "Même donnée que GET /v1/users/{id_externe}/materiel-detenu prévu en 0d-3."
+    v1: "GET /v1/users/{id_externe}/materiel-detenu"
+    note: "Même donnée (matériel affecté au salarié), droit assets_lecture, dans le périmètre du jeton."
   "GET /tickets/{ticket_id}/securite":
     a_couvrir: {lot: "1c-tickets-securite"}
     note: "Risque élevé (dossier d'un ticket de sécurité) : exigera un droit dédié, distinct de la lecture des tickets."

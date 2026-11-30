@@ -37,6 +37,8 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("corrections.salarie"), "Valider et corriger la fiche");
     assert.equal(libelleBouton("besoins.creer"), "Valider et créer le besoin");
     assert.equal(libelleBouton("statuts.besoin"), "Valider et changer le statut");
+    assert.equal(libelleBouton("departs.declarer"), "Valider et déclarer le départ");
+    assert.equal(libelleBouton("clotures.depart"), "Valider et clôturer le départ");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
@@ -142,6 +144,9 @@ describe("recu", () => {
     assert.equal(texteRecu("statuts.besoin", "modifie", "52"), "Statut du besoin modifié : référence Kikan 52.");
     assert.deepEqual(lienReference("besoins.creer", "52"), { to: "/besoins", texte: "Ouvrir la page Besoins" });
     assert.equal(lienReference("statuts.besoin", "52").to, "/besoins");
+    assert.equal(texteRecu("departs.declarer", "modifie", "418"), "Départ modifié : référence Kikan 418.");
+    assert.equal(texteRecu("clotures.depart", "modifie", "418"), "Départ modifié : référence Kikan 418.");
+    assert.deepEqual(lienReference("clotures.depart", "418"), { to: "/depart/418", texte: "Ouvrir le parcours de départ" });
   });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");

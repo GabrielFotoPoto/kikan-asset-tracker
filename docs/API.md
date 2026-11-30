@@ -74,6 +74,10 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/besoins?statut=&salarie_id_externe=&limit=100&offset=0` | `besoins_lecture` | Besoins de matériel du périmètre (voir [Besoins](#besoins-de-matériel-contrat-190-lot-0d-2)) |
 | `POST /v1/besoins` | `besoins_ecriture` | Déclare un besoin pour un salarié du périmètre, idempotent par `id_externe` du besoin |
 | `POST /v1/besoins/{besoin_id}/statut` | `besoins_statut` | Change le statut d'un besoin (`demande`, `en_preparation`, `annule` ; `satisfait` : `409`) |
+| `POST /v1/users/{id_externe}/depart` | `depart_ecriture` | Déclare le départ d'un salarié (`date_sortie`), ou corrige sa date (voir [Départ](#départ-dun-salarié-contrat-1100-lot-0d-3)) |
+| `GET /v1/users/{id_externe}/materiel-detenu` | `assets_lecture` | Matériel encore affecté au salarié, à récupérer |
+| `GET /v1/users/{id_externe}/parcours-depart` | `users_lecture` | Parcours de départ : étapes, étape courante, prochaine action, matériel et accès restants, journal |
+| `POST /v1/users/{id_externe}/depart/cloture` | `depart_ecriture` | Clôture d'un départ sans matériel : le salarié passe `sorti` (jeton assistant seulement, `403` pour un jeton outil) |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -156,7 +160,7 @@ termine la précédente, même pour deux ouvertures simultanées). Un jeton qui 
 **Appels `/v1` d'un jeton assistant** : chaque requête porte `Authorization: Bearer kik_...` **et** `X-Kikan-Delegation: kdg_...` ;
 sans délégation valide, de ce jeton, `401`. Les **droits effectifs** sont l'intersection des droits du jeton et de ceux du rôle de la
 personne (`rh` : `assets_lecture`, `users_lecture`, `users_ecriture`, `referentiels_lecture`, `postes_demande`,
-`arrivees_ecriture`, `users_correction`, `besoins_lecture`, `besoins_ecriture`, `besoins_statut` ; `informatique` : tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
+`arrivees_ecriture`, `users_correction`, `besoins_lecture`, `besoins_ecriture`, `besoins_statut`, `depart_ecriture` ; `informatique` : tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
 `GET /v1/me` renvoie ces droits et ce périmètre effectifs.
 
 **Identifiants externes propres à la personne.** Un même jeton assistant sert plusieurs personnes du même rôle, aux périmètres
@@ -175,9 +179,10 @@ que l'identifiant existe ailleurs. Donnez donc une **source distincte à chaque 
 comportement est connu et non corrigé dans le code (relectures de sécurité des lots 0d-1 et 0d-2).
 
 **Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par
-`confirmation_requise`. Seules six écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}`,
+`confirmation_requise`. Seules huit écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}`,
 `PUT /v1/assets/{id_externe}`, depuis le contrat 1.8.0 `POST /v1/arrivees` et `PATCH /v1/users/{id_externe}`, depuis le contrat
-1.9.0 `POST /v1/besoins` et `POST /v1/besoins/{besoin_id}/statut`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
+1.9.0 `POST /v1/besoins` et `POST /v1/besoins/{besoin_id}/statut`, depuis le contrat 1.10.0 `POST /v1/users/{id_externe}/depart`
+et `POST /v1/users/{id_externe}/depart/cloture`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
 refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables ; le même refus est répété dans le code des écritures
 (défense en profondeur). Exception : `POST /v1/referentiels/postes/demandes` reste permis, car c'est déjà une demande que
 l'informatique valide : elle est enregistrée **au nom de la personne qui délègue** (et du jeton), cette personne ne peut donc pas la
@@ -254,7 +259,7 @@ texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATE
 **Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
 depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou
 `api_assets_import`, `api_arrivees_import`, `api_corrections_import`, `api_besoins_import`, et pour un statut de besoin
-`api_besoin_statut` (même action que la route directe) (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
+`api_besoin_statut`, un départ `api_depart`, une clôture `api_depart_cloture` (mêmes actions que les routes directes) (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
 `confirmation_expiree`, `confirmation_annulee`, `confirmation_acces_refuse`, `delegation_creee`, `delegation_terminee`. Le détail
 ne contient que l'opération, l'empreinte courte, la référence et des comptes, jamais une valeur saisie ni un nom de salarié.
 `GET /audit` accepte `confirme_par=<compte>` et `confirmees=true` (seulement les lignes confirmées). Un champ `confirme_par`
@@ -346,6 +351,54 @@ salarié (relu dans son périmètre ; jamais renvoyé à l'assistant), puis, pou
 pris en charge par l'informatique avant qu'un RH ne l'annule, par exemple), rien n'est écrit (`annulee`, `situation_modifiee`).
 
 **Purge RGPD** : la purge d'un salarié supprime ses besoins et leurs identifiants externes (l'`id_externe` redevient libre).
+
+### Départ d'un salarié (contrat 1.10.0, lot 0d-3)
+
+Le salarié est désigné par son `id_externe` ; inconnu ou hors périmètre : `404`, même message. Les règles sont celles de l'écran
+Sorties (une seule fonction, `depart_service`, appelée par l'interface et par `/v1`).
+
+**Déclaration** (`POST /v1/users/{id_externe}/depart`, droit `depart_ecriture`, `{"date_sortie": "2026-12-31"}`) : le salarié passe
+`en_depart`. Renvoyer la même date répond `inchange`, rien n'est écrit ; une autre date **corrige** la date de sortie d'un départ en
+cours. Un salarié déjà `sorti` ne repart pas : `409`. Réponse : `resultat`, `statut`, `statut_precedent`, `date_sortie`,
+`nb_materiels_detenus` (ni nom, ni identifiant interne du salarié).
+
+**Matériel détenu** (`GET /v1/users/{id_externe}/materiel-detenu`, droit `assets_lecture`, comme la lecture du matériel) : matériel
+encore affecté, par identifiant croissant : `id`, `id_externe` du matériel pour ce jeton (`null` s'il n'est pas lié), `type`,
+`marque`, `modele`, `numero_serie`, `identifiant_interne`. C'est la liste que l'écran affiche et que la clôture contrôle.
+
+**Parcours** (`GET /v1/users/{id_externe}/parcours-depart`, droit `users_lecture`, comme le parcours d'arrivée) : `statut`,
+`date_sortie`, cinq étapes (`depart`, `materiel`, `restitution`, `acces`, `sorti` ; état `fait`, `courante`, `a_venir`,
+`sans_objet` ; `retard_jours` pour une restitution en retard), `etape_courante`, `prochaine_action` (`etape`, `qui`, `texte`),
+`nb_materiels_detenus`, `acces_restants`, `reserves` (salarié sorti : accès à retirer, matériel non restitué) et les 12 derniers
+événements du `journal`. Par minimisation, ni l'étape « purge RGPD possible » ni les motifs de non-restitution, réservés à l'écran
+de l'informatique, ni le nom du salarié.
+
+**Restitution** : elle reste signée par le salarié sur la tablette, avec un témoin connecté (exclusion `signature-humaine`) ; la
+dernière restitution, ou le dernier constat de non-restitution, clôture le départ tout seul.
+
+**Clôture** (`POST /v1/users/{id_externe}/depart/cloture`, droit `depart_ecriture`, sans corps) : pour un départ sans matériel, ou
+dont tout le matériel a été traité, le salarié passe `sorti`, **sans retour possible**, et son accès à Kikan est coupé.
+
+| Qui | Déclaration | Clôture |
+|---|---|---|
+| Jeton outil | oui | **non** : `403` (geste humain), même en simulation |
+| Jeton assistant | règles du rôle de la personne (`rh` ou `informatique`), sous confirmation | idem, sous confirmation |
+| Écran (rôles `rh`, `informatique`) | oui | oui |
+
+Refus liés à l'**état** (`409`) : salarié pas `en_depart`, matériel encore affecté (« il reste N matériel(s) affecté(s) »).
+
+**Jeton assistant** : `?dry_run=true` sur l'une ou l'autre écriture renvoie une `confirmation` (opérations `departs.declarer` et
+`clotures.depart`). La carte nomme d'abord le salarié (relu par Kikan dans le périmètre de la personne, jamais renvoyé à
+l'assistant), puis le statut et la date de sortie actuels et la nouvelle date (déclaration), ou la date de sortie et le nouveau statut
+`sorti` (clôture). La situation vue à la simulation (fiche désignée, statut, date de sortie) est revue au clic sous verrou : un départ
+corrigé, déclaré ou clôturé entre-temps, ou du matériel remis avant le clic d'une clôture, et rien n'est écrit (`annulee`,
+`situation_modifiee`). Le départ est un objet métier distinct de la fiche : une nouvelle simulation de départ ou de clôture remplace
+la précédente du même salarié, mais pas une correction de sa fiche en attente.
+
+**Droit** : `depart_ecriture` n'ouvre que la déclaration et la clôture. Un jeton existant ne gagne rien : la case se coche dans
+Paramétrage > Intégrations. Pour un jeton assistant, il fait partie des droits des rôles `rh` et `informatique`.
+
+**Purge RGPD** : une fiche purgée répond `404` sur les quatre routes (son `id_externe` est supprimé avec elle).
 
 ### Tickets (`/v1/tickets*`)
 

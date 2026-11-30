@@ -19,6 +19,7 @@
 
 Accessible aux roles RH et informatique (la restitution peut etre conduite par
 l'un ou l'autre ; la remise a l'arrivee reste reservee a l'informatique).
+La declaration et la cloture d'un depart suivent les regles communes avec l'API /v1 (depart_service, depart_regles).
 """
 import hashlib
 from datetime import date, datetime
@@ -27,7 +28,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
+from ..arrivees import Refus
 from ..audit import audit
+from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verrouiller
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..scope import Scope, scope_dep, visible_user
 from ..db import get_session
@@ -41,7 +44,6 @@ from ..models import (
     Entite,
     MOTIFS_NON_RESTITUTION,
     Signature,
-    User,
 )
 from ..pdf_template import load_template
 from ..docname import heure_locale, nom_document
@@ -89,57 +91,25 @@ class NonRestitueRequest(BaseModel):
         return v
 
 
-def _cloturer_si_vide(session: Session, user: User) -> bool:
-    """Si le salarie etait en_depart et n'a plus aucun actif affecte, il passe au statut sorti."""
-    if user.statut == EmployeeStatus.en_depart and not _holdings(session, user.id):
-        from ..auth import desactiver_compte_salarie
-        user.statut = EmployeeStatus.sorti
-        user.maj_le = datetime.utcnow()
-        session.add(user)
-        desactiver_compte_salarie(session, user.id)
-        return True
-    return False
-
-
-def _holdings(session: Session, user_id: int) -> list[tuple[Asset, int]]:
-    """Actifs encore affectes a ce salarie, avec l'id d'affectation associe."""
-    assignments = session.exec(
-        select(Assignment).where(Assignment.user_id == user_id)
-    ).all()
-    aids = [a.id for a in assignments]
-    if not aids:
-        return []
-    links = session.exec(
-        select(AssignmentAsset).where(AssignmentAsset.assignment_id.in_(aids))
-    ).all()
-    result = []
-    for link in links:
-        asset = session.get(Asset, link.asset_id)
-        if asset and asset.statut == AssetStatus.affecte:
-            result.append((asset, link.assignment_id))
-    return result
-
-
 @router.get("/holdings/{user_id}", response_model=list[AssetLu], response_model_exclude_unset=True)
 def holdings(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
              account: Account = Depends(get_current_account)):
     visible_user(session, scope, user_id)
-    return actifs_lus([a for a, _ in _holdings(session, user_id)], account)
+    return actifs_lus([a for a, _ in detenus(session, user_id)], account)
 
 
 @router.post("/depart/{user_id}")
-def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    user = visible_user(session, scope, user_id)
+def declarer_depart(user_id: int, data: DepartRequest, session: Session = Depends(get_session),
+                    account: Account = Depends(get_current_account), scope: Scope = Depends(scope_dep)):
     # Verrou sur le salarie : une cloture de depart simultanee est vue avant de le repasser en depart.
-    session.exec(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)).first()
-    if user.statut == EmployeeStatus.sorti:
-        raise HTTPException(409, "Ce salarié est déjà sorti : son départ ne peut pas être redéclaré")
-    user.statut = EmployeeStatus.en_depart
-    user.date_sortie = data.date_sortie
-    user.maj_le = datetime.utcnow()
-    session.add(user)
+    user = verrouiller(session, visible_user(session, scope, user_id))
+    try:
+        declarer(session, user, data.date_sortie, account.role)
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
-    held = [a for a, _ in _holdings(session, user_id)]
+    held = [a for a, _ in detenus(session, user_id)]
     return {
         "user_id": user_id,
         "statut": user.statut,
@@ -165,7 +135,7 @@ def recap(user_id: int, session: Session = Depends(get_session), scope: Scope = 
         "materiel": [
             {"id": a.id, "type": a.type, "marque": a.marque, "modele": a.modele,
              "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne}
-            for a, _ in _holdings(session, user_id)
+            for a, _ in detenus(session, user_id)
         ],
     }
 
@@ -178,11 +148,10 @@ def restituer(
     account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
-    user = visible_user(session, scope, data.user_id)
     # Verrou sur le salarie : deux restitutions simultanees se suivent, la seconde ne voit plus que le materiel restant.
-    session.exec(select(User).where(User.id == data.user_id).with_for_update().execution_options(populate_existing=True)).first()
+    user = verrouiller(session, visible_user(session, scope, data.user_id))
 
-    held = _holdings(session, data.user_id)
+    held = detenus(session, data.user_id)
     if data.asset_ids is not None:
         held = [(a, aid) for a, aid in held if a.id in data.asset_ids]
     if not held:
@@ -257,7 +226,7 @@ def restituer(
     session.add(signature)
 
     session.flush()
-    _cloturer_si_vide(session, user)
+    cloturer_si_vide(session, user)
 
     session.commit()
     session.refresh(signature)
@@ -266,7 +235,7 @@ def restituer(
 
 def _restant(session: Session, user_id: int, just_returned: list[Asset]) -> list[Asset]:
     returned_ids = {a.id for a in just_returned}
-    return [a for a, _ in _holdings(session, user_id) if a.id not in returned_ids]
+    return [a for a, _ in detenus(session, user_id) if a.id not in returned_ids]
 
 
 def _marquer_actifs_non_restitues(
@@ -306,13 +275,12 @@ def constat_non_restitue(
     scope: Scope = Depends(scope_dep),
 ):
     """Constat d'impossibilite de restitution d'actifs (reserve a l'informatique seule)."""
-    user = visible_user(session, scope, data.user_id)
     # Verrou sur le salarie : deux constats/restitutions simultanes se suivent.
-    session.exec(select(User).where(User.id == data.user_id).with_for_update().execution_options(populate_existing=True)).first()
+    user = verrouiller(session, visible_user(session, scope, data.user_id))
     if user.statut != EmployeeStatus.en_depart:
         raise HTTPException(409, "Le salarié doit être en cours de départ")
 
-    held_map = {a.id: (a, aid) for a, aid in _holdings(session, data.user_id)}
+    held_map = {a.id: (a, aid) for a, aid in detenus(session, data.user_id)}
     for aid in data.asset_ids:
         if aid not in held_map:
             raise HTTPException(409, "Matériel non détenu par ce salarié ou déjà traité")
@@ -328,7 +296,7 @@ def constat_non_restitue(
     _cloturer_affectations_soldees(session, assignment_ids)
 
     session.flush()
-    _cloturer_si_vide(session, user)
+    cloturer_si_vide(session, user)
     session.commit()
 
     statut_str = user.statut.value if hasattr(user.statut, "value") else str(user.statut)
@@ -350,17 +318,12 @@ def cloturer_depart(
     scope: Scope = Depends(scope_dep),
 ):
     """Cloture d'un depart sans materiel (ou dont tout le materiel a ete traite). RH ou informatique."""
-    user = visible_user(session, scope, user_id)
-    session.exec(select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)).first()
-
-    if user.statut != EmployeeStatus.en_depart:
-        raise HTTPException(409, "Le salarié doit être en cours de départ pour être clôturé")
-
-    held = _holdings(session, user_id)
-    if held:
-        raise HTTPException(409, f"Impossible de clôturer : il reste {len(held)} matériel(s) affecté(s)")
-
-    _cloturer_si_vide(session, user)
+    user = verrouiller(session, visible_user(session, scope, user_id))
+    try:
+        cloturer(session, user, account.role)
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
 
     statut_str = user.statut.value if hasattr(user.statut, "value") else str(user.statut)
