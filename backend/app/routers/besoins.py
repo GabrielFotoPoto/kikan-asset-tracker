@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .. import besoins_service
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
 from ..besoins_regles import OUVERTS, PRIS_EN_CHARGE, STATUTS, controler_correction, pour_role
@@ -114,21 +115,18 @@ class StatutIn(BaseModel):
 
 def known_type(session: Session, nom: str) -> str:
     """Nom canonique d'une categorie de besoin active (liste Parametrage) : les RH ne creent pas de categories."""
-    found = session.exec(select(BesoinCategorie).where(func.lower(BesoinCategorie.nom) == nom.lower(), BesoinCategorie.actif == True)).first()  # noqa: E712
-    if not found:
-        raise HTTPException(400, "Catégorie de besoin inconnue : choisissez une catégorie de la liste")
-    return found.nom
+    try:
+        return besoins_service.categorie_active(session, nom)
+    except besoins_service.BesoinInvalide as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 def known_gamme(session: Session, type_: str, gamme: str | None) -> str | None:
     """Gamme canonique, parmi celles proposees pour la categorie (liste du Parametrage) ; vide si aucune n'est choisie."""
-    if not gamme:
-        return None
-    cat = session.exec(select(BesoinCategorie).where(func.lower(BesoinCategorie.nom) == type_.lower())).first()
-    for g in (cat.gammes if cat and cat.gammes else []):
-        if g.lower() == gamme.lower():
-            return g
-    raise HTTPException(400, "Gamme inconnue pour cette catégorie : choisissez une gamme de la liste")
+    try:
+        return besoins_service.gamme_de(session, type_, gamme)
+    except besoins_service.BesoinInvalide as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 def _out(session: Session, b: Besoin, users: dict[int, User] | None = None) -> dict:
@@ -207,10 +205,11 @@ def open_for_user(user_id: int, session: Session = Depends(get_session), scope: 
 def create_besoin(data: BesoinIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
                   account: Account = Depends(get_current_account)):
     user = visible_user(session, scope, data.user_id)
-    type_ = known_type(session, data.type)
-    b = Besoin(user_id=user.id, type=type_, gamme=known_gamme(session, type_, data.gamme), quantite=data.quantite,
-               commentaire=data.commentaire, date_souhaitee=data.date_souhaitee or user.date_arrivee, cree_par=account.username)
-    session.add(b)
+    try:
+        b = besoins_service.creer(session, user, categorie=data.type, gamme=data.gamme, quantite=data.quantite,
+                                  commentaire=data.commentaire, date_souhaitee=data.date_souhaitee, cree_par=account.username)
+    except besoins_service.BesoinInvalide as exc:
+        raise HTTPException(400, str(exc)) from exc
     session.commit()
     session.refresh(b)
     audit(account.username, "besoin_cree", target=str(b.id), detail=f"salarie {user.id}")

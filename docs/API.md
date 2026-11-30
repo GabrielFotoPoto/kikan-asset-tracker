@@ -65,8 +65,12 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/assets?limit=100&offset=0` | `assets_lecture` | Matériel du périmètre (500 par page au plus) |
 | `PUT /v1/assets/{id_externe}` | `assets_ecriture` | Crée, lie ou met à jour un matériel |
 | `POST /v1/assets/_batch` | `assets_ecriture` | Idem, jusqu'à 100 matériels |
-| `GET /v1/users?limit=100&offset=0` | `users_lecture` | Salariés du périmètre |
+| `GET /v1/users?limit=100&offset=0&recherche=` | `users_lecture` | Salariés du périmètre ; `recherche` (2 caractères au moins) : nom, prénom, nom complet, matricule ou e-mail, sans accents ni casse |
+| `GET /v1/users/{id_externe}` | `users_lecture` | Fiche d'un salarié, avec `date_arrivee`, `date_sortie`, `acronyme` (`404` inconnu ou hors périmètre) |
+| `GET /v1/users/{id_externe}/arrivee` | `users_lecture` | Parcours d'arrivée : étapes, étape courante, prochaine action, besoins, journal |
 | `PUT /v1/users/{id_externe}` | `users_ecriture` | Crée ou lie un salarié, complète ses champs vides |
+| `PATCH /v1/users/{id_externe}` | `users_correction` | Correction explicite : remplace les champs envoyés (voir [Arrivée et correction](#arrivée-et-correction-dun-salarié-contrat-180-lot-0d-1)) |
+| `POST /v1/arrivees` | `arrivees_ecriture` | Arrivée : fiche du salarié et besoins de matériel en une seule opération |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -148,8 +152,8 @@ termine la précédente, même pour deux ouvertures simultanées). Un jeton qui 
 
 **Appels `/v1` d'un jeton assistant** : chaque requête porte `Authorization: Bearer kik_...` **et** `X-Kikan-Delegation: kdg_...` ;
 sans délégation valide, de ce jeton, `401`. Les **droits effectifs** sont l'intersection des droits du jeton et de ceux du rôle de la
-personne (`rh` : `assets_lecture`, `users_lecture`, `users_ecriture`, `referentiels_lecture`, `postes_demande` ; `informatique` :
-tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
+personne (`rh` : `assets_lecture`, `users_lecture`, `users_ecriture`, `referentiels_lecture`, `postes_demande`,
+`arrivees_ecriture`, `users_correction` ; `informatique` : tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
 `GET /v1/me` renvoie ces droits et ce périmètre effectifs.
 
 **Identifiants externes propres à la personne.** Un même jeton assistant sert plusieurs personnes du même rôle, aux périmètres
@@ -161,8 +165,8 @@ dans le périmètre, résultat `lie` ; hors périmètre, le refus d'unicité au 
 tous les jetons. Les jetons `outil` gardent l'espace de leur source.
 
 **Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par
-`confirmation_requise`. Seules deux écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}` et
-`PUT /v1/assets/{id_externe}`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
+`confirmation_requise`. Seules quatre écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}`,
+`PUT /v1/assets/{id_externe}` et, depuis le contrat 1.8.0, `POST /v1/arrivees` et `PATCH /v1/users/{id_externe}`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
 refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables ; le même refus est répété dans le code des écritures
 (défense en profondeur). Exception : `POST /v1/referentiels/postes/demandes` reste permis, car c'est déjà une demande que
 l'informatique valide : elle est enregistrée **au nom de la personne qui délègue** (et du jeton), cette personne ne peut donc pas la
@@ -195,8 +199,8 @@ La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du rés
   la personne voit exactement ce que Kikan écrira, sans texte qui s'affiche autrement qu'il n'est écrit ;
 - `empreinte` : SHA-256 du JSON canonique de l'opération, de sa cible (`id_externe`), du contenu normalisé et de la version du
   contrat ; la personne valide exactement ce contenu ;
-- **5 minutes** pour cliquer ; une nouvelle simulation de la même cible dans la même conversation **remplace** la précédente
-  (annulée, motif `remplacee`) ;
+- **5 minutes** pour cliquer ; une nouvelle simulation du même élément (même cible) dans la même conversation **remplace** la
+  précédente (annulée, motif `remplacee`), quelle que soit la route : un `PUT` puis un `PATCH` de la même fiche ne s'empilent pas ;
 - un résultat `inchange`, `conflit` ou `refuse` ne crée aucune confirmation ;
 - au plus **20 confirmations en attente** par personne (donc par délégation) : au-delà, `429` au texte neutre ; corriger une
   confirmation en attente (même cible) reste possible.
@@ -252,6 +256,28 @@ délégations 24 heures après leur expiration. Le journal d'audit et le journal
 `/v1`, que le **gabarit de la route** (`PUT /v1/users/{id_externe}`), jamais le chemin réel ni la chaîne de requête ; le journal
 d'accès de Nginx, lui, garde le chemin complet (voir SECURITY.md, « Journaux d'accès »). La purge RGPD d'un salarié n'a rien à effacer ici. La suppression
 d'un compte ou d'un jeton supprime ses délégations et confirmations.
+
+### Arrivée et correction d'un salarié (contrat 1.8.0, lot 0d-1)
+
+**Arrivée** (`POST /v1/arrivees`, droit `arrivees_ecriture`) : une seule opération crée la fiche et ses besoins de matériel souhaités.
+
+```json
+{"id_externe": "SIRH-2026-118", "nom": "Martin", "prenom": "Camille", "date_arrivee": "2026-12-14",
+ "entite_code": "NORD", "service": "Comptabilité", "code_poste": "COMPTABLE", "matricule": "00118",
+ "besoins": [{"categorie": "PC portable", "gamme": "Pro"}, {"categorie": "Smartphone", "quantite": 1}]}
+```
+
+- `nom`, `prenom`, `date_arrivee` obligatoires. Une date future donne le statut `prevu`, aujourd'hui ou passée `actif`. `acronyme` (3 lettres) est facultatif : par défaut, l'initiale du prénom et deux lettres du nom.
+- `besoins` (20 au plus) : `categorie` lue dans `GET /v1/referentiels/categories-besoin`, `gamme` parmi celles de la catégorie, `quantite` de 1 à 20, `commentaire` (200 caractères, sans donnée personnelle), `date_souhaitee` (par défaut la date d'arrivée). Une catégorie ou une gamme hors liste refuse **toute** l'arrivée (`422`), rien n'est écrit. Les besoins créés sont en `demande`, l'informatique les traite comme ceux de l'interface.
+- **Reprise** : renvoyer le même `id_externe` répond `resultat: inchange` avec l'identifiant de la fiche, sans rien écrire (aucun besoin en double).
+- **Personne déjà connue** : une arrivée ne lie jamais une fiche existante. Matricule ou e-mail déjà pris : `409` (« Matricule déjà utilisé », même message que la fiche soit dans le périmètre ou non). Même nom et même prénom dans le périmètre : `409`, sauf `homonyme: "creer"` (seconde fiche). Un homonyme hors du périmètre est ignoré (son existence n'est pas révélée). Pour lier une fiche existante : `PUT /v1/users/{id_externe}`.
+- Entité : obligatoire pour un jeton limité à des entités ; inconnue ou hors périmètre, `403` avec le même message. Mode strict : un `service` ou un `code_poste` hors référentiel donne `422`.
+
+**Correction explicite** (`PATCH /v1/users/{id_externe}`, droit `users_correction`) : chaque champ **envoyé** remplace la valeur de la fiche, même déjà renseignée ; `null` efface un champ facultatif ; un champ absent n'est pas touché. `PUT /v1/users/{id_externe}` reste inchangé : il ne fait que compléter les champs vides. Champs : `nom`, `prenom` (jamais vides), `matricule`, `email`, `service`, `entite_code`, `code_poste`, `date_arrivee`, `acronyme`, `statut`. Le statut ne passe qu'entre `prevu` et `actif` : un salarié en départ ou sorti n'est jamais réactivé ici (`409`), le départ suit son propre parcours. L'**e-mail et le matricule d'un salarié rattaché à un compte Kikan** (connexion Microsoft 365, LDAP ou portail, qui retrouvent la fiche par ces valeurs) ne se changent pas par l'API (`409`) : à faire dans l'interface. `acronyme` ne peut pas être `null`. Réponse : `resultat` (`modifie` ou `inchange`) et `champs`, les **noms** des champs qui changent (jamais leurs valeurs, de même dans le journal d'audit).
+
+**Droits séparés** : `arrivees_ecriture` n'ouvre ni la correction ni la complétion ; `users_ecriture` (compléter) n'ouvre pas la correction, qui peut écraser une valeur. Un jeton existant ne gagne aucun pouvoir : les deux droits sont à cocher explicitement (Paramétrage > Intégrations). Pour un jeton assistant, ils font partie des droits des rôles `rh` et `informatique`.
+
+**Jeton assistant** : `POST /v1/arrivees?dry_run=true` et `PATCH /v1/users/{id_externe}?dry_run=true` renvoient une `confirmation` (opérations `arrivees.creer` et `corrections.salarie`). La carte montre aussi les valeurs calculées par Kikan (acronyme par défaut, statut à la création, date souhaitée par défaut de chaque besoin) et une ligne par besoin (« Besoin 1 : PC portable, gamme Pro, quantité 1, souhaité le 2026-12-14 ») ; pour une correction, la valeur actuelle et la nouvelle valeur de chaque champ. Kikan écrit au clic, avec la même fonction que la route, après avoir relu sous verrou la situation de la simulation : si la fiche a changé entre-temps (n'importe quelle valeur montrée sur la carte, même un champ que la correction ne touche pas), si le statut à la création n'est plus celui de la carte (minuit passé, compté au jour de l'organisation) ou si un matricule ou un e-mail a été pris, rien n'est écrit (`annulee`, `situation_modifiee`) : demander à l'assistant de préparer à nouveau.
 
 ### Tickets (`/v1/tickets*`)
 

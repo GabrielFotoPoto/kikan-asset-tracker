@@ -32,6 +32,8 @@ const BOUTONS = {
   "assets.modifier": "Valider et modifier le matériel",
   "users.lier": "Valider et lier la fiche salarié",
   "assets.lier": "Valider et lier le matériel",
+  "arrivees.creer": "Valider et enregistrer l'arrivée",
+  "corrections.salarie": "Valider et corriger la fiche",
 };
 
 export function libelleBouton(operation) {
@@ -144,18 +146,22 @@ export function empreinteLisible(hex) {
 // Lien vers l'element ecrit (aucune donnee personnelle dans l'adresse : seulement l'identifiant Kikan).
 export function lienReference(operation, reference) {
   if (!reference) return null;
-  if (operation === "users.creer") return { to: `/arrivee/${reference}`, texte: "Ouvrir le parcours d'arrivée" };
+  if (operation === "users.creer" || operation === "arrivees.creer") return { to: `/arrivee/${reference}`, texte: "Ouvrir le parcours d'arrivée" };
   if (operation && operation.startsWith("assets.")) return { to: `/materiel?asset=${reference}`, texte: "Ouvrir la fiche du matériel" };
-  if (operation && operation.startsWith("users.")) return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
+  if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
   return null;
 }
 
-const OBJETS = { users: "Salarié", assets: "Matériel" };
+const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", corrections: "Fiche salarié" };
 const RESULTATS = { cree: "créé", modifie: "modifié", lie: "lié", inchange: "inchangé" };
+// Accord du participe avec un objet feminin (une arrivee, une fiche).
+const FEMININS = new Set(["arrivees", "corrections"]);
 
 export function texteRecu(operation, resultat, reference) {
-  const objet = OBJETS[String(operation || "").split(".")[0]] || "Élément";
-  return `${objet} ${RESULTATS[resultat] || resultat || "enregistré"} : référence Kikan ${reference}.`;
+  const genre = String(operation || "").split(".")[0];
+  const objet = OBJETS[genre] || "Élément";
+  const participe = RESULTATS[resultat] || resultat || "enregistré";
+  return `${objet} ${FEMININS.has(genre) ? `${participe}e` : participe} : référence Kikan ${reference}.`;
 }
 
 // Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.

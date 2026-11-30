@@ -67,8 +67,17 @@ REGLES_LLM = (
     "Perimetre : un objet hors du perimetre du jeton repond 404 (refuse dans un lot) ; son existence n'est jamais revelee.",
     "Simulation : `?dry_run=true` sur une ecriture ; la reponse annonce le resultat, rien n'est ecrit (`id` null). "
     "Simuler d'abord, ecrire ensuite.",
-    "Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ni "
-    "d'ecrasement : `resultat` vaut cree, modifie, inchange, lie, conflit ou refuse (motif dans `message`).",
+    "Idempotence : `id_externe` est la cle ; renvoyer le meme element ne cree jamais de doublon. Jamais de suppression ; "
+    "`PUT` n'ecrase jamais (une fiche salarie n'est que completee) : `resultat` vaut cree, modifie, inchange, lie, conflit ou "
+    "refuse (motif dans `message`).",
+    "Salaries : `GET /v1/users?recherche=` (nom, prenom, matricule, e-mail, sans accents ni casse ; plusieurs resultats = "
+    "homonymes a departager par matricule, e-mail ou `entite_code`), puis `GET /v1/users/{id_externe}`. Correction explicite : "
+    "`PATCH /v1/users/{id_externe}` (droit users_correction) remplace seulement les champs envoyes (null efface), statut "
+    "seulement entre prevu et actif (sinon 409).",
+    "Arrivee : `POST /v1/arrivees` (droit arrivees_ecriture) cree en une seule operation la fiche (`date_arrivee` future = "
+    "prevu) et ses `besoins` (`categorie` lue dans `GET /v1/referentiels/categories-besoin`). Rejouer le meme `id_externe` "
+    "repond inchange. Personne deja connue : 409 (matricule ou e-mail pris ; meme nom et prenom sauf `homonyme` creer), la "
+    "lier par `PUT /v1/users/{id_externe}`. Suivi : `GET /v1/users/{id_externe}/arrivee`.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
@@ -80,7 +89,8 @@ REGLES_LLM = (
     "`message` \"Valeur hors referentiel : service\") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu "
     "est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). "
     "Envoyer seulement des codes lus dans le referentiel.",
-    "Erreurs : corps `{\"detail\": ...}` ; 401 jeton, 403 droit (ou ticket de securite), 404 introuvable ou hors "
+    "Erreurs : corps `{\"detail\": ...}` ; 401 jeton, 403 droit (ou ticket de securite, ou entite nommee hors perimetre), "
+    "404 introuvable ou hors "
     "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute, "
     "503 service surcharge : attendre le delai de l'en-tete `Retry-After` (secondes) puis reessayer ; avant de rejouer une "
     "ecriture sans `id_externe` (statut, commentaire), relire l'etat : elle a pu aboutir.",
@@ -92,7 +102,8 @@ REGLES_LLM = (
     "autre systeme n'y existent pas : retrouver la fiche par matricule, e-mail ou numero de serie). Demande de poste : faite pour "
     "cette personne, relue seulement par elle, 10 en attente au plus (429).",
     "Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. "
-    "`PUT /v1/users/{id_externe}` ou `PUT /v1/assets/{id_externe}` avec `?dry_run=true` renvoie `confirmation` "
+    "`PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}` ou `POST /v1/arrivees` avec "
+    "`?dry_run=true` renvoie `confirmation` "
     "(`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire "
     "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "
     "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. "

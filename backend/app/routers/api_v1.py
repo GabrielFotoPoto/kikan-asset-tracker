@@ -24,23 +24,27 @@ from datetime import date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (attachments as att_svc, confirmation_regles as regles, confirmations, integration, postes, postes_demandes,
-               referentiels, tickets as tickets_svc)
+from .. import (arrivees, attachments as att_svc, confirmation_regles as regles, confirmations, integration, postes,
+               postes_demandes, referentiels, tickets as tickets_svc)
+from ..accents import replier, sql_replier
+from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..db import get_session
 from ..models import Asset, AssetStatus, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User
+from .arrivee import parcours_arrivee
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
 
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.7.0"
+API_V1_VERSION = "1.8.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -119,6 +123,50 @@ class UserOut(BaseModel):
     statut: str = Field(description="Valeurs : " + ", ".join(s.value for s in EmployeeStatus))
     entite_code: str | None
     code_poste: str | None = Field(description="Code du poste (GET /v1/referentiels/postes), null si aucun")
+
+
+class UserDetailOut(UserOut):
+    date_arrivee: date | None
+    date_sortie: date | None = Field(description="Date de sortie declaree, null si aucun depart")
+    acronyme: str | None = Field(description="3 lettres (nom des documents scelles)")
+
+
+class EtapeParcoursOut(BaseModel):
+    cle: Literal["fiche", "besoins", "preparation", "remise", "acces"]
+    titre: str
+    qui: str = Field(description="Qui agit : RH, Informatique, RH ou Informatique")
+    etat: Literal["fait", "en_cours", "a_faire"]
+    detail: str
+
+
+class ProchaineActionOut(BaseModel):
+    etape: str
+    qui: Literal["rh", "informatique", "rh_ou_informatique"]
+    texte: str
+
+
+class BesoinParcoursOut(BaseModel):
+    id: int
+    categorie: str
+    gamme: str | None
+    quantite: int
+    statut: Literal["demande", "en_preparation", "satisfait", "annule"]
+
+
+class JournalParcoursOut(BaseModel):
+    quand: str = Field(description="Horodatage ISO 8601 (UTC)")
+    texte: str = Field(description="Evenement, sans nom de compte ni numero de serie")
+
+
+class ParcoursArriveeOut(BaseModel):
+    id_externe: str
+    statut: str = Field(description="Valeurs : " + ", ".join(s.value for s in EmployeeStatus))
+    date_arrivee: date | None
+    etapes: list[EtapeParcoursOut]
+    etape_courante: str | None = Field(description="Premiere etape non faite, null si tout est fait")
+    prochaine_action: ProchaineActionOut | None
+    besoins: list[BesoinParcoursOut]
+    journal: list[JournalParcoursOut] = Field(description="12 derniers evenements, du plus recent au plus ancien")
 
 
 class ChampRecapitulatif(BaseModel):
@@ -290,6 +338,89 @@ class UserIn(BaseModel):
     homonyme: str | None = Field(default=None, pattern="^(lier|creer)$")  # decision si un salarie porte deja ce nom
 
 
+def _acronyme_valide(valeur: str | None) -> str | None:
+    try:
+        return normaliser_acronyme(valeur)
+    except ValueError as exc:
+        raise ValueError("acronyme : exactement 3 lettres") from exc
+
+
+class BesoinSouhaiteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    categorie: str = Field(min_length=1, max_length=100, description="Categorie de besoin active (GET /v1/referentiels/categories-besoin)")
+    gamme: str | None = Field(default=None, max_length=40, description="Gamme proposee pour cette categorie, facultative")
+    quantite: int = Field(default=1, ge=1, le=20)
+    commentaire: str | None = Field(default=None, max_length=200, description="Precision utile, sans donnee personnelle")
+    date_souhaitee: date | None = Field(default=None, description="Par defaut : date d'arrivee")
+
+
+class ArriveeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_externe: str = Field(min_length=1, max_length=100, description="Cle de l'arrivee : la renvoyer ne cree jamais de doublon")
+    nom: str = Field(min_length=1, max_length=200)
+    prenom: str = Field(min_length=1, max_length=200)
+    date_arrivee: date = Field(description="Future : statut prevu ; aujourd'hui ou passee : actif")
+    matricule: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=200)
+    service: str | None = Field(default=None, max_length=100)
+    entite_code: str | None = Field(default=None, max_length=100, description="Obligatoire pour un jeton limite a des entites")
+    code_poste: str | None = Field(default=None, max_length=100, description="Code d'un poste actif (GET /v1/referentiels/postes)")
+    acronyme: str | None = Field(default=None, max_length=10, description="3 lettres ; par defaut initiale du prenom et 2 lettres du nom")
+    homonyme: Literal["creer"] | None = Field(default=None, description=(
+        "creer : creer une autre fiche meme si un salarie du perimetre porte ce nom et ce prenom (sinon 409)"))
+    besoins: list[BesoinSouhaiteIn] = Field(default_factory=list, max_length=20, description="Besoins de materiel souhaites")
+
+    @field_validator("acronyme")
+    @classmethod
+    def _acronyme(cls, valeur: str | None) -> str | None:
+        return _acronyme_valide(valeur)
+
+
+class ArriveeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["cree", "inchange"] = Field(description="inchange : cet id_externe est deja enregistre, rien n'est ecrit")
+    id: int | None = Field(description="Identifiant Kikan du salarie, null en simulation d'une creation")
+    id_externe: str
+    statut: str = Field(description="Statut de la fiche : prevu ou actif a la creation ; valeur actuelle si inchange")
+    besoins: list[int] = Field(description="Identifiants des besoins crees (vide en simulation ou si inchange)")
+    champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores (jeton souple)")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"))
+
+
+class CorrectionIn(BaseModel):
+    """Champs a corriger : chaque champ envoye remplace la valeur de la fiche (null efface un champ facultatif) ; un champ
+    absent n'est pas touche."""
+    model_config = ConfigDict(extra="forbid")
+    nom: str | None = Field(default=None, max_length=200, description="Ne peut pas etre vide")
+    prenom: str | None = Field(default=None, max_length=200, description="Ne peut pas etre vide")
+    matricule: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=200)
+    service: str | None = Field(default=None, max_length=100)
+    entite_code: str | None = Field(default=None, max_length=100)
+    code_poste: str | None = Field(default=None, max_length=100)
+    date_arrivee: date | None = None
+    acronyme: str | None = Field(default=None, max_length=10, description="3 lettres, jamais vide")
+    statut: Literal["prevu", "actif"] | None = Field(default=None, description=(
+        "Seulement entre prevu et actif ; le depart et la sortie suivent leur propre parcours (409)"))
+
+    @field_validator("acronyme")
+    @classmethod
+    def _acronyme(cls, valeur: str | None) -> str | None:
+        return _acronyme_valide(valeur)
+
+
+class CorrectionOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    id: int = Field(description="Identifiant Kikan du salarie")
+    id_externe: str
+    champs: list[str] = Field(description="Noms des champs qui changent (jamais leurs valeurs)")
+    champs_ignores: list[str] | None = Field(default=None, description="Present seulement si des champs ont ete ignores (jeton souple)")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"))
+
+
 class AssetPut(AssetIn):
     id_externe: str | None = Field(default=None, max_length=100)   # l'identifiant est dans l'adresse
 
@@ -358,11 +489,52 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
     if not auth.assistant or resultat["resultat"] not in ("cree", "modifie", "lie"):
         return resultat
     contenu = (UserIn if genre == "users" else AssetIn).model_validate(item).model_dump(mode="json")
+    resultat["confirmation"] = _proposer(session, auth, genre, contenu, resultat["resultat"], lot["ids_simules"][0])
+    return resultat
+
+
+def _proposer(session: Session, auth: ApiAuth, genre: str, contenu: dict, resultat_simule: str, objet_id: int | None,
+              etat_attendu: str | None = None) -> dict:
+    """Confirmation d'une ecriture simulee par un jeton assistant : la personne qui a delegue la valide dans Kikan.
+    etat_attendu : situation de la simulation (resultat["etat"] d'arrivees.py), revue au clic."""
     conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
-                                  contenu=contenu, resultat_simule=resultat["resultat"], objet_id=lot["ids_simules"][0],
-                                  version_contrat=API_V1_VERSION)
-    resultat["confirmation"] = {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
-                                "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
+                                  contenu=contenu, resultat_simule=resultat_simule, objet_id=objet_id,
+                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu)
+    return {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
+            "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
+
+
+def _id_externe_propre(id_externe: str) -> str:
+    """id_externe tel qu'il sera enregistre : refuse (422) plutot que modifie en silence."""
+    if integration.clean(id_externe, 100) != id_externe:
+        raise HTTPException(422, "id_externe invalide : 100 caractères au plus, sans espace en bordure ni caractère de contrôle")
+    return id_externe
+
+
+def _normaliser_assistant(session: Session, auth: ApiAuth, genre: str, item: dict) -> dict:
+    """Jeton assistant : contenu normalise AVANT la simulation (la personne valide exactement ce que Kikan ecrira)."""
+    if not auth.assistant:
+        return item
+    item, refus = confirmations.normaliser(session, genre, item)
+    if refus:
+        raise HTTPException(422, refus)
+    return item
+
+
+def _appliquer(session: Session, ecrire, dry_run: bool) -> dict:
+    """Ecrit (commit) ou simule (tout est annule) ; un refus du service devient la reponse HTTP correspondante."""
+    try:
+        resultat = ecrire()
+    except arrivees.Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
+    except IntegrityError as exc:   # valeur prise au meme instant par une autre requete
+        session.rollback()
+        raise HTTPException(409, "Valeur déjà utilisée") from exc
+    if dry_run:
+        session.rollback()
+    else:
+        session.commit()
     return resultat
 
 
@@ -459,19 +631,153 @@ def list_assets(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge
              "entite_code": ents.get(a.entite_id)} for a in assets]
 
 
-@router.get("/users", response_model=list[UserOut], summary="Lister les salaries du perimetre (pagine)",
+def _user_out(u: User, ents: dict[int, str], id_externe: str | None) -> dict:
+    return {"id": u.id, "id_externe": id_externe, "matricule": u.matricule, "nom": u.nom, "prenom": u.prenom,
+            "email": u.email, "service": u.service, "statut": u.statut.value, "entite_code": ents.get(u.entite_id),
+            "code_poste": u.code_poste}
+
+
+def _recherche(stmt, texte: str):
+    """Nom, prenom, "prenom nom", "nom prenom", matricule ou e-mail contenant le texte, sans accents ni casse ; % et _
+    sont des caracteres ordinaires."""
+    motif = "%" + replier(texte).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    champs = (User.nom, User.prenom, User.prenom + " " + User.nom, User.nom + " " + User.prenom,
+              func.coalesce(User.matricule, ""), func.coalesce(User.email, ""))
+    condition = None
+    for champ in champs:
+        terme = sql_replier(champ).like(motif, escape="!")
+        condition = terme if condition is None else condition | terme
+    return stmt.where(condition)
+
+
+@router.get("/users", response_model=list[UserOut], summary="Lister ou rechercher les salaries du perimetre (pagine)",
+            description=("recherche : nom, prenom, nom complet, matricule ou e-mail, sans accents ni casse ; plusieurs "
+                         "resultats = homonymes, a departager par matricule, e-mail ou entite_code."),
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_lecture"))
 def list_users(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+               recherche: str | None = Query(None, min_length=2, max_length=100),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("users_lecture")
-    stmt = auth.scope.users(select(User)).order_by(User.id).offset(offset).limit(limit)
-    users = session.exec(stmt).all()
+    stmt = auth.scope.users(select(User))
+    if recherche is not None and recherche.strip():
+        stmt = _recherche(stmt, recherche)
+    users = session.exec(stmt.order_by(User.id).offset(offset).limit(limit)).all()
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
     links = {l.kikan_id: l.externe_id for l in session.exec(select(ExternalLink).where(
         ExternalLink.systeme == auth.systeme, ExternalLink.objet == "user")).all()}
-    return [{"id": u.id, "id_externe": links.get(u.id), "matricule": u.matricule, "nom": u.nom, "prenom": u.prenom,
-             "email": u.email, "service": u.service, "statut": u.statut.value, "entite_code": ents.get(u.entite_id),
-             "code_poste": u.code_poste} for u in users]
+    return [_user_out(u, ents, links.get(u.id)) for u in users]
+
+
+def _salarie(session: Session, auth: ApiAuth, id_externe: str) -> User:
+    try:
+        return arrivees.salarie_lie(session, auth.systeme, auth.scope, id_externe)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+
+
+def _code_entite(session: Session, entite_id: int | None) -> dict[int, str]:
+    entite = session.get(Entite, entite_id) if entite_id is not None else None
+    return {entite.id: entite.code} if entite else {}
+
+
+@router.get("/users/{id_externe}", response_model=UserDetailOut, summary="Lire un salarie par son id_externe",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("users_lecture"))
+def get_user_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+                session: Session = Depends(get_session)):
+    auth.need("users_lecture")
+    user = _salarie(session, auth, id_externe)
+    return {**_user_out(user, _code_entite(session, user.entite_id), id_externe), "date_arrivee": user.date_arrivee,
+            "date_sortie": user.date_sortie, "acronyme": user.acronyme}
+
+
+@router.get("/users/{id_externe}/arrivee", response_model=ParcoursArriveeOut,
+            summary="Parcours d'arrivee d'un salarie : etapes, prochaine action, besoins, journal",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("users_lecture"))
+def get_arrivee_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("users_lecture")
+    user = _salarie(session, auth, id_externe)
+    parcours = parcours_arrivee(session, user)
+    prochaine = parcours["prochaine_action"]
+    return {"id_externe": id_externe, "statut": user.statut.value, "date_arrivee": user.date_arrivee,
+            "etapes": [{c: e[c] for c in ("cle", "titre", "qui", "etat", "detail")} for e in parcours["etapes"]],
+            "etape_courante": parcours["etape_courante"],
+            "prochaine_action": {c: prochaine[c] for c in ("etape", "qui", "texte")} if prochaine else None,
+            "besoins": [{"id": b["id"], "categorie": b["type"], "gamme": b["gamme"], "quantite": b["quantite"],
+                         "statut": b["statut"]} for b in parcours["besoins"]],
+            "journal": parcours["journal"]}
+
+
+@router.post("/arrivees", response_model=ArriveeOut, response_model_exclude_unset=True,
+             summary="Declarer une arrivee : fiche du salarie et besoins de materiel, en une seule operation",
+             description=("Idempotent par id_externe : renvoyer la meme arrivee repond inchange sans rien ecrire. Une personne "
+                          "deja connue n'est jamais liee ici (matricule ou e-mail pris : 409 ; meme nom et prenom dans le "
+                          "perimetre : 409 sauf homonyme = creer). Jeton assistant : ?dry_run=true seulement, puis confirmation."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; entite inconnue ou hors perimetre du jeton",
+                                 409: "Identifiant externe, matricule ou e-mail deja utilise, ou homonyme sans homonyme = creer",
+                                 422: "Donnees invalides, valeur hors referentiel (service, code_poste, categorie, gamme)",
+                                 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("arrivees_ecriture"))
+def creer_arrivee_v1(data: ArriveeIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("arrivees_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(data.id_externe)
+    item = _normaliser_assistant(session, auth, "arrivees", data.model_dump())
+    strict = auth.token.mode_strict or auth.assistant
+    resultat = _appliquer(session, lambda: arrivees.creer_arrivee(session, auth.systeme, auth.scope, item, strict=strict,
+                                                                  acteur=auth.actor), dry_run)
+    cree = resultat["resultat"] == "cree"
+    audit(auth.actor, "api_arrivee_simulation" if dry_run else "api_arrivee", target=None if dry_run else f"users/{resultat['id']}",
+          detail=f"{resultat['resultat']}, {len(item.get('besoins') or [])} besoin(s)")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run and cree else resultat["id"],
+               "id_externe": data.id_externe, "statut": resultat["statut"], "besoins": [] if dry_run else resultat["besoins"]}
+    if resultat.get("champs_ignores"):
+        reponse["champs_ignores"] = resultat["champs_ignores"]
+    if auth.assistant and cree:
+        contenu = ArriveeIn.model_validate(item).model_dump(mode="json")
+        reponse["confirmation"] = _proposer(session, auth, "arrivees", contenu, "cree", None, resultat["etat"])
+    return reponse
+
+
+@router.patch("/users/{id_externe}", response_model=CorrectionOut, response_model_exclude_unset=True,
+              summary="Corriger une fiche salarie : chaque champ envoye remplace sa valeur, un champ absent n'est pas touche",
+              description=("PUT /v1/users/{id_externe} ne fait que completer les champs vides ; PATCH remplace (null efface un "
+                           "champ facultatif). Statut seulement entre prevu et actif. Jeton assistant : ?dry_run=true seulement, "
+                           "puis confirmation."),
+              responses=_erreurs({403: ECRITURE_REFUSEE + " ; entite inconnue ou hors perimetre du jeton", 404: INTROUVABLE,
+                                  409: ("Matricule ou e-mail deja utilise, ou d'un salarie qui a un compte Kikan (a modifier "
+                                        "dans l'interface), ou changement de statut hors prevu et actif"),
+                                  422: "Donnees invalides, aucun champ, nom vide, valeur hors referentiel (service, code_poste)",
+                                  429: TROP_EN_ATTENTE}),
+              openapi_extra=_droit("users_correction"))
+def corriger_user_v1(data: CorrectionIn, id_externe: str = Path(max_length=100), dry_run: bool = False,
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("users_correction")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    champs = data.model_dump(exclude_unset=True)
+    if not champs:
+        raise HTTPException(422, "Aucun champ a corriger")
+    if "statut" in champs and champs["statut"] is None:
+        raise HTTPException(422, "statut : prevu ou actif")
+    if "acronyme" in champs and champs["acronyme"] is None:
+        raise HTTPException(422, "acronyme : exactement 3 lettres")
+    _id_externe_propre(id_externe)
+    contenu = _normaliser_assistant(session, auth, "corrections", {"id_externe": id_externe, **champs})
+    champs = {k: v for k, v in contenu.items() if k != "id_externe"}
+    strict = auth.token.mode_strict or auth.assistant
+    resultat = _appliquer(session, lambda: arrivees.corriger_salarie(session, auth.systeme, auth.scope, id_externe, champs,
+                                                                     strict=strict), dry_run)
+    audit(auth.actor, "api_user_correction_simulation" if dry_run else "api_user_correction", target=f"users/{resultat['id']}",
+          detail=f"{resultat['resultat']}, champs : {', '.join(resultat['champs']) or 'aucun'}")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"], "id_externe": id_externe,
+               "champs": resultat["champs"]}
+    if resultat.get("champs_ignores"):
+        reponse["champs_ignores"] = resultat["champs_ignores"]
+    if auth.assistant and resultat["resultat"] == "modifie":
+        stocke = {"id_externe": id_externe, **CorrectionIn.model_validate(champs).model_dump(mode="json", exclude_unset=True)}
+        reponse["confirmation"] = _proposer(session, auth, "corrections", stocke, "modifie", resultat["id"], resultat["etat"])
+    return reponse
 
 
 @router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,

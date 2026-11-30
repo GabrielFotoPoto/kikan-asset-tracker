@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 173
+seuil_a_couvrir: 170
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "0d-1": "Salaries et arrivee : lecture unitaire, correction explicite, parcours d'arrivee."
   "0d-2": "Besoins RH."
   "0d-3": "Sortie : declaration, materiel detenu, parcours, cloture."
   "0d-4": "Remise et restitution hors signature : remises, document, non-restitution."
@@ -56,10 +55,10 @@ routes:
     v1: "PUT /v1/users/{id_externe}"
     note: "Création idempotente par id_externe."
   "GET /users/{user_id}":
-    a_couvrir: {lot: "0d-1"}
+    v1: "GET /v1/users/{id_externe}"
   "PUT /users/{user_id}":
-    a_couvrir: {lot: "0d-1"}
-    note: "PUT /v1/users/{id_externe} ne fait que compléter les champs vides : la correction explicite viendra avec PATCH (0d-1)."
+    v1: "PATCH /v1/users/{id_externe}"
+    note: "Correction explicite (droit users_correction) ; PUT /v1/users/{id_externe} ne fait que compléter les champs vides. Le départ et la sortie restent hors de cette route (0d-3)."
   "GET /users/catalogue/services":
     v1: "GET /v1/referentiels/{type}"
     note: "Type services."
@@ -70,7 +69,7 @@ routes:
     a_couvrir: {lot: "1b-suppressions-et-reforme"}
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /arrivee/{user_id}":
-    a_couvrir: {lot: "0d-1"}
+    v1: "GET /v1/users/{id_externe}/arrivee"
   "GET /users/{user_id}/applications":
     a_couvrir: {lot: "0d-5"}
   "POST /users/{user_id}/applications":
@@ -174,6 +173,7 @@ routes:
     a_couvrir: {lot: "0d-2"}
   "POST /besoins":
     a_couvrir: {lot: "0d-2"}
+    note: "Les besoins saisis avec l'arrivée passent déjà par POST /v1/arrivees (0d-1) ; un besoin seul viendra avec 0d-2."
   "PUT /besoins/{besoin_id}":
     a_couvrir: {lot: "0d-2"}
   "POST /besoins/{besoin_id}/statut":

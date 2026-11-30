@@ -43,7 +43,7 @@ PREFIX = "kik_"
 DROITS = (
     "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
     "tickets_lecture", "tickets_ecriture", "tickets_interne",
-    "referentiels_lecture", "postes_demande",
+    "referentiels_lecture", "postes_demande", "arrivees_ecriture", "users_correction",
 )
 RATE_PER_MIN = 300
 MAX_BATCH = 100
@@ -61,8 +61,8 @@ def digest(raw: str) -> str:
 
 
 CONFIRMATION_REQUISE = ("confirmation_requise : un jeton assistant n'écrit jamais directement ; simuler une écriture unitaire "
-                        "(PUT /v1/users/{id_externe} ou PUT /v1/assets/{id_externe}) avec ?dry_run=true, puis la personne "
-                        "valide dans Kikan")
+                        "(PUT ou PATCH /v1/users/{id_externe}, PUT /v1/assets/{id_externe}, POST /v1/arrivees) avec "
+                        "?dry_run=true, puis la personne valide dans Kikan")
 
 
 @dataclass

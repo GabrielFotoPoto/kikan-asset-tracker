@@ -29,6 +29,8 @@ export const DROITS_API = [
   ["referentiels_lecture", "Lire les référentiels (services, types de matériel, catégories de besoin, natures de ticket, entités du périmètre, postes)",
     "Lire les référentiels"],
   ["postes_demande", "Demander l'ajout d'un poste (la liste ne change qu'après validation par l'informatique)", "Demander un poste"],
+  ["arrivees_ecriture", "Déclarer des arrivées (fiche du salarié et besoins de matériel)", "Déclarer des arrivées"],
+  ["users_correction", "Corriger les fiches salariés (remplace les valeurs, y compris déjà renseignées)", "Corriger les salariés"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -95,10 +97,11 @@ export const SOUPLE_INTERDIT = "impossible pour un assistant";
 export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistant » ; l'inverse est impossible (créer un nouveau jeton). "
   + "Les jetons existants restent « outil ».";
 
-// Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel d'un assistant passent par la validation humaine
-// (seules operations confirmables du lot 0c ; voir CONFIRMABLES dans backend/app/confirmation_regles.py).
-// Toute autre ecriture directe est refusee a un assistant par le serveur (apitoken.py).
-const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture"];
+// Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel, l'arrivee et la correction d'un salarie d'un
+// assistant passent par la validation humaine (operations confirmables des lots 0c et 0d-1 ; voir CONFIRMABLES et
+// DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est refusee a un assistant par le
+// serveur (apitoken.py).
+const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

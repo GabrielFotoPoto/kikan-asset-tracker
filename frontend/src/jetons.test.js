@@ -34,6 +34,7 @@ import {
 const DROITS_SERVEUR = [
   "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
   "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
+  "arrivees_ecriture", "users_correction",
 ];
 
 describe("jetons", () => {
@@ -45,7 +46,9 @@ describe("jetons", () => {
 
   it("DROITS_PAR_DEFAUT : lecture des referentiels cochee, droits sensibles non coches", () => {
     assert.ok(DROITS_PAR_DEFAUT.includes("referentiels_lecture"));
-    for (const sensible of ["tickets_lecture", "tickets_interne", "users_ecriture"]) assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
+    for (const sensible of ["tickets_lecture", "tickets_interne", "users_ecriture", "arrivees_ecriture", "users_correction"]) {
+      assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
+    }
     for (const d of DROITS_PAR_DEFAUT) assert.ok(DROITS_SERVEUR.includes(d));
   });
 
@@ -95,6 +98,11 @@ describe("usage des jetons (lot 0c)", () => {
     assert.equal(libelleDroit("users_ecriture", "Écrire les salariés", "outil"), "Écrire les salariés");
     assert.equal(libelleDroit("assets_ecriture", "Écrire le matériel", "assistant"), "Écrire le matériel (sous validation humaine)");
     assert.equal(libelleDroit("tickets_ecriture", "Écrire les tickets", "assistant"), "Écrire les tickets (impossible pour un assistant)");
+  });
+  it("arrivee et correction d'un salarie (lot 0d-1) : sous validation humaine pour un assistant", () => {
+    assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "assistant"), "Déclarer une arrivée (sous validation humaine)");
+    assert.equal(libelleDroit("users_correction", "Corriger un salarié", "assistant"), "Corriger un salarié (sous validation humaine)");
+    assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
   });
   it("roles delegants lisibles", () => {
     assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
