@@ -29,8 +29,8 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (arrivees, attachments as att_svc, besoins_api, confirmation_regles as regles, confirmations, integration,
-               postes, postes_demandes, referentiels, tickets as tickets_svc)
+from .. import (arrivees, attachments as att_svc, besoins_api, confirmation_regles as regles, confirmations, depart_api,
+               depart_regles, depart_service, integration, postes, postes_demandes, referentiels, tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
@@ -40,13 +40,14 @@ from ..db import get_session
 from ..models import (Asset, AssetStatus, Besoin, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
                       TicketNature, User)
 from .arrivee import parcours_arrivee
+from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
 
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.9.0"
+API_V1_VERSION = "1.10.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -485,6 +486,68 @@ class StatutBesoinOut(BaseModel):
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
 
 
+class DepartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date_sortie: date = Field(description="Date de sortie ; redeclarer un depart en cours corrige cette date")
+
+
+class DepartOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"] = Field(description="inchange : depart deja declare a cette date, rien n'est ecrit")
+    id_externe: str
+    statut: Literal["en_depart"]
+    statut_precedent: str = Field(description="Statut avant la declaration. Valeurs : "
+                                  + ", ".join(s.value for s in EmployeeStatus))
+    date_sortie: date
+    nb_materiels_detenus: int = Field(description=(
+        "Materiel encore affecte, a recuperer (detail : GET /v1/users/{id_externe}/materiel-detenu)"))
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une declaration : confirmation a faire valider par la personne"))
+
+
+class ClotureOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"]
+    id_externe: str
+    statut: Literal["sorti"]
+    statut_precedent: Literal["en_depart"]
+    date_sortie: date | None
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une cloture : confirmation a faire valider par la personne"))
+
+
+class MaterielDetenuOut(BaseModel):
+    id: int
+    id_externe: str | None = Field(description="Identifiant externe du materiel pour ce jeton, null si non lie")
+    type: str | None
+    marque: str | None
+    modele: str | None
+    numero_serie: str | None
+    identifiant_interne: str | None
+
+
+class EtapeDepartOut(BaseModel):
+    cle: Literal["depart", "materiel", "restitution", "acces", "sorti"]
+    titre: str
+    qui: str = Field(description="Qui agit : RH ou informatique, ou Automatique")
+    etat: Literal["fait", "courante", "a_venir", "sans_objet"]
+    detail: str
+    retard_jours: int | None = Field(description="Restitution : jours de retard apres la date de sortie, sinon null")
+
+
+class ParcoursDepartOut(BaseModel):
+    id_externe: str
+    statut: str = Field(description="Valeurs : " + ", ".join(s.value for s in EmployeeStatus))
+    date_sortie: date | None
+    etapes: list[EtapeDepartOut]
+    etape_courante: str | None = Field(description="Etape en cours, null s'il n'y en a pas")
+    prochaine_action: ProchaineActionOut | None
+    nb_materiels_detenus: int
+    acces_restants: int = Field(description="Acces applicatifs encore ouverts")
+    reserves: list[str] = Field(description="Salarie sorti : ce qui reste a faire (acces a retirer, materiel non restitue)")
+    journal: list[JournalParcoursOut] = Field(description="12 derniers evenements, du plus recent au plus ancien")
+
+
 class AssetPut(AssetIn):
     id_externe: str | None = Field(default=None, max_length=100)   # l'identifiant est dans l'adresse
 
@@ -912,11 +975,11 @@ def creer_besoin_v1(data: BesoinCreationIn, dry_run: bool = False, auth: ApiAuth
     return reponse
 
 
-def _profil(auth: ApiAuth) -> str:
-    """Regles de statut appliquees : celles du role de la personne qui delegue (jeton assistant), sinon de l'informatique."""
+def _profil(auth: ApiAuth, profil_outil: str) -> str:
+    """Regles appliquees : celles du role de la personne qui delegue (jeton assistant), sinon le profil d'un jeton outil."""
     if auth.assistant:   # sans compte delegant (jamais en pratique, voir apitoken) : profil vide, refus par defaut
         return getattr(auth.account.role, "value", auth.account.role) if auth.account is not None else ""
-    return besoins_api.PROFIL_OUTIL
+    return profil_outil
 
 
 @router.post("/besoins/{besoin_id}/statut", response_model=StatutBesoinOut, response_model_exclude_unset=True,
@@ -934,7 +997,7 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
                              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("besoins_statut")
     _refuser_assistant_hors_simulation(auth, dry_run)
-    profil = _profil(auth)
+    profil = _profil(auth, besoins_api.PROFIL_OUTIL)
     resultat = _appliquer(session, lambda: besoins_api.changer_statut(session, auth.scope, besoin_id, data.statut, profil=profil,
                                                                       acteur=auth.actor), dry_run)
     audit(auth.actor, "api_besoin_statut_simulation" if dry_run else "api_besoin_statut", target=f"besoins/{besoin_id}",
@@ -947,6 +1010,97 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
         reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, "modifie", besoin_id, resultat["etat"],
                                             entite_id=resultat["entite_id"])
     return reponse
+
+
+@router.post("/users/{id_externe}/depart", response_model=DepartOut, response_model_exclude_unset=True,
+             summary="Declarer le depart d'un salarie (ou corriger sa date de sortie)",
+             description=("Le salarie passe en_depart. Redeclarer la meme date repond inchange ; une autre date la corrige. "
+                          "Salarie deja sorti : 409. Le materiel detenu est a recuperer (restitution signee dans Kikan). "
+                          "Jeton assistant : ?dry_run=true seulement, puis confirmation."),
+             responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE, 409: "Salarie deja sorti", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("depart_ecriture"))
+def declarer_depart_v1(data: DepartIn, id_externe: str = Path(max_length=100), dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("depart_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(id_externe)
+    _normaliser_assistant(session, auth, "departs", {"id_externe": id_externe})   # caractere invisible : 422
+    profil = _profil(auth, depart_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: depart_api.declarer_depart(session, auth.systeme, auth.scope, id_externe,
+                                                                      data.date_sortie, profil=profil), dry_run)
+    audit(auth.actor, "api_depart_simulation" if dry_run else "api_depart", target=f"users/{resultat['id']}",
+          detail=f"{resultat['resultat']}, {resultat['statut_precedent']} -> {resultat['statut']}")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id_externe": id_externe, "statut": resultat["statut"],
+               "statut_precedent": resultat["statut_precedent"], "date_sortie": resultat["date_sortie"],
+               "nb_materiels_detenus": resultat["nb_materiels_detenus"]}
+    if auth.assistant and resultat["resultat"] == "modifie":
+        # Statut et date de sortie actuels montres sur la carte ; la situation (etat) est revue au clic.
+        precedente = resultat["date_sortie_precedente"]
+        contenu = {"id_externe": id_externe, "statut_precedent": resultat["statut_precedent"],
+                   "date_sortie_precedente": precedente.isoformat() if precedente else None,
+                   "date_sortie": data.date_sortie.isoformat()}
+        reponse["confirmation"] = _proposer(session, auth, "departs", contenu, "modifie", resultat["id"], resultat["etat"])
+    return reponse
+
+
+@router.post("/users/{id_externe}/depart/cloture", response_model=ClotureOut, response_model_exclude_unset=True,
+             summary="Cloturer le depart d'un salarie qui ne detient plus de materiel : il passe sorti",
+             description=("Sans retour possible : le salarie passe sorti et son acces a Kikan est coupe. Geste humain : jeton "
+                          "assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403. "
+                          "Le depart se cloture aussi tout seul a la derniere restitution signee."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil : cloture reservee a une personne", 404: INTROUVABLE,
+                                 409: "Salarie pas en depart, ou materiel encore affecte", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("depart_ecriture"))
+def cloturer_depart_v1(id_externe: str = Path(max_length=100), dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("depart_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(id_externe)
+    _normaliser_assistant(session, auth, "clotures", {"id_externe": id_externe})   # caractere invisible : 422
+    profil = _profil(auth, depart_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: depart_api.cloturer_depart(session, auth.systeme, auth.scope, id_externe,
+                                                                      profil=profil), dry_run)
+    audit(auth.actor, "api_depart_cloture_simulation" if dry_run else "api_depart_cloture", target=f"users/{resultat['id']}",
+          detail=f"{resultat['statut_precedent']} -> {resultat['statut']}")
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id_externe": id_externe, "statut": resultat["statut"],
+               "statut_precedent": resultat["statut_precedent"], "date_sortie": resultat["date_sortie"]}
+    if auth.assistant:
+        sortie = resultat["date_sortie"]
+        contenu = {"id_externe": id_externe, "date_sortie": sortie.isoformat() if sortie else None,
+                   "statut_precedent": resultat["statut_precedent"], "statut": resultat["statut"]}
+        reponse["confirmation"] = _proposer(session, auth, "clotures", contenu, "modifie", resultat["id"], resultat["etat"])
+    return reponse
+
+
+@router.get("/users/{id_externe}/materiel-detenu", response_model=list[MaterielDetenuOut],
+            summary="Materiel encore affecte a un salarie (a recuperer a son depart)",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("assets_lecture"))
+def materiel_detenu_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("assets_lecture")
+    user = _salarie(session, auth, id_externe)
+    assets = sorted({a.id: a for a, _ in depart_service.detenus(session, user.id)}.values(), key=lambda a: a.id)
+    liens = _liens(session, auth, "asset", {a.id for a in assets})
+    return [{"id": a.id, "id_externe": liens.get(a.id), "type": a.type, "marque": a.marque, "modele": a.modele,
+             "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne} for a in assets]
+
+
+@router.get("/users/{id_externe}/parcours-depart", response_model=ParcoursDepartOut,
+            summary="Parcours de depart d'un salarie : etapes, prochaine action, materiel et acces restants, journal",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("users_lecture"))
+def parcours_depart_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("users_lecture")
+    user = _salarie(session, auth, id_externe)
+    parcours = parcours_depart_salarie(session, user, None)
+    prochaine = parcours["prochaine_action"]
+    return {"id_externe": id_externe, "statut": parcours["salarie"]["statut"], "date_sortie": user.date_sortie,
+            "etapes": [{c: e.get(c) for c in ("cle", "titre", "qui", "etat", "detail", "retard_jours")}
+                       for e in parcours["etapes"]],
+            "etape_courante": parcours["etape_courante"],
+            "prochaine_action": {c: prochaine[c] for c in ("etape", "qui", "texte")} if prochaine else None,
+            "nb_materiels_detenus": len(parcours["materiel_a_recuperer"]), "acces_restants": parcours["acces_restants"],
+            "reserves": parcours["reserves"], "journal": parcours["journal"]}
 
 
 @router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,

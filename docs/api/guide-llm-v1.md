@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.9.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.10.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -11,6 +11,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Salaries : `GET /v1/users?recherche=` (nom, prenom, matricule, e-mail, sans accents ni casse ; plusieurs resultats = homonymes a departager par matricule, e-mail ou `entite_code`), puis `GET /v1/users/{id_externe}`. Correction explicite : `PATCH /v1/users/{id_externe}` (droit users_correction) remplace seulement les champs envoyes (null efface), statut seulement entre prevu et actif (sinon 409).
 - Arrivee : `POST /v1/arrivees` (droit arrivees_ecriture) cree en une seule operation la fiche (`date_arrivee` future = prevu) et ses `besoins` (`categorie` lue dans `GET /v1/referentiels/categories-besoin`). Rejouer le meme `id_externe` repond inchange. Personne deja connue : 409 (matricule ou e-mail pris ; meme nom et prenom sauf `homonyme` creer), la lier par `PUT /v1/users/{id_externe}`. Suivi : `GET /v1/users/{id_externe}/arrivee`.
 - Besoins : `GET /v1/besoins` (droit besoins_lecture ; filtres `statut`, dont ouverts, et `salarie_id_externe`). Un besoin seul : `POST /v1/besoins` (droit besoins_ecriture, `id_externe` du besoin = cle, `salarie_id_externe`, `categorie` et `gamme` lues dans `GET /v1/referentiels/categories-besoin`, champ `gammes`), cree en demande. Statut : `POST /v1/besoins/{id}/statut` (droit besoins_statut, `id` Kikan du besoin) : demande <-> en_preparation, ou annule ; jeton assistant : regles du role de la personne (rh : annuler un besoin encore en demande seulement) ; satisfait ne resulte que d'une remise ; refus lie au role = 403, refus lie a l'etat du besoin = 409.
+- Depart : `POST /v1/users/{id_externe}/depart` (droit depart_ecriture, `date_sortie`) : le salarie passe en_depart ; meme date = inchange, autre date = correction ; deja sorti = 409. A recuperer : `GET /v1/users/{id_externe}/materiel-detenu` (droit assets_lecture) ; suivi : `GET /v1/users/{id_externe}/parcours-depart` (droit users_lecture). La restitution est signee dans Kikan par le salarie, jamais par l'API ; la derniere restitution cloture le depart. Cloture sans materiel : `POST /v1/users/{id_externe}/depart/cloture` (droit depart_ecriture), le salarie passe sorti sans retour : jeton assistant seulement (validation humaine), un jeton outil recoit 403 ; materiel encore affecte ou salarie pas en depart = 409.
 - Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.
 - Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.
 - Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte. Poste absent : `POST /v1/referentiels/postes/demandes` (202, `id`), puis relire `GET /v1/referentiels/postes/demandes/{id}` (en_attente, acceptee avec `code_poste`, refusee avec `commentaire`) ; jamais de nom de salarie dans `motif`.
@@ -18,7 +19,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite, ou entite nommee hors perimetre), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute, 503 service surcharge : attendre le delai de l'en-tete `Retry-After` (secondes) puis reessayer ; avant de rejouer une ecriture sans `id_externe` (statut, commentaire), relire l'etat : elle a pu aboutir.
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
 - Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. Droits et perimetre = ceux du jeton ET de cette personne. Ses `id_externe` lui sont propres (ceux d'un collegue ou d'un autre systeme n'y existent pas : retrouver la fiche par matricule, e-mail ou numero de serie). Demande de poste : faite pour cette personne, relue seulement par elle, 10 en attente au plus (429).
-- Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. `PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}`, `POST /v1/arrivees`, `POST /v1/besoins` ou `POST /v1/besoins/{id}/statut` avec `?dry_run=true` renvoie `confirmation` (`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire `GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. Le contenu est normalise avant le recapitulatif (espaces reduits, graphie du referentiel) ; caractere invisible ou de controle = `refuse`. Fiche existante retrouvee : operation `users.lier` (seuls ses champs vides sont completes, une valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).
+- Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. `PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}`, `POST /v1/arrivees`, `POST /v1/besoins`, `POST /v1/besoins/{id}/statut`, `POST /v1/users/{id_externe}/depart` ou `POST /v1/users/{id_externe}/depart/cloture` avec `?dry_run=true` renvoie `confirmation` (`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire `GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. Le contenu est normalise avant le recapitulatif (espaces reduits, graphie du referentiel) ; caractere invisible ou de controle = `refuse`. Fiche existante retrouvee : operation `users.lier` (seuls ses champs vides sont completes, une valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
@@ -32,6 +33,7 @@ Entrees (* = requis, =valeur par defaut) :
 - BesoinSouhaiteIn : categorie*:str, gamme:str?, quantite:int=1, commentaire:str?, date_souhaitee:date?
 - CorrectionIn : nom:str?, prenom:str?, matricule:str?, email:str?, service:str?, entite_code:str?, code_poste:str?, date_arrivee:date?, acronyme:str?, statut:prevu|actif?
 - DemandePosteIn : libelle*:str, motif:str?
+- DepartIn : date_sortie*:date
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
 - TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
@@ -47,6 +49,7 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - BesoinOut : id:int, id_externe:str?, salarie_id_externe:str?, entite_code:str?, categorie:str, gamme:str?, quantite:int, commentaire:str?, date_souhaitee:date?, statut:demande|en_preparation|satisfait|annule, cree_le:date-time, maj_le:date-time
 - BesoinParcoursOut : id:int, categorie:str, gamme:str?, quantite:int, statut:demande|en_preparation|satisfait|annule
 - ChampRecapitulatif : champ:str, libelle:str, valeur:str?
+- ClotureOut : simulation:bool, resultat:modifie, id_externe:str, statut:sorti, statut_precedent:en_depart, date_sortie:date?, confirmation:ConfirmationProposeeOut?
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
@@ -54,13 +57,17 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - DemandePosteDetailOut : id:int, libelle_propose:str, statut:en_attente|acceptee|refusee, cree_le:date-time, traite_le:date-time?, code_poste:str?, commentaire:str?
 - DemandePosteOut : id:int, statut:en_attente
+- DepartOut : simulation:bool, resultat:modifie|inchange, id_externe:str, statut:en_depart, statut_precedent:str, date_sortie:date, nb_materiels_detenus:int, confirmation:ConfirmationProposeeOut?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
+- EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
 - JournalParcoursOut : quand:str, texte:str
 - LotOut : simulation:bool, resume:{str:int}, resultats:[ResultatElement]
+- MaterielDetenuOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?
 - MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str, usage:outil|assistant
 - NatureOut : code:str, libelle:str, signale_securite:bool
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
+- ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
 - ProchaineActionOut : etape:str, qui:rh|informatique|rh_ou_informatique, texte:str
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
@@ -102,14 +109,18 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - PATCH /v1/users/{id_externe} | users_correction | ?dry_run:bool=false CorrectionIn | 200 CorrectionOut | 401 403 404 409 422 429 503 : Corriger une fiche salarie : chaque champ envoye remplace sa valeur, un champ absent n'est pas touche. PUT /v1/users/{id_externe} ne fait que completer les champs vides ; PATCH remplace (null efface un champ facultatif). Statut seulement entre prevu et actif. Jeton assistant : ?dry_run=true seulement, puis confirmation.
 - PUT /v1/users/{id_externe} | users_ecriture | ?dry_run:bool=false UserPut | 200 ResultatElement | 401 403 422 429 503 : Creer ou mettre a jour un salarie (idempotent par id_externe)
 - GET /v1/users/{id_externe}/arrivee | users_lecture | - | 200 ParcoursArriveeOut | 401 403 404 422 429 503 : Parcours d'arrivee d'un salarie : etapes, prochaine action, besoins, journal
+- POST /v1/users/{id_externe}/depart | depart_ecriture | ?dry_run:bool=false DepartIn | 200 DepartOut | 401 403 404 409 422 429 503 : Declarer le depart d'un salarie (ou corriger sa date de sortie). Le salarie passe en_depart. Redeclarer la meme date repond inchange ; une autre date la corrige. Salarie deja sorti : 409. Le materiel detenu est a recuperer (restitution signee dans Kikan). Jeton assistant : ?dry_run=true seulement, puis confirmation.
+- POST /v1/users/{id_externe}/depart/cloture | depart_ecriture | ?dry_run:bool=false | 200 ClotureOut | 401 403 404 409 422 429 503 : Cloturer le depart d'un salarie qui ne detient plus de materiel : il passe sorti. Sans retour possible : le salarie passe sorti et son acces a Kikan est coupe. Geste humain : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403. Le depart se cloture aussi tout seul a la derniere restitution signee.
+- GET /v1/users/{id_externe}/materiel-detenu | assets_lecture | - | 200 [MaterielDetenuOut] | 401 403 404 422 429 503 : Materiel encore affecte a un salarie (a recuperer a son depart)
+- GET /v1/users/{id_externe}/parcours-depart | users_lecture | - | 200 ParcoursDepartOut | 401 403 404 422 429 503 : Parcours de depart d'un salarie : etapes, prochaine action, materiel et acces restants, journal
 
 ## Valeurs possibles
 
 - canal (TicketDetailOut, TicketOut) : portail, it, api, email
 - criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
 - niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
-- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin
+- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
-- statut (ParcoursArriveeOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
+- statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue
 - type (ReferentielOut) : services, types-materiel, categories-besoin, natures-ticket, entites, postes
