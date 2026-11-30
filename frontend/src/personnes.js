@@ -29,11 +29,6 @@ export const nomSalarie = (u) => [u.prenom, u.nom].filter(Boolean).join(" ") || 
 // Recherche locale des salaries : une seule regle, partagee avec les tests de rechercheSalaries.js.
 export { filtrerSalaries } from "./rechercheSalaries.js";
 
-// Roles qui recoivent le service, le poste et les dates d'arrivee et de sortie des salaries (GET /users, voir
-// backend/app/vue_salarie.py). Tout autre role (lecture) ne les recoit pas : ses ecrans n'en font ni colonne, ni ligne,
-// ni tri (une colonne de tirets laisserait croire que la donnee est vide). Refus par defaut, comme le serveur.
-export const voitServiceEtDates = (role) => role === "rh" || role === "informatique";
-
 // Colonnes triables de la liste Utilisateurs : [cle, libelle]. "nom_tri" (nom puis prenom) et "filiale" sont calculees par
 // la page. Sans le service, le poste et la date d'arrivee, le role lecture ne trie que sur ce qu'il recoit ; une valeur
 // de tri retiree reste dans l'adresse mais est ignoree (useTableau).
@@ -68,7 +63,7 @@ export function actionsSalarie(u, { ecrit, informatique }) {
 
 // Lignes de la fiche d'un salarie dans l'inspecteur : [libelle, valeur, identifiant ?]. Les roles qui ne modifient pas les
 // salaries voient les memes informations que dans la liste (ni e-mail, ni acronyme, ni date de sortie). detaille : le role
-// recoit le service, le poste et la date d'arrivee (voitServiceEtDates) ; sinon ces lignes n'existent pas.
+// recoit le service, le poste et la date d'arrivee (voitServiceEtDates, lectureMinimisee.js) ; sinon ces lignes n'existent pas.
 // GET /users ne porte l'e-mail et l'acronyme que pour l'informatique : un champ absent de la ligne n'est pas affiche (un
 // tiret laisserait croire qu'il est vide) ; les RH le retrouvent dans le formulaire de modification (fiche complete).
 export function ficheSalarie(u, { ecrit, detaille, entite, poste }) {

@@ -18,7 +18,7 @@
  */
 
 // Role lecture minimise (RGPD) : le serveur ne lui renvoie ni le service, ni le poste, ni les dates d'arrivee et de sortie
-// des salaries (backend/app/lecture_minimisee.py). Ses ecrans n'en font ni colonne, ni tri, ni ligne : une colonne de tirets
+// des salaries (GET /users : backend/app/vue_salarie.py ; autres routes : backend/app/lecture_minimisee.py). Ses ecrans n'en font ni colonne, ni tri, ni ligne : une colonne de tirets
 // laisserait croire que la donnee est vide. Refus par defaut, comme le serveur : seuls rh et informatique les voient.
 export const voitServiceEtDates = (role) => role === "rh" || role === "informatique";
 

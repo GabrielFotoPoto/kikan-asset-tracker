@@ -38,9 +38,9 @@ import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { chargeurDeFiche, formulaireSalarie } from "../ficheSalarie.js";
 import { formaterDate } from "../format.js";
+import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
   actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille,
-  voitServiceEtDates,
 } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";

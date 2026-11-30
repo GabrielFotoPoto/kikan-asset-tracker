@@ -415,15 +415,17 @@ show(
 print("== Critere 16 : un role ne recoit aucune donnee qu'il n'obtient pas deja via les routes existantes ==")
 _, u_fiche = j("GET", f"/users/{u_sans['id']}", token=LA)
 _, r_sans_la = parcours(u_sans["id"], LA)
-# Role lecture minimise en deux PR : GET /users/{id} ne lui renvoie plus ni service ni date de sortie (PR 1) ; le parcours
-# de depart les lui renvoie encore jusqu'a la PR 2 (GET /parcours/depart/{id}), qui a son propre controle strict.
-ECART_PARCOURS_LECTURE = {"service", "date_sortie"}
+# Role lecture minimise : ni GET /users/{id} ni le parcours de depart ne lui renvoient le service ou la date de sortie.
+CHAMPS_RETIRES_LECTURE = {"service", "date_sortie"}
 show(
-    "C16 - les champs salarie de /parcours/depart sont un sous-ensemble de GET /users/{id} et sans purge pour RH/lecture",
-    set(r_sans_la["salarie"].keys()).issubset(set(u_fiche.keys()) | ECART_PARCOURS_LECTURE)
+    "C16 - les champs salarie de /parcours/depart sont un sous-ensemble de GET /users/{id}, sans service ni date de sortie "
+    "pour lecture, et sans purge pour RH/lecture",
+    set(r_sans_la["salarie"].keys()).issubset(set(u_fiche.keys()))
+    and not CHAMPS_RETIRES_LECTURE & set(r_sans_la["salarie"].keys())
+    and not CHAMPS_RETIRES_LECTURE & set(u_fiche.keys())
     and "purge" not in [e["cle"] for e in r_sans_la["etapes"]]
     and "purge" not in [e["cle"] for e in r_rh["etapes"]],
-    (sorted(r_sans_la["salarie"].keys()), [e["cle"] for e in r_sans_la["etapes"]]),
+    (sorted(r_sans_la["salarie"].keys()), sorted(u_fiche.keys()), [e["cle"] for e in r_sans_la["etapes"]]),
 )
 
 print("== Critere 18 : nombre de requetes SQL borne et independant du nombre d'actifs (IT global et RH restreint) ==")

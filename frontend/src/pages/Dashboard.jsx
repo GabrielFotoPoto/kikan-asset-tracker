@@ -29,7 +29,7 @@ import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { trierDeparts } from "../departs.js";
 import { formaterDate } from "../format.js";
-import { voitServiceEtDates } from "../personnes.js";
+import { voitServiceEtDates } from "../lectureMinimisee.js";
 
 export default function Dashboard() {
   const { user } = useAuth();

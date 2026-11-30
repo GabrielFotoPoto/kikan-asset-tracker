@@ -26,7 +26,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, libelleEntite, nomSalarie,
-  salarieVerrouille, tonDeClasse, voitServiceEtDates,
+  salarieVerrouille, tonDeClasse,
 } from "./personnes.js";
 import { codesStatut, statut } from "./statuts.js";
 
@@ -168,13 +168,8 @@ test("Utilisateurs : la recherche ne passe jamais dans une adresse", () => {
 });
 
 // Role lecture minimise (GET /users sans service, poste ni dates) : l'ecran n'en fait ni colonne, ni tri, ni ligne de
-// fiche. Une colonne de tirets laisserait croire que la donnee est vide.
-test("service, poste et dates : réservés aux rôles rh et informatique (refus par défaut)", () => {
-  assert.equal(voitServiceEtDates("rh"), true);
-  assert.equal(voitServiceEtDates("informatique"), true);
-  for (const role of ["lecture", "demandeur", "", undefined, null, "RH"]) assert.equal(voitServiceEtDates(role), false, String(role));
-});
-
+// fiche. Une colonne de tirets laisserait croire que la donnee est vide. Le predicat voitServiceEtDates est teste dans
+// lectureMinimisee.test.js.
 test("tri des salariés : le rôle lecture ne trie que sur ce qu'il reçoit", () => {
   assert.deepEqual(colonnesTriSalaries(false).map(([c]) => c), ["matricule", "nom_tri", "filiale", "statut"]);
   assert.deepEqual(colonnesTriSalaries(true).map(([c]) => c),
@@ -194,11 +189,3 @@ test("fiche de l'inspecteur : rh et informatique inchangés (service, poste, arr
   const libelles = ficheSalarie(u, { ecrit: true, detaille: true, entite: "ZZ Nord", poste: "ZZ Comptable" }).map(([l]) => l);
   assert.deepEqual(libelles, ["Matricule", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
 });
-
-// Les trois ecrans de la PR decident avec le meme predicat que le serveur (pas de test de role recopie a la main).
-for (const fichier of ["pages/Users.jsx", "pages/Dashboard.jsx", "pages/Departures.jsx"]) {
-  test(`${fichier} : colonnes de service et de dates soumises à voitServiceEtDates`, () => {
-    const source = readFileSync(join(ici, fichier), "utf-8");
-    assert.ok(/voitServiceEtDates\(user\.role\)/.test(source), "voitServiceEtDates(user.role) attendu");
-  });
-}
