@@ -29,9 +29,10 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (arrivees, attachments as att_svc, besoins_api, confirmation_regles as regles, confirmations, depart_api,
-               depart_regles, depart_service, integration, postes, postes_demandes, referentiels, remise_api, remise_regles,
-               remise_service, tickets as tickets_svc)
+from .. import (acces_api, acces_regles, acces_service, arrivees, attachments as att_svc, besoins_api,
+               confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service, echeance_api,
+               echeance_regles, integration, postes, postes_demandes, referentiels, remise_api, remise_regles, remise_service,
+               tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
@@ -39,8 +40,8 @@ from ..audit import audit
 from ..auth import client_ip
 from ..besoins_regles import OUVERTS
 from ..db import get_session
-from ..models import (MOTIFS_NON_RESTITUTION, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus, Entite,
-                      ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User)
+from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
+                      EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment, TicketNature, User)
 from .arrivee import parcours_arrivee
 from .parcours import parcours_depart_salarie
 
@@ -49,7 +50,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.11.0"
+API_V1_VERSION = "1.12.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -626,6 +627,82 @@ class NonRestitutionOut(BaseModel):
     statut_salarie: Literal["en_depart", "sorti"]
     cloture_du_depart: bool = Field(description=(
         "true : le salarie ne detient plus rien, son depart se cloture (sorti, acces a Kikan coupe)"))
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
+class ApplicationOut(BaseModel):
+    id: int = Field(description="Identifiant Kikan de l'application (a envoyer dans POST /v1/users/{id_externe}/applications)")
+    nom: str
+    description: str | None
+    entite_code: str | None = Field(description="null : application du catalogue commun")
+    actif: bool = Field(description="false : application desactivee (ses acces restent listes)")
+
+
+class AccesOut(BaseModel):
+    id: int = Field(description="Identifiant Kikan de l'acces (DELETE /v1/acces-applicatifs/{id})")
+    application_id: int
+    application_nom: str | None
+    application_active: bool
+    acces: bool = Field(description="true : accorde ; false : enregistre comme refuse ou retire (la ligne reste)")
+    note: str | None = Field(description="Niveau ou precision saisi par le RH ou l'informatique (texte libre)")
+    date_maj: datetime = Field(description="UTC, derniere modification de l'acces")
+
+
+class AccesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    application_id: Id = Field(description="Identifiant Kikan d'une application du perimetre (GET /v1/applications)")
+    acces: bool = Field(default=True, description="false : enregistre l'acces comme refuse ou retire (la ligne reste)")
+    note: str | None = Field(default=None, max_length=acces_regles.NOTE_MAX, description=(
+        "Niveau ou precision (ex. profil, droits) ; null efface la note. Jamais de mot de passe"))
+
+
+class AccesEcritOut(BaseModel):
+    simulation: bool
+    resultat: Literal["cree", "modifie", "inchange"] = Field(description=(
+        "Une ligne par salarie et par application : cree (aucune), modifie, inchange (meme acces et meme note, rien n'est ecrit)"))
+    id: int | None = Field(description="Identifiant Kikan de l'acces, null en simulation d'une creation")
+    id_externe: str = Field(description="id_externe du salarie")
+    application_id: int
+    acces: bool
+    note: str | None
+    acces_precedent: bool | None = Field(description="Acces avant l'ecriture, null si aucun n'etait enregistre")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une ecriture : confirmation a faire valider par la personne"))
+
+
+class RetraitAccesOut(BaseModel):
+    simulation: bool
+    resultat: Literal["supprime"]
+    id: int = Field(description="Identifiant Kikan de l'acces retire")
+    salarie_id_externe: str | None = Field(description="id_externe du salarie pour ce jeton, null s'il n'est pas lie")
+    application_id: int
+    acces: bool = Field(description="Etat de l'acces avant son retrait")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
+class ReportEcheanceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    echeance: date = Field(description=(
+        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de 5 ans ; plus tard (report) ou plus tot (avancement). "
+        "Supprimer l'echeance se fait dans Kikan"))
+    motif: str | None = Field(default=None, max_length=200, description=(
+        "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)"))
+
+    @field_validator("motif")
+    @classmethod
+    def _motif(cls, v: str | None) -> str | None:
+        return integration.clean(v, 200)
+
+
+class ReportEcheanceOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie"]
+    id: int = Field(description="Identifiant Kikan du materiel")
+    id_externe: str
+    echeance_precedente: date | None
+    echeance: date
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
 
@@ -1316,6 +1393,157 @@ def constater_non_restitution_v1(data: NonRestitutionIn, remise_id: int = Path(g
                    "cloture_du_depart": resultat["cloture_du_depart"]}
         reponse["confirmation"] = _proposer(session, auth, "non_restitutions", contenu, "modifie", resultat["id"],
                                             resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
+
+
+# --- Acces applicatifs et report d'echeance (lot 0d-5) ---
+
+def _pour(auth: ApiAuth) -> str:
+    """Jeton assistant : le compte qui a delegue la conversation et sa delegation, dans le detail de l'audit (lectures et
+    ecritures de ce lot, comme la lecture d'un document signe)."""
+    return f", pour {auth.account.username}, delegation {auth.delegation.id}" if auth.assistant and auth.account else ""
+
+
+def _application_out(application: Application, entites: dict[int, str]) -> dict:
+    return {"id": application.id, "nom": application.nom, "description": application.description,
+            "entite_code": entites.get(application.entite_id), "actif": application.actif}
+
+
+@router.get("/applications", response_model=list[ApplicationOut],
+            summary="Catalogue des applications du perimetre (pagine)",
+            description="Catalogue commun et applications des entites du perimetre, actives ou non. Ordre : nom.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("applications_lecture"))
+def list_applications_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                         actif: bool | None = Query(None, description="true : actives seulement ; false : desactivees"),
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("applications_lecture")
+    stmt = acces_service.catalogue_visible(select(Application), auth.scope)
+    if actif is not None:
+        stmt = stmt.where(Application.actif == actif)
+    applications = session.exec(stmt.order_by(func.lower(Application.nom), Application.id).offset(offset).limit(limit)).all()
+    entites = {e.id: e.code for e in session.exec(select(Entite)).all()}
+    return [_application_out(a, entites) for a in applications]
+
+
+@router.get("/applications/{application_id}", response_model=ApplicationOut, summary="Lire une application du catalogue",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("applications_lecture"))
+def get_application_v1(application_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("applications_lecture")
+    application = session.get(Application, application_id)
+    if not acces_service.application_visible(auth.scope, application):
+        raise HTTPException(404, acces_service.APPLICATION_INTROUVABLE)
+    return _application_out(application, _code_entite(session, application.entite_id))
+
+
+@router.get("/users/{id_externe}/applications", response_model=list[AccesOut],
+            summary="Acces applicatifs d'un salarie (accordes, refuses ou retires)",
+            description="Ni le compte qui a attribue l'acces, ni d'autre donnee du salarie. Chaque lecture est tracee.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("applications_lecture"))
+def list_acces_v1(request: Request, id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("applications_lecture")
+    user = _salarie(session, auth, id_externe)
+    acces = acces_api.lister(session, user.id)
+    # Lecture des droits d'acces d'une personne : qui (jeton, compte delegant et delegation) et d'ou (IP).
+    audit(auth.actor, "api_acces_lecture", target=f"users/{user.id}", ip=client_ip(request),
+          detail=f"{len(acces)} acces" + _pour(auth))
+    return acces
+
+
+@router.post("/users/{id_externe}/applications", response_model=AccesEcritOut, response_model_exclude_unset=True,
+             summary="Accorder, modifier ou enregistrer comme refuse l'acces d'un salarie a une application",
+             description=("Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : "
+                          "inchange. Salarie sorti : un acces accorde est refuse (409). RH ou informatique : jeton assistant "
+                          "seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne ni RH ni informatique",
+                                 404: INTROUVABLE + " (salarie ou application)", 409: "Salarie sorti (acces accorde)",
+                                 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("applications_ecriture"))
+def attribuer_acces_v1(request: Request, data: AccesIn, id_externe: str = Path(max_length=100), dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("applications_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(id_externe)
+    item = _normaliser_assistant(session, auth, "acces", {**data.model_dump(), "salarie_id_externe": id_externe})
+    profil = _profil(auth, acces_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: acces_api.attribuer(session, auth.systeme, auth.scope, id_externe, item,
+                                                               profil=profil, acteur=auth.actor), dry_run)
+    cree = resultat["resultat"] == "cree"
+    audit(auth.actor, "api_acces_applicatif_simulation" if dry_run else "api_acces_applicatif",
+          target=None if dry_run and cree else f"acces_applicatifs/{resultat['id']}", ip=client_ip(request),
+          detail=f"{resultat['resultat']}, application {data.application_id}, acces {'oui' if data.acces else 'non'}"
+                 + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run and cree else resultat["id"],
+               "id_externe": id_externe, "application_id": data.application_id, "acces": data.acces, "note": item.get("note"),
+               "acces_precedent": resultat["acces_precedent"]}
+    if auth.assistant and resultat["resultat"] != "inchange":
+        # Acces et niveau actuels montres sur la carte ; la situation (etat) est revue au clic.
+        contenu = {"salarie_id_externe": id_externe, "application_id": data.application_id,
+                   "acces_precedent": resultat["acces_precedent"], "note_precedente": resultat["note_precedente"],
+                   "acces": data.acces, "note": item.get("note")}
+        reponse["confirmation"] = _proposer(session, auth, "acces", contenu, resultat["resultat"], resultat["id"],
+                                            resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.delete("/acces-applicatifs/{acces_id}", response_model=RetraitAccesOut, response_model_exclude_unset=True,
+               summary="Retirer un acces applicatif (la ligne est supprimee)",
+               description=("Quel que soit le statut du salarie (un depart se termine par le retrait de ses acces). RH ou "
+                            "informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un "
+                            "jeton outil recoit 403."),
+               responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne ni RH ni informatique",
+                                   404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("applications_ecriture"))
+def retirer_acces_v1(request: Request, acces_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("applications_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, acces_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: acces_api.retirer(session, auth.systeme, auth.scope, acces_id, profil=profil),
+                          dry_run)
+    audit(auth.actor, "api_acces_applicatif_retrait_simulation" if dry_run else "api_acces_applicatif_retrait",
+          target=f"acces_applicatifs/{acces_id}", ip=client_ip(request),
+          detail=f"application {resultat['application_id']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": acces_id,
+               "salarie_id_externe": resultat["salarie_id_externe"], "application_id": resultat["application_id"],
+               "acces": resultat["acces"]}
+    if auth.assistant:
+        contenu = {"acces_id": acces_id, "application_id": resultat["application_id"], "acces": resultat["acces"],
+                   "note": resultat["note"]}
+        reponse["confirmation"] = _proposer(session, auth, "retraits_acces", contenu, "supprime", acces_id, resultat["etat"],
+                                            entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.post("/assets/{id_externe}/report-echeance", response_model=ReportEcheanceOut, response_model_exclude_unset=True,
+             summary="Reporter (ou avancer) l'echeance de renouvellement d'un materiel",
+             description=("Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Reserve a "
+                          "l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil "
+                          "recoit 403."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                 404: INTROUVABLE,
+                                 409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
+                                 422: "Echeance passee ou au-dela de 5 ans, ou donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("assets_ecriture"))
+def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: str = Path(max_length=100),
+                         dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("assets_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(id_externe)
+    item = _normaliser_assistant(session, auth, "echeances", {**data.model_dump(), "id_externe": id_externe})
+    profil = _profil(auth, echeance_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: echeance_api.reporter(session, auth.systeme, auth.scope, id_externe, item,
+                                                                 profil=profil, acteur=auth.actor), dry_run)
+    precedente = resultat["echeance_precedente"]
+    audit(auth.actor, "api_echeance_report_simulation" if dry_run else "api_echeance_report", target=f"assets/{resultat['id']}",
+          ip=client_ip(request), detail=f"{precedente or 'aucune'} -> {resultat['echeance']}" + _pour(auth))   # jamais le motif
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"], "id_externe": id_externe,
+               "echeance_precedente": precedente, "echeance": resultat["echeance"]}
+    if auth.assistant:
+        contenu = {"id_externe": id_externe, "echeance_precedente": precedente.isoformat() if precedente else None,
+                   "echeance": data.echeance.isoformat(), "motif": item.get("motif")}
+        reponse["confirmation"] = _proposer(session, auth, "echeances", contenu, "modifie", resultat["id"], resultat["etat"])
     return reponse
 
 

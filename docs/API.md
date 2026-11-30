@@ -83,6 +83,12 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/remises/{remise_id}/document?type=remise` | `documents_lecture` | PDF scellé de la remise, de sa restitution ou d'un échange (droit distinct, lecture tracée) |
 | `POST /v1/remises` | `remises_ecriture` | Remise à signer (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `POST /v1/remises/{remise_id}/non-restitution` | `remises_ecriture` | Constat définitif de non-restitution (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
+| `GET /v1/applications?actif=&limit=100&offset=0` | `applications_lecture` | Catalogue des applications du périmètre (commun et entités), `id` à envoyer pour un accès (voir [Accès applicatifs](#accès-applicatifs-et-report-déchéance-contrat-1120-lot-0d-5)) |
+| `GET /v1/applications/{application_id}` | `applications_lecture` | Une application du catalogue |
+| `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
+| `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
+| `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
+| `POST /v1/assets/{id_externe}/report-echeance` | `assets_ecriture` | Reporte ou avance l'échéance de renouvellement d'un matériel (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -458,6 +464,60 @@ documents (comme à l'écran Remises), jamais `remises_ecriture`.
 
 **Purge RGPD** : les remises d'un salarié purgé disparaissent avec lui (`404`, absentes des listes) ; leur `id_externe` est supprimé.
 
+### Accès applicatifs et report d'échéance (contrat 1.12.0, lot 0d-5)
+
+Les règles sont celles des écrans Accès et Renouvellements : une seule fonction (`acces_service`, `echeance_service`) appelée par
+l'interface et par `/v1`, règles pures dans `acces_regles` et `echeance_regles`.
+
+**Catalogue** (`GET /v1/applications`, `GET /v1/applications/{application_id}`, droit `applications_lecture`) : `id`, `nom`,
+`description`, `entite_code` (`null` pour le catalogue commun), `actif`. Catalogue commun et applications des entités du
+périmètre ; une application d'une autre entité répond `404`, comme une application inexistante.
+
+**Accès d'un salarié** (`GET /v1/users/{id_externe}/applications`, droit `applications_lecture`) : `id` (identifiant Kikan de
+l'accès), `application_id`, `application_nom`, `application_active`, `acces` (`false` : enregistré comme refusé ou retiré, la
+ligne reste), `note` (niveau, texte libre), `date_maj`. Ni le compte qui a attribué l'accès, ni d'autre donnée du salarié. Chaque
+lecture est tracée (`api_acces_lecture`, cible `users/{id}`, adresse IP ; pour un jeton assistant, le compte qui a délégué la
+conversation et le numéro de la délégation).
+
+**Accorder ou modifier** (`POST /v1/users/{id_externe}/applications`, droit `applications_ecriture`) :
+`{"application_id": 7, "acces": true, "note": "profil standard"}`. Une ligne par salarié et par application : la renvoyer la
+modifie (`modifie`, avec `acces_precedent`) ; même accès et même note : `inchange`, rien n'est écrit. Salarié `sorti` : un accès
+accordé est refusé (`409`, aussi à l'écran) ; enregistrer un accès refusé reste possible. Salarié ou application inconnus ou hors
+périmètre : `404`. Ne jamais mettre de mot de passe dans `note`.
+
+**Retirer** (`DELETE /v1/acces-applicatifs/{acces_id}`, droit `applications_ecriture`) : la ligne est supprimée, quel que soit le
+statut du salarié (un départ se termine par le retrait de ses accès). Réponse `200` (et non `204`) : `resultat: "supprime"`,
+`salarie_id_externe`, `application_id`, `acces` avant le retrait.
+
+**Report d'échéance** (`POST /v1/assets/{id_externe}/report-echeance`, droit `assets_ecriture`) :
+`{"echeance": "2028-01-31", "motif": "matériel en bon état"}`. Plus tard (report) ou plus tôt (avancement) ; ni passée, ni au-delà
+de 5 ans (`422`, `400` à l'écran : même règle) ; même échéance ou matériel rendu, réformé ou non restitué : `409`. L'historique
+garde l'ancienne échéance, la nouvelle, le motif et l'auteur (`api:<jeton>`) ; le journal d'audit ne garde que les dates, jamais
+le motif. Supprimer l'échéance (aucun renouvellement prévu) reste un geste de l'écran.
+
+| Qui | Catalogue, accès en lecture | Accorder, modifier, retirer un accès | Report d'échéance |
+|---|---|---|---|
+| Jeton outil | `applications_lecture` | **non** : `403`, même en simulation | **non** : `403`, même en simulation |
+| Jeton assistant (rôle `informatique`) | oui | sous confirmation | sous confirmation |
+| Jeton assistant (rôle `rh`) | oui | sous confirmation, comme à l'écran Accès | **non** : `403` (`assets_ecriture`), comme à l'écran |
+| Écran | tous les rôles | rh, informatique | informatique |
+
+**Jeton assistant** : `?dry_run=true` renvoie une `confirmation` (opérations `acces.attribuer`, `retraits_acces.retirer`,
+`echeances.reporter`). La carte nomme le salarié et l'application, ou décrit le matériel (relus par Kikan dans le périmètre de la
+personne, jamais renvoyés à l'assistant), puis l'accès et le niveau actuels et proposés, ou l'échéance actuelle et la nouvelle. La
+situation vue à la simulation (salarié : statut, entité, nom ; application : nom, active, entité ; accès actuel ; matériel : statut,
+entité, description, échéance) est revue au clic sous verrou, relue en base : si elle a changé, rien n'est écrit (`annulee`,
+`situation_modifiee`). Ordre des verrous : salarié, application (verrou partagé), ligne d'accès ; matériel pour un report.
+Remplacement par objet métier : une nouvelle simulation sur le même accès (même salarié, même application), le même retrait ou le
+même matériel remplace la précédente ; attribution, retrait et report ont chacun leur espace (un report ne remplace pas une
+modification du matériel en attente).
+
+**Droits** : `applications_lecture` et `applications_ecriture` sont nouveaux ; un jeton existant ne gagne rien (cases dans
+Paramétrage > Intégrations). `assets_ecriture` existait (matériel) ; pour un jeton outil, il n'ouvre pas le report d'échéance.
+
+**Purge RGPD** : les accès d'un salarié purgé sont supprimés avec lui (`404` ensuite) ; aucun identifiant externe nouveau (un accès
+est désigné par son identifiant Kikan).
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -622,7 +682,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 
 | Lot | Objet |
 |---|---|
-| `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance |
+| `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance ; **tous couverts** (contrats 1.8.0 à 1.12.0), retirés du fichier |
 | `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, modèle PDF, habillage, chartes |
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité |

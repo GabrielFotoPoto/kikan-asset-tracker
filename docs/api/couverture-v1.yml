@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 153
+seuil_a_couvrir: 147
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "0d-5": "Acces applicatifs et report d'echeance."
   "1a-referentiels-et-parametrage": "Referentiels et catalogues en ecriture, couts, parametres des tickets, modele PDF, habillage, chartes."
   "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
   "1c-tickets-securite": "Dossier et qualification des tickets de securite."
@@ -68,11 +67,14 @@ routes:
   "GET /arrivee/{user_id}":
     v1: "GET /v1/users/{id_externe}/arrivee"
   "GET /users/{user_id}/applications":
-    a_couvrir: {lot: "0d-5"}
+    v1: "GET /v1/users/{id_externe}/applications"
+    note: "Droit applications_lecture ; sans le compte qui a attribue l'acces ; lecture tracee (0d-5)."
   "POST /users/{user_id}/applications":
-    a_couvrir: {lot: "0d-5"}
+    v1: "POST /v1/users/{id_externe}/applications"
+    note: "Droit applications_ecriture : RH ou informatique, jeton assistant sous confirmation humaine ; jeton outil 403 (0d-5)."
   "DELETE /user-applications/{ua_id}":
-    a_couvrir: {lot: "0d-5"}
+    v1: "DELETE /v1/acces-applicatifs/{acces_id}"
+    note: "Droit applications_ecriture : RH ou informatique, jeton assistant sous confirmation humaine ; jeton outil 403 (0d-5)."
     note: "Risque élevé (retrait d'un accès applicatif) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "POST /users/comptes-demandeurs-lot":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
@@ -117,7 +119,8 @@ routes:
   "GET /renouvellements":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "POST /renouvellements/{asset_id}/reporter":
-    a_couvrir: {lot: "0d-5"}
+    v1: "POST /v1/assets/{id_externe}/report-echeance"
+    note: "Droit assets_ecriture : informatique, jeton assistant sous confirmation humaine ; jeton outil 403. Supprimer l'echeance (aucun renouvellement prevu) reste a l'ecran (0d-5)."
 
   # ---- Remises, restitutions et echanges (assignments.py, lifecycle.py, parcours.py) ----
   "GET /assignments":
@@ -200,10 +203,10 @@ routes:
 
   # ---- Applications (applications.py) ----
   "GET /applications":
-    a_couvrir: {lot: "0d-5"}
-    note: "Catalogue lu pour attribuer un accès applicatif."
+    v1: "GET /v1/applications"
+    note: "Catalogue lu pour attribuer un accès applicatif (droit applications_lecture, 0d-5)."
   "GET /applications/{application_id}":
-    a_couvrir: {lot: "0d-5"}
+    v1: "GET /v1/applications/{application_id}"
   "POST /applications":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "PUT /applications/{application_id}":

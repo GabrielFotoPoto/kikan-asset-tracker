@@ -44,15 +44,17 @@ ROLE_DROITS = {
         "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
         "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
-        "remises_lecture", "remises_ecriture", "documents_lecture",
+        "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
     }),
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
-    # l'informatique : remise_regles).
+    # l'informatique : remise_regles). Acces applicatifs lus, attribues et retires, comme a l'ecran Acces (le report d'une
+    # echeance de renouvellement exige assets_ecriture, que rh n'a pas : reserve a l'informatique).
     "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande",
                      "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut",
-                     "depart_ecriture", "remises_lecture", "documents_lecture"}),
+                     "depart_ecriture", "remises_lecture", "documents_lecture",
+                     "applications_lecture", "applications_ecriture"}),
 }
 
 STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
@@ -65,22 +67,29 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/besoins"): "besoins", ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
                 ("POST", "/v1/users/{id_externe}/depart"): "departs",
                 ("POST", "/v1/users/{id_externe}/depart/cloture"): "clotures",
-                ("POST", "/v1/remises"): "remises", ("POST", "/v1/remises/{remise_id}/non-restitution"): "non_restitutions"}
+                ("POST", "/v1/remises"): "remises", ("POST", "/v1/remises/{remise_id}/non-restitution"): "non_restitutions",
+                ("POST", "/v1/users/{id_externe}/applications"): "acces",
+                ("DELETE", "/v1/acces-applicatifs/{acces_id}"): "retraits_acces",
+                ("POST", "/v1/assets/{id_externe}/report-echeance"): "echeances"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
                   "corrections": "users_correction", "besoins": "besoins_ecriture", "statuts": "besoins_statut",
                   "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",
-                  "non_restitutions": "remises_ecriture"}
+                  "non_restitutions": "remises_ecriture", "acces": "applications_ecriture",
+                  "retraits_acces": "applications_ecriture", "echeances": "assets_ecriture"}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
-# Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin ou une remise n'a pas d'entite propre.
-GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE
+GENRES_ACCES = ("acces", "retraits_acces")
+# Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin, une remise ou un acces applicatif n'a
+# pas d'entite propre.
+GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 # Le nom du salarie n'est pas dans le contenu : la carte le relit dans le perimetre de la personne (contexte), sans jamais le
 # renvoyer a l'assistant. Lignes de contexte de chaque genre, dans l'ordre de la carte.
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
-               "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel")}
+               "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
+               "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",)}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
 
 OPERATIONS = {
@@ -98,6 +107,9 @@ OPERATIONS = {
     "clotures.depart": "Clôture du départ d'un salarié : il passe sorti, son accès à Kikan est coupé",
     "remises.creer": "Remise de matériel à un salarié (à signer ensuite dans Kikan)",
     "non_restitutions.constater": "Constat de non-restitution de matériel (définitif)",
+    "acces.attribuer": "Accès applicatif d'un salarié (attribution ou modification)",
+    "retraits_acces.retirer": "Retrait d'un accès applicatif d'un salarié",
+    "echeances.reporter": "Report de l'échéance de renouvellement d'un matériel",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -127,9 +139,17 @@ CHAMPS = {
     "non_restitutions": (("remise_id", "Numéro de la remise"), ("materiel_ids", "Numéros du matériel"), ("motif", "Motif"),
                          ("statut_salarie_precedent", "Statut actuel du salarié"),
                          ("cloture_du_depart", "Clôture du départ (le salarié passe sorti, son accès à Kikan est coupé)")),
+    "acces": (("salarie_id_externe", "Identifiant externe du salarié"), ("application_id", "Numéro de l'application"),
+              ("acces_precedent", "Accès actuel"), ("note_precedente", "Niveau actuel"), ("acces", "Accès accordé"),
+              ("note", "Niveau (note)")),
+    "retraits_acces": (("acces_id", "Numéro de l'accès"), ("application_id", "Numéro de l'application"),
+                       ("acces", "Accès accordé"), ("note", "Niveau (note)")),
+    "echeances": (("id_externe", "Identifiant externe du matériel"), ("echeance_precedente", "Échéance actuelle"),
+                  ("echeance", "Nouvelle échéance"), ("motif", "Motif")),
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
-CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés"}
+CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
+                   "application": "Application"}
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
 
@@ -191,6 +211,12 @@ def operation_de(genre: str, resultat_simule: str) -> str:
         return "remises.creer"
     if genre == "non_restitutions":
         return "non_restitutions.constater"
+    if genre == "acces":
+        return "acces.attribuer"
+    if genre == "retraits_acces":
+        return "retraits_acces.retirer"
+    if genre == "echeances":
+        return "echeances.reporter"
     if resultat_simule == "cree":
         return f"{genre}.creer"
     if resultat_simule == "lie":
@@ -217,13 +243,18 @@ def genre_de(operation: str) -> str:
 # Une remise a creer (designee par son id_externe, texte libre) et le constat de non-restitution d'une remise existante
 # (designee par son identifiant Kikan) ont chacun leur espace : un id_externe "remises/42" ne remplace pas un constat en
 # attente sur la remise 42, ni l'inverse.
+# Acces applicatifs (lot 0d-5) : l'attribution vise l'application d'un salarie (id_externe du salarie et numero de
+# l'application), le retrait un acces existant (identifiant Kikan) ; le report d'une echeance vise un materiel par son id_externe
+# mais n'est pas sa fiche : il ne remplace pas une modification du materiel en attente (PUT /v1/assets), ni l'inverse.
 ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset", "besoins": "besoin",
                 "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
-                "non_restitutions": "non_restitution"}
+                "non_restitutions": "non_restitution", "acces": "acces_applicatif", "retraits_acces": "retrait_acces",
+                "echeances": "echeance"}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
-               "remises": "api_remise", "non_restitutions": "api_non_restitution"}
+               "remises": "api_remise", "non_restitutions": "api_non_restitution", "acces": "api_acces_applicatif",
+               "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report"}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -241,6 +272,10 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"besoins/{contenu['besoin_id']}"
     if genre == "non_restitutions":
         return f"remises/{contenu['remise_id']}"
+    if genre == "acces":
+        return f"{contenu['salarie_id_externe']}/applications/{contenu['application_id']}"
+    if genre == "retraits_acces":
+        return f"acces/{contenu['acces_id']}"
     return contenu["id_externe"]
 
 
