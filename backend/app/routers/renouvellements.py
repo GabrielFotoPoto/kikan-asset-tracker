@@ -29,10 +29,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, select
 
+from .. import echeance_service
+from ..arrivees import Refus
 from ..audit import audit
 from ..auth import get_current_account, require_roles
 from ..db import get_session
-from ..models import (Account, Asset, AssetStatus, Assignment, AssignmentAsset, EcheanceReport, Entite, User)
+from ..echeance_regles import A_RENOUVELER, ajouter_mois
+from ..models import (Account, Asset, Assignment, AssignmentAsset, EcheanceReport, Entite, User)
 from ..scope import Scope, restreindre_entite, scope_dep
 
 router = APIRouter(
@@ -40,20 +43,12 @@ router = APIRouter(
     dependencies=[Depends(require_roles("informatique"))],
 )
 
-A_RENOUVELER = (AssetStatus.stock, AssetStatus.affecte)
-
 
 def _situation(echeance: date, today: date) -> str:
     if echeance < today:
         return "en_retard"
     fin_du_mois = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
     return "ce_mois" if echeance <= fin_du_mois else "a_venir"
-
-
-def _ajouter_mois(jour: date, n: int) -> date:
-    index = jour.year * 12 + jour.month - 1 + n
-    annee, mois = index // 12, index % 12 + 1
-    return date(annee, mois, min(jour.day, calendar.monthrange(annee, mois)[1]))
 
 
 def _fiche(session: Session, a: Asset, today: date, entites: dict, detenteurs: dict, reports: dict) -> dict:
@@ -80,7 +75,7 @@ def lister(
     """Materiel dont l'echeance est depassee ou tombe dans l'horizon, avec son detenteur et le dernier report."""
     today = date.today()
     scope, entite = restreindre_entite(session, scope, entite_id)
-    limite = _ajouter_mois(today, horizon_mois) if horizon_mois else today - timedelta(days=1)
+    limite = ajouter_mois(today, horizon_mois) if horizon_mois else today - timedelta(days=1)
     actifs = [a for a in session.exec(scope.where(select(Asset), Asset.entite_id)
                                        .where(Asset.echeance_renouvellement.is_not(None))).all()
               if a.statut in A_RENOUVELER and a.echeance_renouvellement <= limite]
@@ -116,21 +111,15 @@ class ReportIn(BaseModel):
 @router.post("/{asset_id}/reporter")
 def reporter(asset_id: int, data: ReportIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
              account: Account = Depends(get_current_account)):
-    """Reporte ou avance l'echeance de renouvellement d'un materiel (ou la supprime). Historique conserve, motif facultatif."""
-    asset = session.exec(select(Asset).where(Asset.id == asset_id).with_for_update()).first()
-    if not asset or not scope.allows(asset.entite_id):
-        raise HTTPException(404, "Matériel introuvable")
-    if asset.statut not in A_RENOUVELER:
-        raise HTTPException(409, "Ce matériel n'est plus à renouveler (rendu ou réformé)")
-    if data.nouvelle is not None and data.nouvelle < date.today():
-        raise HTTPException(400, "La nouvelle échéance ne peut pas être dans le passé")
-    ancienne = asset.echeance_renouvellement
-    if data.nouvelle == ancienne:
-        raise HTTPException(409, "Cette échéance est déjà celle du matériel")
-    asset.echeance_renouvellement = data.nouvelle
-    session.add(asset)
-    session.add(EcheanceReport(asset_id=asset.id, ancienne=ancienne, nouvelle=data.nouvelle, motif=data.motif, par=account.username))
+    """Reporte ou avance l'echeance de renouvellement d'un materiel (ou la supprime). Historique conserve, motif facultatif.
+    Regles communes avec POST /v1/assets/{id_externe}/report-echeance (echeance_service)."""
+    try:
+        report = echeance_service.reporter(session, scope, asset_id, data.nouvelle, data.motif,
+                                           profil=getattr(account.role, "value", account.role), par=account.username)
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
-    audit(account.username, "echeance_reportee", target=str(asset.id),
-          detail=f"{ancienne or 'aucune'} -> {data.nouvelle or 'aucune'}")   # dates seulement : jamais le motif
-    return {"id": asset.id, "echeance": data.nouvelle.isoformat() if data.nouvelle else None}
+    audit(account.username, "echeance_reportee", target=str(asset_id),
+          detail=f"{report.ancienne or 'aucune'} -> {report.nouvelle or 'aucune'}")   # dates seulement : jamais le motif
+    return {"id": asset_id, "echeance": report.nouvelle.isoformat() if report.nouvelle else None}

@@ -32,6 +32,7 @@ from .arrivees import Refus, lever, salarie_lie
 from .confirmation_regles import empreinte_etat
 from .models import Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Entite, ExternalLink, Signature, User
 from .remise_regles import etat_ligne, refus_non_restitution, refus_remise, type_document
+from .resultats import CREE, INCHANGE, MODIFIE
 from .scope import Scope
 
 OBJET = "remise"   # espace des identifiants externes des remises (external_links.objet)
@@ -88,7 +89,7 @@ def _creer_remise(session: Session, systeme: str, scope: Scope, item: dict, *, p
         proprietaire = session.get(User, existante.user_id) if existante else None
         if proprietaire is None or not scope.allows(proprietaire.entite_id):
             raise Refus(409, ID_EXTERNE_PRIS)
-        return {"resultat": "inchange", "id": existante.id, "entite_id": proprietaire.entite_id,
+        return {"resultat": INCHANGE, "id": existante.id, "entite_id": proprietaire.entite_id,
                 "signee": bool(remise_service.dates_signature(session, [existante.id])),
                 "materiel_ids": _materiel_de(session, existante.id),
                 "besoins_soldes": _besoins_soldes(session, [existante.id]).get(existante.id, []),
@@ -102,7 +103,7 @@ def _creer_remise(session: Session, systeme: str, scope: Scope, item: dict, *, p
         raise _contrat_v1(exc) from exc
     session.add(ExternalLink(systeme=systeme, objet=OBJET, kikan_id=cree.assignment.id, externe_id=item["id_externe"]))
     session.flush()
-    return {"resultat": "cree", "id": cree.assignment.id, "entite_id": user.entite_id, "signee": False,
+    return {"resultat": CREE, "id": cree.assignment.id, "entite_id": user.entite_id, "signee": False,
             "materiel_ids": sorted(set(item["materiel_ids"])), "besoins_soldes": sorted(set(besoin_ids)),
             "charte_jointe": cree.assignment.policy_id is not None, "etat": empreinte_etat(cree.situation)}
 
@@ -118,7 +119,7 @@ def constater(session: Session, scope: Scope, remise_id: int, item: dict, *, pro
                                                            profil=profil, remise_id=remise.id)
     except Refus as exc:
         raise _contrat_v1(exc) from exc
-    return {"resultat": "modifie", "id": remise.id, "entite_id": user.entite_id, "materiel_ids": constat["actifs"],
+    return {"resultat": MODIFIE, "id": remise.id, "entite_id": user.entite_id, "materiel_ids": constat["actifs"],
             "statut_salarie": constat["statut"], "statut_salarie_precedent": constat["statut_precedent"],
             "cloture_du_depart": constat["cloture"], "etat": empreinte_etat(constat["situation"])}
 

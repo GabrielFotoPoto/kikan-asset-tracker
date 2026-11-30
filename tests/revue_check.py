@@ -75,6 +75,20 @@ def j(method, path, body=None, token=None):
         return s, b
 
 
+def importer_acces(lignes_csv):
+    """Import d'un historique d'acces (fichier CSV, ecran Import) : hors de la regle de l'ecran Acces."""
+    bd = "----kikanZZRV"
+    corps = (f'--{bd}\r\nContent-Disposition: form-data; name="file"; filename="acces.csv"\r\nContent-Type: text/csv\r\n\r\n'
+             + lignes_csv + f"\r\n--{bd}--\r\n").encode()
+    req = urllib.request.Request(B + "/import/acces_applicatifs", data=corps, method="POST",
+                                 headers={"Authorization": "Bearer " + ADM, "Content-Type": "multipart/form-data; boundary=" + bd})
+    try:
+        rep = urllib.request.urlopen(req, timeout=120)
+        return rep.status, json.loads(rep.read())
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
 def account(name, role, **scope):
     s, r = j("POST", "/auth/accounts", {"username": name, "password": PW, "role": role, **scope})
     return login(name, PW)
@@ -110,8 +124,13 @@ for key, (prenom, entite, statut, sortie) in {"a1": ("ZZRVun", EA, "actif", None
         body["date_sortie"] = sortie
     s, r = j("POST", "/users", body)
     users[key] = r
-for key, nom in (("a1", "ZZRV-ERP"), ("a1", "ZZRV-Ancien"), ("a2", "ZZRV-ERP"), ("b1", "ZZRV-ERP"), ("sortiA", "ZZRV-ERP")):
+for key, nom in (("a1", "ZZRV-ERP"), ("a1", "ZZRV-Ancien"), ("a2", "ZZRV-ERP"), ("b1", "ZZRV-ERP")):
     j("POST", f"/users/{users[key]['id']}/applications", {"application_id": apps[nom]["id"], "acces": True, "note": "profil standard"})
+# Aucun acces n'est accorde a un salarie sorti a l'ecran Acces (409) : celui du salarie sorti arrive par l'import d'un historique.
+s, r = j("POST", f"/users/{users['sortiA']['id']}/applications", {"application_id": apps["ZZRV-ERP"]["id"], "acces": True})
+show("ecran Acces : acces accorde a un salarie sorti -> 409", s == 409, (s, r))
+s, r = importer_acces("matricule_utilisateur,application,acces,note\nZZRV-sortiA,ZZRV-ERP,oui,profil standard\n")
+show("import d'un historique : acces d'un salarie deja sorti enregistre", s == 200 and isinstance(r, dict) and r.get("imported") == 1, (s, r))
 j("PUT", f"/applications/{apps['ZZRV-Ancien']['id']}", {"nom": "ZZRV-Ancien", "description": "essai", "actif": False})
 RHA = account("sec_rv_rhA", "rh", portee_globale=False, entites=[EA])
 RHB = account("sec_rv_rhB", "rh", portee_globale=False, entites=[EB])

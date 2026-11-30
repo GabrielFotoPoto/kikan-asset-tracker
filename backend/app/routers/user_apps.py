@@ -17,18 +17,19 @@
 
 """Acces applicatifs d'un salarie (relation plusieurs-a-plusieurs).
 
-Attribuables par RH ou informatique (A.5.18).
+Attribuables par RH ou informatique (A.5.18). Regles communes avec l'API /v1 (acces_service, lot 0d-5).
 """
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
-from sqlmodel import Session, select
+from pydantic import BaseModel, Field, field_validator
+from sqlmodel import Session
 
+from .. import acces_service, integration
+from ..acces_regles import NOTE_MAX
+from ..arrivees import Refus
 from ..auth import get_current_account, writer_guard
 from ..scope import Scope, scope_dep, visible_user
 from ..db import get_session
-from ..models import Account, Application, User, UserApplication
+from ..models import Account
 
 router = APIRouter(
     tags=["acces-applicatifs"],
@@ -39,27 +40,33 @@ router = APIRouter(
 class AccesInput(BaseModel):
     application_id: int
     acces: bool = True
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=NOTE_MAX)
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str | None) -> str | None:
+        """Comme /v1 : espaces et caracteres de controle reduits, une note vide devient null."""
+        return integration.clean(v, NOTE_MAX)
+
+
+def _role(account: Account) -> str:
+    return getattr(account.role, "value", account.role)
 
 
 @router.get("/users/{user_id}/applications")
 def list_acces(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     visible_user(session, scope, user_id)
-    apps = {a.id: a for a in session.exec(select(Application)).all()}
-    rows = session.exec(
-        select(UserApplication).where(UserApplication.user_id == user_id)
-    ).all()
     return [
         {
             "id": r.id,
             "application_id": r.application_id,
-            "application_nom": apps[r.application_id].nom if r.application_id in apps else "?",
+            "application_nom": app.nom if app else "?",
             "acces": r.acces,
             "note": r.note,
             "attribue_par": r.attribue_par,
             "date_maj": r.date_maj.isoformat() if r.date_maj else None,
         }
-        for r in rows
+        for r, app in acces_service.acces_du_salarie(session, user_id)
     ]
 
 
@@ -71,42 +78,24 @@ def set_acces(
     account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
-    visible_user(session, scope, user_id)
-    app = session.get(Application, data.application_id)
-    if not app or (app.entite_id is not None and not scope.allows(app.entite_id)):
-        raise HTTPException(404, "Application introuvable")
-    # Upsert sur (user_id, application_id).
-    existing = session.exec(
-        select(UserApplication).where(
-            UserApplication.user_id == user_id,
-            UserApplication.application_id == data.application_id,
-        )
-    ).first()
-    if existing:
-        existing.acces = data.acces
-        existing.note = data.note
-        existing.attribue_par = account.username
-        existing.date_maj = datetime.utcnow()
-        row = existing
-    else:
-        row = UserApplication(
-            user_id=user_id,
-            application_id=data.application_id,
-            acces=data.acces,
-            note=data.note,
-            attribue_par=account.username,
-        )
-    session.add(row)
+    user = visible_user(session, scope, user_id)
+    try:
+        ecrit = acces_service.attribuer(session, scope, user, data.application_id, data.acces, data.note,
+                                        profil=_role(account), par=account.username)
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
-    session.refresh(row)
-    return row
+    session.refresh(ecrit.ligne)
+    return ecrit.ligne
 
 
 @router.delete("/user-applications/{ua_id}", status_code=204)
-def delete_acces(ua_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    row = session.get(UserApplication, ua_id)
-    user = session.get(User, row.user_id) if row else None
-    if not row or not user or not scope.allows(user.entite_id):
-        raise HTTPException(404, "Accès introuvable")
-    session.delete(row)
+def delete_acces(ua_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+                 account: Account = Depends(get_current_account)):
+    try:
+        acces_service.retirer(session, scope, ua_id, profil=_role(account))
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()

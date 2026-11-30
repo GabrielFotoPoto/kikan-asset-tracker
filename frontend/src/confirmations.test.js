@@ -41,6 +41,9 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("clotures.depart"), "Valider et clôturer le départ");
     assert.equal(libelleBouton("remises.creer"), "Valider et créer la remise");
     assert.equal(libelleBouton("non_restitutions.constater"), "Valider et constater la non-restitution");
+    assert.equal(libelleBouton("acces.attribuer"), "Valider et enregistrer l'accès");
+    assert.equal(libelleBouton("retraits_acces.retirer"), "Valider et retirer l'accès");
+    assert.equal(libelleBouton("echeances.reporter"), "Valider et reporter l'échéance");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
@@ -151,8 +154,15 @@ describe("recu", () => {
     assert.deepEqual(lienReference("clotures.depart", "418"), { to: "/depart/418", texte: "Ouvrir le parcours de départ" });
     assert.equal(texteRecu("remises.creer", "cree", "77"), "Remise créée : référence Kikan 77.");
     assert.equal(texteRecu("non_restitutions.constater", "modifie", "77"), "Non-restitution constatée : référence Kikan 77.");
+    assert.equal(texteRecu("acces.attribuer", "cree", "12"), "Accès applicatif créé : référence Kikan 12.");
+    assert.equal(texteRecu("acces.attribuer", "modifie", "12"), "Accès applicatif modifié : référence Kikan 12.");
+    assert.equal(texteRecu("retraits_acces.retirer", "supprime", "12"), "Accès applicatif retiré : référence Kikan 12.");
+    assert.equal(texteRecu("echeances.reporter", "modifie", "5"), "Échéance reportée : référence Kikan 5.");
     assert.deepEqual(lienReference("remises.creer", "77"), { to: "/remises", texte: "Ouvrir la page Remises" });
     assert.deepEqual(lienReference("non_restitutions.constater", "77"), { to: "/remises", texte: "Ouvrir la page Remises" });
+    assert.deepEqual(lienReference("acces.attribuer", "12"), { to: "/acces", texte: "Ouvrir la page Accès" });
+    assert.deepEqual(lienReference("retraits_acces.retirer", "12"), { to: "/acces", texte: "Ouvrir la page Accès" });
+    assert.deepEqual(lienReference("echeances.reporter", "5"), { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" });
   });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");

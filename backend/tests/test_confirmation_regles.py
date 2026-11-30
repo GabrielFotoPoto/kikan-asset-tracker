@@ -136,7 +136,10 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}"),
                                    ("POST", "/v1/besoins"), ("POST", "/v1/besoins/{besoin_id}/statut"),
                                    ("POST", "/v1/users/{id_externe}/depart"), ("POST", "/v1/users/{id_externe}/depart/cloture"),
-                                   ("POST", "/v1/remises"), ("POST", "/v1/remises/{remise_id}/non-restitution")}
+                                   ("POST", "/v1/remises"), ("POST", "/v1/remises/{remise_id}/non-restitution"),
+                                   ("POST", "/v1/users/{id_externe}/applications"),
+                                   ("DELETE", "/v1/acces-applicatifs/{acces_id}"),
+                                   ("POST", "/v1/assets/{id_externe}/report-echeance")}
     assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
 
 
@@ -182,7 +185,8 @@ def test_chaque_operation_a_un_libelle():
             assert r.operation_de(genre, resultat) in r.OPERATIONS
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
                                  "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer",
-                                 "clotures.depart", "remises.creer", "non_restitutions.constater"}
+                                 "clotures.depart", "remises.creer", "non_restitutions.constater", "acces.attribuer",
+                                 "retraits_acces.retirer", "echeances.reporter"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
@@ -666,7 +670,7 @@ def test_remise_et_constat_ont_chacun_leur_espace_de_cibles():
 
 
 def test_entite_d_une_remise_fournie_par_la_route():
-    assert set(r.GENRES_ENTITE_DU_SALARIE) == {"besoins", "statuts", "remises", "non_restitutions"}
+    assert set(r.GENRES_ENTITE_DU_SALARIE) == {"besoins", "statuts", "remises", "non_restitutions", "acces", "retraits_acces"}
 
 
 def test_carte_d_une_remise_nomme_le_salarie_le_materiel_et_les_besoins():
@@ -693,3 +697,95 @@ def test_la_cloture_annoncee_entre_dans_l_empreinte():
     a = r.empreinte("non_restitutions.constater", "remises/42", {**base, "cloture_du_depart": False}, "1.11.0")
     b = r.empreinte("non_restitutions.constater", "remises/42", {**base, "cloture_du_depart": True}, "1.11.0")
     assert a != b
+
+
+# --- Lot 0d-5 : acces applicatifs et report d'echeance ---
+
+def test_acces_applicatifs_pour_rh_et_informatique_echeance_pour_l_informatique():
+    droits = "applications_lecture,applications_ecriture,assets_ecriture"
+    assert r.droits_effectifs(droits, "informatique", "informatique") == {"applications_lecture", "applications_ecriture",
+                                                                         "assets_ecriture"}
+    assert r.droits_effectifs(droits, "rh", "rh") == {"applications_lecture", "applications_ecriture"}
+    assert r.droits_effectifs(droits, "lecture", "rh,lecture") == frozenset()
+
+
+def test_acces_et_echeance_confirmables_sous_leur_droit():
+    assert r.CONFIRMABLES[("POST", "/v1/users/{id_externe}/applications")] == "acces"
+    assert r.CONFIRMABLES[("DELETE", "/v1/acces-applicatifs/{acces_id}")] == "retraits_acces"
+    assert r.CONFIRMABLES[("POST", "/v1/assets/{id_externe}/report-echeance")] == "echeances"
+    assert r.DROIT_ECRITURE["acces"] == r.DROIT_ECRITURE["retraits_acces"] == "applications_ecriture"
+    assert r.DROIT_ECRITURE["echeances"] == "assets_ecriture"
+
+
+def test_operations_cibles_et_audit_des_acces_et_de_l_echeance():
+    assert r.operation_de("acces", "cree") == r.operation_de("acces", "modifie") == "acces.attribuer"
+    assert r.operation_de("retraits_acces", "supprime") == "retraits_acces.retirer"
+    assert r.operation_de("echeances", "modifie") == "echeances.reporter"
+    assert r.cible_de("acces", {"salarie_id_externe": "E1", "application_id": 7}) == "E1/applications/7"
+    assert r.cible_de("retraits_acces", {"acces_id": 42}) == "acces/42"
+    assert r.cible_de("echeances", {"id_externe": "M1"}) == "M1"
+    assert r.action_clic("acces") == "api_acces_applicatif"
+    assert r.action_clic("retraits_acces") == "api_acces_applicatif_retrait"
+    assert r.action_clic("echeances") == "api_echeance_report"
+
+
+def test_acces_retrait_et_echeance_ont_chacun_leur_espace_de_cibles():
+    # Le report d'une echeance ne remplace pas une modification du materiel en attente (meme id_externe), ni l'inverse.
+    assert r.cible_de("echeances", {"id_externe": "M1"}) == r.cible_de("assets", {"id_externe": "M1"})
+    assert not r.meme_espace("echeances", "assets")
+    assert not r.meme_espace("acces", "retraits_acces")
+    for autre in ("users", "assets", "besoins", "statuts", "departs", "clotures", "remises", "non_restitutions"):
+        for genre in ("acces", "retraits_acces", "echeances"):
+            assert not r.meme_espace(genre, autre)
+
+
+def test_carte_d_un_acces_nomme_le_salarie_et_l_application():
+    contenu = {"salarie_id_externe": "E1", "application_id": 7, "acces_precedent": None, "note_precedente": None,
+               "acces": True, "note": "profil fictif"}
+    lignes = r.recapitulatif("acces.attribuer", contenu, contexte={"salarie": "Lea FICTIF", "application": "ZZ App"})
+    assert [l["champ"] for l in lignes[:2]] == ["salarie", "application"]
+    valeurs = {l["champ"]: l["valeur"] for l in lignes}
+    assert valeurs["acces"] == "oui" and valeurs["acces_precedent"] is None and valeurs["note"] == "profil fictif"
+    sans_contexte = r.recapitulatif("acces.attribuer", contenu)
+    assert [l["champ"] for l in sans_contexte] == [c for c, _ in r.CHAMPS["acces"]]
+
+
+def test_carte_d_un_report_decrit_le_materiel_et_les_deux_echeances():
+    contenu = {"id_externe": "M1", "echeance_precedente": "2027-01-31", "echeance": "2028-01-31", "motif": None}
+    lignes = r.recapitulatif("echeances.reporter", contenu, contexte={"materiel": "12 : portable"})
+    assert lignes[0]["champ"] == "materiel"
+    valeurs = {l["champ"]: l["valeur"] for l in lignes}
+    assert valeurs["echeance_precedente"] == "2027-01-31" and valeurs["echeance"] == "2028-01-31"
+
+
+def test_l_etat_actuel_de_l_acces_entre_dans_l_empreinte():
+    base = {"salarie_id_externe": "E1", "application_id": 7, "acces": True, "note": None}
+    a = r.empreinte("acces.attribuer", "E1/applications/7", {**base, "acces_precedent": None}, "1.12.0")
+    b = r.empreinte("acces.attribuer", "E1/applications/7", {**base, "acces_precedent": False}, "1.12.0")
+    assert a != b
+
+
+# --- Carte d'une modification de materiel : l'echeance n'est jamais ecrite (integration.upsert_asset) ---
+
+def test_echeance_d_un_materiel_existant_jamais_ecrite_par_une_modification():
+    contenu = {"id_externe": "A1", "type": "PC", "marque": "Fictive", "echeance_renouvellement": "2031-01-01"}
+    lignes = r.recapitulatif("assets.modifier", contenu, avant={**MATERIEL_ACTUEL, "echeance_renouvellement": "2027-06-30"})
+    ligne = _par_champ(lignes)["echeance_renouvellement"]
+    assert ligne["valeur"] == "2027-06-30" and ligne["avant"] == "2027-06-30"
+    assert ligne["ignoree"] is True and ligne["propose"] == "2031-01-01"
+    assert ligne["motif"] == r.FIGES["assets.modifier"]["echeance_renouvellement"]
+
+
+def test_echeance_identique_ou_absente_n_est_pas_signalee():
+    for propose in ("2027-06-30", None):
+        contenu = {"id_externe": "A1", "type": "PC", "echeance_renouvellement": propose}
+        ligne = _par_champ(r.recapitulatif("assets.modifier", contenu,
+                                           avant={**MATERIEL_ACTUEL, "echeance_renouvellement": "2027-06-30"}))[
+            "echeance_renouvellement"]
+        assert ligne["valeur"] == "2027-06-30" and "ignoree" not in ligne and "motif" not in ligne
+
+
+def test_echeance_d_une_creation_reste_ecrite():
+    ligne = _par_champ(r.recapitulatif("assets.creer", {"id_externe": "A1", "type": "PC",
+                                                        "echeance_renouvellement": "2028-01-01"}))["echeance_renouvellement"]
+    assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne

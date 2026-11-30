@@ -1,6 +1,243 @@
 {
   "components": {
     "schemas": {
+      "AccesEcritOut": {
+        "properties": {
+          "acces": {
+            "title": "Acces",
+            "type": "boolean"
+          },
+          "acces_precedent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Acces avant l'ecriture, null si aucun n'etait enregistre",
+            "title": "Acces Precedent"
+          },
+          "application_id": {
+            "title": "Application Id",
+            "type": "integer"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une ecriture : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant Kikan de l'acces, null en simulation d'une creation",
+            "title": "Id"
+          },
+          "id_externe": {
+            "description": "id_externe du salarie",
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "resultat": {
+            "description": "Une ligne par salarie et par application : cree (aucune), modifie, inchange (meme acces et meme note, rien n'est ecrit)",
+            "enum": [
+              "cree",
+              "modifie",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "application_id",
+          "acces",
+          "note",
+          "acces_precedent"
+        ],
+        "title": "AccesEcritOut",
+        "type": "object"
+      },
+      "AccesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "acces": {
+            "default": true,
+            "description": "false : enregistre l'acces comme refuse ou retire (la ligne reste)",
+            "title": "Acces",
+            "type": "boolean"
+          },
+          "application_id": {
+            "description": "Identifiant Kikan d'une application du perimetre (GET /v1/applications)",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Application Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Niveau ou precision (ex. profil, droits) ; null efface la note. Jamais de mot de passe",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "application_id"
+        ],
+        "title": "AccesIn",
+        "type": "object"
+      },
+      "AccesOut": {
+        "properties": {
+          "acces": {
+            "description": "true : accorde ; false : enregistre comme refuse ou retire (la ligne reste)",
+            "title": "Acces",
+            "type": "boolean"
+          },
+          "application_active": {
+            "title": "Application Active",
+            "type": "boolean"
+          },
+          "application_id": {
+            "title": "Application Id",
+            "type": "integer"
+          },
+          "application_nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Nom"
+          },
+          "date_maj": {
+            "description": "UTC, derniere modification de l'acces",
+            "format": "date-time",
+            "title": "Date Maj",
+            "type": "string"
+          },
+          "id": {
+            "description": "Identifiant Kikan de l'acces (DELETE /v1/acces-applicatifs/{id})",
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Niveau ou precision saisi par le RH ou l'informatique (texte libre)",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "id",
+          "application_id",
+          "application_nom",
+          "application_active",
+          "acces",
+          "note",
+          "date_maj"
+        ],
+        "title": "AccesOut",
+        "type": "object"
+      },
+      "ApplicationOut": {
+        "properties": {
+          "actif": {
+            "description": "false : application desactivee (ses acces restent listes)",
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null : application du catalogue commun",
+            "title": "Entite Code"
+          },
+          "id": {
+            "description": "Identifiant Kikan de l'application (a envoyer dans POST /v1/users/{id_externe}/applications)",
+            "title": "Id",
+            "type": "integer"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "description",
+          "entite_code",
+          "actif"
+        ],
+        "title": "ApplicationOut",
+        "type": "object"
+      },
       "ArriveeIn": {
         "additionalProperties": false,
         "properties": {
@@ -261,6 +498,7 @@
                 "type": "null"
               }
             ],
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -496,6 +734,7 @@
                 "type": "null"
               }
             ],
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -1174,7 +1413,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter",
             "title": "Operation",
             "type": "string"
           },
@@ -1205,6 +1444,24 @@
       },
       "ConfirmationStatutOut": {
         "properties": {
+          "effet": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cree",
+                  "modifie",
+                  "lie",
+                  "supprime"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Validee seulement : ce que Kikan a ecrit (supprime : retrait d'un acces applicatif). Contrat 1.12.0",
+            "title": "Effet"
+          },
           "expire_le": {
             "format": "date-time",
             "title": "Expire Le",
@@ -1227,7 +1484,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter",
             "title": "Operation",
             "type": "string"
           },
@@ -1257,7 +1514,7 @@
                 "type": "null"
               }
             ],
-            "description": "Validee seulement : resultat de l'ecriture",
+            "description": "Validee seulement : resultat de l'ecriture ; null aussi pour un effet hors de ces valeurs (retrait : voir effet)",
             "title": "Resultat"
           },
           "statut": {
@@ -2826,6 +3083,95 @@
         "title": "RemiseOut",
         "type": "object"
       },
+      "ReportEcheanceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "echeance": {
+            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de 5 ans ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
+            "format": "date",
+            "title": "Echeance",
+            "type": "string"
+          },
+          "motif": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)",
+            "title": "Motif"
+          }
+        },
+        "required": [
+          "echeance"
+        ],
+        "title": "ReportEcheanceIn",
+        "type": "object"
+      },
+      "ReportEcheanceOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"
+          },
+          "echeance": {
+            "format": "date",
+            "title": "Echeance",
+            "type": "string"
+          },
+          "echeance_precedente": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance Precedente"
+          },
+          "id": {
+            "description": "Identifiant Kikan du materiel",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "echeance_precedente",
+          "echeance"
+        ],
+        "title": "ReportEcheanceOut",
+        "type": "object"
+      },
       "ResultatElement": {
         "properties": {
           "champs_ignores": {
@@ -2908,6 +3254,66 @@
           "id"
         ],
         "title": "ResultatElement",
+        "type": "object"
+      },
+      "RetraitAccesOut": {
+        "properties": {
+          "acces": {
+            "description": "Etat de l'acces avant son retrait",
+            "title": "Acces",
+            "type": "boolean"
+          },
+          "application_id": {
+            "title": "Application Id",
+            "type": "integer"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "description": "Identifiant Kikan de l'acces retire",
+            "title": "Id",
+            "type": "integer"
+          },
+          "resultat": {
+            "const": "supprime",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "salarie_id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "id_externe du salarie pour ce jeton, null s'il n'est pas lie",
+            "title": "Salarie Id Externe"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "salarie_id_externe",
+          "application_id",
+          "acces"
+        ],
+        "title": "RetraitAccesOut",
         "type": "object"
       },
       "StatutBesoinIn": {
@@ -4120,10 +4526,433 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.11.0"
+    "version": "1.12.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/acces-applicatifs/{acces_id}": {
+      "delete": {
+        "description": "Quel que soit le statut du salarie (un depart se termine par le retrait de ses acces). RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "operationId": "retirer_acces_v1_v1_acces_applicatifs__acces_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "acces_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Acces Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetraitAccesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil, ou personne ni RH ni informatique"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retirer un acces applicatif (la ligne est supprimee)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "applications_ecriture"
+      }
+    },
+    "/v1/applications": {
+      "get": {
+        "description": "Catalogue commun et applications des entites du perimetre, actives ou non. Ordre : nom.",
+        "operationId": "list_applications_v1_v1_applications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "true : actives seulement ; false : desactivees",
+            "in": "query",
+            "name": "actif",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true : actives seulement ; false : desactivees",
+              "title": "Actif"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationOut"
+                  },
+                  "title": "Response List Applications V1 V1 Applications Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Catalogue des applications du perimetre (pagine)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "applications_lecture"
+      }
+    },
+    "/v1/applications/{application_id}": {
+      "get": {
+        "operationId": "get_application_v1_v1_applications__application_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Application Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire une application du catalogue",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "applications_lecture"
+      }
+    },
     "/v1/arrivees": {
       "post": {
         "description": "Idempotent par id_externe : renvoyer la meme arrivee repond inchange sans rien ecrire. Une personne deja connue n'est jamais liee ici (matricule ou e-mail pris : 409 ; meme nom et prenom dans le perimetre : 409 sauf homonyme = creer). Jeton assistant : ?dry_run=true seulement, puis confirmation.",
@@ -4400,6 +5229,7 @@
     },
     "/v1/assets/_batch": {
       "post": {
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_assets_v1_assets__batch_post",
         "parameters": [
           {
@@ -4528,6 +5358,7 @@
     },
     "/v1/assets/{id_externe}": {
       "put": {
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_asset_v1_assets__id_externe__put",
         "parameters": [
           {
@@ -4657,6 +5488,165 @@
           }
         },
         "summary": "Creer ou mettre a jour un materiel (idempotent par id_externe)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "assets_ecriture"
+      }
+    },
+    "/v1/assets/{id_externe}/report-echeance": {
+      "post": {
+        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "operationId": "reporter_echeance_v1_v1_assets__id_externe__report_echeance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportEcheanceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportEcheanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil, ou personne qui n'est pas de l'informatique"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Echeance passee ou au-dela de 5 ans, ou donnees invalides"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reporter (ou avancer) l'echeance de renouvellement d'un materiel",
         "tags": [
           "api-v1"
         ],
@@ -8432,6 +9422,296 @@
           "api-v1"
         ],
         "x-kikan-droit": "users_ecriture"
+      }
+    },
+    "/v1/users/{id_externe}/applications": {
+      "get": {
+        "description": "Ni le compte qui a attribue l'acces, ni d'autre donnee du salarie. Chaque lecture est tracee.",
+        "operationId": "list_acces_v1_v1_users__id_externe__applications_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccesOut"
+                  },
+                  "title": "Response List Acces V1 V1 Users  Id Externe  Applications Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Acces applicatifs d'un salarie (accordes, refuses ou retires)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "applications_lecture"
+      },
+      "post": {
+        "description": "Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : inchange. Salarie sorti : aucun acces accorde (409, comme a l'ecran) ; l'enregistrer comme refuse reste permis. RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "operationId": "attribuer_acces_v1_v1_users__id_externe__applications_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccesEcritOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil, ou personne ni RH ni informatique"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee) (salarie ou application)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Salarie sorti : aucun acces ne peut lui etre accorde"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Accorder, modifier ou enregistrer comme refuse l'acces d'un salarie a une application",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "applications_ecriture"
       }
     },
     "/v1/users/{id_externe}/arrivee": {

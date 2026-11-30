@@ -78,7 +78,7 @@ import io
 import re
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw
@@ -87,6 +87,7 @@ from pypdf import PdfReader
 # Jour de l'organisation (comme le serveur, qui compte les remises a l'heure locale) : date.today() du conteneur est en UTC
 # et differe de la date de Paris apres minuit, ce qui faisait echouer ce test entre 23 h et minuit UTC.
 TODAY = datetime.now(ZoneInfo(os.environ.get("KIKAN_TIMEZONE", "").strip() or "Europe/Paris")).date()
+ECHEANCE_P2 = str(TODAY + timedelta(days=3 * 365))   # dans l'horizon de report (5 ans au plus, echeance_regles)
 NOM_RE = re.compile(r"^\d{4}_\d{2}_\d{2}_[A-Z0-9-]+_[A-Z0-9-]+_[A-Z]{3}_\d{3}(-\d+)?\.pdf$")
 
 
@@ -283,7 +284,7 @@ show("type de document inconnu : 422", s == 422, s)
 
 print("== Echange total : S1 remis en stock, P2 rendu, remplaces par N2 et N3 ==")
 s, rep = j("POST", "/renouvellements/%d/reporter" % S1["id"], {"nouvelle": TODAY.isoformat(), "motif": "ZZEC avant echange"})
-show("S1 et P2 portent une echeance avant l'echange", s == 200 and j("POST", "/renouvellements/%d/reporter" % P2["id"], {"nouvelle": "2099-02-01"})[0] == 200, rep)
+show("S1 et P2 portent une echeance avant l'echange", s == 200 and j("POST", "/renouvellements/%d/reporter" % P2["id"], {"nouvelle": ECHEANCE_P2})[0] == 200, rep)
 s, sig2 = echange(U1, [N2, N3], [(S1, "stock"), (P2, "rendu")])
 show("2e echange accepte", s == 201, sig2)
 AE2 = sig2["assignment_id"]
@@ -296,7 +297,7 @@ show("le 2e echange liste ses deux retours", {(r["id"], r["destination"]) for r 
 s, st = j("GET", "/assets?statut=stock")
 show("S1 remis en stock est de nouveau disponible", S1["id"] in {a["id"] for a in st})
 show("S1 remis en stock perd son echeance (plus a renouveler)", j("GET", "/assets/%d" % S1["id"])[1]["echeance_renouvellement"] is None)
-show("P2 rendu garde son echeance (il sort deja des listes par son statut)", j("GET", "/assets/%d" % P2["id"])[1]["echeance_renouvellement"] == "2099-02-01")
+show("P2 rendu garde son echeance (il sort deja des listes par son statut)", j("GET", "/assets/%d" % P2["id"])[1]["echeance_renouvellement"] == ECHEANCE_P2)
 s, lst = j("GET", "/renouvellements?horizon_mois=24")
 show("S1 (echeance du jour avant l'echange) n'apparait plus dans la page Renouvellements", s == 200 and S1["id"] not in {x["id"] for x in (lst if isinstance(lst, list) else lst.get("items", []))}, s)
 

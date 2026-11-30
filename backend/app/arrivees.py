@@ -33,6 +33,7 @@ from .catalogs import canonical_service, nom_actif
 from .confirmation_regles import empreinte_etat
 from .docname import acronyme_defaut, jour_local, normaliser_acronyme
 from .models import Account, EmployeeStatus, Entite, ExternalLink, Service, User, utcnow
+from .resultats import CREE, INCHANGE, MODIFIE
 from .scope import Scope
 
 INTROUVABLE = "Salarié introuvable"
@@ -164,7 +165,7 @@ def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, s
         user = session.get(User, lien.kikan_id)
         if user is None or not scope.allows(user.entite_id):
             raise Refus(409, ID_EXTERNE_PRIS)
-        return {"resultat": "inchange", "id": user.id, "statut": user.statut.value, "besoins": []}
+        return {"resultat": INCHANGE, "id": user.id, "statut": user.statut.value, "besoins": []}
     nom, prenom = integration.clean(item.get("nom")), integration.clean(item.get("prenom"))
     if not nom or not prenom:
         raise Refus(422, NOM_REQUIS)
@@ -194,7 +195,7 @@ def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, s
                                    cree_par=acteur)
              for b in besoins]
     session.flush()
-    resultat = {"resultat": "cree", "id": user.id, "statut": statut.value, "besoins": [b.id for b in crees],
+    resultat = {"resultat": CREE, "id": user.id, "statut": statut.value, "besoins": [b.id for b in crees],
                 "etat": etat_arrivee(statut)}
     if ignores:
         resultat["champs_ignores"] = ignores
@@ -265,7 +266,7 @@ def corriger_salarie(session: Session, systeme: str, scope: Scope, ext: str, cha
         user.maj_le = utcnow()
         session.add(user)
         session.flush()
-    resultat = {"resultat": "modifie" if changes else "inchange", "id": user.id,
+    resultat = {"resultat": MODIFIE if changes else INCHANGE, "id": user.id,
                 "champs": ["entite_code" if c == "entite_id" else c for c in changes], "etat": etat}
     if ignores:
         resultat["champs_ignores"] = ignores

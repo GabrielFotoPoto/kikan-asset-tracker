@@ -35,7 +35,7 @@ const DROITS_SERVEUR = [
   "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
   "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
   "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
-  "remises_lecture", "remises_ecriture", "documents_lecture",
+  "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
 ];
 
 describe("jetons", () => {
@@ -48,7 +48,8 @@ describe("jetons", () => {
   it("DROITS_PAR_DEFAUT : lecture des referentiels cochee, droits sensibles non coches", () => {
     assert.ok(DROITS_PAR_DEFAUT.includes("referentiels_lecture"));
     for (const sensible of ["tickets_lecture", "tickets_interne", "users_ecriture", "arrivees_ecriture", "users_correction",
-      "besoins_ecriture", "besoins_statut", "depart_ecriture", "remises_lecture", "remises_ecriture", "documents_lecture"]) {
+      "besoins_ecriture", "besoins_statut", "depart_ecriture", "remises_lecture", "remises_ecriture", "documents_lecture",
+      "applications_lecture", "applications_ecriture"]) {
       assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
     }
     for (const d of DROITS_PAR_DEFAUT) assert.ok(DROITS_SERVEUR.includes(d));
@@ -110,6 +111,9 @@ describe("usage des jetons (lot 0c)", () => {
     assert.equal(libelleDroit("depart_ecriture", "Déclarer les départs", "outil"), "Déclarer les départs");
     assert.equal(libelleDroit("remises_ecriture", "Créer des remises", "assistant"), "Créer des remises (sous validation humaine)");
     assert.equal(libelleDroit("documents_lecture", "Lire les documents signés", "assistant"), "Lire les documents signés");
+    assert.equal(libelleDroit("applications_ecriture", "Gérer les accès applicatifs", "assistant"),
+      "Gérer les accès applicatifs (sous validation humaine)");
+    assert.equal(libelleDroit("applications_lecture", "Lire les accès applicatifs", "assistant"), "Lire les accès applicatifs");
     assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
   });
   it("roles delegants lisibles", () => {

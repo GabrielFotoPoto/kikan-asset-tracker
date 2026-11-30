@@ -34,14 +34,14 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, integration, mailer, postes,
-               remise_api)
+from . import (acces_api, arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, echeance_api, resultats,
+               integration, mailer, postes, remise_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
-from .models import (Account, ApiDelegation, ApiToken, Asset, AssetType, Assignment, Besoin, Confirmation, Entite, RevokedToken,
-                     Service, User, utcnow)
+from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, Confirmation, Entite,
+                     RevokedToken, Service, User, UserApplication, utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -60,9 +60,11 @@ MESSAGES = {
     "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
 }
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin", "statuts": "besoin",
-         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise"}
+         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
+         "retraits_acces": "acces_applicatif", "echeances": "asset"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
-          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment}
+          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
+          "retraits_acces": UserApplication, "echeances": Asset}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -251,7 +253,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
                      "identifiant_interne": 100, "notes": 500, "entite_code": 100},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
           "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
-          "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {}}
+          "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {},
+          "acces": {"salarie_id_externe": 100, "note": 200}, "retraits_acces": {}, "echeances": {"id_externe": 100, "motif": 200}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -362,8 +365,10 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     if etat_attendu is not None:
         contenu = {**contenu, ETAT_ATTENDU: etat_attendu}
     cible = regles.cible_de(genre, contenu)
+    if resultat_simule not in regles.RESULTATS_ECRITS:   # jamais une confirmation que le contrat ne saurait relire
+        raise ValueError(f"resultat hors du contrat /v1 : {resultat_simule}")
     operation = regles.operation_de(genre, resultat_simule)
-    objet_id = None if resultat_simule == "cree" else objet_id
+    objet_id = None if resultat_simule == resultats.CREE else objet_id
     # Verrou du compte : le plafond est compte sans course entre deux simulations simultanees, et une revocation concurrente
     # passe avant ou apres, jamais au milieu.
     account = session.exec(select(Account).where(Account.id == account.id).with_for_update()
@@ -479,7 +484,7 @@ def _materiel_lu(session: Session, genre: str, contenu: dict, portee) -> str | N
     lignes = []
     for asset_id in contenu.get("materiel_ids") or []:
         asset = session.get(Asset, asset_id)
-        if asset is None or (genre == "remises" and not portee.allows(asset.entite_id)):
+        if asset is None or (genre in ("remises", "echeances") and not portee.allows(asset.entite_id)):
             lignes.append(f"{asset_id} : introuvable")
             continue
         nom = " ".join(v for v in (asset.type, asset.marque, asset.modele) if v)
@@ -497,13 +502,25 @@ def _besoins_lus(session: Session, contenu: dict, user: User) -> str | None:
     return " ; ".join(lignes) or None
 
 
+def _application_lue(session: Session, application_id, portee) -> str | None:
+    """Nom de l'application visee, relu dans le perimetre de la personne ; introuvable sinon."""
+    application = session.get(Application, application_id) if application_id else None
+    if application is None or (application.entite_id is not None and not portee.allows(application.entite_id)):
+        return "introuvable"
+    return application.nom + ("" if application.actif else " (désactivée)")
+
+
 def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
-    """Carte d'un besoin, d'un depart ou d'une remise : le salarie (et, selon l'operation, le besoin vise, le materiel, les
-    besoins soldes), relus dans le perimetre du compte ; salarie null hors perimetre ou introuvable (le clic sera refuse).
-    None pour les autres operations."""
+    """Carte d'un besoin, d'un depart, d'une remise, d'un acces applicatif ou d'un report d'echeance : le salarie (et, selon
+    l'operation, le besoin vise, le materiel, les besoins soldes, l'application), ou le materiel seul, relus dans le perimetre
+    du compte ; salarie null hors perimetre ou introuvable (le clic sera refuse). None pour les autres operations."""
     genre = regles.genre_de(conf.operation)
     if genre not in regles.GENRES_CONTEXTE:
         return None
+    if genre == "echeances":   # le materiel que la simulation a designe
+        return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
+                                         compute_scope(session, account))}
+    acces = session.get(UserApplication, conf.objet_id) if genre == "retraits_acces" and conf.objet_id else None
     besoin = session.get(Besoin, conf.objet_id) if genre == "statuts" and conf.objet_id else None
     if genre in regles.GENRES_DEPART:   # la fiche que la simulation a designee (un lien refait depuis : clic refuse)
         user = session.get(User, conf.objet_id) if conf.objet_id else None
@@ -512,6 +529,8 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         user = session.get(User, remise.user_id) if remise else None
     elif genre == "statuts":
         user = session.get(User, besoin.user_id) if besoin else None
+    elif genre == "retraits_acces":   # le salarie de l'acces vise
+        user = session.get(User, acces.user_id) if acces else None
     else:
         ext = (conf.contenu or {}).get("salarie_id_externe")
         lien = integration.get_link(session, _systeme(token, conf), "user", ext) if token is not None and ext else None
@@ -522,6 +541,9 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     if genre in regles.GENRES_REMISE:
         contexte["materiel"] = _materiel_lu(session, genre, conf.contenu or {}, compute_scope(session, account))
         contexte["besoins"] = _besoins_lus(session, conf.contenu or {}, user)
+    if genre in regles.GENRES_ACCES:
+        contexte["application"] = _application_lue(session, (conf.contenu or {}).get("application_id"),
+                                                   compute_scope(session, account))
     if besoin is not None:
         contexte.update(besoin=regles.ligne_besoin({
             "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
@@ -580,7 +602,8 @@ def vue_assistant(session: Session, conf_id: str, token: ApiToken, delegation: A
     _a_jour(session, conf)
     validee = conf.statut == "validee"
     return {"id": conf.id, "operation": conf.operation, "statut": conf.statut, "motif": conf.motif, "expire_le": conf.expire_le,
-            "resultat": conf.resultat if validee else None, "reference": conf.reference if validee else None}
+            **(resultats.relu(conf.resultat) if validee else resultats.relu(None)),
+            "reference": conf.reference if validee else None}
 
 
 # --- Clic de la personne ---
@@ -603,11 +626,11 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
 
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
-    changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution suivent les regles du
-    role de la personne, relu au moment du clic."""
+    changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif
+    et un report d'echeance suivent les regles du role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
-    from .routers.api_v1 import (ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, NonRestitutionIn, RemiseIn,
-                                 StatutBesoinIn, UserIn)
+    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, NonRestitutionIn,
+                                 RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     contenu.pop(ETAT_ATTENDU, None)
@@ -630,6 +653,16 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "non_restitutions":
         item = NonRestitutionIn.model_validate({c: contenu.get(c) for c in NonRestitutionIn.model_fields}).model_dump()
         return remise_api.constater(session, portee, int(contenu["remise_id"]), item, profil=_role(account))
+    if genre == "acces":
+        item = AccesIn.model_validate({c: contenu.get(c) for c in AccesIn.model_fields}).model_dump()
+        return acces_api.attribuer(session, systeme, portee, contenu["salarie_id_externe"], item, profil=_role(account),
+                                   acteur=acteur)
+    if genre == "retraits_acces":
+        return acces_api.retirer(session, systeme, portee, int(contenu["acces_id"]), profil=_role(account))
+    if genre == "echeances":
+        item = ReportEcheanceIn.model_validate({c: contenu.get(c) for c in ReportEcheanceIn.model_fields}).model_dump()
+        return echeance_api.reporter(session, systeme, portee, contenu["id_externe"], item, profil=_role(account),
+                                     acteur=acteur)
     if genre == "arrivees":
         item = ArriveeIn.model_validate(contenu).model_dump()
         return arrivees.creer_arrivee(session, systeme, portee, item, strict=True, acteur=f"api:{token.nom}")
@@ -662,7 +695,7 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
-        return {"resultat": "refuse", "id": None}
+        return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
                                        etat_attendu=(conf.contenu or {}).get(ETAT_ATTENDU), etat_reel=resultat.get("etat"))
@@ -700,7 +733,8 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     session.commit()
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     audit(acteur, regles.action_clic(genre), target=f"{OBJET[genre]}s/{conf.reference}", ip=clic.ip, confirme_par=account.username,
-          detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}")
+          detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}, "
+                 f"delegation {conf.delegation_id}")
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,

@@ -140,6 +140,19 @@ def cliquer(conf, compte):
         if conf else (0, None)
 
 
+def statut_lu(conf, bearer, delegation):
+    """Statut relu par l'assistant qui a propose la confirmation : (statut HTTP, corps de GET /v1/confirmations/{id})."""
+    return call("GET", f"/v1/confirmations/{conf['id']}", bearer=bearer, delegation=delegation) if conf else (0, None)
+
+
+def relecture_validee(conf, bearer, delegation, resultat):
+    """Non-regression : apres un clic reussi, la relecture repondait 500 si le resultat sortait du modele de reponse."""
+    s, r = statut_lu(conf, bearer, delegation)
+    show(f"relecture /v1 apres validation ({(conf or {}).get('operation')}) : 200, validee, {resultat}", s == 200
+         and isinstance(r, dict) and r.get("statut") == "validee" and r.get("resultat") == resultat and r.get("effet") == resultat
+         and r.get("reference") is not None, (s, r))
+
+
 def refuser(conf, compte):
     if conf:
         call("POST", f"/confirmations/{conf['id']}/refuser", {}, cookie=JWT[compte])
@@ -402,6 +415,7 @@ lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("audit a deux identites (jeton et compte qui a clique), sans nom", [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_depart", f"users/{ID['zzde-a2']}", "sec_de_rh")] and "FICTIF" not in " ".join(a.detail or "" for a in lignes),
      [(a.action, a.target, a.confirme_par, a.detail) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL, "modifie")
 
 print("== Situation changee entre la carte et le clic ==")
 s1, R = declarer("zzde-a2", SORTIE_2, token=ASSIST, dry=True, delegation=DEL)
@@ -449,6 +463,7 @@ show("clic : salarie sorti", s == 200 and RECU["statut"] == "validee" and statut
 lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("audit du clic : api_depart_cloture, confirme par la personne", [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_depart_cloture", f"users/{ID['zzde-a2']}", "sec_de_rh")], [(a.action, a.target, a.confirme_par) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL, "modifie")
 s, r = declarer("zzde-a2", token=ASSIST, dry=True, delegation=DEL)
 show("apres la cloture : depart redeclare -> 409", s == 409 and r["detail"] == DEJA_SORTI, (s, r))
 
