@@ -447,6 +447,8 @@ def _refuser_assistant_hors_simulation(auth: ApiAuth, dry_run: bool) -> None:
 def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run: bool) -> dict:
     _refuser_assistant_hors_simulation(auth, dry_run)
     fn = integration.upsert_asset if kind == "asset" else integration.upsert_user
+    if kind == "user":
+        integration.verrouiller_identifiants(session, items)   # tout le lot d'abord, dans l'ordre : ni doublon ni interblocage
     results = []
     for item in items:
         try:

@@ -22,6 +22,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlmodel import Session, select
+from starlette.concurrency import run_in_threadpool
 
 from ..audit import audit
 from ..auth import get_current_account, require_roles, writer_guard
@@ -29,7 +30,7 @@ from ..csv_io import ecrire_csv
 from ..asset_catalog import AssetCatalog
 from ..catalogs import canonical_service, canonical_type
 from ..db import get_session
-from .. import import_undo, xlsx_io
+from .. import import_undo, integration, xlsx_io
 from ..hierarchie_entites import motif_parent_invalide
 from ..importer import aligner_entetes, as_bool, as_date, as_str, read_csv, refus_creation_entite, refus_entite
 from ..models import (
@@ -88,7 +89,7 @@ SPECS: dict[str, dict] = {
     },
     "utilisateurs": {
         "ordre": 3, "titre": "Salariés",
-        "description": "Les salariés. Un salarié dont le matricule existe déjà est ignoré. Les entités doivent exister.",
+        "description": "Les salariés. Un salarié dont le matricule ou l'e-mail existe déjà est ignoré. Les entités doivent exister.",
         "colonnes": [
             col("matricule", False, "Matricule unique (recommandé : sert de lien avec les autres fichiers)"),
             col("nom", True, "Nom"),
@@ -288,8 +289,14 @@ def _import_applications(rows, session, rep, scope):
 
 
 def _import_utilisateurs(rows, session, rep, scope):
+    integration.verrouiller_identifiants(session, rows)   # avant de lire les valeurs deja prises
     emap = _entite_map(session)
-    existing_mat = {u.matricule for u in session.exec(select(User)).all() if u.matricule}
+    existing_mat, existing_email = set(), set()
+    for mat, email in session.exec(select(User.matricule, User.email)).all():
+        if mat:
+            existing_mat.add(mat)
+        if email:
+            existing_email.add(email.lower())
     for i, row in enumerate(rows, start=2):
         rep.total += 1
         if _formula_row(rep, i, row):
@@ -301,6 +308,10 @@ def _import_utilisateurs(rows, session, rep, scope):
         matricule = as_str(row.get("matricule"))
         if matricule and matricule in existing_mat:
             rep.skip(i, f"matricule déjà présent : {matricule}")
+            continue
+        email = as_str(row.get("email"))
+        if email and email.lower() in existing_email:
+            rep.skip(i, f"e-mail déjà présent : {email}")
             continue
         ok, entite_id = _entite_ligne(rep, i, row, emap, scope)
         if not ok:
@@ -316,10 +327,12 @@ def _import_utilisateurs(rows, session, rep, scope):
             rep.error(i, "date_arrivee invalide (attendu AAAA-MM-JJ)")
             continue
         session.add(User(matricule=matricule, nom=nom, prenom=prenom, entite_id=entite_id,
-                         email=as_str(row.get("email")), service=canonical_service(session, as_str(row.get("service"))),
+                         email=email, service=canonical_service(session, as_str(row.get("service"))),
                          statut=statut, date_arrivee=date_arr))
         if matricule:
             existing_mat.add(matricule)
+        if email:
+            existing_email.add(email.lower())
         rep.imported += 1
         rep.created(i, f"{prenom} {nom}" + (f" ({matricule})" if matricule else ""))
 
@@ -519,6 +532,13 @@ async def import_csv(
     raw = await file.read(MAX_IMPORT_BYTES + 1)
     if len(raw) > MAX_IMPORT_BYTES:
         raise HTTPException(413, f"Fichier trop volumineux (maximum {MAX_IMPORT_BYTES // 1024 // 1024} Mo)")
+    # Lecture et ecritures dans un fil, comme une route synchrone : attendre un verrou (unicite des salaries) dans la boucle
+    # d'evenements figerait toute l'API, y compris la requete qui tient ce verrou.
+    return await run_in_threadpool(_importer, kind, raw, dry_run, strict, attendu, session, account, scope)
+
+
+def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str | None, session: Session, account: Account,
+              scope: Scope) -> dict:
     digest = hashlib.sha256(raw).hexdigest()
     if attendu and attendu != digest:
         raise HTTPException(409, "Le fichier a changé depuis la simulation : relancez la simulation.")

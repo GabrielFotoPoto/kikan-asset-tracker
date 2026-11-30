@@ -131,10 +131,12 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
   d'unicité (`PATCH /v1/users`), même réponse que la valeur soit libre ou prise. Les `id_externe`, eux, sont propres à chaque
   personne qui délègue et ne révèlent plus rien.
 - **Unicité de l'e-mail d'un salarié** : le matricule a un index unique en base (sans casse) ; l'e-mail n'en a pas, car des
-  doublons anciens peuvent exister. L'arrivée et la correction par `/v1` (et leur clic de confirmation) font passer l'une après
-  l'autre deux écritures du même e-mail ou du même matricule (verrou consultatif de transaction, `integration.verrouiller_identifiants`)
-  et la seconde reçoit `409`. L'interface, les imports (CSV, GLPI) et `PUT /v1/users` ne prennent pas encore ce verrou : une
-  course reste possible entre eux. Prévu plus tard : un index unique sur `lower(email)`, après avoir traité les doublons existants,
+  doublons anciens peuvent exister. Toute écriture d'un e-mail ou d'un matricule de salarié (écran, imports CSV et GLPI,
+  `PUT /v1/users`, lot `/v1`, arrivée et correction `/v1`, clic de confirmation) prend d'abord le même verrou consultatif de
+  transaction (`integration.verrouiller_identifiants`, une fois pour tout le lot, dans un ordre fixe : pas d'interblocage), puis
+  vérifie que la valeur est libre : deux écritures simultanées passent l'une après l'autre et la seconde est refusée, ignorée ou
+  liée à la fiche existante. Un e-mail inchangé n'est pas contrôlé (un doublon ancien reste modifiable). Une écriture faite
+  hors de l'application (SQL direct, restauration) n'est pas couverte. Prévu plus tard : un index unique sur `lower(email)`, après avoir traité les doublons existants,
   repérés par `SELECT lower(email), count(*), array_agg(id) FROM users WHERE email IS NOT NULL AND email <> '' GROUP BY lower(email)
   HAVING count(*) > 1;`.
 - **Double clic et appels simultanés** : remise, signature et restitution verrouillent les lignes concernées (`SELECT ... FOR UPDATE`) ; le second appel

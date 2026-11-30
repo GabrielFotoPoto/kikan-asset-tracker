@@ -532,6 +532,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, portee) -> di
         champs = CorrectionIn.model_validate(contenu).model_dump(exclude_unset=True)
         return arrivees.corriger_salarie(session, systeme, portee, ext, champs, strict=True)
     item = (UserIn if genre == "users" else AssetIn).model_validate(contenu).model_dump()
+    if genre == "users":
+        integration.verrouiller_identifiants(session, [item])
     ecrire = integration.upsert_user if genre == "users" else integration.upsert_asset
     return ecrire(session, systeme, portee, item, strict=True)
 

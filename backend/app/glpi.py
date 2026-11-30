@@ -398,6 +398,7 @@ def _asset_item(cfg: GlpiConfig, it: dict, entite_kikan: int | None) -> dict | N
 
 def import_apply(session: Session, cfg: GlpiConfig, snap: Snapshot, actifs: list[dict], salaries: list[dict]) -> dict:
     results: list[dict] = []
+    integration.verrouiller_identifiants(session, [snap.users.get(sel.get("externe_id")) or {} for sel in salaries])
     for sel in salaries:
         u = snap.users.get(sel.get("externe_id"))
         if u is None:
