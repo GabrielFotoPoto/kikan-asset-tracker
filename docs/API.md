@@ -12,7 +12,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
   d'origine** (identifiant court, ex. `inventaire`), des **droits** (`assets_lecture`, `assets_ecriture`, `users_lecture`,
   `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`, `referentiels_lecture`, `postes_demande`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
   (730 jours au plus). Il est affiché **une seule fois** ; Kikan n'en conserve que l'empreinte SHA-256. Il est révocable à tout moment.
-  `tickets_lecture` est un droit sensible (accès aux textes libres des tickets du périmètre) ; les tickets de sécurité (`signale` ou `incident`) ne renvoient toutefois jamais leur texte libre ni leur dossier `ticket_security_details`.
+  `tickets_lecture` est un droit sensible (accès aux textes libres des tickets du périmètre) ; sur les routes génériques `/v1/tickets*`, les tickets de sécurité (`signale` ou `incident`) ne renvoient toutefois jamais leur texte libre ni leur dossier `ticket_security_details` (qui relève des droits dédiés `tickets_securite_lecture` et `tickets_securite_ecriture`).
 - **Un jeton n'ouvre que `/api/v1`.** Les pages de l'application, les comptes, les documents signés et les paramètres lui sont
   fermés ; inversement, un jeton de session n'est pas accepté ici.
 - **Idempotence** : chaque élément porte un `id_externe` (son identifiant dans le système d'origine). Renvoyer le même élément
@@ -101,6 +101,9 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/tickets/{reference}/commentaires` | `tickets_ecriture` (+ `tickets_interne`) | Ajoute un commentaire public ou une note interne (`interne: true`) |
 | `GET /v1/tickets/{reference}/pieces-jointes` | `tickets_lecture` | Liste les pièces jointes (vide pour les tickets `signale`/`incident`) |
 | `POST /v1/tickets/{reference}/pieces-jointes` | `tickets_ecriture` | Dépose une pièce jointe (mêmes contrôles et quotas que l'interface) |
+| `GET /v1/tickets/{reference}/securite` | `tickets_securite_lecture` | Dossier d'investigation sécurité d'un ticket du périmètre (informatique, minimisé sans identifiant de compte, lecture tracée ; contrat `1.17.0`, lot 1c) |
+| `POST /v1/tickets/{reference}/securite/niveau` | `tickets_securite_ecriture` | Qualifie ou escalade le niveau de sécurité d'un ticket du périmètre (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
+| `PUT /v1/tickets/{reference}/securite` | `tickets_securite_ecriture` | Met à jour le dossier d'investigation sécurité d'un ticket `signale` ou `incident` (informatique, jeton assistant sous confirmation prouvée 0c ; `403` pour un jeton outil) |
 | `GET /v1/materiel/catalogue/marques` | `assets_lecture` | Marques distinctes du matériel visible dans le périmètre (contrat `1.13.0`, lot 1a) |
 | `GET /v1/materiel/catalogue/modeles?marque=` | `assets_lecture` | Modèles distincts du matériel visible dans le périmètre |
 | `POST /v1/applications`, `PUT /v1/applications/{application_id}` | `parametrage_ecriture` | Crée ou modifie une application du catalogue (informatique, portée globale, assistant sous validation humaine) |
@@ -605,7 +608,7 @@ ni dans l'adresse, ni dans l'audit, ni dans la réponse de validation. Les fichi
 - **Demandeur par e-mail** : exige une fiche salarié active **unique** dans le périmètre (0 ou plusieurs fiches -> `422`).
 - **Commentaires (`POST /v1/tickets/{reference}/commentaires`)** : accepte `contenu` (4 000 car. max), `interne` (booléen, `false` par défaut, exige `tickets_interne` si `true`) et `auteur_type` (`"demandeur"` par défaut, ou `"it"`). Sur un commentaire public (`interne: false`), `auteur_type: "it"` notifie le salarié (si son e-mail est renseigné) et compte la première réponse (`premiere_reponse_le`, MTTA) ; `auteur_type: "demandeur"` notifie l'assigné IT (ou, si le ticket n'est pas assigné, tous les comptes `informatique` actifs disposant d'une adresse e-mail), ne compte pas la première réponse, et repasse automatiquement un ticket `en_attente` au statut `en_cours` (comme sur le portail salarié).
 - **Canal `email`** : marque automatiquement `demandeur_verifie = false` (expéditeur non vérifié ; voir [TICKETS-EMAIL.md](TICKETS-EMAIL.md)).
-- **Sécurité** : les tickets de niveau `signale` ou `incident` masquent systématiquement `titre`, `description`, `commentaires` et `pieces-jointes` (`texte_masque: true`). `ticket_security_details` n'est jamais exposé par `/v1`. Les routes d'écriture `POST /v1/tickets/{reference}/statut`, `POST /v1/tickets/{reference}/commentaires` et `POST /v1/tickets/{reference}/pieces-jointes` renvoient `403` sur un ticket `signale` ou `incident` (réservé à l'interface informatique).
+- **Sécurité (`GET /v1/tickets/{reference}/securite`, `POST /v1/tickets/{reference}/securite/niveau`, `PUT /v1/tickets/{reference}/securite`, contrat `1.17.0`, lot 1c)** : sur les routes génériques `/v1/tickets*`, les tickets de niveau `signale` ou `incident` masquent systématiquement `titre`, `description`, `commentaires` et `pieces-jointes` (`texte_masque: true`), et les écritures `POST /v1/tickets/{reference}/statut`, `POST /v1/tickets/{reference}/commentaires` et `POST /v1/tickets/{reference}/pieces-jointes` renvoient `403`. Le dossier d'investigation (`ticket_security_details`) et la qualification du niveau de sécurité sont accessibles uniquement via les 3 routes dédiées sous `/v1/tickets/{reference}/securite*`, avec les droits sensibles dédiés `tickets_securite_lecture` (lecture, rôle `informatique`, filtré par périmètre avec `404` hors périmètre, sortie minimisée sans `qualifie_par_account_id` ni `escalade_par_account_id`, chaque lecture tracée `api_ticket_securite_lecture`) et `tickets_securite_ecriture` (rôle `informatique`, réservé à un jeton **assistant** sous confirmation humaine prouvée 0c avec empreinte d'état sous verrou `SELECT ... FOR UPDATE` ; un jeton **outil** ou le rôle `rh` reçoit `403`, même en simulation).
 
 ### Champs d'un matériel
 
@@ -772,7 +775,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance ; **tous couverts** (contrats 1.8.0 à 1.12.0), retirés du fichier |
 | `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, postes, modèle PDF, habillage, chartes ; **couvert** (contrats 1.13.0 à 1.15.0), retiré du fichier |
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot |
-| `1c-tickets-securite` | dossier et qualification des tickets de sécurité |
+| `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès |

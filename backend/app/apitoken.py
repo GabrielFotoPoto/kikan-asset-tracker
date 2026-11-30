@@ -49,6 +49,7 @@ DROITS = (
     "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
+    "tickets_securite_lecture", "tickets_securite_ecriture",
 ) + tuple(sorted(DROITS_LECTURES))
 RATE_PER_MIN = 300
 MAX_BATCH = 100

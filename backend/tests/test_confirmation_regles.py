@@ -169,7 +169,9 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/parametres/pdf/logo"),
                                    ("DELETE", "/v1/parametres/pdf/logo"),
                                    ("POST", "/v1/chartes"),
-                                   ("POST", "/v1/chartes/{policy_id}/archiver")}
+                                   ("POST", "/v1/chartes/{policy_id}/archiver"),
+                                   ("PUT", "/v1/tickets/{reference}/securite"),
+                                   ("POST", "/v1/tickets/{reference}/securite/niveau")}
     assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
 
@@ -229,7 +231,8 @@ def test_chaque_operation_a_un_libelle():
                                  "icone_modification.modifier", "icone_suppression.supprimer",
                                  "pdf_modele.modifier", "pdf_logo_modification.modifier",
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
-                                 "charte_archivage.archiver"}
+                                 "charte_archivage.archiver",
+                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

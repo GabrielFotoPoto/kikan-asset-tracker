@@ -34,7 +34,7 @@ from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, a
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
-               remise_service, resultats, tickets as tickets_svc)
+               remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import normaliser_acronyme
@@ -58,7 +58,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.16.0"
+API_V1_VERSION = "1.17.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -3492,6 +3492,192 @@ def source_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_
 IdEntiteLecture = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
 DateStatistiques = Annotated[date | None, Query(ge=date(2, 1, 1), le=date(9998, 12, 31))]
 CHAMPS_DATES_MATERIEL = {"date_achat", "fin_garantie", "echeance_renouvellement"}
+
+# --- Dossier de securite des tickets (lot 1c-tickets-securite) ---
+
+ECRITURE_TICKET_SECURITE = (ECRITURE_REFUSEE + " ; ou jeton outil, ou role autre qu'informatique")
+
+
+class TicketSecuriteOut(BaseModel):
+    ticket_id: int
+    reference: str
+    niveau_securite: Literal["aucun", "signale", "incident", "sans_suite"]
+    dossier_present: bool = Field(description="Vrai si un dossier d'investigation securite existe sur ce ticket")
+    signale_le: datetime | None = None
+    signale_par: Literal["demandeur", "informatique"] | None = None
+    qualifie_le: datetime | None = None
+    qualification_sec: int | None = Field(default=None, description="Delai de qualification en secondes")
+    sous_categorie: str | None = None
+    escalade_le: datetime | None = None
+    violation_donnees_potentielle: bool = False
+    date_decouverte_violation: datetime | None = None
+    notification_dpo_le: datetime | None = None
+    notification_cnil_requise: Literal["a_evaluer", "oui", "non"] | None = None
+    confine_le: datetime | None = None
+    cause_racine: str | None = None
+    actions_correctives: str | None = None
+    nb_retrogradations: int = 0
+
+
+class TicketSecuriteNiveauIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    niveau_securite: Literal["aucun", "signale", "incident", "sans_suite"]
+    sous_categorie: str | None = Field(default=None, max_length=50)
+
+
+class TicketSecuriteDossierIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    sous_categorie: str | None = Field(default=None, max_length=50)
+    violation_donnees_potentielle: bool | None = None
+    date_decouverte_violation: datetime | None = None
+    notification_dpo_le: datetime | None = None
+    notification_cnil_requise: str | None = Field(default=None, max_length=30)
+    confine_le: datetime | None = None
+    cause_racine: str | None = Field(default=None, max_length=3000)
+    actions_correctives: str | None = Field(default=None, max_length=3000)
+
+
+class TicketSecuriteEcritOut(TicketSecuriteOut):
+    simulation: bool
+    resultat: Literal["modifie"]
+    id: int | None
+    niveau_precedent: str | None = None
+    sous_categorie_precedente: str | None = None
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/tickets/{reference}/securite", response_model=TicketSecuriteOut,
+            summary="Lire le dossier d'investigation securite d'un ticket (lecture tracee, sans identite d'operateur)",
+            description=("Exige le droit dedie tickets_securite_lecture (distinct de tickets_lecture, jamais accorde au role rh). "
+                         "Minimisation RGPD : aucun identifiant de compte operateur ni texte libre du ticket n'est expose."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("tickets_securite_lecture"))
+def get_ticket_securite_v1(request: Request, reference: str = Path(max_length=40),
+                           auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("tickets_securite_lecture")
+    try:
+        vue, ticket = tickets_securite_api.lire_securite(session, auth.scope, reference)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    audit(auth.actor, "api_ticket_securite_lecture", target=ticket.reference, ip=client_ip(request),
+          detail=f"niveau={ticket.niveau_securite}" + _pour(auth))
+    return vue
+
+
+@router.post("/tickets/{reference}/securite/niveau", response_model=TicketSecuriteEcritOut,
+             response_model_exclude_unset=True,
+             summary="Qualifier ou changer le niveau de securite d'un ticket",
+             description=("Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c, "
+                          "droit tickets_securite_ecriture). Un jeton outil recoit 403, meme en simulation."),
+             responses=_erreurs({403: ECRITURE_TICKET_SECURITE, 404: INTROUVABLE,
+                                 409: "Ticket ferme/annule, transition interdite ou retrogradation refusee (violation cochee)",
+                                 422: "Niveau ou sous-categorie invalide", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("tickets_securite_ecriture"))
+def post_ticket_securite_niveau_v1(request: Request, data: TicketSecuriteNiveauIn,
+                                   reference: str = Path(max_length=40), dry_run: bool = False,
+                                   auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("tickets_securite_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    item = _normaliser_assistant(session, auth, "ticket_securite_niveau",
+                                 {**data.model_dump(), "reference": reference.strip().upper()})
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: tickets_securite_api.qualifier_niveau(
+        session, auth.scope, reference, item, profil=profil, account=auth.account, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_ticket_securite_niveau_simulation" if dry_run else "api_ticket_securite_niveau",
+          target=resultat["reference"], ip=client_ip(request),
+          detail=f"{resultat['niveau_precedent']}->{resultat['niveau_securite']}" + _pour(auth))
+    reponse = {
+        "simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+        "ticket_id": resultat["ticket_id"], "reference": resultat["reference"],
+        "niveau_precedent": resultat["niveau_precedent"], "niveau_securite": resultat["niveau_securite"],
+        "sous_categorie_precedente": resultat["sous_categorie_precedente"],
+        "dossier_present": resultat["dossier_present"], "signale_le": resultat["signale_le"],
+        "signale_par": resultat["signale_par"], "qualifie_le": resultat["qualifie_le"],
+        "qualification_sec": resultat["qualification_sec"], "sous_categorie": resultat["sous_categorie"],
+        "escalade_le": resultat["escalade_le"],
+        "violation_donnees_potentielle": resultat["violation_donnees_potentielle"],
+        "date_decouverte_violation": resultat["date_decouverte_violation"],
+        "notification_dpo_le": resultat["notification_dpo_le"],
+        "notification_cnil_requise": resultat["notification_cnil_requise"],
+        "confine_le": resultat["confine_le"], "cause_racine": resultat["cause_racine"],
+        "actions_correctives": resultat["actions_correctives"],
+        "nb_retrogradations": resultat["nb_retrogradations"],
+    }
+    if auth.assistant:
+        contenu = {
+            "reference": resultat["reference"],
+            "niveau_precedent": resultat["niveau_precedent"],
+            "niveau_securite": resultat["niveau_securite"],
+            "sous_categorie_precedente": resultat["sous_categorie_precedente"],
+            "sous_categorie": item.get("sous_categorie"),
+        }
+        reponse["confirmation"] = _proposer(session, auth, "ticket_securite_niveau", contenu, resultats.MODIFIE,
+                                            resultat["id"], resultat["etat"])
+    return reponse
+
+
+@router.put("/tickets/{reference}/securite", response_model=TicketSecuriteEcritOut,
+            response_model_exclude_unset=True,
+            summary="Mettre a jour le dossier d'investigation securite d'un ticket",
+            description=("Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c, "
+                         "droit tickets_securite_ecriture). Un jeton outil recoit 403, meme en simulation."),
+            responses=_erreurs({403: ECRITURE_TICKET_SECURITE,
+                                404: INTROUVABLE + " ; ou aucun dossier de securite sur ce ticket",
+                                409: "Ticket ferme/annule, ou violation potentielle sur un ticket non qualifie en incident",
+                                422: "Donnees invalides (ex. violation cochee sans date_decouverte_violation)",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("tickets_securite_ecriture"))
+def put_ticket_securite_v1(request: Request, data: TicketSecuriteDossierIn,
+                           reference: str = Path(max_length=40), dry_run: bool = False,
+                           auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("tickets_securite_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    brut = {c: getattr(data, c) for c in data.model_fields_set}
+    item = _normaliser_assistant(session, auth, "ticket_securite_dossier",
+                                 {**brut, "reference": reference.strip().upper()})
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: tickets_securite_api.modifier_dossier(
+        session, auth.scope, reference, item, set(data.model_fields_set),
+        profil=profil, account=auth.account, acteur=auth.actor), dry_run)
+    audit(auth.actor, "api_ticket_securite_maj_simulation" if dry_run else "api_ticket_securite_maj",
+          target=resultat["reference"], ip=client_ip(request),
+          detail=f"violation={resultat['violation_donnees_potentielle']}" + _pour(auth))
+    reponse = {
+        "simulation": dry_run, "resultat": resultat["resultat"], "id": None if dry_run else resultat["id"],
+        "ticket_id": resultat["ticket_id"], "reference": resultat["reference"],
+        "niveau_securite": resultat["niveau_securite"], "dossier_present": resultat["dossier_present"],
+        "signale_le": resultat["signale_le"], "signale_par": resultat["signale_par"],
+        "qualifie_le": resultat["qualifie_le"], "qualification_sec": resultat["qualification_sec"],
+        "sous_categorie": resultat["sous_categorie"], "escalade_le": resultat["escalade_le"],
+        "violation_donnees_potentielle": resultat["violation_donnees_potentielle"],
+        "date_decouverte_violation": resultat["date_decouverte_violation"],
+        "notification_dpo_le": resultat["notification_dpo_le"],
+        "notification_cnil_requise": resultat["notification_cnil_requise"],
+        "confine_le": resultat["confine_le"], "cause_racine": resultat["cause_racine"],
+        "actions_correctives": resultat["actions_correctives"],
+        "nb_retrogradations": resultat["nb_retrogradations"],
+    }
+    if auth.assistant:
+        def _dt_iso(val: datetime | None) -> str | None:
+            return val.isoformat() if val is not None else None
+
+        contenu = {
+            "reference": resultat["reference"],
+            "niveau_securite": resultat["niveau_securite"],
+            "sous_categorie": resultat["sous_categorie"],
+            "violation_donnees_potentielle": resultat["violation_donnees_potentielle"],
+            "date_decouverte_violation": _dt_iso(resultat["date_decouverte_violation"]),
+            "notification_dpo_le": _dt_iso(resultat["notification_dpo_le"]),
+            "notification_cnil_requise": resultat["notification_cnil_requise"],
+            "confine_le": _dt_iso(resultat["confine_le"]),
+            "cause_racine": resultat["cause_racine"],
+            "actions_correctives": resultat["actions_correctives"],
+        }
+        reponse["confirmation"] = _proposer(session, auth, "ticket_securite_dossier", contenu, resultats.MODIFIE,
+                                            resultat["id"], resultat["etat"])
+    return reponse
+
+
 
 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None) -> None:

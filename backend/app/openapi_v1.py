@@ -128,8 +128,10 @@ REGLES_LLM = (
     "perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute, "
     "503 service surcharge : attendre le delai de l'en-tete `Retry-After` (secondes) puis reessayer ; avant de rejouer une "
     "ecriture sans `id_externe` (statut, commentaire), relire l'etat : elle a pu aboutir.",
-    "Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; "
-    "les laisser a l'interface informatique.",
+    "Tickets de securite (`niveau_securite` signale ou incident) : sur `/v1/tickets*`, texte masque en lecture et ecritures "
+    "courantes refusees (403) ; dossier de securite sur `GET/PUT /v1/tickets/{reference}/securite` et "
+    "`POST /v1/tickets/{reference}/securite/niveau` (droits dedies `tickets_securite_lecture` et `tickets_securite_ecriture`, "
+    "ecritures reservees a un assistant informatique sous validation humaine).",
     "Jeton assistant (`GET /v1/me` : `usage` assistant) : chaque requete porte aussi `X-Kikan-Delegation: kdg_...`, delegation "
     "emise par Kikan quand la personne connectee confie la conversation (30 min au plus, fin a sa deconnexion) ; sans elle, 401. "
     "Droits et perimetre = ceux du jeton ET de cette personne. Ses `id_externe` lui sont propres (ceux d'un collegue ou d'un "

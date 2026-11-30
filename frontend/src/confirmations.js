@@ -69,6 +69,8 @@ const BOUTONS = {
   "pdf_logo_suppression.supprimer": "Valider et supprimer le logo PDF",
   "charte_depot.deposer": "Valider et déposer la charte",
   "charte_archivage.archiver": "Valider et archiver la charte",
+  "ticket_securite_niveau.qualifier": "Valider et qualifier la sécurité du ticket",
+  "ticket_securite_dossier.modifier": "Valider et mettre à jour le dossier sécurité",
 };
 
 export function libelleBouton(operation) {
@@ -202,6 +204,7 @@ export function lienReference(operation, reference) {
   if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: "Ouvrir la page Accès" };
   if (operation === "echeances.reporter") return { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" };
   const genre = String(operation || "").split(".")[0];
+  if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: "Ouvrir le ticket" };
   if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
 }
@@ -215,7 +218,8 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   liste_suppression: "Élément de référentiel", categorie_gammes: "Gammes de la catégorie",
   fusion_catalogue: "Catalogue matériel", cout_remplacement: "Coût de remplacement", cout_suppression: "Coût de remplacement",
   poste_demande_acceptation: "Demande de poste", poste_demande_refus: "Demande de poste",
-  poste_creation: "Poste", poste_modification: "Poste", poste_code: "Code du poste", postes_import: "Import de postes" };
+  poste_creation: "Poste", poste_modification: "Poste", poste_code: "Code du poste", postes_import: "Import de postes",
+  ticket_securite_niveau: "Sécurité du ticket", ticket_securite_dossier: "Dossier de sécurité du ticket" };
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
@@ -228,7 +232,9 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "poste_demande_acceptation.accepter": "Demande de poste acceptée",
   "poste_demande_refus.refuser": "Demande de poste refusée",
   "poste_code.changer": "Code du poste modifié",
-  "postes_import.importer": "Postes importés" };
+  "postes_import.importer": "Postes importés",
+  "ticket_securite_niveau.qualifier": "Niveau de sécurité du ticket enregistré",
+  "ticket_securite_dossier.modifier": "Dossier de sécurité du ticket modifié" };
 
 export function texteRecu(operation, resultat, reference) {
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;
