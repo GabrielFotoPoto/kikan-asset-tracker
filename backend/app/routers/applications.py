@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from ..acces_service import APPLICATION_INTROUVABLE, application_visible, catalogue_visible
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..models import Account, Application, ApplicationBase, Entite, UserApplication
@@ -35,9 +36,7 @@ router = APIRouter(
 def list_applications(
     session: Session = Depends(get_session), entite_id: int | None = None, scope: Scope = Depends(scope_dep)
 ):
-    stmt = select(Application)
-    if not scope.globale:  # catalogue commun (sans entite) et applications des entites de la portee
-        stmt = stmt.where(Application.entite_id.is_(None) | Application.entite_id.in_(scope.ids))
+    stmt = catalogue_visible(select(Application), scope)   # catalogue commun et applications des entites de la portee
     if entite_id is not None:
         stmt = stmt.where(Application.entite_id == entite_id)
     return session.exec(stmt).all()
@@ -70,8 +69,8 @@ def create_application(data: ApplicationBase, session: Session = Depends(get_ses
 @router.get("/{application_id}", response_model=Application)
 def get_application(application_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     obj = session.get(Application, application_id)
-    if not obj or (obj.entite_id is not None and not scope.allows(obj.entite_id)):
-        raise HTTPException(404, "Application introuvable")
+    if not application_visible(scope, obj):
+        raise HTTPException(404, APPLICATION_INTROUVABLE)
     return obj
 
 

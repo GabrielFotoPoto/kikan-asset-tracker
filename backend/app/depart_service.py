@@ -31,6 +31,7 @@ from .auth import desactiver_compte_salarie
 from .depart_regles import refus_cloture, refus_declaration
 from .detentions import lignes_detenues
 from .models import Asset, EmployeeStatus, User
+from .resultats import INCHANGE, MODIFIE
 
 
 def statut_de(user: User) -> str:
@@ -68,12 +69,12 @@ def declarer(session: Session, user: User, date_sortie: date, profil: str | None
     """Depart declare (ou date de sortie corrigee) : "modifie", ou "inchange" si ce depart est deja declare a cette date."""
     lever(refus_declaration(statut_de(user), profil))
     if user.statut == EmployeeStatus.en_depart and user.date_sortie == date_sortie:
-        return "inchange"
+        return INCHANGE
     user.statut = EmployeeStatus.en_depart
     user.date_sortie = date_sortie
     user.maj_le = datetime.utcnow()
     session.add(user)
-    return "modifie"
+    return MODIFIE
 
 
 def cloturer(session: Session, user: User, profil: str | None) -> None:

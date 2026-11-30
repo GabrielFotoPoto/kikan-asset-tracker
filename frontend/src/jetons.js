@@ -40,6 +40,10 @@ export const DROITS_API = [
     "Créer des remises"],
   ["documents_lecture", "Lire les PDF scellés signés (remises, restitutions, échanges) : droit sensible, nom et signature du salarié",
     "Lire les documents signés"],
+  ["applications_lecture", "Lire le catalogue des applications et les accès applicatifs des salariés du périmètre (lecture tracée)",
+    "Lire les accès applicatifs"],
+  ["applications_ecriture", "Attribuer, modifier et retirer les accès applicatifs : RH ou informatique, avec un jeton assistant seulement (validation humaine)",
+    "Gérer les accès applicatifs"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -108,12 +112,12 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
 
 // Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel, l'arrivee et la correction d'un salarie d'un
 // assistant passent par la validation humaine, comme la declaration et le statut d'un besoin, la declaration et la cloture
-// d'un depart, la creation d'une remise et le constat de non-restitution (operations confirmables des lots 0c, 0d-1 a 0d-4 ;
-// voir CONFIRMABLES et
+// d'un depart, la creation d'une remise et le constat de non-restitution, l'attribution et le retrait d'un acces applicatif,
+// le report d'une echeance de renouvellement (operations confirmables des lots 0c, 0d-1 a 0d-5 ; voir CONFIRMABLES et
 // DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est refusee a un assistant par le
 // serveur (apitoken.py).
 const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
-  "besoins_statut", "depart_ecriture", "remises_ecriture"];
+  "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

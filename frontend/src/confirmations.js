@@ -40,6 +40,9 @@ const BOUTONS = {
   "clotures.depart": "Valider et clôturer le départ",
   "remises.creer": "Valider et créer la remise",
   "non_restitutions.constater": "Valider et constater la non-restitution",
+  "acces.attribuer": "Valider et enregistrer l'accès",
+  "retraits_acces.retirer": "Valider et retirer l'accès",
+  "echeances.reporter": "Valider et reporter l'échéance",
 };
 
 export function libelleBouton(operation) {
@@ -164,17 +167,20 @@ export function lienReference(operation, reference) {
   if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: "Ouvrir la page Besoins" };
   if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: "Ouvrir le parcours de départ" };
   if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: "Ouvrir la page Remises" };
+  if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: "Ouvrir la page Accès" };
+  if (operation === "echeances.reporter") return { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" };
   return null;
 }
 
 const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", corrections: "Fiche salarié", besoins: "Besoin",
   statuts: "Statut du besoin", departs: "Départ", clotures: "Départ", remises: "Remise",
-  non_restitutions: "Non-restitution" };
+  non_restitutions: "Non-restitution", acces: "Accès applicatif", retraits_acces: "Accès applicatif", echeances: "Échéance" };
 const RESULTATS = { cree: "créé", modifie: "modifié", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions"]);
-// Recu dont le participe generique ne convient pas (un constat n'est pas "modifie").
-const RECUS = { "non_restitutions.constater": "Non-restitution constatée" };
+// Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
+const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "retraits_acces.retirer": "Accès applicatif retiré",
+  "echeances.reporter": "Échéance reportée" };
 
 export function texteRecu(operation, resultat, reference) {
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;

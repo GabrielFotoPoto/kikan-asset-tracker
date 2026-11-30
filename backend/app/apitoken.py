@@ -45,7 +45,7 @@ DROITS = (
     "tickets_lecture", "tickets_ecriture", "tickets_interne",
     "referentiels_lecture", "postes_demande", "arrivees_ecriture", "users_correction",
     "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
-    "remises_lecture", "remises_ecriture", "documents_lecture",
+    "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
 )
 RATE_PER_MIN = 300
 MAX_BATCH = 100
@@ -66,7 +66,8 @@ CONFIRMATION_REQUISE = ("confirmation_requise : un jeton assistant n'écrit jama
                         "(PUT ou PATCH /v1/users/{id_externe}, PUT /v1/assets/{id_externe}, POST /v1/arrivees, POST /v1/besoins, "
                         "POST /v1/besoins/{besoin_id}/statut, POST /v1/users/{id_externe}/depart, "
                         "POST /v1/users/{id_externe}/depart/cloture, POST /v1/remises, "
-                        "POST /v1/remises/{remise_id}/non-restitution) avec "
+                        "POST /v1/remises/{remise_id}/non-restitution, POST /v1/users/{id_externe}/applications, "
+                        "DELETE /v1/acces-applicatifs/{acces_id}, POST /v1/assets/{id_externe}/report-echeance) avec "
                         "?dry_run=true, puis la personne valide dans Kikan")
 
 

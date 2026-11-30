@@ -98,6 +98,14 @@ REGLES_LLM = (
     "(`materiel_ids`, `motif`, salarie en depart ; peut cloturer le depart). Ces deux ecritures : informatique seulement, "
     "jeton assistant sous validation humaine ; un jeton outil recoit 403. La signature et la restitution signee se font dans "
     "Kikan, jamais par l'API.",
+    "Acces applicatifs : catalogue `GET /v1/applications` (droit applications_lecture, `id` Kikan de l'application) ; acces "
+    "d'un salarie `GET /v1/users/{id_externe}/applications` (lecture tracee) ; accorder, modifier ou enregistrer comme refuse "
+    "`POST /v1/users/{id_externe}/applications` (`application_id`, `acces`, `note` = niveau, jamais de mot de passe ; une ligne "
+    "par application) ; retirer `DELETE /v1/acces-applicatifs/{id}` (droit applications_ecriture). Ces ecritures : RH ou "
+    "informatique, jeton assistant sous validation humaine ; un jeton outil recoit 403.",
+    "Echeance de renouvellement : `POST /v1/assets/{id_externe}/report-echeance` (droit assets_ecriture, `echeance` ni passee "
+    "ni au-dela de 5 ans, `motif` facultatif) ; informatique seulement, jeton assistant sous validation humaine ; un jeton outil "
+    "recoit 403 ; materiel rendu ou reforme = 409.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
@@ -124,7 +132,9 @@ REGLES_LLM = (
     "Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. "
     "`PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}`, `POST /v1/arrivees`, "
     "`POST /v1/besoins`, `POST /v1/besoins/{id}/statut`, `POST /v1/users/{id_externe}/depart`, "
-    "`POST /v1/users/{id_externe}/depart/cloture`, `POST /v1/remises` ou `POST /v1/remises/{id}/non-restitution` avec "
+    "`POST /v1/users/{id_externe}/depart/cloture`, `POST /v1/remises`, `POST /v1/remises/{id}/non-restitution`, "
+    "`POST /v1/users/{id_externe}/applications`, `DELETE /v1/acces-applicatifs/{id}` ou "
+    "`POST /v1/assets/{id_externe}/report-echeance` avec "
     "`?dry_run=true` renvoie `confirmation` "
     "(`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire "
     "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "

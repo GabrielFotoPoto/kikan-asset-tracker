@@ -123,14 +123,14 @@ def _solder(session: Session, besoin_ids: list[int], user_id: int, assignment_id
         raise Refus(exc.status_code, exc.detail) from exc
 
 
-def _salarie_vu(user: User) -> dict:
+def salarie_vu(user: User) -> dict:
     """Salarie tel que la carte de confirmation le montre (nom, entite) : il entre dans l'empreinte de la situation, jamais en
     clair dans la confirmation."""
     return {"salarie_id": user.id, "statut": statut_de(user), "entite_id": user.entite_id, "nom": user.nom,
             "prenom": user.prenom}
 
 
-def _materiel_vu(asset: Asset) -> list:
+def materiel_vu(asset: Asset) -> list:
     """Description du materiel affichee par la carte (type, marque, modele, identifiants)."""
     return [asset.type, asset.marque, asset.modele, asset.identifiant_interne, asset.numero_serie]
 
@@ -155,7 +155,7 @@ def creer_remise(session: Session, scope: Scope, user: User, asset_ids: list[int
     assets = _materiel_a_remettre(session, scope, asset_ids)
     besoins = _controler_besoins(session, user, besoin_ids)
     charte = _charte(session, user, policy_id, sans_charte)
-    situation = {**_salarie_vu(user), "materiel": [[a.id, statut_de(a), a.entite_id, *_materiel_vu(a)] for a in assets],
+    situation = {**salarie_vu(user), "materiel": [[a.id, statut_de(a), a.entite_id, *materiel_vu(a)] for a in assets],
                  "besoins": [[b.id, b.statut, b.user_id, *_besoin_vu(b)] for b in besoins], "charte": charte}
     assignment = Assignment(user_id=user.id, policy_id=charte, cree_par=cree_par, statut="en_cours")
     session.add(assignment)
@@ -240,9 +240,9 @@ def constater_non_restitution(session: Session, user: User, asset_ids: list[int]
         if asset is None or asset.statut != AssetStatus.affecte or not remises:
             raise Refus(409, NON_DETENU)
         cibles.append((asset, remises[0]))
-    situation = {**_salarie_vu(user), "remise_id": remise_id,
+    situation = {**salarie_vu(user), "remise_id": remise_id,
                  "detenus": sorted([a.id, aid] for a, aid in detenus(session, user.id)),
-                 "materiel": [[a.id, *_materiel_vu(a)] for a, _ in cibles]}
+                 "materiel": [[a.id, *materiel_vu(a)] for a, _ in cibles]}
     maintenant = datetime.utcnow()
     affectations = _marquer_non_restitues(session, cibles, motif, maintenant)
     _cloturer_affectations_soldees(session, affectations)

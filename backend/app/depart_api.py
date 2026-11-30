@@ -32,6 +32,7 @@ from . import depart_service
 from .arrivees import salarie_lie
 from .confirmation_regles import empreinte_etat
 from .models import User
+from .resultats import MODIFIE
 from .scope import Scope
 
 
@@ -63,5 +64,5 @@ def cloturer_depart(session: Session, systeme: str, scope: Scope, ext: str, *, p
     etat, precedent = etat_depart(session, user), depart_service.statut_de(user)
     depart_service.cloturer(session, user, profil)
     session.flush()
-    return {"resultat": "modifie", "id": user.id, "statut": depart_service.statut_de(user), "statut_precedent": precedent,
+    return {"resultat": MODIFIE, "id": user.id, "statut": depart_service.statut_de(user), "statut_precedent": precedent,
             "date_sortie": user.date_sortie, "etat": etat}

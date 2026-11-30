@@ -150,6 +150,19 @@ def cliquer(conf, compte):
         if conf else (0, None)
 
 
+def statut_lu(conf, bearer, delegation):
+    """Statut relu par l'assistant qui a propose la confirmation : (statut HTTP, corps de GET /v1/confirmations/{id})."""
+    return call("GET", f"/v1/confirmations/{conf['id']}", bearer=bearer, delegation=delegation) if conf else (0, None)
+
+
+def relecture_validee(conf, bearer, delegation, resultat):
+    """Non-regression : apres un clic reussi, la relecture repondait 500 si le resultat sortait du modele de reponse."""
+    s, r = statut_lu(conf, bearer, delegation)
+    show(f"relecture /v1 apres validation ({(conf or {}).get('operation')}) : 200, validee, {resultat}", s == 200
+         and isinstance(r, dict) and r.get("statut") == "validee" and r.get("resultat") == resultat and r.get("effet") == resultat
+         and r.get("reference") is not None, (s, r))
+
+
 ADM = login(ADMIN, ADMIN_PW)
 if not ADM:
     sys.exit("Connexion admin impossible")
@@ -406,6 +419,7 @@ show("besoin ecrit une fois au clic, dans l'espace d'identifiants de la personne
 lignes = [a for a in audit_depuis(debut) if a.action == "api_besoins_import"]
 show("audit a deux identites (jeton et compte qui a clique)", len(lignes) == 1 and lignes[0].confirme_par == "sec_be_rh"
      and lignes[0].target == f"besoins/{C1_ID}", [(a.target, a.detail) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL, "cree")
 
 s, SA2 = arrivee("zzbe-sa2", "ZZBEA")
 s1, R = call("POST", "/v1/besoins?dry_run=true", {**CORPS, "id_externe": "zzbe-c2"}, bearer=ASSIST, delegation=DEL)
@@ -452,6 +466,7 @@ lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("audit du clic : meme action que la route directe (api_besoin_statut), confirme par la personne",
      [(a.action, a.target, a.confirme_par) for a in lignes] == [("api_besoin_statut", f"besoins/{C1_ID}", "sec_be_rh")],
      [(a.action, a.target, a.confirme_par) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL, "modifie")
 
 s, R = statut(B1_ID, "annule", token=ASSIST, dry=True, delegation=DEL)
 CONF = R.get("confirmation") if s == 200 else None
