@@ -133,10 +133,19 @@ class LocalBackend:
         except OSError as exc:
             raise StorageError(f"Suppression locale impossible : {exc.strerror or exc}") from exc
 
+    def _dossier_sans_lien(self, prefix: str) -> str | None:
+        """Chemin du sous-dossier `prefix`, ou None s'il n'existe pas ou s'il passe par un lien symbolique.
+
+        Les operations de purge partent de ce dossier : un lien (ex. chartes -> signatures) les ferait sortir du prefixe."""
+        attendu = os.path.normpath(os.path.join(self.root, safe_key(prefix.strip("/"))))
+        if not os.path.isdir(attendu) or os.path.realpath(attendu) != attendu:
+            return None
+        return attendu
+
     def list_prefix(self, prefix: str) -> list[tuple[str, datetime]]:
         """Liste les fichiers sous un sous-dossier du volume local : (cle relative, mtime UTC naive)."""
-        base = self._path(prefix.strip("/"))
-        if not os.path.isdir(base):
+        base = self._dossier_sans_lien(prefix)
+        if base is None:
             return []
         result: list[tuple[str, datetime]] = []
         for dirpath, _, filenames in os.walk(base, followlinks=False):
@@ -145,7 +154,7 @@ class LocalBackend:
                 if os.path.islink(full):
                     continue
                 real = os.path.realpath(full)
-                if not real.startswith(self.root + os.sep):
+                if not real.startswith(base + os.sep):
                     continue
                 rel = os.path.relpath(real, self.root).replace(os.sep, "/")
                 try:
@@ -160,12 +169,11 @@ class LocalBackend:
 
     def prune_empty_dirs(self, prefix: str) -> None:
         """Supprime les sous-dossiers vides sous un prefixe, sans jamais supprimer le dossier prefixe lui-meme."""
-        base = self._path(prefix.strip("/"))
-        if not os.path.isdir(base):
+        base = self._dossier_sans_lien(prefix)
+        if base is None:
             return
-        base_real = os.path.realpath(base)
         for dirpath, _, _ in os.walk(base, topdown=False, followlinks=False):
-            if os.path.realpath(dirpath) == base_real:
+            if dirpath == base or os.path.realpath(dirpath) != dirpath:
                 continue
             try:
                 os.rmdir(dirpath)

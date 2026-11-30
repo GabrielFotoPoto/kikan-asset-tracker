@@ -281,6 +281,7 @@ def etat(session: Session, today: date | None = None) -> dict:
 
 
 CHARTE_ORPHELINE_AGE_HEURES = 24
+CHARTES_PREFIXE = "chartes/"
 
 
 def purger_chartes_orphelines(
@@ -304,10 +305,12 @@ def purger_chartes_orphelines(
                 pass
 
     supprimes = conserves = recents = echecs = 0
-    for ref, modifie_le in lister_documents("chartes/"):
+    for ref, modifie_le in lister_documents(CHARTES_PREFIXE):
         try:
             cle = parse_reference(ref)
         except StorageError:
+            continue
+        if not cle[1].startswith(CHARTES_PREFIXE):   # defense en profondeur : jamais de suppression hors de chartes/
             continue
         if cle in connues:
             conserves += 1
@@ -321,7 +324,7 @@ def purger_chartes_orphelines(
             echecs += 1
 
     if supprimes:
-        nettoyer_dossiers_vides("chartes/")
+        nettoyer_dossiers_vides(CHARTES_PREFIXE)
         audit(actor, "purge_chartes_orphelines", detail=f"{supprimes} fichier(s)")
     return {"supprimes": supprimes, "conserves": conserves, "recents": recents, "echecs": echecs}
 

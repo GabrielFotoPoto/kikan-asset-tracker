@@ -19,6 +19,8 @@
 from datetime import datetime, timedelta, timezone
 import os
 
+import pytest
+
 from app import filestore, purge
 
 
@@ -104,3 +106,68 @@ def test_purger_chartes_orphelines_sans_rien_a_supprimer_ne_journalise_pas(tmp_p
 
     assert res == {"supprimes": 0, "conserves": 1, "recents": 0, "echecs": 0}
     assert audits == []
+
+
+def _brancher_local(tmp_path, monkeypatch) -> filestore.LocalBackend:
+    local = filestore.LocalBackend(root=str(tmp_path))
+    monkeypatch.setattr(filestore, "ACTIVE", "local")
+    monkeypatch.setattr(filestore, "LOCAL_ROOT", str(tmp_path))
+    monkeypatch.setattr(filestore, "get_backend", lambda name, profile="default": local)
+    monkeypatch.setattr(purge, "audit", lambda *a, **kw: None)
+    return local
+
+
+def _lien_symbolique(cible: str, lien: str) -> None:
+    try:
+        os.symlink(cible, lien)
+    except (OSError, NotImplementedError):
+        pytest.skip("liens symboliques indisponibles sur cette plateforme")
+
+
+def test_purge_ne_suit_pas_un_dossier_chartes_qui_est_un_lien_symbolique(tmp_path, monkeypatch):
+    local = _brancher_local(tmp_path, monkeypatch)
+    maintenant = datetime(2026, 11, 30, 12, 0, 0)
+    p_signature = _ecrire_avec_age(local, "signatures/1/remise.pdf", b"%PDF-signature", maintenant - timedelta(days=5))
+    _lien_symbolique(os.path.join(str(tmp_path), "signatures"), os.path.join(str(tmp_path), "chartes"))
+
+    res = purge.purger_chartes_orphelines(_FausseSession([]), now=maintenant)
+
+    assert res["supprimes"] == 0
+    assert os.path.exists(p_signature)
+    assert local.list_prefix("chartes/") == []
+
+
+def test_purge_ignore_un_fichier_lien_symbolique_vers_l_exterieur_de_chartes(tmp_path, monkeypatch):
+    local = _brancher_local(tmp_path, monkeypatch)
+    maintenant = datetime(2026, 11, 30, 12, 0, 0)
+    p_exterieur = _ecrire_avec_age(local, "2026/remise_1.pdf", b"%PDF-other", maintenant - timedelta(days=5))
+    os.makedirs(os.path.join(str(tmp_path), "chartes", "904"))
+    _lien_symbolique(p_exterieur, os.path.join(str(tmp_path), "chartes", "904", "charte.pdf"))
+
+    res = purge.purger_chartes_orphelines(_FausseSession([]), now=maintenant)
+
+    assert res["supprimes"] == 0
+    assert os.path.exists(p_exterieur)
+
+
+def test_purge_refuse_toute_reference_listee_hors_de_chartes(tmp_path, monkeypatch):
+    _brancher_local(tmp_path, monkeypatch)
+    supprimees = []
+    monkeypatch.setattr(purge, "lister_documents",
+                        lambda prefix: [("local:2026/remise_1.pdf", datetime(2020, 1, 1))])
+    monkeypatch.setattr(purge, "delete_document", lambda ref: supprimees.append(ref) or True)
+
+    res = purge.purger_chartes_orphelines(_FausseSession([]), now=datetime(2026, 11, 30, 12, 0, 0))
+
+    assert res["supprimes"] == 0 and supprimees == []
+
+
+def test_lister_documents_ignore_un_moteur_distant_sans_listage(monkeypatch):
+    class _MoteurDistant:
+        name = "smb"
+
+    monkeypatch.setattr(filestore, "target_for", lambda key: "smb")
+    monkeypatch.setattr(filestore, "get_backend",
+                        lambda name, profile="default": _MoteurDistant() if name == "smb" else filestore.LocalBackend(root="/nonexistent-kikan"))
+
+    assert filestore.lister_documents("chartes/") == []

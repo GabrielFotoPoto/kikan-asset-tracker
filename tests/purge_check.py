@@ -449,6 +449,25 @@ try:
             show("audit purge_chartes_orphelines present et sans chemin ni donnee personnelle",
                  pco is not None and "fichier(s)" in (pco.detail or "") and "999901" not in (pco.detail or ""),
                  pco.detail if pco else None)
+
+        from app import purge as purge_mod  # noqa: E402
+        purge_origine = purge_mod.purger_chartes_orphelines
+        appels_echec = []
+
+        def _purge_en_echec(*_a, **_kw):
+            appels_echec.append(1)
+            raise RuntimeError("ZZPG echec simule")
+
+        purge_mod.purger_chartes_orphelines = _purge_en_echec
+        try:
+            reminders_mod.tick()
+            tick_ok = True
+        except Exception as exc:  # noqa: BLE001
+            tick_ok = repr(exc)
+        finally:
+            purge_mod.purger_chartes_orphelines = purge_origine
+        show("un echec de la purge des chartes orphelines ne casse pas reminders.tick",
+             tick_ok is True and bool(appels_echec), (tick_ok, len(appels_echec)))
     finally:
         for k in keys_charte_test:
             try:
