@@ -74,8 +74,7 @@ routes:
     note: "Droit applications_ecriture : RH ou informatique, jeton assistant sous confirmation humaine ; jeton outil 403 (0d-5)."
   "DELETE /user-applications/{ua_id}":
     v1: "DELETE /v1/acces-applicatifs/{acces_id}"
-    note: "Droit applications_ecriture : RH ou informatique, jeton assistant sous confirmation humaine ; jeton outil 403 (0d-5)."
-    note: "Risque élevé (retrait d'un accès applicatif) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Risque élevé (retrait d'un accès applicatif) : droit applications_ecriture, RH ou informatique, jeton assistant sous confirmation humaine prouvée (0c) ; jeton outil 403 (0d-5)."
   "POST /users/comptes-demandeurs-lot":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."

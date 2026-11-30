@@ -481,9 +481,9 @@ conversation et le numéro de la délégation).
 
 **Accorder ou modifier** (`POST /v1/users/{id_externe}/applications`, droit `applications_ecriture`) :
 `{"application_id": 7, "acces": true, "note": "profil standard"}`. Une ligne par salarié et par application : la renvoyer la
-modifie (`modifie`, avec `acces_precedent`) ; même accès et même note : `inchange`, rien n'est écrit. Salarié `sorti` : un accès
-accordé est refusé (`409`, aussi à l'écran) ; enregistrer un accès refusé reste possible. Salarié ou application inconnus ou hors
-périmètre : `404`. Ne jamais mettre de mot de passe dans `note`.
+modifie (`modifie`, avec `acces_precedent`) ; même accès et même note : `inchange`, rien n'est écrit. Comme à l'écran, aucune
+règle d'état : un accès s'enregistre quel que soit le statut du salarié (la revue des accès signale un salarié sorti qui garde un
+accès). Salarié ou application inconnus ou hors périmètre : `404`. Ne jamais mettre de mot de passe dans `note`.
 
 **Retirer** (`DELETE /v1/acces-applicatifs/{acces_id}`, droit `applications_ecriture`) : la ligne est supprimée, quel que soit le
 statut du salarié (un départ se termine par le retrait de ses accès). Réponse `200` (et non `204`) : `resultat: "supprime"`,

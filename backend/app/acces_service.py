@@ -30,9 +30,9 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from .acces_regles import refus_acces, refus_retrait, resultat_attribution
+from .acces_regles import refus_acces, resultat_attribution
 from .arrivees import Refus, lever
-from .depart_service import statut_de, verrouiller
+from .depart_service import verrouiller
 from .models import Application, User, UserApplication
 from .remise_service import salarie_vu
 from .scope import Scope
@@ -92,11 +92,10 @@ def attribuer(session: Session, scope: Scope, user: User, application_id: int, a
               profil: str | None, par: str) -> AccesEcrit:
     """Accorde (ou enregistre comme refuse) l'acces du salarie (deja controle dans le perimetre par l'appelant) a une
     application du perimetre (404 sinon). Une ligne par salarie et par application : la ligne existante est modifiee ; meme
-    acces et meme note : inchange, rien n'est ecrit. Salarie sorti : un acces accorde est refuse (409)."""
-    lever(refus_acces(None, profil))
+    acces et meme note : inchange, rien n'est ecrit."""
+    lever(refus_acces(profil))
     user = verrouiller(session, user)
     application = application_lue(session, scope, application_id, verrou=True)
-    lever(refus_acces(statut_de(user), profil, accorde=accorde))
     existante = session.exec(select(UserApplication).where(UserApplication.user_id == user.id,
                                                            UserApplication.application_id == application.id)
                              .order_by(UserApplication.id).with_for_update().execution_options(populate_existing=True)).first()
@@ -124,7 +123,7 @@ def acces_visible(session: Session, scope: Scope, acces_id: int) -> tuple[UserAp
 def retirer(session: Session, scope: Scope, acces_id: int, *, profil: str | None) -> dict:
     """Retire un acces (la ligne est supprimee). Le salarie puis la ligne sont verrouilles et relus : un retrait ou une
     modification simultanes sont vus (404 si la ligne a disparu entre-temps)."""
-    lever(refus_retrait(profil))
+    lever(refus_acces(profil))
     _, user = acces_visible(session, scope, acces_id)
     user = verrouiller(session, user)
     ligne = session.exec(select(UserApplication).where(UserApplication.id == acces_id).with_for_update()

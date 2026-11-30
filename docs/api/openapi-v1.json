@@ -9535,7 +9535,7 @@
         "x-kikan-droit": "applications_lecture"
       },
       "post": {
-        "description": "Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : inchange. Salarie sorti : un acces accorde est refuse (409). RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "description": "Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : inchange. Quel que soit le statut du salarie, comme a l'ecran. RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
         "operationId": "attribuer_acces_v1_v1_users__id_externe__applications_post",
         "parameters": [
           {
@@ -9627,16 +9627,6 @@
               }
             },
             "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee) (salarie ou application)"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Erreur"
-                }
-              }
-            },
-            "description": "Salarie sorti (acces accorde)"
           },
           "422": {
             "content": {

@@ -19,7 +19,8 @@
 (routers/user_apps.py, par acces_service) et a l'API /v1 (acces_api.py), testees par backend/tests/test_acces_regles.py.
 
 profil = role du compte (interface), ou du compte qui delegue un jeton assistant ; un jeton outil agit avec le profil "outil".
-Codes communs : 403 pour un refus lie au role ou au profil, 409 pour un refus lie a l'etat du salarie.
+Aucune regle d'etat : comme a l'ecran, un acces s'enregistre quel que soit le statut du salarie (un salarie deja sorti peut
+arriver par un import ; la revue des acces signale alors l'anomalie). Un depart se termine par le retrait de ses acces.
 """
 PROFIL_OUTIL = "outil"
 # Attribuer, modifier ou retirer un acces est un geste du RH ou de l'informatique, comme a l'ecran Acces : dans l'interface,
@@ -30,23 +31,11 @@ NOTE_MAX = 200
 
 ACCES_HUMAIN = ("L'attribution et le retrait d'un accès applicatif sont réservés au RH et à l'informatique : dans l'interface, "
                 "ou par un assistant dont la personne valide la demande")
-SALARIE_SORTI = "Ce salarié est sorti : aucun accès ne peut lui être accordé"
 
 
-def refus_acces(statut: str | None, profil: str | None, *, accorde: bool = False) -> tuple[int, str] | None:
-    """Attribution ou modification d'un acces : (code HTTP, message) du refus, ou None si elle est permise. statut None :
-    salarie pas encore lu (seul le profil est controle). Un salarie sorti ne recoit plus d'acces accorde ; enregistrer un
-    acces refuse ou retire (accorde False) reste possible, comme le retrait."""
-    if profil not in PROFILS_ACCES:   # refus par defaut, jeton outil compris
-        return 403, ACCES_HUMAIN
-    if accorde and statut == "sorti":
-        return 409, SALARIE_SORTI
-    return None
-
-
-def refus_retrait(profil: str | None) -> tuple[int, str] | None:
-    """Retrait d'un acces (la ligne est supprimee) : permis au RH et a l'informatique, quel que soit le statut du salarie (un
-    depart se termine par le retrait de ses acces)."""
+def refus_acces(profil: str | None) -> tuple[int, str] | None:
+    """Attribution, modification ou retrait d'un acces : (403, message) pour un profil qui n'est ni RH ni informatique (refus
+    par defaut, jeton outil compris), sinon None."""
     return None if profil in PROFILS_ACCES else (403, ACCES_HUMAIN)
 
 

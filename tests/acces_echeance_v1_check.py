@@ -24,7 +24,7 @@ Usage :
 
 Cas fonctionnels (catalogue, liste des acces, attribution, inchange, modification, retrait, report), droits (chaque droit seul
 n'ouvre que lui-meme ; jeton outil : ecritures refusees, 403 ; assistant rh : acces oui, echeance non), perimetre (404
-identique a inexistant), etat (409 : salarie sorti, materiel rendu, meme echeance ; 422 : echeance passee ou au-dela de 5 ans),
+identique a inexistant), etat (409 : materiel rendu, meme echeance ; 422 : echeance passee ou au-dela de 5 ans),
 interface inchangee (meme service que /v1, pas de doublon sous ecritures simultanees), confirmation (carte, clic, clic d'un
 autre compte, second clic, situation changee avant le clic, ecriture concurrente tenue par un second fil, remplacement par
 objet metier, droit retire), purge RGPD (404, lignes et liens effaces), audit (compte delegant, delegation, IP ; ni nom ni
@@ -46,7 +46,7 @@ sys.path.insert(0, "/app")
 from sqlmodel import Session, select  # noqa: E402
 
 from app import purge as purge_mod  # noqa: E402
-from app.acces_regles import ACCES_HUMAIN, SALARIE_SORTI  # noqa: E402
+from app.acces_regles import ACCES_HUMAIN  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.echeance_regles import (DANS_LE_PASSE, DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, REPORT_HUMAIN,  # noqa: E402
@@ -342,8 +342,8 @@ s1, _ = call("POST", f"/lifecycle/depart/{ID['zzae-sorti']}", {"date_sortie": TO
 s2, _ = call("POST", f"/lifecycle/depart/{ID['zzae-sorti']}/cloturer", bearer=JWT["sec_ae_rh"])
 s3, r3 = ecran_acces(ID["zzae-sorti"], APP["g"], True)
 s4, r4 = ecran_acces(ID["zzae-sorti"], APP["g"], False, "retire")
-show("ecran : salarie sorti -> acces accorde refuse 409, acces refuse enregistre", s3 == 409 and r3["detail"] == SALARIE_SORTI
-     and s4 == 201 and acces_de(ID["zzae-sorti"]) == [(APP["g"], False, "retire")], (s1, s2, s3, r3, s4))
+show("ecran : salarie sorti -> acces enregistre comme avant (pas de regle d'etat), une seule ligne", s1 == s2 == 200
+     and s3 == s4 == 201 and acces_de(ID["zzae-sorti"]) == [(APP["g"], False, "retire")], (s1, s2, s3, r3, s4))
 s1, _ = ecran_acces(ID["zzae-b1"], APP["g"], True, jwt=JWT["sec_ae_rh"])
 s2, _ = ecran_acces(ID["zzae-a2"], APP["b"], True, jwt=JWT["sec_ae_rh"])
 s3, _ = call("DELETE", "/user-applications/99999999", bearer=JWT["sec_ae_rh"])
@@ -543,7 +543,8 @@ show("acces deja retire a l'ecran avant le clic -> refus, rien ecrit", CONF is n
 s, R = retirer(ligne_acces(ID["zzae-sorti"], APP["g"]).id, token=ASSIST, dry=True, delegation=DEL_R)
 show("retrait de l'acces d'un salarie sorti -> permis (simulation)", s == 200 and "confirmation" in R, (s, R))
 s, r = attribuer("zzae-sorti", APP["g"], True, token=ASSIST, dry=True, delegation=DEL_R)
-show("acces accorde a un salarie sorti -> 409, pas de confirmation", s == 409 and r["detail"] == SALARIE_SORTI, (s, r))
+show("acces accorde a un salarie sorti : comme a l'ecran, sous confirmation (modifie, acces precedent non)", s == 200
+     and r["resultat"] == "modifie" and r["acces_precedent"] is False and "confirmation" in r, (s, r))
 
 print("== Perimetre de l'assistant du rh (ZZAEA) ==")
 ACC_B = ecran_acces(ID["zzae-b1"], APP["g"], True)[1]["id"]

@@ -47,7 +47,7 @@ def lister(session: Session, user_id: int) -> list[dict]:
 def attribuer(session: Session, systeme: str, scope: Scope, ext: str, item: dict, *, profil: str, acteur: str) -> dict:
     """Acces du salarie designe par son id_externe (404 hors perimetre ou inconnu) a une application du perimetre. Le profil est
     controle d'abord (jeton outil : 403, avant toute recherche)."""
-    lever(refus_acces(None, profil))
+    lever(refus_acces(profil))
     user = salarie_lie(session, systeme, scope, ext)
     ecrit = acces_service.attribuer(session, scope, user, item["application_id"], item["acces"], item.get("note"),
                                     profil=profil, par=acteur)

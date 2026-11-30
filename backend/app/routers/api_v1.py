@@ -1454,10 +1454,10 @@ def list_acces_v1(request: Request, id_externe: str = Path(max_length=100), auth
 @router.post("/users/{id_externe}/applications", response_model=AccesEcritOut, response_model_exclude_unset=True,
              summary="Accorder, modifier ou enregistrer comme refuse l'acces d'un salarie a une application",
              description=("Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : "
-                          "inchange. Salarie sorti : un acces accorde est refuse (409). RH ou informatique : jeton assistant "
+                          "inchange. Quel que soit le statut du salarie, comme a l'ecran. RH ou informatique : jeton assistant "
                           "seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403."),
              responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne ni RH ni informatique",
-                                 404: INTROUVABLE + " (salarie ou application)", 409: "Salarie sorti (acces accorde)",
+                                 404: INTROUVABLE + " (salarie ou application)",
                                  422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("applications_ecriture"))
 def attribuer_acces_v1(request: Request, data: AccesIn, id_externe: str = Path(max_length=100), dry_run: bool = False,
