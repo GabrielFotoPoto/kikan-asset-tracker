@@ -23,9 +23,11 @@ import { canWrite, useAuth } from "../auth.jsx";
 import { formaterDate } from "../format.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
-
-const row = { display: "flex", flexDirection: "row", alignItems: "center", gap: 8 };
-const num = { width: 90 };
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { aTraiterRgpd, corpsRetention, typeDocumentRgpd } from "../pilotage.js";
 
 // Purge RGPD : duree de conservation et delai de grace (reglages), salaries a purger, quarantaine des PDF du partage, liste pour la GED.
 export default function Rgpd() {
@@ -54,16 +56,7 @@ export default function Rgpd() {
     try { const r = await fn(); if (ok) setMsg(ok(r)); await load(); } catch (e) { setErr(errorText(e)); }
   };
 
-  const save = () => run(
-    () => api.put("/rgpd/retention", {
-      mois: Number(reg.mois),
-      delai_grace_jours: Number(reg.delai_grace_jours),
-      retention_tickets_clos_mois: Number(reg.retention_tickets_clos_mois ?? 24),
-      retention_violations_mois: Number(reg.retention_violations_mois ?? 60),
-      retention_stats_tickets_mois: Number(reg.retention_stats_tickets_mois ?? 60),
-      retention_audit_mois: Number(reg.retention_audit_mois ?? 0),
-    }),
-    () => "Réglages enregistrés.");
+  const save = () => run(() => api.put("/rgpd/retention", corpsRetention(reg)), () => "Réglages enregistrés.");
   const doPurgeAudit = async () => {
     if (!preview || !preview.retention_audit_mois || !preview.audit_count) return;
     const ok = await confirm({
@@ -123,7 +116,7 @@ export default function Rgpd() {
         </>
       ),
       details: (
-        <ul className="confirm-list">
+        <ul className="confirm-list" aria-label="Salariés purgés">
           {preview.candidats.map((c) => (
             <li key={c.id}><strong>{c.prenom} {c.nom}</strong><span className="muted">Sorti le {c.date_sortie}</span></li>
           ))}
@@ -164,102 +157,94 @@ export default function Rgpd() {
   const attente = docs.filter((d) => d.statut === "a_deplacer");
   const ged = docs.filter((d) => d.statut === "ged_a_supprimer");
   const echus = quarantaine.filter((d) => d.echu).length;
+  const aTraiter = aTraiterRgpd(etat, echus);
+  const champ = (cle, defaut) => ({ value: reg[cle] ?? defaut, onChange: (e) => setReg({ ...reg, [cle]: e.target.value }) });
+  const echu = (d) => <span className="k-badges"><span className="chiffres">{d.echeance}</span>{d.echu && <BadgeStatut ton="danger">Échu</BadgeStatut>}</span>;
 
   return (
     <div>
-      <h1>Rétention RGPD</h1>
-      <p className="muted">
+      <div className="k-entete-page">
+        <h1>Rétention RGPD</h1>
+      </div>
+      <p className="k-intro">
         Un salarié sorti est conservé jusqu'à sa date de sortie + la durée de conservation. La purge supprime ses données de Kikan ; ses PDF scellés
         vont dans le dossier A_PURGER du partage (quarantaine) puis sont supprimés après le délai de grâce. SharePoint et DocuWare : Kikan liste les
         documents, l'équipe de la GED les supprime.
       </p>
       <Feedback err={err} msg={msg} />
 
-      <div className="card">
-        <h2>Réglages</h2>
-        <div className="row">
-          <label style={row}>Conservation après sortie
-            <input type="number" min="0" max="240" value={reg.mois} onChange={(e) => setReg({ ...reg, mois: e.target.value })} style={num} /> mois</label>
-          <label style={row}>Délai de grâce avant suppression des PDF
-            <input type="number" min="0" max="365" value={reg.delai_grace_jours} onChange={(e) => setReg({ ...reg, delai_grace_jours: e.target.value })} style={num} /> jours</label>
-          <label style={row}>Conservation des tickets clos
-            <input type="number" min="0" max="120" value={reg.retention_tickets_clos_mois ?? 24} onChange={(e) => setReg({ ...reg, retention_tickets_clos_mois: e.target.value })} style={num} /> mois</label>
-          <label style={row}>Dossiers violation de données (DPO)
-            <input type="number" min="12" max="120" value={reg.retention_violations_mois ?? 60} onChange={(e) => setReg({ ...reg, retention_violations_mois: e.target.value })} style={num} /> mois</label>
-          <label style={row}>Statistiques anonymes (tickets)
-            <input type="number" min="12" max="120" value={reg.retention_stats_tickets_mois ?? 60} onChange={(e) => setReg({ ...reg, retention_stats_tickets_mois: e.target.value })} style={num} /> mois</label>
-          <label style={row}>Conservation du journal d'audit
-            <input type="number" min="0" max="120" value={reg.retention_audit_mois ?? 0} onChange={(e) => setReg({ ...reg, retention_audit_mois: e.target.value })} style={num} /> mois (0 = illimitée, sinon 6 à 120)</label>
-          <button onClick={save}>Enregistrer</button>
-        </div>
-        <p className="muted">Modifier la durée ne supprime rien : la purge se lance uniquement par le bouton. Le délai de grâce s'applique aux PDF purgés à partir de maintenant. Le rappel par e-mail se règle dans Paramétrage, E-mails.</p>
-      </div>
-
-      {etat && (etat.candidats > 0 || echus > 0 || etat.ged_echus > 0 || etat.a_deplacer > 0 || etat.tickets_clos > 0 || etat.tickets_stats > 0 || etat.audit > 0) && (
-        <div className="card">
-          <h2>À traiter</h2>
-          <ul>
-            {etat.candidats > 0 && <li>{etat.candidats} salarié(s) à purger.</li>}
-            {etat.tickets_clos > 0 && <li>{etat.tickets_clos} ticket(s) clos à anonymiser.</li>}
-            {etat.tickets_stats > 0 && <li>{etat.tickets_stats} ticket(s) anonymisé(s) échu(s) à supprimer.</li>}
-            {etat.audit > 0 && <li>{etat.audit} entrée(s) du journal d'audit à purger.</li>}
-            {echus > 0 && <li>{echus} document(s) en quarantaine dont le délai de grâce est écoulé.</li>}
-            {etat.ged_echus > 0 && <li>{etat.ged_echus} document(s) à faire supprimer par l'équipe de la GED.</li>}
-            {etat.a_deplacer > 0 && <li>{etat.a_deplacer} document(s) pas encore rangés en quarantaine (partage indisponible).</li>}
-          </ul>
-        </div>
+      {aTraiter.length > 0 && (
+        <section className="k-encadre attention k-marge-bas" aria-labelledby="titre-rgpd-a-traiter">
+          <div>
+            <h2 id="titre-rgpd-a-traiter" className="k-titre-encadre">À traiter</h2>
+            <ul className="k-liste-puces">{aTraiter.map((t) => <li key={t}>{t}</li>)}</ul>
+          </div>
+        </section>
       )}
 
-      <div className="card">
-        <h2>1. Salariés à purger</h2>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <button className="ghost" onClick={doPreview}>Prévisualiser</button>
-          {preview && preview.count > 0 && <button className="ghost" onClick={doPurge}>Purger ({preview.count})</button>}
-          {preview && preview.tickets_clos_count > 0 && <button className="ghost" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})</button>}
-          {preview && preview.tickets_stats_count > 0 && <button className="ghost" onClick={doPurgeStatsTickets}>Supprimer stats tickets échues ({preview.tickets_stats_count})</button>}
-          {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <button className="ghost" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})</button>}
-          {attente.length > 0 && <button className="ghost" onClick={retry}>Réessayer le rangement ({attente.length})</button>}
+      <section className="card" aria-labelledby="titre-rgpd-reglages">
+        <h2 id="titre-rgpd-reglages">Réglages</h2>
+        {/* noValidate : les bornes sont verifiees par le serveur, comme avant la charte (aucun blocage nouveau du navigateur). */}
+        <form className="k-formulaire k-formulaire-large" noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <div className="k-grille-form">
+            <Champ libelle="Conservation après sortie (mois)" type="number" min="0" max="240" {...champ("mois")} />
+            <Champ libelle="Délai de grâce avant suppression des PDF (jours)" type="number" min="0" max="365" {...champ("delai_grace_jours")} />
+            <Champ libelle="Conservation des tickets clos (mois)" type="number" min="0" max="120" {...champ("retention_tickets_clos_mois", 24)} />
+            <Champ libelle="Dossiers violation de données, DPO (mois)" type="number" min="12" max="120" {...champ("retention_violations_mois", 60)} />
+            <Champ libelle="Statistiques anonymes des tickets (mois)" type="number" min="12" max="120" {...champ("retention_stats_tickets_mois", 60)} />
+            <Champ libelle="Conservation du journal d'audit (mois)" type="number" min="0" max="120" aide="0 = illimitée, sinon 6 à 120."
+                   {...champ("retention_audit_mois", 0)} />
+          </div>
+          <p className="k-aide">Modifier la durée ne supprime rien : la purge se lance uniquement par le bouton. Le délai de grâce s'applique aux PDF purgés à partir de maintenant. Le rappel par e-mail se règle dans Paramétrage, E-mails.</p>
+          <div className="k-rangee fin">
+            <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">Enregistrer</Bouton>
+          </div>
+        </form>
+      </section>
+
+      <section className="card" aria-labelledby="titre-rgpd-purge">
+        <h2 id="titre-rgpd-purge">1. Salariés à purger</h2>
+        <div className="k-rangee k-marge-bas">
+          <Bouton variante="principal" onClick={doPreview}>Prévisualiser</Bouton>
+          {preview && preview.count > 0 && <Bouton variante="danger" onClick={doPurge}>Purger ({preview.count})…</Bouton>}
+          {preview && preview.tickets_clos_count > 0 && <Bouton variante="danger" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})…</Bouton>}
+          {preview && preview.tickets_stats_count > 0 && <Bouton variante="danger" onClick={doPurgeStatsTickets}>Supprimer stats tickets échues ({preview.tickets_stats_count})…</Bouton>}
+          {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <Bouton variante="danger" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})…</Bouton>}
+          {attente.length > 0 && <Bouton onClick={retry}>Réessayer le rangement ({attente.length})</Bouton>}
         </div>
         {preview && (
           preview.count === 0 ? <p className="muted">Aucun salarié à purger pour l'instant.</p> : (
-            <table>
-              <thead><tr><th>Matricule</th><th>Salarié</th><th>Date de sortie</th><th>Échéance de conservation</th></tr></thead>
-              <tbody>
-                {preview.candidats.map((c) => (
-                  <tr key={c.id}><td>{c.matricule || "-"}</td><td>{c.prenom} {c.nom}</td><td>{c.date_sortie}</td><td>{c.suppression_prevue}</td></tr>
-                ))}
-              </tbody>
-            </table>
+            <Tableau legende="Salariés à purger" legendeMasquee lignes={preview.candidats} empilable colonnes={[
+              { cle: "matricule", titre: "Matricule", rendu: (c) => (c.matricule ? <span className="k-id">{c.matricule}</span> : "-") },
+              { cle: "salarie", titre: "Salarié", rendu: (c) => `${c.prenom} ${c.nom}` },
+              { cle: "date_sortie", titre: "Date de sortie" },
+              { cle: "suppression_prevue", titre: "Échéance de conservation" },
+            ]} />
           )
         )}
         {preview && preview.tickets_clos_count > 0 && (
-          <div style={{ marginTop: 14 }}>
+          <div className="k-espace-haut">
             <h3>Tickets clos à anonymiser ({preview.tickets_clos_count})</h3>
-            <table>
-              <thead><tr><th>Référence</th><th>Statut</th><th>Clôture le</th><th>Échéance</th></tr></thead>
-              <tbody>
-                {preview.tickets_clos.map((t) => (
-                  <tr key={t.id}><td>{t.reference}</td><td>{t.statut}</td><td>{t.ferme_le || "-"}</td><td>{t.suppression_prevue || "-"}</td></tr>
-                ))}
-              </tbody>
-            </table>
+            <Tableau legende="Tickets clos à anonymiser" legendeMasquee lignes={preview.tickets_clos} empilable colonnes={[
+              { cle: "reference", titre: "Référence", rendu: (t) => <span className="k-id">{t.reference}</span> },
+              { cle: "statut", titre: "Statut", rendu: (t) => <BadgeStatut domaine="ticket" code={t.statut} /> },
+              { cle: "ferme_le", titre: "Clôture le", rendu: (t) => t.ferme_le || "-" },
+              { cle: "suppression_prevue", titre: "Échéance", rendu: (t) => t.suppression_prevue || "-" },
+            ]} />
           </div>
         )}
         {preview && preview.tickets_stats_count > 0 && (
-          <div style={{ marginTop: 14 }}>
+          <div className="k-espace-haut">
             <h3>Statistiques tickets anonymes échues ({preview.tickets_stats_count})</h3>
-            <table>
-              <thead><tr><th>Référence</th><th>Mois de création</th><th>Échéance</th></tr></thead>
-              <tbody>
-                {preview.tickets_stats.map((t) => (
-                  <tr key={t.id}><td>{t.reference}</td><td>{t.cree_le || "-"}</td><td>{t.suppression_prevue || "-"}</td></tr>
-                ))}
-              </tbody>
-            </table>
+            <Tableau legende="Statistiques tickets anonymes échues" legendeMasquee lignes={preview.tickets_stats} empilable colonnes={[
+              { cle: "reference", titre: "Référence", rendu: (t) => <span className="k-id">{t.reference}</span> },
+              { cle: "cree_le", titre: "Mois de création", rendu: (t) => t.cree_le || "-" },
+              { cle: "suppression_prevue", titre: "Échéance", rendu: (t) => t.suppression_prevue || "-" },
+            ]} />
           </div>
         )}
         {preview && (
-          <div style={{ marginTop: 14 }}>
+          <div className="k-espace-haut">
             <h3>Journal d'audit</h3>
             {preview.retention_audit_mois === 0 ? (
               <p className="muted">Conservation illimitée (0) : aucune entrée à purger.</p>
@@ -272,55 +257,45 @@ export default function Rgpd() {
             )}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="card">
-        <h2>2. Quarantaine du partage (dossier A_PURGER)</h2>
+      <section className="card" aria-labelledby="titre-rgpd-quarantaine">
+        <h2 id="titre-rgpd-quarantaine">2. Quarantaine du partage (dossier A_PURGER)</h2>
         {quarantaine.length === 0 ? <p className="muted">Aucun document en quarantaine.</p> : (
           <>
-            <div className="row" style={{ marginBottom: 12 }}>
-              <button className="ghost" disabled={echus === 0} onClick={suppr}>Supprimer définitivement les documents échus ({echus})</button>
+            <div className="k-rangee k-marge-bas">
+              <Bouton variante="danger" disabled={echus === 0} onClick={suppr}>Supprimer définitivement les documents échus ({echus})…</Bouton>
             </div>
-            <table>
-              <thead><tr><th>Type</th><th>Emplacement</th><th>Suppression possible le</th><th></th></tr></thead>
-              <tbody>
-                {quarantaine.map((d) => (
-                  <tr key={d.id}>
-                    <td>{d.type_doc === "piece_jointe" ? "Pièce jointe" : "PDF scellé"}</td>
-                    <td>{d.moteur}</td>
-                    <td>{d.echeance} {d.echu && <span className="badge bad">échu</span>}</td>
-                    <td>
-                      {d.type_doc === "piece_jointe"
-                        ? <span className="muted">Non restaurable</span>
-                        : <button className="ghost" onClick={() => restore(d)}>Remettre à l'origine</button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Tableau legende="Documents en quarantaine" legendeMasquee lignes={quarantaine} empilable colonnes={[
+              { cle: "type_doc", titre: "Type", rendu: typeDocumentRgpd },
+              { cle: "moteur", titre: "Emplacement" },
+              { cle: "echeance", titre: "Suppression possible le", rendu: echu },
+              {
+                cle: "actions", titre: "Actions", classe: "k-actions", rendu: (d) => (d.type_doc === "piece_jointe"
+                  ? <span className="muted">Non restaurable</span>
+                  : <Bouton petit onClick={() => restore(d)}>Remettre à l'origine</Bouton>),
+              },
+            ]} />
           </>
         )}
-      </div>
+      </section>
 
-      <div className="card">
-        <h2>3. Documents à faire supprimer par l'équipe de la GED</h2>
+      <section className="card" aria-labelledby="titre-rgpd-ged">
+        <h2 id="titre-rgpd-ged">3. Documents à faire supprimer par l'équipe de la GED</h2>
         {ged.length === 0 ? <p className="muted">Aucun document en attente.</p> : (
           <>
-            <div className="row" style={{ marginBottom: 12 }}>
-              <button className="ghost" onClick={copy}>Copier la liste</button>
-              <button onClick={confirmGed}>La GED a supprimé ces documents ({ged.length})</button>
+            <div className="k-rangee k-marge-bas">
+              <Bouton onClick={copy}>Copier la liste</Bouton>
+              <Bouton variante="principal" onClick={confirmGed}>La GED a supprimé ces documents ({ged.length})…</Bouton>
             </div>
-            <table>
-              <thead><tr><th>GED</th><th>Référence</th><th>À supprimer avant le</th></tr></thead>
-              <tbody>
-                {ged.map((d) => (
-                  <tr key={d.id}><td>{d.moteur}</td><td>{d.reference}</td><td>{d.echeance} {d.echu && <span className="badge bad">échu</span>}</td></tr>
-                ))}
-              </tbody>
-            </table>
+            <Tableau legende="Documents à faire supprimer par la GED" legendeMasquee lignes={ged} empilable colonnes={[
+              { cle: "moteur", titre: "GED" },
+              { cle: "reference", titre: "Référence", rendu: (d) => <span className="k-id k-coupe">{d.reference}</span> },
+              { cle: "echeance", titre: "À supprimer avant le", rendu: echu },
+            ]} />
           </>
         )}
-      </div>
+      </section>
     </div>
   );
 }

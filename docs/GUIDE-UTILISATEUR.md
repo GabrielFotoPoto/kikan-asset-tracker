@@ -331,7 +331,7 @@ attend **votre clic**, sous votre session.
 
 Côté informatique, le **Journal d'audit** montre les deux identités : *Compte* (`api:<nom de l'assistant>`, qui a proposé) et
 **Confirmé par** (le compte qui a cliqué). Filtre *Confirmé par* et case *Seulement les écritures confirmées* ; les tentatives refusées
-et les refus signalés sont en rouge.
+et les refus signalés portent un badge rouge **Alerte**.
 
 ![Journal d'audit : colonne Confirmé par](captures/confirmation-journal.png)
 
@@ -340,12 +340,12 @@ et les refus signalés sont en rouge.
 | Page | Pour quoi faire |
 |---|---|
 | **Rapports** | la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) |
-| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; onglet **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
+| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; vue **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
 | **Renouvellements** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
 | **Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
 | **Revue des accès** | anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
 | **À propos** (lien en bas du menu, tous les comptes) | version de Kikan et date de publication, licence, auteur, composants et licences tierces |
-| **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte** et **Action** |
+| **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte**, **Confirmé par** et **Action** ; sur téléphone, chaque entrée devient une carte et le tri se choisit dans *Trier par* |
 
 ### 6.1 Revue des droits d'accès
 
@@ -365,7 +365,7 @@ Exigence de revue périodique de l'ISO 27001 (A.5.18). Voir le détail dans [REV
 **Période de la revue** : l'encadré **Revue périodique** (onglet Revues) indique la période fixée par votre SMSI, la dernière revue **complète** et la
 prochaine échéance, avec un état (a jour, bientot due, en retard, revue en cours). Seule une revue **complète** (toutes les entités et toutes les
 applications à période globale : aucune case cochée suffit) repousse l'échéance. L'informatique règle la période (1, 3, 6 ou 12 mois, 12 par défaut) dans
-**Paramétrage, onglet Revue des accès** : une fenêtre de confirmation montre l'avant et l'après, et une référence facultative de la décision SMSI est
+**Paramétrage, section Revue des accès** : une fenêtre de confirmation montre l'avant et l'après, et une référence facultative de la décision SMSI est
 gardée dans le journal d'audit. Une application peut avoir sa **propre période**, plus courte ou plus longue (colonne *Période de revue* du catalogue, page
 *Accès applicatifs*, mêmes confirmation et audit) : ses échéances apparaissent sous l'encadré (**Échéances par application**), et l'informatique peut
 présélectionner les applications dues au lancement d'une revue. Détail : [REVUE-ACCES.md](REVUE-ACCES.md#période-de-la-revue-périodique) et
@@ -395,12 +395,13 @@ dépassées** avant la période (matériel non renouvelé) sont signalées à pa
 Sur la page **Statistiques**, choisissez une **entité** (ses sous-entités sont comprises) et, si vous le souhaitez, une **période**. Les répartitions (modèles, entités, services,
 âge moyen) décrivent toujours le parc **à ce jour** ; la période sert aux **mouvements** (matériels remis, restitués et achetés, mois par mois) et à la fenêtre des
 renouvellements. Les boutons **Exporter CSV, Excel ou PDF** reprennent ce qui est affiché. Un compte limité à certaines entités ne voit et n'exporte que son périmètre.
+Les chiffres clés sont en cartes ; chaque répartition est un tableau (libellé, nombre et une barre proportionnelle au plus grand nombre), lisible aussi sans la barre.
 
 ![Statistiques filtrées par période](captures/statistiques-filtres.png)
 
-Pour le rôle **informatique**, un second onglet **Tickets** regroupe des indicateurs agrégés sans donnée nominative, filtrables par entité, période, nature et criticité (avec export CSV et Excel) : **activité et backlog** (criticité, ancienneté, évolution mensuelle, canal), **réactivité et qualité** (MTTA médiane, MTTR net médian, réouvertures), **fiabilité du parc matériel** (pannes par nature et par modèle) et **pilotage sécurité** (signalements, escalades, délai de qualification).
+Pour le rôle **informatique**, un contrôle segmenté **Parc matériel / Tickets** sous le titre donne accès à la vue **Tickets**, qui regroupe des indicateurs agrégés sans donnée nominative, filtrables par entité, période, nature et criticité (avec export CSV et Excel) : **activité et backlog** (criticité, ancienneté, évolution mensuelle, canal), **réactivité et qualité** (MTTA médiane, MTTR net médian, réouvertures), **fiabilité du parc matériel** (pannes par nature et par modèle) et **pilotage sécurité** (signalements, escalades, délai de qualification).
 
-![Statistiques - onglet Tickets](captures/tickets-statistiques.png)
+![Statistiques - vue Tickets](captures/tickets-statistiques.png)
 
 ### 6.4 Renouvellements (informatique)
 
@@ -430,11 +431,11 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 |---|---|
 | **Entités** | le groupe et ses filiales (parent, activation) : **Ajouter une entité…** et **Modifier…** ouvrent une feuille. Une entité utilisée se désactive, elle ne se supprime pas (**Supprimer…** la refuse) |
 | **Chartes** | **Déposer une charte…** ouvre une feuille : portée (globale ou par entité), titre, fichier (Word, PDF ou Markdown). Une nouvelle version **archive** l'ancienne : la feuille l'annonce et demande **Confirmer le remplacement** ; les documents déjà signés ne changent pas. **Archiver…** passe par une fenêtre de confirmation |
-| **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès. Toujours **simulation d'abord**, puis import réel « tout ou rien ». Un import réalisé peut être **annulé** tant que rien de ce qu'il a créé n'est utilisé |
-| **Paramétrage** | types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
-| **Comptes** | créer des comptes nominatifs, choisir le rôle et le **périmètre** (RH, lecture), réinitialiser un mot de passe, désactiver. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
-| **Stockage** | où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets) ; test de connexion ; copie vers un nouveau moteur |
-| **Sauvegarde** | état de la dernière sauvegarde chiffrée ; l'alerte du tableau de bord |
+| **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès (liste **Type de fichier**). **Choisir un fichier…** lance la **simulation** ; l'import réel « tout ou rien » suit. Un import réalisé peut être **annulé** (**Annuler cet import…**, après confirmation) tant que rien de ce qu'il a créé n'est utilisé |
+| **Paramétrage** | présenté en **réglages** : la liste des sections à gauche (au-dessus sur téléphone), le contenu de la section choisie à droite, par groupes ; l'adresse garde la section ouverte (`?onglet=`). Renommer un élément, modifier un poste ou traiter une demande de poste se font dans une **feuille** ; les fusions, envois immédiats, imports GLPI, révocations de jeton et la désactivation du SSO demandent confirmation. Sections : types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
+| **Comptes** | **Nouveau compte…** ouvre une feuille : identifiant, nom, e-mail, rôle et **périmètre** (RH, lecture). Le mot de passe provisoire s'affiche ensuite **une seule fois**, dans une feuille que seul **J'ai noté le mot de passe** ferme (Échap ne la ferme pas). Un clic ou **Entrée** sur une ligne ouvre l'**inspecteur** du compte : détail, interrupteur **Compte de secours**, **Modifier…**, **Réinitialiser le mot de passe…**, **Lier à Microsoft 365…**, **Délier de Microsoft 365…**, **Désactiver…** (chacune de ces actions demande confirmation) ou **Réactiver**. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
+| **Stockage** | où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets) ; test de connexion (résultat écrit **OK** ou **Échec**) ; copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) |
+| **Sauvegarde** | état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) ; l'alerte du tableau de bord |
 | **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets) et **purge** (section 7.1) |
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
@@ -445,7 +446,7 @@ Les salariés sortis et les anciens tickets sont conservés pendant des durées 
 
 ![Page RGPD](captures/rgpd-purge.png)
 
-1. **Prévisualiser** la liste des salariés (ou tickets clos / statistiques) dont la durée est atteinte, puis **Purger** (action volontaire de l'informatique, jamais automatique).
+1. **Prévisualiser** la liste des salariés (ou tickets clos / statistiques) dont la durée est atteinte, puis **Purger (n)…** (action volontaire de l'informatique, jamais automatique, confirmée en tapant `PURGER`). Un encadré **À traiter** en haut de la page résume ce qui attend.
 2. À la purge d'un salarié sorti, ses données et son compte portail disparaissent de Kikan et ses tickets sont anonymisés. Ses **PDF scellés** (et les **pièces jointes** des tickets anonymisés) vont dans le dossier **`A_PURGER`** du partage, puis sont **supprimés définitivement** après le **délai de grâce** réglable (30 jours par défaut) ; d'ici là, « Remettre à l'origine » récupère un PDF scellé en cas d'erreur (les pièces jointes en quarantaine ne sont pas restaurables).
 3. **SharePoint et DocuWare** : Kikan **ne supprime rien** ; il liste les documents à faire supprimer par l'équipe de la GED, qui confirme ensuite.
 4. Un **rappel par e-mail** prévient si la purge n'a pas été faite à l'échéance (et un rappel quotidien suit le délai de 72 h DPO / CNIL sur les incidents avec violation potentielle sans notification DPO).
@@ -461,7 +462,7 @@ Chaque personne ne reçoit que ce qui concerne son périmètre.
 
 ### 7.3 Personnaliser l'icône de l'application
 
-**Paramétrage, onglet Apparence** (informatique) : choisissez une image **PNG ou JPEG** (300 Ko au plus, de préférence carrée, 256 x 256 px conseillé, fond transparent). Kikan la vérifie et la
+**Paramétrage, section Apparence** (informatique) : choisissez une image **PNG ou JPEG** (300 Ko au plus, de préférence carrée, 256 x 256 px conseillé, fond transparent). Kikan la vérifie et la
 réencode, puis l'affiche **à côté du nom dans le menu** (sur une pastille claire), **au-dessus de la connexion** et comme **icône de l'onglet** du navigateur. Les deux aperçus montrent le rendu
 avant de quitter la page. **Supprimer l'icône** revient au **logo Kikan** par défaut (le carré bleu au K blanc et à la pastille orange). Le nom « Kikan » ne change pas.
 
@@ -475,11 +476,11 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 - **Onglet Tickets** : règle la clôture automatique après résolution (7 jours par défaut, 0 pour désactiver, jamais appliquée aux tickets de sécurité), la taille max et le plafond global des pièces jointes, les délais cibles indicatifs par criticité et le catalogue des natures (avec bascule *Auto-sécurité*).
 
-![Paramétrage - onglet Tickets](captures/parametrage-tickets.png)
+![Paramétrage - section Tickets](captures/parametrage-tickets.png)
 
 - **Onglet Authentification** : regroupe le SSO **Microsoft 365 (Entra ID)** (y compris le rôle applicatif `Kikan.Demandeur` pour le portail salarié, voir [SSO.md](SSO.md)) et le connecteur **Active Directory local (LDAP / LDAPS)** réservé au portail `demandeur` (attribut de correspondance, groupe AD autorisé et test de connexion ; hôte, Base DN et secret restent dans `.env`, voir [AD-LDAP.md](AD-LDAP.md)).
 
-![Paramétrage - onglet Authentification (Microsoft 365 et Active Directory local)](captures/parametrage-ad-ldap.png)
+![Paramétrage - section Authentification (Microsoft 365 et Active Directory local)](captures/parametrage-ad-ldap.png)
 
 - **Onglet Intégrations** : regroupe le connecteur **GLPI** et les **jetons d'accès à l'API `/v1`**, incluant les trois droits tickets (`tickets_lecture` signalé comme sensible, `tickets_ecriture`, `tickets_interne`) pour piloter les tickets depuis un outil externe ou créer des tickets depuis une boîte mail (voir [API.md](API.md) et [TICKETS-EMAIL.md](TICKETS-EMAIL.md)). À la création d'un jeton, la case **Lire les referentiels** est cochée par défaut (l'outil lit les valeurs autorisées avant d'écrire, aucune donnée personnelle) et le choix **Valeurs hors referentiel** propose deux modes, *Strict* présélectionné :
   - **Strict (recommandé)** : une valeur absente des listes (service, type de matériel) est refusée, la liste ne change jamais ;
@@ -491,11 +492,11 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 ![Paramétrage - jeton assistant](captures/parametrage-jeton-assistant.png)
 
-![Paramétrage - onglet Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
+![Paramétrage - section Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
 
 ### 7.5 Postes (informatique)
 
-**Paramétrage, onglet Postes** : la liste des postes proposés dans la fiche salarié. Elle est **propre à votre installation** : Kikan est livré **sans aucun poste**. C'est une liste **fermée** : un poste absent ne se crée ni à la saisie ni par l'API.
+**Paramétrage, section Postes** : la liste des postes proposés dans la fiche salarié. Elle est **propre à votre installation** : Kikan est livré **sans aucun poste**. C'est une liste **fermée** : un poste absent ne se crée ni à la saisie ni par l'API.
 
 ![Onglet Postes sur une installation neuve : liste vide](captures/parametrage-postes-vide.png)
 
@@ -540,9 +541,9 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | repérer les accès à retirer | Revue des accès, onglet Anomalies | tous |
 | ouvrir ou suivre un ticket de support (salarié) | Portail salarié : Mes tickets / Mon matériel | demandeur |
 | créer ou traiter un ticket IT (avec filtrage matériel / sécurité) | Tickets (Support) | informatique |
-| consulter les KPI des tickets (MTTA, MTTR, fiabilité, sécurité) | Statistiques, onglet Tickets | informatique |
+| consulter les KPI des tickets (MTTA, MTTR, fiabilité, sécurité) | Statistiques, vue Tickets | informatique |
 | donner accès au portail salarié (compte local, SSO ou AD/LDAP) | Utilisateurs (compte local) ou Paramétrage, Authentification | informatique |
-| configurer les natures, délais cibles ou jetons API tickets | Paramétrage, onglets Tickets et Intégrations | informatique |
+| configurer les natures, délais cibles ou jetons API tickets | Paramétrage, sections Tickets et Intégrations | informatique |
 | reprendre mon parc existant | Import (simulation puis import réel) | informatique |
 | corriger un import raté | Import, « Annuler cet import » | informatique |
 | importer depuis GLPI (avec filtres et correspondance des champs) | Paramétrage, Intégrations, GLPI (voir [GLPI.md](GLPI.md)) | informatique |

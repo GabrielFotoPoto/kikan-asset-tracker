@@ -35,10 +35,12 @@ Argument : fichiers ou motif à relire (ex. `frontend/src/pages/Parametres.jsx`)
   CDN, de police web distante ni de `preconnect`. Polices système (`system-ui`).
 - **Styles en ligne** : `style={{...}}` est à éviter dans le code nouveau (préférer une classe de `styles.css`) ; leur
   disparition permettra de retirer `'unsafe-inline'` de `style-src`.
-- **Actions destructrices** : utiliser `ConfirmButton` / `ConfirmDialog` (composants existants), libellé du bouton qui dit
-  ce qui sera supprimé. Un seul style : le déclencheur est un bouton discret (`ghost`), le rouge (`danger`) n'apparaît
-  qu'au moment de la confirmation. Action sur une ligne : `ConfirmButton` ; action en lot ou irréversible (RGPD, purge) :
-  `useConfirm({ danger: true })` avec un aperçu de ce qui sera touché, et `requireText` si rien ne peut être récupéré.
+- **Actions destructrices** : suppression définitive par `useDialogueSuppression` (charte, skill `kikan-charte`), autre
+  action à confirmer par `useConfirm` (fenêtre commune `ConfirmDialog`) ; libellé du bouton qui dit ce qui sera touché, avec
+  des points de suspension (« Supprimer… », « Désactiver… »). Le déclencheur d'une suppression ou d'une purge est un
+  `Bouton variante="danger"` ; action en lot ou irréversible (RGPD, purge) : `useConfirm({ danger: true })` avec un aperçu de
+  ce qui sera touché, et `requireText` si rien ne peut être récupéré. `ConfirmButton` (confirmation dans la ligne) a été
+  retiré au lot 5 de la charte.
 - **Grands tableaux** : la virtualisation n'est pas demandée ; Kikan pagine (`useTableau`, `Pagination`, `ThTri`).
 - **Données personnelles** : un constat ne doit jamais recopier une donnée réelle ; les exemples viennent du jeu de
   démonstration fictif (`scripts/demo.sh`).

@@ -19,28 +19,44 @@
 
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
+import { GroupeReglages } from "../components/Reglages.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
+import { tonDemande } from "../parametrage.js";
 import {
   AVERTISSEMENT_MOTIF, MAX_CODE, MAX_LIBELLE, MAX_MOTIF, STATUTS_DEMANDE, codeValide, compteurMotif, lireAlias, proposerCode,
 } from "../postes.js";
 
+const Statut = ({ code }) => <BadgeStatut ton={tonDemande(code)}>{STATUTS_DEMANDE[code]}</BadgeStatut>;
+
 // Parametrage > Postes : demandes d'ajout (lot 0b-2). Accepter cree le poste (libelle corrigeable, code propose, alias) ;
 // refuser accepte un commentaire visible du demandeur. Sa propre demande ne se traite pas (regle appliquee par le serveur).
+// Le traitement se fait dans une feuille (charte Clarte).
 export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
   const [demandes, setDemandes] = useState(null);
-  const [action, setAction] = useState(null);   // { id, type: "accepter" | "refuser", libelle, code, codeSaisi, alias, commentaire }
+  const [action, setAction] = useState(null);   // { demande, type: "accepter" | "refuser", libelle, code, codeSaisi, alias, commentaire }
+  const [errFeuille, setErrFeuille] = useState(null);
 
   const charger = () => api.get("/parametres/postes/demandes").then(setDemandes).catch((e) => setErr(errorText(e)));
   useEffect(() => { charger(); }, []);
 
-  const ouvrir = (d, type) => setAction({ id: d.id, type, libelle: d.libelle_propose, code: "", codeSaisi: false, alias: "", commentaire: "" });
+  const ouvrir = (d, type) => {
+    setErrFeuille(null);
+    setAction({ demande: d, type, libelle: d.libelle_propose, code: "", codeSaisi: false, alias: "", commentaire: "" });
+  };
   const code = action && (action.codeSaisi ? action.code : proposerCode(action.libelle));
 
-  const valider = async (d) => {
-    setErr(null); setMsg(null);
+  const valider = async (e) => {
+    e.preventDefault();
+    const d = action.demande;
+    setErr(null); setMsg(null); setErrFeuille(null);
     try {
       if (action.type === "accepter") {
-        if (!codeValide(code)) { setErr("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); return; }
+        if (!codeValide(code)) { setErrFeuille("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); return; }
         const r = await api.post(`/parametres/postes/demandes/${d.id}/accepter`, {
           libelle: action.libelle, code, alias: lireAlias(action.alias), commentaire: action.commentaire || null,
         });
@@ -52,89 +68,73 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
       }
       setAction(null);
       charger();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); }
   };
 
   if (!demandes) return null;
   const { en_attente: attente, traitees } = demandes;
   const miennes = attente.filter((d) => d.la_mienne).length;
 
+  const colonnesAttente = [
+    { cle: "cree_le", titre: "Reçue le", rendu: (d) => formaterDate(d.cree_le) },
+    { cle: "libelle_propose", titre: "Libellé proposé" },
+    { cle: "motif", titre: "Motif", rendu: (d) => d.motif || "-" },
+    { cle: "demande_par", titre: "Demandée par", rendu: (d) => (d.la_mienne ? `vous (${d.demande_par})` : d.demande_par) },
+    { cle: "statut", titre: "Statut", rendu: (d) => <Statut code={d.statut} /> },
+    { cle: "actions", titre: "Actions", classe: "k-actions", rendu: (d) => (d.la_mienne
+      ? <span className="k-aide">Votre demande : un autre compte informatique doit la traiter.</span>
+      : (
+        <div className="k-rangee">
+          <Bouton petit aria-label={`Accepter la demande ${d.libelle_propose}`} onClick={() => ouvrir(d, "accepter")}>Accepter…</Bouton>
+          <Bouton petit aria-label={`Refuser la demande ${d.libelle_propose}`} onClick={() => ouvrir(d, "refuser")}>Refuser…</Bouton>
+        </div>
+      )) },
+  ];
+  const colonnesTraitees = [
+    { cle: "cree_le", titre: "Reçue le", rendu: (d) => formaterDate(d.cree_le) },
+    { cle: "libelle_propose", titre: "Libellé proposé" },
+    { cle: "demande_par", titre: "Demandée par" },
+    { cle: "statut", titre: "Statut", rendu: (d) => <Statut code={d.statut} /> },
+    { cle: "traite_par", titre: "Traitée par", rendu: (d) => d.traite_par || "-" },
+    { cle: "traite_le", titre: "Le", rendu: (d) => formaterDate(d.traite_le) },
+    { cle: "commentaire", titre: "Commentaire", rendu: (d) => [d.code_poste && `Créé : ${d.code_poste}`, d.commentaire].filter(Boolean).join(" - ") || "-" },
+  ];
+
   return (
-    <div className="card">
-      <h2 style={{ marginTop: 0 }}>Demandes d'ajout <span className="badge">{attente.length} en attente</span></h2>
+    <GroupeReglages titre={`Demandes d'ajout (${attente.length} en attente)`}>
       {miennes > 0 && <p className="muted">dont {miennes} de vous (un autre compte informatique doit la traiter)</p>}
-      <p className="muted">
+      <p className="k-intro">
         Une demande n'ajoute rien tant qu'elle n'est pas acceptée. Accepter crée le poste (actif). On ne traite pas sa propre demande.
         Les demandes traitées sont effacées 12 mois après leur traitement.
       </p>
-      {attente.length === 0 ? <p className="muted">Aucune demande en attente.</p> : (
-        <table>
-          <thead><tr><th>Reçue le</th><th>Libellé proposé</th><th>Motif</th><th>Demandée par</th><th>Statut</th><th></th></tr></thead>
-          <tbody>
-            {attente.map((d) => (
-              <tr key={d.id}>
-                <td>{formaterDate(d.cree_le)}</td>
-                <td>{d.libelle_propose}</td>
-                <td>{d.motif || "-"}</td>
-                <td>{d.la_mienne ? `vous (${d.demande_par})` : d.demande_par}</td>
-                <td><span className="badge">{STATUTS_DEMANDE[d.statut]}</span></td>
-                <td>
-                  {d.la_mienne ? (
-                    <span className="muted">Votre demande : un autre compte informatique doit la traiter.</span>
-                  ) : action && action.id === d.id ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: "min(100%, 280px)" }}>
-                      {action.type === "accepter" && (
-                        <>
-                          <label>Libellé<input value={action.libelle} maxLength={MAX_LIBELLE}
-                                                onChange={(e) => setAction({ ...action, libelle: e.target.value })} /></label>
-                          <label>Code<input value={code} maxLength={MAX_CODE}
-                                             onChange={(e) => setAction({ ...action, code: e.target.value.toUpperCase(), codeSaisi: true })} /></label>
-                          <label>Alias (séparés par des virgules)<input value={action.alias}
-                                             onChange={(e) => setAction({ ...action, alias: e.target.value })} /></label>
-                        </>
-                      )}
-                      <label>Commentaire (facultatif, visible du demandeur)
-                        <textarea rows={2} maxLength={MAX_MOTIF} value={action.commentaire}
-                                  onChange={(e) => setAction({ ...action, commentaire: e.target.value })} />
-                        <span className="muted">{compteurMotif(action.commentaire)}</span>
-                      </label>
-                      <span className="muted">{AVERTISSEMENT_MOTIF}</span>
-                      <div className="row">
-                        <button onClick={() => valider(d)}>{action.type === "accepter" ? "Créer le poste" : "Refuser la demande"}</button>
-                        <button className="ghost" onClick={() => setAction(null)}>Annuler</button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="row">
-                      <button className="ghost" onClick={() => ouvrir(d, "accepter")}>Accepter...</button>
-                      <button className="ghost" onClick={() => ouvrir(d, "refuser")}>Refuser...</button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <h3>Traitées (12 derniers mois)</h3>
-      {traitees.length === 0 ? <p className="muted">Aucune demande traitée.</p> : (
-        <table>
-          <thead><tr><th>Reçue le</th><th>Libellé proposé</th><th>Demandée par</th><th>Statut</th><th>Traitée par</th><th>Le</th><th>Commentaire</th></tr></thead>
-          <tbody>
-            {traitees.map((d) => (
-              <tr key={d.id}>
-                <td>{formaterDate(d.cree_le)}</td>
-                <td>{d.libelle_propose}</td>
-                <td>{d.demande_par}</td>
-                <td><span className="badge">{STATUTS_DEMANDE[d.statut]}</span></td>
-                <td>{d.traite_par || "-"}</td>
-                <td>{formaterDate(d.traite_le)}</td>
-                <td>{[d.code_poste && `Créé : ${d.code_poste}`, d.commentaire].filter(Boolean).join(" - ") || "-"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
+      <Tableau legende="Demandes d'ajout en attente" legendeMasquee colonnes={colonnesAttente} lignes={attente} empilable vide="Aucune demande en attente." />
+      <h4>Traitées (12 derniers mois)</h4>
+      <Tableau legende="Demandes d'ajout traitées" legendeMasquee colonnes={colonnesTraitees} lignes={traitees} empilable vide="Aucune demande traitée." />
+
+      <Feuille ouverte={!!action} onFermer={() => setAction(null)}
+               titre={action ? `${action.type === "accepter" ? "Accepter" : "Refuser"} la demande « ${action.demande.libelle_propose} »` : ""}>
+        {action && (
+          <form className="k-formulaire" onSubmit={valider}>
+            {action.type === "accepter" && (
+              <>
+                <Champ libelle="Libellé" value={action.libelle} maxLength={MAX_LIBELLE} onChange={(e) => setAction({ ...action, libelle: e.target.value })} />
+                <Champ libelle="Code" value={code} maxLength={MAX_CODE} onChange={(e) => setAction({ ...action, code: e.target.value.toUpperCase(), codeSaisi: true })} />
+                <Champ libelle="Alias (séparés par des virgules)" value={action.alias} onChange={(e) => setAction({ ...action, alias: e.target.value })} />
+              </>
+            )}
+            <Champ libelle="Commentaire (facultatif, visible du demandeur)" element="textarea" rows={2} maxLength={MAX_MOTIF} value={action.commentaire}
+                   aide={`${compteurMotif(action.commentaire)} caractères. ${AVERTISSEMENT_MOTIF}`}
+                   onChange={(e) => setAction({ ...action, commentaire: e.target.value })} />
+            {errFeuille && <p className="k-msg-erreur" role="alert">{`! ${errFeuille}`}</p>}
+            <div className="k-rangee fin">
+              <Bouton onClick={() => setAction(null)}>Annuler</Bouton>
+              <Bouton type="submit" variante="principal">
+                {action.type === "accepter" ? "Créer le poste" : "Refuser la demande"}
+              </Bouton>
+            </div>
+          </form>
+        )}
+      </Feuille>
+    </GroupeReglages>
   );
 }

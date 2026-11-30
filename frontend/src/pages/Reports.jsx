@@ -21,12 +21,28 @@ import { useEffect, useState } from "react";
 import { api, downloadFile } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
-import { voitServiceEtDates } from "../lectureMinimisee.js";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { colonnesPourRole } from "../lectureMinimisee.js";
+import { lignesNumerotees } from "../pilotage.js";
 
+const COLONNES = [
+  { cle: "entite", titre: "Entité" },
+  { cle: "service", titre: "Service" },
+  { cle: "salarie", titre: "Salarié", rendu: (r) => `${r.prenom || ""} ${r.nom || ""}`.trim() },
+  { cle: "type", titre: "Type" },
+  { cle: "marque", titre: "Marque" },
+  { cle: "modele", titre: "Modèle" },
+  { cle: "numero_serie", titre: "N° de série", rendu: (r) => (r.numero_serie ? <span className="k-id">{r.numero_serie}</span> : "-") },
+  { cle: "date_remise", titre: "Remise" },
+];
+
+// Detentions a l'instant T : qui detient quel materiel, filtre par entite, exports CSV, Excel et PDF.
 export default function Reports() {
   const { user } = useAuth();
   // Role lecture : ni colonne Service a l'ecran ni dans les exports (le serveur la retire aussi des fichiers).
-  const avecService = voitServiceEtDates(user.role);
+  const colonnes = colonnesPourRole(COLONNES, user.role, ["service"]);
   const [entites, setEntites] = useState([]);
   const [entiteId, setEntiteId] = useState("");
   const [data, setData] = useState({ date: "", count: 0, rows: [] });
@@ -46,39 +62,30 @@ export default function Reports() {
 
   return (
     <div>
-      <h1>Rapports - détentions à l'instant T</h1>
+      <div className="k-entete-page">
+        <h1>Rapports - détentions à l'instant T</h1>
+      </div>
+      <p className="k-intro">Le matériel remis et pas encore restitué, salarié par salarié. Les exports reprennent le filtre choisi.</p>
       <Feedback err={err} />
-      <div className="card">
-        <div className="row">
-          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>Filiale / entité
-            <select value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
-              <option value="">toutes</option>
-              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-            </select>
-          </label>
-          <button onClick={() => dl("csv")}>Exporter CSV</button>
-          <button onClick={() => dl("xlsx")}>Exporter Excel</button>
-          <button onClick={() => dl("pdf")}>Exporter PDF</button>
-          <span className="muted">{data.count} ligne(s) - édité le {data.date}</span>
+      <section className="card" aria-labelledby="titre-detentions">
+        <div className="k-entete-liste">
+          <h2 id="titre-detentions">Détentions</h2>
+          <p className="muted" role="status">{data.count} ligne(s) - édité le {data.date}</p>
         </div>
-      </div>
-      <div className="card">
-        <table>
-          <thead><tr>
-            <th>Entité</th>{avecService && <th>Service</th>}<th>Salarié</th><th>Type</th><th>Marque</th>
-            <th>Modèle</th><th>N série</th><th>Remise</th>
-          </tr></thead>
-          <tbody>
-            {data.rows.map((r, i) => (
-              <tr key={i}>
-                <td>{r.entite}</td>{avecService && <td>{r.service}</td>}<td>{r.prenom} {r.nom}</td>
-                <td>{r.type}</td><td>{r.marque}</td><td>{r.modele}</td>
-                <td>{r.numero_serie}</td><td>{r.date_remise}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+        <div className="k-filtres k-espace-haut">
+          <Champ libelle="Filiale / entité" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
+            <option value="">Toutes</option>
+            {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+          </Champ>
+        </div>
+        <div className="k-rangee k-exports">
+          <Bouton onClick={() => dl("csv")}>Exporter CSV</Bouton>
+          <Bouton onClick={() => dl("xlsx")}>Exporter Excel</Bouton>
+          <Bouton onClick={() => dl("pdf")}>Exporter PDF</Bouton>
+        </div>
+        <Tableau legende="Détentions à l'instant T" legendeMasquee colonnes={colonnes} lignes={lignesNumerotees(data.rows)}
+                 cleLigne={(r) => r._rang} vide="Aucun matériel détenu." empilable />
+      </section>
     </div>
   );
 }
