@@ -39,7 +39,10 @@ for (const c of CAPTURES) {
     try {
       const page = await contexte.newPage();
       await ouvrirEcran(page, c);  // preparation comprise (c.preparer)
-      await cible(page, c.cadre).screenshot({ path: `${sortie}/captures/${c.nom}.png`, animations: "disabled", caret: "hide" });
+      // Capture d'une zone plus haute que la fenetre : la barre d'outils collante (charte Clarte) masquerait le haut de la
+      // zone une fois defilee ; elle est remise dans le flux le temps de la capture (feuille de style de Playwright).
+      const style = c.cadre ? ".k-outils { position: static !important; }" : undefined;
+      await cible(page, c.cadre).screenshot({ path: `${sortie}/captures/${c.nom}.png`, animations: "disabled", caret: "hide", style });
     } finally {
       await contexte.close();
     }

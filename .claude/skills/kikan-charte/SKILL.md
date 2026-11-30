@@ -26,7 +26,7 @@ le retrait de `'unsafe-inline'` de la CSP (PR séparée, fin du lot 5) en dépen
 | Espacements | `--sp-1` 4 → `--sp-6` 32 (4, 8, 12, 16, 24, 32) | aucune autre valeur |
 | Rayons | `--r-1` 8 (bouton, champ), `--r-2` 12 (carte, panneau), `--r-3` 20 (feuille), `--r-pilule` | |
 | Ombres | `--ombre-1` (carte), `--ombre-2` (survol), `--ombre-3` (feuille, palette) | en sombre, la carte se détache par un filet (`--bord-carte`) |
-| Gabarits | `--btn-h` 36, `--ligne-tableau` 44, `--menu-larg` 236, `--cible-min` 24 | cible tactile 44 px (`pointer: coarse`) |
+| Gabarits | `--btn-h` 36, `--ligne-tableau` 40 (44 au toucher), `--menu-larg` 236, `--cible-min` 24 | une seule densité ; cible tactile 44 px (`pointer: coarse`) |
 | Mouvement | `--duree` 220 ms, `--duree-courte` 120 ms, `--courbe` | seulement `transform` et `opacity`, en réponse à une action ; tout s'annule avec `prefers-reduced-motion` |
 
 **Couleurs** : chacune est définie une fois avec `light-dark(clair, sombre)` ; sans choix, `color-scheme: light dark` suit
@@ -58,7 +58,7 @@ Classes préfixées `k-` : elles ne se mélangent pas aux classes d'avant, que l
 |---|---|---|
 | `Bouton` | toute action | `variante` : `principal` (**une seule** par zone), `secondaire`, `danger` (suppression), `discret` ; `raccourci="Ctrl Entrée"` affiche la touche et pose `aria-keyshortcuts` |
 | `Champ` | saisie | libellé visible toujours ; `aide` et `erreur` reliés par `aria-describedby`, erreur en `role="alert"` ; `element="textarea"` ou `"select"` |
-| `Tableau` | liste de lignes | `legende` obligatoire (caption, masquée si besoin) ; `onOuvrir` rend la liste navigable au clavier (tabindex mobile, flèches, Début/Fin, Entrée, J/K/E/R) |
+| `Tableau` | liste de lignes | `legende` obligatoire (`legendeMasquee` si un titre visible la précède) ; `onOuvrir` rend la liste navigable au clavier (tabindex mobile, flèches, Début/Fin, Entrée, J/K/E/R ; un clic sur une case ou un bouton de cellule n'ouvre pas la ligne) ; `tri` (en-têtes triables, `aria-sort`), `selection` (colonne de cases), `ligneActive` (ligne ouverte dans le panneau, `aria-current`), `empilable` (sous 760 px, une carte par ligne, sans défilement latéral : prévoir alors un menu « Trier par », `.k-tri-mobile`) |
 | `Segmente` | 2 à 5 choix exclusifs, effet immédiat (thème, vue) | groupe nommé, `aria-pressed` ; au-delà de 5, une liste déroulante |
 | `Interrupteur` | réglage oui/non appliqué tout de suite | `role="switch"`, état écrit en toutes lettres ; si un bouton Enregistrer est nécessaire, prendre une case à cocher |
 | `BadgeStatut` | statut d'un objet | **toujours un libellé** (`domaine` + `code` via `statuts.js`, ou texte libre) ; tons `neutre`, `info`, `ok`, `attention`, `danger` |
@@ -117,6 +117,14 @@ Ne jamais ajouter de raccourci à une lettre global. Un nouveau raccourci se doc
 5. Toujours définir un préfixe de pile dédié (`KIKAN_E2E_PREFIX`, `KIKAN_TEST_PREFIX`) pour ne pas écraser une autre pile.
 
 ## 7. Migrer un écran (lot 5)
+
+Mise en page commune (classes de `styles.css`, section « Mise en page des écrans ») : `k-entete-page` (h1 et action
+principale à droite), `k-intro` (texte d'introduction), `k-filtres` (grille de filtres ; `k-filtre-large`, `k-filtre-case`),
+`k-grille-form` (formulaire sur deux colonnes, `k-pleine` pour une ligne entière), `k-case` (case à cocher et son texte,
+cible 24 px, 44 au toucher), `k-groupe-cases` (fieldset de cases), `k-deux-colonnes`, `k-pile`, `k-badges`, `k-nombre`
+(colonne de montants alignée à droite). Une barre de graphique se dessine en SVG (attributs de présentation), jamais avec
+un `style`. Modèle de liste avec inspecteur et feuille : `pages/Assets.jsx` (domaine Parc, premier migré).
+
 
 1. Remplacer `button`/`.ghost`/`.danger` par `Bouton`, les `<label>` + `<input>` par `Champ`, les `<table>` par `Tableau`,
    les badges par `BadgeStatut`, `window.confirm` et suppressions par `useDialogueSuppression`.
