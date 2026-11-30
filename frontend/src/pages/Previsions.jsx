@@ -83,7 +83,7 @@ export default function Previsions() {
   };
 
   const filtres = (
-    <section className="card" aria-label="Période et exports">
+    <section className="card k-pile" aria-label="Période et exports">
       <div className="k-filtres">
         <Champ libelle="Filiale / entité (sous-entités incluses)" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>
           <option value="">Toutes</option>

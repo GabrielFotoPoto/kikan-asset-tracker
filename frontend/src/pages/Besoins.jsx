@@ -182,7 +182,7 @@ export default function Besoins() {
         <h2 id="titre-liste-besoins">Liste des besoins</h2>
         <div className="k-filtres">
           <Champ libelle="Afficher" element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
-            <option value="ouverts">À traiter (demande, en préparation)</option>
+            <option value="ouverts">À traiter</option>
             <option value="">Tous</option>
             {codesStatut("besoin").map((k) => <option key={k} value={k}>{statutDe("besoin", k).libelle}</option>)}
           </Champ>
