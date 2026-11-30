@@ -586,8 +586,10 @@ for nom, tok in (("profil RH", PROFIL_RH), ("profil DSI (tous les droits)", PROF
 statut = sql("SELECT statut, traite_par_account_id FROM poste_demandes WHERE id = :i", i=D_PROFIL)
 show("la demande reste en attente, sans validateur, apres toutes les tentatives des jetons", statut == [("en_attente", None)], statut)
 show("aucun poste cree par un jeton", poste("ZZPO-PROFIL-RH") is None)
-s, r = j("POST", f"/parametres/postes/demandes/{D_PROFIL}/refuser", {"commentaire": "Validation humaine"}, ADM)
-show("un humain du role informatique la traite (200)", s == 200 and r.get("statut") == "refusee", (s, r))
+# Le jeton a ete cree par l'admin, a qui la demande est rattachee : un autre compte informatique la traite.
+s, r = j("POST", f"/parametres/postes/demandes/{D_PROFIL}/refuser", {"commentaire": "Validation humaine"}, INFO3)
+show("un humain du role informatique (autre que le createur du jeton) la traite (200)", s == 200 and r.get("statut") == "refusee",
+     (s, r))
 
 print("== Prevenir le demandeur ==")
 s, r = j("GET", "/postes/demandes/miennes", token=RH)
