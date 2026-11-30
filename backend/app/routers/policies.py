@@ -27,7 +27,7 @@ from ..auth import get_current_account, writer_guard
 from ..db import get_session
 from ..filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
 from ..models import Account, Entite, Policy
-from ..scope import GLOBAL, Scope, scope_dep
+from ..scope import Scope, scope_dep
 
 router = APIRouter(
     prefix="/policies", tags=["policies"],
@@ -50,7 +50,7 @@ def view(session: Session, p: Policy) -> dict:
     }
 
 
-def _get(session: Session, policy_id: int, scope: Scope = GLOBAL) -> Policy:
+def _get(session: Session, policy_id: int, scope: Scope) -> Policy:
     p = session.get(Policy, policy_id)
     if not p or not p.fichier_ref or not scope.allows_policy(p.entite_id):
         raise HTTPException(404, "Charte introuvable")
@@ -91,9 +91,13 @@ def upload_policy(
     entite_id: int | None = Form(None),
     session: Session = Depends(get_session),
     account: Account = Depends(get_current_account),
+    scope: Scope = Depends(scope_dep),
 ):
     titre = (titre or "").strip()[:120] or "Charte informatique"
-    if entite_id is not None and not session.get(Entite, entite_id):
+    if entite_id is None:
+        if not scope.globale:
+            raise HTTPException(403, "Une portée globale est requise pour déposer une charte globale")
+    elif not scope.allows(entite_id) or not session.get(Entite, entite_id):
         raise HTTPException(404, "Entité introuvable")
     raw = file.file.read(charte.MAX_BYTES + 1)
     try:
@@ -161,9 +165,16 @@ def download_source(policy_id: int, session: Session = Depends(get_session), sco
 
 
 @router.post("/{policy_id}/archiver")
-def archive_policy(policy_id: int, session: Session = Depends(get_session)):
+def archive_policy(policy_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
     """Retire la charte : la portee retombe sur la charte de l'entite parente, ou sur la charte globale."""
-    p = _get(session, policy_id)
+    p = session.get(Policy, policy_id)
+    if not p or not p.fichier_ref:
+        raise HTTPException(404, "Charte introuvable")
+    if p.entite_id is None:
+        if not scope.globale:
+            raise HTTPException(403, "Une portée globale est requise pour archiver une charte globale")
+    elif not scope.allows(p.entite_id):
+        raise HTTPException(404, "Charte introuvable")
     if p.statut != "active":
         raise HTTPException(409, "Cette charte est déjà archivée")
     p.statut = "archivee"
