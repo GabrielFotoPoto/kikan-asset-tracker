@@ -31,6 +31,7 @@ from sqlmodel import Session, select
 from ..arrivees import Refus
 from ..audit import audit
 from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verrouiller
+from ..detentions import ligne_soldee
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..scope import Scope, scope_dep, visible_user
 from ..db import get_session
@@ -208,7 +209,7 @@ def restituer(
         links = session.exec(
             select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)
         ).all()
-        if all(session.get(Asset, l.asset_id).statut != AssetStatus.affecte for l in links):
+        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in links):
             assignment = session.get(Assignment, aid)
             assignment.date_restitution = now
             assignment.statut = "restitue"
@@ -261,10 +262,11 @@ def _marquer_actifs_non_restitues(
 
 
 def _cloturer_affectations_soldees(session: Session, assignment_ids: set[int]) -> None:
-    """Marque restitue les affectations dont plus aucun actif n'est au statut affecte (sans renseigner date_restitution)."""
+    """Marque restitue les affectations dont toutes les lignes sont soldees (sans renseigner date_restitution) : un actif
+    rendu puis remis a un autre salarie ne retient plus l'ancienne affectation."""
     for asg_id in assignment_ids:
         links = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == asg_id)).all()
-        if all(session.get(Asset, l.asset_id).statut != AssetStatus.affecte for l in links):
+        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in links):
             assignment = session.get(Assignment, asg_id)
             if assignment and assignment.statut != "restitue":
                 assignment.statut = "restitue"
