@@ -101,6 +101,21 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/tickets/{reference}/commentaires` | `tickets_ecriture` (+ `tickets_interne`) | Ajoute un commentaire public ou une note interne (`interne: true`) |
 | `GET /v1/tickets/{reference}/pieces-jointes` | `tickets_lecture` | Liste les pièces jointes (vide pour les tickets `signale`/`incident`) |
 | `POST /v1/tickets/{reference}/pieces-jointes` | `tickets_ecriture` | Dépose une pièce jointe (mêmes contrôles et quotas que l'interface) |
+| `GET /v1/materiel/catalogue/marques` | `assets_lecture` | Marques distinctes du matériel visible dans le périmètre (contrat `1.13.0`, lot 1a) |
+| `GET /v1/materiel/catalogue/modeles?marque=` | `assets_lecture` | Modèles distincts du matériel visible dans le périmètre |
+| `POST /v1/applications`, `PUT /v1/applications/{application_id}` | `parametrage_ecriture` | Crée ou modifie une application du catalogue (informatique, portée globale, assistant sous validation humaine) |
+| `DELETE /v1/applications/{application_id}` | `parametrage_suppression` | Supprime une application inutilisée (informatique, portée globale, assistant sous validation humaine) |
+| `POST /v1/tickets/natures`, `PUT /v1/tickets/natures/{nature_id}` | `parametrage_ecriture` | Crée ou modifie une nature de ticket (informatique, portée globale, assistant sous validation humaine) |
+| `GET /v1/parametres/tickets` | `parametrage_lecture` | Lit les paramètres globaux des tickets (portée globale) |
+| `PUT /v1/parametres/tickets` | `parametrage_ecriture` | Modifie les paramètres globaux des tickets (informatique, portée globale, assistant sous validation humaine) |
+| `POST/PUT /v1/parametres/{types,services,categories-besoin}` | `parametrage_ecriture` | Ajoute ou modifie un élément de référentiel avec renommage en cascade (informatique, portée globale, assistant sous 0c) |
+| `DELETE /v1/parametres/{types,services,categories-besoin}/{item_id}` | `parametrage_suppression` | Supprime un élément de référentiel inutilisé (informatique, portée globale, assistant sous 0c) |
+| `PUT /v1/parametres/categories-besoin/{item_id}/gammes` | `parametrage_ecriture` | Définit les gammes d'une catégorie de besoin (informatique, portée globale, assistant sous 0c) |
+| `GET /v1/parametres/marques`, `GET /v1/parametres/modeles?marque=` | `parametrage_lecture` | Liste globale des marques/modèles et compteurs de matériels (portée globale) |
+| `POST /v1/parametres/marques/fusion`, `POST /v1/parametres/modeles/fusion` | `parametrage_fusion` | Fusion irréversible de marques ou modèles (informatique, portée globale, assistant sous 0c) |
+| `GET /v1/parametres/couts` | `parametrage_lecture` | Liste globale des coûts de remplacement estimés (portée globale) |
+| `PUT /v1/parametres/couts` | `parametrage_ecriture` | Crée ou met à jour un coût de remplacement (informatique, portée globale, assistant sous 0c) |
+| `DELETE /v1/parametres/couts/{cout_id}` | `parametrage_suppression` | Supprime un coût de remplacement (informatique, portée globale, assistant sous 0c) |
 
 Ajoutez `?dry_run=1` à une écriture pour une **simulation** : le résultat annonce ce qui serait fait, rien n'est écrit.
 

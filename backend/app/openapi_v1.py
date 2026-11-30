@@ -143,6 +143,11 @@ REGLES_LLM = (
     "controle = `refuse`. Fiche existante retrouvee : operation `users.lier` (seuls ses champs vides sont completes, une "
     "valeur deja renseignee n'est jamais ecrasee) ou `assets.lier` (materiel lie sans modification) ; la carte montre ce "
     "qui sera reellement ecrit. 20 confirmations en attente au plus par personne (429).",
+    "Parametrage (lot 1a) : catalogue materiel en lecture (`GET /v1/materiel/catalogue/{marques,modeles}`, droit assets_lecture) ; "
+    "parametres globaux en lecture (`GET /v1/parametres/{tickets,marques,modeles,couts}`, droit parametrage_lecture, portee globale). "
+    "Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, couts, fusions) : "
+    "informatique uniquement, portee globale, jeton assistant sous validation humaine (droits parametrage_ecriture, "
+    "parametrage_suppression, parametrage_fusion) ; un jeton outil recoit 403.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )
