@@ -16,7 +16,7 @@
 // passage ; les routes elles-memes sont couvertes en detail par tests/lecture_routes_check.py.
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
+import { PASSAGE, apiPost, ouvrirEtLire, seConnecter } from "../lib/session.js";
 
 const SERVICE = `Service E2E ${PASSAGE}`;
 const ARRIVEE = "2031-04-07";  // reprise comme date souhaitee du besoin (regle metier) : ne doit jamais etre vue
@@ -45,17 +45,6 @@ async function preparer(request) {
   return u;
 }
 
-async function ouvrir(vue, chemin, finDeChemin) {
-  const reponse = vue.waitForResponse((r) => {
-    const chemin = new URL(r.url()).pathname;
-    return chemin.startsWith("/api/") && chemin.endsWith(finDeChemin) && r.request().method() === "GET";
-  });
-  await vue.goto(chemin);
-  const r = await reponse;
-  expect(r.status(), `GET ${finDeChemin}`).toBe(200);
-  return r.json();
-}
-
 async function sansDonneeRetireeAffichee(vue) {
   const texte = await vue.locator("#contenu").innerText();
   for (const interdit of [SERVICE, "07/04/2031", "2031-04-07", "23/11/2099", "2099-11-23"]) expect(texte).not.toContain(interdit);
@@ -74,7 +63,7 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
 
     // Besoins : ni date d'arrivee ni date souhaitee (qui vaut ici la date d'arrivee), ni colonne pour elles
-    const besoins = await ouvrir(vue, "/besoins", "/besoins");
+    const besoins = await ouvrirEtLire(vue, "/besoins", "/besoins");
     expect(sansCleRetiree(besoins)).toEqual([]);
     await expect(vue.getByRole("heading", { name: "Besoins de matériel" })).toBeVisible();
     await expect(vue.getByRole("row").filter({ hasText: `Lecteur${PASSAGE}` })).toHaveCount(1);
@@ -82,7 +71,7 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
     await sansDonneeRetireeAffichee(vue);
 
     // Rapports : pas de colonne Service
-    const rapport = await ouvrir(vue, "/rapports", "/reports/holdings");
+    const rapport = await ouvrirEtLire(vue, "/rapports", "/reports/holdings");
     expect(sansCleRetiree(rapport)).toEqual([]);
     await expect(vue.getByRole("row").filter({ hasText: `Lecteur${PASSAGE}` })).toHaveCount(1);
     await expect(vue.getByRole("columnheader", { name: "Service" })).toHaveCount(0);
@@ -98,13 +87,13 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
     await sansDonneeRetireeAffichee(vue);
 
     // Statistiques : un service d'un seul detenteur n'est jamais nomme
-    const stats = await ouvrir(vue, "/statistiques", "/stats");
+    const stats = await ouvrirEtLire(vue, "/statistiques", "/stats");
     expect(JSON.stringify(stats)).not.toContain(SERVICE);
     await expect(vue.getByRole("heading", { name: "Répartition par service" })).toBeVisible();
     await sansDonneeRetireeAffichee(vue);
 
     // Parcours de depart : ni date de sortie, ni service, ni surtitre "Aucune date de sortie declaree"
-    const parcours = await ouvrir(vue, `/depart/${u.id}`, `/parcours/depart/${u.id}`);
+    const parcours = await ouvrirEtLire(vue, `/depart/${u.id}`, `/parcours/depart/${u.id}`);
     expect(Object.keys(parcours.salarie).sort()).toEqual(["entite_id", "id", "nom", "prenom", "statut"]);
     expect(sansCleRetiree(parcours)).toEqual([]);
     await expect(vue.getByRole("heading", { name: `Départ de Camille Lecteur${PASSAGE}` })).toBeVisible();

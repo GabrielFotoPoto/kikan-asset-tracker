@@ -35,6 +35,22 @@ export async function seConnecter(page, { username, password }) {
   await page.getByRole("button", { name: "Se connecter" }).click();
 }
 
+// Ouvre `chemin` et rend le corps JSON de la premiere reponse GET /api/...`finDeChemin` emise par le NOUVEL ecran.
+// Pourquoi passer d'abord par about:blank : l'ecran precedent peut avoir une lecture du meme chemin encore en vol (le
+// tableau de bord lit /users, le menu lit /stats sur chaque ecran). Attrapee a sa place, son corps n'est plus lisible
+// apres la navigation (Protocol error, Network.getResponseBody). Quitter l'ecran annule ses requetes avant d'ecouter.
+export async function ouvrirEtLire(page, chemin, finDeChemin) {
+  await page.goto("about:blank");
+  const reponse = page.waitForResponse((r) => {
+    const p = new URL(r.url()).pathname;
+    return p.startsWith("/api/") && p.endsWith(finDeChemin) && r.request().method() === "GET";
+  });
+  await page.goto(chemin);
+  const r = await reponse;
+  expect(r.status(), `GET ${finDeChemin}`).toBe(200);
+  return r.json();
+}
+
 // Appels de preparation par l'API (memes cookies que la page, en-tete anti-CSRF exige par Kikan pour toute ecriture).
 const ENTETES = { "X-Kikan-Request": "1" };
 

@@ -16,7 +16,7 @@
 // Donnees fictives, suffixe propre au passage.
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { PASSAGE, apiGet, apiPost, seConnecter } from "../lib/session.js";
+import { PASSAGE, apiGet, apiPost, ouvrirEtLire, seConnecter } from "../lib/session.js";
 
 const NOM = `Personne${PASSAGE}`;
 const PRENOM = "Alexis";
@@ -120,10 +120,8 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, 
     const vue = await contexte.newPage();
     await seConnecter(vue, lecteur);
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();  // session ouverte avant de naviguer
-    const reponseListe = vue.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/users") && r.request().method() === "GET");
-    await vue.goto("/utilisateurs");
     // Le serveur ne renvoie au role lecture que de quoi reconnaitre le salarie et son statut.
-    const recus = await (await reponseListe).json();
+    const recus = await ouvrirEtLire(vue, "/utilisateurs", "/users");
     for (const u of recus) attendreChampsLecture(u);
     await vue.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(MATRICULE);
     const ligne = vue.getByRole("row").filter({ hasText: NOM });
