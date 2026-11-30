@@ -109,10 +109,12 @@ REGLES_LLM = (
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
-    "Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans "
-    "`GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte. Poste absent : "
-    "`POST /v1/referentiels/postes/demandes` (202, `id`), puis relire `GET /v1/referentiels/postes/demandes/{id}` (en_attente, "
-    "acceptee avec `code_poste`, refusee avec `commentaire`) ; jamais de nom de salarie dans `motif`.",
+    "Postes : liste fermee geree par l'informatique ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes` (les anciens "
+    "codes restent dans `alias`). Poste absent : `POST /v1/referentiels/postes/demandes` (202, `id`), suivi sur "
+    "`GET /v1/referentiels/postes/demandes/{id}` (jamais de nom de salarie dans `motif`). Administration (informatique, portee "
+    "globale, jeton assistant sous validation humaine) : demandes `GET /v1/parametres/postes/demandes` (`parametrage_lecture`), "
+    "accepter/refuser (`postes_validation`, jamais sa propre demande), creer/modifier/importer CSV (`parametrage_ecriture`), "
+    "changer le code (`postes_code_ecriture`, mise a jour en cascade des salaries).",
     "Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, "
     "`message` \"Valeur hors referentiel : service\") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu "
     "est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). "

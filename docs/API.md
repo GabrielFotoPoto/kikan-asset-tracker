@@ -542,6 +542,20 @@ Paramétrage > Intégrations). `assets_ecriture` existait (matériel) ; pour un 
 **Purge RGPD** : les accès d'un salarié purgé sont supprimés avec lui (`404` ensuite) ; aucun identifiant externe nouveau (un accès
 est désigné par son identifiant Kikan).
 
+### Paramétrage et gestion des postes (contrats 1.13.0 et 1.14.0, lot 1a parties 1 et 2)
+
+Les routes de paramétrage global sont réservées au rôle **informatique en portée globale** (`403` pour `rh` ou une portée limitée).
+Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine prouvée (0c) : un jeton **outil** reçoit `403`, même avec `?dry_run=true`.
+
+- **Droits dédiés** : `parametrage_lecture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion` (lot 1a partie 1),
+  `postes_validation` (accepter ou refuser une demande de poste, jamais sa propre demande) et `postes_code_ecriture` (changement de code d'un poste avec mise à jour en cascade des salariés).
+- **Postes (`/v1/parametres/postes*`)** :
+  - `GET /v1/parametres/postes/demandes` (`postes_validation`) : demandes en attente et traitées (jeton assistant délégué par un compte informatique en portée globale, jeton outil refusé `403`) ;
+  - `POST /v1/parametres/postes/demandes/{demande_id}/accepter` et `/refuser` (`postes_validation`) : interdit sur sa propre demande à la simulation comme au clic (`403`), notification e-mail au demandeur après validation ;
+  - `POST /v1/parametres/postes`, `PUT /v1/parametres/postes/{poste_id}` (`parametrage_ecriture`) : création et modification (libellé, alias, actif) ;
+  - `PUT /v1/parametres/postes/{poste_id}/code` (`postes_code_ecriture`) : changement de code avec verrouillage des salariés concernés (`salaries` facultatif en entrée, ensemble et nombre contrôlés sous verrou au clic : `409 situation_modifiee` si modifiés), ancien code conservé en alias ;
+  - `POST /v1/parametres/postes/import` (`parametrage_ecriture`) : import CSV en création seulement (`fichier` base64 ou `contenu` texte, jamais les deux ; caractères invisibles `C*` refusés `422` ; carte détaillant les postes à créer et les lignes refusées avec plafond ; empreinte vérifiée entre simulation et clic).
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).

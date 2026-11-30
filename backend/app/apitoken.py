@@ -47,6 +47,7 @@ DROITS = (
     "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
     "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
+    "postes_validation", "postes_code_ecriture",
 )
 RATE_PER_MIN = 300
 MAX_BATCH = 100

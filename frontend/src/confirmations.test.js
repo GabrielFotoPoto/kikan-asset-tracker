@@ -178,6 +178,22 @@ describe("recu", () => {
     assert.deepEqual(lienReference("fusion_catalogue.fusionner", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.deepEqual(lienReference("cout_remplacement.enregistrer", "7"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
   });
+  it("postes (lot 1a partie 2) : boutons, recus et lien Parametrage", () => {
+    assert.equal(libelleBouton("poste_demande_acceptation.accepter"), "Valider et accepter la demande de poste");
+    assert.equal(libelleBouton("poste_demande_refus.refuser"), "Valider et refuser la demande de poste");
+    assert.equal(libelleBouton("poste_creation.creer"), "Valider et créer le poste");
+    assert.equal(libelleBouton("poste_modification.modifier"), "Valider et modifier le poste");
+    assert.equal(libelleBouton("poste_code.changer"), "Valider et changer le code du poste");
+    assert.equal(libelleBouton("postes_import.importer"), "Valider et importer les postes");
+    assert.equal(texteRecu("poste_demande_acceptation.accepter", "cree", "11"), "Demande de poste acceptée : référence Kikan 11.");
+    assert.equal(texteRecu("poste_demande_refus.refuser", "modifie", "11"), "Demande de poste refusée : référence Kikan 11.");
+    assert.equal(texteRecu("poste_creation.creer", "cree", "12"), "Poste créé : référence Kikan 12.");
+    assert.equal(texteRecu("poste_modification.modifier", "modifie", "12"), "Poste modifié : référence Kikan 12.");
+    assert.equal(texteRecu("poste_code.changer", "modifie", "12"), "Code du poste modifié : référence Kikan 12.");
+    assert.equal(texteRecu("postes_import.importer", "cree", "0"), "Postes importés : référence Kikan 0.");
+    assert.deepEqual(lienReference("poste_code.changer", "12"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+    assert.deepEqual(lienReference("postes_import.importer", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+  });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
   });

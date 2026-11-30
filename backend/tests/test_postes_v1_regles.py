@@ -1,0 +1,123 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Tests unitaires (sans base) des regles /v1 d'administration des postes (lot 1a, partie 2).
+
+Verifie les droits dedies (postes_validation, postes_code_ecriture), le refus du role RH, la table CONFIRMABLES,
+les operations, les champs de recapitulatif et la preparation du CSV d'import.
+"""
+import base64
+
+import pytest
+
+from app import arrivees, confirmation_regles as cr, postes, postes_api
+
+
+def test_droits_postes_reserves_a_informatique():
+    assert {"postes_validation", "postes_code_ecriture"} <= cr.ROLE_DROITS["informatique"]
+    assert "postes_validation" not in cr.ROLE_DROITS["rh"]
+    assert "postes_code_ecriture" not in cr.ROLE_DROITS["rh"]
+
+
+def test_genres_postes_dans_parametrage_et_confirmables():
+    attendus = {
+        "poste_demande_acceptation": ("postes_validation", "poste_demande_acceptation.accepter"),
+        "poste_demande_refus": ("postes_validation", "poste_demande_refus.refuser"),
+        "poste_creation": ("parametrage_ecriture", "poste_creation.creer"),
+        "poste_modification": ("parametrage_ecriture", "poste_modification.modifier"),
+        "poste_code": ("postes_code_ecriture", "poste_code.changer"),
+        "postes_import": ("parametrage_ecriture", "postes_import.importer"),
+    }
+    for genre, (droit, op) in attendus.items():
+        assert genre in cr.GENRES_POSTES
+        assert genre in cr.GENRES_PARAMETRAGE
+        assert cr.DROIT_ECRITURE[genre] == droit
+        assert op in cr.OPERATIONS
+        assert genre in cr.CHAMPS
+        assert genre in cr.ESPACE_CIBLE
+        assert genre in cr.ACTION_CLIC
+
+
+def test_recapitulatif_poste_code_montre_le_nombre_de_salaries():
+    lignes = cr.recapitulatif("poste_code.changer", {"poste_id": 7, "ancien": "ZZ_OLD", "nouveau": "ZZ_NEW", "salaries": 12})
+    par_champ = {l["champ"]: l for l in lignes}
+    assert par_champ["ancien"]["valeur"] == "ZZ_OLD"
+    assert par_champ["nouveau"]["valeur"] == "ZZ_NEW"
+    assert par_champ["salaries"]["valeur"] == "12"
+
+
+def test_recapitulatif_postes_import_montre_creations_refus_et_plafond():
+    creations = [{"code": f"ZZ-{i}", "libelle": f"Poste {i}"} for i in range(cr.IMPORT_APERCU_MAX + 4)]
+    refus = [{"ligne": 50 + i, "code": f"BAD-{i}", "libelle": "Invalide", "message": "motif"} for i in range(2)]
+    lignes = cr.recapitulatif("postes_import.importer", {
+        "empreinte": "a" * 64, "a_creer": len(creations), "ignores": 1, "refuses": len(refus),
+        "creations": creations, "refus_details": refus,
+    })
+    par_champ = {l["champ"]: l["valeur"] for l in lignes}
+    assert par_champ["creations.0"] == "ZZ-0 : Poste 0"
+    assert f"creations.{cr.IMPORT_APERCU_MAX - 1}" in par_champ
+    assert f"creations.{cr.IMPORT_APERCU_MAX}" not in par_champ
+    assert par_champ["creations.suite"] == "+ 4 autres"
+    assert par_champ["refus.0"] == "BAD-0 : Invalide (motif)"
+    assert par_champ["refus.1"] == "BAD-1 : Invalide (motif)"
+
+
+def test_preparer_csv_import_exige_une_source_unique():
+    with pytest.raises(arrivees.Refus) as e1:
+        postes_api.preparer_csv_import(None, None)
+    assert e1.value.code == 422
+
+    with pytest.raises(arrivees.Refus) as e2:
+        postes_api.preparer_csv_import("Y29kZTtsaWJlbGxlCg==", "code;libelle\n")
+    assert e2.value.code == 422
+
+
+def test_preparer_csv_import_accepte_texte_ou_base64_bom_win1252():
+    texte, meta = postes_api.preparer_csv_import(None, "code;libelle\nZZ_A;Poste A\n")
+    assert "ZZ_A" in texte and meta == {}
+
+    bom = ("\ufeffcode;libelle;alias\nZZ_BOM;Poste BOM;\n").encode("utf-8")
+    texte_bom, meta_bom = postes_api.preparer_csv_import(base64.b64encode(bom).decode("ascii"), None)
+    assert "ZZ_BOM" in texte_bom and meta_bom.get("encodage")
+
+    win = ("code;libelle;alias\nZZ_WIN;Op" + chr(0xE9) + "rateur;\n").encode("cp1252")
+    texte_win, meta_win = postes_api.preparer_csv_import(base64.b64encode(win).decode("ascii"), None)
+    assert "ZZ_WIN" in texte_win and meta_win.get("encodage")
+
+
+def test_preparer_csv_import_refuse_caracteres_invisibles_et_controle():
+    for bad in ("code;libelle;alias\nZZ-1;Agent\u200bde silo;\n",
+                "code;libelle;alias\nZZ-1;Agent\u202ede silo;\n",
+                "code;libelle;alias\nZZ-1;Agent\x07de silo;\n"):
+        with pytest.raises(arrivees.Refus) as exc:
+            postes_api.preparer_csv_import(None, bad)
+        assert exc.value.code == 422
+
+    assert postes.a_controle("Agent\u200bde silo") is True
+    assert postes.a_controle("Agent\u202ede silo") is True
+    assert postes.a_controle("Agent de silo") is False
+
+
+def test_preparer_csv_import_refuse_trop_gros_et_base64_invalide():
+    with pytest.raises(arrivees.Refus) as exc1:
+        postes_api.preparer_csv_import("!!!non-base64!!!", None)
+    assert exc1.value.code == 422
+
+    trop_gros = base64.b64encode(b"a" * (postes.IMPORT_MAX_OCTETS + 1)).decode("ascii")
+    with pytest.raises(arrivees.Refus) as exc2:
+        postes_api.preparer_csv_import(trop_gros, None)
+    assert exc2.value.code == 422

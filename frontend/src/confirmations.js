@@ -56,6 +56,12 @@ const BOUTONS = {
   "fusion_catalogue.fusionner": "Valider et fusionner le catalogue",
   "cout_remplacement.enregistrer": "Valider et enregistrer le coût",
   "cout_suppression.supprimer": "Valider et supprimer le coût",
+  "poste_demande_acceptation.accepter": "Valider et accepter la demande de poste",
+  "poste_demande_refus.refuser": "Valider et refuser la demande de poste",
+  "poste_creation.creer": "Valider et créer le poste",
+  "poste_modification.modifier": "Valider et modifier le poste",
+  "poste_code.changer": "Valider et changer le code du poste",
+  "postes_import.importer": "Valider et importer les postes",
 };
 
 export function libelleBouton(operation) {
@@ -173,7 +179,9 @@ export function empreinteLisible(hex) {
 
 const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
   "nature_creation", "nature_modification", "parametres_tickets", "liste_creation", "liste_modification",
-  "liste_suppression", "categorie_gammes", "fusion_catalogue", "cout_remplacement", "cout_suppression"]);
+  "liste_suppression", "categorie_gammes", "fusion_catalogue", "cout_remplacement", "cout_suppression",
+  "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification",
+  "poste_code", "postes_import"]);
 
 // Lien vers l'element ecrit (aucune donnee personnelle dans l'adresse : seulement l'identifiant Kikan).
 export function lienReference(operation, reference) {
@@ -198,7 +206,9 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   nature_creation: "Nature de ticket", nature_modification: "Nature de ticket", parametres_tickets: "Paramètres des tickets",
   liste_creation: "Élément de référentiel", liste_modification: "Élément de référentiel",
   liste_suppression: "Élément de référentiel", categorie_gammes: "Gammes de la catégorie",
-  fusion_catalogue: "Catalogue matériel", cout_remplacement: "Coût de remplacement", cout_suppression: "Coût de remplacement" };
+  fusion_catalogue: "Catalogue matériel", cout_remplacement: "Coût de remplacement", cout_suppression: "Coût de remplacement",
+  poste_demande_acceptation: "Demande de poste", poste_demande_refus: "Demande de poste",
+  poste_creation: "Poste", poste_modification: "Poste", poste_code: "Code du poste", postes_import: "Import de postes" };
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
@@ -207,7 +217,11 @@ const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitution
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
 const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "retraits_acces.retirer": "Accès applicatif retiré",
   "echeances.reporter": "Échéance reportée", "parametres_tickets.modifier": "Paramètres des tickets enregistrés",
-  "categorie_gammes.modifier": "Gammes enregistrées", "fusion_catalogue.fusionner": "Catalogue matériel fusionné" };
+  "categorie_gammes.modifier": "Gammes enregistrées", "fusion_catalogue.fusionner": "Catalogue matériel fusionné",
+  "poste_demande_acceptation.accepter": "Demande de poste acceptée",
+  "poste_demande_refus.refuser": "Demande de poste refusée",
+  "poste_code.changer": "Code du poste modifié",
+  "postes_import.importer": "Postes importés" };
 
 export function texteRecu(operation, resultat, reference) {
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;

@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.13.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.14.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -17,7 +17,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Echeance de renouvellement : `POST /v1/assets/{id_externe}/report-echeance` (droit assets_ecriture, `echeance` ni passee ni au-dela de 5 ans, `motif` facultatif) ; informatique seulement, jeton assistant sous validation humaine ; un jeton outil recoit 403 ; materiel rendu ou reforme = 409.
 - Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.
 - Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.
-- Postes : liste fermee geree par l'informatique, jamais creee par l'API ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes`. Un code de poste peut changer : l'ancien reste dans `alias` et reste accepte. Poste absent : `POST /v1/referentiels/postes/demandes` (202, `id`), puis relire `GET /v1/referentiels/postes/demandes/{id}` (en_attente, acceptee avec `code_poste`, refusee avec `commentaire`) ; jamais de nom de salarie dans `motif`.
+- Postes : liste fermee geree par l'informatique ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes` (les anciens codes restent dans `alias`). Poste absent : `POST /v1/referentiels/postes/demandes` (202, `id`), suivi sur `GET /v1/referentiels/postes/demandes/{id}` (jamais de nom de salarie dans `motif`). Administration (informatique, portee globale, jeton assistant sous validation humaine) : demandes `GET /v1/parametres/postes/demandes` (`parametrage_lecture`), accepter/refuser (`postes_validation`, jamais sa propre demande), creer/modifier/importer CSV (`parametrage_ecriture`), changer le code (`postes_code_ecriture`, mise a jour en cascade des salaries).
 - Mode strict : avec un jeton strict, un `service`, un `type` ou un `code_poste` absent du referentiel est refuse (`resultat` refuse, `message` "Valeur hors referentiel : service") et la liste ne change pas ; avec un jeton souple, un service ou un type inconnu est ajoute, un `code_poste` inconnu est ignore (`champs_ignores`). Envoyer seulement des codes lus dans le referentiel.
 - Erreurs : corps `{"detail": ...}` ; 401 jeton, 403 droit (ou ticket de securite, ou entite nommee hors perimetre), 404 introuvable ou hors perimetre, 409 conflit d'etat, 413 fichier trop gros, 422 donnees invalides, 429 plus de 300 requetes par minute, 503 service surcharge : attendre le delai de l'en-tete `Retry-After` (secondes) puis reessayer ; avant de rejouer une ecriture sans `id_externe` (statut, commentaire), relire l'etat : elle a pu aboutir.
 - Tickets de securite (`niveau_securite` signale ou incident) : texte masque en lecture, ecritures refusees (403) ; les laisser a l'interface informatique.
@@ -50,6 +50,12 @@ Entrees (* = requis, =valeur par defaut) :
 - NatureModificationIn : libelle:str?, signale_securite:bool?, actif:bool?, ordre:int?
 - NonRestitutionIn : materiel_ids*:[int], motif*:perte|vol|refus_de_restituer|salarie_injoignable|autre
 - ParametresTicketsIn : cloture_auto_jours*:int, delais_cibles_heures*:{str:int}, pj_taille_max_mio:int?, pj_plafond_global_mio:int?
+- PosteAcceptationIn : libelle*:str, code:str?, alias:[str], commentaire:str?
+- PosteCodeIn : code*:str, salaries:int?
+- PosteCreationIn : libelle*:str, code:str?, alias:[str]
+- PosteImportIn : fichier:str?, contenu:str?
+- PosteModificationIn : libelle*:str, alias:[str], actif:bool=true
+- PosteRefusIn : commentaire:str?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
 - ReportEcheanceIn : echeance*:date, motif:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
@@ -105,6 +111,14 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
+- PosteCodeOut : simulation:bool, resultat:str, id:int, ancien:str, nouveau:str, salaries:int, poste:PosteVueOut, confirmation:ConfirmationProposeeOut?
+- PosteDemandeTraiteeOut : simulation:bool, resultat:str, demande_id:int, code_poste:str?, demande:PosteDemandeValidateurOut, confirmation:ConfirmationProposeeOut?
+- PosteDemandeValidateurOut : id:int, libelle_propose:str, statut:str, cree_le:date-time?, traite_le:date-time?, code_poste:str?, commentaire:str?, motif:str?, demande_par:str, la_mienne:bool, traite_par:str?
+- PosteEcritOut : simulation:bool, resultat:str, id:int?, code:str, libelle:str, alias:[str], actif:bool, salaries:int, confirmation:ConfirmationProposeeOut?
+- PosteImportLigneOut : ligne:int, code:str, libelle:str, resultat:str, message:str?
+- PosteImportOut : simulation:bool, resultat:str, empreinte:str, resume:{str:int}, lignes:[PosteImportLigneOut], encodage:str?, mention_encodage:str?, confirmation:ConfirmationProposeeOut?
+- PosteVueOut : id:int, code:str, libelle:str, alias:[str], actif:bool, salaries:int
+- PostesDemandesListeOut : en_attente:[PosteDemandeValidateurOut], traitees:[PosteDemandeValidateurOut]
 - ProchaineActionOut : etape:str, qui:rh|informatique|rh_ou_informatique, texte:str
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
 - RemiseCreeeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, signee:bool, materiel_ids:[int], besoins_soldes:[int], charte_jointe:bool, confirmation:ConfirmationProposeeOut?
@@ -152,6 +166,13 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/parametres/marques/fusion | parametrage_fusion | ?dry_run:bool=false FusionMarquesIn | 200 FusionOut | 401 403 422 429 503 : Fusionner des marques du catalogue materiel vers une marque cible (irreversible). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - GET /v1/parametres/modeles | parametrage_lecture | ?marque:str | 200 [CatalogueGroupeOut] | 401 403 422 429 503 : Lister les modeles d'une marque et le nombre de materiels associes (portee globale)
 - POST /v1/parametres/modeles/fusion | parametrage_fusion | ?dry_run:bool=false FusionModelesIn | 200 FusionOut | 401 403 422 429 503 : Fusionner des modeles d'une marque vers un modele cible (irreversible). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- POST /v1/parametres/postes | parametrage_ecriture | ?dry_run:bool=false PosteCreationIn | 200 PosteEcritOut | 401 403 409 422 429 503 : Creer un poste directement au referentiel (liste fermee). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/parametres/postes/demandes | postes_validation | - | 200 PostesDemandesListeOut | 401 403 422 429 503 : Lister les demandes de creation de poste en attente et traitees (assistant informatique, portee globale). Reserve a un jeton assistant delegue par un compte informatique en portee globale (jeton outil refuse 403).
+- POST /v1/parametres/postes/demandes/{demande_id}/accepter | postes_validation | ?dry_run:bool=false PosteAcceptationIn | 200 PosteDemandeTraiteeOut | 401 403 404 409 422 429 503 : Accepter une demande de poste et creer le poste associe (jamais sa propre demande). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- POST /v1/parametres/postes/demandes/{demande_id}/refuser | postes_validation | ?dry_run:bool=false PosteRefusIn | 200 PosteDemandeTraiteeOut | 401 403 404 409 422 429 503 : Refuser une demande de poste (jamais sa propre demande). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- POST /v1/parametres/postes/import | parametrage_ecriture | ?dry_run:bool=false PosteImportIn | 200 PosteImportOut | 401 403 409 422 429 503 : Importer des postes depuis un CSV (creation seulement, simulation puis confirmation). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/parametres/postes/{poste_id} | parametrage_ecriture | ?dry_run:bool=false PosteModificationIn | 200 PosteEcritOut | 401 403 404 409 422 429 503 : Modifier le libelle, les alias ou l'activation d'un poste. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- PUT /v1/parametres/postes/{poste_id}/code | postes_code_ecriture | ?dry_run:bool=false PosteCodeIn | 200 PosteCodeOut | 401 403 404 409 422 429 503 : Changer le code d'un poste (risque eleve : cascade sur les salaries, ancien code garde en alias). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - POST /v1/parametres/services | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 409 422 429 503 : Ajouter un element au referentiel services. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - DELETE /v1/parametres/services/{item_id} | parametrage_suppression | ?dry_run:bool=false | 200 ListeElementSupprimeOut | 401 403 404 409 422 429 503 : Supprimer un service non utilise. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/parametres/services/{item_id} | parametrage_ecriture | ?dry_run:bool=false ListeElementIn | 200 ListeElementEcritOut | 401 403 404 409 422 429 503 : Modifier ou renommer un service (renommage en cascade). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
@@ -196,7 +217,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - canal (TicketDetailOut, TicketOut) : portail, it, api, email
 - criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
 - niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
-- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer
+- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
 - statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue

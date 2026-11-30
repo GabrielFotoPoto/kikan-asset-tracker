@@ -100,10 +100,11 @@ def lire_carte(confirmation_id: IdConfirmation, nav: SessionNavigateur = Depends
 
 
 @router.post("/confirmations/{confirmation_id}/valider")
-def valider(data: ValidationIn, request: Request, confirmation_id: IdConfirmation,
+def valider(data: ValidationIn, request: Request, taches: BackgroundTasks, confirmation_id: IdConfirmation,
             nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
     """Le clic : Kikan relit tout et ecrit lui-meme l'operation stockee ; renvoie le recu (reference Kikan)."""
-    return confirmations.valider(session, confirmation_id, confirmations.Clic(nav.account, nav.jti, data.empreinte, client_ip(request)))
+    return confirmations.valider(session, confirmation_id, confirmations.Clic(nav.account, nav.jti, data.empreinte, client_ip(request)),
+                                 taches=taches)
 
 
 @router.post("/confirmations/{confirmation_id}/refuser")
