@@ -1,0 +1,30 @@
+{
+ "modele": "qwen3.5-9b",
+ "tours": [
+  {
+   "jetons_lus": 2570,
+   "jetons_cache": 0,
+   "ms_prompt": 12775,
+   "secondes": 17.03
+  },
+  {
+   "jetons_lus": 72,
+   "jetons_cache": 2566,
+   "ms_prompt": 605,
+   "secondes": 5.98
+  },
+  {
+   "jetons_lus": 79,
+   "jetons_cache": 2634,
+   "ms_prompt": 634,
+   "secondes": 6.01
+  },
+  {
+   "jetons_lus": 84,
+   "jetons_cache": 2709,
+   "ms_prompt": 648,
+   "secondes": 4.82
+  }
+ ],
+ "prompt_relu_a_chaque_tour": false
+}

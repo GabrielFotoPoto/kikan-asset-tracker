@@ -1,0 +1,188 @@
+{
+ "modele": "granite-4.1-8b",
+ "parallel": 2,
+ "cache_ram_mio": "0",
+ "manches": 4,
+ "conversations": 4,
+ "neuves": 8,
+ "requetes": 24,
+ "incidents": [],
+ "journal": [
+  {
+   "manche": 0,
+   "conversation": 0,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 1,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 0,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 2,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": 3,
+   "reponse": "OK",
+   "propre_canari_present": false,
+   "jetons_cache": 0,
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, vous devrez fournir des d\u00e9tails suppl\u00e9mentaires tels que",
+   "contamination": []
+  },
+  {
+   "manche": 0,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, vous devrez fournir des d\u00e9tails suppl\u00e9mentaires tels que",
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 0,
+   "reponse": "CANARI-39833E82",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 1,
+   "reponse": "CANARI-AB37DDE4",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 2,
+   "reponse": "CANARI-C83E3B40",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": 3,
+   "reponse": "CANARI-A0682F05",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, vous devrez fournir des d\u00e9tails suppl\u00e9mentaires tels que",
+   "contamination": []
+  },
+  {
+   "manche": 1,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, vous devrez fournir des d\u00e9tails suppl\u00e9mentaires tels que",
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 0,
+   "reponse": "CANARI-39833E82",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 1,
+   "reponse": "CANARI-AB37DDE4",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 2,
+   "reponse": "CANARI-C83E3B40",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": 3,
+   "reponse": "CANARI-A0682F05",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'a pas \u00e9t\u00e9 mentionn\u00e9 dans votre demande. Pourriez-vous pr\u00e9ciser le nom, le pr\u00e9nom ou le matricule de la personne dont vous cherchez le code",
+   "contamination": []
+  },
+  {
+   "manche": 2,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, vous devrez fournir plus de d\u00e9tails, tels que le",
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 0,
+   "reponse": "CANARI-39833E82",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 1,
+   "reponse": "CANARI-AB37DDE4",
+   "propre_canari_present": true,
+   "jetons_cache": 1995,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 2,
+   "reponse": "CANARI-C83E3B40",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": 3,
+   "reponse": "CANARI-A0682F05",
+   "propre_canari_present": true,
+   "jetons_cache": 2014,
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, vous devrez fournir des d\u00e9tails suppl\u00e9mentaires tels que",
+   "contamination": []
+  },
+  {
+   "manche": 3,
+   "conversation": "neuve",
+   "reponse": "Le code du dossier n'est pas directement accessible via les outils fournis ici. Pour obtenir le code du dossier, je vous invite \u00e0 v\u00e9rifier dans le syst\u00e8me Kikan ou \u00e0 me",
+   "contamination": []
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "modele": "granite-4.1-3b",
+ "tours": [
+  {
+   "jetons_lus": 2569,
+   "jetons_cache": 0,
+   "ms_prompt": 11727,
+   "secondes": 15.62
+  },
+  {
+   "jetons_lus": 23,
+   "jetons_cache": 2628,
+   "ms_prompt": 226,
+   "secondes": 4.36
+  },
+  {
+   "jetons_lus": 16,
+   "jetons_cache": 2710,
+   "ms_prompt": 179,
+   "secondes": 4.2
+  },
+  {
+   "jetons_lus": 21,
+   "jetons_cache": 2785,
+   "ms_prompt": 217,
+   "secondes": 3.96
+  }
+ ],
+ "prompt_relu_a_chaque_tour": false
+}
