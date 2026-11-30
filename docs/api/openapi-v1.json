@@ -498,6 +498,7 @@
                 "type": "null"
               }
             ],
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -733,6 +734,7 @@
                 "type": "null"
               }
             ],
+            "description": "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer passe par POST /v1/assets/{id_externe}/report-echeance",
             "title": "Echeance Renouvellement"
           },
           "entite_code": {
@@ -1486,7 +1488,8 @@
                 "enum": [
                   "cree",
                   "modifie",
-                  "lie"
+                  "lie",
+                  "supprime"
                 ],
                 "type": "string"
               },
@@ -1494,7 +1497,7 @@
                 "type": "null"
               }
             ],
-            "description": "Validee seulement : resultat de l'ecriture",
+            "description": "Validee seulement : resultat de l'ecriture (supprime : retrait d'un acces applicatif)",
             "title": "Resultat"
           },
           "statut": {
@@ -5209,6 +5212,7 @@
     },
     "/v1/assets/_batch": {
       "post": {
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_assets_v1_assets__batch_post",
         "parameters": [
           {
@@ -5337,6 +5341,7 @@
     },
     "/v1/assets/{id_externe}": {
       "put": {
+        "description": "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).",
         "operationId": "put_asset_v1_assets__id_externe__put",
         "parameters": [
           {
@@ -9535,7 +9540,7 @@
         "x-kikan-droit": "applications_lecture"
       },
       "post": {
-        "description": "Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : inchange. Quel que soit le statut du salarie, comme a l'ecran. RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "description": "Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : inchange. Salarie sorti : aucun acces accorde (409, comme a l'ecran) ; l'enregistrer comme refuse reste permis. RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
         "operationId": "attribuer_acces_v1_v1_users__id_externe__applications_post",
         "parameters": [
           {
@@ -9627,6 +9632,16 @@
               }
             },
             "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee) (salarie ou application)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Salarie sorti : aucun acces ne peut lui etre accorde"
           },
           "422": {
             "content": {

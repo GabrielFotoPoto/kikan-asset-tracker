@@ -20,10 +20,11 @@
 Attribuables par RH ou informatique (A.5.18). Regles communes avec l'API /v1 (acces_service, lot 0d-5).
 """
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
-from .. import acces_service
+from .. import acces_service, integration
+from ..acces_regles import NOTE_MAX
 from ..arrivees import Refus
 from ..auth import get_current_account, writer_guard
 from ..scope import Scope, scope_dep, visible_user
@@ -39,7 +40,13 @@ router = APIRouter(
 class AccesInput(BaseModel):
     application_id: int
     acces: bool = True
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=NOTE_MAX)
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v: str | None) -> str | None:
+        """Comme /v1 : espaces et caracteres de controle reduits, une note vide devient null."""
+        return integration.clean(v, NOTE_MAX)
 
 
 def _role(account: Account) -> str:

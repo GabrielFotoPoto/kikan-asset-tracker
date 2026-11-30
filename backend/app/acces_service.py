@@ -30,9 +30,9 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from .acces_regles import refus_acces, resultat_attribution
+from .acces_regles import refus_acces, refus_etat, resultat_attribution
 from .arrivees import Refus, lever
-from .depart_service import verrouiller
+from .depart_service import statut_de, verrouiller
 from .models import Application, User, UserApplication
 from .remise_service import salarie_vu
 from .scope import Scope
@@ -92,9 +92,10 @@ def attribuer(session: Session, scope: Scope, user: User, application_id: int, a
               profil: str | None, par: str) -> AccesEcrit:
     """Accorde (ou enregistre comme refuse) l'acces du salarie (deja controle dans le perimetre par l'appelant) a une
     application du perimetre (404 sinon). Une ligne par salarie et par application : la ligne existante est modifiee ; meme
-    acces et meme note : inchange, rien n'est ecrit."""
+    acces et meme note : inchange, rien n'est ecrit. Salarie sorti (statut relu sous verrou) : rien n'est accorde (409)."""
     lever(refus_acces(profil))
     user = verrouiller(session, user)
+    lever(refus_etat(statut_de(user), accorde))
     application = application_lue(session, scope, application_id, verrou=True)
     existante = session.exec(select(UserApplication).where(UserApplication.user_id == user.id,
                                                            UserApplication.application_id == application.id)
@@ -121,18 +122,22 @@ def acces_visible(session: Session, scope: Scope, acces_id: int) -> tuple[UserAp
 
 
 def retirer(session: Session, scope: Scope, acces_id: int, *, profil: str | None) -> dict:
-    """Retire un acces (la ligne est supprimee). Le salarie puis la ligne sont verrouilles et relus : un retrait ou une
-    modification simultanes sont vus (404 si la ligne a disparu entre-temps)."""
+    """Retire un acces (la ligne est supprimee), quel que soit le statut du salarie. Meme ordre de verrous et meme lecture
+    que l'attribution : salarie, application (verrou partage, relue, 404 hors perimetre : une application d'une autre entite
+    n'est jamais decrite, meme si un acces y pointe), puis la ligne relue (404 si elle a disparu entre-temps). Un retrait, une
+    modification, un renommage ou une desactivation simultanes sont vus."""
     lever(refus_acces(profil))
-    _, user = acces_visible(session, scope, acces_id)
+    vue, user = acces_visible(session, scope, acces_id)
     user = verrouiller(session, user)
+    try:
+        application = application_lue(session, scope, vue.application_id, verrou=True)
+    except Refus as exc:   # meme 404 qu'un acces inexistant : ne pas reveler qu'un acces pointe vers cette application
+        raise Refus(404, ACCES_INTROUVABLE) from exc
     ligne = session.exec(select(UserApplication).where(UserApplication.id == acces_id).with_for_update()
                          .execution_options(populate_existing=True)).first()
-    if ligne is None or ligne.user_id != user.id or not scope.allows(user.entite_id):
+    if ligne is None or ligne.user_id != user.id or ligne.application_id != application.id or not scope.allows(user.entite_id):
         raise Refus(404, ACCES_INTROUVABLE)
-    application = session.get(Application, ligne.application_id)
-    situation = {**salarie_vu(user), "application": _application_vue(application) if application else None,
-                 "acces": _acces_vu(ligne)}
+    situation = {**salarie_vu(user), "application": _application_vue(application), "acces": _acces_vu(ligne)}
     retire = {"id": ligne.id, "user": user, "application_id": ligne.application_id, "acces": ligne.acces, "note": ligne.note,
               "situation": situation}
     session.delete(ligne)

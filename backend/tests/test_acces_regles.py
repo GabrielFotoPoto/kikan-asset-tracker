@@ -18,7 +18,7 @@
 """Regles des acces applicatifs (lot 0d-5), communes a l'interface et a l'API /v1. Fichier ASCII."""
 import pytest
 
-from app.acces_regles import ACCES_HUMAIN, PROFIL_OUTIL, refus_acces, resultat_attribution
+from app.acces_regles import ACCES_HUMAIN, PROFIL_OUTIL, SALARIE_SORTI, refus_acces, refus_etat, resultat_attribution
 
 
 @pytest.mark.parametrize("profil", ["rh", "informatique"])
@@ -43,3 +43,16 @@ def test_jeton_outil_et_autres_roles_refuses_403(profil):
 ])
 def test_resultat_d_une_attribution(actuel, accorde, note, attendu):
     assert resultat_attribution(actuel, accorde, note) == attendu
+
+
+@pytest.mark.parametrize("statut", ["prevu", "actif", "en_depart", None])
+def test_un_salarie_present_recoit_un_acces(statut):
+    assert refus_etat(statut, True) is None
+
+
+def test_aucun_acces_accorde_a_un_salarie_sorti_409():
+    assert refus_etat("sorti", True) == (409, SALARIE_SORTI)
+
+
+def test_salarie_sorti_acces_enregistre_comme_refuse_permis():
+    assert refus_etat("sorti", False) is None

@@ -481,13 +481,19 @@ conversation et le numéro de la délégation).
 
 **Accorder ou modifier** (`POST /v1/users/{id_externe}/applications`, droit `applications_ecriture`) :
 `{"application_id": 7, "acces": true, "note": "profil standard"}`. Une ligne par salarié et par application : la renvoyer la
-modifie (`modifie`, avec `acces_precedent`) ; même accès et même note : `inchange`, rien n'est écrit. Comme à l'écran, aucune
-règle d'état : un accès s'enregistre quel que soit le statut du salarié (la revue des accès signale un salarié sorti qui garde un
-accès). Salarié ou application inconnus ou hors périmètre : `404`. Ne jamais mettre de mot de passe dans `note`.
+modifie (`modifie`, avec `acces_precedent`) ; même accès et même note : `inchange`, rien n'est écrit. **Salarié sorti** : aucun
+accès ne lui est accordé (`409`, « Ce salarié est sorti : aucun accès ne peut lui être accordé »), à l'écran Accès comme par
+`/v1` ; l'enregistrer comme refusé (`acces: false`) et le retrait restent permis. L'import d'un historique (Import > Accès
+applicatifs) n'applique pas cette règle : un salarié déjà sorti peut y arriver avec ses accès, et la revue des accès le signale.
+Salarié ou application inconnus ou hors périmètre : `404`. `note` : 200 caractères au plus, espaces et sauts de ligne réduits
+(aussi à l'écran) ; un caractère invisible ou de contrôle est refusé (`422`). Ne jamais mettre de mot de passe dans `note`.
 
 **Retirer** (`DELETE /v1/acces-applicatifs/{acces_id}`, droit `applications_ecriture`) : la ligne est supprimée, quel que soit le
 statut du salarié (un départ se termine par le retrait de ses accès). Réponse `200` (et non `204`) : `resultat: "supprime"`,
-`salarie_id_externe`, `application_id`, `acces` avant le retrait.
+`salarie_id_externe`, `application_id`, `acces` avant le retrait. L'application est relue sous verrou partagé, comme pour
+l'attribution : un accès qui pointe vers une application hors du périmètre répond `404`, comme un accès inexistant (aussi à
+l'écran). Un accès déjà retiré entre la carte et le clic annule la confirmation avec le motif générique `perimetre_retire`
+(élément disparu), rien n'est écrit.
 
 **Report d'échéance** (`POST /v1/assets/{id_externe}/report-echeance`, droit `assets_ecriture`) :
 `{"echeance": "2028-01-31", "motif": "matériel en bon état"}`. Plus tard (report) ou plus tôt (avancement) ; ni passée, ni au-delà
@@ -510,7 +516,8 @@ entité, description, échéance) est revue au clic sous verrou, relue en base :
 `situation_modifiee`). Ordre des verrous : salarié, application (verrou partagé), ligne d'accès ; matériel pour un report.
 Remplacement par objet métier : une nouvelle simulation sur le même accès (même salarié, même application), le même retrait ou le
 même matériel remplace la précédente ; attribution, retrait et report ont chacun leur espace (un report ne remplace pas une
-modification du matériel en attente).
+modification du matériel en attente). Après le clic, `GET /v1/confirmations/{id}` renvoie `resultat` parmi `cree`, `modifie`,
+`lie` et `supprime` (retrait d'un accès).
 
 **Droits** : `applications_lecture` et `applications_ecriture` sont nouveaux ; un jeton existant ne gagne rien (cases dans
 Paramétrage > Intégrations). `assets_ecriture` existait (matériel) ; pour un jeton outil, il n'ouvre pas le report d'échéance.
@@ -531,6 +538,13 @@ est désigné par son identifiant Kikan).
 
 `type` (obligatoire, la liste des types s'enrichit comme à l'import), `marque`, `modele`, `numero_serie`, `identifiant_interne`,
 `date_achat`, `fin_garantie`, `echeance_renouvellement` (AAAA-MM-JJ), `entite_code`, `notes`. Tout autre champ est refusé (`422`).
+
+**`echeance_renouvellement`** (lot 0d-5) : écrite **à la création seulement**, ni passée, ni au-delà de 5 ans (`PUT` : `422` ;
+`_batch` : élément `refuse` avec le même message, le reste du lot passe). Sur un matériel existant, elle n'est **jamais écrite**
+par `PUT /v1/assets/{id_externe}` ni `_batch` : une valeur différente est signalée (`champs_ignores: ["echeance_renouvellement"]`)
+et la changer passe par `POST /v1/assets/{id_externe}/report-echeance` (règles, historique, audit) ou par l'écran
+Renouvellements. **Matériel rendu, réformé ou non restitué** : plus modifié par `PUT` ni `_batch` (`refuse`, « Matériel rendu,
+réformé ou non restitué : non modifié (à traiter dans Kikan) ») ; un renvoi sans changement reste `inchange`.
 
 ### Champs d'un salarié
 

@@ -91,6 +91,10 @@ CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "depar
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",)}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
+# Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : seuls cree, modifie, lie ou supprime ouvrent une
+# confirmation (inchange n'en propose pas ; un constat, un report, un depart ecrivent "modifie"). Une valeur absente de
+# cette liste ferait repondre 500 a la relecture : backend/tests/test_confirmation_regles.py la tient a jour.
+RESULTATS_ECRITS = ("cree", "modifie", "lie", "supprime")
 
 OPERATIONS = {
     "users.creer": "Création d'un salarié",
@@ -311,6 +315,9 @@ def numero(confirmation_id: str) -> str:
 # "lien" : l'element est lie tel quel, seul son identifiant externe change ; "ecraser" : toute valeur proposee non vide remplace.
 EFFETS = {"users.lier": "remplir", "users.completer": "remplir", "assets.lier": "lien", "assets.modifier": "ecraser"}
 CONSIGNES = frozenset({"homonyme"})   # choix transmis a l'ecriture, jamais un champ de la fiche
+# Champs jamais ecrits sur un element existant, quel que soit l'effet (integration.upsert_asset) : l'echeance de
+# renouvellement d'un materiel change par le report d'echeance (regles, historique, audit), pas par une mise a jour.
+FIGES = {"assets.modifier": {"echeance_renouvellement": "Modifiable seulement par le report d'échéance"}}
 LIER_SANS_MODIFIER = "Lier une fiche salarié existante, sans la modifier"
 
 
@@ -417,6 +424,10 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
             if effet == "remplir" and champ in pris and actuel is None and propose is not None:
                 apres, ignoree = None, True
                 ligne["motif"] = pris[champ]
+            fige = FIGES.get(operation, {}).get(champ)
+            if fige and propose is not None and propose != actuel:
+                apres, ignoree = actuel, True
+                ligne["motif"] = fige
             ligne.update(valeur=apres, avant=actuel)
             if ignoree:
                 ligne.update(ignoree=True, propose=propose)

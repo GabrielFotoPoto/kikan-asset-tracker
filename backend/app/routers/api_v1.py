@@ -198,7 +198,8 @@ class ConfirmationStatutOut(BaseModel):
         "remplacee, conversation terminee, droit retire, contenu ou situation change (voir motif). Rien n'est ecrit sauf validee"))
     motif: str | None = Field(description="Annulee seulement. Valeurs : " + ", ".join(regles.MOTIFS_ANNULATION))
     expire_le: datetime
-    resultat: Literal["cree", "modifie", "lie"] | None = Field(description="Validee seulement : resultat de l'ecriture")
+    resultat: Literal[regles.RESULTATS_ECRITS] | None = Field(description=(
+        "Validee seulement : resultat de l'ecriture (supprime : retrait d'un acces applicatif)"))
     reference: str | None = Field(description="Validee seulement : identifiant Kikan de l'element ecrit (meme valeur a chaque relecture)")
 
 
@@ -324,7 +325,10 @@ class AssetIn(BaseModel):
     identifiant_interne: str | None = Field(default=None, max_length=100)
     date_achat: date | None = None
     fin_garantie: date | None = None
-    echeance_renouvellement: date | None = None
+    echeance_renouvellement: date | None = Field(default=None, description=(
+        "Ecrite a la creation seulement : ni passee, ni au-dela de 5 ans (sinon PUT 422, element refuse dans un lot). Sur un "
+        "materiel existant, elle n'est jamais ecrite : une valeur differente est signalee dans champs_ignores ; la changer "
+        "passe par POST /v1/assets/{id_externe}/report-echeance"))
     entite_code: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=500)
 
@@ -705,6 +709,12 @@ class ReportEcheanceOut(BaseModel):
     echeance: date
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
+MISE_A_JOUR_MATERIEL = (
+    "Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un "
+    "materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une "
+    "echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).")
 
 
 class AssetPut(AssetIn):
@@ -1454,10 +1464,12 @@ def list_acces_v1(request: Request, id_externe: str = Path(max_length=100), auth
 @router.post("/users/{id_externe}/applications", response_model=AccesEcritOut, response_model_exclude_unset=True,
              summary="Accorder, modifier ou enregistrer comme refuse l'acces d'un salarie a une application",
              description=("Une ligne par salarie et par application : la renvoyer la modifie ; meme acces et meme note : "
-                          "inchange. Quel que soit le statut du salarie, comme a l'ecran. RH ou informatique : jeton assistant "
-                          "seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403."),
+                          "inchange. Salarie sorti : aucun acces accorde (409, comme a l'ecran) ; l'enregistrer comme refuse "
+                          "reste permis. RH ou informatique : jeton assistant seulement (?dry_run=true puis confirmation par la "
+                          "personne) ; un jeton outil recoit 403."),
              responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne ni RH ni informatique",
                                  404: INTROUVABLE + " (salarie ou application)",
+                                 409: "Salarie sorti : aucun acces ne peut lui etre accorde",
                                  422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("applications_ecriture"))
 def attribuer_acces_v1(request: Request, data: AccesIn, id_externe: str = Path(max_length=100), dry_run: bool = False,
@@ -1549,6 +1561,7 @@ def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: s
 
 @router.post("/assets/_batch", response_model=LotOut, response_model_exclude_unset=True,
              summary="Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe)",
+             description=MISE_A_JOUR_MATERIEL,
              responses=_erreurs({403: ECRITURE_REFUSEE}), openapi_extra=_droit("assets_ecriture"))
 def put_assets(data: AssetBatch, dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
@@ -1557,13 +1570,17 @@ def put_assets(data: AssetBatch, dry_run: bool = False, auth: ApiAuth = Depends(
 
 @router.put("/assets/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
             summary="Creer ou mettre a jour un materiel (idempotent par id_externe)",
+            description=MISE_A_JOUR_MATERIEL,
             responses=_erreurs({403: ECRITURE_REFUSEE, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("assets_ecriture"))
 def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
               session: Session = Depends(get_session)):
     auth.need("assets_ecriture")
     item = data.model_dump()
     item["id_externe"] = id_externe
-    return _ecrire_unitaire(session, auth, "assets", item, dry_run)
+    resultat = _ecrire_unitaire(session, auth, "assets", item, dry_run)
+    if resultat["resultat"] == "refuse" and resultat.get("message") in echeance_regles.SAISIE_INVALIDE:
+        raise HTTPException(422, resultat["message"])   # echeance d'une creation : passee ou au-dela de 5 ans
+    return resultat
 
 
 @router.post("/users/_batch", response_model=LotOut, response_model_exclude_unset=True,

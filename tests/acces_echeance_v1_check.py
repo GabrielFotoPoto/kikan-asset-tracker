@@ -46,11 +46,13 @@ sys.path.insert(0, "/app")
 from sqlmodel import Session, select  # noqa: E402
 
 from app import purge as purge_mod  # noqa: E402
-from app.acces_regles import ACCES_HUMAIN  # noqa: E402
+from app.acces_regles import ACCES_HUMAIN, SALARIE_SORTI  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.echeance_regles import (DANS_LE_PASSE, DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, REPORT_HUMAIN,  # noqa: E402
-                                 TROP_LOIN)
+                                 TROP_LOIN, echeance_max)
+from app.integration import FICHE_CLOSE  # noqa: E402
 from app.models import (Account, ApiDelegation, Application, Asset, AssetStatus, AuditLog, Confirmation,  # noqa: E402
                         EcheanceReport, EmployeeStatus, ExternalLink, User, UserApplication)
 
@@ -161,6 +163,28 @@ def carte(conf, compte):
 def cliquer(conf, compte):
     return call("POST", f"/confirmations/{conf['id']}/valider", {"empreinte": conf["empreinte"]}, cookie=JWT[compte]) \
         if conf else (0, None)
+
+
+def relecture(conf, delegation, attendu):
+    """GET /v1/confirmations/{id} par l'assistant qui l'a proposee, apres le clic (500 avant le correctif pour supprime)."""
+    s, r = call("GET", f"/v1/confirmations/{conf['id']}", bearer=ASSIST, delegation=delegation) if conf else (0, None)
+    r = r if isinstance(r, dict) else {}
+    show(f"relecture /v1 apres validation ({r.get('operation')}) : 200, validee, {attendu}", s == 200
+         and r.get("statut") == "validee" and r.get("resultat") == attendu and bool(r.get("reference")), (s, r))
+
+
+def import_acces(lignes_csv):
+    """Import d'un historique d'acces (fichier CSV, ecran Import) : hors des regles de l'ecran Acces et de /v1."""
+    bd = "----kikanZZAE"
+    corps = (f'--{bd}\r\nContent-Disposition: form-data; name="file"; filename="acces.csv"\r\n'
+             "Content-Type: text/csv\r\n\r\n").encode() + lignes_csv.encode() + f"\r\n--{bd}--\r\n".encode()
+    req = urllib.request.Request(B + "/import/acces_applicatifs", data=corps, method="POST",
+                                 headers={"Authorization": "Bearer " + ADM, "Content-Type": "multipart/form-data; boundary=" + bd})
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+        return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
 
 
 def statut_conf(conf):
@@ -341,15 +365,26 @@ show("ecran : acces enregistre comme refuse sur une application desactivee (inch
 s1, _ = call("POST", f"/lifecycle/depart/{ID['zzae-sorti']}", {"date_sortie": TODAY.isoformat()}, bearer=JWT["sec_ae_rh"])
 s2, _ = call("POST", f"/lifecycle/depart/{ID['zzae-sorti']}/cloturer", bearer=JWT["sec_ae_rh"])
 s3, r3 = ecran_acces(ID["zzae-sorti"], APP["g"], True)
+show("ecran : salarie sorti -> acces accorde refuse (409, message neutre), rien ecrit", s1 == s2 == 200 and s3 == 409
+     and r3["detail"] == SALARIE_SORTI and acces_de(ID["zzae-sorti"]) == [], (s1, s2, s3, r3))
 s4, r4 = ecran_acces(ID["zzae-sorti"], APP["g"], False, "retire")
-show("ecran : salarie sorti -> acces enregistre comme avant (pas de regle d'etat), une seule ligne", s1 == s2 == 200
-     and s3 == s4 == 201 and acces_de(ID["zzae-sorti"]) == [(APP["g"], False, "retire")], (s1, s2, s3, r3, s4))
+s5, r5 = ecran_acces(ID["zzae-sorti"], APP["g"], True, "retire")
+show("ecran : salarie sorti -> acces enregistre comme refuse ou retire permis ; le rendre accorde -> 409", s4 == 201
+     and s5 == 409 and acces_de(ID["zzae-sorti"]) == [(APP["g"], False, "retire")], (s4, r4, s5))
+changer(User, ID["zzae-sorti"], matricule="ZZAE-SORTI")
+s, r = import_acces("matricule_utilisateur,application,acces,note\nZZAE-SORTI,ZZAE App commune 2,oui,import historique\n")
+show("import d'un historique : un salarie deja sorti garde ses acces (la revue des acces le signalera)", s == 200
+     and r["imported"] == 1 and (APP["g2"], True, "import historique") in acces_de(ID["zzae-sorti"]), (s, r))
 s1, _ = ecran_acces(ID["zzae-b1"], APP["g"], True, jwt=JWT["sec_ae_rh"])
 s2, _ = ecran_acces(ID["zzae-a2"], APP["b"], True, jwt=JWT["sec_ae_rh"])
 s3, _ = call("DELETE", "/user-applications/99999999", bearer=JWT["sec_ae_rh"])
 s4, _ = ecran_acces(ID["zzae-a2"], APP["g"], True, jwt=JWT["sec_ae_lect"])
 show("ecran : rh hors perimetre (salarie, application) 404, acces inconnu 404, lecture 403", s1 == s2 == s3 == 404
      and s4 == 403, (s1, s2, s3, s4))
+s1, _ = ecran_acces(ID["zzae-a4"], APP["g2"], True, "n" * 201)
+s2, r2 = ecran_acces(ID["zzae-a4"], APP["g2"], True, "  profil \n fictif\t ")
+show("ecran : note de 201 caracteres -> 422 ; espaces et sauts de ligne reduits comme /v1", s1 == 422 and s2 == 201
+     and r2["note"] == "profil fictif", (s1, s2, r2))
 s, r = call("POST", f"/renouvellements/{M['6']}/reporter", {"nouvelle": (TODAY + timedelta(days=2000)).isoformat()}, bearer=ADM)
 show("ecran : echeance au-dela de 5 ans refusee (400, meme regle que /v1)", s == 400 and r["detail"] == TROP_LOIN, (s, r))
 
@@ -452,6 +487,10 @@ lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("audit a deux identites (jeton et compte qui a clique), sans nom", [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_acces_applicatif", f"acces_applicatifs/{ACC2}", "sec_ae_rh")] and sans_nom(" ".join(a.detail or "" for a in lignes)),
      [(a.action, a.target, a.confirme_par, a.detail) for a in lignes])
+show("audit du clic : delegation et adresse IP", len(lignes) == 1
+     and f"delegation {ID_DEL['sec_ae_rh']}" in (lignes[0].detail or "") and bool(lignes[0].ip),
+     [(a.ip, a.detail) for a in lignes])
+relecture(CONF, DEL_R, "cree")
 with Session(engine) as ses:
     par = ses.get(UserApplication, ACC2).attribue_par if ACC2 else None
 show("acces attribue par le jeton (api:...), comme une remise", par == "api:ZZAE Assistant", par)
@@ -531,6 +570,7 @@ lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("clic -> acces retire, audit a deux identites", s == 200 and RECU["resultat"] == "supprime"
      and acces_de(ID["zzae-a2"]) == [] and [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_acces_applicatif_retrait", f"acces_applicatifs/{ACC2}", "sec_ae_rh")], (s, RECU, [(a.action, a.target) for a in lignes]))
+relecture(C2, DEL_R, "supprime")
 s, RECU = cliquer(C3, "sec_ae_rh")
 ACC3 = int(RECU["reference"]) if s == 200 else None
 s1, R = retirer(ACC3, token=ASSIST, dry=True, delegation=DEL_R)
@@ -543,8 +583,11 @@ show("acces deja retire a l'ecran avant le clic -> refus, rien ecrit", CONF is n
 s, R = retirer(ligne_acces(ID["zzae-sorti"], APP["g"]).id, token=ASSIST, dry=True, delegation=DEL_R)
 show("retrait de l'acces d'un salarie sorti -> permis (simulation)", s == 200 and "confirmation" in R, (s, R))
 s, r = attribuer("zzae-sorti", APP["g"], True, token=ASSIST, dry=True, delegation=DEL_R)
-show("acces accorde a un salarie sorti : comme a l'ecran, sous confirmation (modifie, acces precedent non)", s == 200
-     and r["resultat"] == "modifie" and r["acces_precedent"] is False and "confirmation" in r, (s, r))
+show("/v1 : acces accorde a un salarie sorti -> 409 (meme message qu'a l'ecran), pas de confirmation", s == 409
+     and r["detail"] == SALARIE_SORTI, (s, r))
+s, r = attribuer("zzae-sorti", APP["g"], False, "retrait note", token=ASSIST, dry=True, delegation=DEL_R)
+show("/v1 : salarie sorti, acces enregistre comme refuse -> permis sous confirmation", s == 200 and r["resultat"] == "modifie"
+     and "confirmation" in r, (s, r))
 
 print("== Perimetre de l'assistant du rh (ZZAEA) ==")
 ACC_B = ecran_acces(ID["zzae-b1"], APP["g"], True)[1]["id"]
@@ -557,9 +600,58 @@ show("retrait d'un acces hors perimetre ou inconnu -> meme 404", s1 == s2 == 404
 s1, r1 = attribuer("zzae-a3", APP["b"], token=ASSIST, dry=True, delegation=DEL_R)
 s2, r2 = attribuer("zzae-a3", 99999999, token=ASSIST, dry=True, delegation=DEL_R)
 show("application hors perimetre ou inconnue -> meme 404", s1 == s2 == 404 and r1 == r2, (s1, r1, s2, r2))
+debut = max_audit()
 s1, _ = acces_v1("zzae-b1", token=ASSIST, delegation=DEL_R)
 s2, _ = acces_v1("zzae-a3", token=ASSIST, delegation=DEL_R)
 show("lecture : 404 hors perimetre, 200 dans le perimetre", s1 == 404 and s2 == 200, (s1, s2))
+lignes = [a for a in audit_depuis(debut) if a.action == "api_acces_lecture"]
+show("lecture par un assistant tracee : jeton, compte delegant, delegation, IP", len(lignes) == 1
+     and lignes[0].actor == "api:ZZAE Assistant" and lignes[0].target == f"users/{ID['zzae-a3']}"
+     and f"pour sec_ae_rh, delegation {ID_DEL['sec_ae_rh']}" in (lignes[0].detail or "") and bool(lignes[0].ip),
+     [(a.actor, a.target, a.ip, a.detail) for a in lignes])
+
+print("== Retrait : application relue sous verrou et dans le perimetre ==")
+ACC_HB = ecran_acces(ID["zzae-a4"], APP["b"], True)[1]["id"]
+s1, r1 = retirer(ACC_HB, token=ASSIST, dry=True, delegation=DEL_R)
+s2, r2 = call("DELETE", f"/user-applications/{ACC_HB}", bearer=JWT["sec_ae_rh"])
+s3, r3 = retirer(99999999, token=ASSIST, dry=True, delegation=DEL_R)
+show("acces d'un salarie du perimetre a une application hors perimetre : retrait 404 (comme inexistant), ligne gardee",
+     s1 == s2 == s3 == 404 and r1 == r3 and ligne_acces(ID["zzae-a4"], APP["b"]) is not None, (s1, r1, s2, s3))
+ACC_G2 = ligne_acces(ID["zzae-a4"], APP["g2"]).id
+s, R = retirer(ACC_G2, token=ASSIST, dry=True, delegation=DEL_R)
+CONF = R.get("confirmation") if s == 200 else None
+pret = threading.Event()
+
+
+def renommer_application(ses):
+    a = ses.exec(select(Application).where(Application.id == APP["g2"]).with_for_update()).one()
+    a.nom = "ZZAE App commune 2 bis"
+    ses.add(a)
+
+
+t = tenir_verrou(renommer_application, pret)
+pret.wait(10)
+debut_clic = time.monotonic()
+s2, _ = cliquer(CONF, "sec_ae_rh")
+attente = time.monotonic() - debut_clic
+t.join()
+_, C = carte(CONF, "sec_ae_rh")
+changer(Application, APP["g2"], nom="ZZAE App commune 2")
+show("application renommee pendant le clic du retrait (verrou tenu) : le clic attend, relit -> 409, acces garde",
+     CONF is not None and s2 == 409 and C["motif"] == "situation_modifiee" and attente >= 1.0
+     and ligne_acces(ID["zzae-a4"], APP["g2"]) is not None, (s, s2, round(attente, 2)))
+
+print("== Bornes HTTP : note et motif ==")
+s1, r1 = attribuer("zzae-a3", APP["g2"], True, "n" * 201, token=ASSIST, dry=True, delegation=DEL_R)
+s2, r2 = attribuer("zzae-a3", APP["g2"], True, "n" * 200, token=ASSIST, dry=True, delegation=DEL_R)
+show("note de 201 caracteres -> 422 ; 200 caracteres -> 200", s1 == 422 and s2 == 200 and r2["note"] == "n" * 200, (s1, s2))
+codes = [attribuer("zzae-a3", APP["g2"], True, note, token=ASSIST, dry=True, delegation=DEL_R)[0]
+         for note in ("niveau\u200bcache", "\u202eniveau", "niveau\x9bfictif")]
+show("note avec un caractere invisible ou de controle -> 422, rien ecrit", codes == [422] * 3
+     and ligne_acces(ID["zzae-a3"], APP["g2"]) is None, codes)
+codes = [reporter("zzae-m6", TODAY + timedelta(days=200), motif, token=ASSIST, dry=True, delegation=DEL_I)[0]
+         for motif in ("motif\u200bcache", "\u202emotif", "m" * 201)]
+show("motif avec un caractere invisible, ou de 201 caracteres -> 422", codes == [422] * 3, codes)
 
 print("== Report d'echeance par l'assistant de l'informatique ==")
 nouvelle = TODAY + timedelta(days=400)
@@ -593,6 +685,7 @@ show("clic -> echeance reportee, historique avec motif et jeton", s == 200 and e
 show("audit du clic : deux identites, dates sans motif", [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_echeance_report", f"assets/{M['2']}", "sec_ae_info")]
      and not any("bon etat" in (a.detail or "") for a in lignes), [(a.action, a.target, a.detail) for a in lignes])
+relecture(CONF, DEL_I, "modifie")
 s, r = reporter("zzae-m2", nouvelle, token=ASSIST, dry=True, delegation=DEL_I)
 show("meme echeance -> 409, pas de confirmation", s == 409 and r["detail"] == DEJA_CETTE_ECHEANCE, (s, r))
 s1, r1 = reporter("zzae-m3", TODAY - timedelta(days=1), token=ASSIST, dry=True, delegation=DEL_I)
@@ -666,6 +759,74 @@ DEL_L = r["delegation"] if s == 201 else None
 s1, r1 = reporter("zzae-mB", TODAY + timedelta(days=200), token=ASSIST_L, dry=True, delegation=DEL_L)
 s2, r2 = reporter("zzae-inconnu", TODAY + timedelta(days=200), token=ASSIST_L, dry=True, delegation=DEL_L)
 show("materiel hors perimetre ou inconnu -> meme 404", s1 == s2 == 404 and r1 == r2, (s1, r1, s2, r2))
+
+print("== Report : bornes exactes (jour de l'organisation) ==")
+J = jour_local()
+s1, r1 = reporter("zzae-m6", J, token=ASSIST, dry=True, delegation=DEL_I)
+s2, r2 = reporter("zzae-m6", echeance_max(J), token=ASSIST, dry=True, delegation=DEL_I)
+s3, r3 = reporter("zzae-m6", J - timedelta(days=1), token=ASSIST, dry=True, delegation=DEL_I)
+s4, r4 = reporter("zzae-m6", echeance_max(J) + timedelta(days=1), token=ASSIST, dry=True, delegation=DEL_I)
+show("aujourd'hui et aujourd'hui + 5 ans -> 200 ; la veille et le lendemain de la borne -> 422", s1 == s2 == 200
+     and s3 == s4 == 422 and r3["detail"] == DANS_LE_PASSE and r4["detail"] == TROP_LOIN, (s1, s2, s3, s4))
+
+print("== Materiel par PUT et _batch : echeance ecrite a la creation seulement, fiche close ==")
+
+
+def historique(asset_id):
+    with Session(engine) as ses:
+        return len(ses.exec(select(EcheanceReport).where(EcheanceReport.asset_id == asset_id)).all())
+
+
+AUTRE = (J + timedelta(days=700)).isoformat()
+debut = max_audit()
+s, r = call("PUT", "/v1/assets/zzae-m1", {"type": "ZZAE portable", "echeance_renouvellement": AUTRE}, bearer=OUTIL)
+show("PUT d'un materiel existant, echeance seule : inchange, signalee (champs_ignores), ni ecrite ni historisee", s == 200
+     and r["resultat"] == "inchange" and r.get("champs_ignores") == ["echeance_renouvellement"]
+     and echeance(M["1"]) == TODAY + timedelta(days=90) and historique(M["1"]) == 0, (s, r))
+s, r = call("PUT", "/v1/assets/zzae-m1", {"type": "ZZAE portable", "modele": "M1 bis", "echeance_renouvellement": AUTRE},
+            bearer=OUTIL)
+show("PUT avec un autre changement : modele ecrit, echeance ignoree", s == 200 and r["resultat"] == "modifie"
+     and r.get("champs_ignores") == ["echeance_renouvellement"] and echeance(M["1"]) == TODAY + timedelta(days=90), (s, r))
+show("aucun report trace par une mise a jour", not [a for a in audit_depuis(debut) if a.action.startswith("api_echeance")])
+s, R = call("PUT", "/v1/assets/zzae-m1?dry_run=true", {"type": "ZZAE portable", "modele": "M1 ter",
+                                                        "echeance_renouvellement": AUTRE}, bearer=ASSIST, delegation=DEL_I)
+CONF = R.get("confirmation") if s == 200 and isinstance(R, dict) else None
+_, C = carte(CONF, "sec_ae_info")
+lc = {l["champ"]: l for l in (C or {}).get("recapitulatif") or []}
+ech = lc.get("echeance_renouvellement") or {}
+show("carte d'une modification par l'assistant : echeance marquee ignoree, avec la proposition", CONF is not None
+     and ech.get("ignoree") is True and ech.get("propose") == AUTRE
+     and ech.get("valeur") == (TODAY + timedelta(days=90)).isoformat(), (s, ech))
+s, r = call("POST", "/v1/assets/_batch", {"items": [
+    {"id_externe": "zzae-m1", "type": "ZZAE portable", "modele": "M1 bis", "echeance_renouvellement": AUTRE},
+    {"id_externe": "zzae-np", "type": "ZZAE portable", "numero_serie": "ZZAE-SN-NP", "entite_code": "ZZAEA",
+     "echeance_renouvellement": (J - timedelta(days=1)).isoformat()},
+    {"id_externe": "zzae-nm", "type": "ZZAE portable", "numero_serie": "ZZAE-SN-NM", "entite_code": "ZZAEA",
+     "echeance_renouvellement": echeance_max(J).isoformat()}]}, bearer=OUTIL)
+res = r.get("resultats") if s == 200 else None
+show("_batch : existant ignore, creation passee refusee (le lot continue), creation a + 5 ans ecrite", res is not None
+     and res[0]["resultat"] == "inchange" and res[0].get("champs_ignores") == ["echeance_renouvellement"]
+     and res[1]["resultat"] == "refuse" and res[1]["message"] == DANS_LE_PASSE and res[2]["resultat"] == "cree"
+     and echeance(res[2]["id"]) == echeance_max(J), (s, r))
+s1, r1 = call("PUT", "/v1/assets/zzae-n1", {"type": "ZZAE portable", "numero_serie": "ZZAE-SN-N1", "entite_code": "ZZAEA",
+                                            "echeance_renouvellement": (J - timedelta(days=1)).isoformat()}, bearer=OUTIL)
+s2, r2 = call("PUT", "/v1/assets/zzae-n1", {"type": "ZZAE portable", "numero_serie": "ZZAE-SN-N1", "entite_code": "ZZAEA",
+                                            "echeance_renouvellement": (echeance_max(J) + timedelta(days=1)).isoformat()},
+              bearer=OUTIL)
+with Session(engine) as ses:
+    cree = ses.exec(select(Asset).where(Asset.numero_serie == "ZZAE-SN-N1")).first()
+show("PUT d'une creation : echeance passee ou au-dela de 5 ans -> 422, rien cree", s1 == s2 == 422
+     and r1["detail"] == DANS_LE_PASSE and r2["detail"] == TROP_LOIN and cree is None, (s1, r1, s2, r2))
+s, r = call("PUT", "/v1/assets/zzae-n1", {"type": "ZZAE portable", "numero_serie": "ZZAE-SN-N1", "entite_code": "ZZAEA",
+                                          "echeance_renouvellement": J.isoformat()}, bearer=OUTIL)
+show("PUT d'une creation : echeance aujourd'hui -> cree", s == 200 and r["resultat"] == "cree" and echeance(r["id"]) == J, (s, r))
+s1, r1 = call("PUT", "/v1/assets/zzae-m4", {"type": "ZZAE portable", "modele": "M4 bis"}, bearer=OUTIL)
+s2, r2 = call("PUT", "/v1/assets/zzae-m4", {"type": "ZZAE portable", "modele": "M4"}, bearer=OUTIL)
+with Session(engine) as ses:
+    modele = ses.get(Asset, M["4"]).modele
+show("materiel rendu : modification refusee (fiche close), renvoi identique inchange", s1 == s2 == 200
+     and r1["resultat"] == "refuse" and r1["message"] == FICHE_CLOSE and r2["resultat"] == "inchange" and modele == "M4",
+     (r1, r2, modele))
 
 print("== Purge RGPD : acces d'un salarie purge ==")
 P_ID = ID["zzae-purge"]

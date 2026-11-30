@@ -730,7 +730,8 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     session.commit()
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     audit(acteur, regles.action_clic(genre), target=f"{OBJET[genre]}s/{conf.reference}", ip=clic.ip, confirme_par=account.username,
-          detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}")
+          detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}, "
+                 f"delegation {conf.delegation_id}")
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,

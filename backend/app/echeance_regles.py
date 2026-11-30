@@ -38,6 +38,7 @@ PLUS_A_RENOUVELER = "Ce matériel n'est plus à renouveler (rendu ou réformé)"
 DANS_LE_PASSE = "La nouvelle échéance ne peut pas être dans le passé"
 TROP_LOIN = f"La nouvelle échéance ne peut pas dépasser {HORIZON_MAX_MOIS // 12} ans"
 DEJA_CETTE_ECHEANCE = "Cette échéance est déjà celle du matériel"
+SAISIE_INVALIDE = (DANS_LE_PASSE, TROP_LOIN)   # donnee invalide : 422 dans le contrat /v1
 
 
 def ajouter_mois(jour: date, n: int) -> date:
@@ -51,6 +52,15 @@ def echeance_max(aujourd_hui: date) -> date:
     return ajouter_mois(aujourd_hui, HORIZON_MAX_MOIS)
 
 
+def refus_saisie(nouvelle: date | None, aujourd_hui: date) -> tuple[int, str] | None:
+    """Echeance saisie (report, ou creation d'un materiel par /v1) : ni passee, ni au-dela de 5 ans ; None si permise."""
+    if nouvelle is not None and nouvelle < aujourd_hui:
+        return DONNEE_INVALIDE, DANS_LE_PASSE
+    if nouvelle is not None and nouvelle > echeance_max(aujourd_hui):
+        return DONNEE_INVALIDE, TROP_LOIN
+    return None
+
+
 def refus_report(statut: str | None, ancienne: date | None, nouvelle: date | None, aujourd_hui: date,
                  profil: str | None) -> tuple[int, str] | None:
     """(code HTTP, message) du refus, ou None si le report est permis. statut None : materiel pas encore lu (seul le profil
@@ -61,10 +71,9 @@ def refus_report(statut: str | None, ancienne: date | None, nouvelle: date | Non
         return None
     if statut not in A_RENOUVELER:
         return 409, PLUS_A_RENOUVELER
-    if nouvelle is not None and nouvelle < aujourd_hui:
-        return DONNEE_INVALIDE, DANS_LE_PASSE
-    if nouvelle is not None and nouvelle > echeance_max(aujourd_hui):
-        return DONNEE_INVALIDE, TROP_LOIN
+    saisie = refus_saisie(nouvelle, aujourd_hui)
+    if saisie:
+        return saisie
     if nouvelle == ancienne:
         return 409, DEJA_CETTE_ECHEANCE
     return None

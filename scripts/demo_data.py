@@ -341,10 +341,15 @@ def charger():
                     nb += 1
     log(f"Acces applicatifs : {nb}")
 
-    # 8 bis. Cas pour la revue des acces : deux acces encore actifs de salaries sortis, une application arretee
-    for i, nom in ((50, "ERP Gestion"), (51, "VPN")):
-        need(f"acces d'un sorti {i}", call("POST", f"/users/{made[i]['id']}/applications",
-                                          {"application_id": apps[nom][0][0], "acces": True, "note": "Profil standard"}, token))
+    # 8 bis. Cas pour la revue des acces : deux acces encore actifs de salaries sortis, une application arretee. Aucun acces
+    # n'est accorde a un salarie sorti a l'ecran Acces : ils arrivent par l'import d'un historique, que la revue signale.
+    csv = "matricule_utilisateur;application;acces;note\n" + "".join(
+        f"{made[i]['matricule']};{nom};oui;Profil standard\n" for i, nom in ((50, "ERP Gestion"), (51, "VPN")))
+    boundary = "----kikanDemoAcces"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"acces.csv\"\r\nContent-Type: text/csv\r\n\r\n").encode() \
+        + csv.encode() + f"\r\n--{boundary}--\r\n".encode()
+    need("acces de salaries sortis (import)", call("POST", "/import/acces_applicatifs?strict=true", token=token, raw=body,
+                                                    headers={"Content-Type": "multipart/form-data; boundary=" + boundary}))
     for app_id, code in apps["Outil qualite"]:
         need("application arretee", call("PUT", f"/applications/{app_id}", {"nom": "Outil qualite", "description": "Non-conformites et audits",
                                                                              "entite_id": eid[code], "actif": False}, token))

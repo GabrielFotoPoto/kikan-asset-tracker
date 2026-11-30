@@ -21,7 +21,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.echeance_regles import (DANS_LE_PASSE, DEJA_CETTE_ECHEANCE, PLUS_A_RENOUVELER, PROFIL_OUTIL, REPORT_HUMAIN,
-                                 TROP_LOIN, ajouter_mois, echeance_max, refus_report)
+                                 TROP_LOIN, ajouter_mois, echeance_max, refus_report, refus_saisie)
 
 AUJ = date(2026, 11, 30)
 
@@ -73,3 +73,12 @@ def test_statut_inconnu_ne_controle_que_le_profil():
 ])
 def test_ajouter_mois(jour, n, attendu):
     assert ajouter_mois(jour, n) == attendu
+
+
+def test_saisie_bornes_exactes():
+    # Regle commune au report et a la creation d'un materiel par /v1 (integration.upsert_asset).
+    assert refus_saisie(AUJ, AUJ) is None
+    assert refus_saisie(echeance_max(AUJ), AUJ) is None
+    assert refus_saisie(None, AUJ) is None
+    assert refus_saisie(AUJ - timedelta(days=1), AUJ) == (400, DANS_LE_PASSE)
+    assert refus_saisie(echeance_max(AUJ) + timedelta(days=1), AUJ) == (400, TROP_LOIN)

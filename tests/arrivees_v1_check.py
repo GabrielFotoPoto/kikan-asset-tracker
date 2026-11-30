@@ -95,6 +95,19 @@ def adm(method, path, payload=None):
     return call(method, path, payload, bearer=ADM)
 
 
+def statut_lu(conf, bearer, delegation):
+    """Statut relu par l'assistant qui a propose la confirmation : (statut HTTP, corps de GET /v1/confirmations/{id})."""
+    return call("GET", f"/v1/confirmations/{conf['id']}", bearer=bearer, delegation=delegation) if conf else (0, None)
+
+
+def relecture_validee(conf, bearer, delegation, resultat):
+    """Non-regression : apres un clic reussi, la relecture repondait 500 si le resultat sortait du modele de reponse."""
+    s, r = statut_lu(conf, bearer, delegation)
+    show(f"relecture /v1 apres validation ({(conf or {}).get('operation')}) : 200, validee, {resultat}", s == 200
+         and isinstance(r, dict) and r.get("statut") == "validee" and r.get("resultat") == resultat
+         and r.get("reference") is not None, (s, r))
+
+
 def max_audit():
     with Session(engine) as s:
         return max([a.id for a in s.exec(select(AuditLog)).all()] or [0])
@@ -482,6 +495,7 @@ lignes = [a for a in audit_depuis(debut) if a.action == "api_arrivees_import"]
 show("audit a deux identites (jeton et compte qui a clique), sans donnee du salarie", len(lignes) == 1
      and lignes[0].confirme_par == "sec_av_rh" and "FICTIF" not in (lignes[0].detail or "")
      and lignes[0].target == f"users/{C1_ID}", [(a.target, a.detail) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL, "cree")
 
 s, R = call("PATCH", "/v1/users/zzav-c1?dry_run=true", {"nom": "FICTIF NOUVEAU", "statut": "actif"}, bearer=ASSIST, delegation=DEL)
 CONF = R.get("confirmation") if s == 200 else None
@@ -496,6 +510,7 @@ s, r = call("POST", f"/confirmations/{CONF['id']}/valider", {"empreinte": CONF["
 u = fiche(C1_ID)
 show("clic : fiche corrigee (nom remplace, statut actif)", s == 200 and r["resultat"] == "modifie" and u.nom == "FICTIF NOUVEAU"
      and u.statut == EmployeeStatus.actif, (s, r))
+relecture_validee(CONF, ASSIST, DEL, "modifie")
 s, R = call("PATCH", "/v1/users/zzav-c1?dry_run=true", {"nom": "FICTIF TROISIEME"}, bearer=ASSIST, delegation=DEL)
 CONF = R.get("confirmation") if s == 200 else None
 with Session(engine) as ses:

@@ -22,13 +22,12 @@ Partage par la route /v1 et par le clic de confirmation (confirmations.py). L'ec
 et une personne du RH recoivent 403. "etat" : empreinte de la situation lue sous verrou (materiel tel que la carte le decrit,
 echeance actuelle), comparee au clic (409 situation_modifiee). Le materiel est designe par son id_externe pour ce jeton.
 """
-from datetime import date
-
 from sqlmodel import Session
 
 from . import echeance_service, integration
 from .arrivees import Refus, lever
 from .confirmation_regles import empreinte_etat
+from .docname import jour_local
 from .echeance_regles import DONNEE_INVALIDE, refus_report
 from .scope import Scope
 
@@ -44,7 +43,7 @@ def materiel_lie(session: Session, systeme: str, ext: str) -> int:
 
 def reporter(session: Session, systeme: str, scope: Scope, ext: str, item: dict, *, profil: str, acteur: str) -> dict:
     """Nouvelle echeance (obligatoire en /v1 : supprimer l'echeance reste un geste de l'ecran) et motif facultatif."""
-    lever(refus_report(None, None, None, date.today(), profil))   # profil d'abord : jeton outil 403, avant toute recherche
+    lever(refus_report(None, None, None, jour_local(), profil))   # profil d'abord : jeton outil 403, avant toute recherche
     asset_id = materiel_lie(session, systeme, ext)
     try:
         report = echeance_service.reporter(session, scope, asset_id, item["echeance"], item.get("motif"), profil=profil,

@@ -35,12 +35,20 @@ from sqlmodel import Session, select
 from . import postes
 from .asset_catalog import AssetCatalog
 from .catalogs import canonical_service, canonical_type, valeur_active
+from .docname import jour_local
+from .echeance_regles import A_RENOUVELER, refus_saisie
 from .models import Asset, AssetStatus, AssetType, EmployeeStatus, Entite, ExternalLink, Service, User
 from .scope import Scope
 
 ASSET_FIELDS = ("type", "marque", "modele", "numero_serie", "identifiant_interne", "date_achat", "fin_garantie",
                 "echeance_renouvellement", "notes")
 USER_FIELDS = ("matricule", "nom", "prenom", "email", "service", "date_arrivee")
+# Champ ecrit a la creation seulement : sur un materiel existant, l'echeance change par le report d'echeance (regles,
+# historique EcheanceReport, audit api_echeance_report), jamais par une mise a jour ; la valeur proposee est signalee
+# (champs_ignores), comme un e-mail deja pris d'un salarie.
+CHAMPS_A_LA_CREATION = ("echeance_renouvellement",)
+# Materiel rendu, reforme ou non restitue : fiche close (preuve d'un constat, d'une restitution), plus modifiee par /v1.
+FICHE_CLOSE = "Matériel rendu, réformé ou non restitué : non modifié (à traiter dans Kikan)"
 
 
 def clean(value, limit: int = 200) -> str | None:
@@ -207,8 +215,11 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
         if link.empreinte and link.empreinte != asset_fp(asset):
             return _result(ext, "conflit", asset.id, "Modifié dans Kikan depuis la dernière synchronisation : non écrasé")
         changes = {f: v for f, v in values.items() if v is not None and getattr(asset, f) != v}
+        ignores = [f for f in CHAMPS_A_LA_CREATION if changes.pop(f, None) is not None]
         if entite_id is not None and asset.entite_id != entite_id:
             changes["entite_id"] = entite_id
+        if changes and getattr(asset.statut, "value", asset.statut) not in A_RENOUVELER:
+            return _result(ext, "refuse", asset.id, FICHE_CLOSE)
         serial = changes.get("numero_serie")
         if serial and session.exec(select(Asset).where(func.lower(Asset.numero_serie) == serial.lower(), Asset.id != asset.id)).first():
             return _result(ext, "refuse", asset.id, DEJA_UTILISE["numero_serie"])
@@ -216,7 +227,7 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
         if interne and session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == interne.lower(), Asset.id != asset.id)).first():
             return _result(ext, "refuse", asset.id, DEJA_UTILISE["identifiant_interne"])
         if not changes:
-            return _result(ext, "inchange", asset.id)
+            return _result(ext, "inchange", asset.id, ignores=ignores)
         for f, v in changes.items():
             setattr(asset, f, v)
         asset.maj_le = datetime.utcnow()
@@ -224,7 +235,7 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
         session.flush()
         link.empreinte, link.synchro_le = asset_fp(asset), datetime.utcnow()
         session.add(link)
-        return _result(ext, "modifie", asset.id, "champs : " + ", ".join(sorted(changes)))
+        return _result(ext, "modifie", asset.id, "champs : " + ", ".join(sorted(changes)), ignores)
 
     serial = values["numero_serie"]
     found = session.exec(select(Asset).where(func.lower(Asset.numero_serie) == serial.lower())).first() if serial else None
@@ -240,6 +251,9 @@ def upsert_asset(session: Session, systeme: str, scope: Scope, item: dict, *, al
     interne = values["identifiant_interne"]
     if interne and session.exec(select(Asset).where(func.lower(Asset.identifiant_interne) == interne.lower())).first():
         return _result(ext, "refuse", message=DEJA_UTILISE["identifiant_interne"])
+    echeance = refus_saisie(values["echeance_renouvellement"], jour_local())
+    if echeance:
+        return _result(ext, "refuse", message=echeance[1])
 
     asset = Asset(**values, statut=AssetStatus.stock, source=systeme, id_externe=ext, entite_id=entite_id)
     session.add(asset)

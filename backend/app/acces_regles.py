@@ -19,8 +19,10 @@
 (routers/user_apps.py, par acces_service) et a l'API /v1 (acces_api.py), testees par backend/tests/test_acces_regles.py.
 
 profil = role du compte (interface), ou du compte qui delegue un jeton assistant ; un jeton outil agit avec le profil "outil".
-Aucune regle d'etat : comme a l'ecran, un acces s'enregistre quel que soit le statut du salarie (un salarie deja sorti peut
-arriver par un import ; la revue des acces signale alors l'anomalie). Un depart se termine par le retrait de ses acces.
+Une seule regle d'etat : aucun acces n'est accorde a un salarie sorti (409), a l'ecran comme par /v1 ; l'enregistrer comme
+refuse ou retire (acces false) et le retrait restent permis, un depart se terminant par le retrait de ses acces. L'import
+d'un historique (routers/import_data.py) ne passe pas par ces regles : un salarie deja sorti peut y arriver avec ses acces,
+et la revue des acces signale alors l'anomalie.
 """
 PROFIL_OUTIL = "outil"
 # Attribuer, modifier ou retirer un acces est un geste du RH ou de l'informatique, comme a l'ecran Acces : dans l'interface,
@@ -28,6 +30,9 @@ PROFIL_OUTIL = "outil"
 # d'information : jamais sans validation humaine).
 PROFILS_ACCES = ("rh", "informatique")
 NOTE_MAX = 200
+
+STATUT_SORTI = "sorti"
+SALARIE_SORTI = "Ce salarié est sorti : aucun accès ne peut lui être accordé"
 
 ACCES_HUMAIN = ("L'attribution et le retrait d'un accès applicatif sont réservés au RH et à l'informatique : dans l'interface, "
                 "ou par un assistant dont la personne valide la demande")
@@ -37,6 +42,11 @@ def refus_acces(profil: str | None) -> tuple[int, str] | None:
     """Attribution, modification ou retrait d'un acces : (403, message) pour un profil qui n'est ni RH ni informatique (refus
     par defaut, jeton outil compris), sinon None."""
     return None if profil in PROFILS_ACCES else (403, ACCES_HUMAIN)
+
+
+def refus_etat(statut: str | None, accorde: bool) -> tuple[int, str] | None:
+    """Accorder un acces (le creer ou le garder accorde) a un salarie sorti : (409, message neutre) ; sinon None."""
+    return (409, SALARIE_SORTI) if accorde and statut == STATUT_SORTI else None
 
 
 def resultat_attribution(actuel: tuple[bool, str | None] | None, accorde: bool, note: str | None) -> str:

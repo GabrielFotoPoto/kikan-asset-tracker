@@ -161,6 +161,19 @@ def cliquer(conf, compte):
         if conf else (0, None)
 
 
+def statut_lu(conf, bearer, delegation):
+    """Statut relu par l'assistant qui a propose la confirmation : (statut HTTP, corps de GET /v1/confirmations/{id})."""
+    return call("GET", f"/v1/confirmations/{conf['id']}", bearer=bearer, delegation=delegation) if conf else (0, None)
+
+
+def relecture_validee(conf, bearer, delegation, resultat):
+    """Non-regression : apres un clic reussi, la relecture repondait 500 si le resultat sortait du modele de reponse."""
+    s, r = statut_lu(conf, bearer, delegation)
+    show(f"relecture /v1 apres validation ({(conf or {}).get('operation')}) : 200, validee, {resultat}", s == 200
+         and isinstance(r, dict) and r.get("statut") == "validee" and r.get("resultat") == resultat
+         and r.get("reference") is not None, (s, r))
+
+
 def refuser(conf, compte):
     if conf:
         call("POST", f"/confirmations/{conf['id']}/refuser", {}, cookie=JWT[compte])
@@ -459,6 +472,7 @@ lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("audit a deux identites (jeton et compte qui a clique), sans nom", [(a.action, a.target, a.confirme_par) for a in lignes]
      == [("api_remise", f"remises/{REF}", "sec_rm_info")] and sans_nom(" ".join(a.detail or "" for a in lignes)),
      [(a.action, a.target, a.confirme_par, a.detail) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL_I, "cree")
 s, r = lire(REF, token=ASSIST, delegation=DEL_I)
 show("remise creee : a signer, id_externe de l'assistant, besoin solde", s == 200 and r["signee"] is False
      and r["id_externe"] == "zzrm-r2" and r["besoins_soldes"] == [B2] and r["documents"] == []
@@ -586,6 +600,7 @@ lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
 show("audit du clic : api_non_restitution, confirme par la personne, sans nom",
      [(a.action, a.target, a.confirme_par) for a in lignes] == [("api_non_restitution", f"remises/{RD}", "sec_rm_info")]
      and sans_nom(" ".join(a.detail or "" for a in lignes)), [(a.action, a.target, a.detail) for a in lignes])
+relecture_validee(CONF, ASSIST, DEL_I, "modifie")
 s, r = lire(RD)
 show("remise apres le constat : restituee, etats par materiel, sans motif", s == 200 and r["statut"] == "restitue"
      and {m["id"]: m["etat"] for m in r["materiels"]} == {M["7"]: "non_restitue", M["8"]: "rendu"}

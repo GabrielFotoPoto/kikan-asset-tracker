@@ -763,3 +763,55 @@ def test_l_etat_actuel_de_l_acces_entre_dans_l_empreinte():
     a = r.empreinte("acces.attribuer", "E1/applications/7", {**base, "acces_precedent": None}, "1.12.0")
     b = r.empreinte("acces.attribuer", "E1/applications/7", {**base, "acces_precedent": False}, "1.12.0")
     assert a != b
+
+
+# --- Relecture d'une confirmation validee (GET /v1/confirmations/{id}) : chaque resultat propose est connu du contrat ---
+
+def _resultats_proposes():
+    """Resultat simule passe a _proposer par chaque route /v1 (constante), et filtre de _ecrire_unitaire."""
+    import ast
+    from pathlib import Path
+    import app
+    source = (Path(app.__file__).resolve().parent / "routers" / "api_v1.py").read_text(encoding="utf-8")
+    constantes, dynamiques = set(), 0
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.Call) and getattr(noeud.func, "id", None) == "_proposer":
+            arg = noeud.args[4]
+            if isinstance(arg, ast.Constant):
+                constantes.add(arg.value)
+            else:
+                dynamiques += 1
+    return constantes, dynamiques
+
+
+def test_chaque_resultat_propose_est_un_resultat_ecrit_du_contrat():
+    constantes, dynamiques = _resultats_proposes()
+    assert "supprime" in constantes   # retrait d'un acces : la relecture repondait 500 avant le correctif
+    assert constantes <= set(r.RESULTATS_ECRITS)
+    # Resultats lus a l'execution : users/assets (cree, modifie, lie) et acces (cree, modifie ; inchange ne propose rien).
+    assert dynamiques == 2
+    assert {"cree", "modifie", "lie"} <= set(r.RESULTATS_ECRITS)
+
+
+def test_echeance_d_un_materiel_existant_jamais_ecrite_par_une_modification():
+    contenu = {"id_externe": "A1", "type": "PC", "marque": "Fictive", "echeance_renouvellement": "2031-01-01"}
+    lignes = r.recapitulatif("assets.modifier", contenu, avant={**MATERIEL_ACTUEL, "echeance_renouvellement": "2027-06-30"})
+    ligne = _par_champ(lignes)["echeance_renouvellement"]
+    assert ligne["valeur"] == "2027-06-30" and ligne["avant"] == "2027-06-30"
+    assert ligne["ignoree"] is True and ligne["propose"] == "2031-01-01"
+    assert ligne["motif"] == r.FIGES["assets.modifier"]["echeance_renouvellement"]
+
+
+def test_echeance_identique_ou_absente_n_est_pas_signalee():
+    for propose in ("2027-06-30", None):
+        contenu = {"id_externe": "A1", "type": "PC", "echeance_renouvellement": propose}
+        ligne = _par_champ(r.recapitulatif("assets.modifier", contenu,
+                                           avant={**MATERIEL_ACTUEL, "echeance_renouvellement": "2027-06-30"}))[
+            "echeance_renouvellement"]
+        assert ligne["valeur"] == "2027-06-30" and "ignoree" not in ligne and "motif" not in ligne
+
+
+def test_echeance_d_une_creation_reste_ecrite():
+    ligne = _par_champ(r.recapitulatif("assets.creer", {"id_externe": "A1", "type": "PC",
+                                                        "echeance_renouvellement": "2028-01-01"}))["echeance_renouvellement"]
+    assert ligne["valeur"] == "2028-01-01" and "ignoree" not in ligne
