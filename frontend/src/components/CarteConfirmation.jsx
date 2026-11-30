@@ -24,7 +24,7 @@ import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import {
   AIDE_SIGNALER, ALERTE_SECONDES, NON_RENSEIGNE, compteARebours, empreinteLisible, estModification, etatCarte, heure,
-  libelleBouton, lienReference, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  libelleBouton, lienReference, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "../confirmations.js";
 import { formaterDateHeure } from "../format.js";
 import { useConfirm } from "./ConfirmDialog.jsx";
@@ -58,14 +58,16 @@ function TableauChamps({ lignes, modification, surligner }) {
 // Valeurs proposees par l'assistant que Kikan n'ecrira pas (champ deja renseigne, ou materiel lie tel quel) : toujours
 // visibles, la personne sait ce qui ne sera pas pris en compte.
 function TableauIgnorees({ lignes, operation }) {
+  const avecMotif = lignes.some((l) => l.motif);
   return (
     <>
-      <p className="muted" style={{ margin: "12px 0 4px" }}>{titreIgnorees(operation)}</p>
+      <p className="muted" style={{ margin: "12px 0 4px" }}>{titreIgnorees(operation, lignes)}</p>
       <table>
-        <thead><tr><th>Champ</th><th>Valeur conservée</th><th>Proposée, non écrite</th></tr></thead>
+        <thead><tr><th>Champ</th><th>Valeur conservée</th><th>Proposée, non écrite</th>{avecMotif && <th>Motif</th>}</tr></thead>
         <tbody>{lignes.map((l) => (
           <tr key={l.champ}>
             <td>{l.libelle}</td><td><Valeur v={l.valeur} /></td><td><Valeur v={l.propose} /></td>
+            {avecMotif && <td>{motifIgnoree(l)}</td>}
           </tr>
         ))}</tbody>
       </table>

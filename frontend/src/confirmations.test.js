@@ -20,7 +20,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   aValiderVisible, compteARebours, empreinteLisible, estModification, etatCarte, instantUtc, libelleBouton, libelleOuvrir,
-  lienReference, ligneAuditAlerte, listeADiminue, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
+  lienReference, ligneAuditAlerte, listeADiminue, motifIgnoree, secondesRestantes, separerChamps, statutAffiche, texteRecu, titreIgnorees, valeurAffichee,
 } from "./confirmations.js";
 
 const T0 = Date.parse("2026-11-29T13:02:11Z");
@@ -112,6 +112,14 @@ describe("recapitulatif", () => {
     assert.match(titreIgnorees("assets.lier"), /lié sans modification/);
     assert.match(titreIgnorees("users.lier"), /déjà renseigné/);
     assert.match(titreIgnorees("users.completer"), /déjà renseigné/);
+  });
+  it("e-mail deja utilise par une autre fiche : titre neutre et motif de la ligne", () => {
+    const pris = { champ: "email", libelle: "E-mail", valeur: null, avant: null, ignoree: true, propose: "x@exemple.test", motif: "E-mail déjà utilisé" };
+    const deja = { champ: "nom", libelle: "Nom", valeur: "Fictif", avant: "Fictif", ignoree: true, propose: "Autre" };
+    assert.equal(titreIgnorees("users.lier", [pris, deja]), "Valeurs proposées non écrites : la fiche garde sa valeur");
+    assert.match(titreIgnorees("users.lier", [deja]), /déjà renseigné/);
+    assert.equal(motifIgnoree(pris), "E-mail déjà utilisé");
+    assert.equal(motifIgnoree(deja), "Champ déjà renseigné");
   });
 });
 

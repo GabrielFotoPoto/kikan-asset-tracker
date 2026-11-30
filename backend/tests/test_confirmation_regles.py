@@ -253,6 +253,22 @@ def test_completer_un_salarie_meme_regle_que_lier():
     assert p["email"]["ignoree"] is True and p["email"]["valeur"] == "lea@exemple.test"
 
 
+def test_email_pris_par_une_autre_fiche_n_est_pas_annonce_rempli():
+    # _fill_user (#280) : un e-mail vide n'est jamais rempli avec un e-mail deja porte par une autre fiche. Motif neutre.
+    actuel = {**SALARIE_ACTUEL, "email": None}
+    propose = {**SALARIE_PROPOSE, "service": None, "entite_code": None, "date_arrivee": None}
+    lignes = r.recapitulatif("users.lier", propose, avant=actuel, pris={"email": "E-mail d\u00e9j\u00e0 utilis\u00e9"})
+    p = _par_champ(lignes)
+    assert _changes(lignes) == ["id_externe"]
+    assert p["email"]["valeur"] is None and p["email"]["avant"] is None and p["email"]["ignoree"] is True
+    assert p["email"]["propose"] == "autre@exemple.test" and p["email"]["motif"] == "E-mail d\u00e9j\u00e0 utilis\u00e9"
+    assert r.libelle("users.lier", lignes) == "Lier une fiche salari\u00e9 existante, sans la modifier"
+    libre = _par_champ(r.recapitulatif("users.lier", propose, avant=actuel))
+    assert libre["email"]["valeur"] == "autre@exemple.test" and "ignoree" not in libre["email"]   # libre : rempli
+    deja = _par_champ(r.recapitulatif("users.lier", propose, avant=SALARIE_ACTUEL, pris={"email": "E-mail d\u00e9j\u00e0 utilis\u00e9"}))
+    assert deja["email"]["ignoree"] is True and "motif" not in deja["email"]   # deja renseigne : motif habituel
+
+
 def test_modifier_un_materiel_champ_absent_garde_sa_valeur():
     # upsert_asset ne met a jour que les valeurs proposees non vides.
     lignes = r.recapitulatif("assets.modifier", {"id_externe": "A1", "type": "PC", "marque": "Autre", "notes": None},
