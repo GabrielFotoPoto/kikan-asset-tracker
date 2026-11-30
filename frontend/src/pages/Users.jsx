@@ -30,6 +30,7 @@ import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import Pagination from "../components/Pagination.jsx";
 import ThTri from "../components/ThTri.jsx";
+import { filtrerSalaries } from "../rechercheSalaries.js";
 import { basculerId, cocherListe, paginer, touteCochee, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -66,19 +67,19 @@ export default function Users() {
   const [choix, setChoix] = useState([]);      // categories de besoin actives, avec leurs gammes
   const [besoins, setBesoins] = useState({});   // souhaits coches : { categorie: gamme choisie ("" = non precisee) }
 
-  const load = () => api.get("/users" + (q ? `?q=${encodeURIComponent(q)}` : "")).then(setItems).catch((e) => setErr(errorText(e)));
+  const load = () => api.get("/users").then(setItems).catch((e) => setErr(errorText(e)));
   useEffect(() => { api.get("/entites").then(setEntites); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
   useEffect(() => { api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
   useEffect(() => { api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
-  useEffect(() => { load(); }, [q]);
+  useEffect(() => { load(); }, []);
 
   const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "-";
-  // Tri puis decoupage en pages : seules les lignes de la page affichee sont rendues. La recherche reste faite par le serveur.
-  const lignes = useMemo(() => items.map((u) => ({
+  // Recherche, tri puis decoupage en pages, dans le navigateur : seules les lignes de la page affichee sont rendues.
+  const lignes = useMemo(() => filtrerSalaries(items, q).map((u) => ({
     ...u, nom_tri: `${u.nom || ""} ${u.prenom || ""}`.trim(), filiale: entites.find((e) => e.id === u.entite_id)?.nom || "",
     poste: libellePoste(postes, u.code_poste),
-  })), [items, entites, postes]);
+  })), [items, q, entites, postes]);
   const triees = useMemo(() => (tri ? trier(lignes, tri, sens) : trier(lignes, "id", "desc")), [lignes, tri, sens]);
   const pag = useMemo(() => paginer(triees, page, taille), [triees, page, taille]);
   const locked = editing && ["en_depart", "sorti"].includes(editing.statut);

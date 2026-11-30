@@ -274,10 +274,9 @@ function Detail({ id, it, back, setErr, setMsg }) {
   const [picked, setPicked] = useState([]);
   const [comment, setComment] = useState("");
   const load = async () => {
-    const p = new URLSearchParams({ limit: "500" });
-    if (filtre === "anomalies") p.set("anomalies", "true"); else if (filtre) p.set("decision", filtre);
-    if (q.trim()) p.set("q", q.trim());
-    const [r, l] = await Promise.all([api.get(`/revues/${id}`), api.get(`/revues/${id}/lignes?` + p)]);
+    // POST : le terme (nom, matricule) reste dans le corps, hors de l'adresse et des journaux d'acces.
+    const corps = { limit: 500, q: q.trim(), anomalies: filtre === "anomalies", decision: filtre && filtre !== "anomalies" ? filtre : null };
+    const [r, l] = await Promise.all([api.get(`/revues/${id}`), api.post(`/revues/${id}/lignes/recherche`, corps)]);
     setRev(r); setData(l); setPicked([]);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, [filtre, q]);

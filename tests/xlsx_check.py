@@ -198,13 +198,12 @@ s1, rc = sim("utilisateurs", csv_usr)
 s2, rx = sim("utilisateurs", x_usr)
 show("salaries : accents et dates Excel (cellules date) acceptes, comme le CSV", s2 == 200 and rx["imported"] == rc["imported"] == 2 and rx["errors"] == [], rx["errors"])
 post_import("utilisateurs", x_usr)
-s, lst = j("GET", "/users?q=ZZXL")
-by = {u["matricule"]: u for u in lst}
+s, lst = j("GET", "/users")
+by = {u["matricule"]: u for u in lst if "zzxl" in " ".join(filter(None, (u["nom"], u["prenom"], u["matricule"]))).lower()}
 show("import reel Excel : valeurs lues correctement", by["ZZXL007"]["nom"] == f"Dur{E}and" and by["ZZXL007"]["date_arrivee"] == "2026-01-05"
      and by["ZZXL1001"]["statut"] == "prevu" and by["ZZXL1001"]["date_arrivee"] == "2026-02-10", {k: (v["nom"], v["date_arrivee"]) for k, v in by.items()})
 x_num = wb_bytes([["matricule", "nom", "prenom"], [4242, "Num", "ZZXL-Eric"], [7.0, "Flottant", "ZZXL-Zoe"], [3.5, "Decimal", "ZZXL-Dan"], ["007", "Texte", "ZZXL-Tom"]])
 s, r = post_import("utilisateurs", x_num)
-s, lst = j("GET", "/users?q=Num")
 mats = {u["nom"]: u["matricule"] for u in j("GET", "/users")[1] if u["nom"] in ("Num", "Flottant", "Decimal", "Texte")}
 show("nombres : entier sans .0, flottant entier, decimal, zeros initiaux du texte", mats == {"Num": "4242", "Flottant": "7", "Decimal": "3.5", "Texte": "007"}, mats)
 x_bool = wb_bytes([["nom", "application", "actif"], ["x", "x", True]])

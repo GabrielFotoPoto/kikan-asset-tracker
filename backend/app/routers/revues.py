@@ -19,12 +19,14 @@
 
 Lecture : tous les roles, dans leur perimetre. Decisions : RH (dans leur perimetre) et informatique.
 Lancement, cloture, rapport scelle et confirmation des retraits : informatique.
+Recherche dans une revue : POST /revues/{id}/lignes/recherche, terme dans le corps (jamais dans l'adresse ni les journaux d'acces).
 La periode de la revue periodique se regle dans Parametrage (routers/revue_periode.py) ; GET /revues/periodique la donne a tous les roles.
 """
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, func, select
 
 from .. import filestore, revue_acces, revue_periode, xlsx_io
@@ -37,6 +39,10 @@ from ..scope import Scope, scope_dep
 from .reports import _safe_cell
 
 router = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(writer_guard("rh", "informatique"))])
+# Lectures envoyees en POST pour garder le terme de recherche hors de l'adresse : memes droits qu'un GET de `router` (tout compte
+# authentifie, dans son perimetre), sans la garde d'ecriture. main.py ne les inscrit pas au journal d'audit, comme un GET.
+router_recherche = APIRouter(prefix="/revues", tags=["revues"], dependencies=[Depends(get_current_account)])
+LECTURES_PAR_POST = {"/revues/{revue_id}/lignes/recherche"}
 
 COLONNES = [("matricule", "Matricule"), ("salarie", "Salarie"), ("entite", "Entite"), ("service", "Service"), ("statut_salarie", "Statut du salarie"),
             ("application", "Application"), ("acces", "Acces"), ("note", "Precision"), ("attribue_par", "Attribue par"),
@@ -54,6 +60,15 @@ class DecisionIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
     decision: str
     commentaire: str | None = Field(default=None, max_length=200)
+
+
+class RechercheLignesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    q: str = Field(default="", max_length=80)
+    decision: Literal["a_traiter", "maintenu", "a_retirer"] | None = None
+    anomalies: bool = False
+    limit: int = Field(default=200, ge=1, le=1000)
+    offset: int = Field(default=0, ge=0)
 
 
 class IdsIn(BaseModel):
@@ -150,11 +165,13 @@ def get_revue(revue_id: int, session: Session = Depends(get_session), scope: Sco
             "cloture_par": r.cloture_par, "perimetre": r.perimetre, "rapport": bool(r.rapport_ref), "empreinte": r.rapport_empreinte, **c}
 
 
-@router.get("/{revue_id}/lignes")
-def get_lignes(revue_id: int, decision: str | None = Query(None, pattern="^(a_traiter|maintenu|a_retirer)$"), anomalies: bool = False, q: str | None = None,
-               limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0),
-               session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+@router_recherche.post("/{revue_id}/lignes/recherche")
+def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Lignes de la revue dans le perimetre, filtrees (decision, anomalies, nom, prenom, matricule ou application) et paginees.
+    POST pour que le terme de recherche reste dans le corps : il ne passe ni dans les journaux d'acces (Nginx, uvicorn) ni dans
+    l'historique du navigateur. Remplace GET /revues/{id}/lignes?q=, avec les memes droits."""
     _revue(session, revue_id)
+    decision, anomalies, q, limit, offset = data.decision, data.anomalies, data.q, data.limit, data.offset
 
     def filtre(stmt):
         stmt = scope.where(stmt.join(User, User.id == RevueLigne.user_id, isouter=True).where(RevueLigne.revue_id == revue_id), RevueLigne.entite_id)

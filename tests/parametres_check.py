@@ -252,7 +252,8 @@ post_import("materiel", csv_mat)
 show("import reel : type ajoute a la liste", any(x["nom"].lower() == "zzpa-importe" for x in j("GET", "/parametres/types")[1]))
 csv_usr = b"matricule;nom;prenom;service\nZZPA-U3;Imp;Orte;zzpa-comptabilite\n"
 post_import("utilisateurs", csv_usr)
-s, lu = j("GET", "/users?q=ZZPA-U3")
+s, lu = j("GET", "/users")
+lu = [u for u in lu if u["matricule"] == "ZZPA-U3"] if s == 200 else []
 show("import : service rattache a la graphie de la liste", s == 200 and lu and lu[0]["service"] == "ZZPA-Comptabilite", lu[0]["service"] if lu else None)
 
 print("== Fusion des marques et modeles ==")

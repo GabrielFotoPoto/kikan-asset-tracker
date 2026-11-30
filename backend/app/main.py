@@ -217,8 +217,9 @@ async def audit_and_headers(request: Request, call_next):
     # Journal : toute ecriture, et tout refus d'acces (401/403). Jamais de corps de requete
     # (mots de passe, donnees personnelles). Les connexions sont journalisees dans /auth/login.
     denied = response.status_code in (401, 403)
+    lecture_par_post = getattr(request.scope.get("route"), "path", None) in revues.LECTURES_PAR_POST  # recherche : une lecture, comme un GET
     if path != "/health" and path != "/auth/login" and (
-        (request.method in MUTATING and not denied) or (denied and _denial_loggable(client_ip(request), actor_from_request(request)))
+        (request.method in MUTATING and not denied and not lecture_par_post) or (denied and _denial_loggable(client_ip(request), actor_from_request(request)))
     ):
         await run_in_threadpool(
             audit, actor_from_request(request), f"{request.method} {path}",
@@ -251,6 +252,7 @@ app.include_router(lifecycle.router)
 app.include_router(reports.router)
 app.include_router(rgpd.router)
 app.include_router(revues.router)
+app.include_router(revues.router_recherche)
 app.include_router(revue_periode.router)
 app.include_router(user_apps.router)
 app.include_router(stats.router)

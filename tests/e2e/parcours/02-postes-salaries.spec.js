@@ -45,12 +45,16 @@ test("Utilisateurs : creer un salarie avec ce poste puis le retrouver", async ({
   await fiche.getByLabel("Poste", { exact: true }).selectOption({ label: POSTE });
   await fiche.getByRole("button", { name: "Ajouter" }).click();
 
+  const adresses = [];
+  page.on("request", (r) => adresses.push(r.url()));
   await page.getByPlaceholder("Rechercher nom / prénom / matricule").fill(NOM);
   const ligne = page.getByRole("row").filter({ hasText: NOM });
   await expect(ligne).toHaveCount(1);
   await expect(ligne).toContainText("Camille");
+  // RGPD : la recherche se fait dans le navigateur, le nom cherche ne passe dans aucune adresse (journaux d'acces).
+  expect(adresses.filter((a) => decodeURIComponent(a).includes(NOM)), "nom cherche absent des adresses appelees").toEqual([]);
 
-  const salaries = await apiGet(page.request, `/users?q=${encodeURIComponent(NOM)}`);
+  const salaries = await apiGet(page.request, "/users");
   const cree = salaries.find((u) => u.nom === NOM);
   expect(cree, "salarie cree visible par l'API").toBeTruthy();
   expect(cree.code_poste).toBeTruthy();
