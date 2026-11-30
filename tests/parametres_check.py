@@ -151,7 +151,9 @@ for name, tok in (("RH", RH), ("lecture", LECT)):
     show(f"{name} : fusion refusee (403)", call("POST", "/parametres/marques/fusion", {"sources": ["a"], "cible": "b"}, tok)[0] == 403)
 show("sans jeton : refuse (401)", call("GET", "/parametres/types")[0] == 401)
 show("menus : types lisibles par tous les roles", call("GET", "/assets/catalogue/types", token=LECT)[0] == 200)
-show("menus : services lisibles par tous les roles", call("GET", "/users/catalogue/services", token=RH)[0] == 200)
+show("menus : services lisibles par rh", call("GET", "/users/catalogue/services", token=RH)[0] == 200)
+show("menus : services refuses au role lecture (403, il ne recoit plus le service)",
+     call("GET", "/users/catalogue/services", token=LECT)[0] == 403)
 
 print("== Types d'actifs ==")
 s, t1 = j("POST", "/parametres/types", {"nom": "ZZPA-Laptop"})
@@ -206,7 +208,7 @@ show("suppression d'un service utilise -> 409", s == 409 and "salari\u00e9(s)" i
 s, r = j("PUT", f"/parametres/services/{sv['id']}", {"nom": "ZZPA-Comptabilite", "actif": True})
 s, chk = j("GET", f"/users/{u['id']}")
 show("renommage propage aux salaries", r.get("mis_a_jour") == 1 and chk["service"] == "ZZPA-Comptabilite", msg(r))
-s, cat = j("GET", "/users/catalogue/services", token=LECT)
+s, cat = j("GET", "/users/catalogue/services", token=RH)
 show("menu des services", "ZZPA-Comptabilite" in cat)
 
 print("== Unicite sans accents ni casse (listes souples) ==")

@@ -39,10 +39,10 @@ import urllib.error
 import urllib.request
 from datetime import date
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db import engine
-from app.models import User
+from app.models import Poste, User
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -221,8 +221,17 @@ show("lecture : les refus n'ont rien modifie", f.get("service") == SERVICE and f
 s, _ = j("GET", "/users?q=ZZLM", token=TOK["lecture"])
 show("lecture : GET /users?q= toujours refuse (400)", s == 400, f"HTTP {s}")
 
-# Valeurs historiques hors bornes de saisie : la lecture reste possible (read-model par model_construct, pas de 500)
-en_base(ua["id"], nom="ZZLM" + "N" * 246, service="ZZLM" + "S" * 300, acronyme="ZZ", email="zzlm." + "e" * 210 + "@exemple.test")
+# Valeurs historiques hors bornes de saisie : la lecture reste possible (read-model par model_construct, pas de 500).
+# Poste : la colonne users.code_poste est un VARCHAR(30) avec cle etrangere vers postes.code ; un code de plus de 100
+# caracteres ne peut donc pas exister en base. Le cas extreme possible est un code de 30 caracteres (la limite de la base),
+# hors des regles de saisie actuelles, cree directement en base.
+POSTE_LONG = "ZZLM-" + "Q" * 25
+with Session(engine) as session:
+    if session.exec(select(Poste).where(Poste.code == POSTE_LONG)).first() is None:
+        session.add(Poste(code=POSTE_LONG, libelle="ZZLM poste historique", actif=False))
+        session.commit()
+en_base(ua["id"], nom="ZZLM" + "N" * 246, service="ZZLM" + "S" * 300, acronyme="ZZ", email="zzlm." + "e" * 210 + "@exemple.test",
+        code_poste=POSTE_LONG)
 for role in ("informatique", "rh", "lecture", "lecture_globale"):
     s, liste = j("GET", "/users", token=TOK[role])
     la = ligne(liste, ua["id"])
@@ -232,8 +241,13 @@ for role in ("informatique", "rh", "lecture", "lecture_globale"):
     if role.startswith("lecture"):
         show(f"{role} : valeur historique du service jamais renvoyee", la is not None and "service" not in la
              and f is not None and "service" not in f)
+        s, corps = call("GET", f"/users/{ua['id']}", token=TOK[role])
+        show(f"{role} : poste historique de 30 caracteres jamais renvoye", s == 200 and POSTE_LONG.encode() not in corps
+             and b'"code_poste"' not in corps, f"HTTP {s}")
     else:
         show(f"{role} : valeur historique du service renvoyee telle quelle", la is not None and la.get("service", "").startswith("ZZLMSSS"))
+        show(f"{role} : poste historique de 30 caracteres renvoye tel quel", la is not None and la.get("code_poste") == POSTE_LONG
+             and f is not None and f.get("code_poste") == POSTE_LONG, la and la.get("code_poste"))
 
 print(f"\n{fails} echec(s)")
 sys.exit(1 if fails else 0)

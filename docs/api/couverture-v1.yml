@@ -308,7 +308,7 @@ routes:
     note: "Type postes, actifs seulement (code, libellé, alias dont anciens codes) : la liste complète (désactivés, nombre de salariés) reste dans l'interface."
   "GET /postes":
     v1: "GET /v1/referentiels/{type}"
-    note: "Liste des postes pour la fiche salarié (rôles rh, informatique, lecture) ; /v1 donne les postes actifs, sans les désactivés."
+    note: "Liste des postes pour la fiche salarié (rôles rh et informatique) ; /v1 donne les postes actifs, sans les désactivés."
   "POST /postes/demandes":
     v1: "POST /v1/referentiels/postes/demandes"
   "GET /postes/demandes/miennes":

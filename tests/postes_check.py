@@ -306,7 +306,7 @@ print("== Fiche salarie (interface) : liste fermee ==")
 s, liste = j("GET", "/postes", token=RH)
 show("rh : liste des postes pour la fiche (code, libelle, alias, actif ; sans nombre de salaries)", s == 200 and liste
      and all(set(x) == {"code", "libelle", "alias", "actif"} for x in liste), (s, liste[:1] if isinstance(liste, list) else liste))
-show("lecture : liste des postes lisible (200)", j("GET", "/postes", token=LECT)[0] == 200)
+show("lecture : liste des postes refusee (403, il ne recoit plus le poste)", j("GET", "/postes", token=LECT)[0] == 403)
 show("sans session : 401", j("GET", "/postes")[0] == 401)
 s, u4 = j("POST", "/users", {"nom": "Fictif4", "prenom": "ZZPO", "matricule": "ZZPO-4", "code_poste": "ZZPO-AGENT-DE-SILO"}, RH)
 show("rh : creation avec un poste actif (201)", s == 201 and u4.get("code_poste") == "ZZPO-AGENT-DE-SILO", (s, u4))

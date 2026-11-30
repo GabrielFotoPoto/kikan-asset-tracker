@@ -36,10 +36,11 @@ router = APIRouter(
     dependencies=[Depends(require_roles("informatique"))],
 )
 
-# Lecture pour la fiche salarie : rh, informatique et lecture (codes et libelles seulement, aucun nombre ni nom de salarie).
+# Lecture pour la fiche salarie : rh et informatique (codes et libelles seulement, aucun nombre ni nom de salarie). Le role
+# lecture ne recoit plus le poste des salaries (app/vue_salarie.py) et n'a aucun ecran qui s'en sert : 403.
 router_lecture = APIRouter(
     prefix="/postes", tags=["postes"],
-    dependencies=[Depends(require_roles("informatique", "rh", "lecture"))],
+    dependencies=[Depends(require_roles("informatique", "rh"))],
 )
 
 # Demandes d'ajout : roles rh et informatique (chacun voit ses propres demandes ; le traitement est dans /parametres).
