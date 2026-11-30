@@ -86,7 +86,7 @@ def test_droits_et_confirmation_regles_parametrage():
         assert op in cr.OPERATIONS
         assert cr.cible_de(genre, {"liste": "types", "item_id": 7, "application_id": 3, "nature_id": 4, "cout_id": 5,
                                    "nom": "X", "code": "x", "type": "PC", "catalogue": "marques", "cible": "Dell",
-                                   "demande_id": 1, "poste_id": 2, "libelle": "L", "empreinte": "a" * 64})
+                                   "demande_id": 1, "poste_id": 2, "libelle": "L", "empreinte": "a" * 64, "policy_id": 9})
     recap = cr.recapitulatif("fusion_catalogue.fusionner",
                              {"catalogue": "marques", "marque": None, "sources": ["DELL"], "cible": "Dell", "materiels": 2},
                              contexte={})

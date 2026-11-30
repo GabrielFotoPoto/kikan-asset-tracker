@@ -11,6 +11,8 @@ FROM nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e591939
 RUN apk add --no-cache openssl
 # Modele de configuration : les variables ${KIKAN_*} sont substituees au demarrage.
 COPY nginx.conf /etc/nginx/templates/default.conf.template
+# Reglages communs du relais vers l'API, inclus par les locations /api/ (hors modele : aucune variable a substituer).
+COPY proxy-api.conf /etc/nginx/kikan/proxy-api.conf
 # Genere un certificat TLS auto-signe au premier demarrage (volume /etc/nginx/certs).
 COPY gen-cert.sh /docker-entrypoint.d/40-kikan-cert.sh
 RUN chmod +x /docker-entrypoint.d/40-kikan-cert.sh

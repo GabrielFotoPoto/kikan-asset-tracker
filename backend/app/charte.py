@@ -49,6 +49,13 @@ class CharteError(ValueError):
     """Fichier de charte refuse (message affichable)."""
 
 
+def nom_fichier_propre(nom: str | None) -> str:
+    """Garde le seul nom de fichier (coupe sur '/' et '\\', meme sous Linux) et retire les caracteres de controle."""
+    brut = "".join(c for c in (nom or "") if c >= " ").strip()
+    base = brut.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return base[:200]
+
+
 def detect_format(filename: str, raw: bytes) -> str:
     """Format deduit du CONTENU (l'extension ne sert qu'a reconnaitre le texte Markdown)."""
     if raw[:5] == b"%PDF-":

@@ -44,6 +44,13 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("acces.attribuer"), "Valider et enregistrer l'accès");
     assert.equal(libelleBouton("retraits_acces.retirer"), "Valider et retirer l'accès");
     assert.equal(libelleBouton("echeances.reporter"), "Valider et reporter l'échéance");
+    assert.equal(libelleBouton("icone_modification.modifier"), "Valider et enregistrer l'icône");
+    assert.equal(libelleBouton("icone_suppression.supprimer"), "Valider et supprimer l'icône");
+    assert.equal(libelleBouton("pdf_modele.modifier"), "Valider et enregistrer le modèle PDF");
+    assert.equal(libelleBouton("pdf_logo_modification.modifier"), "Valider et enregistrer le logo PDF");
+    assert.equal(libelleBouton("pdf_logo_suppression.supprimer"), "Valider et supprimer le logo PDF");
+    assert.equal(libelleBouton("charte_depot.deposer"), "Valider et déposer la charte");
+    assert.equal(libelleBouton("charte_archivage.archiver"), "Valider et archiver la charte");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
