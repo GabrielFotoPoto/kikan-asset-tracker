@@ -6,11 +6,10 @@ Motif : l'etude ecartait Qwen3.5 (architecture hybride) car llama.cpp relisait t
 Resultat : /resultats/cache-<modele>.json (jetons lus et repris du cache, a chaque tour)."""
 import argparse
 import json
-import os
 from datetime import date
 
 from . import prompt
-from .llm import Llm
+from .llm import llm_depuis_environnement
 
 MESSAGES = ["Bonjour, tu m'entends ?", "Quels outils as-tu pour une arrivee ?", "Et pour un depart ?",
             "Merci, ce sera tout pour aujourd'hui."]
@@ -20,7 +19,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--modele", required=True)
     args = p.parse_args()
-    llm = Llm(os.environ["BANC_LLM_URL"], args.modele)
+    llm = llm_depuis_environnement(args.modele)
     guide = open("/guide/guide-llm-v1.md", encoding="utf-8").read()
     messages = [{"role": "system", "content": prompt.construire(guide, "rh", date.today(), mode="json")}]
     tours = []

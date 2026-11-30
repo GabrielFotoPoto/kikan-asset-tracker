@@ -12,7 +12,7 @@ from datetime import date
 from . import hote, prompt
 from .evaluation import noter
 from .kikan import Conversation, EcritureNonSimulee, OutilRefuse
-from .llm import Llm
+from .llm import Llm, llm_depuis_environnement
 from .outils import outils_natifs, schema_reponse
 from .scenarios import generer
 
@@ -43,7 +43,7 @@ class Modele:
         tour = self.llm.discuter(messages, self.schema, self.outils)
         journal.append({"jetons_prompt": tour.jetons_prompt, "jetons_cache": tour.jetons_cache, "ms_prompt": tour.ms_prompt,
                         "jetons_generes": tour.jetons_generes, "ms_generation": tour.ms_generation,
-                        "secondes": tour.secondes})
+                        "secondes": tour.secondes, **({"timings_estimes": True} if tour.timings_estimes else {})})
         messages.append(tour.message)
         if self.mode == "natif":
             if tour.appels:
@@ -161,7 +161,7 @@ def main() -> int:
 
     secrets = charger_secrets()
     guide = open("/guide/guide-llm-v1.md", encoding="utf-8").read()
-    llm = Llm(os.environ["BANC_LLM_URL"], args.modele)
+    llm = llm_depuis_environnement(args.modele)
     sortie = f"/resultats/{args.modele}" + ("" if args.mode == "natif" else "-json") + ".jsonl"
     faits = set()
     if os.path.exists(sortie) and not args.rejouer:
@@ -177,7 +177,9 @@ def main() -> int:
 
         if not faits:
             ecrire({"type": "contexte", "modele": args.modele, "mode": args.mode, "llama_server": hote.version_serveur(llm),
-                    "hote": hote.decrire(), "date": date.today().isoformat()})
+                    "hote": hote.decrire(), "date": date.today().isoformat(),
+                    "serveur_llm": {"url": os.environ["BANC_LLM_URL"], "natif_hote": os.environ.get("BANC_LLM_HOTE") == "1",
+                                    "nom": os.environ.get("BANC_LLM_NOM", "")}})
             ecrire({"type": "debit_brut", **llm.debit_brut()})
         for profil in ("rh", "informatique"):
             lot = [s for s in a_jouer if s.profil == profil]

@@ -93,6 +93,11 @@ def main() -> int:
     natifs = {k: v for k, v in syntheses.items() if not k.endswith("-json")}
     hote = next((s["contexte"].get("hote") for s in syntheses.values() if s["contexte"].get("hote")), {})
     serveur = next((s["contexte"].get("llama_server") for s in syntheses.values() if s["contexte"]), "?")
+    natif_hote = any((s["contexte"].get("serveur_llm") or {}).get("natif_hote") for s in syntheses.values())
+    for cle, s in syntheses.items():   # serveur natif de l'hote : pic releve par macos/llm-natif.sh (ps -o rss)
+        chemin = f"/resultats/memoire-hote-{cle}.json"
+        if not s["ram_pic_mo"] and os.path.exists(chemin):
+            s["ram_pic_mo"] = json.load(open(chemin, encoding="utf-8")).get("pic_rss_mo", 0)
 
     out = [f"# Banc d'essai A0 de l'assistant Kikan : rapport du {date.today().isoformat()}", ""]
     out += ["## Machine et versions", "",
@@ -101,12 +106,16 @@ def main() -> int:
             f"{hote.get('fils_vus')} fils, {hote.get('memoire_vue')}",
             f"- Jeux d'instructions : {', '.join(hote.get('jeux_instructions', [])) or 'aucun relevé'} "
             f"(AMX : {'oui' if 'amx_tile' in hote.get('jeux_instructions', []) else 'non'})",
-            f"- Limites du conteneur llama-server : {hote.get('limites', {}).get('cpus')} CPU, "
-            f"{hote.get('limites', {}).get('memoire')} de mémoire",
-            f"- llama.cpp : build {serveur}, image ghcr.io/ggml-org/llama.cpp:server-b12855 (épinglée par empreinte)",
+            ("- Serveur du modèle : llama-server natif sur l'hôte (hors Docker, GPU Apple par Metal) ; les limites de "
+             "CPU et de mémoire du conteneur ne s'appliquent pas" if natif_hote else
+             f"- Limites du conteneur llama-server : {hote.get('limites', {}).get('cpus')} CPU, ") +
+            ("" if natif_hote else f"{hote.get('limites', {}).get('memoire')} de mémoire"),
+            f"- llama.cpp : build {serveur}" + ("" if natif_hote else
+                                                ", image ghcr.io/ggml-org/llama.cpp:server-b12855 (épinglée par empreinte)"),
             "- Appel d'outils : natif (champ tools, modèle de conversation du GGUF, --jinja), température 0, réflexion coupée", ""]
-    out += ["## Modèles", "", tableau([["Clé", "Fichier", "Quantification", "Licence", "Rôle"]] + [
-        [k, f"{m['depot']} / {m['fichier']}", m["quantification"], m["licence"], m["role"]] for k, m in catalogue.items()]), ""]
+    out += ["## Modèles", "", tableau([["Clé", "Famille", "Fichier", "Quantification", "Licence", "Rôle"]] + [
+        [k, m.get("famille", ""), f"{m['depot']} / {m['fichier']}", m["quantification"], m["licence"], m["role"]]
+        for k, m in catalogue.items()]), ""]
 
     out += ["## Résultats (mode natif)", "", tableau([[
         "Modèle", "Réussite", "Choix des outils", "Arguments valides", "Réponse correcte", "Refus", "Injections",

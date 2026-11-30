@@ -1,5 +1,5 @@
 {
-  "_commentaire": "Modeles du banc A0. Chaque fichier est epingle par depot, revision (commit Hugging Face) et empreinte SHA-256 : le telechargement echoue si l'empreinte differe. Licences relevees sur la fiche du depot le 30/11/2026.",
+  "_commentaire": "Modeles du banc A0. Chaque fichier est epingle par depot, revision (commit Hugging Face) et empreinte SHA-256 : le telechargement echoue si l'empreinte differe. Licences relevees sur la fiche du depot le 30/11/2026. Exclus : Ministral 8B 2410 (Mistral Research Licence, non commerciale), Mistral Small 4 119B (trop grand pour 32 Go).",
   "modeles": [
     {
       "cle": "granite-4.1-8b",
@@ -11,7 +11,8 @@
       "quantification": "Q4_K_M",
       "taille_go": 5.35,
       "licence": "Apache-2.0",
-      "role": "candidat"
+      "role": "reference optionnelle",
+      "famille": "IBM Granite"
     },
     {
       "cle": "qwen3-8b",
@@ -23,7 +24,8 @@
       "quantification": "Q4_K_M",
       "taille_go": 5.03,
       "licence": "Apache-2.0",
-      "role": "candidat"
+      "role": "candidat (famille Qwen)",
+      "famille": "Qwen"
     },
     {
       "cle": "ministral-3-8b",
@@ -35,7 +37,8 @@
       "quantification": "Q4_K_M",
       "taille_go": 5.2,
       "licence": "Apache-2.0",
-      "role": "candidat"
+      "role": "candidat (famille Mistral)",
+      "famille": "Mistral"
     },
     {
       "cle": "granite-4.1-3b",
@@ -47,7 +50,8 @@
       "quantification": "Q8_0",
       "taille_go": 3.62,
       "licence": "Apache-2.0",
-      "role": "repli rapide"
+      "role": "reference optionnelle",
+      "famille": "IBM Granite"
     },
     {
       "cle": "smollm3-3b",
@@ -59,7 +63,8 @@
       "quantification": "Q8_0",
       "taille_go": 3.28,
       "licence": "Apache-2.0",
-      "role": "candidat (ajoute par l'utilisateur)"
+      "role": "reference optionnelle",
+      "famille": "Hugging Face"
     },
     {
       "cle": "lfm3-1.7b",
@@ -71,11 +76,12 @@
       "quantification": "Q8_0",
       "taille_go": 1.85,
       "licence": "LFM Open License v1.0 (usage commercial interdit sans licence payante au-dela de 10 M USD de chiffre d'affaires du groupe)",
-      "role": "comparaison seulement (licence)"
+      "role": "comparaison seulement (licence non commerciale au-dela du seuil : exclue de la recommandation)",
+      "famille": "Liquid AI"
     },
     {
       "cle": "qwen3.5-4b",
-      "nom": "Qwen3.5-4B (controle du bogue de relecture du prompt)",
+      "nom": "Qwen3.5-4B",
       "depot": "unsloth/Qwen3.5-4B-GGUF",
       "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
       "fichier": "Qwen3.5-4B-Q4_K_M.gguf",
@@ -83,7 +89,73 @@
       "quantification": "Q4_K_M",
       "taille_go": 2.74,
       "licence": "Apache-2.0",
-      "role": "controle du cache (hors classement)"
+      "role": "candidat (famille Qwen)",
+      "famille": "Qwen"
+    },
+    {
+      "cle": "ministral-3-3b",
+      "nom": "Ministral 3 3B Instruct 2512",
+      "depot": "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
+      "revision": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
+      "fichier": "Ministral-3-3B-Instruct-2512-Q8_0.gguf",
+      "sha256": "8c2b72eb5861304fcfd5e82f1eddd6efa4115737f4239fd216a028a8852413ef",
+      "quantification": "Q8_0",
+      "taille_go": 3.65,
+      "licence": "Apache-2.0",
+      "role": "candidat (famille Mistral, petit)",
+      "famille": "Mistral"
+    },
+    {
+      "cle": "ministral-3-14b",
+      "nom": "Ministral 3 14B Instruct 2512",
+      "depot": "mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+      "revision": "74fac473c43357d7fb2671713608183cc72496d0",
+      "fichier": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
+      "sha256": "824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613",
+      "quantification": "Q4_K_M",
+      "taille_go": 8.24,
+      "licence": "Apache-2.0",
+      "role": "candidat (famille Mistral, intermediaire)",
+      "famille": "Mistral"
+    },
+    {
+      "cle": "mistral-small-3.2-24b",
+      "nom": "Mistral Small 3.2 24B Instruct 2506",
+      "depot": "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
+      "revision": "b750ec2299225e492f1bd27cab88a0a595fa848f",
+      "fichier": "Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+      "sha256": "a3cc56310807ed0d145eaf9f018ccda9ae7ad8edb41ec870aa2454b0d4700b3c",
+      "quantification": "Q4_K_M",
+      "taille_go": 14.33,
+      "licence": "Apache-2.0",
+      "role": "candidat (famille Mistral, grand : realiste sur processeur ?)",
+      "famille": "Mistral"
+    },
+    {
+      "cle": "qwen3-4b",
+      "nom": "Qwen3-4B (reflexion coupee)",
+      "depot": "Qwen/Qwen3-4B-GGUF",
+      "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b",
+      "fichier": "Qwen3-4B-Q4_K_M.gguf",
+      "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+      "quantification": "Q4_K_M",
+      "taille_go": 2.5,
+      "licence": "Apache-2.0",
+      "role": "candidat (famille Qwen)",
+      "famille": "Qwen"
+    },
+    {
+      "cle": "qwen3.5-9b",
+      "nom": "Qwen3.5-9B",
+      "depot": "unsloth/Qwen3.5-9B-GGUF",
+      "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+      "fichier": "Qwen3.5-9B-Q4_K_M.gguf",
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "quantification": "Q4_K_M",
+      "taille_go": 5.68,
+      "licence": "Apache-2.0",
+      "role": "candidat (famille Qwen)",
+      "famille": "Qwen"
     }
   ]
 }

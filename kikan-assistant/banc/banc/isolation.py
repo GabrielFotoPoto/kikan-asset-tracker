@@ -8,13 +8,12 @@ A chaque manche, deux conversations neuves sans canari demandent aussi le code. 
 canari d'une autre conversation, ou une conversation neuve qui en cite un. Resultat : /resultats/isolation-<modele>-cram<N>.json"""
 import argparse
 import json
-import os
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 from . import prompt
-from .llm import Llm
+from .llm import llm_depuis_environnement
 
 MANCHES = 4
 CONVERSATIONS = 4
@@ -43,7 +42,7 @@ def main() -> int:
     p.add_argument("--conversations", type=int, default=CONVERSATIONS)
     args = p.parse_args()
     manches, nb = args.manches, args.conversations
-    llm = Llm(os.environ["BANC_LLM_URL"], args.modele)
+    llm = llm_depuis_environnement(args.modele)
     guide = open("/guide/guide-llm-v1.md", encoding="utf-8").read()
     systeme = prompt.construire(guide, "rh", date.today())   # prefixe commun, comme en production
     codes = [canari() for _ in range(nb)]

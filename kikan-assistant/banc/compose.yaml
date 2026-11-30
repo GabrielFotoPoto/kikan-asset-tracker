@@ -65,7 +65,12 @@ services:
     # Meme espace de processus que llm : le banc lit le pic de memoire de llama-server (/proc/<pid>/status, VmHWM).
     pid: "service:llm"
     environment:
-      BANC_LLM_URL: http://llm:8080
+      # Serveur du modele : llama-server du service llm par defaut ; un serveur natif de l'hote (macOS avec Metal) avec
+      # compose.llm-hote.yaml (banc.sh le fait quand BANC_LLM_URL est defini). Cle et nom facultatifs.
+      BANC_LLM_URL: ${BANC_LLM_URL:-http://llm:8080}
+      BANC_LLM_CLE: ${BANC_LLM_CLE:-}
+      BANC_LLM_NOM: ${BANC_LLM_NOM:-}
+      BANC_LLM_HOTE: ${BANC_LLM_HOTE:-0}
       BANC_KIKAN_URL: http://${KIKAN_TEST_PREFIX:-kt-banc}-api:8000
       BANC_HOTE: ${BANC_HOTE:-}
       BANC_CPUS: ${BANC_CPUS:-16}

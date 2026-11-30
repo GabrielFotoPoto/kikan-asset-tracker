@@ -1,6 +1,22 @@
 # Journal du banc d'essai de l'assistant (kikan-assistant/banc)
 
-## [0.1.0] - 2026-11-30
+## [0.2.0] - 2026-11-30
+
+### Ajouté
+- Priorité aux familles Mistral et Qwen (décision de l'utilisateur) : Ministral 3 3B et 14B, Mistral Small 3.2 24B, Qwen3-4B
+  et Qwen3.5-9B ajoutés au catalogue, épinglés par révision et SHA-256 ; famille et licence de chaque modèle dans le
+  rapport. Granite 4.1, SmolLM3 et LFM3 deviennent des références optionnelles (LFM3 : comparaison seulement, licence).
+  Exclus et notés : Ministral 8B 2410 (Mistral Research Licence, non commerciale), Mistral Small 4 119B (trop grand pour
+  32 Go).
+- Point d'accès du modèle configurable : `BANC_LLM_URL`, `BANC_LLM_CLE` (clé d'API), `BANC_LLM_NOM` (champ `model`).
+  Variante `compose.llm-hote.yaml` : le banc et la pile Kikan restent dans Docker, le modèle tourne sur l'hôte et se joint
+  par `host.docker.internal`.
+- `macos/llm-natif.sh` : passage natif sur macOS avec `llama-server` de Homebrew sur le GPU Apple (Metal), mêmes fichiers
+  GGUF vérifiés, clé d'API jetable, pic de mémoire relevé ; option documentée avec `mlx_lm.server` (non vérifiée).
+- Serveur sans mesures de llama-server (mlx_lm.server) : débits estimés depuis le temps mur, marqués `timings_estimes`.
+- Tests : 27 tests unitaires (point d'accès configurable, import de tous les modules).
+
+
 
 ### Ajouté
 - Banc reproductible du lot A0 : projet Compose séparé (`llama-server` de llama.cpp b12855 sur processeur seul, limité à

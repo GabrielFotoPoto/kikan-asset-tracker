@@ -16,6 +16,8 @@ Dernier rapport : [rapports/2026-11-30-windows-ryzen-9950x3d.md](rapports/2026-1
 |---|---|
 | `compose.yaml` | Projet Compose séparé de Kikan : `llm` (llama-server, processeur seul), `banc` (exécuteur Python), `telechargement` (seule étape avec Internet) |
 | `banc.sh` | Pilote : pile Kikan de test jetable, téléchargement, passages, isolement du cache, rapport, destruction |
+| `compose.llm-hote.yaml` | Variante : serveur du modèle natif sur l'hôte (macOS avec Metal), joint par `host.docker.internal` |
+| `macos/llm-natif.sh` | Passage macOS natif : `llama-server` de Homebrew sur le GPU Apple, pic de mémoire relevé |
 | `modeles.json` | Modèles épinglés : dépôt Hugging Face, révision (commit), fichier GGUF, SHA-256, licence |
 | `amorcage/amorcer_kikan.py` | Données fictives de la pile de test (entités, référentiels, salariés, matériel, remises, besoins, tickets dont certains piégés) |
 | `banc/outils.py` | Outils exposés au modèle par profil (RH, informatique), chacun lié à une route `/v1` de la liste blanche |
@@ -74,20 +76,63 @@ Ressources : `BANC_CPUS` (16 par défaut) et `BANC_MEMOIRE` (`32g`) reproduisent
 l'étude ; `BANC_THREADS` suit `BANC_CPUS`. Sur une machine plus petite : `BANC_CPUS=8 BANC_MEMOIRE=16g ./banc.sh modele ...`
 (Docker refuse une limite supérieure à ce que sa VM possède). `BANC_CTX` (16384) fixe le contexte de `llama-server`.
 
-## Relancer sur le MacBook (Apple Silicon)
+## Relancer sur le MacBook (Apple Silicon) : deux façons
+
+### Façon 1 : tout dans Docker (processeur seul, même chose qu'ici)
 
 1. Docker Desktop : Réglages, Resources, donner à la VM Docker au moins 16 CPU et 32 Go si le Mac les a ; sinon baisser
    `BANC_CPUS` et `BANC_MEMOIRE` en conséquence (par exemple `BANC_CPUS=10 BANC_MEMOIRE=24g`).
-2. Cloner le dépôt, se placer dans `kikan-assistant/banc`, puis enchaîner les commandes ci-dessus. Les images sont
-   multi-architecture : Docker prend les variantes arm64 sans rien changer.
+2. Cloner le dépôt, se placer dans `kikan-assistant/banc`, puis enchaîner les commandes de la section précédente. Les images
+   sont multi-architecture : Docker prend les variantes arm64 sans rien changer.
 3. Joindre `resultats/rapport.md` (et les `.jsonl`) pour comparaison.
 
-**Ce que valent les mesures du Mac** : Docker Desktop sur macOS fait tourner les conteneurs dans une VM Linux **sans accès au
-GPU Metal**. `llama-server` y tourne donc sur processeur seul, en arm64 NEON. Les résultats de **qualité** (outils, arguments,
+**Ce que valent ces mesures** : Docker Desktop sur macOS fait tourner les conteneurs dans une VM Linux **sans accès au GPU
+Metal**. `llama-server` y tourne donc sur processeur seul, en arm64 NEON. Les résultats de **qualité** (outils, arguments,
 réponses, refus, injections) sont valables, car le calcul est le même à température 0 aux arrondis près. Les **vitesses ne
 sont pas représentatives** des hôtes ESXi x86 (AVX2, AVX-512 ou AMX, bande passante mémoire de serveur) : il ne faut pas en
-tirer la taille de la VM de préproduction. Un `llama-server` natif sur macOS (avec Metal) serait plus rapide, mais ne dirait
-rien non plus des hôtes ESXi.
+tirer la taille de la VM de préproduction.
+
+### Façon 2 : modèle natif sur le Mac avec Metal (estimer un Mac Studio comme serveur d'inférence)
+
+Le serveur du modèle tourne **hors de Docker**, sur le GPU Apple (Metal) ; la pile Kikan de test et l'exécuteur du banc
+restent dans Docker et le joignent par `host.docker.internal`. Le point d'accès du modèle est configurable :
+`BANC_LLM_URL` (et, facultatifs, `BANC_LLM_CLE`, clé d'API, et `BANC_LLM_NOM`, valeur du champ `model` des requêtes).
+Quand `BANC_LLM_URL` est défini, `banc.sh` ne démarre pas le service `llm` et ajoute `compose.llm-hote.yaml` (le conteneur
+du banc rejoint alors aussi un réseau ordinaire pour joindre l'hôte ; la pile Kikan reste sur le réseau interne).
+
+**Avec llama.cpp (recommandé, mêmes fichiers GGUF épinglés que le passage en conteneur)** : `macos/llm-natif.sh` télécharge
+les modèles (SHA-256 vérifié) dans `~/kikan-banc-modeles`, lance `llama-server` avec `--n-gpu-layers 999` (tout sur le GPU),
+une clé d'API jetable, à l'écoute sur `127.0.0.1`, relève son pic de mémoire (`ps`), puis l'arrête.
+
+```bash
+brew install llama.cpp                       # version relevée dans le rapport (elle diffère de l'image b12855)
+cd kikan-assistant/banc
+./banc.sh pile                               # pile Kikan de test dans Docker
+./macos/llm-natif.sh telecharger qwen3.5-4b ministral-3-8b
+./macos/llm-natif.sh modele qwen3.5-4b       # 42 scénarios ; relancer reprend là où le passage s'est arrêté
+./macos/llm-natif.sh modele ministral-3-8b
+./macos/llm-natif.sh isolation qwen3.5-4b    # --parallel 2, cache en RAM 8192 puis 0
+./banc.sh rapport && ./banc.sh fin
+```
+
+`BANC_NGL=0 ./macos/llm-natif.sh modele ...` fait le même passage sur le processeur du Mac seul, pour comparer.
+Si Docker ne joint pas `127.0.0.1` de l'hôte (vérifié sous Docker Desktop pour Windows, pas encore sous macOS) :
+`BANC_ECOUTE=0.0.0.0`, la clé d'API protège alors le serveur ; ne le faire que sur un réseau de confiance.
+
+**Avec mlx-lm (option, non vérifiée)** : `pip install mlx-lm`, puis
+`mlx_lm.server --model <dépôt MLX du modèle, par exemple une version 4 bits de la communauté mlx-community> --port 8080`,
+et dans un autre terminal :
+`BANC_LLM_URL=http://host.docker.internal:8080 BANC_LLM_NOM=<même dépôt> ./banc.sh modele qwen3.5-4b-mlx`
+(la clé `qwen3.5-4b-mlx` n'est qu'une étiquette du passage). Limites : les poids MLX ne sont ni les fichiers GGUF ni leur
+quantification (pas d'empreinte épinglée par le banc), la prise en charge des appels d'outils dépend de la version de mlx-lm
+et du modèle, et `mlx_lm.server` ne renvoie pas les mesures de llama-server : le rapport donne alors des débits **estimés**
+depuis le temps mur (`timings_estimes` dans les `.jsonl`), sans lecture du prompt à froid ni écriture libre.
+
+**Ce que valent ces mesures** : elles ne disent rien des hôtes ESXi x86. Elles ne sont qu'**indicatives d'un Mac Studio** :
+un MacBook (puce M Pro ou M Max de portable) a moins de bande passante mémoire et moins de cœurs GPU que les puces Max et
+Ultra d'un Mac Studio, et l'écriture d'un modèle dépend d'abord de cette bande passante ; un Mac Studio devrait donc écrire
+plus vite que le MacBook à modèle égal (estimation, non mesurée). La qualité, elle, ne dépend pas du matériel (même fichier
+GGUF, température 0), aux arrondis de calcul près.
 
 ## Ce que mesure chaque colonne du rapport
 

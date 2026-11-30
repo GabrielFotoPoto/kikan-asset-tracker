@@ -15,6 +15,8 @@
 #
 # Variables : BANC_CPUS (16), BANC_MEMOIRE (32g), BANC_THREADS (= BANC_CPUS), BANC_CTX (16384), KIKAN_TEST_PREFIX (kt-banc),
 # KIKAN_TEST_API_PORT (8097).
+# Serveur de modele natif sur l'hote (macOS avec Metal, voir macos/llm-natif.sh) : BANC_LLM_URL (par exemple
+# http://host.docker.internal:8080), BANC_LLM_CLE et BANC_LLM_NOM facultatifs. Le service llm n'est alors pas demarre.
 set -euo pipefail
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
@@ -35,7 +37,11 @@ dc_kikan() {
   KIKAN_PREFIX="$PFX" KIKAN_API_PORT="${KIKAN_TEST_API_PORT:-8097}" \
     docker compose -p "$PFX" --project-directory "$RACINE" -f "$RACINE/docker-compose.yml" --env-file "$ETAT/kikan.env" "$@"
 }
-dc_banc() { docker compose -f compose.yaml "$@"; }
+LLM_HOTE="${BANC_LLM_URL:+1}"
+dc_banc() {
+  if [ -n "$LLM_HOTE" ]; then docker compose -f compose.yaml -f compose.llm-hote.yaml "$@"
+  else docker compose -f compose.yaml "$@"; fi
+}
 
 hote() {
   # Processeur de l'hote, tel que le voit le systeme hote (le conteneur ne voit que la VM de Docker Desktop sous macOS).
@@ -95,9 +101,13 @@ reseau() {
 
 demarrer_llm() {
   local cle="$1" parallele="${2:-1}" cache_ram="${3:-8192}"
+  reseau
+  if [ -n "$LLM_HOTE" ]; then   # la cle sert alors d'etiquette (par exemple qwen3.5-4b-mlx pour un modele MLX)
+    echo "Serveur de modele de l'hote : $BANC_LLM_URL (demarre hors Docker, par exemple par macos/llm-natif.sh)"
+    return 0
+  fi
   export BANC_MODELE="$cle" BANC_FICHIER="$(fichier_de "$cle")" BANC_PARALLELE="$parallele" BANC_CACHE_RAM="$cache_ram"
   [ -n "$BANC_FICHIER" ] || { echo "Modele inconnu : $cle" >&2; exit 2; }
-  reseau
   dc_banc up -d --force-recreate --wait llm >/dev/null
 }
 
@@ -111,7 +121,9 @@ cmd_modele() {
 cmd_isolation() {
   local cle="$1"; shift
   dc_banc --profile banc build banc >/dev/null
-  for cache in 8192 0; do
+  local valeurs="8192 0"
+  [ -n "$LLM_HOTE" ] && valeurs="${BANC_CACHE_RAM:-8192}"   # serveur de l'hote : un seul reglage, celui de son lancement
+  for cache in $valeurs; do
     demarrer_llm "$cle" 2 "$cache"
     dc_banc --profile banc run --rm banc banc.isolation --modele "$cle" --cache-ram "$cache" "$@"       || echo "CONTAMINATION DETECTEE (cache-ram=$cache) : voir resultats/isolation-$cle-cram$cache-*.json"
   done
@@ -136,7 +148,7 @@ cmd_tests() {
 }
 
 cmd_fin() {
-  dc_banc --profile banc --profile telechargement down --remove-orphans >/dev/null 2>&1 || true
+  docker compose -f compose.yaml -f compose.llm-hote.yaml --profile banc --profile telechargement down --remove-orphans >/dev/null 2>&1 || true
   if [ -f "$ETAT/kikan.env" ]; then
     docker network disconnect kikan-banc-interne "$PFX-api" >/dev/null 2>&1 || true
     dc_kikan down -v --remove-orphans >/dev/null 2>&1 || true

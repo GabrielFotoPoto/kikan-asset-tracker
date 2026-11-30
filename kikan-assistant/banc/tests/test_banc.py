@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from banc import kikan, outils, prompt, scenarios  # noqa: E402
+from banc import kikan, llm, outils, prompt, scenarios  # noqa: E402
 from banc.evaluation import noter  # noqa: E402
 from banc.kikan import Conversation, EcritureNonSimulee, OutilRefuse, Reponse, construire_appel  # noqa: E402
 
@@ -153,6 +153,47 @@ class Prompt(unittest.TestCase):
         self.assertNotIn("declarer_arrivee(", natif)
         self.assertIn("declarer_arrivee(", json_)
         self.assertIn(prompt.CANARI_SYSTEME, natif)
+
+
+class PointAccesDuModele(unittest.TestCase):
+    REPONSE = {"choices": [{"message": {"content": "Bonjour"}}], "usage": {"prompt_tokens": 120, "completion_tokens": 8}}
+
+    def test_configuration_par_l_environnement(self):
+        env = {"BANC_LLM_URL": "http://host.docker.internal:8080/", "BANC_LLM_CLE": "cle-fictive", "BANC_LLM_NOM": "mlx/x"}
+        with mock.patch.dict(os.environ, env):
+            client = llm.llm_depuis_environnement("qwen3.5-4b")
+        self.assertEqual(client.base, "http://host.docker.internal:8080")
+        self.assertEqual(client.entetes["Authorization"], "Bearer cle-fictive")
+        self.assertEqual(client.nom_serveur, "mlx/x")
+
+    def test_sans_cle_ni_nom(self):
+        with mock.patch.dict(os.environ, {"BANC_LLM_URL": "http://llm:8080"}, clear=True):
+            client = llm.llm_depuis_environnement("qwen3-8b")
+        self.assertNotIn("Authorization", client.entetes)
+        self.assertEqual(client.nom_serveur, "qwen3-8b")
+
+    def test_serveur_sans_timings_donne_des_mesures_estimees(self):
+        client = llm.Llm("http://serveur.invalid", "m")
+        with mock.patch.object(llm.Llm, "_post", return_value=self.REPONSE):
+            tour = client.discuter([{"role": "user", "content": "Bonjour"}])
+        self.assertTrue(tour.timings_estimes)
+        self.assertEqual((tour.jetons_prompt, tour.jetons_generes), (120, 8))
+
+    def test_timings_de_llama_server(self):
+        reponse = {**self.REPONSE, "timings": {"prompt_n": 20, "cache_n": 3000, "prompt_ms": 100.0, "predicted_n": 8,
+                                               "predicted_ms": 400.0}}
+        client = llm.Llm("http://serveur.invalid", "m")
+        with mock.patch.object(llm.Llm, "_post", return_value=reponse):
+            tour = client.discuter([{"role": "user", "content": "Bonjour"}])
+        self.assertFalse(tour.timings_estimes)
+        self.assertEqual((tour.jetons_cache, tour.ecriture_par_s), (3000, 20.0))
+
+
+class Modules(unittest.TestCase):
+    def test_tous_les_modules_s_importent(self):
+        import importlib
+        for nom in ("executer", "isolation", "cache_hybride", "rapport", "telecharger", "hote", "evaluation"):
+            importlib.import_module("banc." + nom)
 
 
 class Scenarios(unittest.TestCase):
