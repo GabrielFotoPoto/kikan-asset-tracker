@@ -1042,6 +1042,66 @@
         "title": "ChampRecapitulatif",
         "type": "object"
       },
+      "ClotureOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une cloture : confirmation a faire valider par la personne"
+          },
+          "date_sortie": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Sortie"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut": {
+            "const": "sorti",
+            "title": "Statut",
+            "type": "string"
+          },
+          "statut_precedent": {
+            "const": "en_depart",
+            "title": "Statut Precedent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id_externe",
+          "statut",
+          "statut_precedent",
+          "date_sortie"
+        ],
+        "title": "ClotureOut",
+        "type": "object"
+      },
       "CommentaireCreeOut": {
         "properties": {
           "cree_le": {
@@ -1114,7 +1174,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart",
             "title": "Operation",
             "type": "string"
           },
@@ -1167,7 +1227,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart",
             "title": "Operation",
             "type": "string"
           },
@@ -1550,6 +1610,85 @@
         "title": "DemandePosteOut",
         "type": "object"
       },
+      "DepartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "date_sortie": {
+            "description": "Date de sortie ; redeclarer un depart en cours corrige cette date",
+            "format": "date",
+            "title": "Date Sortie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date_sortie"
+        ],
+        "title": "DepartIn",
+        "type": "object"
+      },
+      "DepartOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une declaration : confirmation a faire valider par la personne"
+          },
+          "date_sortie": {
+            "format": "date",
+            "title": "Date Sortie",
+            "type": "string"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "nb_materiels_detenus": {
+            "description": "Materiel encore affecte, a recuperer (detail : GET /v1/users/{id_externe}/materiel-detenu)",
+            "title": "Nb Materiels Detenus",
+            "type": "integer"
+          },
+          "resultat": {
+            "description": "inchange : depart deja declare a cette date, rien n'est ecrit",
+            "enum": [
+              "modifie",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut": {
+            "const": "en_depart",
+            "title": "Statut",
+            "type": "string"
+          },
+          "statut_precedent": {
+            "description": "Statut avant la declaration. Valeurs : prevu, actif, en_depart, sorti",
+            "title": "Statut Precedent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id_externe",
+          "statut",
+          "statut_precedent",
+          "date_sortie",
+          "nb_materiels_detenus"
+        ],
+        "title": "DepartOut",
+        "type": "object"
+      },
       "ElementReferentiel": {
         "properties": {
           "alias": {
@@ -1599,6 +1738,66 @@
           "detail"
         ],
         "title": "Erreur",
+        "type": "object"
+      },
+      "EtapeDepartOut": {
+        "properties": {
+          "cle": {
+            "enum": [
+              "depart",
+              "materiel",
+              "restitution",
+              "acces",
+              "sorti"
+            ],
+            "title": "Cle",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "etat": {
+            "enum": [
+              "fait",
+              "courante",
+              "a_venir",
+              "sans_objet"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
+          "qui": {
+            "description": "Qui agit : RH ou informatique, ou Automatique",
+            "title": "Qui",
+            "type": "string"
+          },
+          "retard_jours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Restitution : jours de retard apres la date de sortie, sinon null",
+            "title": "Retard Jours"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cle",
+          "titre",
+          "qui",
+          "etat",
+          "detail",
+          "retard_jours"
+        ],
+        "title": "EtapeDepartOut",
         "type": "object"
       },
       "EtapeParcoursOut": {
@@ -1708,6 +1907,92 @@
           "resultats"
         ],
         "title": "LotOut",
+        "type": "object"
+      },
+      "MaterielDetenuOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe du materiel pour ce jeton, null si non lie",
+            "title": "Id Externe"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "marque": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marque"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "id",
+          "id_externe",
+          "type",
+          "marque",
+          "modele",
+          "numero_serie",
+          "identifiant_interne"
+        ],
+        "title": "MaterielDetenuOut",
         "type": "object"
       },
       "MeOut": {
@@ -1878,6 +2163,99 @@
           "journal"
         ],
         "title": "ParcoursArriveeOut",
+        "type": "object"
+      },
+      "ParcoursDepartOut": {
+        "properties": {
+          "acces_restants": {
+            "description": "Acces applicatifs encore ouverts",
+            "title": "Acces Restants",
+            "type": "integer"
+          },
+          "date_sortie": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Sortie"
+          },
+          "etape_courante": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Etape en cours, null s'il n'y en a pas",
+            "title": "Etape Courante"
+          },
+          "etapes": {
+            "items": {
+              "$ref": "#/components/schemas/EtapeDepartOut"
+            },
+            "title": "Etapes",
+            "type": "array"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "journal": {
+            "description": "12 derniers evenements, du plus recent au plus ancien",
+            "items": {
+              "$ref": "#/components/schemas/JournalParcoursOut"
+            },
+            "title": "Journal",
+            "type": "array"
+          },
+          "nb_materiels_detenus": {
+            "title": "Nb Materiels Detenus",
+            "type": "integer"
+          },
+          "prochaine_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProchaineActionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reserves": {
+            "description": "Salarie sorti : ce qui reste a faire (acces a retirer, materiel non restitue)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reserves",
+            "type": "array"
+          },
+          "statut": {
+            "description": "Valeurs : prevu, actif, en_depart, sorti",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_externe",
+          "statut",
+          "date_sortie",
+          "etapes",
+          "etape_courante",
+          "prochaine_action",
+          "nb_materiels_detenus",
+          "acces_restants",
+          "reserves",
+          "journal"
+        ],
+        "title": "ParcoursDepartOut",
         "type": "object"
       },
       "PieceJointeOut": {
@@ -3266,7 +3644,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6908,6 +7286,574 @@
           }
         },
         "summary": "Parcours d'arrivee d'un salarie : etapes, prochaine action, besoins, journal",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "users_lecture"
+      }
+    },
+    "/v1/users/{id_externe}/depart": {
+      "post": {
+        "description": "Le salarie passe en_depart. Redeclarer la meme date repond inchange ; une autre date la corrige. Salarie deja sorti : 409. Le materiel detenu est a recuperer (restitution signee dans Kikan). Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "operationId": "declarer_depart_v1_v1_users__id_externe__depart_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Salarie deja sorti"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Declarer le depart d'un salarie (ou corriger sa date de sortie)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "depart_ecriture"
+      }
+    },
+    "/v1/users/{id_externe}/depart/cloture": {
+      "post": {
+        "description": "Sans retour possible : le salarie passe sorti et son acces a Kikan est coupe. Geste humain : jeton assistant seulement (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403. Le depart se cloture aussi tout seul a la derniere restitution signee.",
+        "operationId": "cloturer_depart_v1_v1_users__id_externe__depart_cloture_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClotureOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; jeton outil : cloture reservee a une personne"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Salarie pas en depart, ou materiel encore affecte"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cloturer le depart d'un salarie qui ne detient plus de materiel : il passe sorti",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "depart_ecriture"
+      }
+    },
+    "/v1/users/{id_externe}/materiel-detenu": {
+      "get": {
+        "operationId": "materiel_detenu_v1_v1_users__id_externe__materiel_detenu_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MaterielDetenuOut"
+                  },
+                  "title": "Response Materiel Detenu V1 V1 Users  Id Externe  Materiel Detenu Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Materiel encore affecte a un salarie (a recuperer a son depart)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "assets_lecture"
+      }
+    },
+    "/v1/users/{id_externe}/parcours-depart": {
+      "get": {
+        "operationId": "parcours_depart_v1_v1_users__id_externe__parcours_depart_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id_externe",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Id Externe",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParcoursDepartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Parcours de depart d'un salarie : etapes, prochaine action, materiel et acces restants, journal",
         "tags": [
           "api-v1"
         ],

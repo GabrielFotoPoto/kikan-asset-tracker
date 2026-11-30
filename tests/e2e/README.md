@@ -44,6 +44,7 @@ contexte de chaque test en échec).
 | `07-droits.spec.js` | compte RH : pas de Paramétrage dans l'interface, `403` sur les postes, les jetons et les comptes, création de jeton refusée |
 | `08-confirmation.spec.js` | confirmation prouvée (lot 0c-2) : un assistant fictif prépare une création de salarié ; validation sur la carte (double clic = une écriture, reçu, contenu effacé), refus signalé, expiration (horloge avancée, état annoncé en `role="status"`), carte de modification (avant / après, champs inchangés repliés), clic refusé par le serveur (`409`, message `role="alert"`), valeurs isolées (`<bdi>`, `unicode-bidi: isolate`), liste « A valider » sans donnée du salarié et lien *Ouvrir* au nom contextuel, autre compte -> même page 404, jeton assistant dans Paramétrage (souple impossible, *Ecrire les tickets* décochée et grisée, création impossible sans droit utilisable, outil -> assistant), journal *Confirme par* |
 | `09-besoins-rh.spec.js` | compte RH limite a une entite : depuis la fiche d'arrivee, ajout de deux besoins, correction de la quantite, annulation en deux temps ; besoin pris en charge par l'informatique non corrigeable ; besoin d'une autre entite invisible et `404` en ecriture, changement de suivi `403`, reponses sans les champs de l'informatique |
+| `11-modification-salarie-rh.spec.js` | compte RH limite a une entite : liste sans e-mail ni acronyme, feuille de modification remplie depuis la fiche complete, enregistrement qui conserve e-mail et acronyme ; pendant la lecture de la fiche, etat de chargement annonce et aucun envoi possible ; lecture abandonnee puis remplacee : la reponse perimee est ignoree ; un echec de lecture referme la feuille |
 
 Une seule connexion par l'interface (`lib/session.setup.js`) ; son cookie sert aux autres parcours. Les tests de connexion et
 de droits ouvrent un navigateur vierge. Les données créées portent un suffixe propre au passage, des adresses en `@exemple.test`
@@ -136,10 +137,9 @@ relecture humaine ; la CI rejoue en revanche les parcours à chaque demande de f
 ### Limites connues (non masquées)
 
 - **Première tranche** : 38 vues sur 81 (guide utilisateur et pages simples du README). Restent manuelles, car elles demandent
-  un état particulier : portail salarié (`tickets-portail-*`), signature en cours (`guide-signature`, `interface-signature-tablette`),
-  échange (`echange-*`), création de ticket avec matériel, besoins vus par une RH (`besoins-saisie-rh`, `rh-perimetre-limite`,
+  un état particulier : portail salarié (`tickets-portail-*`), échange (`echange-*`), création de ticket avec matériel, besoins vus par une RH (`besoins-saisie-rh`, `rh-perimetre-limite`,
   `compte-sans-perimetre`, `comptes-perimetre-creation`), GLPI, SharePoint, DocuWare, e-mails reçus, alerte de sauvegarde,
-  notification d'erreur, fenêtre de confirmation, parcours d'arrivée, `api-jetons`, `besoins-gammes`, `besoins-remise-solde`,
+  notification d'erreur, fenêtre de confirmation, `api-jetons`, `besoins-gammes`,
   `besoins-tableau-de-bord`, `revue-campagne`, `parametrage-etat-scellement` (chaîne de certification fictive), les autres vues
   des Postes (`parametrage-postes-vide`, `-changement-code`, `-demandes`, `-import`, `fiche-salarie-poste`, `demande-poste`,
   `notification-demande-poste`).

@@ -208,17 +208,21 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ![Thème sombre](docs/captures/interface-theme-sombre.png)
 
-- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
+- **Petits écrans** : barre du haut avec recherche et menu, tableaux défilants ; les listes du parc (matériel, besoins, renouvellements, prévisions), des personnes et du cycle de vie (remises, sorties, chartes, parcours) passent en cartes. **Signature sur tablette** : toute page `/signer/...` passe en mode
   plein écran sans menu, avec de grandes zones tactiles.
 
 ![Matériel sur téléphone](docs/captures/interface-mobile.png)
 ![Signature en mode tablette](docs/captures/interface-signature-tablette.png)
 
-- **Parcours « Nouvel arrivant »** : bouton **Parcours** de la liste des utilisateurs (salariés prévus ou actifs). Cinq étapes (fiche, besoins, préparation, remise signée, accès),
-  la prochaine action et un journal, **identiques pour les RH et l'informatique** (`GET /arrivee/{id}`) : les RH y voient
+- **Parcours « Nouvel arrivant »** : bouton **Parcours d'arrivée** de la fiche d'un salarié (prévu ou actif). Cinq étapes (fiche, besoins, préparation, remise signée, accès)
+  en **frise verticale**, une phrase d'avancement, la prochaine action dans un encadré et un journal, **identiques pour les RH et l'informatique** (`GET /arrivee/{id}`) : les RH y voient
   l'avancement sans jamais voir le matériel choisi ni un numéro de série. Une remise créée directement, sans besoin saisi, rend les deux premières étapes sans objet.
+  Le **parcours de départ** (`/depart/{id}`) suit la même présentation ; le constat de non-restitution et la clôture sans matériel s'y font dans une feuille.
 
 ![Parcours d'arrivée d'un salarié](docs/captures/interface-parcours-arrivee.png)
+![Parcours de départ sur téléphone](docs/captures/cycle-parcours-depart-mobile.png)
+![Sorties en thème sombre](docs/captures/cycle-sorties-sombre.png)
+![Chartes informatiques](docs/captures/cycle-chartes.png)
 
 - **Accessibilité** (objectif WCAG 2.2 AA) : lien d'évitement, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés
   (bordures de champs et couleur d'avertissement corrigées), repères de page, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`) et
@@ -231,6 +235,9 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 | **informatique** | Tout : tickets, incidents de sécurité, matériel, remises, restitutions, signatures, entités, import, paramétrage, RGPD, comptes, journal d'audit. |
 | **rh** | Cycle de vie des salariés (entrées, départs, **souhaits de matériel** à l'entrée, correction des besoins en demande de leur périmètre), restitutions, accès applicatifs. Pas d'accès aux tickets. Lecture du reste. |
 | **lecture** | Consultation et export uniquement (hors module tickets). |
+
+> **Notes libres du matériel** : seul le rôle `informatique` les lit ; pour `rh` et `lecture`, la liste, la fiche du matériel et le matériel détenu par un salarié arrivent sans le champ `notes` (filtré par le serveur). Voir [docs/RGPD.md](docs/RGPD.md#notes-libres-du-matériel).
+> **Fiches salariés** : la liste `GET /users` n'envoie la fiche complète qu'au rôle `informatique` ; `rh` et `lecture` reçoivent seulement les champs affichés (nom, prénom, matricule, entité, service, poste, statut, dates d'arrivée et de sortie), sans e-mail, acronyme ni champs techniques. La fiche d'un salarié (`GET /users/{id}`) est complète pour `informatique` et `rh` (formulaire de modification), réduite pour `lecture`. Voir [docs/RGPD.md](docs/RGPD.md#fiches-salariés-minimisation-par-rôle).
 | **demandeur** | Portail salarié uniquement : ses propres tickets (ouverture, commentaires publics, pièces jointes) et son matériel affecté en lecture seule. Refus par défaut sur le reste de l'API. |
 
 > La connexion **Microsoft 365 (Entra ID)**, facultative, attribue le rôle à partir des **rôles d'application** Entra `Kikan.IT` (informatique), `Kikan.RH` (rh) et `Kikan.Demandeur` (portail salarié, ou option membres du tenant hors invités) ;

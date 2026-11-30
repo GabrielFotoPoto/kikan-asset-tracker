@@ -19,111 +19,129 @@
 
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../api.js";
+import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
-import { Empty } from "../components/State.jsx";
+import { Empty, Loading } from "../components/State.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { descriptionMateriel } from "../cycle.js";
+import { formaterDate } from "../format.js";
 
+// Sorties et restitutions : declaration d'un depart dans une feuille (RH ou informatique), puis liste des departs en cours
+// avec le materiel a recuperer. Le lien ?user= (prochaine action d'un parcours) ouvre la feuille, le salarie deja choisi.
 export default function Departures() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { user } = useAuth();
   const writable = canWrite(user.role, "users"); // RH ou informatique
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState(null);
   const [holdings, setHoldings] = useState({});
-  const [depId, setDepId] = useState(params.get("user") || "");
+  const [depId, setDepId] = useState("");
   const [depDate, setDepDate] = useState("");
+  const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [errFeuille, setErrFeuille] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
 
   const load = async () => {
-    const all = await api.get("/users");
-    setUsers(all);
-    const partants = all.filter((u) => u.statut === "en_depart");
+    const tous = await api.get("/users");
+    const enDepart = tous.filter((u) => u.statut === "en_depart");
     const h = {};
-    await Promise.all(partants.map(async (u) => { h[u.id] = await api.get(`/lifecycle/holdings/${u.id}`); }));
+    await Promise.all(enDepart.map(async (u) => { h[u.id] = await api.get(`/lifecycle/holdings/${u.id}`); }));
     setHoldings(h);
+    setUsers(tous);
   };
-  useEffect(() => { load().catch((e) => setErr(e.message)); }, []);
+  useEffect(() => { load().catch((e) => { setErr(errorText(e)); setUsers((x) => x ?? []); }); }, []);
+
+  const ouvrir = (id = "") => { setDepId(id); setDepDate(""); setErrFeuille(null); setFeuilleOuverte(true); };
+  const fermer = () => { setFeuilleOuverte(false); setErrFeuille(null); };
 
   const userParam = params.get("user");
-  useEffect(() => { if (userParam) setDepId(userParam); }, [userParam]);
+  useEffect(() => { if (userParam && writable) ouvrir(userParam); }, [userParam, writable]);
 
-  const actifs = users.filter((u) => u.statut === "actif" || u.statut === "prevu");
-  const partants = users.filter((u) => u.statut === "en_depart");
+  const actifs = (users || []).filter((u) => u.statut === "actif" || u.statut === "prevu");
+  const partants = (users || []).filter((u) => u.statut === "en_depart");
 
   const declarer = async (e) => {
     e.preventDefault();
-    setErr(null); setMsg(null);
-    if (!depId || !depDate) { setErr("Choisir un salarié et une date de sortie."); return; }
+    if (envoi) return;
+    setErrFeuille(null); setErr(null); setMsg(null);
+    if (!depId || !depDate) { setErrFeuille("Choisissez un salarié et une date de sortie."); return; }
+    setEnvoi(true);
     try {
       const r = await api.post(`/lifecycle/depart/${depId}`, { date_sortie: depDate });
       setMsg(`Départ enregistré. Matériel à récupérer : ${r.materiel_a_recuperer.length}.`);
-      setDepId(""); setDepDate("");
+      fermer();
       await load();
-    } catch (ex) { setErr(ex.message); }
+    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
   };
 
-  // La signature se fait sur l'ecran tablette dedie (signature manuscrite de l'employe).
-  const restituer = (u) => navigate(`/signer/restitution/${u.id}`);
+  const colonnes = [
+    { cle: "salarie", titre: "Salarié", rendu: (u) => `${u.prenom} ${u.nom}` },
+    { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
+    {
+      cle: "materiel", titre: "Matériel détenu", rendu: (u) => {
+        const detenu = holdings[u.id] || [];
+        if (detenu.length === 0) return <span className="muted">Tout est rendu</span>;
+        return (
+          <ul className="k-liste-nue">
+            {detenu.map((a) => (
+              <li key={a.id}>{descriptionMateriel(a)} <span className="k-id muted">{a.numero_serie || a.identifiant_interne}</span></li>
+            ))}
+          </ul>
+        );
+      },
+    },
+    {
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (u) => (
+        <div className="k-rangee">
+          <Link to={`/depart/${u.id}`} className="k-btn k-btn-secondaire k-btn-petit">Suivre le parcours</Link>
+          {writable && (holdings[u.id] || []).length > 0 &&
+            <Bouton petit onClick={() => navigate(`/signer/restitution/${u.id}`)}>Restituer et signer</Bouton>}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div>
-      <h1>Sorties et restitutions</h1>
-      <Feedback err={err} />
-      {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
-      <div role="status">{msg && <p className="muted">{msg}</p>}</div>
+      <div className="k-entete-page">
+        <h1>Sorties et restitutions</h1>
+        {writable && <Bouton variante="principal" onClick={() => ouvrir()}>Déclarer un départ…</Bouton>}
+      </div>
+      <Feedback err={err} msg={msg} />
+
+      <section className="card" aria-labelledby="titre-departs">
+        <div className="k-entete-liste">
+          <h2 id="titre-departs">Départs en cours - matériel à récupérer</h2>
+          {users && <p className="muted">{partants.length} départ(s)</p>}
+        </div>
+        {users === null ? <Loading label="Chargement des départs" />
+          : partants.length === 0 ? <Empty title="Aucun départ en cours" hint="Les départs déclarés apparaîtront ici avec le matériel à récupérer." />
+          : <Tableau legende="Départs en cours" legendeMasquee colonnes={colonnes} lignes={partants} empilable />}
+      </section>
 
       {writable && (
-      <div className="card">
-        <h2>Déclarer un départ</h2>
-        <form className="row" onSubmit={declarer}>
-          <label>Salarié
-            <select value={depId} onChange={(e) => setDepId(e.target.value)}>
-              <option value="">-</option>
+        <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre="Déclarer un départ">
+          <form className="k-formulaire" onSubmit={declarer}>
+            <Champ libelle="Salarié" element="select" value={depId} onChange={(e) => setDepId(e.target.value)} required>
+              <option value="">Choisir un salarié</option>
               {actifs.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}</option>)}
-            </select>
-          </label>
-          <label>Date de sortie
-            <input type="date" value={depDate} onChange={(e) => setDepDate(e.target.value)} />
-          </label>
-          <div style={{ alignSelf: "end" }}><button type="submit">Enregistrer le départ</button></div>
-        </form>
-      </div>
+            </Champ>
+            <Champ libelle="Date de sortie" type="date" value={depDate} onChange={(e) => setDepDate(e.target.value)} required />
+            <p className="muted">Le salarié passe « En départ » ; des rappels préviennent avant la date, puis si du matériel n'est pas revenu.</p>
+            {errFeuille && <p className="k-msg-erreur" role="alert">{`! ${errFeuille}`}</p>}
+            <div className="k-rangee fin">
+              <Bouton onClick={fermer}>Annuler</Bouton>
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>Enregistrer le départ</Bouton>
+            </div>
+          </form>
+        </Feuille>
       )}
-
-      <div className="card">
-        <h2>Départs en cours - matériel à récupérer</h2>
-        {partants.length === 0 ? (
-          <Empty title="Aucun départ en cours" hint="Les départs déclarés apparaîtront ici avec le matériel à récupérer." />
-        ) : (
-          <table>
-            <thead><tr><th>Salarié</th><th>Date de sortie</th><th>Matériel détenu</th><th></th></tr></thead>
-            <tbody>
-              {partants.map((u) => {
-                const held = holdings[u.id] || [];
-                return (
-                  <tr key={u.id}>
-                    <td>{u.prenom} {u.nom}</td>
-                    <td>{u.date_sortie || "-"}</td>
-                    <td>
-                      {held.length === 0 ? <span className="muted">tout rendu</span> :
-                        held.map((a) => <div key={a.id}>{a.type} {a.marque} {a.modele} ({a.numero_serie || a.identifiant_interne})</div>)}
-                    </td>
-                    <td>
-                      <div className="row">
-                        <Link to={`/depart/${u.id}`} className="ghost" style={{ padding: "6px 10px" }}>Suivre le parcours</Link>
-                        {writable && held.length > 0 &&
-                          <button className="ghost" onClick={() => restituer(u)}>Restituer et signer</button>}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
     </div>
   );
 }
