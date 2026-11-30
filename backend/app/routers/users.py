@@ -40,6 +40,7 @@ from ..models import (
 )
 from ..scope import Scope, require_in_scope, scope_dep, visible_user
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
+from ..vue_salarie import UserLu, salarie_lu, salaries_listes
 
 class UserSaisie(UserBase):
     """Fiche saisie dans l'interface : champs du salarie et poste (code de la liste fermee, facultatif)."""
@@ -59,17 +60,19 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=list[User])
+@router.get("", response_model=list[UserLu], response_model_exclude_unset=True)
 def list_users(
     session: Session = Depends(get_session),
     entite_id: int | None = None,
     statut: EmployeeStatus | None = None,
     q: str | None = Query(default=None, include_in_schema=False),
     scope: Scope = Depends(scope_dep),
+    account: Account = Depends(get_current_account),
 ):
     """Salaries du perimetre. La recherche par nom, prenom ou matricule se fait dans le navigateur, sur cette liste deja
     autorisee : le terme ne passe ni dans l'adresse ni dans les journaux d'acces. Un ?q= est refuse plutot qu'ignore, pour
-    qu'un ancien client ne recoive pas toute la liste en la croyant filtree (puis la coche en entier)."""
+    qu'un ancien client ne recoive pas toute la liste en la croyant filtree (puis la coche en entier).
+    Champs renvoyes selon le role : voir app/vue_salarie.py."""
     if q is not None:
         raise HTTPException(400, "La recherche de salariés se fait dans le navigateur : le terme ne doit pas figurer dans l'adresse")
     stmt = scope.users(select(User))
@@ -77,7 +80,7 @@ def list_users(
         stmt = stmt.where(User.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(User.statut == statut)
-    return session.exec(stmt).all()
+    return salaries_listes(session.exec(stmt).all(), account)
 
 
 def _identifiants_libres(session: Session, data: UserSaisie, actuel: User | None = None) -> None:
@@ -116,9 +119,10 @@ def catalogue_services(session: Session = Depends(get_session)):
     return sorted(rows, key=str.lower)
 
 
-@router.get("/{user_id}", response_model=User)
-def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    return visible_user(session, scope, user_id)
+@router.get("/{user_id}", response_model=UserLu, response_model_exclude_unset=True)
+def get_user(user_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+             account: Account = Depends(get_current_account)):
+    return salarie_lu(visible_user(session, scope, user_id), account)
 
 
 @router.put("/{user_id}", response_model=User)

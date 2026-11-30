@@ -88,6 +88,15 @@ Kikan fournit des valeurs par défaut raisonnables mais n'impose pas de politiqu
 
 Le champ `notes` d'un matériel est un texte libre (2 000 caractères à l'écran, 500 par l'API `/v1`) : il peut contenir, malgré la consigne, une donnée personnelle (nom d'un salarié, circonstance d'un incident). Il n'est donc **lu que par le rôle `informatique`**, qui gère le parc et seul l'écrit. Pour les rôles `rh` et `lecture`, la liste du matériel, la fiche d'un matériel et le matériel détenu par un salarié (écran des départs) arrivent **sans le champ** : ni valeur vide ni `null`, une note masquée et une absence de note donnent la même réponse. Le contrat `/v1` (`AssetOut`), l'état des remises (CSV, PDF, Excel), le récapitulatif de remise, les documents signés et la recherche globale ne l'ont jamais porté. La note est conservée tant que le matériel existe ; elle s'efface en vidant le champ dans la fiche ou en supprimant le matériel (elle reste dans les sauvegardes jusqu'à leur expiration).
 
+## Fiches salariés : minimisation par rôle
+
+| Lecture | `informatique` | `rh` | `lecture` |
+|---|---|---|---|
+| Liste `GET /users` | fiche complète | champs affichés | champs affichés |
+| Fiche `GET /users/{id}` | fiche complète | fiche complète (pour la modifier) | champs affichés |
+
+**Champs affichés** : identifiant, matricule, nom, prénom, entité, service, poste, statut, dates d'arrivée et de sortie (ce que montrent les écrans Utilisateurs, Tableau de bord, Sorties, Remises, Accès et Besoins). **Retirés** pour les autres rôles : e-mail, acronyme, compteur de documents, dates de création et de modification de la fiche. Un champ retiré est **absent** de la réponse (ni vide ni `null`). Le périmètre ne change pas : hors périmètre, `404` comme un salarié inexistant ; une écriture refusée au rôle reste `403`. Le formulaire de modification relit toujours la fiche complète (`GET /users/{id}`) avant de s'ouvrir, pour qu'un enregistrement n'efface jamais un champ absent de la liste. Aucune donnée nouvelle n'est collectée ; la fiche est conservée et effacée comme avant (purge RGPD des salariés sortis, suppression par l'informatique).
+
 ## Demandes d'ajout de poste (lot 0b-2)
 
 Une demande d'ajout de poste garde le libellé proposé, un motif court (200 caractères, avec l'avertissement « ne pas indiquer de nom de salarié »), le compte ou le jeton demandeur, la décision, le commentaire du validateur et le compte validateur ; **aucun salarié**. Elle est visible du rôle informatique et de son demandeur (un jeton ne lit que les siennes). Une demande **traitée** est effacée **automatiquement 12 mois après son traitement** par le planificateur (passage toutes les 5 minutes, entrée d'audit `postes_demandes_purge` avec le seul nombre) ; une demande en attente reste jusqu'à son traitement. La notification et l'e-mail au demandeur ne contiennent que le libellé, la décision et le commentaire.
