@@ -18,7 +18,7 @@
  */
 
 // Logique pure des parcours guides en etapes (arrivee et depart), sans dependance React.
-import { formaterDateHeure } from "./format.js";
+import { formaterDate, formaterDateHeure } from "./format.js";
 
 export const QUI_LIBELLES = {
   rh: "RH",
@@ -114,3 +114,15 @@ export function resumeParcours(etapes = [], etapeCourante = null, reserves = [],
 export function formaterQuand(iso) {
   return formaterDateHeure(iso, "");
 }
+
+// Surtitre du parcours de depart : date de sortie et service, seulement s'ils sont recus. Le role lecture ne les recoit
+// pas (GET /parcours/depart minimise) : sans cle, rien n'est affiche, surtout pas « Aucune date de sortie déclarée ».
+export function surtitreDepart(s = {}) {
+  return [
+    "date_sortie" in s && (s.date_sortie ? `Sortie prévue le ${formaterDate(s.date_sortie)}` : "Aucune date de sortie déclarée"),
+    s.service,
+  ].filter(Boolean);
+}
+
+// Etape en retard : nombre de jours (rh, informatique) ou simple drapeau (lecture, sans nombre de jours).
+export const etapeEnRetard = (e = {}) => Boolean(e.retard_jours || e.en_retard);

@@ -24,7 +24,7 @@ restitutions, achats, par mois) et la fenetre des renouvellements ; sans periode
 """
 import io
 import statistics
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from xml.sax.saxutils import escape
 
@@ -33,7 +33,7 @@ from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -45,7 +45,8 @@ from ..scope import Scope, restreindre_entite, scope_dep
 from ..db import get_session
 from ..theme import BLEU_MARQUE
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
-from ..polices_pdf import feuille_de_styles, style_tableau
+from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
+from ..lecture_minimisee import regrouper_petits_services, voit_service_et_dates
 from ..models import (
     Asset,
     AssetStatus,
@@ -70,7 +71,10 @@ router = APIRouter(
 
 
 def calculer(session: Session, scope: Scope, entite_id: int | None = None,
-             du: date | None = None, au: date | None = None) -> dict:
+             du: date | None = None, au: date | None = None, seuil_service: bool = False) -> dict:
+    """seuil_service (role lecture) : chaque ligne de la repartition par service compte au moins 5 salaries detenteurs
+    (app/lecture_minimisee.py). Avec un filtre par entite, la repartition par service n'est pas calculee : comparer deux
+    perimetres (toutes les entites, puis une seule) redonnerait par soustraction les comptes de l'autre entite."""
     if du and au and du > au:
         raise HTTPException(422, "La date de début est postérieure à la date de fin")
     scope, entite = restreindre_entite(session, scope, entite_id)
@@ -98,10 +102,13 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
 
     par_entite = Counter(entites.get(a.entite_id, "(non rattaché)") for a in affecte)
     services = Counter()
+    detenteurs = defaultdict(set)
     for a in affecte:
         uid = asset_user.get(a.id)
         svc = (users[uid].service if uid in users else None) or "(non renseigné)"
         services[svc] += 1
+        if uid in users:  # materiel sans detenteur connu ou detenteur hors perimetre : aucune personne comptee
+            detenteurs[svc].add(uid)
 
     today = jour_local()
 
@@ -138,7 +145,7 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
         "actifs_par_statut": dict(par_statut),
         "top_modeles": top_modeles,
         "par_entite": [{"entite": k, "count": v} for k, v in par_entite.most_common()],
-        "par_service": [{"service": k, "count": v} for k, v in services.most_common()],
+        "par_service": _par_service(services, detenteurs, seuil_service, filtre_entite=entite is not None),
         "renouvellements_12m": {"count": len(renouv), "items": renouv},
         "renouvellements": {"du": debut.isoformat(), "au": (au or debut + timedelta(days=365)).isoformat(),
                             "count": len(fenetre), "items": fenetre},
@@ -149,9 +156,22 @@ def calculer(session: Session, scope: Scope, entite_id: int | None = None,
             "pourcentage": taux,
         },
     }
+    if seuil_service and entite is not None:
+        resultat["par_service_masque"] = PAR_SERVICE_MASQUE
     if du or au:
         resultat["mouvements"] = _mouvements(session, scope, assets, du, au)
     return resultat
+
+
+PAR_SERVICE_MASQUE = "Répartition par service disponible sans filtre par entité"
+
+
+def _par_service(services: Counter, detenteurs: dict[str, set], seuil_service: bool, filtre_entite: bool) -> list[dict]:
+    if not seuil_service:
+        return [{"service": k, "count": v} for k, v in services.most_common()]
+    if filtre_entite:
+        return []
+    return regrouper_petits_services(services, detenteurs)
 
 
 def _mouvements(session: Session, scope: Scope, assets: list[Asset], du: date | None, au: date | None) -> dict:
@@ -212,7 +232,8 @@ def _sections(s: dict) -> list[tuple[str, list[str], list[list]]]:
         ("Modeles les plus distribues", ["Type", "Marque", "Modele", "Nombre"],
          [[i["type"], i["marque"], i["modele"], i["count"]] for i in s["top_modeles"]]),
         ("Materiel affecte par entite", ["Entite", "Nombre"], [[i["entite"], i["count"]] for i in s["par_entite"]]),
-        ("Materiel affecte par service", ["Service", "Nombre"], [[i["service"], i["count"]] for i in s["par_service"]]),
+        ("Materiel affecte par service", ["Service", "Nombre"],
+         [[s["par_service_masque"], ""]] if "par_service_masque" in s else [[i["service"], i["count"]] for i in s["par_service"]]),
     ]
     r = s["renouvellements"]
     sections.append((f"Renouvellements du {r['du']} au {r['au']} ({r['count']})",
@@ -263,12 +284,13 @@ def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
         if not lignes:
             story += [Paragraph("Aucune donnée.", styles["Italic"]), Spacer(1, 3 * mm)]
             continue
-        table = Table([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
+        table = tableau_ajuste(entetes, lignes, [doc.width / len(entetes)] * len(entetes), taille=8)
         table.setStyle(style_tableau([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef2f7")]),
         ]))
         story += [table, Spacer(1, 4 * mm)]
@@ -291,7 +313,7 @@ def stats(
     scope: Scope = Depends(scope_dep),
     account: Account = Depends(get_current_account),
 ):
-    resultat = calculer(session, scope, entite_id, du, au)
+    resultat = calculer(session, scope, entite_id, du, au, seuil_service=not voit_service_et_dates(account.role))
     if account.role == Role.rh:  # le suivi des besoins de materiel n'est pas visible des RH
         resultat["besoins_a_traiter"] = None
     jour = jour_local().isoformat()

@@ -34,6 +34,7 @@ from ..accents import replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
 from ..db import get_session
+from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
 from ..scope import Scope, scope_dep
 from .reports import _safe_cell
@@ -47,6 +48,8 @@ LECTURES_PAR_POST = {"/revues/{revue_id}/lignes/recherche"}
 COLONNES = [("matricule", "Matricule"), ("salarie", "Salarie"), ("entite", "Entite"), ("service", "Service"), ("statut_salarie", "Statut du salarie"),
             ("application", "Application"), ("acces", "Acces"), ("note", "Precision"), ("attribue_par", "Attribue par"),
             ("date_maj", "Mis a jour le"), ("anomalie", "Anomalie")]
+# Role lecture : memes colonnes dans le JSON et les deux exports, sans le service (app/lecture_minimisee.py).
+COLONNES_LECTURE = [c for c in COLONNES if c[0] != "service"]
 
 
 class RevueIn(BaseModel):
@@ -91,18 +94,26 @@ def get_anomalies(session: Session = Depends(get_session), scope: Scope = Depend
 
 @router.get("/acces")
 def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_id: int | None = None, application_id: int | None = None,
-              session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    """Rapport "qui a acces a quoi", dans le perimetre (filtres : entite, application ; export CSV ou Excel)."""
+              session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+              account: Account = Depends(get_current_account)):
+    """Rapport "qui a acces a quoi", dans le perimetre (filtres : entite, application ; export CSV ou Excel). Role lecture :
+    sans le service du salarie."""
     if entite_id is not None and not scope.allows(entite_id):
         raise HTTPException(404, "Entité introuvable")
     rows = revue_acces.acces(session, scope, entite_id, application_id)
+    colonnes = COLONNES
+    if not voit_service_et_dates(account.role):
+        colonnes = COLONNES_LECTURE
+        rows = [sans_champs(r, "service") for r in rows]
     jour = date.today().isoformat()
     if format == "csv":
-        contenu = ecrire_csv([[label for _, label in COLONNES], *([_safe_cell(r[k]) for k, _ in COLONNES] for r in rows)])
+        contenu = ecrire_csv([[label for _, label in colonnes], *([_safe_cell(r[k]) for k, _ in colonnes] for r in rows)])
         return Response(contenu, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.csv"'})
     if format == "xlsx":
-        return Response(xlsx_io.build_table("Acces", [label for _, label in COLONNES], [[r[k] for k, _ in COLONNES] for r in rows], {9}),
+        colonne_date = [k for k, _ in colonnes].index("date_maj")
+        return Response(xlsx_io.build_table("Acces", [label for _, label in colonnes], [[r[k] for k, _ in colonnes] for r in rows],
+                                            {colonne_date}),
                         media_type=xlsx_io.XLSX_MIME, headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.xlsx"'})
     return {"date": jour, "count": len(rows), "rows": rows}
 

@@ -184,7 +184,7 @@ show("un besoin annule ne change pas l'avancement", etat(r, "besoins") == "fait"
 
 print("== Portee par entite ==")
 for who, tok, uid, attendu in [("RH A, salarie A", RA, UA, 200), ("RH A, salarie B", RA, UB, 404), ("RH B, salarie A", RB, UA, 404),
-                               ("RH B, salarie B", RB, UB, 200), ("lecture A, salarie A", LA, UA, 200), ("lecture A, salarie B", LA, UB, 404),
+                               ("RH B, salarie B", RB, UB, 200), ("lecture A, salarie A (role lecture minimise : 404)", LA, UA, 404), ("lecture A, salarie B", LA, UB, 404),
                                ("RH sans portee, salarie A", R0, UA, 404), ("informatique, salarie B", IT, UB, 200)]:
     s, r = parcours(uid, tok)
     show("portee - " + who, s == attendu, s)

@@ -19,12 +19,12 @@
 import io
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from .. import xlsx_io
 from ..scope import GLOBAL, Scope, scope_dep
@@ -35,8 +35,9 @@ from sqlmodel import Session, select
 from ..auth import get_current_account
 from ..csv_io import ecrire_csv
 from ..db import get_session
-from ..models import Asset, AssetStatus, Assignment, AssignmentAsset, Entite, User
-from ..polices_pdf import feuille_de_styles, style_tableau
+from ..lecture_minimisee import sans_champs, voit_service_et_dates
+from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, Entite, User
+from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
 
 router = APIRouter(
     prefix="/reports", tags=["reports"],
@@ -57,6 +58,8 @@ COLUMNS = [
     ("identifiant_interne", "Id interne"),
     ("date_remise", "Remise"),
 ]
+# Role lecture : memes colonnes a l'ecran et dans les trois exports, sans le service (app/lecture_minimisee.py).
+COLUMNS_LECTURE = [c for c in COLUMNS if c[0] != "service"]
 
 
 def _rows(session: Session, entite_id: int | None, service: str | None, scope: Scope = GLOBAL) -> list[dict]:
@@ -108,11 +111,11 @@ def _safe_cell(value) -> str:
     return text
 
 
-def _csv(rows: list[dict]) -> bytes:
-    return ecrire_csv([[label for _, label in COLUMNS], *([_safe_cell(r[key]) for key, _ in COLUMNS] for r in rows)])
+def _csv(rows: list[dict], columns: list[tuple[str, str]] = COLUMNS) -> bytes:
+    return ecrire_csv([[label for _, label in columns], *([_safe_cell(r[key]) for key, _ in columns] for r in rows)])
 
 
-def _pdf(rows: list[dict], jour: str, template: dict | None = None) -> bytes:
+def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Détentions de matériel")
     styles = feuille_de_styles()
@@ -122,15 +125,15 @@ def _pdf(rows: list[dict], jour: str, template: dict | None = None) -> bytes:
         Paragraph(f"Édité le {jour} - {len(rows)} ligne(s)", styles["Normal"]),
         Spacer(1, 6 * mm),
     ]
-    data = [[label for _, label in COLUMNS]]
-    for r in rows:
-        data.append([r[key] for key, _ in COLUMNS])
-    table = Table(data, repeatRows=1)
+    largeur = doc.width / len(columns)
+    table = tableau_ajuste([label for _, label in columns], [[r[key] for key, _ in columns] for r in rows],
+                           [largeur] * len(columns))
     table.setStyle(style_tableau([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
         ("FONTSIZE", (0, 0), (-1, -1), 7),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef2f7")]),
     ]))
     story.append(table)
@@ -150,19 +153,28 @@ def holdings_report(
     service: str | None = None,
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
+    account: Account = Depends(get_current_account),
 ):
+    columns = COLUMNS
+    if not voit_service_et_dates(account.role):
+        # Role lecture : ni colonne Service, ni filtre par service (filtrer redonnerait le service de chacun).
+        if service is not None:
+            raise HTTPException(400, "Paramètre non pris en charge")
+        columns = COLUMNS_LECTURE
     rows = _rows(session, entite_id, service, scope)
+    if columns is COLUMNS_LECTURE:
+        rows = [sans_champs(r, "service") for r in rows]
     jour = date.today().isoformat()
     if format == "csv":
         return Response(
-            content=_csv(rows),
+            content=_csv(rows, columns),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.csv"'},
         )
     if format == "xlsx":
         content = xlsx_io.build_table(
-            "Detentions", [label for _, label in COLUMNS], [[r[key] for key, _ in COLUMNS] for r in rows],
-            date_columns={[k for k, _ in COLUMNS].index("date_remise")})
+            "Detentions", [label for _, label in columns], [[r[key] for key, _ in columns] for r in rows],
+            date_columns={[k for k, _ in columns].index("date_remise")})
         return Response(
             content=content,
             media_type=xlsx_io.XLSX_MIME,
@@ -170,7 +182,7 @@ def holdings_report(
         )
     if format == "pdf":
         return Response(
-            content=_pdf(rows, jour, load_template(session)),
+            content=_pdf(rows, jour, load_template(session), columns),
             media_type="application/pdf",
             headers={"Content-Disposition": f'attachment; filename="kikan-detentions-{jour}.pdf"'},
         )

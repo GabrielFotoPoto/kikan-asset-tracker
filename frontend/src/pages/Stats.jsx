@@ -397,7 +397,7 @@ export default function Stats() {
 
       <div className="card">
         <h2>Répartition par service</h2>
-        {s.par_service.length === 0 ? <p className="muted">-</p> :
+        {s.par_service_masque ? <p className="muted">{s.par_service_masque}.</p> : s.par_service.length === 0 ? <p className="muted">-</p> :
           <Bars items={s.par_service} value="count" label={(i) => i.service} />}
       </div>
 

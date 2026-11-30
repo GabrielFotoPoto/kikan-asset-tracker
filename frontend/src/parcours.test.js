@@ -24,11 +24,13 @@ import { fil } from "./nav.js";
 import {
   MOTIFS_NON_RESTITUTION,
   declencherAction,
+  etapeEnRetard,
   formaterQuand,
   libelleEtatEtape,
   libelleMotif,
   peutAgir,
   resumeParcours,
+  surtitreDepart,
 } from "./parcours.js";
 
 const etapesDepartRh = [
@@ -140,4 +142,21 @@ test("fil d'Ariane : /depart/:id et /arrivee/:id sont reconnus", () => {
     { label: "Utilisateurs", to: "/utilisateurs" },
     { label: "Parcours d'arrivée" },
   ]);
+});
+
+// Role lecture minimise : GET /parcours/depart ne lui renvoie ni service ni date de sortie, et dit le retard sans nombre
+// de jours (en_retard). L'ecran n'invente pas « Aucune date de sortie declaree » quand la cle est absente.
+test("surtitre du départ : date et service seulement s'ils sont reçus", () => {
+  assert.deepEqual(surtitreDepart({ date_sortie: "2026-12-15", service: "ZZ Logistique" }),
+    ["Sortie prévue le 15/12/2026", "ZZ Logistique"]);
+  assert.deepEqual(surtitreDepart({ date_sortie: null, service: null }), ["Aucune date de sortie déclarée"]);
+  assert.deepEqual(surtitreDepart({ id: 4, nom: "ZZFictif", statut: "en_depart" }), []);
+  assert.deepEqual(surtitreDepart(), []);
+});
+
+test("étape en retard : jours de retard (rh, informatique) ou drapeau seul (lecture)", () => {
+  assert.equal(etapeEnRetard({ retard_jours: 3 }), true);
+  assert.equal(etapeEnRetard({ en_retard: true }), true);
+  assert.equal(etapeEnRetard({ detail: "2 matériel(s) restant(s)" }), false);
+  assert.equal(etapeEnRetard(), false);
 });

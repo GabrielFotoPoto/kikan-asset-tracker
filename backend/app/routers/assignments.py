@@ -28,6 +28,7 @@ from sqlmodel import Session, SQLModel, select
 from ..audit import audit
 from ..auth import client_ip, get_current_account, require_roles, writer_guard
 from ..db import get_session
+from ..lecture_minimisee import refuser_sans_detail
 from .policies import read_pdf
 from ..models import (
     Account,
@@ -456,8 +457,11 @@ def _already_signed(session: Session, assignment_id: int) -> bool:
 
 
 @router.get("/{assignment_id}/recap")
-def recap(assignment_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    """Recapitulatif affiche sur la tablette avant signature."""
+def recap(assignment_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
+          account: Account = Depends(get_current_account)):
+    """Recapitulatif affiche sur la tablette avant signature. Role lecture : 404 comme une affectation inexistante (il ne
+    signe pas, et le recapitulatif porte le service du salarie)."""
+    refuser_sans_detail(account.role, "Affectation introuvable")
     assignment = visible_assignment(session, scope, assignment_id)
     user = session.get(User, assignment.user_id)
     entite = session.get(Entite, user.entite_id) if user and user.entite_id else None
