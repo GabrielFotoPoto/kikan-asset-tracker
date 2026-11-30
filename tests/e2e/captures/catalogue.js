@@ -119,7 +119,34 @@ async function listeAValider(page) {
 }
 
 async function ouvrirFormulaireTicket(page) {
-  await page.getByRole("button", { name: "+ Ouvrir un ticket" }).click();
+  await page.getByRole("button", { name: "Ouvrir un ticket…" }).click();
+  await page.getByRole("dialog", { name: "Ouvrir un ticket" }).waitFor();
+  await page.waitForTimeout(400);  // fin de l'animation d'ouverture de la feuille
+}
+
+// Support (lot 5) : feuille « Nouveau ticket » avec un salarie choisi (le materiel propose se limite au sien), et fiche d'un
+// ticket du salarie du portail (session demandeur : GET /tickets ne renvoie que ses tickets).
+async function feuilleTicketAvecSalarie(page) {
+  await page.getByRole("button", { name: "Nouveau ticket…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau ticket" });
+  await feuille.waitFor();
+  // Salarie d'un ticket du jeu de demonstration qui porte sur du materiel : la liste proposee se limite au sien.
+  const { items } = await apiGet(page.request, "/tickets");
+  const avecMateriel = items.find((t) => t.user_id && t.materiel_modele);
+  if (!avecMateriel) throw new Error("aucun ticket sur du materiel dans le jeu de demonstration");
+  const salarie = feuille.getByRole("combobox", { name: /^Salarié/ });
+  await salarie.locator(`option[value="${avecMateriel.user_id}"]`).waitFor({ state: "attached" });
+  await salarie.selectOption(String(avecMateriel.user_id));
+  const materiel = feuille.getByRole("combobox", { name: /^Matériel concerné/ });
+  await materiel.locator("option").nth(1).waitFor({ state: "attached" });
+  await materiel.selectOption({ index: 1 });
+  await page.waitForTimeout(400);  // fin de l'animation d'ouverture de la feuille
+}
+
+async function ticketDuPortail(page) {
+  const { items } = await apiGet(page.request, "/tickets");
+  if (!items?.length) throw new Error("aucun ticket pour le salarie du portail dans le jeu de demonstration");
+  return `/mes-tickets/${items[0].id}`;
 }
 
 export const CAPTURES = [
@@ -167,6 +194,11 @@ export const CAPTURES = [
   { nom: "besoins-file-informatique", chemin: "/besoins", cadre: "contenu" },
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },
+  // Domaine Support et portail (lot 5) : creation dans une feuille, fiche en sombre, portail sur telephone
+  { nom: "tickets-creation-materiel", chemin: "/tickets", hauteur: 1100, preparer: feuilleTicketAvecSalarie },
+  { nom: "support-ticket-sombre", chemin: ticketIncident, theme: "dark", hauteur: 1650 },
+  { nom: "support-portail-mobile", chemin: "/mes-tickets", session: "demandeur", largeur: 390, hauteur: 1100 },
+  { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur", hauteur: 1100 },
   { nom: "revue-anomalies", chemin: "/revues", cadre: "contenu" },
   // Domaine Personnes (lot 5) : fiche dans une feuille, inspecteur, revue des acces, catalogue des applications
   {

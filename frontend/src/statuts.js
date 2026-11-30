@@ -19,7 +19,7 @@
 
 // Statuts affiches en badge (composant BadgeStatut) : un libelle lisible et un ton de la charte. Le ton n'est qu'un
 // renfort visuel : le libelle porte toujours l'information (WCAG 1.4.1).
-import { STATUT_SALARIE_LABELS, STATUT_TICKET_LABELS } from "./format.js";
+import { CRITICITE_TICKET_LABELS, SECURITE_TICKET_LABELS, STATUT_SALARIE_LABELS, STATUT_TICKET_LABELS } from "./format.js";
 
 export const TONS = ["neutre", "info", "ok", "attention", "danger"];
 
@@ -50,6 +50,19 @@ const STATUTS = {
     resolu: [STATUT_TICKET_LABELS.resolu, "ok"],
     ferme: [STATUT_TICKET_LABELS.ferme, "neutre"],
     annule: [STATUT_TICKET_LABELS.annule, "neutre"],
+  },
+  // Support : criticite (le ton ne fait que renforcer le mot) et niveau de securite d'un ticket.
+  ticket_criticite: {
+    faible: [CRITICITE_TICKET_LABELS.faible, "neutre"],
+    moyenne: [CRITICITE_TICKET_LABELS.moyenne, "attention"],
+    haute: [CRITICITE_TICKET_LABELS.haute, "danger"],
+    critique: [CRITICITE_TICKET_LABELS.critique, "danger"],
+  },
+  ticket_securite: {
+    aucun: [SECURITE_TICKET_LABELS.aucun, "neutre"],
+    signale: [SECURITE_TICKET_LABELS.signale, "danger"],
+    incident: [SECURITE_TICKET_LABELS.incident, "danger"],
+    sans_suite: [SECURITE_TICKET_LABELS.sans_suite, "neutre"],
   },
   // Revue des acces : etat d'une campagne et decision sur un acces.
   revue: {

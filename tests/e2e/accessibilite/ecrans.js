@@ -145,6 +145,23 @@ async function feuilleConstat(page) {
   await page.getByRole("dialog", { name: "Constater une non-restitution" }).waitFor();
 }
 
+// Etats du domaine Support et portail (lot 5) : feuilles de creation (informatique et portail), fiche d'un ticket du portail.
+async function feuilleNouveauTicket(page) {
+  await page.getByRole("button", { name: "Nouveau ticket…" }).click();
+  await page.getByRole("dialog", { name: "Nouveau ticket" }).waitFor();
+}
+
+async function feuilleTicketPortail(page) {
+  await page.getByRole("button", { name: "Ouvrir un ticket…" }).click();
+  await page.getByRole("dialog", { name: "Ouvrir un ticket" }).waitFor();
+}
+
+async function ticketDuPortail(page) {
+  const { items } = await apiGet(page.request, "/tickets");
+  if (!items?.length) throw new Error("aucun ticket pour le salarie du portail dans le jeu de demonstration");
+  return `/mes-tickets/${items[0].id}`;
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -226,4 +243,13 @@ export const ECRANS = [
   { nom: "cycle-arrivee-320px", chemin: arriveePrevue, largeur: 320 },
   { nom: "cycle-signature", chemin: remiseNonSignee },
   { nom: "cycle-signature-320px", chemin: remiseNonSignee, largeur: 320 },
+  // Domaine Support et portail (lot 5)
+  { nom: "support-tickets-feuille", chemin: "/tickets", preparer: feuilleNouveauTicket },
+  { nom: "support-tickets-320px", chemin: "/tickets", largeur: 320 },
+  { nom: "support-ticket-detail-320px", chemin: ticketIncident, largeur: 320 },
+  { nom: "support-portail-feuille", chemin: "/mes-tickets", session: "demandeur", preparer: feuilleTicketPortail },
+  { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur" },
+  { nom: "support-portail-ticket-320px", chemin: ticketDuPortail, session: "demandeur", largeur: 320 },
+  { nom: "support-portail-mes-tickets-320px", chemin: "/mes-tickets", session: "demandeur", largeur: 320 },
+  { nom: "support-portail-mon-materiel-320px", chemin: "/mon-materiel", session: "demandeur", largeur: 320 },
 ];

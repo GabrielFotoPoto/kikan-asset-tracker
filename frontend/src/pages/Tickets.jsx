@@ -1,7 +1,7 @@
 /*
  * Kikan - suivi des actifs et remise de materiel signee
  * Copyright (C) 2026 Gabriel Chollet
- * Developpe avec l'assistance d'une IA (Gemini, Google DeepMind).
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,143 +22,126 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty, Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import CarteChiffre from "../components/charte/CarteChiffre.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
-import {
-  CRITICITE_TICKET_LABELS as CRITICITE_LABELS,
-  STATUT_TICKET_LABELS as STATUT_LABELS,
-  libelleCanalTicket,
-  libelleSecuriteTicket,
-} from "../format.js";
+import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
+import { identifiantMateriel, nomMateriel, requeteTickets } from "../support.js";
 import { conserverAssetPourSalarie, listeMaterielProposee } from "../ticketsMateriel.js";
 
+const FORMULAIRE_VIDE = {
+  nature_code: "panne_materiel", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
+  titre: "", description: "", signaler_securite: false,
+};
+
+const SECURITE = [["signale", "À qualifier (signalé)"], ["incident", "Incident"], ["sans_suite", "Sans suite"], ["aucun", "Ordinaires"]];
+
+// Tickets (informatique) : chiffres du support, filtres, liste navigable au clavier (Entree ouvre la fiche) ; un ticket
+// se cree dans une feuille (bouton principal, ou lien ?nouveau=1 de la palette) et la creation ouvre sa fiche.
 export default function Tickets() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { recharger: rechargerCompteurs } = useCompteurs();
 
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState(null);
   const [total, setTotal] = useState(0);
   const [compteurs, setCompteurs] = useState(null);
   const [natures, setNatures] = useState([]);
   const [users, setUsers] = useState([]);
   const [assets, setAssets] = useState([]);
   const [assetsSalarie, setAssetsSalarie] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(null);
-  const [msg, setMsg] = useState(null);
+  const [filtres, setFiltres] = useState({ statut: "", nature: "", criticite: "", securite: "", q: "" });
+  const [feuilleOuverte, setFeuilleOuverte] = useState(() => searchParams.get("nouveau") === "1");
+  const [form, setForm] = useState(FORMULAIRE_VIDE);
+  const [errFeuille, setErrFeuille] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
 
-  const [statut, setStatut] = useState("");
-  const [nature, setNature] = useState("");
-  const [criticite, setCriticite] = useState("");
-  const [securite, setSecurite] = useState("");
-  const [q, setQ] = useState("");
-
-  const [showForm, setShowForm] = useState(() => searchParams.get("nouveau") === "1");
-  useEffect(() => {
-    if (searchParams.get("nouveau") === "1") setShowForm(true);
-  }, [searchParams]);
-  const [form, setForm] = useState({
-    nature_code: "panne_materiel",
-    criticite: "moyenne",
-    user_id: "",
-    asset_id: "",
-    materiel_hors_affectation: false,
-    titre: "",
-    description: "",
-    signaler_securite: false,
-  });
+  useEffect(() => { if (searchParams.get("nouveau") === "1") setFeuilleOuverte(true); }, [searchParams]);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
-      const qs = new URLSearchParams();
-      if (statut) qs.set("statut", statut);
-      if (nature) qs.set("nature", nature);
-      if (criticite) qs.set("criticite", criticite);
-      if (securite) qs.set("niveau_securite", securite);
-      if (q.trim()) qs.set("q", q.trim());
-      const [listRes, cptRes] = await Promise.all([
-        api.get(`/tickets?${qs.toString()}`),
-        api.get("/tickets/compteurs"),
-      ]);
-      setItems(listRes.items || []);
-      setTotal(listRes.total || 0);
-      setCompteurs(cptRes);
+      const [liste, cpt] = await Promise.all([api.get(requeteTickets(filtres)), api.get("/tickets/compteurs")]);
+      setItems(liste.items || []);
+      setTotal(liste.total || 0);
+      setCompteurs(cpt);
     } catch (e) {
       setErr(errorText(e));
-    } finally {
-      setLoading(false);
+      setItems((x) => x ?? []);
     }
-  }, [statut, nature, criticite, securite, q]);
+  }, [filtres]);
 
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    Promise.all([
-      api.get("/tickets/natures"),
-      api.get("/users?limit=500"),
-      api.get("/assets?limit=500"),
-    ]).then(([n, u, a]) => {
-      setNatures(n || []);
-      setUsers(Array.isArray(u) ? u : (u.items || []));
-      setAssets(Array.isArray(a) ? a : (a.items || []));
-    }).catch(() => {});
+    Promise.all([api.get("/tickets/natures"), api.get("/users?limit=500"), api.get("/assets?limit=500")])
+      .then(([n, u, a]) => {
+        setNatures(n || []);
+        setUsers(Array.isArray(u) ? u : (u.items || []));
+        setAssets(Array.isArray(a) ? a : (a.items || []));
+      })
+      .catch(() => {});
   }, []);
 
+  // Materiel affecte au salarie choisi : la liste proposee s'y limite, sauf « Autre matériel » (ticketsMateriel.js).
   useEffect(() => {
-    const requestedUserId = form.user_id;
-    if (!requestedUserId) {
-      setAssetsSalarie([]);
-      return;
-    }
-    let cancelled = false;
+    const demande = form.user_id;
     setAssetsSalarie([]);
-    api.get(`/tickets/materiel-salarie/${requestedUserId}`)
+    if (!demande) return undefined;
+    let annule = false;
+    api.get(`/tickets/materiel-salarie/${demande}`)
       .then((rows) => {
-        if (cancelled) return;
-        const list = Array.isArray(rows) ? rows : [];
-        setAssetsSalarie(list);
-        setForm((f) => {
-          if (String(f.user_id) !== String(requestedUserId)) return f;
-          return {
-            ...f,
-            asset_id: f.materiel_hors_affectation ? f.asset_id : conserverAssetPourSalarie(f.asset_id, list),
-          };
-        });
+        if (annule) return;
+        const liste = Array.isArray(rows) ? rows : [];
+        setAssetsSalarie(liste);
+        setForm((f) => (String(f.user_id) !== String(demande) || f.materiel_hors_affectation
+          ? f : { ...f, asset_id: conserverAssetPourSalarie(f.asset_id, liste) }));
       })
-      .catch(() => {
-        if (!cancelled) setAssetsSalarie([]);
-      });
-    return () => { cancelled = true; };
+      .catch(() => { if (!annule) setAssetsSalarie([]); });
+    return () => { annule = true; };
   }, [form.user_id]);
 
-  const onUserChange = (nextUserId) => {
+  const filtrer = (cle) => (e) => setFiltres((f) => ({ ...f, [cle]: e.target.value }));
+  const set = (cle) => (e) => setForm((f) => ({ ...f, [cle]: e.target.value }));
+
+  const choisirSalarie = (e) => {
+    const userId = e.target.value;
     setForm((f) => ({
-      ...f,
-      user_id: nextUserId,
+      ...f, user_id: userId,
       asset_id: f.materiel_hors_affectation ? f.asset_id : "",
-      materiel_hors_affectation: nextUserId ? f.materiel_hors_affectation : false,
+      materiel_hors_affectation: userId ? f.materiel_hors_affectation : false,
     }));
   };
 
-  const assetsVisibles = listeMaterielProposee({
-    userId: form.user_id,
-    assetsParc: assets,
-    assetsSalarie,
-    horsAffectation: form.materiel_hors_affectation,
-  });
-
-  const onNatureChange = (code) => {
+  const choisirNature = (e) => {
+    const code = e.target.value;
     const nat = natures.find((n) => n.code === code);
     setForm((f) => ({ ...f, nature_code: code, signaler_securite: nat?.signale_securite ? true : f.signaler_securite }));
   };
 
-  const submit = async (e) => {
+  const basculerHorsAffectation = (e) => {
+    const coche = e.target.checked;
+    setForm((f) => ({ ...f, materiel_hors_affectation: coche, asset_id: coche ? f.asset_id : conserverAssetPourSalarie(f.asset_id, assetsSalarie) }));
+  };
+
+  const fermer = () => {
+    setFeuilleOuverte(false);
+    setErrFeuille(null);
+    if (searchParams.get("nouveau")) setSearchParams({});
+  };
+  const ouvrir = () => { setForm(FORMULAIRE_VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
+
+  const creer = async (e) => {
     e.preventDefault();
-    setErr(null);
-    setMsg(null);
+    if (envoi) return;
+    setErrFeuille(null);
+    setEnvoi(true);
     try {
-      const created = await api.post("/tickets", {
+      const cree = await api.post("/tickets", {
         nature_code: form.nature_code,
         criticite: form.criticite,
         user_id: form.user_id ? Number(form.user_id) : null,
@@ -168,199 +151,156 @@ export default function Tickets() {
         description: form.description || null,
         signaler_securite: form.signaler_securite,
       });
-      setShowForm(false);
-      if (searchParams.get("nouveau")) setSearchParams({});
+      setFeuilleOuverte(false);
       rechargerCompteurs();
-      navigate(`/tickets/${created.id}`);
-    } catch (e2) {
-      setErr(errorText(e2));
+      navigate(`/tickets/${cree.id}`);
+    } catch (ex) {
+      setErrFeuille(errorText(ex));
+    } finally {
+      setEnvoi(false);
     }
   };
 
+  const materielPropose = listeMaterielProposee({
+    userId: form.user_id, assetsParc: assets, assetsSalarie, horsAffectation: form.materiel_hors_affectation,
+  });
+  const libelleMateriel = !form.user_id ? "Matériel concerné (tout le parc)"
+    : form.materiel_hors_affectation ? "Matériel concerné (tout le parc, hors affectation)" : "Matériel concerné (affecté à ce salarié)";
+
+  const colonnes = [
+    { cle: "reference", titre: "Référence", rendu: (t) => <Link to={`/tickets/${t.id}`} className="k-id">{t.reference}</Link> },
+    {
+      cle: "titre", titre: "Titre et nature", rendu: (t) => (
+        <div className="k-pile k-serre">
+          <strong>{t.titre}</strong>
+          <span className="muted">{t.nature_libelle} - {libelleCanalTicket(t.canal)}{t.demandeur_verifie ? "" : " (non vérifié)"}</span>
+        </div>
+      ),
+    },
+    {
+      cle: "salarie", titre: "Salarié et matériel", rendu: (t) => (
+        <div className="k-pile k-serre">
+          <span>{t.user_nom || <span className="muted">Interne IT</span>}</span>
+          {t.materiel_modele && <span className="muted">{t.materiel_marque} {t.materiel_modele}</span>}
+        </div>
+      ),
+    },
+    { cle: "criticite", titre: "Criticité", rendu: (t) => <BadgeStatut domaine="ticket_criticite" code={t.criticite} /> },
+    {
+      cle: "statut", titre: "Statut", rendu: (t) => (
+        <span className="k-badges">
+          <BadgeStatut domaine="ticket" code={t.statut} />
+          {t.hors_delai && <BadgeStatut ton="attention">Hors délai</BadgeStatut>}
+        </span>
+      ),
+    },
+    {
+      cle: "securite", titre: "Sécurité",
+      rendu: (t) => (t.niveau_securite !== "aucun" ? <BadgeStatut domaine="ticket_securite" code={t.niveau_securite} /> : "-"),
+    },
+  ];
+
+  const filtresActifs = Object.values(filtres).some(Boolean);
+
   return (
     <div>
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <h1 style={{ margin: 0 }}>Tickets</h1>
-        <button onClick={() => setShowForm((s) => !s)}>{showForm ? "Fermer le formulaire" : "+ Nouveau ticket"}</button>
+      <div className="k-entete-page">
+        <h1>Tickets</h1>
+        <Bouton variante="principal" onClick={ouvrir}>Nouveau ticket…</Bouton>
       </div>
-
-      <Feedback err={err} msg={msg} />
+      <Feedback err={err} />
 
       {compteurs && (
-        <div className="tiles" style={{ marginBottom: 18 }}>
-          <div className="card" style={{ flex: "1 1 130px", marginBottom: 0 }}>
-            <div className="muted">Nouveaux</div>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>{compteurs.nouveaux}</div>
-          </div>
-          <div className="card" style={{ flex: "1 1 130px", marginBottom: 0 }}>
-            <div className="muted">En cours</div>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>{compteurs.en_cours}</div>
-          </div>
-          <div className="card" style={{ flex: "1 1 130px", marginBottom: 0 }}>
-            <div className="muted">En attente</div>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>{compteurs.en_attente}</div>
-          </div>
-          <div className="card" style={{ flex: "1 1 150px", marginBottom: 0 }}>
-            <div className="muted">Sécurité à qualifier</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: compteurs.securite_a_qualifier ? "var(--danger)" : "inherit" }}>
-              {compteurs.securite_a_qualifier}
-            </div>
-          </div>
-          <div className="card" style={{ flex: "1 1 150px", marginBottom: 0 }}>
-            <div className="muted">Délai cible dépassé</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: compteurs.hors_delai ? "var(--warn)" : "inherit" }}>
-              {compteurs.hors_delai}
-            </div>
-          </div>
-        </div>
+        <ul className="k-chiffres" aria-label="Chiffres du support">
+          <CarteChiffre valeur={compteurs.nouveaux} libelle="Nouveaux" />
+          <CarteChiffre valeur={compteurs.en_cours} libelle="En cours" />
+          <CarteChiffre valeur={compteurs.en_attente} libelle="En attente" />
+          <CarteChiffre valeur={compteurs.securite_a_qualifier} libelle="Sécurité à qualifier"
+                        alerte={compteurs.securite_a_qualifier > 0} aide={compteurs.securite_a_qualifier > 0 ? "À qualifier en priorité" : undefined} />
+          <CarteChiffre valeur={compteurs.hors_delai} libelle="Délai cible dépassé"
+                        alerte={compteurs.hors_delai > 0} aide={compteurs.hors_delai > 0 ? "Délai de traitement dépassé" : undefined} />
+        </ul>
       )}
 
-      {showForm && (
-        <div className="card">
-          <h2>Nouveau ticket (saisie informatique)</h2>
-          <p className="muted">Ne saisissez ni mot de passe ni donnée personnelle non nécessaire.</p>
-          <form className="grid" onSubmit={submit}>
-            <label>Nature
-              <select value={form.nature_code} onChange={(e) => onNatureChange(e.target.value)} required>
-                {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
-              </select>
-            </label>
-            <label>Criticité
-              <select value={form.criticite} onChange={(e) => setForm({ ...form, criticite: e.target.value })}>
-                {Object.entries(CRITICITE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </label>
-            <label>Salarié (optionnel, vide = ticket interne IT)
-              <select value={form.user_id} onChange={(e) => onUserChange(e.target.value)}>
-                <option value="">- Aucun (interne IT) -</option>
-                {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom} {u.matricule ? `(${u.matricule})` : ""}</option>)}
-              </select>
-            </label>
-            <label>
-              {form.user_id
-                ? (form.materiel_hors_affectation ? "Matériel concerné (tout le parc - hors affectation)" : "Matériel concerné (affecté à ce salarié)")
-                : "Matériel concerné (optionnel - tout le parc)"}
-              <select value={form.asset_id} onChange={(e) => setForm({ ...form, asset_id: e.target.value })}>
-                <option value="">- Aucun matériel -</option>
-                {assetsVisibles.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.identifiant_interne || a.numero_serie || `#${a.id}`} - {a.marque} {a.modele}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {form.user_id && (
-              <label className="check" style={{ gridColumn: "1 / -1" }}>
-                <input
-                  type="checkbox"
-                  checked={form.materiel_hors_affectation}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setForm((f) => ({
-                      ...f,
-                      materiel_hors_affectation: checked,
-                      asset_id: checked ? f.asset_id : conserverAssetPourSalarie(f.asset_id, assetsSalarie),
-                    }));
-                  }}
-                />
-                Autre matériel (hors affectation : matériel rendu, en préparation, perte/vol ou partage)
-              </label>
-            )}
-            <label style={{ gridColumn: "1 / -1" }}>Titre
-              <input value={form.titre} onChange={(e) => setForm({ ...form, titre: e.target.value })} maxLength={200} required />
-            </label>
-            <label style={{ gridColumn: "1 / -1" }}>Description (texte brut)
-              <textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={5000} />
-            </label>
-            <label className="check" style={{ gridColumn: "1 / -1" }}>
-              <input type="checkbox" checked={form.signaler_securite} onChange={(e) => setForm({ ...form, signaler_securite: e.target.checked })} />
-              Signaler comme événement de sécurité
-            </label>
-            <div className="row" style={{ gridColumn: "1 / -1" }}>
-              <button type="submit">Créer le ticket</button>
-              <button type="button" className="ghost" onClick={() => setShowForm(false)}>Annuler</button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      <div className="card">
-        <div className="filtres" style={{ marginBottom: 14 }}>
-          <select value={statut} aria-label="Filtrer par statut" onChange={(e) => setStatut(e.target.value)}>
-            <option value="">Tous les statuts</option>
-            {Object.entries(STATUT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <select value={nature} aria-label="Filtrer par nature" onChange={(e) => setNature(e.target.value)}>
-            <option value="">Toutes les natures</option>
+      <section className="card" aria-label="Recherche et filtres">
+        <div className="k-filtres">
+          <Champ libelle="Rechercher" type="search" value={filtres.q} onChange={filtrer("q")}
+                 placeholder="Référence, titre, salarié" className="k-filtre-large" />
+          <Champ libelle="Statut" element="select" value={filtres.statut} onChange={filtrer("statut")}>
+            <option value="">Tous</option>
+            {Object.entries(STATUT_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Champ>
+          <Champ libelle="Nature" element="select" value={filtres.nature} onChange={filtrer("nature")}>
+            <option value="">Toutes</option>
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
-          </select>
-          <select value={criticite} aria-label="Filtrer par criticité" onChange={(e) => setCriticite(e.target.value)}>
-            <option value="">Toutes les criticités</option>
-            {Object.entries(CRITICITE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <select value={securite} aria-label="Filtrer par sécurité" onChange={(e) => setSecurite(e.target.value)}>
-            <option value="">Sécurité : tous</option>
-            <option value="signale">À qualifier (signalé)</option>
-            <option value="incident">Incident</option>
-            <option value="sans_suite">Sans suite</option>
-            <option value="aucun">Ordinaires</option>
-          </select>
-          <input type="search" value={q} aria-label="Rechercher un ticket" onChange={(e) => setQ(e.target.value)} placeholder="Rechercher ref, titre, salarié..." />
+          </Champ>
+          <Champ libelle="Criticité" element="select" value={filtres.criticite} onChange={filtrer("criticite")}>
+            <option value="">Toutes</option>
+            {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Champ>
+          <Champ libelle="Sécurité" element="select" value={filtres.securite} onChange={filtrer("securite")}>
+            <option value="">Tous</option>
+            {SECURITE.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Champ>
         </div>
+      </section>
 
-        {loading ? <Loading /> : items.length === 0 ? <Empty message="Aucun ticket ne correspond aux filtres." /> : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Référence</th>
-                  <th>Titre & Nature</th>
-                  <th>Salarié / Matériel</th>
-                  <th>Criticité</th>
-                  <th>Statut</th>
-                  <th>Sécurité</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((t) => (
-                  <tr key={t.id}>
-                    <td><Link to={`/tickets/${t.id}`}><strong>{t.reference}</strong></Link></td>
-                    <td>
-                      <div><Link to={`/tickets/${t.id}`}>{t.titre}</Link></div>
-                      <div className="muted">{t.nature_libelle} - {libelleCanalTicket(t.canal)}{!t.demandeur_verifie ? " (non vérifié)" : ""}</div>
-                    </td>
-                    <td>
-                      <div>{t.user_nom || <span className="muted">Interne IT</span>}</div>
-                      {t.materiel_modele && <div className="muted">{t.materiel_marque} {t.materiel_modele}</div>}
-                    </td>
-                    <td>
-                      <span className={`badge ${t.criticite === "critique" || t.criticite === "haute" ? "bad" : t.criticite === "moyenne" ? "warn" : ""}`}>
-                        {CRITICITE_LABELS[t.criticite] || t.criticite}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="badge-group">
-                        <span className={`badge ${t.statut === "resolu" || t.statut === "ferme" ? "ok" : t.statut === "en_attente" ? "warn" : ""}`}>
-                          {STATUT_LABELS[t.statut] || t.statut}
-                        </span>
-                        {t.hors_delai && <span className="badge warn">Hors délai</span>}
-                      </div>
-                    </td>
-                    <td>
-                      {t.niveau_securite !== "aucun" ? (
-                        <span className={`badge ${t.niveau_securite === "sans_suite" ? "" : "bad"}`}>
-                          {libelleSecuriteTicket(t.niveau_securite)}
-                        </span>
-                      ) : "-"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <section className="card" aria-labelledby="titre-liste-tickets">
+        <div className="k-entete-liste">
+          <h2 id="titre-liste-tickets">Liste des tickets</h2>
+          {items && <p className="muted" role="status"><strong>{total} ticket(s)</strong></p>}
+        </div>
+        {items === null ? <Loading label="Chargement des tickets" />
+          : items.length === 0 ? (
+            <Empty title={filtresActifs ? "Aucun ticket ne correspond" : "Aucun ticket"}
+                   hint={filtresActifs ? "Retirez un filtre ou modifiez la recherche." : "Les tickets créés ici ou depuis le portail salarié apparaîtront ici."} />
+          ) : (
+            <>
+              <p className="muted">Entrée ou un clic ouvre la fiche d'un ticket.</p>
+              <Tableau legende="Tickets" legendeMasquee colonnes={colonnes} lignes={items} empilable
+                       onOuvrir={(t) => navigate(`/tickets/${t.id}`)} onActualiser={load} />
+            </>
+          )}
+      </section>
+
+      <Feuille ouverte={feuilleOuverte} onFermer={fermer} titre="Nouveau ticket">
+        <form className="k-formulaire k-grille-form" onSubmit={creer}>
+          <p className="k-aide k-pleine">Ne saisissez ni mot de passe ni donnée personnelle non nécessaire.</p>
+          <Champ libelle="Nature" element="select" value={form.nature_code} onChange={choisirNature} required>
+            {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
+          </Champ>
+          <Champ libelle="Criticité" element="select" value={form.criticite} onChange={set("criticite")}>
+            {Object.entries(CRITICITE_TICKET_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Champ>
+          <Champ libelle="Salarié" aide="Facultatif : sans salarié, le ticket est interne à l'informatique." element="select"
+                 value={form.user_id} onChange={choisirSalarie}>
+            <option value="">Aucun (ticket interne)</option>
+            {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.matricule ? ` (${u.matricule})` : ""}</option>)}
+          </Champ>
+          <Champ libelle={libelleMateriel} element="select" value={form.asset_id} onChange={set("asset_id")}>
+            <option value="">Aucun matériel</option>
+            {materielPropose.map((a) => <option key={a.id} value={a.id}>{identifiantMateriel(a)} - {nomMateriel(a)}</option>)}
+          </Champ>
+          {form.user_id && (
+            <label className="k-case k-pleine">
+              <input type="checkbox" checked={form.materiel_hors_affectation} onChange={basculerHorsAffectation} />
+              Autre matériel (hors affectation : matériel rendu, en préparation, perte, vol ou partage)
+            </label>
+          )}
+          <Champ libelle="Titre" className="k-pleine" value={form.titre} onChange={set("titre")} maxLength={200} required />
+          <Champ libelle="Description" aide="Texte brut." element="textarea" rows={3} className="k-pleine"
+                 value={form.description} onChange={set("description")} maxLength={5000} />
+          <label className="k-case k-pleine">
+            <input type="checkbox" checked={form.signaler_securite} onChange={(e) => setForm((f) => ({ ...f, signaler_securite: e.target.checked }))} />
+            Signaler comme événement de sécurité
+          </label>
+          {errFeuille && <p className="k-msg-erreur k-pleine" role="alert">{`! ${errFeuille}`}</p>}
+          <div className="k-rangee fin k-pleine">
+            <Bouton onClick={fermer}>Annuler</Bouton>
+            <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>Créer le ticket</Bouton>
           </div>
-        )}
-        <p className="muted" style={{ marginTop: 10 }}>{total} ticket(s)</p>
-      </div>
+        </form>
+      </Feuille>
     </div>
   );
 }

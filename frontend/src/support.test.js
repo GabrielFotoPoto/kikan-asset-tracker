@@ -1,0 +1,175 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Domaine Support et portail (lot 5 de la charte) : libelles, actions proposees, parametres d'adresse, et absence de style
+// en ligne dans ses ecrans (preparation du retrait de 'unsafe-inline' de la CSP). Donnees fictives.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { statut } from "./statuts.js";
+import {
+  actionsSecurite, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
+  messageTransition, nomMateriel, peutAjouterPieceJointe, requeteTickets, securiteActive, tailleFichier, texteDelai72h,
+  transitionsTicket, versSaisieLocale,
+} from "./support.js";
+
+test("transitions de l'informatique : une seule action principale par état, rien sur un ticket clos", () => {
+  for (const s of ["nouveau", "en_cours", "en_attente", "resolu"]) {
+    assert.equal(transitionsTicket(s).filter((a) => a.principal).length, 1, s);
+  }
+  assert.deepEqual(transitionsTicket("ferme"), []);
+  assert.deepEqual(transitionsTicket("annule"), []);
+  assert.deepEqual(transitionsTicket("inconnu"), []);
+  assert.deepEqual(transitionsTicket("en_cours").map((a) => a.statut), ["resolu", "en_attente"]);
+});
+
+test("l'annulation demande une confirmation, dans les deux espaces", () => {
+  const annuler = transitionsTicket("nouveau").find((a) => a.statut === "annule");
+  assert.equal(annuler.confirmer, true);
+  assert.equal(annuler.label, "Annuler le ticket…");
+  const annulerPortail = transitionsTicket("nouveau", { portail: true }).find((a) => a.statut === "annule");
+  assert.equal(annulerPortail.confirmer, true);
+});
+
+test("portail : le salarié annule un ticket nouveau, confirme ou rouvre un ticket résolu, rien d'autre", () => {
+  assert.deepEqual(transitionsTicket("nouveau", { portail: true }).map((a) => a.statut), ["annule"]);
+  assert.deepEqual(transitionsTicket("resolu", { portail: true }).map((a) => [a.statut, Boolean(a.principal)]),
+    [["ferme", true], ["en_cours", false]]);
+  for (const s of ["en_cours", "en_attente", "ferme", "annule"]) assert.deepEqual(transitionsTicket(s, { portail: true }), [], s);
+});
+
+test("messages : le statut et le niveau en toutes lettres, jamais le code", () => {
+  assert.equal(messageTransition("en_cours"), "Statut passé à « En cours ».");
+  assert.equal(messageTransition("resolu"), "Statut passé à « Résolu ».");
+  assert.equal(messageNiveauSecurite("sans_suite"), "Niveau de sécurité passé à « Sans suite ».");
+});
+
+test("niveaux de sécurité : actions proposées et niveaux qui demandent une attention", () => {
+  assert.deepEqual(actionsSecurite("aucun").map((a) => a.niveau), ["signale"]);
+  assert.deepEqual(actionsSecurite("signale").map((a) => a.niveau), ["incident", "sans_suite"]);
+  assert.deepEqual(actionsSecurite("incident").map((a) => a.niveau), ["sans_suite", "signale"]);
+  assert.deepEqual(actionsSecurite("sans_suite").map((a) => a.niveau), ["signale", "incident"]);
+  assert.deepEqual(actionsSecurite("x"), []);
+  assert.equal(securiteActive("signale"), true);
+  assert.equal(securiteActive("incident"), true);
+  assert.equal(securiteActive("sans_suite"), false);
+  assert.equal(securiteActive("aucun"), false);
+});
+
+test("statuts, criticités et niveaux de sécurité en libellés avec un ton", () => {
+  assert.deepEqual(statut("ticket", "en_attente"), { libelle: "En attente", ton: "attention" });
+  assert.deepEqual(statut("ticket_criticite", "critique"), { libelle: "Critique", ton: "danger" });
+  assert.deepEqual(statut("ticket_criticite", "moyenne"), { libelle: "Moyenne", ton: "attention" });
+  assert.deepEqual(statut("ticket_criticite", "faible"), { libelle: "Faible", ton: "neutre" });
+  assert.deepEqual(statut("ticket_securite", "signale"), { libelle: "Signalé", ton: "danger" });
+  assert.deepEqual(statut("ticket_securite", "sans_suite"), { libelle: "Sans suite", ton: "neutre" });
+});
+
+test("durées, tailles de fichier et délai de 72 h", () => {
+  assert.equal(formatDuree(null), "-");
+  assert.equal(formatDuree(undefined), "-");
+  assert.equal(formatDuree(42), "42 s");
+  assert.equal(formatDuree(720), "12 min");
+  assert.equal(formatDuree(3 * 3600 + 5 * 60), "3 h 05 min");
+  assert.equal(tailleFichier(10), "1 Kio");
+  assert.equal(tailleFichier(245760), "240 Kio");
+  assert.equal(tailleFichier(undefined), "1 Kio");
+  const decouverte = "2026-11-30T08:00:00";
+  const t0 = Date.parse("2026-11-30T08:00:00Z");
+  assert.equal(texteDelai72h(decouverte, t0 + 2 * 3600 * 1000), "environ 70 h restantes");
+  assert.equal(texteDelai72h(`${decouverte}Z`, t0 + 73 * 3600 * 1000), "délai indicatif de 72 h dépassé");
+  assert.equal(texteDelai72h(null), null);
+  assert.equal(texteDelai72h("pas une date"), null);
+});
+
+test("date du serveur (UTC) vers un champ datetime-local", () => {
+  assert.equal(versSaisieLocale(null), "");
+  assert.equal(versSaisieLocale("n'importe quoi"), "");
+  assert.match(versSaisieLocale("2026-11-30T08:05:00"), /^2026-11-30T\d{2}:05$/);
+});
+
+test("pièces jointes : cinq au plus, aucune sur un ticket clos", () => {
+  const pj = (n) => Array.from({ length: n }, (_, i) => ({ id: i }));
+  assert.equal(peutAjouterPieceJointe({ statut: "en_cours", pieces_jointes: pj(4) }), true);
+  assert.equal(peutAjouterPieceJointe({ statut: "en_cours", pieces_jointes: pj(5) }), false);
+  assert.equal(peutAjouterPieceJointe({ statut: "en_cours" }), true);
+  assert.equal(peutAjouterPieceJointe({ statut: "ferme", pieces_jointes: [] }), false);
+  assert.equal(peutAjouterPieceJointe({ statut: "annule", pieces_jointes: [] }), false);
+  assert.equal(estFinal("resolu"), false);
+});
+
+test("échanges : une note interne le dit en toutes lettres", () => {
+  assert.deepEqual(mentionMessage({ interne: true }), { texte: "Note interne IT - invisible du salarié", ton: "attention" });
+  assert.deepEqual(mentionMessage({ interne: false }), { texte: "Public", ton: "neutre" });
+});
+
+test("matériel : identifiant et nom affichés", () => {
+  assert.equal(identifiantMateriel({ id: 3, identifiant_interne: "PC-0142", numero_serie: "SN-1" }), "PC-0142");
+  assert.equal(identifiantMateriel({ id: 3, numero_serie: "SN-1" }), "SN-1");
+  assert.equal(identifiantMateriel({ id: 3 }), "n° 3");
+  assert.equal(nomMateriel({ marque: "Marque fictive", modele: "Modèle 14" }), "Marque fictive Modèle 14");
+  assert.equal(nomMateriel({ type: "Écran" }), "Écran");
+  assert.equal(nomMateriel({}), "Matériel");
+});
+
+test("filtres de la liste vers la requête : seuls les filtres remplis partent", () => {
+  assert.equal(requeteTickets({}), "/tickets?");
+  assert.equal(requeteTickets({ statut: "en_cours", securite: "incident", q: "  écran  " }),
+    "/tickets?statut=en_cours&niveau_securite=incident&q=%C3%A9cran");
+  assert.equal(requeteTickets({ q: "   " }), "/tickets?");
+});
+
+test("lien « Signaler un problème » : seul un matériel affecté au salarié est préchoisi", () => {
+  const materiel = [{ id: 12 }, { id: 40 }];
+  assert.equal(materielPreselectionne("12", materiel), "12");
+  for (const p of [null, "", "abc", "12.0", "012", "-1", "99", "1e3", "12 ", "9".repeat(17)]) {
+    assert.equal(materielPreselectionne(p, materiel), "", String(p));
+  }
+  assert.equal(materielPreselectionne("12", null), "");
+});
+
+// Ecrans du domaine Support et portail migres a la charte : aucun style en ligne (attribut style de React) ni classe
+// d'avant, pour pouvoir retirer 'unsafe-inline' de style-src a la fin du lot 5. Le composant partage des fiches aussi.
+const ECRANS_SUPPORT = [
+  "pages/Tickets.jsx", "pages/TicketDetail.jsx", "pages/MesTickets.jsx", "pages/MonTicketDetail.jsx", "pages/MonMateriel.jsx",
+  "components/FicheTicket.jsx",
+];
+const ici = dirname(fileURLToPath(import.meta.url));
+
+for (const fichier of ECRANS_SUPPORT) {
+  test(`${fichier} : ni style en ligne ni classe d'avant`, () => {
+    const source = readFileSync(join(ici, fichier), "utf-8");
+    assert.ok(!/\bstyle=\{/.test(source), "attribut style={...} trouvé");
+    assert.ok(!/className=[{`"][^"`]*(?<=["`\s])(ghost|danger|tiles|tile|row|check|grid|badge|warn|chip|btn-petit|depot-fichier|filtres|table-scroll|badge-group)(?=["`\s])/.test(source),
+      "classe d'avant trouvée");
+    assert.ok(!/<button\b/.test(source), "bouton natif : utiliser le composant Bouton");
+    assert.ok(!/<table\b/.test(source), "tableau natif : utiliser le composant Tableau");
+    assert.ok(!/ConfirmButton/.test(source), "ConfirmButton : utiliser le dialogue de suppression ou la confirmation commune");
+  });
+}
+
+// Les classes retirees de styles.css ne doivent plus etre definies (elles n'ont plus d'utilisateur).
+test("styles.css : les classes d'avant du domaine sont retirées", () => {
+  const css = readFileSync(join(ici, "styles.css"), "utf-8");
+  for (const classe of ["chip", "btn-petit", "depot-fichier", "filtres", "badge-group"]) {
+    assert.ok(!new RegExp(`(^|[\\s,}])\\.${classe}\\b(?!-)`, "m").test(css), `.${classe} encore définie`);
+  }
+});
