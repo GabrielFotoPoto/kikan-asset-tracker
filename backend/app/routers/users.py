@@ -64,24 +64,20 @@ def list_users(
     session: Session = Depends(get_session),
     entite_id: int | None = None,
     statut: EmployeeStatus | None = None,
-    q: str | None = Query(default=None, description="recherche nom/prenom/matricule"),
+    q: str | None = Query(default=None, include_in_schema=False),
     scope: Scope = Depends(scope_dep),
 ):
+    """Salaries du perimetre. La recherche par nom, prenom ou matricule se fait dans le navigateur, sur cette liste deja
+    autorisee : le terme ne passe ni dans l'adresse ni dans les journaux d'acces. Un ?q= est refuse plutot qu'ignore, pour
+    qu'un ancien client ne recoive pas toute la liste en la croyant filtree (puis la coche en entier)."""
+    if q is not None:
+        raise HTTPException(400, "La recherche de salariés se fait dans le navigateur : le terme ne doit pas figurer dans l'adresse")
     stmt = scope.users(select(User))
     if entite_id is not None:
         stmt = stmt.where(User.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(User.statut == statut)
-    results = session.exec(stmt).all()
-    if q:
-        ql = q.lower()
-        results = [
-            u for u in results
-            if ql in (u.nom or "").lower()
-            or ql in (u.prenom or "").lower()
-            or ql in (u.matricule or "").lower()
-        ]
-    return results
+    return session.exec(stmt).all()
 
 
 def _identifiants_libres(session: Session, data: UserSaisie, actuel: User | None = None) -> None:

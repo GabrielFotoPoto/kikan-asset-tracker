@@ -542,8 +542,9 @@ routes:
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
   "GET /revues/{revue_id}":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-  "GET /revues/{revue_id}/lignes":
+  "POST /revues/{revue_id}/lignes/recherche":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Remplace GET /revues/{revue_id}/lignes?q= (terme de recherche dans le corps, plus dans l'URL ni les journaux d'accès). Une lecture : mêmes droits qu'un GET."
   "POST /revues/{revue_id}/decisions":
     exclusion:
       categorie: signature-humaine

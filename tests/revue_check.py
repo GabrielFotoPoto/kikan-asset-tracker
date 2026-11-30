@@ -172,17 +172,18 @@ s, one = j("GET", f"/revues/{RID}")
 show("detail : perimetre, compteurs", s == 200 and one["statut"] == "en_cours" and one["a_traiter"] == 5 and one["perimetre"]["entites"] == [], one)
 
 print("== Cloisonnement des lignes ==")
-s, la = j("GET", f"/revues/{RID}/lignes", token=RHA)
+RECHERCHE = f"/revues/{RID}/lignes/recherche"
+s, la = j("POST", RECHERCHE, {}, token=RHA)
 show("RH A : 4 lignes, aucune de l'entite B", s == 200 and la["total"] == 4 and all(l["matricule"] != "ZZRV-b1" for l in la["lignes"]), la.get("total"))
-s, lb = j("GET", f"/revues/{RID}/lignes", token=RHB)
+s, lb = j("POST", RECHERCHE, {}, token=RHB)
 show("RH B : 1 ligne", lb["total"] == 1 and lb["lignes"][0]["matricule"] == "ZZRV-b1", lb.get("total"))
 s, _ = j("GET", f"/revues/{RID}", token=RH0)
 show("RH sans perimetre : revue introuvable (404)", s == 404, s)
-s, li = j("GET", f"/revues/{RID}/lignes?anomalies=true", token=RHA)
+s, li = j("POST", RECHERCHE, {"anomalies": True}, token=RHA)
 show("filtre sur les anomalies (2 lignes)", li["total"] == 2, li.get("total"))
-s, lq = j("GET", f"/revues/{RID}/lignes?q=ZZRVdeux", token=RHA)
+s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=RHA)
 show("recherche par nom (1 ligne)", lq["total"] == 1, lq.get("total"))
-s, lq = j("GET", f"/revues/{RID}/lignes?q=" + urllib.parse.quote(" zzrvD" + chr(0xC9) + "ux "), token=RHA)
+s, lq = j("POST", RECHERCHE, {"q": " zzrvD" + chr(0xC9) + "ux "}, token=RHA)
 show("recherche sans tenir compte des accents ni de la casse (1 ligne)", s == 200 and lq["total"] == 1, (s, lq.get("total")))
 from sqlalchemy import literal, select as _select  # noqa: E402
 from app.accents import replier, sql_replier  # noqa: E402
@@ -190,8 +191,80 @@ _ACCENTUE = "ZZRV Op" + chr(0xE9) + "rateur " + chr(0xC7) + "a " + chr(0xEA) + c
 with engine.connect() as _cx:
     _replie = _cx.execute(_select(sql_replier(literal(_ACCENTUE)))).scalar()
 show("PostgreSQL replie les accents comme Python (meme table)", _replie == replier(_ACCENTUE) == "zzrv operateur ca eio", _replie)
-s, lec = j("GET", f"/revues/{RID}/lignes", token=LECA)
+s, lec = j("POST", RECHERCHE, {}, token=LECA)
 show("le role lecture consulte la revue de son perimetre", s == 200 and lec["total"] == 4)
+print("== Recherche hors de l'adresse (RGPD) ==")
+s, lq = j("POST", RECHERCHE, {"q": "ZZRVtrois"}, token=RHA)
+show("recherche : un salarie d'une autre entite reste invisible (0 ligne)", s == 200 and lq["total"] == 0, (s, lq))
+s, lq = j("POST", RECHERCHE, {"q": "ZZRVtrois"}, token=RHB)
+show("recherche : le meme terme trouve la ligne dans le perimetre de RH B", s == 200 and lq["total"] == 1, (s, lq))
+s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=RH0)
+show("recherche : RH sans perimetre ne voit aucune ligne", s == 200 and lq["total"] == 0, (s, lq))
+s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=LECA)
+show("recherche : le role lecture cherche dans son perimetre (POST de lecture, sans garde d'ecriture)", s == 200 and lq["total"] == 1, (s, lq))
+s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux", "decision": "a_traiter", "limit": 1, "offset": 0}, token=RHA)
+show("recherche : decision et pagination dans le corps", s == 200 and lq["total"] == 1 and len(lq["lignes"]) == 1, (s, lq))
+s, _, _ = call("POST", RECHERCHE, {"q": "ZZRVdeux"})
+show("recherche sans authentification : 401", s == 401, s)
+s, _ = j("POST", "/revues/999999999/lignes/recherche", {"q": "ZZRVdeux"}, token=RHA)
+show("recherche dans une revue inexistante : 404", s == 404, s)
+s, _ = j("POST", RECHERCHE, {"q": "x" * 81}, token=RHA)
+show("terme de plus de 80 caracteres : 422", s == 422, s)
+s, _ = j("POST", RECHERCHE, {"q": "ZZRVdeux", "inconnu": 1}, token=RHA)
+show("champ inconnu dans le corps : 422", s == 422, s)
+s, _ = j("POST", RECHERCHE, {"decision": "tout"}, token=RHA)
+show("decision hors liste : 422", s == 422, s)
+s, lq = j("POST", RECHERCHE, {"q": "' OR '1'='1"}, token=RHA)
+show("injection SQL dans le terme sans effet (0 ligne)", s == 200 and lq["total"] == 0, (s, lq))
+s, _ = j("GET", f"/revues/{RID}/lignes?q=ZZRVdeux", token=RHA)
+show("l'ancienne route GET /revues/{id}/lignes?q= n'existe plus", s in (404, 405), s)
+s, log = j("GET", "/audit?limit=200")
+log = log if isinstance(log, list) else log.get("items", [])
+_audit_recherche = [x for x in log if x.get("action") == f"POST {RECHERCHE}"]
+show("la recherche aboutie, une lecture, n'ajoute aucune ligne au journal d'audit", not [x for x in _audit_recherche if x.get("status") == 200],
+     _audit_recherche[:3])
+show("le refus sans authentification (401) reste journalise", any(x.get("status") == 401 for x in _audit_recherche), _audit_recherche[:3])
+
+# Journal d'acces d'uvicorn reel : un serveur uvicorn de test dans ce conteneur, ses lignes captees au vol.
+import logging  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+
+import uvicorn  # noqa: E402
+from app.main import app as _app  # noqa: E402
+
+_PORT_ACCES = 18093
+_journal_acces = []
+
+
+class _Capture(logging.Handler):
+    def emit(self, record):
+        _journal_acces.append(record.getMessage())
+
+
+_capture = _Capture()
+logging.getLogger("uvicorn.access").addHandler(_capture)
+_srv = uvicorn.Server(uvicorn.Config(_app, host="127.0.0.1", port=_PORT_ACCES, log_level="info", access_log=True, log_config=None))
+threading.Thread(target=_srv.run, daemon=True).start()
+for _ in range(100):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{_PORT_ACCES}/health", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.1)
+_TERME = "ZZRVdeux"
+_req = urllib.request.Request(f"http://127.0.0.1:{_PORT_ACCES}{RECHERCHE}", data=json.dumps({"q": _TERME}).encode(), method="POST",
+                              headers={"Content-Type": "application/json", "Authorization": "Bearer " + RHA})
+with urllib.request.urlopen(_req, timeout=30) as _r:
+    _statut, _chemin, _rep = _r.status, urllib.parse.urlsplit(_req.full_url), json.loads(_r.read())
+_srv.should_exit = True
+logging.getLogger("uvicorn.access").removeHandler(_capture)
+_lignes_recherche = [x for x in _journal_acces if "/lignes/recherche" in x]
+show("uvicorn : la recherche aboutit (1 ligne)", _statut == 200 and _rep["total"] == 1, (_statut, _rep.get("total")))
+show("le terme n'est ni dans le chemin ni dans la chaine de requete", _TERME.lower() not in (_chemin.path + "?" + _chemin.query).lower(), _chemin)
+show("journal d'acces d'uvicorn : la recherche y figure, sans le terme cherche", len(_lignes_recherche) == 1
+     and all(_TERME.lower() not in x.lower() for x in _journal_acces), _journal_acces[-3:])
+
 s, lst = j("GET", "/revues", token=RHB)
 show("liste des revues : compteurs limites au perimetre", s == 200 and lst[0]["total"] == 1, lst)
 

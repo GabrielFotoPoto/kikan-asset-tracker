@@ -201,7 +201,7 @@ show("aucun hash de mot de passe dans /auth/accounts", b"hashed_password" not in
 
 print("== 5. Injections ==")
 s, b, _ = call("GET", "/users?q=" + urllib.parse.quote("' OR '1'='1"), token=adm)
-show("injection SQL dans q sans effet", s == 200 and json.loads(b) == [], f"HTTP {s}")
+show("terme de recherche dans l'adresse de /users refuse (400, RGPD : jamais dans les journaux d'acces)", s == 400, f"HTTP {s}")
 s, _, _ = call("GET", "/assets?statut=" + urllib.parse.quote("stock' OR '1'='1"), token=adm)
 show("injection SQL dans statut rejetee", s == 422, f"HTTP {s}")
 
