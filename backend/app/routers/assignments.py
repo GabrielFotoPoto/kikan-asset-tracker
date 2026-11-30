@@ -55,10 +55,11 @@ from ..signature_image import (
     SignatureImageError,
     prepare_signature,
 )
-from .. import acces_remise
+from .. import acces_remise, remise_service
+from ..arrivees import Refus
 from ..charte import append_annex, resolve_policy
 from ..signing import seal_pdf
-from ..filestore import meta_for, read_document, sha256_hex, store_document
+from ..filestore import meta_for, store_document
 from ..scope import Scope, scope_dep, visible_assignment, visible_user
 from .besoins import OUVERTS, settle
 
@@ -95,78 +96,24 @@ def _assets_of(session: Session, assignment_id: int) -> list[Asset]:
     return [session.get(Asset, link.asset_id) for link in links]
 
 
-def _destinataire_remise(session: Session, scope: Scope, user_id: int) -> User:
-    """Salarie qui recoit le materiel : dans la portee (404 sinon) et pas encore sorti (409).
-    Verrouille comme pour l'echange : une cloture de depart simultanee est vue avant la remise."""
-    user = visible_user(session, scope, user_id)
-    session.exec(select(User).where(User.id == user.id).with_for_update().execution_options(populate_existing=True)).first()
-    if user.statut == EmployeeStatus.sorti:
-        raise HTTPException(409, "Ce salarié est sorti : aucun matériel ne peut lui être remis")
-    return user
-
-
 @router.post("", response_model=Assignment, status_code=201)
 def create_assignment(data: AssignmentCreate, session: Session = Depends(get_session),
                       account: Account = Depends(get_current_account),
                       scope: Scope = Depends(scope_dep)):
-    user = _destinataire_remise(session, scope, data.user_id)
-    for bid in dict.fromkeys(data.besoin_ids):  # verifie les besoins avant de creer quoi que ce soit
-        b = session.get(Besoin, bid)
-        if not b or b.user_id != user.id:
-            raise HTTPException(400, "Besoin inconnu ou d'un autre salarié")
-        if b.statut not in OUVERTS:
-            raise HTTPException(409, f"Le besoin {bid} est déjà clos")
-    if not data.asset_ids:
-        raise HTTPException(400, "Au moins un actif est requis")
-
-    # Verrou sur les actifs (ordre des identifiants : pas d'interblocage) : deux remises simultanees du meme materiel ne passent pas
-    # toutes les deux, la seconde attend puis voit l'actif deja affecte.
-    ids = sorted(set(data.asset_ids))
-    locked = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(ids)).order_by(Asset.id).with_for_update()).all()}
-    assets = []
-    for aid in data.asset_ids:
-        asset = locked.get(aid)
-        if not asset:
-            raise HTTPException(404, f"Actif {aid} introuvable")
-        if asset.statut == AssetStatus.affecte:
-            raise HTTPException(409, f"Actif {aid} déjà affecté")
-        if asset.statut == AssetStatus.reforme:
-            raise HTTPException(409, f"Actif {aid} réformé : il ne peut pas être remis")
-        if asset.statut == AssetStatus.non_restitue:
-            etiq = asset.identifiant_interne if (scope.allows(asset.entite_id) and asset.identifiant_interne) else "selectionne"
-            raise HTTPException(409, f"Matériel {etiq} non restitué : il ne peut pas être remis")
-        assets.append(asset)
-
-    policy_id = None
-    if data.policy_id is not None:
-        chosen = session.get(Policy, data.policy_id)
-        if not chosen or chosen.statut != "active" or not chosen.fichier_ref:
-            raise HTTPException(400, "Charte inconnue ou archivée")
-        policy_id = chosen.id
-    elif not data.sans_charte:
-        applicable = resolve_policy(session, user.entite_id)  # entite, parents, puis charte globale
-        policy_id = applicable.id if applicable else None
-
-    assignment = Assignment(
-        user_id=data.user_id,
-        policy_id=policy_id,
-        cree_par=data.cree_par,
-        statut="en_cours",
-    )
-    session.add(assignment)
-    session.flush()  # pas de commit ici : les verrous des actifs sont gardes jusqu'au commit final
-
-    for asset in assets:
-        asset.statut = AssetStatus.affecte
-        asset.maj_le = datetime.utcnow()
-        session.add(asset)
-        session.add(AssignmentAsset(assignment_id=assignment.id, asset_id=asset.id))
-    settled = settle(session, data.besoin_ids, user.id, assignment.id, account.username)
+    """Remise a signer (regles communes avec l'API /v1 : remise_service) ; salarie dans la portee (404 sinon), pas sorti (409)."""
+    user = visible_user(session, scope, data.user_id)
+    try:
+        cree = remise_service.creer_remise(session, scope, user, data.asset_ids, data.besoin_ids, profil=account.role,
+                                           cree_par=data.cree_par, acteur=account.username, policy_id=data.policy_id,
+                                           sans_charte=data.sans_charte)
+    except Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
-    if settled:
-        audit(account.username, "besoins_soldes", target=str(assignment.id), detail=f"{settled} besoin(s)")
-    session.refresh(assignment)
-    return assignment
+    if cree.besoins_soldes:
+        audit(account.username, "besoins_soldes", target=str(cree.assignment.id), detail=f"{cree.besoins_soldes} besoin(s)")
+    session.refresh(cree.assignment)
+    return cree.assignment
 
 
 # --- Echange (renouvellement) : remise du nouveau materiel et restitution de l'ancien, en un seul document signe ---
@@ -430,11 +377,7 @@ def list_assignments(session: Session = Depends(get_session), user_id: int | Non
     if user_id is not None:
         stmt = stmt.where(Assignment.user_id == user_id)
     rows = session.exec(stmt).all()
-    signed: dict[int, datetime] = {}
-    if rows:
-        for sig in session.exec(select(Signature).where(Signature.assignment_id.in_([a.id for a in rows]))):
-            if (sig.audit_json or {}).get("type") != "restitution" and sig.horodatage:
-                signed[sig.assignment_id] = min(sig.horodatage, signed.get(sig.assignment_id, sig.horodatage))
+    signed = remise_service.dates_signature(session, [a.id for a in rows])
     retours: dict[int, list[dict]] = {}
     if rows:
         for r, asset in session.exec(select(EchangeRetour, Asset).join(Asset, Asset.id == EchangeRetour.asset_id)
@@ -450,12 +393,6 @@ def get_assignment(assignment_id: int, session: Session = Depends(get_session), 
     return visible_assignment(session, scope, assignment_id)
 
 
-def _already_signed(session: Session, assignment_id: int) -> bool:
-    """Une remise ne se signe qu'une fois (les restitutions partagent l'identifiant d'affectation)."""
-    sigs = session.exec(select(Signature).where(Signature.assignment_id == assignment_id)).all()
-    return any((s.audit_json or {}).get("type") != "restitution" for s in sigs)
-
-
 @router.get("/{assignment_id}/recap")
 def recap(assignment_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
           account: Account = Depends(get_current_account)):
@@ -468,7 +405,7 @@ def recap(assignment_id: int, session: Session = Depends(get_session), scope: Sc
     policy = session.get(Policy, assignment.policy_id) if assignment.policy_id else None
     return {
         "affectation_id": assignment.id,
-        "deja_signe": _already_signed(session, assignment_id),
+        "deja_signe": remise_service.deja_signee(session, assignment_id),
         "signature_obligatoire": HANDWRITTEN_REQUIRED,
         "salarie": {"prenom": user.prenom, "nom": user.nom, "matricule": user.matricule,
                     "service": user.service, "entite": entite.nom if entite else None},
@@ -497,7 +434,7 @@ def sign_assignment(
     assignment = visible_assignment(session, scope, assignment_id)
     # Verrou sur l'affectation : une seconde validation simultanee attend la fin de la premiere, puis recoit 409.
     session.exec(select(Assignment).where(Assignment.id == assignment_id).with_for_update()).first()
-    if _already_signed(session, assignment_id):
+    if remise_service.deja_signee(session, assignment_id):
         raise HTTPException(409, "Cette remise est déjà signée")
     try:
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
@@ -589,24 +526,10 @@ def get_document(assignment_id: int, type: str = Query("remise", pattern="^(remi
 
     Une affectation peut porter deux signatures (remise, puis restitution) : le choix est explicite et deterministe."""
     visible_assignment(session, scope, assignment_id)
-    sigs = session.exec(select(Signature).where(Signature.assignment_id == assignment_id).order_by(Signature.id)).all()
-
-    def kind(sig):
-        # Le type est dans le faisceau de preuves ; l'ancien nom de fichier (restitution_...) ne sert que de repli.
-        known = (sig.audit_json or {}).get("type")
-        if known in ("remise", "restitution", "echange"):
-            return known
-        name = (sig.ged_reference or "").rsplit("/", 1)[-1]
-        return "restitution" if name.startswith("restitution_") else "remise"
-
-    sig = next((x for x in sigs if kind(x) == type), None)
-    if not sig or not sig.ged_reference:
-        raise HTTPException(404, "Document scellé introuvable")
-    data = read_document(sig.ged_reference)
-    # Detection d'alteration du stockage : l'empreinte enregistree a la signature doit correspondre.
-    if sig.empreinte_doc and sha256_hex(data) != sig.empreinte_doc:
-        audit("systeme", "document_altere", target=sig.ged_reference, status=500)
-        raise HTTPException(500, "Intégrité du document non vérifiée (empreinte différente)")
+    try:
+        data, sig = remise_service.document_scelle(session, assignment_id, type)
+    except Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
     # Nom propose au telechargement : celui du fichier range (AAAA_MM_JJ_NOM_PRENOM_ACR_NNN.pdf), sinon l'ancien nom.
     stored = sig.ged_reference.rsplit("/", 1)[-1]
     filename = stored if re.fullmatch(r"[A-Za-z0-9_.\-]+\.pdf", stored) else f"{type}_{assignment_id}.pdf"

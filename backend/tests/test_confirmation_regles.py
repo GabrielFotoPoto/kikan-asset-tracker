@@ -135,7 +135,8 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
     assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}"),
                                    ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}"),
                                    ("POST", "/v1/besoins"), ("POST", "/v1/besoins/{besoin_id}/statut"),
-                                   ("POST", "/v1/users/{id_externe}/depart"), ("POST", "/v1/users/{id_externe}/depart/cloture")}
+                                   ("POST", "/v1/users/{id_externe}/depart"), ("POST", "/v1/users/{id_externe}/depart/cloture"),
+                                   ("POST", "/v1/remises"), ("POST", "/v1/remises/{remise_id}/non-restitution")}
     assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
 
 
@@ -181,7 +182,7 @@ def test_chaque_operation_a_un_libelle():
             assert r.operation_de(genre, resultat) in r.OPERATIONS
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
                                  "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer",
-                                 "clotures.depart"}
+                                 "clotures.depart", "remises.creer", "non_restitutions.constater"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
@@ -628,4 +629,67 @@ def test_la_situation_de_depart_entre_dans_l_empreinte():
     a = r.empreinte("departs.declarer", "E1", {"id_externe": "E1", "statut_precedent": "actif", "date_sortie": "2026-12-31"}, "1.10.0")
     b = r.empreinte("departs.declarer", "E1", {"id_externe": "E1", "statut_precedent": "en_depart", "date_sortie": "2026-12-31"},
                     "1.10.0")
+    assert a != b
+
+
+# --- Lot 0d-4 : remise et non-restitution ---
+
+def test_remises_ecriture_pour_l_informatique_seulement_lectures_pour_rh():
+    droits = "remises_lecture,remises_ecriture,documents_lecture"
+    assert r.droits_effectifs(droits, "informatique", "informatique") == {"remises_lecture", "remises_ecriture",
+                                                                         "documents_lecture"}
+    assert r.droits_effectifs(droits, "rh", "rh") == {"remises_lecture", "documents_lecture"}
+    assert r.droits_effectifs(droits, "lecture", "rh,lecture") == frozenset()
+
+
+def test_remise_et_non_restitution_confirmables_sous_remises_ecriture():
+    assert r.CONFIRMABLES[("POST", "/v1/remises")] == "remises"
+    assert r.CONFIRMABLES[("POST", "/v1/remises/{remise_id}/non-restitution")] == "non_restitutions"
+    assert r.DROIT_ECRITURE["remises"] == r.DROIT_ECRITURE["non_restitutions"] == "remises_ecriture"
+    assert not any("/document" in chemin for _, chemin in r.CONFIRMABLES)
+
+
+def test_operations_cibles_et_audit_de_la_remise():
+    assert r.operation_de("remises", "cree") == "remises.creer"
+    assert r.operation_de("non_restitutions", "modifie") == "non_restitutions.constater"
+    assert r.cible_de("remises", {"id_externe": "R1"}) == "R1"
+    assert r.cible_de("non_restitutions", {"remise_id": 42}) == "remises/42"
+    assert r.action_clic("remises") == "api_remise" and r.action_clic("non_restitutions") == "api_non_restitution"
+
+
+def test_remise_et_constat_ont_chacun_leur_espace_de_cibles():
+    # Un id_externe "remises/42" ne remplace pas le constat en attente sur la remise 42, ni une fiche ou un depart.
+    assert r.cible_de("remises", {"id_externe": "remises/42"}) == r.cible_de("non_restitutions", {"remise_id": 42})
+    assert not r.meme_espace("remises", "non_restitutions")
+    for autre in ("users", "assets", "besoins", "statuts", "departs", "clotures"):
+        assert not r.meme_espace("remises", autre) and not r.meme_espace("non_restitutions", autre)
+
+
+def test_entite_d_une_remise_fournie_par_la_route():
+    assert set(r.GENRES_ENTITE_DU_SALARIE) == {"besoins", "statuts", "remises", "non_restitutions"}
+
+
+def test_carte_d_une_remise_nomme_le_salarie_le_materiel_et_les_besoins():
+    contenu = {"id_externe": "R1", "salarie_id_externe": "E1", "materiel_ids": [12, 13], "besoin_ids": [], "charte_jointe": True}
+    contexte = {"salarie": "Lea FICTIF", "materiel": "12 : portable", "besoins": None}
+    lignes = r.recapitulatif("remises.creer", contenu, contexte=contexte)
+    assert [l["champ"] for l in lignes[:3]] == ["salarie", "materiel", "besoins"]
+    valeurs = {l["champ"]: l["valeur"] for l in lignes}
+    assert valeurs["materiel_ids"] == "12, 13" and valeurs["besoin_ids"] is None and valeurs["charte_jointe"] == "oui"
+    sans_contexte = r.recapitulatif("remises.creer", contenu)
+    assert [l["champ"] for l in sans_contexte] == [c for c, _ in r.CHAMPS["remises"]]
+
+
+def test_carte_d_un_constat_annonce_la_cloture_du_depart():
+    contenu = {"remise_id": 42, "materiel_ids": [12], "motif": "perte", "statut_salarie_precedent": "en_depart",
+               "cloture_du_depart": False}
+    lignes = r.recapitulatif("non_restitutions.constater", contenu, contexte={"salarie": None, "materiel": None})
+    assert [l["champ"] for l in lignes[:2]] == ["salarie", "materiel"]
+    assert {l["champ"]: l["valeur"] for l in lignes}["cloture_du_depart"] == "non"
+
+
+def test_la_cloture_annoncee_entre_dans_l_empreinte():
+    base = {"remise_id": 42, "materiel_ids": [12], "motif": "perte", "statut_salarie_precedent": "en_depart"}
+    a = r.empreinte("non_restitutions.constater", "remises/42", {**base, "cloture_du_depart": False}, "1.11.0")
+    b = r.empreinte("non_restitutions.constater", "remises/42", {**base, "cloture_du_depart": True}, "1.11.0")
     assert a != b

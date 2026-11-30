@@ -90,6 +90,14 @@ REGLES_LLM = (
     "signee dans Kikan par le salarie, jamais par l'API ; la derniere restitution cloture le depart. Cloture sans materiel : "
     "`POST /v1/users/{id_externe}/depart/cloture` (droit depart_ecriture), le salarie passe sorti sans retour : jeton assistant "
     "seulement (validation humaine), un jeton outil recoit 403 ; materiel encore affecte ou salarie pas en depart = 409.",
+    "Remises : `GET /v1/remises` (droit remises_lecture ; filtres `salarie_id_externe`, `materiel_id` = detenteur d'un materiel, "
+    "`statut`) et `GET /v1/remises/{id}` (`id` Kikan) : materiel et son `etat` (detenu, rendu, non_restitue), `signee`, "
+    "`besoins_soldes`, `documents`. PDF scelle : `GET /v1/remises/{id}/document?type=remise|restitution|echange` (droit "
+    "documents_lecture, distinct). Creer une remise a signer : `POST /v1/remises` (droit remises_ecriture, `id_externe` = cle, "
+    "`salarie_id_externe`, `materiel_ids` et `besoin_ids` Kikan) ; constat definitif : `POST /v1/remises/{id}/non-restitution` "
+    "(`materiel_ids`, `motif`, salarie en depart ; peut cloturer le depart). Ces deux ecritures : informatique seulement, "
+    "jeton assistant sous validation humaine ; un jeton outil recoit 403. La signature et la restitution signee se font dans "
+    "Kikan, jamais par l'API.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
@@ -115,8 +123,9 @@ REGLES_LLM = (
     "cette personne, relue seulement par elle, 10 en attente au plus (429).",
     "Confirmation humaine (jeton assistant) : aucune ecriture directe (403 `confirmation_requise`), ni lot, ni ticket. "
     "`PUT /v1/users/{id_externe}`, `PATCH /v1/users/{id_externe}`, `PUT /v1/assets/{id_externe}`, `POST /v1/arrivees`, "
-    "`POST /v1/besoins`, `POST /v1/besoins/{id}/statut`, `POST /v1/users/{id_externe}/depart` ou "
-    "`POST /v1/users/{id_externe}/depart/cloture` avec `?dry_run=true` renvoie `confirmation` "
+    "`POST /v1/besoins`, `POST /v1/besoins/{id}/statut`, `POST /v1/users/{id_externe}/depart`, "
+    "`POST /v1/users/{id_externe}/depart/cloture`, `POST /v1/remises` ou `POST /v1/remises/{id}/non-restitution` avec "
+    "`?dry_run=true` renvoie `confirmation` "
     "(`id`, `empreinte`, `expire_le` 5 min, `recapitulatif`) ; dire a la personne de valider la carte dans Kikan, puis relire "
     "`GET /v1/confirmations/{id}` : `validee` (avec `reference`), `refusee`, `expiree` ou `annulee` (`motif`). Corriger = "
     "simuler a nouveau (l'ancienne est annulee). Un jeton ne valide jamais ; reprise = relire le statut, jamais reecrire. "

@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 159
+seuil_a_couvrir: 153
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "0d-4": "Remise et restitution hors signature : remises, document, non-restitution."
   "0d-5": "Acces applicatifs et report d'echeance."
   "1a-referentiels-et-parametrage": "Referentiels et catalogues en ecriture, couts, parametres des tickets, modele PDF, habillage, chartes."
   "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
@@ -122,19 +121,24 @@ routes:
 
   # ---- Remises, restitutions et echanges (assignments.py, lifecycle.py, parcours.py) ----
   "GET /assignments":
-    a_couvrir: {lot: "0d-4"}
+    v1: "GET /v1/remises"
+    note: "Droit remises_lecture ; filtres salarie_id_externe, materiel_id et statut ; sans nom du salarié."
   "POST /assignments":
-    a_couvrir: {lot: "0d-4"}
+    v1: "POST /v1/remises"
+    note: "Remise à signer (droit remises_ecriture), mêmes règles que l'écran (remise_service) : informatique seulement, jeton assistant sous confirmation prouvée ; un jeton outil reçoit 403. La signature reste humaine (exclusion signature-humaine)."
   "GET /assignments/{assignment_id}":
-    a_couvrir: {lot: "0d-4"}
+    v1: "GET /v1/remises/{remise_id}"
+    note: "Droit remises_lecture."
   "GET /assignments/{assignment_id}/document":
-    a_couvrir: {lot: "0d-4"}
+    v1: "GET /v1/remises/{remise_id}/document"
+    note: "PDF scellé : droit documents_lecture, distinct de la lecture des remises ; chaque lecture est tracée."
   "GET /assignments/detenteur/{asset_id}":
-    a_couvrir: {lot: "0d-4"}
+    v1: "GET /v1/remises"
+    note: "Filtre materiel_id : la remise qui porte ce matériel à l'état detenu donne son détenteur (salarie_id_externe)."
   "GET /assignments/{assignment_id}/recap":
     exclusion:
       categorie: signature-humaine
-      motif: "Récapitulatif affiché au salarié sur la tablette juste avant sa signature ; la remise elle-même se lit par GET /assignments/{assignment_id} (0d-4)."
+      motif: "Récapitulatif affiché au salarié sur la tablette juste avant sa signature ; la remise elle-même se lit par GET /v1/remises/{remise_id} (0d-4)."
   "POST /assignments/{assignment_id}/sign":
     exclusion:
       categorie: signature-humaine
@@ -156,7 +160,8 @@ routes:
       categorie: signature-humaine
       motif: "Restitution signée par le salarié, témoin = compte connecté : valeur de preuve, geste humain non délégable."
   "POST /lifecycle/non-restitue":
-    a_couvrir: {lot: "0d-4"}
+    v1: "POST /v1/remises/{remise_id}/non-restitution"
+    note: "Constat définitif (droit remises_ecriture), mêmes règles que l'écran (remise_service) : informatique seulement, jeton assistant sous confirmation prouvée ; un jeton outil reçoit 403."
   "POST /lifecycle/depart/{user_id}":
     v1: "POST /v1/users/{id_externe}/depart"
     note: "Droit depart_ecriture ; même règle que l'écran (depart_regles) : un salarié sorti ne repart pas (409)."

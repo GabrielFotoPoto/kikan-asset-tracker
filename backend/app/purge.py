@@ -167,6 +167,9 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
                 session.delete(link)
             for retour in session.exec(select(EchangeRetour).where(EchangeRetour.assignment_id == assignment.id)).all():
                 session.delete(retour)
+            for lien in session.exec(select(ExternalLink).where(ExternalLink.objet == "remise",
+                                                                ExternalLink.kikan_id == assignment.id)).all():
+                session.delete(lien)  # identifiant externe donne par l'API /v1 (remise_api.OBJET) : ne survit pas a la remise
             # Sans relation declaree entre les modeles, l'ordre des suppressions n'est pas garanti : enfants d'abord.
             session.flush()
             session.delete(assignment)

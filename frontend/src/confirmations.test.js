@@ -39,6 +39,8 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("statuts.besoin"), "Valider et changer le statut");
     assert.equal(libelleBouton("departs.declarer"), "Valider et déclarer le départ");
     assert.equal(libelleBouton("clotures.depart"), "Valider et clôturer le départ");
+    assert.equal(libelleBouton("remises.creer"), "Valider et créer la remise");
+    assert.equal(libelleBouton("non_restitutions.constater"), "Valider et constater la non-restitution");
     assert.equal(libelleBouton("inconnue"), "Valider et enregistrer");
   });
 });
@@ -147,6 +149,10 @@ describe("recu", () => {
     assert.equal(texteRecu("departs.declarer", "modifie", "418"), "Départ modifié : référence Kikan 418.");
     assert.equal(texteRecu("clotures.depart", "modifie", "418"), "Départ modifié : référence Kikan 418.");
     assert.deepEqual(lienReference("clotures.depart", "418"), { to: "/depart/418", texte: "Ouvrir le parcours de départ" });
+    assert.equal(texteRecu("remises.creer", "cree", "77"), "Remise créée : référence Kikan 77.");
+    assert.equal(texteRecu("non_restitutions.constater", "modifie", "77"), "Non-restitution constatée : référence Kikan 77.");
+    assert.deepEqual(lienReference("remises.creer", "77"), { to: "/remises", texte: "Ouvrir la page Remises" });
+    assert.deepEqual(lienReference("non_restitutions.constater", "77"), { to: "/remises", texte: "Ouvrir la page Remises" });
   });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");

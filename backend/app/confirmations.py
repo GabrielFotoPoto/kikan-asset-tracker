@@ -34,13 +34,14 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, integration, mailer, postes
+from . import (arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, integration, mailer, postes,
+               remise_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
-from .models import (Account, ApiDelegation, ApiToken, Asset, AssetType, Besoin, Confirmation, Entite, RevokedToken, Service,
-                     User, utcnow)
+from .models import (Account, ApiDelegation, ApiToken, Asset, AssetType, Assignment, Besoin, Confirmation, Entite, RevokedToken,
+                     Service, User, utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -59,9 +60,9 @@ MESSAGES = {
     "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
 }
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin", "statuts": "besoin",
-         "departs": "user", "clotures": "user"}
+         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
-          "departs": User, "clotures": User}
+          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -249,7 +250,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "assets": {"id_externe": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
                      "identifiant_interne": 100, "notes": 500, "entite_code": 100},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
-          "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100}}
+          "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
+          "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -354,7 +356,7 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     meme cible, meme delegation, meme espace de cibles regles.ESPACE_CIBLE) remplace la precedente, quelle que soit la route :
     un PUT et un PATCH de la meme fiche ne s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
     le meme. etat_attendu : situation vue a la simulation, revue au clic sous verrou (sinon 409 situation_modifiee).
-    entite_id : besoins seulement, entite du salarie (un besoin n'a pas d'entite propre).
+    entite_id : besoins et remises seulement, entite du salarie (ni un besoin ni une remise n'a d'entite propre).
     401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
     maintenant = utcnow()
     if etat_attendu is not None:
@@ -382,7 +384,8 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     conf = Confirmation(
         id=secrets.token_hex(16), token_id=token.id, delegation_id=delegation.id, account_id=account.id, jti=delegation.jti,
         operation=operation, cible=cible,
-        entite_id=entite_id if genre in regles.GENRES_BESOIN else entite_de(session, genre, contenu, objet_id), contenu=contenu,
+        entite_id=entite_id if genre in regles.GENRES_ENTITE_DU_SALARIE else entite_de(session, genre, contenu, objet_id),
+        contenu=contenu,
         empreinte=regles.empreinte(operation, cible, contenu, version_contrat), version_contrat=version_contrat,
         resultat=resultat_simule, objet_id=objet_id, cree_le=maintenant, expire_le=maintenant + regles.DUREE_CONFIRMATION)
     session.add(conf)
@@ -469,15 +472,44 @@ def _pris(session: Session, conf: Confirmation, avant: dict | None) -> dict[str,
             if integration.identifiant_pris(session, "email", email, sauf=conf.objet_id) else {})
 
 
+def _materiel_lu(session: Session, genre: str, contenu: dict, portee) -> str | None:
+    """Materiel designe par ses numeros, decrit pour la personne (type, marque, modele, identifiant) : une remise ne vise que
+    du materiel de son perimetre ; un constat vise du materiel detenu par un salarie de son perimetre, quelle que soit
+    l'entite du materiel (comme le materiel detenu)."""
+    lignes = []
+    for asset_id in contenu.get("materiel_ids") or []:
+        asset = session.get(Asset, asset_id)
+        if asset is None or (genre == "remises" and not portee.allows(asset.entite_id)):
+            lignes.append(f"{asset_id} : introuvable")
+            continue
+        nom = " ".join(v for v in (asset.type, asset.marque, asset.modele) if v)
+        lignes.append(f"{asset_id} : {nom} ({asset.identifiant_interne or asset.numero_serie or 'sans identifiant'})")
+    return " ; ".join(lignes) or None
+
+
+def _besoins_lus(session: Session, contenu: dict, user: User) -> str | None:
+    lignes = []
+    for besoin_id in contenu.get("besoin_ids") or []:
+        besoin = session.get(Besoin, besoin_id)
+        lignes.append(f"{besoin_id} : " + (regles.ligne_besoin({
+            "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite, "date_souhaitee": besoin.date_souhaitee,
+            "commentaire": besoin.commentaire}) if besoin is not None and besoin.user_id == user.id else "introuvable"))
+    return " ; ".join(lignes) or None
+
+
 def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
-    """Carte d'un besoin ou d'un depart : le salarie (et, pour un statut de besoin, le besoin vise), relus dans le perimetre
-    du compte ; salarie null hors perimetre ou introuvable (le clic sera refuse). None pour les autres operations."""
+    """Carte d'un besoin, d'un depart ou d'une remise : le salarie (et, selon l'operation, le besoin vise, le materiel, les
+    besoins soldes), relus dans le perimetre du compte ; salarie null hors perimetre ou introuvable (le clic sera refuse).
+    None pour les autres operations."""
     genre = regles.genre_de(conf.operation)
     if genre not in regles.GENRES_CONTEXTE:
         return None
     besoin = session.get(Besoin, conf.objet_id) if genre == "statuts" and conf.objet_id else None
     if genre in regles.GENRES_DEPART:   # la fiche que la simulation a designee (un lien refait depuis : clic refuse)
         user = session.get(User, conf.objet_id) if conf.objet_id else None
+    elif genre == "non_restitutions":   # le salarie de la remise visee
+        remise = session.get(Assignment, conf.objet_id) if conf.objet_id else None
+        user = session.get(User, remise.user_id) if remise else None
     elif genre == "statuts":
         user = session.get(User, besoin.user_id) if besoin else None
     else:
@@ -487,6 +519,9 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     if user is None or not compute_scope(session, account).allows(user.entite_id):
         return {"salarie": None}
     contexte = {"salarie": f"{user.prenom} {user.nom}"}
+    if genre in regles.GENRES_REMISE:
+        contexte["materiel"] = _materiel_lu(session, genre, conf.contenu or {}, compute_scope(session, account))
+        contexte["besoins"] = _besoins_lus(session, conf.contenu or {}, user)
     if besoin is not None:
         contexte.update(besoin=regles.ligne_besoin({
             "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
@@ -568,9 +603,11 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
 
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
-    changement de statut de besoin, un depart et sa cloture suivent les regles du role de la personne, relu au moment du clic."""
+    changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution suivent les regles du
+    role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
-    from .routers.api_v1 import ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, StatutBesoinIn, UserIn
+    from .routers.api_v1 import (ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, NonRestitutionIn, RemiseIn,
+                                 StatutBesoinIn, UserIn)
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     contenu.pop(ETAT_ATTENDU, None)
@@ -587,6 +624,12 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         return depart_api.declarer_depart(session, systeme, portee, contenu["id_externe"], date_sortie, profil=_role(account))
     if genre == "clotures":
         return depart_api.cloturer_depart(session, systeme, portee, contenu["id_externe"], profil=_role(account))
+    if genre == "remises":
+        item = RemiseIn.model_validate({c: contenu.get(c) for c in RemiseIn.model_fields}).model_dump()
+        return remise_api.creer_remise(session, systeme, portee, item, profil=_role(account), acteur=acteur)
+    if genre == "non_restitutions":
+        item = NonRestitutionIn.model_validate({c: contenu.get(c) for c in NonRestitutionIn.model_fields}).model_dump()
+        return remise_api.constater(session, portee, int(contenu["remise_id"]), item, profil=_role(account))
     if genre == "arrivees":
         item = ArriveeIn.model_validate(contenu).model_dump()
         return arrivees.creer_arrivee(session, systeme, portee, item, strict=True, acteur=f"api:{token.nom}")
