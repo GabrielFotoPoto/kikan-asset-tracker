@@ -26,7 +26,6 @@ de la fiche avant correction), memorisee par la confirmation et comparee au clic
 """
 from datetime import date
 
-from sqlalchemy import func
 from sqlmodel import Session, select
 
 from . import besoins_service, integration, postes
@@ -120,13 +119,7 @@ def _poste(session: Session, valeur: str | None, strict: bool, actuel: str | Non
 
 def _deja_pris(session: Session, champ: str, valeur: str | None, sauf: int | None = None) -> None:
     """Unicite du matricule et de l'e-mail dans tout Kikan : meme message que la fiche soit dans le perimetre ou non."""
-    if not valeur:
-        return
-    colonne = User.matricule if champ == "matricule" else User.email
-    stmt = select(User.id).where(func.lower(colonne) == valeur.lower())
-    if sauf is not None:
-        stmt = stmt.where(User.id != sauf)
-    if session.exec(stmt).first() is not None:
+    if integration.identifiant_pris(session, champ, valeur, sauf=sauf):
         raise Refus(409, integration.DEJA_UTILISE[champ])
 
 
@@ -171,7 +164,7 @@ def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, s
     acronyme = _acronyme(item.get("acronyme"), prenom, nom)
     besoins = item.get("besoins") or []
     _valider_besoins(session, besoins)
-    integration.verrouiller_identifiants(session, matricule, email)
+    integration.verrouiller_identifiants(session, [{"email": email, "matricule": matricule}])
     _deja_pris(session, "matricule", matricule)
     _deja_pris(session, "email", email)
     homonyme, _ = integration.match_user(session, {"nom": nom, "prenom": prenom}, scope=scope)   # hors perimetre : ignore
@@ -249,7 +242,7 @@ def corriger_salarie(session: Session, systeme: str, scope: Scope, ext: str, cha
     """Correction explicite : chaque champ envoye remplace la valeur de la fiche (null efface un champ facultatif) ; un champ
     absent n'est pas touche. Le statut ne passe qu'entre prevu et actif. Retourne les noms des champs changes (jamais les
     valeurs : donnees personnelles) et la situation de la fiche avant correction, lue sous verrou."""
-    integration.verrouiller_identifiants(session, champs.get("matricule"), champs.get("email"))   # avant le verrou de ligne
+    integration.verrouiller_identifiants(session, [champs])   # avant le verrou de ligne
     user = salarie_lie(session, systeme, scope, ext, verrou=True)
     etat = etat_fiche(user)
     valeurs, ignores = _nouvelles_valeurs(session, scope, user, champs, strict)

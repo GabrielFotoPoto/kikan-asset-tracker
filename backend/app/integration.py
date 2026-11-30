@@ -49,22 +49,60 @@ def clean(value, limit: int = 200) -> str | None:
 
 
 # Verrous consultatifs d'unicite d'un salarie (forme a deux entiers : espace distinct des verrous a une cle de db.py et
-# reminders.py). Premiere valeur : le champ ; seconde : hashtext de la valeur en minuscules (une collision ne fait qu'attendre).
-VERROUS_UNICITE = (("matricule", 276001), ("email", 276002))
+# reminders.py). Premiere valeur : la classe du champ ; seconde : hashtext de la valeur en minuscules (une collision ne fait
+# qu'attendre). Ordre de prise : e-mail, puis matricule ; dans chaque champ, par cle croissante.
+VERROUS_UNICITE = (("email", 276002, 200), ("matricule", 276001, 50))   # champ, classe, longueur ecrite (clean)
+# Pris en partage par chaque ecriture, en exclusif par un gros lot : un verrou par valeur d'un import de 20 000 lignes
+# epuiserait la table des verrous de PostgreSQL (max_locks_per_transaction), un gros lot passe donc seul.
+VERROU_DES_LOTS = 276000
+MAX_VERROUS_PAR_VALEUR = 256   # 2 x MAX_BATCH de /v1 : un lot /v1 garde toujours ses verrous par valeur
 
 
-def verrouiller_identifiants(session: Session, matricule: str | None, email: str | None) -> None:
-    """A prendre AVANT de verifier qu'un matricule ou un e-mail est libre puis de l'ecrire : deux ecritures simultanees de la
-    meme valeur passent l'une apres l'autre et la seconde voit la premiere (l'e-mail n'a pas d'index unique en base : des
-    doublons anciens peuvent exister). Verrou de transaction, libere au commit ou a l'annulation (simulation comprise).
-    Toujours dans le meme ordre (matricule, puis e-mail) et avant tout verrou de ligne de salarie : pas d'interblocage.
-    Une seule ecriture de salarie par transaction : un lot (upsert_user en boucle) qui verrouillerait au fil de ses elements
-    pourrait s'interbloquer avec un autre lot ; il lui faudrait tout verrouiller d'abord, dans un ordre trie."""
-    valeurs = {"matricule": clean(matricule, 50), "email": clean(email)}
-    for champ, classe in VERROUS_UNICITE:
-        if valeurs[champ]:
-            session.execute(text("SELECT pg_advisory_xact_lock(:classe, hashtext(lower(:valeur)))"),
-                            {"classe": classe, "valeur": valeurs[champ]})
+def identifiants_a_verrouiller(salaries) -> list[tuple[int, int, str]]:
+    """(rang du champ, classe, valeur) distincts des e-mails et matricules non vides, nettoyes comme a l'ecriture."""
+    cles = set()
+    for salarie in salaries:
+        for rang, (champ, classe, longueur) in enumerate(VERROUS_UNICITE):
+            valeur = clean(salarie.get(champ), longueur)
+            if valeur:
+                cles.add((rang, classe, valeur))
+    return sorted(cles)
+
+
+def verrouiller_identifiants(session: Session, salaries) -> None:
+    """Seul verrou d'unicite des salaries, pour toute ecriture d'un e-mail ou d'un matricule (ecran, imports CSV et GLPI, /v1,
+    clic de confirmation) : `salaries` est la liste des elements a ecrire (dictionnaires, cles "email" et "matricule").
+
+    A prendre AVANT de verifier qu'une valeur est libre puis de l'ecrire, une seule fois par transaction, pour TOUT le lot, et
+    avant tout verrou de ligne de salarie : deux ecritures simultanees de la meme valeur passent l'une apres l'autre et la seconde
+    voit la premiere (l'e-mail n'a pas d'index unique en base : des doublons anciens peuvent exister). Les cles sont prises dans
+    un ordre total (champ, puis cle calculee par la base) : deux lots qui partagent des valeurs ne s'interbloquent pas. Verrou
+    de transaction, libere au commit ou a l'annulation (simulation comprise)."""
+    cles = identifiants_a_verrouiller(salaries)
+    if not cles:
+        return
+    if len(cles) > MAX_VERROUS_PAR_VALEUR:
+        session.execute(text("SELECT pg_advisory_xact_lock(:classe, 0)"), {"classe": VERROU_DES_LOTS})
+        return
+    session.execute(text("SELECT pg_advisory_xact_lock_shared(:classe, 0)"), {"classe": VERROU_DES_LOTS})
+    rangs, classes, valeurs = zip(*cles)
+    ordre = session.execute(text(
+        "SELECT DISTINCT r, c, hashtext(lower(v)) AS h"
+        " FROM unnest(CAST(:rangs AS int[]), CAST(:classes AS int[]), CAST(:valeurs AS text[])) AS t(r, c, v) ORDER BY r, h"),
+        {"rangs": list(rangs), "classes": list(classes), "valeurs": list(valeurs)}).all()
+    for _, classe, cle in ordre:
+        session.execute(text("SELECT pg_advisory_xact_lock(:classe, :cle)"), {"classe": classe, "cle": cle})
+
+
+def identifiant_pris(session: Session, champ: str, valeur: str | None, sauf: int | None = None) -> bool:
+    """Un autre salarie porte deja cet e-mail ou ce matricule (sans tenir compte de la casse). Sous verrouiller_identifiants."""
+    if not valeur:
+        return False
+    colonne = User.matricule if champ == "matricule" else User.email
+    stmt = select(User.id).where(func.lower(colonne) == valeur.lower())
+    if sauf is not None:
+        stmt = stmt.where(User.id != sauf)
+    return session.exec(stmt).first() is not None
 
 
 def _fp(values: dict) -> str:
@@ -253,6 +291,9 @@ def _fill_user(session: Session, user: User, item: dict, entite_id: int | None,
             continue
         current = getattr(user, f)
         if current in (None, ""):
+            if f == "email" and identifiant_pris(session, f, v, sauf=user.id):   # jamais un doublon : laisse vide, signale
+                ignored.append(f)
+                continue
             setattr(user, f, v)
             filled.append(f)
         elif str(current).lower() != str(v).lower():
@@ -271,7 +312,8 @@ def _fill_user(session: Session, user: User, item: dict, entite_id: int | None,
 
 def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, create: bool = True, link_by_name: bool = False,
                 strict: bool = False) -> dict:
-    """Cree ou lie un salarie ; ne complete que les champs vides d'une fiche existante (jamais d'ecrasement).
+    """Cree ou lie un salarie ; ne complete que les champs vides d'une fiche existante (jamais d'ecrasement, ni d'un e-mail deja
+    porte par une autre fiche). L'appelant prend verrouiller_identifiants pour tout son lot avant le premier appel.
 
     strict (jeton en mode strict) : un service renseigne qui n'est pas un service actif est refuse, la liste ne change pas.
     code_poste (liste fermee, lot 0b-2) : code, libelle ou alias (autre nom, ancien code) d'un poste actif, enregistre sous son code. Inconnu ou

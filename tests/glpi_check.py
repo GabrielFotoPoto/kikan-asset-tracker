@@ -41,6 +41,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, "/app")
 
+
+def doublon_ancien(user_id, email):
+    """E-mail deja porte par une autre fiche, ecrit directement en base : l'application refuse desormais ce doublon, qui peut
+    exister dans des donnees anciennes (voir SECURITY.md)."""
+    from sqlmodel import Session as _S
+    from app.db import engine as _e
+    from app.models import User as _U
+    with _S(_e) as ses:
+        fiche = ses.get(_U, user_id)
+        fiche.email = email
+        ses.add(fiche)
+        ses.commit()
+
+
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
@@ -666,7 +680,8 @@ byu2 = {u["id"]: u for u in ex2["salaries"]}
 show("apres l'export : deja lie", byu2[du["id"]]["etat_export"] == "deja_lie" and not byu2[du["id"]]["a_traiter"], byu2[du["id"]])
 
 print("== Conflits de liaison ==")
-s, dup = j("POST", "/users", {"matricule": "ZZ-GL-4", "nom": "DoublonZZ", "prenom": "ZZDup", "email": "chloe.zz@exemple.test", "entite_id": EA})
+s, dup = j("POST", "/users", {"matricule": "ZZ-GL-4", "nom": "DoublonZZ", "prenom": "ZZDup", "entite_id": EA})
+doublon_ancien(dup["id"], "chloe.zz@exemple.test")
 s, ex3 = j("POST", "/glpi/export/apercu")
 show("utilisateur GLPI deja lie a une autre fiche Kikan : conflit propose", {u["id"]: u for u in ex3["salaries"]}[dup["id"]]["etat_export"] == "conflit")
 s, r = j("POST", "/glpi/export/appliquer", {"user_ids": [dup["id"]]})
