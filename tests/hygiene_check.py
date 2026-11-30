@@ -25,6 +25,7 @@
 - en-tete de licence GPLv3 dans le code (backend, frontend, tests, outil de sauvegarde, scripts) ;
 - aucun secret ni fichier sensible versionne (.env, cles privees, jetons) ;
 - tout le code Python compile ; les fichiers YAML et JSON sont valides.
+- les garde-fous de scripts/update.sh et tests/run_all.sh (copies jouees avec un faux docker, secrets fictifs).
 Code de sortie 1 si un controle echoue.
 """
 import ast
@@ -208,6 +209,56 @@ if (ROOT / "scripts/update.sh").is_file():
         show("update.sh : sauvegarde prealable avec verification status et sha256",
              r_bkp.returncode == 0 and "Sauvegarde verifiee" in r_bkp.stdout,
              f"rc={r_bkp.returncode} err={r_bkp.stderr.strip()[:120]}")
+if (ROOT / "tests/run_all.sh").is_file():
+    # Garde-fous de tests/run_all.sh, joues sur une copie avec un faux docker (aucune pile reelle touchee) et des secrets fictifs.
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmpd:
+        (Path(tmpd) / "tests").mkdir()
+        shutil.copy(ROOT / "tests/run_all.sh", Path(tmpd) / "tests/run_all.sh")
+        bin_d = Path(tmpd) / "bin"
+        bin_d.mkdir()
+        log_p = Path(tmpd) / "docker.log"
+        (bin_d / "docker").write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "$1 pg=${POSTGRES_PASSWORD:+present}" >> "$FAUX_DOCKER_LOG"\n'
+            'if [ "$1" = inspect ] && [ -n "${FAUX_DB_PW:-}" ]; then echo "POSTGRES_PASSWORD=$FAUX_DB_PW"; fi\n'
+            'exit 0\n', encoding="utf-8")
+        (bin_d / "curl").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        for f in bin_d.iterdir():
+            f.chmod(0o755)
+        base_env = {k: v for k, v in os.environ.items()
+                    if k not in ("KIKAN_TEST_PREFIX", "POSTGRES_PASSWORD", "KIKAN_ADMIN_PASSWORD", "FAUX_DB_PW")}
+        base_env.update(PATH=f"{bin_d}{os.pathsep}{os.environ.get('PATH', '')}", FAUX_DOCKER_LOG=str(log_p))
+        env_p = Path(tmpd) / ".env"
+
+        def _run_all(*args, **extra):
+            log_p.write_text("", encoding="utf-8")
+            r = subprocess.run(["bash", str(Path(tmpd) / "tests/run_all.sh"), *args], cwd=tmpd,
+                               env={**base_env, **extra}, capture_output=True, text=True, timeout=120)
+            return r, log_p.read_text(encoding="utf-8")
+
+        r1, log1 = _run_all(POSTGRES_PASSWORD="pg-fictif-session", KIKAN_ADMIN_PASSWORD="adm-fictif")
+        show("run_all.sh : sans .env ni KIKAN_TEST_PREFIX, arret avant tout appel a docker",
+             r1.returncode != 0 and "KIKAN_TEST_PREFIX" in r1.stderr and ".env" in r1.stderr and log1 == ""
+             and "pg-fictif" not in r1.stdout + r1.stderr, f"rc={r1.returncode} docker={log1.split()} err={r1.stderr.strip()[:160]}")
+
+        env_p.write_text("POSTGRES_PASSWORD=pg-fictif-env\nKIKAN_ADMIN_PASSWORD=adm-fictif\n", encoding="utf-8")
+        r2, log2 = _run_all("security_check", FAUX_DB_PW="pg-fictif-volume")
+        show("run_all.sh : base existante creee avec un autre mot de passe, arret sans recreer la pile",
+             r2.returncode != 0 and "autre mot de passe" in r2.stderr and "compose" not in log2
+             and "pg-fictif" not in r2.stdout + r2.stderr, f"rc={r2.returncode} docker={log2.split()} err={r2.stderr.strip()[:160]}")
+
+        r3, log3 = _run_all("security_check", FAUX_DB_PW="pg-fictif-env", POSTGRES_PASSWORD="pg-fictif-session")
+        show("run_all.sh : avec un .env, le mot de passe de la session ne passe pas a docker compose",
+             "compose pg=" in log3 and "pg=present" not in log3 and "autre mot de passe" not in r3.stderr,
+             f"rc={r3.returncode} docker={log3.split()[:6]}")
+
+        env_p.unlink()
+        r4, log4 = _run_all("security_check", KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                            KIKAN_ADMIN_PASSWORD="adm-fictif")
+        show("run_all.sh : sans .env mais avec KIKAN_TEST_PREFIX, la pile separee demarre",
+             "compose pg=present" in log4 and "ARRET" not in r4.stderr, f"rc={r4.returncode} err={r4.stderr.strip()[:160]}")
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):
