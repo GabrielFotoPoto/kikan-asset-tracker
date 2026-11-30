@@ -137,10 +137,9 @@ relecture humaine ; la CI rejoue en revanche les parcours à chaque demande de f
 ### Limites connues (non masquées)
 
 - **Première tranche** : 38 vues sur 81 (guide utilisateur et pages simples du README). Restent manuelles, car elles demandent
-  un état particulier : portail salarié (`tickets-portail-*`), signature en cours (`guide-signature`, `interface-signature-tablette`),
-  échange (`echange-*`), création de ticket avec matériel, besoins vus par une RH (`besoins-saisie-rh`, `rh-perimetre-limite`,
+  un état particulier : portail salarié (`tickets-portail-*`), échange (`echange-*`), création de ticket avec matériel, besoins vus par une RH (`besoins-saisie-rh`, `rh-perimetre-limite`,
   `compte-sans-perimetre`, `comptes-perimetre-creation`), GLPI, SharePoint, DocuWare, e-mails reçus, alerte de sauvegarde,
-  notification d'erreur, fenêtre de confirmation, parcours d'arrivée, `api-jetons`, `besoins-gammes`, `besoins-remise-solde`,
+  notification d'erreur, fenêtre de confirmation, `api-jetons`, `besoins-gammes`,
   `besoins-tableau-de-bord`, `revue-campagne`, `parametrage-etat-scellement` (chaîne de certification fictive), les autres vues
   des Postes (`parametrage-postes-vide`, `-changement-code`, `-demandes`, `-import`, `fiche-salarie-poste`, `demande-poste`,
   `notification-demande-poste`).
