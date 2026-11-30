@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { statut } from "./statuts.js";
 import {
   actionsSecurite, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
-  messageTransition, nomMateriel, peutAjouterPieceJointe, requeteTickets, securiteActive, tailleFichier, texteDelai72h,
+  corpsRechercheTickets, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteDelai72h,
   transitionsTicket, versSaisieLocale,
 } from "./support.js";
 
@@ -130,11 +130,24 @@ test("matériel : identifiant et nom affichés", () => {
   assert.equal(nomMateriel({}), "Matériel");
 });
 
-test("filtres de la liste vers la requête : seuls les filtres remplis partent", () => {
-  assert.equal(requeteTickets({}), "/tickets?");
-  assert.equal(requeteTickets({ statut: "en_cours", securite: "incident", q: "  écran  " }),
-    "/tickets?statut=en_cours&niveau_securite=incident&q=%C3%A9cran");
-  assert.equal(requeteTickets({ q: "   " }), "/tickets?");
+test("filtres de la liste vers le corps de la recherche : seuls les filtres remplis partent", () => {
+  assert.deepEqual(corpsRechercheTickets(), {});
+  assert.deepEqual(corpsRechercheTickets({ statut: "", nature: "", criticite: "", securite: "", q: "" }), {});
+  assert.deepEqual(corpsRechercheTickets({ statut: "en_cours", securite: "incident", q: "  Nom Fictif  " }),
+    { statut: "en_cours", niveau_securite: "incident", q: "Nom Fictif" });
+  assert.deepEqual(corpsRechercheTickets({ nature: "panne_materiel", criticite: "haute", q: "   " }),
+    { nature: "panne_materiel", criticite: "haute" });
+});
+
+// Le terme cherche dans Tickets (souvent un nom de salarie) ne part plus dans l'adresse (GET /tickets?q=) : il resterait
+// dans les journaux d'acces et l'historique du navigateur. Il part dans le corps de POST /tickets/recherche.
+test("Tickets : la recherche ne passe jamais dans une adresse", () => {
+  const source = readFileSync(join(ici, "pages/Tickets.jsx"), "utf-8");
+  assert.ok(!/\/tickets\?[^"`]*q=/.test(source), "GET /tickets?q= trouvé");
+  assert.ok(!/URLSearchParams/.test(source), "filtres mis dans une adresse");
+  assert.ok(/api\.post\("\/tickets\/recherche", corpsRechercheTickets\(filtres\)\)/.test(source), "recherche par POST attendue");
+  const support = readFileSync(join(ici, "support.js"), "utf-8");
+  assert.ok(!/qs\.set\("q"/.test(support), "terme mis dans une adresse par support.js");
 });
 
 test("lien « Signaler un problème » : seul un matériel affecté au salarié est préchoisi", () => {

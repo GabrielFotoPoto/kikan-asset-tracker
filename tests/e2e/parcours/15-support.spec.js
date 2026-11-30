@@ -62,7 +62,16 @@ async function salarieDuPortail(page, browser) {
 }
 
 test("Tickets : une action principale, feuille ouverte par ?nouveau=1, liste parcourue au clavier", async ({ page }) => {
-  const t = await ticketInterne(page.request);
+  const n = suffixe();
+  const nom = `Cherche${n}`;
+  const u = await apiPost(page.request, "/users", { nom, prenom: "Alix", matricule: `E2E-SR-${n}`, email: `alix.cherche${n.toLowerCase()}@exemple.test`, statut: "actif" });
+  const t = await ticketInterne(page.request, { user_id: u.id });
+  const adresses = [];
+  const recherches = [];
+  page.on("request", (r) => {
+    adresses.push(r.url());
+    if (r.method() === "POST" && new URL(r.url()).pathname === "/api/tickets/recherche") recherches.push(r.postDataJSON());
+  });
   await page.goto("/tickets");
   await expect(page).toHaveTitle("Tickets - Kikan");
   await expect(page.locator("h1")).toHaveText("Tickets");
@@ -76,10 +85,15 @@ test("Tickets : une action principale, feuille ouverte par ?nouveau=1, liste par
   await expect(feuille).toBeHidden();
   await expect(page).toHaveURL(/\/tickets$/);
 
-  // Filtre par recherche, puis Entree sur la ligne ouvre la fiche.
-  await page.getByRole("searchbox", { name: "Rechercher" }).fill(t.reference);
+  // Filtre par le nom du salarie, puis Entree sur la ligne ouvre la fiche.
+  await page.getByRole("searchbox", { name: "Rechercher" }).fill(nom);
   const ligne = page.getByRole("row").filter({ hasText: t.titre });
   await expect(ligne).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "ticket(s)" })).toHaveText("1 ticket(s)");
+  // RGPD : le nom cherche part dans le corps de POST /tickets/recherche, jamais dans une adresse (journaux d'acces).
+  expect(recherches.some((c) => c.q === nom), "recherche envoyée dans le corps").toBe(true);
+  expect(adresses.filter((a) => /\/api\/tickets\?([^#]*&)?q=/.test(a) || decodeURIComponent(a).includes(nom)),
+    "nom cherché absent des adresses appelées").toEqual([]);
   await expect(ligne.locator(".k-id")).toHaveText(t.reference);
   await expect(ligne).toContainText("Moyenne");
   await expect(ligne).toContainText("Nouveau");

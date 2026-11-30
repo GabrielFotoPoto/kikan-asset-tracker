@@ -215,6 +215,9 @@ routes:
   # ---- Tickets (tickets.py) ----
   "GET /tickets":
     v1: "GET /v1/tickets"
+  "POST /tickets/recherche":
+    v1: "GET /v1/tickets"
+    note: "Équivalent partiel : mêmes filtres (statut, nature, criticité), sans recherche par terme en /v1. Remplace GET /tickets?q= (terme dans le corps, plus dans l'URL ni les journaux d'accès). Une lecture : mêmes droits qu'un GET."
   "POST /tickets":
     v1: "PUT /v1/tickets/{id_externe}"
     note: "Création idempotente par id_externe."

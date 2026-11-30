@@ -77,6 +77,9 @@ from .routers import (
 
 log = logging.getLogger("kikan.main")
 
+# Recherches envoyees en POST pour garder le terme hors de l'adresse : des lectures, absentes du journal d'audit comme un GET.
+LECTURES_PAR_POST = revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST
+
 
 def _sync_storage_in_background() -> None:
     """Au demarrage : depose les PDF restes dans le tampon local (partage indisponible auparavant)."""
@@ -217,7 +220,7 @@ async def audit_and_headers(request: Request, call_next):
     # Journal : toute ecriture, et tout refus d'acces (401/403). Jamais de corps de requete
     # (mots de passe, donnees personnelles). Les connexions sont journalisees dans /auth/login.
     denied = response.status_code in (401, 403)
-    lecture_par_post = getattr(request.scope.get("route"), "path", None) in revues.LECTURES_PAR_POST  # recherche : une lecture, comme un GET
+    lecture_par_post = getattr(request.scope.get("route"), "path", None) in LECTURES_PAR_POST  # recherche : une lecture, comme un GET
     if path != "/health" and path != "/auth/login" and (
         (request.method in MUTATING and not denied and not lecture_par_post) or (denied and _denial_loggable(client_ip(request), actor_from_request(request)))
     ):
