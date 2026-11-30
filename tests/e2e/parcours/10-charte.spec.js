@@ -54,6 +54,12 @@ test("palette : ouverture par Ctrl K, combobox et listbox, flèches, Entrée et 
   await expect(page).toHaveURL(/\/rapports$/);
   await expect(page.locator("dialog.palette")).toHaveCount(0);
 
+  // Entree tapee aussitot apres la saisie, avant la reponse : elle vaut pour le terme tape, pas pour l'ancienne liste.
+  const vite = await ouvrirPalette(page);
+  await vite.pressSequentially("rgpd", { delay: 0 });
+  await vite.press("Enter");
+  await expect(page).toHaveURL(/\/rgpd$/);
+
   await ouvrirPalette(page);
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog.palette")).toHaveCount(0);

@@ -85,7 +85,7 @@ demande sinon. Une carte de confirmation reste rendue par Kikan, jamais par le t
 | Touches | Effet | Portée |
 |---|---|---|
 | Ctrl K / Cmd K | palette de commande | partout sauf le portail salarié |
-| Ctrl Entrée | `requestSubmit()` du formulaire qui a le focus | partout ; un formulaire `data-ctrl-entree="non"` (suppression) est exclu |
+| Ctrl Entrée | `requestSubmit(bouton)` du formulaire qui a le focus, par son bouton d'envoi | partout ; rien si ce bouton manque ou est désactivé, ni sur touche maintenue ; un formulaire `data-ctrl-entree="non"` (suppression) est exclu |
 | Échap | ferme palette, dialogue, feuille, panneau | partout |
 | ↑ ↓ Début Fin Entrée | parcourir et ouvrir | liste `Tableau` navigable qui a le focus |
 | J K E R | suivante, précédente, modifier, actualiser | **seulement** dans une liste qui a le focus, jamais dans une saisie ; désactivables dans Mon compte (WCAG 2.1.4) |

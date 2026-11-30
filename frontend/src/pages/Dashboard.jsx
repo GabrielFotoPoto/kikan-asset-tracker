@@ -104,7 +104,7 @@ export default function Dashboard() {
                    vide="Aucun départ en cours." onOuvrir={setDetail} />
         </section>
         {detail && (
-          <PanneauDetail titre={`${detail.prenom || ""} ${detail.nom || ""}`.trim()} onFermer={() => setDetail(null)}>
+          <PanneauDetail key={detail.id} titre={`${detail.prenom || ""} ${detail.nom || ""}`.trim()} onFermer={() => setDetail(null)}>
             <dl className="k-liste-def">
               <dt>Statut</dt><dd><BadgeStatut domaine="salarie" code={detail.statut} /></dd>
               <dt>Matricule</dt><dd className="k-id">{detail.matricule || "-"}</dd>

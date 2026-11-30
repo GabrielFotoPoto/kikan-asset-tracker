@@ -44,8 +44,9 @@ export function PaletteProvider({ children }) {
   const dialogRef = useRef(null);
   const champRef = useRef(null);
   const requete = useRef(0);
+  const entreeEnAttente = useRef(false);  // Entree tapee avant la reponse du terme courant : jouee a son arrivee
 
-  const ouvrir = useCallback(() => { setSaisie(""); setReponse(null); setActif(0); setOuverte(true); }, []);
+  const ouvrir = useCallback(() => { setSaisie(""); setReponse(null); setActif(0); entreeEnAttente.current = false; setOuverte(true); }, []);
   const fermer = useCallback(() => { dialogRef.current?.close(); setOuverte(false); }, []);
 
   useEffect(() => {
@@ -75,7 +76,10 @@ export function PaletteProvider({ children }) {
 
   const groupes = groupesPalette(reponse);
   const aplati = groupes.flatMap((g) => g.items);
-  useEffect(() => { setActif(0); }, [reponse]);
+  useEffect(() => {
+    setActif(0);
+    if (entreeEnAttente.current && !chargement) { entreeEnAttente.current = false; choisir(aplati[0]); }
+  }, [reponse, chargement]);
   useEffect(() => { document.getElementById("pal-opt-" + actif)?.scrollIntoView({ block: "nearest" }); }, [actif, aplati.length]);
 
   const choisir = (item) => {
@@ -88,7 +92,11 @@ export function PaletteProvider({ children }) {
     else if (e.key === "ArrowUp") { e.preventDefault(); setActif((i) => optionSuivante(i, aplati.length, -1)); }
     else if (e.key === "Home" && e.ctrlKey) { e.preventDefault(); setActif(0); }
     else if (e.key === "End" && e.ctrlKey) { e.preventDefault(); setActif(Math.max(aplati.length - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); choisir(aplati[actif]); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      // Pendant la recherche, la liste affichee est celle du terme precedent : on attend la bonne.
+      if (chargement) entreeEnAttente.current = true; else choisir(aplati[actif]);
+    }
   };
 
   const attente = chargement && !reponse;
@@ -131,7 +139,8 @@ export function PaletteProvider({ children }) {
             ))}
           </div>
           {!aplati.length && !attente && <div className="palette-vide">{annonceResultats(0, saisie.trim())}</div>}
-          <div role="status" className="visually-hidden">{attente ? "" : annonceResultats(aplati.length, saisie.trim())}</div>
+          {/* Zone presente des l'ouverture et vide jusqu'a la premiere reponse : l'annonce suivante est bien lue. */}
+          <div role="status" className="visually-hidden">{reponse && !chargement ? annonceResultats(aplati.length, saisie.trim()) : ""}</div>
           <div className="palette-pied">
             <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> parcourir</span>
             <span><kbd>Entrée</kbd> ouvrir</span>

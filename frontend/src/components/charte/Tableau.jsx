@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { actionListe, lettresActives, rangSuivant, surChangementLettres } from "../../raccourcis.js";
 
-// Tableau de la charte. colonnes : [{ cle, titre, rendu?(ligne), classe? }]. Avec onOuvrir, la liste devient navigable
+// Tableau de la charte (legende attendue : elle nomme le tableau et sa zone de defilement). colonnes : [{ cle, titre, rendu?(ligne), classe? }]. Avec onOuvrir, la liste devient navigable
 // au clavier : une seule ligne dans l'ordre de tabulation (tabindex mobile), fleches, Debut, Fin, Entree pour ouvrir, et
 // J / K / E / R (suivante, precedente, modifier, actualiser) quand la liste a le focus et que les lettres sont actives.
 export default function Tableau({ legende, colonnes, lignes, cleLigne = (l) => l.id, onOuvrir, onModifier, onActualiser, vide = "Aucune ligne." }) {
@@ -49,7 +49,7 @@ export default function Tableau({ legende, colonnes, lignes, cleLigne = (l) => l
 
   if (!lignes.length) return <p className="muted">{vide}</p>;
   return (
-    <div className="k-defile" {...(navigable ? {} : { tabIndex: 0, role: "region", "aria-label": legende })}>
+    <div className="k-defile" {...(navigable || !legende ? {} : { tabIndex: 0, role: "region", "aria-label": legende })}>
       <table className="k-tableau">
         <caption className={legende ? undefined : "visually-hidden"}>{legende}</caption>
         <thead>

@@ -21,7 +21,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionListe, enregistrerLettres, estOuverturePalette, estSaisie, estValidation, formulaireAValider, lettresActives,
+  actionListe, enregistrerLettres, estOuverturePalette, estSaisie, estValidation, lettresActives, validationClavier,
   libelleTouche, rangSuivant,
 } from "./raccourcis.js";
 import { appliquerTheme, attributTheme, CHOIX_THEME, lireTheme } from "./theme.js";
@@ -56,17 +56,23 @@ test("Ctrl K et Cmd K ouvrent la palette ; Alt ou Maj non", () => {
   assert.ok(!estOuverturePalette(touche("k")));
 });
 
-test("Ctrl Entree valide le formulaire qui contient le focus, et rien hors formulaire", () => {
-  const form = { nom: "f" };
-  const dansForm = { tagName: "INPUT", closest: (s) => (s === "form" ? form : null) };
-  const horsForm = { tagName: "DIV", closest: () => null };
-  assert.equal(formulaireAValider(touche("Enter", { ctrlKey: true, target: dansForm })), form);
-  assert.equal(formulaireAValider(touche("Enter", { ctrlKey: true, target: horsForm })), null);
-  assert.equal(formulaireAValider(touche("Enter", { target: dansForm })), null);
+const formulaire = (bouton, attr = null) => ({ getAttribute: (k) => (k === "data-ctrl-entree" ? attr : null), querySelector: () => bouton });
+const dans = (form) => ({ tagName: "INPUT", closest: (s) => (s === "form" ? form : null) });
+
+test("Ctrl Entree valide le formulaire qui contient le focus, par son bouton d'envoi", () => {
+  const bouton = { disabled: false };
+  const form = formulaire(bouton);
+  assert.deepEqual(validationClavier(touche("Enter", { ctrlKey: true, target: dans(form) })), { form, bouton });
+  assert.equal(validationClavier(touche("Enter", { ctrlKey: true, target: { tagName: "DIV", closest: () => null } })), null);
+  assert.equal(validationClavier(touche("Enter", { target: dans(form) })), null);
   assert.ok(estValidation(touche("Enter", { metaKey: true })));
-  const suppression = { getAttribute: (k) => (k === "data-ctrl-entree" ? "non" : null) };
-  const dansSuppression = { tagName: "INPUT", closest: () => suppression };
-  assert.equal(formulaireAValider(touche("Enter", { ctrlKey: true, target: dansSuppression })), null);
+});
+
+test("Ctrl Entree ne fait rien : bouton desactive ou absent, touche maintenue, suppression", () => {
+  assert.equal(validationClavier(touche("Enter", { ctrlKey: true, target: dans(formulaire({ disabled: true })) })), null);
+  assert.equal(validationClavier(touche("Enter", { ctrlKey: true, target: dans(formulaire(null)) })), null);
+  assert.equal(validationClavier(touche("Enter", { ctrlKey: true, repeat: true, target: dans(formulaire({ disabled: false })) })), null);
+  assert.equal(validationClavier(touche("Enter", { ctrlKey: true, target: dans(formulaire({ disabled: false }, "non")) })), null);
 });
 
 test("liste : fleches toujours, lettres seulement si activees et hors saisie", () => {

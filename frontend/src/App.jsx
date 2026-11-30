@@ -30,7 +30,7 @@ import { CompteursProvider } from "./compteurs.jsx";
 import Breadcrumb from "./components/Breadcrumb.jsx";
 import BarreLaterale from "./components/charte/BarreLaterale.jsx";
 import BarreOutils from "./components/charte/BarreOutils.jsx";
-import { formulaireAValider } from "./raccourcis.js";
+import { validationClavier } from "./raccourcis.js";
 import Login from "./pages/Login.jsx";
 import ForcePassword from "./pages/ForcePassword.jsx";
 import SsoReturn from "./pages/SsoReturn.jsx";
@@ -114,8 +114,8 @@ export default function App() {
   // Ctrl Entree valide le formulaire qui a le focus, partout (meme effet que son bouton d'envoi).
   useEffect(() => {
     const surTouche = (e) => {
-      const form = formulaireAValider(e);
-      if (form) { e.preventDefault(); form.requestSubmit(); }
+      const cible = validationClavier(e);
+      if (cible) { e.preventDefault(); cible.form.requestSubmit(cible.bouton); }
     };
     window.addEventListener("keydown", surTouche);
     return () => window.removeEventListener("keydown", surTouche);

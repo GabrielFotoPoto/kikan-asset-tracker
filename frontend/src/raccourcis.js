@@ -45,12 +45,16 @@ export function estValidation(e) {
   return avecCommande(e) && e.key === "Enter";
 }
 
-// Formulaire a valider par Ctrl Entree : celui qui contient l'element actif, sinon aucun. Un formulaire marque
+// Ctrl Entree : { form, bouton } a valider, ou null. Meme regle que la touche Entree native : le formulaire qui contient
+// l'element actif, par son bouton d'envoi, et rien si ce bouton manque ou est desactive (un traitement en cours ou une
+// saisie incomplete le desactivent). Une touche maintenue ne renvoie pas le formulaire. Un formulaire marque
 // data-ctrl-entree="non" (confirmation de suppression) n'est jamais valide au clavier sans viser son bouton.
-export function formulaireAValider(e) {
-  if (!estValidation(e) || !e.target || typeof e.target.closest !== "function") return null;
+export function validationClavier(e) {
+  if (!estValidation(e) || e.repeat || !e.target || typeof e.target.closest !== "function") return null;
   const form = e.target.closest("form");
-  return form && form.getAttribute?.("data-ctrl-entree") !== "non" ? form : null;
+  if (!form || form.getAttribute?.("data-ctrl-entree") === "non") return null;
+  const bouton = form.querySelector?.('button[type="submit"], button:not([type]), input[type="submit"]');
+  return bouton && !bouton.disabled ? { form, bouton } : null;
 }
 
 const FLECHES = { ArrowDown: "suivant", ArrowUp: "precedent", Home: "premier", End: "dernier", Enter: "ouvrir" };
