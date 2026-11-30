@@ -121,3 +121,42 @@ def test_preparer_csv_import_refuse_trop_gros_et_base64_invalide():
     with pytest.raises(arrivees.Refus) as exc2:
         postes_api.preparer_csv_import(trop_gros, None)
     assert exc2.value.code == 422
+
+
+CRLF = chr(13) + chr(10)
+ACCENT_AIGU_COMBINANT = chr(0x301)
+
+
+def _refus_csv(texte: str) -> str:
+    with pytest.raises(arrivees.Refus) as exc:
+        postes_api.preparer_csv_import(None, texte)
+    assert exc.value.code == 422
+    return exc.value.message
+
+
+def test_refus_de_caractere_invisible_donne_la_ligne_et_le_code():
+    tiret_conditionnel = chr(0xAD)   # octet 0xAD d'un CSV Windows-1252, invisible a l'ecran
+    motif = _refus_csv(CRLF.join(["code;libelle;alias", "ZZ-1;Agent de silo;", "ZZ-2;Agent" + tiret_conditionnel + "silo;", ""]))
+    assert postes_api.CSV_CARACTERES_INTERDITS in motif
+    assert "ligne 3" in motif and "U+00AD" in motif
+
+    motif_lf = _refus_csv("code;libelle;alias" + chr(10) + "ZZ-1;Agent" + chr(0x200B) + "de silo;" + chr(10))
+    assert "ligne 2" in motif_lf and "U+200B" in motif_lf
+
+
+def test_import_csv_accepte_les_fins_de_ligne_windows():
+    texte_crlf = CRLF.join(["code;libelle;alias", "ZZ-1;Agent de silo;Silo", "ZZ-2;Cariste;", ""])
+    fichier = base64.b64encode(texte_crlf.encode("utf-8")).decode("ascii")
+    texte, _ = postes_api.preparer_csv_import(fichier, None)
+    lignes = postes.lire_csv(texte)
+    assert [(l.numero, l.code, l.libelle, l.alias) for l in lignes] == [
+        (2, "ZZ-1", "Agent de silo", ["Silo"]), (3, "ZZ-2", "Cariste", [])]
+
+
+def test_import_csv_accepte_les_accents_decomposes_et_les_compare_aux_composes():
+    compose = "Op" + chr(0xE9) + "rateur"
+    decompose = "Ope" + ACCENT_AIGU_COMBINANT + "rateur"
+    texte, _ = postes_api.preparer_csv_import(None, "code;libelle;alias" + chr(10) + ";" + decompose + ";" + chr(10))
+    assert postes.lire_csv(texte)[0].libelle == decompose
+    assert postes.cle(decompose) == postes.cle(compose)
+    assert postes.proposer_code(decompose) == postes.proposer_code(compose) == "OPERATEUR"

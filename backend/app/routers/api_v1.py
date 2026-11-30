@@ -878,11 +878,13 @@ def lire_referentiel(request: Request, response: Response,
              openapi_extra=_droit("postes_demande"))
 def demander_poste(data: DemandePosteIn, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("postes_demande")
-    # Jeton assistant : le compte qui a delegue la conversation est le demandeur (il ne pourra pas valider sa propre demande).
-    delegant = auth.account if auth.assistant else None
+    # Le demandeur rattache est le compte qui a delegue la conversation (assistant) ou celui qui a cree le jeton (outil) : il
+    # ne pourra pas valider cette demande lui-meme (confirme par l'utilisateur le 30/11/2026).
+    jeton_outil = not auth.assistant
+    demandeur = postes_demandes.compte_createur(session, auth.token) if jeton_outil else auth.account
     try:
         demande = postes_demandes.creer(session, data.libelle, data.motif, token_id=auth.token.id,
-                                        account_id=delegant.id if delegant else None)
+                                        account_id=demandeur.id if demandeur else None, jeton_outil=jeton_outil)
     except postes_demandes.TropDeDemandes as exc:
         raise HTTPException(429, str(exc)) from exc
     except postes.PosteConflit as exc:
@@ -890,7 +892,10 @@ def demander_poste(data: DemandePosteIn, auth: ApiAuth = Depends(api_auth), sess
     except postes.PosteInvalide as exc:
         raise HTTPException(422, str(exc)) from exc
     session.commit()
-    pour = f", pour {delegant.username}, delegation {auth.delegation.id}" if delegant else ""
+    if jeton_outil:
+        pour = f", rattachee a {demandeur.username}" if demandeur else ""
+    else:
+        pour = f", pour {demandeur.username}, delegation {auth.delegation.id}"
     audit(auth.actor, "poste_demande", target=f"poste_demandes/{demande.id}", detail="demande d'ajout de poste" + pour)
     return {"id": demande.id, "statut": demande.statut}
 

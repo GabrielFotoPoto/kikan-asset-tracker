@@ -195,11 +195,14 @@ def changer_code_poste(session: Session, scope: Scope, poste_id: int, item: dict
 
 
 def _verifier_csv_sans_invisibles(texte: str) -> None:
-    """Rejette tout caractere invisible ou de controle (categories C*), hors BOM initial et \\r \\n \\t."""
+    """Rejette tout caractere invisible ou de controle (categories C*), hors BOM initial, fins de ligne et tabulations. Le
+    message donne la ligne (numerotee comme le rapport d'import) et le code du premier caractere refuse : invisible a l'oeil,
+    il serait introuvable dans un long fichier."""
     sans_bom = texte[1:] if texte.startswith("\ufeff") else texte
-    filtre = sans_bom.replace("\r", "").replace("\n", "").replace("\t", "")
-    if cr.invisible(filtre):
-        raise arrivees.Refus(422, CSV_CARACTERES_INTERDITS)
+    for numero, ligne in enumerate(sans_bom.splitlines(keepends=True), start=1):
+        for caractere in ligne.rstrip("\r\n"):
+            if caractere != "\t" and cr.invisible(caractere):
+                raise arrivees.Refus(422, f"{CSV_CARACTERES_INTERDITS} : ligne {numero}, caractère U+{ord(caractere):04X}")
 
 
 def preparer_csv_import(fichier: str | None, contenu: str | None) -> tuple[str, dict]:

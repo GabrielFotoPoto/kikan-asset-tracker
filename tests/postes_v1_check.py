@@ -25,6 +25,8 @@ Couvre :
 - POST /v1/parametres/postes/import (parametrage_ecriture, 0c, simulation + clic + idempotence) ;
 - securite : jeton outil refuse (403) sur les 6 ecritures, RH refuse (403), portee limitee refusee (403),
   droit manquant refuse (403), auto-validation refusee a la simulation ET au clic (403), audit.
+- demande faite par un jeton : rattachee au createur (outil) ou au delegant (assistant), qui ne la valide ni a la
+  simulation ni au clic (403) ; un autre compte informatique la valide ; createur introuvable : sans compte (comme avant).
 
 Donnees fictives ZZ1A2* uniquement, nettoyees en fin d'execution. Ce fichier reste en ASCII.
 """
@@ -159,6 +161,42 @@ def valider_confirmation(cookie, conf_id):
     return call("POST", "/confirmations/" + conf_id + "/valider", {"empreinte": carte["empreinte"]}, cookie=cookie)
 
 
+def verifier_rattachement(cas, demande_id, compte_id, a_cookie, del_a, b_cookie, del_b, tok_ass):
+    """Demande faite par un jeton : rattachee au compte A, qui ne la valide ni a la simulation ni au clic (403) ; B la valide."""
+    with Session(engine) as ses:
+        rattache = ses.get(PosteDemande, demande_id).demande_par_account_id
+    show(cas + " : demande rattachee au bon compte", rattache == compte_id, (rattache, compte_id))
+    corps = {"libelle": "ZZ1A2 " + cas, "code": "ZZ1A2-R" + str(demande_id)}
+    s_acc, _ = call("POST", f"/v1/parametres/postes/demandes/{demande_id}/accepter?dry_run=true", corps,
+                    bearer=tok_ass, delegation=del_a)
+    s_ref, _ = call("POST", f"/v1/parametres/postes/demandes/{demande_id}/refuser?dry_run=true", {"commentaire": "Auto"},
+                    bearer=tok_ass, delegation=del_a)
+    show(cas + " : A refuse a la simulation (403)", s_acc == 403 and s_ref == 403, (s_acc, s_ref))
+
+    # Clic : une simulation obtenue avant le rattachement (demande d'avant la regle) ne passe pas au clic de A
+    def rattacher(valeur):
+        with Session(engine) as ses:
+            d = ses.get(PosteDemande, demande_id)
+            d.demande_par_account_id = valeur
+            ses.add(d)
+            ses.commit()
+    rattacher(None)
+    s_sim, sim = call("POST", f"/v1/parametres/postes/demandes/{demande_id}/accepter?dry_run=true", corps,
+                      bearer=tok_ass, delegation=del_a)
+    rattacher(compte_id)
+    s_clic, b_clic = valider_confirmation(a_cookie, sim["confirmation"]["id"]) if s_sim == 200 else (s_sim, sim)
+    with Session(engine) as ses:
+        statut = ses.get(PosteDemande, demande_id).statut
+    show(cas + " : A refuse au clic (403) et demande intacte", s_sim == 200 and s_clic == 403 and statut == "en_attente",
+         (s_sim, s_clic, b_clic, statut))
+
+    s_b, sim_b = call("POST", f"/v1/parametres/postes/demandes/{demande_id}/accepter?dry_run=true", corps,
+                      bearer=tok_ass, delegation=del_b)
+    s_bc, b_bc = valider_confirmation(b_cookie, sim_b["confirmation"]["id"]) if s_b == 200 else (s_b, sim_b)
+    show(cas + " : un autre compte informatique (B) la valide", s_b == 200 and s_bc == 200 and b_bc.get("statut") == "validee",
+         (s_b, s_bc, b_bc))
+
+
 def cleanup():
     with Session(engine) as s:
         for p in s.exec(select(PosteDemande).where(PosteDemande.libelle_propose.like("ZZ1A2%"))).all():
@@ -239,6 +277,7 @@ def _run(adm, smtp):
         acc_rh.email = "zz1a2.rh@exemple.test"
         acc_adm = ses.exec(select(Account).where(Account.username == ADMIN)).one()
         adm_id = acc_adm.id
+        it2_id = ses.exec(select(Account.id).where(Account.username == "zz1a2_it2")).one()
         ses.add(acc_rh)
         ses.commit()
 
@@ -260,6 +299,7 @@ def _run(adm, smtp):
     tid_sv, tok_sans_val = creer_jeton(adm, "ZZ1A2 SansVal", "zz1a2_sansval", ["parametrage_lecture", "parametrage_ecriture"],
                                        assistant=True, roles=["informatique"])
     _, tok_outil = creer_jeton(adm, "ZZ1A2 Outil", "zz1a2_outil", droits_tous, assistant=False)
+    _, tok_orphelin = creer_jeton(adm, "ZZ1A2 Outil Orphelin", "zz1a2_orph", ["postes_demande"], assistant=False)
     tid_lim, tok_lim = creer_jeton(adm, "ZZ1A2 Limite", "zz1a2_lim", droits_tous, assistant=True, roles=["informatique"],
                                    entites=[ent_id])
 
@@ -361,6 +401,28 @@ def _run(adm, smtp):
          mail is not None and mail["To"] == "zz1a2.rh@exemple.test"
          and "Doublon fictif" in corps and "Motif secret RH" not in corps,
          (mail["To"] if mail else None, corps[:120]))
+
+    # 2b. Demande faite par un jeton : rattachee au createur (outil) ou au delegant (assistant), confirme le 30/11/2026
+    s_o, d_o = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZ1A2 Jeton Outil", "motif": "Integration"},
+                    bearer=tok_outil)
+    assert s_o == 202, (s_o, d_o)
+    verifier_rattachement("jeton outil cree par admin", d_o["id"], adm_id, adm, del_adm, it2_c, del_it2, tok_ass)
+
+    s_a, d_a = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZ1A2 Jeton Assistant", "motif": "Conversation"},
+                    bearer=tok_ass, delegation=del_it2)
+    assert s_a == 202, (s_a, d_a)
+    verifier_rattachement("jeton assistant delegue par it2", d_a["id"], it2_id, it2_c, del_it2, adm, del_adm, tok_ass)
+
+    with Session(engine) as ses:
+        orphelin = ses.exec(select(ApiToken).where(ApiToken.nom == "ZZ1A2 Outil Orphelin")).one()
+        orphelin.cree_par = "zz1a2_compte_supprime"
+        ses.add(orphelin)
+        ses.commit()
+    s_orph, d_orph = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZ1A2 Jeton Orphelin"}, bearer=tok_orphelin)
+    with Session(engine) as ses:
+        d_sans = ses.get(PosteDemande, d_orph["id"]) if s_orph == 202 else None
+    show("createur du jeton outil introuvable : demande sans compte rattache (comportement d'avant)",
+         d_sans is not None and d_sans.demande_par_account_id is None, (s_orph, d_orph))
 
     # 3. Creation + modification + changement de code + collisions + concurrence + echange salaries + cascade
     s_cp, cp = call("POST", "/v1/parametres/postes?dry_run=true",
@@ -481,6 +543,35 @@ def _run(adm, smtp):
     s_win, b_win = call("POST", "/v1/parametres/postes/import?dry_run=true", {"fichier": win_b64},
                         bearer=tok_ass, delegation=del_adm)
     show("import CSV Windows-1252 accepte (200)", s_win == 200 and b_win.get("resume", {}).get("a_creer") == 1, (s_win, b_win))
+
+    # Fins de ligne Windows (CRLF) : acceptees, aucun retour chariot dans les valeurs, lignes numerotees comme le fichier
+    crlf = chr(13) + chr(10)
+    crlf_txt = crlf.join(["code;libelle;alias", "ZZ1A2-CRLF1;ZZ1A2 Crlf 1;", "ZZ1A2-CRLF2;ZZ1A2 Crlf 2;", ""])
+    s_crlf, b_crlf = call("POST", "/v1/parametres/postes/import?dry_run=true",
+                          {"fichier": base64.b64encode(crlf_txt.encode("utf-8")).decode("ascii")},
+                          bearer=tok_ass, delegation=del_adm)
+    lignes_crlf = [(l["ligne"], l["code"], l["libelle"], l["resultat"]) for l in (b_crlf or {}).get("lignes", [])]
+    show("import CSV fins de ligne Windows accepte (200, valeurs sans retour chariot)",
+         s_crlf == 200 and lignes_crlf == [(2, "ZZ1A2-CRLF1", "ZZ1A2 Crlf 1", "a_creer"),
+                                           (3, "ZZ1A2-CRLF2", "ZZ1A2 Crlf 2", "a_creer")], (s_crlf, lignes_crlf))
+
+    # Accents decomposes (NFD) : acceptes, et compares aux accents composes (meme libelle -> doublon refuse)
+    nfd = "ZZ1A2 Ope" + chr(0x301) + "rateur NFD"
+    nfc = "ZZ1A2 Op" + chr(0xE9) + "rateur NFD"
+    nfd_txt = chr(10).join(["code;libelle;alias", "ZZ1A2-NFD1;" + nfd + ";", "ZZ1A2-NFD2;" + nfc + ";", ""])
+    s_nfd, b_nfd = call("POST", "/v1/parametres/postes/import?dry_run=true", {"contenu": nfd_txt},
+                        bearer=tok_ass, delegation=del_adm)
+    res_nfd = [l["resultat"] for l in (b_nfd or {}).get("lignes", [])]
+    show("import CSV accents decomposes accepte, doublon compose refuse", s_nfd == 200 and res_nfd == ["a_creer", "refuse"],
+         (s_nfd, res_nfd))
+
+    # Caractere invisible : le refus donne la ligne et le code du caractere
+    s_inv, b_inv = call("POST", "/v1/parametres/postes/import?dry_run=true",
+                        {"contenu": crlf.join(["code;libelle;alias", "ZZ1A2-I1;ZZ1A2 Ok;", "ZZ1A2-I2;ZZ1A2" + chr(0xAD) + "Cache;"])},
+                        bearer=tok_ass, delegation=del_adm)
+    detail_inv = (b_inv or {}).get("detail", "") if isinstance(b_inv, dict) else ""
+    show("import CSV caractere invisible : 422 avec la ligne et le code", s_inv == 422 and "ligne 3" in str(detail_inv)
+         and "U+00AD" in str(detail_inv), (s_inv, detail_inv))
 
     # Carte d'import CSV detaillee (codes, libelles, ligne refusee avec motif) + troncature (> 25)
     csv_txt = ("code;libelle;alias\n"

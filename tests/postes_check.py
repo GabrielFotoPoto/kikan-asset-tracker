@@ -462,12 +462,25 @@ show("/v1 : la demande d'un compte n'est pas lisible par un jeton -> 404", s == 
 show("/v1 : demande inexistante -> 404 (meme reponse)", j("GET", "/v1/referentiels/postes/demandes/999999999", token=DEMJ)[0] == 404)
 show("/v1 : lecture sans le droit -> 403", j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=REF)[0] == 403)
 
+print("== Demande par jeton outil : rattachee a son createur, plafond par jeton (confirme par l'utilisateur le 30/11/2026) ==")
+rattache = sql("SELECT a.username FROM poste_demandes d JOIN accounts a ON a.id = d.demande_par_account_id WHERE d.id = :i",
+               i=D_JETON)
+show("/v1 : la demande du jeton outil est rattachee au compte qui a cree le jeton", [tuple(x) for x in rattache] == [(ADMIN,)],
+     rattache)
+from app.postes_demandes import MAX_EN_ATTENTE  # noqa: E402
+plafond = [j("POST", "/v1/referentiels/postes/demandes", {"libelle": f"ZZPO Plafond {i}"}, DEMJ2)[0] for i in range(MAX_EN_ATTENTE + 1)]
+show("/v1 : plafond compte par jeton outil (429 a la demande de trop)", plafond == [202] * MAX_EN_ATTENTE + [429], plafond)
+s, r = j("POST", "/postes/demandes", {"libelle": "ZZPO Plafond createur"}, ADM)
+show("le createur garde son propre plafond (les demandes de ses jetons outil n'y comptent pas)", s == 202, (s, r))
+sql("DELETE FROM poste_demandes WHERE libelle_propose LIKE 'ZZPO Plafond%'")
+
 print("== Traitement : informatique seulement, jamais sa propre demande ==")
 s, r = j("GET", "/parametres/postes/demandes", token=ADM)
 attente = {d["id"]: d for d in r.get("en_attente", [])} if s == 200 else {}
 show("liste des demandes en attente (informatique)", s == 200 and {D_RH, D_INFO2, D_JETON} <= set(attente), (s, str(r)[:150]))
 show("demandeur affiche : compte, ou nom du jeton (jamais sa valeur)", attente.get(D_RH, {}).get("demande_par") == "sec_po_rh"
-     and attente.get(D_JETON, {}).get("demande_par") == "jeton : ZZPO jeton demandes" and "kik_" not in json.dumps(r), attente.get(D_JETON))
+     and attente.get(D_JETON, {}).get("demande_par") == "jeton : ZZPO jeton demandes pour " + ADMIN and "kik_" not in json.dumps(r),
+     attente.get(D_JETON))
 show("rh : liste des demandes a traiter refusee (403)", j("GET", "/parametres/postes/demandes", token=RH)[0] == 403)
 s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/accepter", {"libelle": "ZZPO Chauffeur poids lourd"}, RH)
 show("un RH ne valide pas (403)", s == 403, (s, r))
@@ -508,13 +521,23 @@ show("audit : acceptation avec le code cree, sans motif", len(lignes) == 1 and "
      and "stockage" not in json.dumps([list(x) for x in lignes]), lignes)
 s, r = j("POST", f"/parametres/postes/demandes/{D_RH}/refuser", {}, ADM)
 show("demande deja traitee : 409", s == 409, (s, r))
-s, r = j("POST", f"/parametres/postes/demandes/{D_JETON}/refuser", {"commentaire": "Utiliser ZZPO Conducteur d'engins"}, ADM)
-show("refus avec commentaire : 200", s == 200 and r.get("statut") == "refusee", (s, r))
+s, r = j("POST", f"/parametres/postes/demandes/{D_JETON}/refuser", {}, ADM)
+show("le createur du jeton ne traite pas la demande de son jeton (403)", s == 403 and "propre demande" in detail(r), (s, r))
+EMAIL_ADMIN = sql("SELECT email FROM accounts WHERE username = :u", u=ADMIN)[0][0]
+sql("UPDATE accounts SET email = 'zz.createur.jeton@exemple.test' WHERE username = :u", u=ADMIN)
+s, r = j("POST", f"/parametres/postes/demandes/{D_JETON}/refuser", {"commentaire": "Utiliser ZZPO Conducteur d'engins"}, INFO3)
+show("refus avec commentaire par un autre compte informatique : 200", s == 200 and r.get("statut") == "refusee", (s, r))
 s, r = j("POST", f"/parametres/postes/demandes/{D_INFO2}/refuser", {"commentaire": "Pas de niveau 2 pour l'instant"}, INFO3)
 show("la demande d'un compte informatique est traitee par un autre", s == 200, (s, r))
 s, r = j("GET", f"/v1/referentiels/postes/demandes/{D_JETON}", token=DEMJ)
+for _ in range(20):
+    if len(BOITE) >= 2:
+        break
+    time.sleep(0.5)
 time.sleep(1)
-show("aucun e-mail pour une demande faite par un jeton, ni pour un compte sans adresse", len(BOITE) == 1, len(BOITE))
+sql("UPDATE accounts SET email = :e WHERE username = :u", e=EMAIL_ADMIN, u=ADMIN)
+show("e-mail au createur du jeton (compte rattache), aucun pour un compte sans adresse",
+     len(BOITE) == 2 and BOITE[1]["To"] == "zz.createur.jeton@exemple.test", [m["To"] for m in BOITE])
 show("/v1 : le jeton lit le refus et le commentaire", s == 200 and r.get("statut") == "refusee"
      and r.get("commentaire") == "Utiliser ZZPO Conducteur d'engins" and r.get("traite_le"), (s, r))
 
