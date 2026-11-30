@@ -42,6 +42,7 @@ def test_chaque_etape_mene_a_sa_page(cle, remise, qui, vers):
 
 def test_creer_la_remise_designe_le_salarie_par_son_identifiant_seul():
     action = _prochaine_action("remise", 42, None)
-    assert action["texte"] == "Créer la remise du matériel."
+    e_aigu = chr(0xE9)  # tests en ASCII (tests/hygiene_check.py)
+    assert action["texte"] == f"Cr{e_aigu}er la remise du mat{e_aigu}riel."
     assert action["vers"] == "/remises?user=42"
     assert set(action) == {"etape", "qui", "texte", "vers"}
