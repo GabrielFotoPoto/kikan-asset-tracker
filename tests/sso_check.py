@@ -42,6 +42,20 @@ from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
 from jwt.algorithms import RSAAlgorithm  # noqa: E402
 
+
+def doublon_ancien(user_id, email):
+    """E-mail deja porte par une autre fiche, ecrit directement en base : l'application refuse desormais ce doublon, qui peut
+    exister dans des donnees anciennes (voir SECURITY.md)."""
+    from sqlmodel import Session as _S
+    from app.db import engine as _e
+    from app.models import User as _U
+    with _S(_e) as ses:
+        fiche = ses.get(_U, user_id)
+        fiche.email = email
+        ses.add(fiche)
+        ses.commit()
+
+
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
@@ -523,9 +537,9 @@ _, u_dup1 = j("POST", "/users", {
     "email": "zzg4b.doublon@exemple.test", "entite_id": ent_g4b["id"],
 }, ADM)
 _, u_dup2 = j("POST", "/users", {
-    "matricule": "ZZG4B-03", "nom": "ZZG4B_DUP2", "prenom": "ZZ_Dup2",
-    "email": "zzg4b.doublon@exemple.test", "entite_id": ent_g4b["id"],
+    "matricule": "ZZG4B-03", "nom": "ZZG4B_DUP2", "prenom": "ZZ_Dup2", "entite_id": ent_g4b["id"],
 }, ADM)
+doublon_ancien(u_dup2["id"], "zzg4b.doublon@exemple.test")
 _, u_sorti = j("POST", "/users", {
     "matricule": "ZZG4B-04", "nom": "ZZG4B_SORTI", "prenom": "ZZ_Sorti",
     "email": "zzg4b.sorti@exemple.test", "entite_id": ent_g4b["id"],

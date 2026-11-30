@@ -22,6 +22,20 @@ import sys
 import urllib.error
 import urllib.request
 
+
+def doublon_ancien(user_id, email):
+    """E-mail deja porte par une autre fiche, ecrit directement en base : l'application refuse desormais ce doublon, qui peut
+    exister dans des donnees anciennes (voir SECURITY.md)."""
+    from sqlmodel import Session as _S
+    from app.db import engine as _e
+    from app.models import User as _U
+    with _S(_e) as ses:
+        fiche = ses.get(_U, user_id)
+        fiche.email = email
+        ses.add(fiche)
+        ses.commit()
+
+
 BASE = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
 ADMIN_USER = os.environ["TEST_ADMIN_USER"]
 ADMIN_PASS = os.environ["TEST_ADMIN_PASSWORD"]
@@ -113,9 +127,9 @@ _, u_dup1 = j("POST", "/users", {
     "email": "zzg7.dup@exemple.test", "entite_id": ent_a["id"],
 }, tok_it)
 _, u_dup2 = j("POST", "/users", {
-    "matricule": "ZZG7-D2", "nom": "ZZG7_DUP2", "prenom": "ZZ_Dup2",
-    "email": "zzg7.dup@exemple.test", "entite_id": ent_a["id"],
+    "matricule": "ZZG7-D2", "nom": "ZZG7_DUP2", "prenom": "ZZ_Dup2", "entite_id": ent_a["id"],
 }, tok_it)
+doublon_ancien(u_dup2["id"], "zzg7.dup@exemple.test")
 _, u_b = j("POST", "/users", {
     "matricule": "ZZG7-B1", "nom": "ZZG7_BOB", "prenom": "ZZ_Bob",
     "email": "zzg7.bob@exemple.test", "entite_id": ent_b["id"],

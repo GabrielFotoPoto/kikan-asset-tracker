@@ -30,6 +30,20 @@ from ldap3 import MOCK_SYNC, Connection, Server
 from app import ldap_auth
 from app.main import app
 
+
+def doublon_ancien(user_id, email):
+    """E-mail deja porte par une autre fiche, ecrit directement en base : l'application refuse desormais ce doublon, qui peut
+    exister dans des donnees anciennes (voir SECURITY.md)."""
+    from sqlmodel import Session as _S
+    from app.db import engine as _e
+    from app.models import User as _U
+    with _S(_e) as ses:
+        fiche = ses.get(_U, user_id)
+        fiche.email = email
+        ses.add(fiche)
+        ses.commit()
+
+
 ADMIN_USER = os.environ["TEST_ADMIN_USER"]
 ADMIN_PASS = os.environ["TEST_ADMIN_PASSWORD"]
 
@@ -231,7 +245,8 @@ try:
 
     # Plusieurs fiches salarie avec le meme e-mail -> refus 401 uniforme
     j("POST", "/users", {"matricule": "ZZG5-D1", "nom": "ZZG5_D1", "prenom": "ZZ_D1", "email": "zzg5.dup@exemple.test", "entite_id": ent["id"]}, tok_it)
-    j("POST", "/users", {"matricule": "ZZG5-D2", "nom": "ZZG5_D2", "prenom": "ZZ_D2", "email": "zzg5.dup@exemple.test", "entite_id": ent["id"]}, tok_it)
+    _, d2 = j("POST", "/users", {"matricule": "ZZG5-D2", "nom": "ZZG5_D2", "prenom": "ZZ_D2", "entite_id": ent["id"]}, tok_it)
+    doublon_ancien(d2["id"], "zzg5.dup@exemple.test")
     s_dup, _ = login("zzg5.dup@exemple.test", "AdPasswordDup2026!")
     show("plusieurs fiches salarie meme e-mail -> refus 401 uniforme", s_dup == 401, s_dup)
 
