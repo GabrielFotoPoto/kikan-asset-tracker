@@ -273,7 +273,7 @@ def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
 def _recapitulatif_besoin(genre: str, contenu: dict, contexte: dict | None) -> list[dict]:
     """Besoin seul ou changement de statut : les champs envoyes ; sur la carte (contexte relu par Kikan dans le perimetre de
     la personne, jamais renvoye a l'assistant), d'abord le salarie et, pour un statut, le besoin vise. Le statut de depart
-    d'un changement de statut est dans le contenu (donc dans l'empreinte) : le clic n'ecrit que s'il n'a pas change."""
+    d'un changement de statut est dans le contenu (donc dans l'empreinte) ; la situation est revue au clic (etat_attendu)."""
     lignes = []
     if contexte is not None:
         champs = ("salarie", "besoin") if genre == "statuts" else ("salarie",)

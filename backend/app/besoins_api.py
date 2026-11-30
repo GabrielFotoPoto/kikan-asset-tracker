@@ -22,6 +22,8 @@ moment du clic, confirmations.py). Les regles sont celles de l'interface : categ
 (besoins_service), transitions de statut de besoins_regles.refus_statut selon le profil (role de la personne qui delegue ; un
 jeton outil agit avec le profil informatique). En /v1, tout refus de statut est un 409. Un refus est une exception
 arrivees.Refus(code HTTP, message neutre) ; aucun commit ici : l'appelant ecrit, ou annule une simulation.
+Comme arrivees.py, chaque ecriture porte "etat" : l'empreinte de la situation sur laquelle elle s'appuie (salarie vise, statut
+de depart), memorisee par la confirmation et comparee au clic (confirmation_regles.verdict_execution : 409 situation_modifiee).
 """
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -29,14 +31,25 @@ from sqlmodel import Session, select
 from . import besoins_service, integration
 from .arrivees import Refus, salarie_lie
 from .besoins_regles import refus_statut
+from .confirmation_regles import empreinte_etat
 from .models import Besoin, ExternalLink, User
 from .scope import Scope
 
 OBJET = "besoin"   # espace des identifiants externes des besoins (external_links.objet)
 INTROUVABLE = "Besoin introuvable"
-STATUT_CHANGE = "Le statut du besoin a changé depuis la préparation"
 ID_EXTERNE_PRIS = "Identifiant externe déjà utilisé"
 PROFIL_OUTIL = "informatique"
+
+
+def etat_creation(user: User) -> str:
+    """Situation d'une declaration : la fiche que l'identifiant externe du salarie designe (un lien refait vers une autre fiche
+    entre la carte et le clic ne doit pas attribuer le besoin a quelqu'un d'autre)."""
+    return empreinte_etat({"salarie_id": user.id})
+
+
+def etat_statut(besoin: Besoin) -> str:
+    """Situation d'un changement de statut : le statut de depart montre sur la carte."""
+    return empreinte_etat({"besoin_id": besoin.id, "statut": besoin.statut})
 
 
 def besoin_visible(session: Session, scope: Scope, besoin_id: int, *, verrou: bool = False) -> tuple[Besoin, User]:
@@ -83,20 +96,19 @@ def _creer_besoin(session: Session, systeme: str, scope: Scope, item: dict, *, a
     session.add(ExternalLink(systeme=systeme, objet=OBJET, kikan_id=besoin.id, externe_id=item["id_externe"]))
     session.flush()
     return {"resultat": "cree", "id": besoin.id, "statut": besoin.statut, "date_souhaitee": besoin.date_souhaitee,
-            "entite_id": user.entite_id}
+            "entite_id": user.entite_id, "etat": etat_creation(user)}
 
 
-def changer_statut(session: Session, scope: Scope, besoin_id: int, statut: str, *, profil: str, acteur: str,
-                   attendu: str | None = None) -> dict:
-    """Transition permise au profil (besoins_regles.refus_statut), sous verrou de la ligne ; tout refus = 409.
-    attendu : statut de depart vu par la personne sur la carte (clic d'une confirmation) ; s'il a change, rien n'est ecrit."""
+def changer_statut(session: Session, scope: Scope, besoin_id: int, statut: str, *, profil: str, acteur: str) -> dict:
+    """Transition permise au profil (besoins_regles.refus_statut), sous verrou de la ligne ; tout refus = 409. "etat" est relu
+    sous ce verrou, avant l'ecriture."""
     besoin, user = besoin_visible(session, scope, besoin_id, verrou=True)
-    if attendu is not None and besoin.statut != attendu:
-        raise Refus(409, STATUT_CHANGE)
+    etat = etat_statut(besoin)
     refus = refus_statut(besoin.statut, statut, profil)
     if refus:
         raise Refus(409, refus[1])
     precedent = besoin.statut
     besoins_service.changer_statut(session, besoin, statut, acteur)
     session.flush()
-    return {"resultat": "modifie", "id": besoin.id, "statut": statut, "statut_precedent": precedent, "entite_id": user.entite_id}
+    return {"resultat": "modifie", "id": besoin.id, "statut": statut, "statut_precedent": precedent, "entite_id": user.entite_id,
+            "etat": etat}

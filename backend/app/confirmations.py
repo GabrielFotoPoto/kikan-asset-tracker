@@ -577,7 +577,7 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "statuts":
         statut = StatutBesoinIn.model_validate({"statut": contenu.get("statut")}).statut
         return besoins_api.changer_statut(session, portee, int(contenu["besoin_id"]), statut, profil=_role(account),
-                                          acteur=acteur, attendu=contenu.get("statut_precedent"))
+                                          acteur=acteur)
     if genre == "arrivees":
         item = ArriveeIn.model_validate(contenu).model_dump()
         return arrivees.creer_arrivee(session, systeme, portee, item, strict=True, acteur=f"api:{token.nom}")

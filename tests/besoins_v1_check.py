@@ -387,6 +387,26 @@ lignes = [a for a in audit_depuis(debut) if a.action == "api_besoins_import"]
 show("audit a deux identites (jeton et compte qui a clique)", len(lignes) == 1 and lignes[0].confirme_par == "sec_be_rh"
      and lignes[0].target == f"besoins/{C1_ID}", [(a.target, a.detail) for a in lignes])
 
+s, SA2 = arrivee("zzbe-sa2", "ZZBEA")
+s1, R = call("POST", "/v1/besoins?dry_run=true", {**CORPS, "id_externe": "zzbe-c2"}, bearer=ASSIST, delegation=DEL)
+CONF = R.get("confirmation") if s1 == 200 else None
+with Session(engine) as ses:   # le lien zzbe-sa de cet assistant designe desormais une autre fiche
+    lien = ses.exec(select(ExternalLink).where(ExternalLink.systeme == f"{SRC}#{RH_ID}", ExternalLink.objet == "user",
+                                               ExternalLink.externe_id == "zzbe-sa")).one()
+    lien.kikan_id = SA2["id"]
+    ses.add(lien)
+    ses.commit()
+s2, r2 = call("POST", f"/confirmations/{CONF['id']}/valider", {"empreinte": CONF["empreinte"]}, cookie=JWT["sec_be_rh"]) \
+    if CONF else (0, None)
+show("salarie designe change entre la carte et le clic -> 409, rien ecrit", s == s1 == 200 and s2 == 409
+     and not liens_besoin("zzbe-c2") and not besoins_de(SA2["id"]), (s, s1, s2, r2))
+with Session(engine) as ses:
+    lien = ses.exec(select(ExternalLink).where(ExternalLink.systeme == f"{SRC}#{RH_ID}", ExternalLink.objet == "user",
+                                               ExternalLink.externe_id == "zzbe-sa")).one()
+    lien.kikan_id = SA_ID
+    ses.add(lien)
+    ses.commit()
+
 s, r = statut(C1_ID, "en_preparation", token=ASSIST, dry=True, delegation=DEL)
 show("rh : prise en charge refusee (409), pas de confirmation", s == 409 and "confirmation" not in (r or {}), (s, r))
 s, r = statut(C1_ID, "satisfait", token=ASSIST, dry=True, delegation=DEL)

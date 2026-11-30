@@ -904,7 +904,8 @@ def creer_besoin_v1(data: BesoinCreationIn, dry_run: bool = False, auth: ApiAuth
     if auth.assistant and cree:
         # La date souhaitee par defaut (arrivee du salarie) est figee dans le contenu : la carte montre ce que Kikan ecrira.
         contenu = BesoinCreationIn.model_validate({**item, "date_souhaitee": resultat["date_souhaitee"]}).model_dump(mode="json")
-        reponse["confirmation"] = _proposer(session, auth, "besoins", contenu, "cree", None, entite_id=resultat["entite_id"])
+        reponse["confirmation"] = _proposer(session, auth, "besoins", contenu, "cree", None, resultat["etat"],
+                                            entite_id=resultat["entite_id"])
     return reponse
 
 
@@ -937,9 +938,10 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": besoin_id, "statut": resultat["statut"],
                "statut_precedent": resultat["statut_precedent"]}
     if auth.assistant:
-        # Statut de depart fige dans le contenu (et l'empreinte) : s'il a change avant le clic, rien n'est ecrit.
+        # Statut de depart montre sur la carte ; la situation (etat) est revue au clic : s'il a change, rien n'est ecrit.
         contenu = {"besoin_id": besoin_id, "statut_precedent": resultat["statut_precedent"], "statut": data.statut}
-        reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, "modifie", besoin_id, entite_id=resultat["entite_id"])
+        reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, "modifie", besoin_id, resultat["etat"],
+                                            entite_id=resultat["entite_id"])
     return reponse
 
 

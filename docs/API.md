@@ -328,7 +328,8 @@ les besoins de son périmètre, comme à l'écran depuis #266) et `informatique`
 **Jeton assistant** : `POST /v1/besoins?dry_run=true` et `POST /v1/besoins/{besoin_id}/statut?dry_run=true` renvoient une
 `confirmation` (opérations `besoins.creer` et `statuts.besoin`). La carte, rendue par Kikan pour la personne, nomme d'abord le
 salarié (relu dans son périmètre ; jamais renvoyé à l'assistant), puis, pour un statut, le besoin visé et son statut de départ
-(figé dans la confirmation et son empreinte : s'il a changé avant le clic, rien n'est écrit). Kikan
+(dans la confirmation et son empreinte). Comme pour l'arrivée, la situation vue à la simulation (fiche que désigne
+`salarie_id_externe`, statut de départ) est revue au clic sous verrou : si elle a changé, rien n'est écrit. Kikan
 écrit au clic, avec la même fonction que la route et les règles du rôle de la personne ; si la situation a changé entre-temps (besoin
 pris en charge par l'informatique avant qu'un RH ne l'annule, par exemple), rien n'est écrit (`annulee`, `situation_modifiee`).
 
