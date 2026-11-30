@@ -493,11 +493,13 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
     return resultat
 
 
-def _proposer(session: Session, auth: ApiAuth, genre: str, contenu: dict, resultat_simule: str, objet_id: int | None) -> dict:
-    """Confirmation d'une ecriture simulee par un jeton assistant : la personne qui a delegue la valide dans Kikan."""
+def _proposer(session: Session, auth: ApiAuth, genre: str, contenu: dict, resultat_simule: str, objet_id: int | None,
+              etat_attendu: str | None = None) -> dict:
+    """Confirmation d'une ecriture simulee par un jeton assistant : la personne qui a delegue la valide dans Kikan.
+    etat_attendu : situation de la simulation (resultat["etat"] d'arrivees.py), revue au clic."""
     conf = confirmations.proposer(session, token=auth.token, delegation=auth.delegation, account=auth.account, genre=genre,
                                   contenu=contenu, resultat_simule=resultat_simule, objet_id=objet_id,
-                                  version_contrat=API_V1_VERSION)
+                                  version_contrat=API_V1_VERSION, etat_attendu=etat_attendu)
     return {"id": conf.id, "statut": conf.statut, "operation": conf.operation, "empreinte": conf.empreinte,
             "expire_le": conf.expire_le, "recapitulatif": regles.recapitulatif(conf.operation, contenu)}
 
@@ -734,7 +736,7 @@ def creer_arrivee_v1(data: ArriveeIn, dry_run: bool = False, auth: ApiAuth = Dep
         reponse["champs_ignores"] = resultat["champs_ignores"]
     if auth.assistant and cree:
         contenu = ArriveeIn.model_validate(item).model_dump(mode="json")
-        reponse["confirmation"] = _proposer(session, auth, "arrivees", contenu, "cree", None)
+        reponse["confirmation"] = _proposer(session, auth, "arrivees", contenu, "cree", None, resultat["etat"])
     return reponse
 
 
@@ -774,7 +776,7 @@ def corriger_user_v1(data: CorrectionIn, id_externe: str = Path(max_length=100),
         reponse["champs_ignores"] = resultat["champs_ignores"]
     if auth.assistant and resultat["resultat"] == "modifie":
         stocke = {"id_externe": id_externe, **CorrectionIn.model_validate(champs).model_dump(mode="json", exclude_unset=True)}
-        reponse["confirmation"] = _proposer(session, auth, "corrections", stocke, "modifie", resultat["id"])
+        reponse["confirmation"] = _proposer(session, auth, "corrections", stocke, "modifie", resultat["id"], resultat["etat"])
     return reponse
 
 

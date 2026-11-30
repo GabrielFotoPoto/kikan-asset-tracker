@@ -199,8 +199,8 @@ La simulation d'un résultat `cree`, `modifie` ou `lie` renvoie, en plus du rés
   la personne voit exactement ce que Kikan écrira, sans texte qui s'affiche autrement qu'il n'est écrit ;
 - `empreinte` : SHA-256 du JSON canonique de l'opération, de sa cible (`id_externe`), du contenu normalisé et de la version du
   contrat ; la personne valide exactement ce contenu ;
-- **5 minutes** pour cliquer ; une nouvelle simulation de la même cible dans la même conversation **remplace** la précédente
-  (annulée, motif `remplacee`) ;
+- **5 minutes** pour cliquer ; une nouvelle simulation du même élément (même cible) dans la même conversation **remplace** la
+  précédente (annulée, motif `remplacee`), quelle que soit la route : un `PUT` puis un `PATCH` de la même fiche ne s'empilent pas ;
 - un résultat `inchange`, `conflit` ou `refuse` ne crée aucune confirmation ;
 - au plus **20 confirmations en attente** par personne (donc par délégation) : au-delà, `429` au texte neutre ; corriger une
   confirmation en attente (même cible) reste possible.
@@ -277,7 +277,7 @@ d'un compte ou d'un jeton supprime ses délégations et confirmations.
 
 **Droits séparés** : `arrivees_ecriture` n'ouvre ni la correction ni la complétion ; `users_ecriture` (compléter) n'ouvre pas la correction, qui peut écraser une valeur. Un jeton existant ne gagne aucun pouvoir : les deux droits sont à cocher explicitement (Paramétrage > Intégrations). Pour un jeton assistant, ils font partie des droits des rôles `rh` et `informatique`.
 
-**Jeton assistant** : `POST /v1/arrivees?dry_run=true` et `PATCH /v1/users/{id_externe}?dry_run=true` renvoient une `confirmation` (opérations `arrivees.creer` et `corrections.salarie`). La carte montre aussi les valeurs calculées par Kikan (acronyme par défaut, statut à la création, date souhaitée par défaut de chaque besoin) et une ligne par besoin (« Besoin 1 : PC portable, gamme Pro, quantité 1, souhaité le 2026-12-14 ») ; pour une correction, la valeur actuelle et la nouvelle valeur de chaque champ. Kikan écrit au clic, avec la même fonction que la route ; si la fiche a changé entre-temps (correction déjà faite, matricule pris...), rien n'est écrit (`annulee`, `situation_modifiee`).
+**Jeton assistant** : `POST /v1/arrivees?dry_run=true` et `PATCH /v1/users/{id_externe}?dry_run=true` renvoient une `confirmation` (opérations `arrivees.creer` et `corrections.salarie`). La carte montre aussi les valeurs calculées par Kikan (acronyme par défaut, statut à la création, date souhaitée par défaut de chaque besoin) et une ligne par besoin (« Besoin 1 : PC portable, gamme Pro, quantité 1, souhaité le 2026-12-14 ») ; pour une correction, la valeur actuelle et la nouvelle valeur de chaque champ. Kikan écrit au clic, avec la même fonction que la route, après avoir relu sous verrou la situation de la simulation : si la fiche a changé entre-temps (n'importe quelle valeur montrée sur la carte, même un champ que la correction ne touche pas), si le statut à la création n'est plus celui de la carte (minuit passé, compté au jour de l'organisation) ou si un matricule ou un e-mail a été pris, rien n'est écrit (`annulee`, `situation_modifiee`) : demander à l'assistant de préparer à nouveau.
 
 ### Tickets (`/v1/tickets*`)
 

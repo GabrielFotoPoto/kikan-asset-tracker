@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .accents import replier
+from .docname import jour_local
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
@@ -161,6 +162,13 @@ def empreinte(operation: str, cible: str, contenu: dict, version_contrat: str) -
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
+def empreinte_etat(valeurs: dict) -> str:
+    """SHA-256 de la situation vue a la simulation (valeurs d'une fiche, statut a la creation) : memorisee avec la
+    confirmation et comparee a la situation relue sous verrou au clic. Une empreinte plutot qu'une copie : aucune donnee
+    lisible de plus dans la confirmation."""
+    return hashlib.sha256(contenu_canonique(valeurs).encode("utf-8")).hexdigest()
+
+
 def forme_courte(empreinte_hex: str) -> str:
     """Empreinte lisible par une personne (carte et journal) : 8 premiers et 4 derniers caracteres."""
     return f"{empreinte_hex[:4]} {empreinte_hex[4:8]} ... {empreinte_hex[-4:]}"
@@ -260,7 +268,7 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
         lignes.append(ligne)
     if genre != "arrivees":
         return lignes
-    statut = statut_a_la_creation(contenu.get("date_arrivee"), aujourd_hui or date.today())
+    statut = statut_a_la_creation(contenu.get("date_arrivee"), aujourd_hui or jour_local())
     return lignes + [{"champ": "statut", "libelle": "Statut à la création", "valeur": statut}] + _lignes_besoins(contenu)
 
 
@@ -308,10 +316,12 @@ def verdict_clic(*, statut: str, expire_le: datetime, maintenant: datetime, jti_
 
 
 def verdict_execution(resultat_simule: str, resultat_reel: str, message: str | None, *, id_attendu: int | None = None,
-                      id_reel: int | None = None) -> Verdict:
-    """Le resultat reel doit etre celui que la personne a vu (creation, completion...), sur le meme element existant ;
+                      id_reel: int | None = None, etat_attendu: str | None = None, etat_reel: str | None = None) -> Verdict:
+    """Le resultat reel doit etre celui que la personne a vu (creation, completion...), sur le meme element existant, dans
+    la meme situation (etat_attendu : empreinte_etat memorisee a la simulation ; None pour une confirmation qui n'en a pas) ;
     sinon rien n'est ecrit."""
-    if resultat_reel == resultat_simule and (id_attendu is None or id_reel == id_attendu):
+    meme_situation = etat_attendu is None or etat_reel == etat_attendu
+    if resultat_reel == resultat_simule and (id_attendu is None or id_reel == id_attendu) and meme_situation:
         return OK
     if resultat_reel == "refuse" and message and "hors perimetre" in replier(message):  # accents et casse ignores
         return Verdict(404, "annulee", "perimetre_retire")

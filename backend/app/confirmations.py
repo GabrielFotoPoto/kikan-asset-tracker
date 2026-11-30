@@ -61,6 +61,9 @@ MESSAGES = {
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
+# Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
+# par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
+ETAT_ATTENDU = "etat_attendu"
 AUDITS_DIFFERES = "audits_confirmation"
 
 
@@ -338,11 +341,15 @@ def _en_attente_actives(session: Session, account: Account, maintenant: datetime
 
 
 def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, account: Account, genre: str, contenu: dict,
-             resultat_simule: str, objet_id: int | None, version_contrat: str) -> Confirmation:
-    """Enregistre la confirmation d'une ecriture simulee. Une correction (meme cible, meme delegation) remplace la precedente.
-    objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser le meme.
+             resultat_simule: str, objet_id: int | None, version_contrat: str, etat_attendu: str | None = None) -> Confirmation:
+    """Enregistre la confirmation d'une ecriture simulee. Une nouvelle proposition sur le meme element (meme objet metier,
+    meme cible, meme delegation) remplace la precedente, quelle que soit la route : un PUT et un PATCH de la meme fiche ne
+    s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
+    le meme. etat_attendu : situation vue a la simulation, revue au clic sous verrou (sinon 409 situation_modifiee).
     401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
     maintenant = utcnow()
+    if etat_attendu is not None:
+        contenu = {**contenu, ETAT_ATTENDU: etat_attendu}
     cible = contenu["id_externe"]
     operation = regles.operation_de(genre, resultat_simule)
     objet_id = None if resultat_simule == "cree" else objet_id
@@ -355,7 +362,7 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         raise HTTPException(401, DELEGATION_INVALIDE)
     remplacees = [c for c in session.exec(select(Confirmation).where(
         Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
-        Confirmation.statut == "en_attente").with_for_update()).all() if regles.genre_de(c.operation) == genre]
+        Confirmation.statut == "en_attente").with_for_update()).all() if OBJET[regles.genre_de(c.operation)] == OBJET[genre]]
     # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
     liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
     if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
@@ -516,6 +523,7 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, portee) -> di
     from .routers.api_v1 import ArriveeIn, AssetIn, CorrectionIn, UserIn   # import tardif : le routeur /v1 depend de ce module
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
+    contenu.pop(ETAT_ATTENDU, None)
     if genre == "arrivees":
         item = ArriveeIn.model_validate(contenu).model_dump()
         return arrivees.creer_arrivee(session, systeme, portee, item, strict=True, acteur=f"api:{token.nom}")
@@ -529,7 +537,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, portee) -> di
 
 
 def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
-    """Execute l'operation stockee dans un point de sauvegarde ; annule tout si le resultat n'est pas celui affiche."""
+    """Execute l'operation stockee dans un point de sauvegarde ; annule tout si le resultat n'est pas celui affiche, ou si la
+    situation relue sous verrou (statut a la creation, valeurs de la fiche) n'est plus celle de la simulation."""
     from .apitoken import token_scope
 
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
@@ -544,7 +553,8 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         point.rollback()
         return {"resultat": "refuse", "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
-                                       id_attendu=conf.objet_id, id_reel=resultat.get("id"))
+                                       id_attendu=conf.objet_id, id_reel=resultat.get("id"),
+                                       etat_attendu=(conf.contenu or {}).get(ETAT_ATTENDU), etat_reel=resultat.get("etat"))
     if verdict.code != 200:
         point.rollback()
         _refuser(session, conf, verdict)

@@ -23,22 +23,25 @@ Usage :
 
 Cas fonctionnels (simulation, creation, reprise idempotente, statut prevu ou actif, besoins), droits (chaque droit seul n'ouvre
 pas l'autre), perimetre (404 identique a inexistant, entite nommee hors perimetre 403, homonyme hors perimetre ignore), refus de
-statut (409), referentiels (422), confirmation (carte, clic, situation changee), audit sans donnee personnelle. Cree des entites
+statut (409), referentiels (422), ecritures simultanees (unicite de l'e-mail et du matricule), confirmation (carte, clic,
+situation changee entre la carte et le clic, remplacement par fiche), audit sans donnee personnelle. Cree des entites
 ZZAV*, des comptes sec_av_*, des jetons ZZAV* (source zzav), des categories ZZAV et des salaries ZZAV (nettoyage :
 tests/cleanup_test_data.sql). Donnees fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
 import json
 import os
 import sys
+import threading
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import func  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
-from app.arrivees import ID_EXTERNE_PRIS  # noqa: E402
+from app.arrivees import ID_EXTERNE_PRIS, IDENTIFIANT_DE_COMPTE  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.integration import DEJA_UTILISE  # noqa: E402
 from app.models import Account, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
@@ -224,6 +227,12 @@ s, r = arrivee("zzav-r4", homonyme="lier", prenom="ZZAV Lier")
 show("homonyme = lier refuse ici (422 : lier par PUT /v1/users)", s == 422, s)
 s, r = arrivee("zzav-r5", besoins=[{"categorie": "ZZAV Inexistante"}], prenom="ZZAV Cat")
 show("categorie de besoin inconnue -> 422, rien ecrit", s == 422 and "gorie de besoin inconnue" in r["detail"] and not liens("zzav-r5"), (s, r))
+s, r = arrivee("zzav-r5b", besoins=[{"categorie": "   "}], prenom="ZZAV Cat2")
+show("categorie de besoin faite d'espaces -> 422, rien ecrit", s == 422 and not liens("zzav-r5b"), (s, r))
+s, r = arrivee("zzav-r5c", besoins=[{"categorie": "  ZZAV Ecran ", "gamme": "  "}], prenom="ZZAV Cat3")
+bs = besoins_de(r["id"]) if s == 200 else []
+show("categorie et gamme entourees d'espaces : nettoyees (gamme vide = aucune)", len(bs) == 1 and bs[0].type == "ZZAV Ecran"
+     and bs[0].gamme is None, (s, r))
 s, r = arrivee("zzav-r6", besoins=[{"categorie": "ZZAV Portable", "gamme": "XL"}], prenom="ZZAV Gamme")
 show("gamme hors liste -> 422, rien ecrit", s == 422 and "Gamme" in r["detail"] and not liens("zzav-r6"), (s, r))
 s, r = arrivee("zzav-r7", besoins=[{"categorie": "ZZAV Ecran"}] * 21, prenom="ZZAV Trop")
@@ -245,6 +254,59 @@ s, r = arrivee(" zzav-r14", prenom="ZZAV Espace")
 show("id_externe avec espace en bordure -> 422 (jamais modifie en silence)", s == 422, (s, r))
 s, r = arrivee("zzav-r15", nom=" ", prenom="ZZAV Vide")
 show("nom vide apres nettoyage -> 422", s == 422, (s, r))
+
+print("== Ecritures simultanees : unicite de l'e-mail et du matricule ==")
+
+
+def simultanees(appels):
+    """Lance les appels au meme instant (barriere) ; retourne [(statut, corps)] dans l'ordre des appels."""
+    barriere, sorties = threading.Barrier(len(appels)), [None] * len(appels)
+
+    def lancer(rang):
+        barriere.wait()
+        sorties[rang] = appels[rang]()
+
+    fils = [threading.Thread(target=lancer, args=(rang,)) for rang in range(len(appels))]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join()
+    return sorties
+
+
+def fiches_avec(colonne, valeur):
+    with Session(engine) as ses:
+        return len(ses.exec(select(User.id).where(func.lower(colonne) == valeur.lower())).all())
+
+
+ecarts = []
+for tour in range(4):
+    email = "zzav.simul%d@exemple.test" % tour
+    sorties = simultanees([lambda i=i, t=tour, e=email: arrivee("zzav-s%d-%d" % (t, i), email=e, prenom="ZZAV Simul %d %d" % (t, i))
+                           for i in range(6)])
+    statuts = [st for st, _ in sorties]
+    if fiches_avec(User.email, email) != 1 or statuts.count(200) != 1 or set(statuts) - {200, 409}:
+        ecarts.append((tour, statuts, fiches_avec(User.email, email)))
+show("arrivees simultanees avec le meme e-mail : une seule fiche, les autres 409", not ecarts, ecarts)
+ecarts = []
+for tour in range(3):
+    matricule = "ZZAVSIM%d" % tour
+    sorties = simultanees([lambda i=i, t=tour, m=matricule: arrivee("zzav-m%d-%d" % (t, i), matricule=m, prenom="ZZAV Mat %d %d" % (t, i))
+                           for i in range(6)])
+    refus = {str(r.get("detail")) for st, r in sorties if st != 200}
+    if fiches_avec(User.matricule, matricule) != 1 or refus != {DEJA_UTILISE["matricule"]}:
+        ecarts.append((tour, [st for st, _ in sorties], refus))
+show("arrivees simultanees avec le meme matricule : une seule fiche, meme refus neutre pour toutes les autres", not ecarts, ecarts)
+ecarts = []
+for tour in range(3):
+    exts = ["zzav-pc%d-%d" % (tour, i) for i in range(5)]
+    for ext in exts:
+        arrivee(ext, prenom="ZZAV Corr " + ext)
+    email = "zzav.corr%d@exemple.test" % tour
+    sorties = simultanees([lambda x=x, e=email: call("PATCH", "/v1/users/" + x, {"email": e}, bearer=OUTIL) for x in exts])
+    if fiches_avec(User.email, email) != 1 or [st for st, _ in sorties].count(200) != 1:
+        ecarts.append((tour, [st for st, _ in sorties], fiches_avec(User.email, email)))
+show("corrections simultanees vers le meme e-mail : une seule fiche le recoit", not ecarts, ecarts)
 
 print("== Arrivee : droits et perimetre ==")
 s, r = arrivee("zzav-d1", token=LECTURE, prenom="ZZAV Lecture")
@@ -344,6 +406,8 @@ s, r = call("PATCH", "/v1/users/zzav-a1", {"nom": "X"}, bearer=ARRIVEE_SEULE)
 show("arrivees_ecriture n'ouvre pas la correction -> 403", s == 403, s)
 s, r = call("PUT", "/v1/users/zzav-a1", {"nom": "AUTRE"}, bearer=COMPLETER)
 show("PUT reste sans ecrasement (nom deja renseigne inchange)", s == 200 and fiche(A1_ID).nom == "FICTIF CORRIGE", (s, r))
+s, r = arrivee("zzav-m1", email="zzav.m1@exemple.test", prenom="ZZAV Pris")
+show("fiche fictive portant un e-mail (pour le controle d'unicite)", s == 200, (s, r))
 with Session(engine) as ses:   # la fiche est rattachee a un compte Kikan (SSO, LDAP, portail)
     compte = ses.exec(select(Account).where(Account.username == "sec_av_info")).one()
     compte.user_id = A1_ID
@@ -353,6 +417,9 @@ s1, r1 = call("PATCH", "/v1/users/zzav-a1", {"email": "zzav.autre@exemple.test"}
 s2, r2 = call("PATCH", "/v1/users/zzav-a1", {"matricule": "ZZAV009"}, bearer=OUTIL)
 show("fiche rattachee a un compte : e-mail ou matricule non modifiables par l'API (409)", s1 == s2 == 409
      and fiche(A1_ID).matricule == "ZZAV001" and fiche(A1_ID).email is None, (s1, r1, s2, r2))
+s3, r3 = call("PATCH", "/v1/users/zzav-a1", {"email": "ZZAV.M1@exemple.test"}, bearer=OUTIL)
+show("fiche rattachee a un compte : e-mail deja pris = meme refus qu'un e-mail libre (aucun oracle d'unicite)",
+     s3 == s1 == 409 and r3 == r1 and r3["detail"] == IDENTIFIANT_DE_COMPTE, (s3, r3, r1))
 s, r = call("PATCH", "/v1/users/zzav-a1", {"matricule": "ZZAV001", "date_arrivee": AUJOURDHUI}, bearer=OUTIL)
 show("fiche rattachee a un compte : matricule inchange et autres champs acceptes", s == 200 and r["champs"] == ["date_arrivee"],
      (s, r))
@@ -387,6 +454,8 @@ s, r = call("POST", "/v1/arrivees?dry_run=true", {**CORPS, "besoins": [{"categor
 show("simulation avec categorie inconnue -> 422, pas de confirmation", s == 422, (s, r))
 s, r = call("POST", "/v1/arrivees?dry_run=true", {**CORPS, "prenom": "ZZAV Lea" + chr(0x202E)}, bearer=ASSIST, delegation=DEL)
 show("caractere invisible -> 422", s == 422, (s, r))
+s, r = call("POST", "/v1/arrivees?dry_run=true", {**CORPS, "besoins": [{"categorie": "   "}]}, bearer=ASSIST, delegation=DEL)
+show("simulation avec une categorie faite d'espaces -> 422 (jamais 500), pas de confirmation", s == 422, (s, r))
 s, R = call("POST", "/v1/arrivees?dry_run=true", CORPS, bearer=ASSIST, delegation=DEL)
 CONF = R.get("confirmation") if s == 200 else None
 recap = {c["champ"]: c["valeur"] for c in (CONF or {}).get("recapitulatif", [])}
@@ -436,6 +505,41 @@ with Session(engine) as ses:
     ses.commit()
 s, r = call("POST", f"/confirmations/{CONF['id']}/valider", {"empreinte": CONF["empreinte"]}, cookie=JWT["sec_av_rh"])
 show("situation changee avant le clic (deja corrige) -> 409, annulee", s == 409, (s, r))
+
+
+def fiche_changee_avant_le_clic(champs, champ_change, valeur):
+    """Simule une correction, change la fiche dans l'interface avant le clic, clique : (statut, carte apres le clic)."""
+    s, R = call("PATCH", "/v1/users/zzav-c1?dry_run=true", champs, bearer=ASSIST, delegation=DEL)
+    conf = R.get("confirmation") if s == 200 else None
+    if conf is None:
+        return s, R
+    with Session(engine) as ses:
+        x = ses.get(User, C1_ID)
+        setattr(x, champ_change, valeur)
+        ses.add(x)
+        ses.commit()
+    s, _ = call("POST", f"/confirmations/{conf['id']}/valider", {"empreinte": conf["empreinte"]}, cookie=JWT["sec_av_rh"])
+    return s, call("GET", f"/confirmations/{conf['id']}", cookie=JWT["sec_av_rh"])[1]
+
+
+s, carte = fiche_changee_avant_le_clic({"nom": "FICTIF QUATRE"}, "nom", "FICTIF AUTRE")
+show("meme champ change entre la carte et le clic -> 409 situation_modifiee, la nouvelle valeur n'est pas ecrasee",
+     s == 409 and fiche(C1_ID).nom == "FICTIF AUTRE" and carte["statut"] == "annulee" and carte["motif"] == "situation_modifiee",
+     (s, carte, fiche(C1_ID).nom))
+s, carte = fiche_changee_avant_le_clic({"prenom": "ZZAV Lea Bis"}, "service", "ZZAV Compta")
+show("autre champ de la carte change avant le clic -> 409 situation_modifiee, rien ecrit",
+     s == 409 and fiche(C1_ID).prenom != "ZZAV Lea Bis" and carte["motif"] == "situation_modifiee", (s, carte))
+s, R1 = call("PUT", "/v1/users/zzav-c1?dry_run=true", {"email": "zzav.c1@exemple.test", "entite_code": "ZZAVA"}, bearer=ASSIST,
+                 delegation=DEL)
+s2, R2 = call("PATCH", "/v1/users/zzav-c1?dry_run=true", {"nom": "FICTIF CINQ"}, bearer=ASSIST, delegation=DEL)
+c1 = call("GET", f"/confirmations/{R1['confirmation']['id']}", cookie=JWT["sec_av_rh"])[1] if R1.get("confirmation") else {}
+c2 = call("GET", f"/confirmations/{R2['confirmation']['id']}", cookie=JWT["sec_av_rh"])[1] if R2.get("confirmation") else {}
+show("PUT puis PATCH de la meme fiche : la premiere confirmation est remplacee, une seule reste en attente",
+     c1.get("statut") == "annulee" and c1.get("motif") == "remplacee" and c2.get("statut") == "en_attente", (s, R1, s2, c1, c2))
+s3, R3 = call("PUT", "/v1/users/zzav-c1?dry_run=true", {"email": "zzav.c1@exemple.test", "entite_code": "ZZAVA"}, bearer=ASSIST,
+                 delegation=DEL)
+c2 = call("GET", f"/confirmations/{R2['confirmation']['id']}", cookie=JWT["sec_av_rh"])[1] if R2.get("confirmation") else {}
+show("PATCH puis PUT de la meme fiche : le PATCH est remplace", s3 == 200 and c2.get("motif") == "remplacee", (s3, c2))
 with Session(engine) as ses:   # lien vers la fiche de ZZAVB dans l'espace d'identifiants de cet assistant pour ce compte
     rh = ses.exec(select(Account).where(Account.username == "sec_av_rh")).one()
     ses.add(ExternalLink(systeme=f"{SRC}#{rh.id}", objet="user", externe_id="zzav-bx", kikan_id=B1["id"]))

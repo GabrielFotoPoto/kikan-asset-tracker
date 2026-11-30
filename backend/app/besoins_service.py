@@ -35,8 +35,11 @@ class BesoinInvalide(ValueError):
     """Valeur hors de la liste du Parametrage (message neutre, sans donnee personnelle)."""
 
 
-def categorie_active(session: Session, nom: str) -> str:
-    """Nom canonique d'une categorie de besoin active (casse ignoree)."""
+def categorie_active(session: Session, nom: str | None) -> str:
+    """Nom canonique d'une categorie de besoin active (casse et espaces en bordure ignores) ; vide ou absente : refusee."""
+    nom = (nom or "").strip()
+    if not nom:
+        raise BesoinInvalide(CATEGORIE_INCONNUE)
     trouvee = session.exec(select(BesoinCategorie).where(func.lower(BesoinCategorie.nom) == nom.lower(),
                                                          BesoinCategorie.actif == True)).first()  # noqa: E712
     if trouvee is None:
@@ -45,7 +48,8 @@ def categorie_active(session: Session, nom: str) -> str:
 
 
 def gamme_de(session: Session, categorie: str, gamme: str | None) -> str | None:
-    """Gamme canonique parmi celles proposees pour la categorie ; None si aucune n'est choisie."""
+    """Gamme canonique parmi celles proposees pour la categorie ; None si aucune n'est choisie (vide ou faite d'espaces)."""
+    gamme = (gamme or "").strip()
     if not gamme:
         return None
     cat = session.exec(select(BesoinCategorie).where(func.lower(BesoinCategorie.nom) == categorie.lower())).first()

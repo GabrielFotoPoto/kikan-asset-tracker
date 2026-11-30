@@ -21,6 +21,8 @@ Partage par les routes /v1 (jeton outil : ecriture directe) et par le clic de co
 moment du clic, confirmations.py). Une arrivee cree la fiche et ses besoins souhaites en une seule operation ; une correction
 remplace les champs envoyes, et seulement eux (PUT /v1/users ne fait que completer les champs vides). Un refus est une
 exception Refus(code HTTP, message neutre) ; aucun commit ici : l'appelant ecrit, ou annule une simulation.
+Chaque resultat porte "etat" : l'empreinte de la situation sur laquelle l'ecriture s'appuie (statut a la creation, valeurs
+de la fiche avant correction), memorisee par la confirmation et comparee au clic (confirmation_regles.verdict_execution).
 """
 from datetime import date
 
@@ -29,7 +31,8 @@ from sqlmodel import Session, select
 
 from . import besoins_service, integration, postes
 from .catalogs import canonical_service, nom_actif
-from .docname import acronyme_defaut, normaliser_acronyme
+from .confirmation_regles import empreinte_etat
+from .docname import acronyme_defaut, jour_local, normaliser_acronyme
 from .models import Account, EmployeeStatus, Entite, ExternalLink, Service, User, utcnow
 from .scope import Scope
 
@@ -47,6 +50,9 @@ IDENTIFIANT_DE_COMPTE = ("E-mail ou matricule d'un salarié qui a un compte Kika
                          "pas par l'API")
 STATUTS_CORRIGEABLES = (EmployeeStatus.prevu, EmployeeStatus.actif)
 LONGUEURS = {"matricule": 50, "nom": 200, "prenom": 200, "email": 200, "service": 100}
+# Champs d'une fiche montres sur la carte d'une correction : si l'un change entre la simulation et le clic, rien n'est ecrit.
+CHAMPS_DE_LA_CARTE = ("nom", "prenom", "matricule", "email", "service", "code_poste", "entite_id", "date_arrivee", "acronyme",
+                      "statut")
 
 
 class Refus(Exception):
@@ -58,8 +64,19 @@ class Refus(Exception):
 
 
 def statut_a_l_arrivee(date_arrivee: date | None) -> EmployeeStatus:
-    """Arrivee future : prevu ; aujourd'hui ou passee : actif (meme regle que integration.upsert_user)."""
-    return EmployeeStatus.prevu if date_arrivee and date_arrivee > date.today() else EmployeeStatus.actif
+    """Arrivee future : prevu ; aujourd'hui ou passee : actif. Jour de l'organisation (jour_local), pas celui du conteneur en
+    UTC : la carte et le clic comptent les jours de la meme facon."""
+    return EmployeeStatus.prevu if date_arrivee and date_arrivee > jour_local() else EmployeeStatus.actif
+
+
+def etat_arrivee(statut: EmployeeStatus) -> str:
+    """Situation d'une arrivee : le statut que la fiche aura a la creation (minuit peut passer entre la carte et le clic)."""
+    return empreinte_etat({"statut": statut.value})
+
+
+def etat_fiche(user: User) -> str:
+    """Situation d'une fiche a corriger : les valeurs montrees sur la carte (pas seulement les champs envoyes)."""
+    return empreinte_etat({champ: getattr(getattr(user, champ), "value", getattr(user, champ)) for champ in CHAMPS_DE_LA_CARTE})
 
 
 def _entite(session: Session, scope: Scope, code: str | None) -> int | None:
@@ -154,14 +171,16 @@ def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, s
     acronyme = _acronyme(item.get("acronyme"), prenom, nom)
     besoins = item.get("besoins") or []
     _valider_besoins(session, besoins)
+    integration.verrouiller_identifiants(session, matricule, email)
     _deja_pris(session, "matricule", matricule)
     _deja_pris(session, "email", email)
     homonyme, _ = integration.match_user(session, {"nom": nom, "prenom": prenom}, scope=scope)   # hors perimetre : ignore
     if homonyme is not None and item.get("homonyme") != "creer":
         raise Refus(409, HOMONYME)
     arrivee = item.get("date_arrivee")
+    statut = statut_a_l_arrivee(arrivee)
     user = User(nom=nom, prenom=prenom, matricule=matricule, email=email, service=service, entite_id=entite_id,
-                date_arrivee=arrivee, code_poste=code_poste, acronyme=acronyme, statut=statut_a_l_arrivee(arrivee))
+                date_arrivee=arrivee, code_poste=code_poste, acronyme=acronyme, statut=statut)
     session.add(user)
     session.flush()
     session.add(ExternalLink(systeme=systeme, objet="user", kikan_id=user.id, externe_id=ext))
@@ -170,7 +189,8 @@ def creer_arrivee(session: Session, systeme: str, scope: Scope, item: dict, *, s
                                    cree_par=acteur)
              for b in besoins]
     session.flush()
-    resultat = {"resultat": "cree", "id": user.id, "statut": user.statut.value, "besoins": [b.id for b in crees]}
+    resultat = {"resultat": "cree", "id": user.id, "statut": statut.value, "besoins": [b.id for b in crees],
+                "etat": etat_arrivee(statut)}
     if ignores:
         resultat["champs_ignores"] = ignores
     return resultat
@@ -203,9 +223,10 @@ def _nouvelles_valeurs(session: Session, scope: Scope, user: User, champs: dict,
     for champ in ("matricule", "email"):
         if champ in champs:
             valeurs[champ] = integration.clean(champs[champ], LONGUEURS[champ])
-            _deja_pris(session, champ, valeurs[champ], sauf=user.id)
+            # Le compte d'abord : sinon le refus dirait si la valeur est deja prise ailleurs dans Kikan (oracle d'unicite).
             if valeurs[champ] != getattr(user, champ) and _a_un_compte(session, user):
                 raise Refus(409, IDENTIFIANT_DE_COMPTE)
+            _deja_pris(session, champ, valeurs[champ], sauf=user.id)
     if "service" in champs:
         valeurs["service"] = _service(session, champs["service"], strict)
     if "code_poste" in champs:
@@ -227,8 +248,10 @@ def _nouvelles_valeurs(session: Session, scope: Scope, user: User, champs: dict,
 def corriger_salarie(session: Session, systeme: str, scope: Scope, ext: str, champs: dict, *, strict: bool) -> dict:
     """Correction explicite : chaque champ envoye remplace la valeur de la fiche (null efface un champ facultatif) ; un champ
     absent n'est pas touche. Le statut ne passe qu'entre prevu et actif. Retourne les noms des champs changes (jamais les
-    valeurs : donnees personnelles)."""
+    valeurs : donnees personnelles) et la situation de la fiche avant correction, lue sous verrou."""
+    integration.verrouiller_identifiants(session, champs.get("matricule"), champs.get("email"))   # avant le verrou de ligne
     user = salarie_lie(session, systeme, scope, ext, verrou=True)
+    etat = etat_fiche(user)
     valeurs, ignores = _nouvelles_valeurs(session, scope, user, champs, strict)
     changes = sorted(champ for champ, valeur in valeurs.items() if getattr(user, champ) != valeur)
     for champ in changes:
@@ -238,7 +261,7 @@ def corriger_salarie(session: Session, systeme: str, scope: Scope, ext: str, cha
         session.add(user)
         session.flush()
     resultat = {"resultat": "modifie" if changes else "inchange", "id": user.id,
-                "champs": ["entite_code" if c == "entite_id" else c for c in changes]}
+                "champs": ["entite_code" if c == "entite_id" else c for c in changes], "etat": etat}
     if ignores:
         resultat["champs_ignores"] = ignores
     return resultat

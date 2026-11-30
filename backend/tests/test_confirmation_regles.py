@@ -442,3 +442,35 @@ def test_recapitulatif_de_la_correction_sur_la_carte_valeur_apres_ecriture():
     assert (lignes["prenom"]["avant"], lignes["prenom"]["valeur"]) == ("Lea", "Lea")             # absent : inchange
     assert lignes["statut"]["valeur"] == "prevu"
     assert not any(l.get("ignoree") for l in lignes.values())
+
+
+# --- Situation vue a la simulation, revue au clic (relecture de la PR #276) ---
+
+def test_execution_sur_une_fiche_changee_depuis_la_simulation_annule_sans_ecrire():
+    vue = r.empreinte_etat({"nom": "FICTIF", "statut": "actif"})
+    changee = r.empreinte_etat({"nom": "AUTRE", "statut": "actif"})
+    assert r.verdict_execution("modifie", "modifie", None, id_attendu=7, id_reel=7, etat_attendu=vue,
+                               etat_reel=changee) == r.Verdict(409, "annulee", "situation_modifiee")
+    assert r.verdict_execution("modifie", "modifie", None, id_attendu=7, id_reel=7, etat_attendu=vue, etat_reel=vue) == r.OK
+
+
+def test_execution_sans_situation_memorisee_reste_acceptee():
+    # confirmation preparee avant ce controle : rien a comparer
+    assert r.verdict_execution("cree", "cree", None, etat_attendu=None, etat_reel="x") == r.OK
+
+
+def test_empreinte_etat_independante_de_l_ordre_et_sensible_a_chaque_valeur():
+    assert r.empreinte_etat({"a": 1, "b": "x"}) == r.empreinte_etat({"b": "x", "a": 1})
+    assert r.empreinte_etat({"a": 1, "b": "x"}) != r.empreinte_etat({"a": 1, "b": "X"})
+    assert r.empreinte_etat({"d": date(2026, 12, 1)}) != r.empreinte_etat({"d": date(2026, 12, 2)})
+    assert len(r.empreinte_etat({})) == 64
+
+
+def test_recapitulatif_de_l_arrivee_compte_les_jours_dans_le_fuseau_de_l_organisation(monkeypatch):
+    monkeypatch.setattr(r, "jour_local", lambda: date(2026, 12, 1))   # minuit passe a Paris, pas encore en UTC
+
+    def statut(date_arrivee):
+        lignes = r.recapitulatif("arrivees.creer", {"id_externe": "E1", "date_arrivee": date_arrivee})
+        return next(l["valeur"] for l in lignes if l["champ"] == "statut")
+    assert statut("2026-12-02") == "prevu"
+    assert statut("2026-12-01") == "actif"

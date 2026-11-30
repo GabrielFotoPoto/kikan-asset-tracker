@@ -29,7 +29,7 @@ import json
 import re
 from datetime import date, datetime
 
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from . import postes
@@ -46,6 +46,25 @@ USER_FIELDS = ("matricule", "nom", "prenom", "email", "service", "date_arrivee")
 def clean(value, limit: int = 200) -> str | None:
     text = re.sub(r"[\x00-\x1f\x7f\s]+", " ", str(value) if value is not None else "").strip()[:limit]
     return text or None
+
+
+# Verrous consultatifs d'unicite d'un salarie (forme a deux entiers : espace distinct des verrous a une cle de db.py et
+# reminders.py). Premiere valeur : le champ ; seconde : hashtext de la valeur en minuscules (une collision ne fait qu'attendre).
+VERROUS_UNICITE = (("matricule", 276001), ("email", 276002))
+
+
+def verrouiller_identifiants(session: Session, matricule: str | None, email: str | None) -> None:
+    """A prendre AVANT de verifier qu'un matricule ou un e-mail est libre puis de l'ecrire : deux ecritures simultanees de la
+    meme valeur passent l'une apres l'autre et la seconde voit la premiere (l'e-mail n'a pas d'index unique en base : des
+    doublons anciens peuvent exister). Verrou de transaction, libere au commit ou a l'annulation (simulation comprise).
+    Toujours dans le meme ordre (matricule, puis e-mail) et avant tout verrou de ligne de salarie : pas d'interblocage.
+    Une seule ecriture de salarie par transaction : un lot (upsert_user en boucle) qui verrouillerait au fil de ses elements
+    pourrait s'interbloquer avec un autre lot ; il lui faudrait tout verrouiller d'abord, dans un ordre trie."""
+    valeurs = {"matricule": clean(matricule, 50), "email": clean(email)}
+    for champ, classe in VERROUS_UNICITE:
+        if valeurs[champ]:
+            session.execute(text("SELECT pg_advisory_xact_lock(:classe, hashtext(lower(:valeur)))"),
+                            {"classe": classe, "valeur": valeurs[champ]})
 
 
 def _fp(values: dict) -> str:

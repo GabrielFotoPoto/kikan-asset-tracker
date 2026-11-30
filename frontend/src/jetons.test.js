@@ -99,6 +99,11 @@ describe("usage des jetons (lot 0c)", () => {
     assert.equal(libelleDroit("assets_ecriture", "Écrire le matériel", "assistant"), "Écrire le matériel (sous validation humaine)");
     assert.equal(libelleDroit("tickets_ecriture", "Écrire les tickets", "assistant"), "Écrire les tickets (impossible pour un assistant)");
   });
+  it("arrivee et correction d'un salarie (lot 0d-1) : sous validation humaine pour un assistant", () => {
+    assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "assistant"), "Déclarer une arrivée (sous validation humaine)");
+    assert.equal(libelleDroit("users_correction", "Corriger un salarié", "assistant"), "Corriger un salarié (sous validation humaine)");
+    assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
+  });
   it("roles delegants lisibles", () => {
     assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
     assert.equal(libelleRoles([]), "");
