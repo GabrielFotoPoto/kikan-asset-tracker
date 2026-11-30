@@ -421,6 +421,22 @@ def main():
     st_ms_ro, _ = call("GET", f"/tickets/materiel-salarie/{u_m1['id']}", token=tok_lec)
     show("GET /tickets/materiel-salarie refuse a rh et lecture (403)", st_ms_rh == 403 and st_ms_ro == 403, f"{st_ms_rh},{st_ms_ro}")
 
+    # 13 bis. Perimetre : un compte limite a une entite ne lit le materiel ni dans ni hors de son perimetre (le role suffit
+    # a refuser, avant toute lecture : meme reponse pour un salarie de son entite, d'une autre ou inexistant).
+    _, ent_b = call("POST", "/entites", {"code": "ZZTKB", "nom": "ZZTK Entite B"}, tok_it)
+    _, u_b = call("POST", "/users", {
+        "matricule": "ZZTKB1", "nom": "ZZTK_HorsPerimetre", "prenom": "Emile",
+        "email": "zztk.emile@exemple.test", "entite_id": ent_b["id"],
+    }, tok_it)
+    call("POST", "/auth/accounts", {"username": "sec_tkt_rh_lim", "password": "TestPassword123!", "role": "rh",
+                                    "nom_affiche": "sec_tkt_rh_lim", "entites": [ent_id]}, tok_it)
+    tok_lim = login("sec_tkt_rh_lim", "TestPassword123!")
+    lim = [call("GET", f"/tickets/materiel-salarie/{i}", token=tok_lim) for i in (u_m1["id"], u_b["id"], 999999)]
+    show("Compte rh limite a ZZTK : materiel-salarie dans, hors perimetre et inexistant -> meme 403",
+         bool(tok_lim) and [x[0] for x in lim] == [403, 403, 403] and lim[0][1] == lim[1][1] == lim[2][1], str(lim))
+    st_mb, mb_list = call("GET", f"/tickets/materiel-salarie/{u_b['id']}", token=tok_it)
+    show("Informatique (portee globale) : salarie d'une autre entite lisible", st_mb == 200 and mb_list == [], f"{st_mb} {mb_list}")
+
     st_ok_own, t_own = call("POST", "/tickets", {
         "nature_code": "panne_materiel", "titre": "ZZTK Materiel du salarie",
         "user_id": u_m1["id"], "asset_id": a_m1["id"],
