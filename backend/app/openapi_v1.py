@@ -83,7 +83,7 @@ REGLES_LLM = (
     "`gamme` lues dans `GET /v1/referentiels/categories-besoin`, champ `gammes`), cree en demande. Statut : "
     "`POST /v1/besoins/{id}/statut` (droit besoins_statut, `id` Kikan du besoin) : demande <-> en_preparation, ou annule ; "
     "jeton assistant : regles du role de la personne (rh : annuler un besoin encore en demande seulement) ; satisfait ne "
-    "resulte que d'une remise ; tout refus de statut = 409.",
+    "resulte que d'une remise ; refus lie au role = 403, refus lie a l'etat du besoin = 409.",
     "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",

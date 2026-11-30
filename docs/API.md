@@ -167,6 +167,13 @@ apprenait qu'il existait. Pour retrouver une fiche existante, l'assistant envoie
 dans le périmètre, résultat `lie` ; hors périmètre, le refus d'unicité au texte neutre (`Matricule déjà utilisé`...), déjà commun à
 tous les jetons. Les jetons `outil` gardent l'espace de leur source.
 
+**Une source par périmètre (recommandation).** Deux jetons `outil` de la même source partagent le même espace d'`id_externe`,
+même avec des périmètres différents : un `id_externe` déjà employé par l'un hors du périmètre de l'autre répond `409` à ce
+dernier (« Identifiant externe déjà utilisé » pour un besoin, refus d'unicité pour un salarié ou un matériel), ce qui lui apprend
+que l'identifiant existe ailleurs. Donnez donc une **source distincte à chaque jeton dont le périmètre est limité** (par exemple
+`sirh-nord` et `sirh-sud` plutôt que `sirh` pour les deux) ; réservez une source partagée aux jetons de même périmètre. Ce
+comportement est connu et non corrigé dans le code (relectures de sécurité des lots 0d-1 et 0d-2).
+
 **Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par
 `confirmation_requise`. Seules six écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}`,
 `PUT /v1/assets/{id_externe}`, depuis le contrat 1.8.0 `POST /v1/arrivees` et `PATCH /v1/users/{id_externe}`, depuis le contrat
@@ -246,7 +253,8 @@ texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATE
 
 **Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
 depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou
-`api_assets_import` (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
+`api_assets_import`, `api_arrivees_import`, `api_corrections_import`, `api_besoins_import`, et pour un statut de besoin
+`api_besoin_statut` (même action que la route directe) (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
 `confirmation_expiree`, `confirmation_annulee`, `confirmation_acces_refuse`, `delegation_creee`, `delegation_terminee`. Le détail
 ne contient que l'opération, l'empreinte courte, la référence et des comptes, jamais une valeur saisie ni un nom de salarié.
 `GET /audit` accepte `confirme_par=<compte>` et `confirmees=true` (seulement les lignes confirmées). Un champ `confirme_par`
@@ -289,9 +297,11 @@ d'un compte ou d'un jeton supprime ses délégations et confirmations.
 au plus). Filtres : `statut` (`demande`, `en_preparation`, `satisfait`, `annule`, ou `ouverts` = `demande` et `en_preparation`) et
 `salarie_id_externe` (un salarié inconnu ou hors périmètre répond `404`, comme un salarié inexistant). Chaque besoin donne son
 identifiant Kikan `id`, son `id_externe` pour ce jeton (`null` s'il a été saisi dans l'interface ou par un autre système),
-`salarie_id` et `salarie_id_externe`, `entite_code`, `categorie`, `gamme`, `quantite`, `commentaire`, `date_souhaitee`, `statut`,
-`cree_le`, `maj_le`. Ni nom de salarié, ni nom de compte (auteur, personne qui a traité), ni remise : `GET /v1/users/{id_externe}`
-donne la fiche à qui a `users_lecture`.
+`salarie_id_externe` (`null` si le salarié n'est pas lié pour ce jeton), `entite_code`, `categorie`, `gamme`, `quantite`,
+`commentaire`, `date_souhaitee`, `statut`, `cree_le`, `maj_le`. Ni nom de salarié, ni identifiant interne du salarié, ni nom de
+compte (auteur, personne qui a traité), ni remise : `GET /v1/users/{id_externe}` donne la fiche à qui a `users_lecture`, et
+`PUT /v1/users/{id_externe}` lie une fiche par son matricule ou son e-mail. Le `commentaire` est une précision sur le matériel :
+par consigne de saisie, il ne contient aucune donnée personnelle (ni nom, ni santé, ni situation personnelle).
 
 **Déclaration** (`POST /v1/besoins`, droit `besoins_ecriture`) : un besoin seul pour un salarié du périmètre ; une arrivée avec ses
 besoins passe par `POST /v1/arrivees`.
@@ -317,8 +327,10 @@ Kikan du besoin :
 | Jeton assistant | celles du **rôle de la personne qui délègue**, relu au clic : informatique comme ci-dessus ; `rh` : seulement `annule`, et seulement pour un besoin encore en `demande` |
 
 `satisfait` ne résulte que d'une remise : demandé ici, `409`. Un besoin clos (`satisfait`, `annule`) ne change plus ; demander le
-statut actuel répond aussi `409`. En `/v1`, **tout refus de statut est un `409`** (l'interface garde son `403` quand un compte RH
-demande autre chose qu'une annulation). Besoin inexistant ou d'un salarié hors périmètre : `404`, même message. Réponse :
+statut actuel répond aussi `409`. **Mêmes codes qu'à l'écran Besoins** : un refus lié au **rôle** de la personne (un RH qui demande
+autre chose qu'une annulation) répond `403`, un refus lié à l'**état** du besoin (`satisfait`, clos, déjà ce statut, déjà pris en
+charge pour un RH) `409`. Besoin inexistant ou d'un salarié hors périmètre : `404`, même message. Au clic d'une confirmation, un
+refus lié au rôle (rôle de la personne changé depuis la simulation) donne `403` `droit_retire`. Réponse :
 `statut`, `statut_precedent`. Une écriture de statut n'a pas d'`id_externe` : avant de la rejouer, relire le besoin.
 
 **Droits séparés** : `besoins_lecture`, `besoins_ecriture` et `besoins_statut` n'ouvrent qu'eux-mêmes. Un jeton existant ne gagne

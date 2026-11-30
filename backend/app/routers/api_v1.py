@@ -430,13 +430,16 @@ StatutBesoin = Literal["demande", "en_preparation", "satisfait", "annule"]
 class BesoinOut(BaseModel):
     id: int = Field(description="Identifiant Kikan du besoin (changement de statut)")
     id_externe: str | None = Field(description="Identifiant externe du besoin pour ce jeton, null s'il a ete saisi ailleurs")
-    salarie_id: int = Field(description="Identifiant Kikan du salarie")
-    salarie_id_externe: str | None = Field(description="Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie")
+    salarie_id_externe: str | None = Field(description=(
+        "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (l'identifiant interne du salarie n'est pas "
+        "donne : lier la fiche avec PUT /v1/users/{id_externe})"))
     entite_code: str | None
     categorie: str
     gamme: str | None
     quantite: int
-    commentaire: str | None
+    commentaire: str | None = Field(description=(
+        "Precision saisie avec le besoin (interface ou API), sans donnee personnelle par consigne de saisie : ni nom, ni "
+        "sante, ni situation personnelle"))
     date_souhaitee: date | None
     statut: StatutBesoin
     cree_le: datetime = Field(description="UTC")
@@ -872,7 +875,7 @@ def list_besoins_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0
     liens_besoins = _liens(session, auth, besoins_api.OBJET, {b.id for b, _ in lignes})
     liens_salaries = _liens(session, auth, "user", {u.id for _, u in lignes})
     ents = {e.id: e.code for e in session.exec(select(Entite)).all()}
-    return [{"id": b.id, "id_externe": liens_besoins.get(b.id), "salarie_id": u.id, "salarie_id_externe": liens_salaries.get(u.id),
+    return [{"id": b.id, "id_externe": liens_besoins.get(b.id), "salarie_id_externe": liens_salaries.get(u.id),
              "entite_code": ents.get(u.entite_id), "categorie": b.type, "gamme": b.gamme, "quantite": b.quantite,
              "commentaire": b.commentaire, "date_souhaitee": b.date_souhaitee, "statut": b.statut, "cree_le": b.cree_le,
              "maj_le": b.maj_le} for b, u in lignes]
@@ -921,9 +924,10 @@ def _profil(auth: ApiAuth) -> str:
              description=("Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne "
                           "(rh : annuler un besoin encore en demande seulement). satisfait ne resulte que d'une remise (409). "
                           "Jeton assistant : ?dry_run=true seulement, puis confirmation."),
-             responses=_erreurs({403: ECRITURE_REFUSEE, 404: INTROUVABLE,
-                                 409: ("Refus de statut : satisfait, besoin clos, deja ce statut, ou transition non permise au "
-                                       "role de la personne"),
+             responses=_erreurs({403: (ECRITURE_REFUSEE + " ; ou transition refusee au role de la personne (rh : autre "
+                                       "chose qu'une annulation), comme a l'ecran Besoins"), 404: INTROUVABLE,
+                                 409: ("Refus lie a l'etat du besoin : satisfait, besoin clos, deja ce statut, ou besoin "
+                                       "deja pris en charge (rh)"),
                                  429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("besoins_statut"))
 def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,

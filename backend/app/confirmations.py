@@ -349,8 +349,8 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
              resultat_simule: str, objet_id: int | None, version_contrat: str, etat_attendu: str | None = None,
              entite_id: int | None = None) -> Confirmation:
     """Enregistre la confirmation d'une ecriture simulee. Une nouvelle proposition sur le meme element (meme objet metier,
-    meme cible, meme delegation) remplace la precedente, quelle que soit la route : un PUT et un PATCH de la meme fiche ne
-    s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
+    meme cible, meme delegation, meme espace de cibles regles.ESPACE_CIBLE) remplace la precedente, quelle que soit la route :
+    un PUT et un PATCH de la meme fiche ne s'empilent pas. objet_id : element existant que la simulation a designe (completer, lier, modifier) ; le clic doit viser
     le meme. etat_attendu : situation vue a la simulation, revue au clic sous verrou (sinon 409 situation_modifiee).
     entite_id : besoins seulement, entite du salarie (un besoin n'a pas d'entite propre).
     401 si la delegation, le jeton ou le compte ont ete revoques depuis l'authentification de la requete."""
@@ -369,7 +369,7 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         raise HTTPException(401, DELEGATION_INVALIDE)
     remplacees = [c for c in session.exec(select(Confirmation).where(
         Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
-        Confirmation.statut == "en_attente").with_for_update()).all() if OBJET[regles.genre_de(c.operation)] == OBJET[genre]]
+        Confirmation.statut == "en_attente").with_for_update()).all() if regles.meme_espace(regles.genre_de(c.operation), genre)]
     # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
     liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
     if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
@@ -601,6 +601,9 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
     point = session.begin_nested()
     try:
         resultat = _ecrire(session, conf, token, account, portee)
+    except besoins_api.RefusDeRole:   # permis a la simulation : le role de la personne a change depuis
+        point.rollback()
+        _refuser(session, conf, regles.Verdict(403, "annulee", "droit_retire"))
     except arrivees.Refus as exc:   # perimetre retire, valeur prise entre-temps... : rien n'est ecrit
         point.rollback()
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
@@ -644,7 +647,7 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     session.add(conf)
     session.commit()
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
-    audit(acteur, f"api_{genre}_import", target=f"{OBJET[genre]}s/{conf.reference}", ip=clic.ip, confirme_par=account.username,
+    audit(acteur, regles.action_clic(genre), target=f"{OBJET[genre]}s/{conf.reference}", ip=clic.ip, confirme_par=account.username,
           detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}")
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")

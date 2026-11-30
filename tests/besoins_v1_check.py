@@ -23,10 +23,11 @@ Usage :
 
 Cas fonctionnels (simulation, creation, reprise idempotente, date souhaitee par defaut, transitions), droits (chaque droit seul
 n'ouvre pas les autres), perimetre (404 identique a inexistant, aucune fuite dans la liste), refus de statut (409 : satisfait,
-clos, deja ce statut, regle du role), referentiel (gammes, 422), confirmation (carte, clic, situation changee), purge RGPD
-(lien externe du besoin supprime), audit sans donnee personnelle. Cree des entites ZZBE*, des comptes sec_be_*, des jetons
-ZZBE* (source zzbe), des categories ZZBE et des salaries ZZBE (nettoyage : tests/cleanup_test_data.sql). Donnees fictives
-seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
+clos, deja ce statut ; 403 : regle du role, comme l'ecran), referentiel (gammes, 422), confirmation (carte, clic, situation
+changee : statut ou besoin corrige entre la carte et le clic, role change ; cibles separees de la creation et du
+statut), purge RGPD (lien externe du besoin supprime), audit sans donnee personnelle. Cree des entites ZZBE*, des comptes
+sec_be_*, des jetons ZZBE* (source zzbe), des categories ZZBE et des salaries ZZBE (nettoyage : tests/cleanup_test_data.sql).
+Donnees fictives seulement. Code de sortie 1 si un test echoue. Ce fichier reste en ASCII.
 """
 import json
 import os
@@ -42,7 +43,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app import purge as purge_mod  # noqa: E402
 from app.arrivees import INTROUVABLE as SALARIE_INTROUVABLE  # noqa: E402
 from app.besoins_api import ID_EXTERNE_PRIS, INTROUVABLE  # noqa: E402
-from app.besoins_regles import CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, SATISFAIT_PAR_REMISE  # noqa: E402
+from app.besoins_regles import CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_SEULEMENT, SATISFAIT_PAR_REMISE  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import Account, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
@@ -128,6 +129,25 @@ def statut_force(besoin_id, statut):
         b.statut = statut
         s.add(b)
         s.commit()
+
+
+def role_force(username, role, globale):
+    """Role et portee changes en base sans fermer les sessions (version de session inchangee) : cas d'une synchronisation
+    d'annuaire qui ne revoquerait rien. L'ecran des comptes, lui, ferme les sessions et termine les delegations."""
+    with Session(engine) as s:
+        a = s.exec(select(Account).where(Account.username == username)).one()
+        a.role, a.portee_globale = role, globale
+        s.add(a)
+        s.commit()
+
+
+def carte(conf_id, compte):
+    return call("GET", f"/confirmations/{conf_id}", cookie=JWT[compte])
+
+
+def cliquer(conf, compte):
+    return call("POST", f"/confirmations/{conf['id']}/valider", {"empreinte": conf["empreinte"]}, cookie=JWT[compte]) \
+        if conf else (0, None)
 
 
 ADM = login(ADMIN, ADMIN_PW)
@@ -259,13 +279,13 @@ s, r = call("GET", "/v1/besoins?salarie_id_externe=zzbe-sa", bearer=OUTIL)
 par_id = {x["id"]: x for x in r} if s == 200 else {}
 x = par_id.get(B1_ID, {})
 show("liste d'un salarie : identifiants externes, entite, categorie, statut", s == 200 and x.get("id_externe") == "zzbe-b1"
-     and x.get("salarie_id") == SA_ID and x.get("salarie_id_externe") == "zzbe-sa" and x.get("entite_code") == "ZZBEA"
+     and x.get("salarie_id_externe") == "zzbe-sa" and x.get("entite_code") == "ZZBEA"
      and x.get("categorie") == "ZZBE Portable" and x.get("gamme") == "Pro" and x.get("statut") == "demande", (s, x))
 show("liste d'un salarie : seulement ses besoins, ordre croissant", s == 200 and BB1_ID not in par_id
      and [y["id"] for y in r] == sorted(y["id"] for y in r) and UI_ID in par_id, list(par_id))
 show("besoin saisi ailleurs : id_externe null", par_id.get(UI_ID, {}).get("id_externe", "absent") is None, par_id.get(UI_ID))
-show("aucun champ du traitement ni nom de compte ou de salarie", s == 200 and not ({"cree_par", "traite_par", "assignment_id",
-     "salarie", "nom", "prenom"} & set(x)), sorted(x))
+show("aucun champ du traitement, ni nom de compte ou de salarie, ni identifiant interne du salarie", s == 200
+     and not ({"cree_par", "traite_par", "assignment_id", "salarie", "nom", "prenom", "salarie_id"} & set(x)), sorted(x))
 s, r = call("GET", "/v1/besoins?limit=500", bearer=LIMITE)
 show("jeton limite : aucun besoin de ZZBEB dans la liste", s == 200 and BB1_ID not in [y["id"] for y in r]
      and all(y["entite_code"] == "ZZBEA" for y in r), (s, len(r or [])))
@@ -408,7 +428,8 @@ with Session(engine) as ses:
     ses.commit()
 
 s, r = statut(C1_ID, "en_preparation", token=ASSIST, dry=True, delegation=DEL)
-show("rh : prise en charge refusee (409), pas de confirmation", s == 409 and "confirmation" not in (r or {}), (s, r))
+show("rh : prise en charge refusee (403 comme l'ecran, refus lie au role), pas de confirmation", s == 403
+     and r["detail"] == RH_ANNULE_SEULEMENT and "confirmation" not in (r or {}), (s, r))
 s, r = statut(C1_ID, "satisfait", token=ASSIST, dry=True, delegation=DEL)
 show("rh : satisfait -> 409", s == 409 and r["detail"] == SATISFAIT_PAR_REMISE, (s, r))
 s, R = statut(C1_ID, "annule", token=ASSIST, dry=True, delegation=DEL)
@@ -423,9 +444,14 @@ show("carte du statut : salarie, besoin vise, statut de depart fige et nouveau s
      and lignes_carte.get("salarie") == "ZZBE zzbe-sa FICTIF" and lignes_carte.get("statut_precedent") == "demande"
      and lignes_carte.get("statut") == "annule" and str(lignes_carte.get("besoin", "")).startswith("ZZBE Portable, gamme Standard")
      and CARTE["libelle"] == OPERATIONS["statuts.besoin"], (s, lignes_carte))
+debut = max_audit()
 s, RECU = call("POST", f"/confirmations/{CONF['id']}/valider", {"empreinte": CONF["empreinte"]}, cookie=JWT["sec_be_rh"])
 show("clic : besoin annule", s == 200 and RECU["resultat"] == "modifie" and RECU["reference"] == str(C1_ID)
      and besoin(C1_ID).statut == "annule", (s, RECU))
+lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
+show("audit du clic : meme action que la route directe (api_besoin_statut), confirme par la personne",
+     [(a.action, a.target, a.confirme_par) for a in lignes] == [("api_besoin_statut", f"besoins/{C1_ID}", "sec_be_rh")],
+     [(a.action, a.target, a.confirme_par) for a in lignes])
 
 s, R = statut(B1_ID, "annule", token=ASSIST, dry=True, delegation=DEL)
 CONF = R.get("confirmation") if s == 200 else None
@@ -441,6 +467,41 @@ s2, r2 = statut(INEXISTANT, "annule", token=ASSIST, dry=True, delegation=DEL)
 show("besoin hors du perimetre de la personne -> 404 identique a inexistant", s1 == s2 == 404 and r1 == r2, (s1, s2))
 s, r = statut(B1_ID, "annule", token=ASSIST, delegation=DEL)
 show("statut sans simulation -> 403 confirmation_requise", s == 403 and str(r["detail"]).startswith("confirmation_requise"), (s, r))
+
+print("== Besoin modifie entre la carte et le clic (statut) ==")
+MODIFS = {"quantite": {"quantite": 3}, "commentaire": {"commentaire": "dock usb-c"},
+          "date souhaitee": {"date_souhaitee": PLUS_TARD}, "gamme": {"gamme": "Pro"}, "categorie": {"type": "ZZBE Ecran"}}
+for n, (champ, corps) in enumerate(MODIFS.items()):
+    s0, r0 = creer(f"zzbe-i{n}", categorie="ZZBE Portable", gamme="Standard", commentaire="dock")
+    I1_ID = r0.get("id") if s0 == 200 else None
+    s1, R = statut(I1_ID, "annule", token=ASSIST, dry=True, delegation=DEL)
+    CONF = R.get("confirmation") if s1 == 200 else None
+    s2, _ = carte(CONF["id"], "sec_be_rh") if CONF else (0, None)   # la personne lit la carte...
+    s3, r3 = adm("PUT", f"/besoins/{I1_ID}", corps)                  # ... pendant que le besoin est modifie a l'ecran
+    s4, r4 = cliquer(CONF, "sec_be_rh")
+    s5, C = carte(CONF["id"], "sec_be_rh") if CONF else (0, None)
+    show(f"{champ} modifie entre la carte et le clic -> 409 situation_modifiee, rien ecrit", s0 == s1 == s2 == s3 == 200
+         and s4 == 409 and C["motif"] == "situation_modifiee" and besoin(I1_ID).statut == "demande", (s1, s2, s3, s4, r4))
+
+print("== Cibles separees : creation d'un besoin et statut d'un besoin ==")
+s, r = creer("zzbe-m1")
+I1_ID = r.get("id") if s == 200 else None
+s1, R1 = statut(I1_ID, "annule", token=ASSIST, dry=True, delegation=DEL)
+CONF_S = R1.get("confirmation") if s1 == 200 else None
+s2, R2 = call("POST", "/v1/besoins?dry_run=true", {**CORPS, "id_externe": f"besoins/{I1_ID}"}, bearer=ASSIST, delegation=DEL)
+CONF_B = R2.get("confirmation") if s2 == 200 else None
+s3, C = carte(CONF_S["id"], "sec_be_rh") if CONF_S else (0, None)
+show("id_externe 'besoins/<id>' : la creation ne remplace pas le statut en attente du besoin <id>", CONF_S is not None
+     and CONF_B is not None and s3 == 200 and C["statut"] == "en_attente", (s1, s2, s3, C and (C["statut"], C["motif"])))
+s4, R4 = statut(I1_ID, "annule", token=ASSIST, dry=True, delegation=DEL)
+s5, C = carte(CONF_B["id"], "sec_be_rh") if CONF_B else (0, None)
+s6, C_S = carte(CONF_S["id"], "sec_be_rh") if CONF_S else (0, None)
+show("un nouveau statut ne remplace pas la creation, mais remplace le statut precedent du meme besoin", s4 == s5 == s6 == 200
+     and C["statut"] == "en_attente" and C_S["statut"] == "annulee" and C_S["motif"] == "remplacee",
+     (s4, s5, C and C["statut"], C_S and (C_S["statut"], C_S["motif"])))
+for conf in (CONF_B, R4.get("confirmation")):   # la personne refuse les propositions restantes (plafond)
+    if conf:
+        call("POST", f"/confirmations/{conf['id']}/refuser", {}, cookie=JWT["sec_be_rh"])
 
 print("== Jeton assistant informatique : regles du role informatique ==")
 s, r = adm("POST", "/integrations/tokens", {"nom": "ZZBE Assistant info", "source": SRC, "droits": TOUS, "portee_globale": True,
@@ -466,6 +527,24 @@ show("statut de depart change avant le clic (annuler reste permis) -> 409, rien 
      and s == 409 and besoin(B1_ID).statut == "en_preparation", (s0, s, r))
 s, r = statut(B1_ID, "satisfait", token=ASSIST_I, dry=True, delegation=DEL_I)
 show("informatique : satisfait -> 409 (resulte d'une remise)", s == 409, (s, r))
+
+print("== Role de la personne change entre la simulation et le clic -> droit retire ==")
+s, r = adm("POST", "/integrations/tokens", {"nom": "ZZBE Assistant mixte", "source": SRC, "droits": TOUS, "portee_globale": True,
+                                            "jours": 1, "usage": "assistant", "roles_delegants": ["rh", "informatique"]})
+ASSIST_M, TID_M = (r["jeton"], r["id"]) if s == 201 else (None, None)
+s, r = call("POST", "/delegations", {"token_id": TID_M}, cookie=JWT["sec_be_info"])
+DEL_M = r["delegation"] if s == 201 else None
+s1, R = statut(B1_ID, "demande", token=ASSIST_M, dry=True, delegation=DEL_M)   # B1 est en preparation
+CONF = R.get("confirmation") if s1 == 200 else None
+role_force("sec_be_info", "rh", True)
+try:
+    s2, r2 = cliquer(CONF, "sec_be_info")
+    s3, C = carte(CONF["id"], "sec_be_info") if CONF else (0, None)
+finally:
+    role_force("sec_be_info", "informatique", False)
+show("informatique devenue rh avant le clic : 403 droit_retire (pas 'hors perimetre'), rien ecrit", CONF is not None
+     and s2 == 403 and C["motif"] == "droit_retire" and besoin(B1_ID).statut == "en_preparation",
+     (s1, s2, r2, C and C["motif"], besoin(B1_ID).statut))
 
 print("== Purge RGPD : le lien externe du besoin disparait avec lui ==")
 s, P = arrivee("zzbe-purge", "ZZBEA")

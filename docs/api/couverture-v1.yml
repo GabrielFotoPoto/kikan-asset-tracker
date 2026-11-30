@@ -179,7 +179,7 @@ routes:
     note: "Équivalent partiel : corriger un besoin encore en demande = l'annuler puis en déclarer un autre (POST /v1/besoins)."
   "POST /besoins/{besoin_id}/statut":
     v1: "POST /v1/besoins/{besoin_id}/statut"
-    note: "Jeton outil : règles de l'informatique ; jeton assistant : règles du rôle de la personne. satisfait ne résulte que d'une remise (409)."
+    note: "Jeton outil : règles de l'informatique ; jeton assistant : règles du rôle de la personne. Codes de l'écran : refus lié au rôle 403, à l'état du besoin 409 (satisfait ne résulte que d'une remise)."
   "GET /besoins/ouverts/{user_id}":
     v1: "GET /v1/besoins"
     note: "Filtres salarie_id_externe et statut=ouverts."

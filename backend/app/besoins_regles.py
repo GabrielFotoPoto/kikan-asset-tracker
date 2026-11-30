@@ -47,7 +47,8 @@ def refus_statut(actuel: str, demande: str, profil: str) -> tuple[int, str] | No
     (interface), ou du compte qui delegue un jeton assistant ; un jeton outil agit avec le profil informatique.
 
     "satisfait" ne resulte que d'une remise ; un besoin clos ne change plus ; les RH ne font qu'annuler un besoin encore en
-    demande (403 dans l'interface, comme avant ; /v1 repond 409 a tout refus de statut)."""
+    demande. Codes communs a l'interface et a /v1 : 403 pour un refus lie au role ou au profil, 409 pour un refus lie a
+    l'etat du besoin."""
     if profil not in PROFILS_STATUT:   # refus par defaut : aucun autre role ne change un statut
         return 403, PROFIL_REFUSE
     if demande == "satisfait":

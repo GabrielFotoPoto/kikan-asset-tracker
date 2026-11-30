@@ -168,9 +168,28 @@ def genre_de(operation: str) -> str:
     return operation.split(".", 1)[0]
 
 
+# Espace de noms des cibles : une nouvelle proposition ne remplace que celle du meme espace et de la meme cible. Un salarie
+# (users, arrivees, corrections), un materiel ou un besoin a creer est designe par son id_externe, texte libre ; un statut de
+# besoin, par l'identifiant Kikan du besoin. Espace a part, sinon la creation d'un besoin d'id_externe "besoins/42"
+# remplacerait le changement de statut en attente du besoin 42 (et inversement).
+ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset", "besoins": "besoin",
+                "statuts": "statut_besoin"}
+
+# Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
+ACTION_CLIC = {"statuts": "api_besoin_statut"}
+
+
+def meme_espace(genre_a: str, genre_b: str) -> bool:
+    return ESPACE_CIBLE[genre_a] == ESPACE_CIBLE[genre_b]
+
+
+def action_clic(genre: str) -> str:
+    return ACTION_CLIC.get(genre, f"api_{genre}_import")
+
+
 def cible_de(genre: str, contenu: dict) -> str:
-    """Cible d'une confirmation (une nouvelle simulation de la meme cible remplace l'ancienne) : l'id_externe, ou le besoin
-    vise par un changement de statut (sans id_externe)."""
+    """Cible d'une confirmation (une nouvelle simulation de la meme cible, dans le meme espace ESPACE_CIBLE, remplace
+    l'ancienne) : l'id_externe, ou le besoin vise par un changement de statut (sans id_externe)."""
     if genre == "statuts":
         return f"besoins/{contenu['besoin_id']}"
     return contenu["id_externe"]

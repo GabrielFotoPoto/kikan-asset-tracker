@@ -778,6 +778,7 @@
                 "type": "null"
               }
             ],
+            "description": "Precision saisie avec le besoin (interface ou API), sans donnee personnelle par consigne de saisie : ni nom, ni sante, ni situation personnelle",
             "title": "Commentaire"
           },
           "cree_le": {
@@ -847,11 +848,6 @@
             "title": "Quantite",
             "type": "integer"
           },
-          "salarie_id": {
-            "description": "Identifiant Kikan du salarie",
-            "title": "Salarie Id",
-            "type": "integer"
-          },
           "salarie_id_externe": {
             "anyOf": [
               {
@@ -861,7 +857,7 @@
                 "type": "null"
               }
             ],
-            "description": "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie",
+            "description": "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (l'identifiant interne du salarie n'est pas donne : lier la fiche avec PUT /v1/users/{id_externe})",
             "title": "Salarie Id Externe"
           },
           "statut": {
@@ -878,7 +874,6 @@
         "required": [
           "id",
           "id_externe",
-          "salarie_id",
           "salarie_id_externe",
           "entite_code",
           "categorie",
@@ -4232,7 +4227,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou transition refusee au role de la personne (rh : autre chose qu'une annulation), comme a l'ecran Besoins"
           },
           "404": {
             "content": {
@@ -4252,7 +4247,7 @@
                 }
               }
             },
-            "description": "Refus de statut : satisfait, besoin clos, deja ce statut, ou transition non permise au role de la personne"
+            "description": "Refus lie a l'etat du besoin : satisfait, besoin clos, deja ce statut, ou besoin deja pris en charge (rh)"
           },
           "422": {
             "content": {

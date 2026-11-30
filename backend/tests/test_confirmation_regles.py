@@ -555,3 +555,22 @@ def test_carte_d_un_besoin_hors_perimetre_sans_nom():
     lignes = r.recapitulatif("statuts.besoin", {"besoin_id": 12, "statut": "annule"}, contexte={"salarie": None})
     assert lignes[0] == {"champ": "salarie", "libelle": r.CHAMPS_CONTEXTE["salarie"], "valeur": None}
     assert lignes[1] == {"champ": "besoin", "libelle": r.CHAMPS_CONTEXTE["besoin"], "valeur": None}
+
+
+def test_creation_et_statut_d_un_besoin_dans_deux_espaces_de_cibles():
+    # Un id_externe libre "besoins/12" a la meme cible que le statut du besoin 12 : seuls les espaces les separent.
+    assert r.cible_de("besoins", {"id_externe": "besoins/12"}) == r.cible_de("statuts", {"besoin_id": 12})
+    assert not r.meme_espace("besoins", "statuts")
+    assert r.meme_espace("statuts", "statuts") and r.meme_espace("besoins", "besoins")
+
+
+def test_une_fiche_salarie_reste_un_seul_espace_quelle_que_soit_la_route():
+    assert r.meme_espace("users", "arrivees") and r.meme_espace("users", "corrections")
+    assert not r.meme_espace("users", "assets") and not r.meme_espace("users", "besoins")
+    assert set(r.ESPACE_CIBLE) == set(r.DROIT_ECRITURE)
+
+
+def test_action_d_audit_du_clic():
+    assert r.action_clic("statuts") == "api_besoin_statut"
+    assert r.action_clic("besoins") == "api_besoins_import"
+    assert r.action_clic("users") == "api_users_import"

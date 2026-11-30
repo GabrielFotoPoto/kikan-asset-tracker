@@ -20,10 +20,12 @@
 Partage par les routes /v1 (jeton outil : ecriture directe) et par le clic de confirmation (jeton assistant : Kikan ecrit au
 moment du clic, confirmations.py). Les regles sont celles de l'interface : categorie et gamme de la liste du Parametrage
 (besoins_service), transitions de statut de besoins_regles.refus_statut selon le profil (role de la personne qui delegue ; un
-jeton outil agit avec le profil informatique). En /v1, tout refus de statut est un 409. Un refus est une exception
-arrivees.Refus(code HTTP, message neutre) ; aucun commit ici : l'appelant ecrit, ou annule une simulation.
-Comme arrivees.py, chaque ecriture porte "etat" : l'empreinte de la situation sur laquelle elle s'appuie (salarie vise, statut
-de depart), memorisee par la confirmation et comparee au clic (confirmation_regles.verdict_execution : 409 situation_modifiee).
+jeton outil agit avec le profil informatique), avec les codes de l'ecran Besoins : 403 pour un refus lie au role (RefusDeRole),
+409 pour un refus lie a l'etat du besoin. Un refus est une exception arrivees.Refus(code HTTP, message neutre) ; aucun commit
+ici : l'appelant ecrit, ou annule une simulation.
+Comme arrivees.py, chaque ecriture porte "etat" : l'empreinte de la situation sur laquelle elle s'appuie (salarie vise, besoin
+montre sur la carte), memorisee par la confirmation et comparee au clic (confirmation_regles.verdict_execution : 409
+situation_modifiee).
 """
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -41,6 +43,11 @@ ID_EXTERNE_PRIS = "Identifiant externe déjà utilisé"
 PROFIL_OUTIL = "informatique"
 
 
+class RefusDeRole(Refus):
+    """Changement de statut refuse au role (ou au profil) de la personne, 403 comme a l'ecran Besoins. Au clic d'une
+    confirmation, la simulation l'avait permis : c'est que le role a change entre-temps (droit retire, pas hors perimetre)."""
+
+
 def etat_creation(user: User) -> str:
     """Situation d'une declaration : la fiche que l'identifiant externe du salarie designe (un lien refait vers une autre fiche
     entre la carte et le clic ne doit pas attribuer le besoin a quelqu'un d'autre)."""
@@ -48,8 +55,12 @@ def etat_creation(user: User) -> str:
 
 
 def etat_statut(besoin: Besoin) -> str:
-    """Situation d'un changement de statut : le statut de depart montre sur la carte."""
-    return empreinte_etat({"besoin_id": besoin.id, "statut": besoin.statut})
+    """Situation d'un changement de statut : le besoin tel que la carte le montre (salarie, categorie, gamme, quantite, date
+    souhaitee, commentaire) et son statut de depart. Un besoin corrige a l'ecran entre la carte et le clic n'est pas celui que
+    la personne a valide."""
+    return empreinte_etat({"besoin_id": besoin.id, "statut": besoin.statut, "salarie_id": besoin.user_id,
+                           "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
+                           "date_souhaitee": besoin.date_souhaitee, "commentaire": besoin.commentaire})
 
 
 def besoin_visible(session: Session, scope: Scope, besoin_id: int, *, verrou: bool = False) -> tuple[Besoin, User]:
@@ -100,13 +111,14 @@ def _creer_besoin(session: Session, systeme: str, scope: Scope, item: dict, *, a
 
 
 def changer_statut(session: Session, scope: Scope, besoin_id: int, statut: str, *, profil: str, acteur: str) -> dict:
-    """Transition permise au profil (besoins_regles.refus_statut), sous verrou de la ligne ; tout refus = 409. "etat" est relu
-    sous ce verrou, avant l'ecriture."""
+    """Transition permise au profil (besoins_regles.refus_statut), sous verrou de la ligne : refus lie au role 403
+    (RefusDeRole), refus lie a l'etat du besoin 409. "etat" est relu sous ce verrou, avant l'ecriture."""
     besoin, user = besoin_visible(session, scope, besoin_id, verrou=True)
     etat = etat_statut(besoin)
     refus = refus_statut(besoin.statut, statut, profil)
     if refus:
-        raise Refus(409, refus[1])
+        code, message = refus
+        raise (RefusDeRole if code == 403 else Refus)(code, message)
     precedent = besoin.statut
     besoins_service.changer_statut(session, besoin, statut, acteur)
     session.flush()
