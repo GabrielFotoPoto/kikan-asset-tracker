@@ -164,6 +164,20 @@ describe("recu", () => {
     assert.deepEqual(lienReference("retraits_acces.retirer", "12"), { to: "/acces", texte: "Ouvrir la page Accès" });
     assert.deepEqual(lienReference("echeances.reporter", "5"), { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" });
   });
+  it("parametrage (lot 1a partie 1) : boutons, recus et lien Parametrage", () => {
+    assert.equal(libelleBouton("application_creation.creer"), "Valider et créer l'application");
+    assert.equal(libelleBouton("fusion_catalogue.fusionner"), "Valider et fusionner le catalogue");
+    assert.equal(libelleBouton("cout_suppression.supprimer"), "Valider et supprimer le coût");
+    assert.equal(texteRecu("application_creation.creer", "cree", "3"), "Application créée : référence Kikan 3.");
+    assert.equal(texteRecu("application_suppression.supprimer", "supprime", "3"), "Application supprimée : référence Kikan 3.");
+    assert.equal(texteRecu("nature_creation.creer", "cree", "9"), "Nature de ticket créée : référence Kikan 9.");
+    assert.equal(texteRecu("liste_suppression.supprimer", "supprime", "4"), "Élément de référentiel supprimé : référence Kikan 4.");
+    assert.equal(texteRecu("parametres_tickets.modifier", "modifie", "0"), "Paramètres des tickets enregistrés : référence Kikan 0.");
+    assert.equal(texteRecu("categorie_gammes.modifier", "modifie", "2"), "Gammes enregistrées : référence Kikan 2.");
+    assert.equal(texteRecu("fusion_catalogue.fusionner", "modifie", "0"), "Catalogue matériel fusionné : référence Kikan 0.");
+    assert.deepEqual(lienReference("fusion_catalogue.fusionner", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+    assert.deepEqual(lienReference("cout_remplacement.enregistrer", "7"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+  });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
   });

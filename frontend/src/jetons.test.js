@@ -36,6 +36,7 @@ const DROITS_SERVEUR = [
   "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
   "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
   "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
+  "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
 ];
 
 describe("jetons", () => {
@@ -49,7 +50,8 @@ describe("jetons", () => {
     assert.ok(DROITS_PAR_DEFAUT.includes("referentiels_lecture"));
     for (const sensible of ["tickets_lecture", "tickets_interne", "users_ecriture", "arrivees_ecriture", "users_correction",
       "besoins_ecriture", "besoins_statut", "depart_ecriture", "remises_lecture", "remises_ecriture", "documents_lecture",
-      "applications_lecture", "applications_ecriture"]) {
+      "applications_lecture", "applications_ecriture",
+      "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion"]) {
       assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
     }
     for (const d of DROITS_PAR_DEFAUT) assert.ok(DROITS_SERVEUR.includes(d));
@@ -114,6 +116,13 @@ describe("usage des jetons (lot 0c)", () => {
     assert.equal(libelleDroit("applications_ecriture", "Gérer les accès applicatifs", "assistant"),
       "Gérer les accès applicatifs (sous validation humaine)");
     assert.equal(libelleDroit("applications_lecture", "Lire les accès applicatifs", "assistant"), "Lire les accès applicatifs");
+    assert.equal(libelleDroit("parametrage_lecture", "Lire le paramétrage", "assistant"), "Lire le paramétrage");
+    assert.equal(libelleDroit("parametrage_ecriture", "Modifier le paramétrage", "assistant"),
+      "Modifier le paramétrage (sous validation humaine)");
+    assert.equal(libelleDroit("parametrage_suppression", "Supprimer du paramétrage", "assistant"),
+      "Supprimer du paramétrage (sous validation humaine)");
+    assert.equal(libelleDroit("parametrage_fusion", "Fusionner le catalogue", "assistant"),
+      "Fusionner le catalogue (sous validation humaine)");
     assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
   });
   it("roles delegants lisibles", () => {

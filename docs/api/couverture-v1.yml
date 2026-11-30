@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 147
+seuil_a_couvrir: 121
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -112,9 +112,11 @@ routes:
     v1: "GET /v1/referentiels/{type}"
     note: "Type types-materiel."
   "GET /assets/catalogue/marques":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/materiel/catalogue/marques"
+    note: "Droit assets_lecture, filtre par le perimetre du jeton (1a)."
   "GET /assets/catalogue/modeles":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/materiel/catalogue/modeles"
+    note: "Droit assets_lecture, filtre par le perimetre du jeton et marque facultative (1a)."
   "GET /renouvellements":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "POST /renouvellements/{asset_id}/reporter":
@@ -207,12 +209,14 @@ routes:
   "GET /applications/{application_id}":
     v1: "GET /v1/applications/{application_id}"
   "POST /applications":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/applications"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "PUT /applications/{application_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/applications/{application_id}"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "DELETE /applications/{application_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/applications/{application_id}"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
 
   # ---- Tickets (tickets.py) ----
   "GET /tickets":
@@ -243,9 +247,11 @@ routes:
   "GET /tickets/natures":
     v1: "GET /v1/tickets/natures"
   "POST /tickets/natures":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/tickets/natures"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "PUT /tickets/natures/{nature_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/tickets/natures/{nature_id}"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "GET /tickets/compteurs":
     a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
   "GET /tickets/materiel-salarie/{user_id}":
@@ -261,9 +267,11 @@ routes:
     a_couvrir: {lot: "1c-tickets-securite"}
     note: "Risque élevé (qualification d'un ticket de sécurité) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /parametres/tickets":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/tickets"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "PUT /parametres/tickets":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/tickets"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
 
   # ---- Lecture transverse (stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /stats":
@@ -283,34 +291,41 @@ routes:
     v1: "GET /v1/referentiels/{type}"
     note: "Type types-materiel, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
   "POST /parametres/types":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/parametres/types"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "PUT /parametres/types/{item_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/types/{item_id}"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "DELETE /parametres/types/{item_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/parametres/types/{item_id}"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/services":
     v1: "GET /v1/referentiels/{type}"
     note: "Type services, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
   "POST /parametres/services":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/parametres/services"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "PUT /parametres/services/{item_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/services/{item_id}"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "DELETE /parametres/services/{item_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/parametres/services/{item_id}"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/categories-besoin":
     v1: "GET /v1/referentiels/{type}"
     note: "Type categories-besoin, valeurs actives seulement : la liste complète (inactives, usage, gammes) reste dans l'interface ; écriture en 1a."
   "POST /parametres/categories-besoin":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "POST /v1/parametres/categories-besoin"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "PUT /parametres/categories-besoin/{item_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/categories-besoin/{item_id}"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "DELETE /parametres/categories-besoin/{item_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/parametres/categories-besoin/{item_id}"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "PUT /parametres/categories-besoin/{item_id}/gammes":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/categories-besoin/{item_id}/gammes"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   # Postes (lot 0b-2, routers/postes.py) : liste fermee geree par le role informatique. Routes nouvelles : seuil monte de 161 a 168
   # (decision de l'utilisateur du 2026-11-29), a couvrir en 1a avec la confirmation humaine prouvee de 0c.
   "GET /parametres/postes":
@@ -350,12 +365,14 @@ routes:
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
     note: "Risque élevé : le code est la clé de l'API, du script AD (0e) et du guide LLM ; changement réservé au rôle informatique, avec confirmation du nombre de salariés concernés. Exigera un droit dédié et la confirmation humaine prouvée de 0c."
   "GET /parametres/couts":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/couts"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "PUT /parametres/couts":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "PUT /v1/parametres/couts"
+    note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "DELETE /parametres/couts/{cout_id}":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/parametres/couts/{cout_id}"
+    note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/etat":
     a_couvrir: {lot: "1h-exploitation"}
   "PUT /parametres/icone":
@@ -364,15 +381,17 @@ routes:
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /parametres/marques":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/marques"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "POST /parametres/marques/fusion":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (fusion irréversible du catalogue) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/parametres/marques/fusion"
+    note: "Risque élevé (fusion irréversible du catalogue) : droit parametrage_fusion, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/modeles":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
+    v1: "GET /v1/parametres/modeles"
+    note: "Droit parametrage_lecture, portee globale (1a)."
   "POST /parametres/modeles/fusion":
-    a_couvrir: {lot: "1a-referentiels-et-parametrage"}
-    note: "Risque élevé (fusion irréversible du catalogue) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/parametres/modeles/fusion"
+    note: "Risque élevé (fusion irréversible du catalogue) : droit parametrage_fusion, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/pdf":
     a_couvrir: {lot: "1a-referentiels-et-parametrage"}
   "PUT /parametres/pdf":

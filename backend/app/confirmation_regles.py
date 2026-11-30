@@ -46,12 +46,14 @@ ROLE_DROITS = {
         "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
+        "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     }),
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
     # l'informatique : remise_regles). Acces applicatifs lus, attribues et retires, comme a l'ecran Acces (le report d'une
-    # echeance de renouvellement exige assets_ecriture, que rh n'a pas : reserve a l'informatique).
+    # echeance de renouvellement exige assets_ecriture, que rh n'a pas : reserve a l'informatique). Le parametrage est
+    # reserve a l'informatique.
     "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande",
                      "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut",
                      "depart_ecriture", "remises_lecture", "documents_lecture",
@@ -71,18 +73,49 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/remises"): "remises", ("POST", "/v1/remises/{remise_id}/non-restitution"): "non_restitutions",
                 ("POST", "/v1/users/{id_externe}/applications"): "acces",
                 ("DELETE", "/v1/acces-applicatifs/{acces_id}"): "retraits_acces",
-                ("POST", "/v1/assets/{id_externe}/report-echeance"): "echeances"}
+                ("POST", "/v1/assets/{id_externe}/report-echeance"): "echeances",
+                ("POST", "/v1/applications"): "application_creation",
+                ("PUT", "/v1/applications/{application_id}"): "application_modification",
+                ("DELETE", "/v1/applications/{application_id}"): "application_suppression",
+                ("POST", "/v1/tickets/natures"): "nature_creation",
+                ("PUT", "/v1/tickets/natures/{nature_id}"): "nature_modification",
+                ("PUT", "/v1/parametres/tickets"): "parametres_tickets",
+                ("POST", "/v1/parametres/types"): "liste_creation",
+                ("PUT", "/v1/parametres/types/{item_id}"): "liste_modification",
+                ("DELETE", "/v1/parametres/types/{item_id}"): "liste_suppression",
+                ("POST", "/v1/parametres/services"): "liste_creation",
+                ("PUT", "/v1/parametres/services/{item_id}"): "liste_modification",
+                ("DELETE", "/v1/parametres/services/{item_id}"): "liste_suppression",
+                ("POST", "/v1/parametres/categories-besoin"): "liste_creation",
+                ("PUT", "/v1/parametres/categories-besoin/{item_id}"): "liste_modification",
+                ("DELETE", "/v1/parametres/categories-besoin/{item_id}"): "liste_suppression",
+                ("PUT", "/v1/parametres/categories-besoin/{item_id}/gammes"): "categorie_gammes",
+                ("POST", "/v1/parametres/marques/fusion"): "fusion_catalogue",
+                ("POST", "/v1/parametres/modeles/fusion"): "fusion_catalogue",
+                ("PUT", "/v1/parametres/couts"): "cout_remplacement",
+                ("DELETE", "/v1/parametres/couts/{cout_id}"): "cout_suppression"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
                   "corrections": "users_correction", "besoins": "besoins_ecriture", "statuts": "besoins_statut",
                   "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",
                   "non_restitutions": "remises_ecriture", "acces": "applications_ecriture",
-                  "retraits_acces": "applications_ecriture", "echeances": "assets_ecriture"}
+                  "retraits_acces": "applications_ecriture", "echeances": "assets_ecriture",
+                  "application_creation": "parametrage_ecriture", "application_modification": "parametrage_ecriture",
+                  "application_suppression": "parametrage_suppression", "nature_creation": "parametrage_ecriture",
+                  "nature_modification": "parametrage_ecriture", "parametres_tickets": "parametrage_ecriture",
+                  "liste_creation": "parametrage_ecriture", "liste_modification": "parametrage_ecriture",
+                  "liste_suppression": "parametrage_suppression", "categorie_gammes": "parametrage_ecriture",
+                  "fusion_catalogue": "parametrage_fusion", "cout_remplacement": "parametrage_ecriture",
+                  "cout_suppression": "parametrage_suppression"}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
+GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
+                      "nature_creation", "nature_modification", "parametres_tickets",
+                      "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
+                      "fusion_catalogue", "cout_remplacement", "cout_suppression")
 # Entite de la liste "A valider" fournie par la route (celle du salarie) : un besoin, une remise ou un acces applicatif n'a
 # pas d'entite propre.
 GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
@@ -90,7 +123,8 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 # renvoyer a l'assistant. Lignes de contexte de chaque genre, dans l'ordre de la carte.
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
-               "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",)}
+               "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
+               **{g: () for g in GENRES_PARAMETRAGE}}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
 # Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : definition unique dans resultats.py (services et contrat).
 RESULTATS_ECRITS = resultats.ECRITS
@@ -113,6 +147,19 @@ OPERATIONS = {
     "acces.attribuer": "Accès applicatif d'un salarié (attribution ou modification)",
     "retraits_acces.retirer": "Retrait d'un accès applicatif d'un salarié",
     "echeances.reporter": "Report de l'échéance de renouvellement d'un matériel",
+    "application_creation.creer": "Création d'une application au catalogue",
+    "application_modification.modifier": "Modification d'une application du catalogue",
+    "application_suppression.supprimer": "Suppression d'une application du catalogue (définitive)",
+    "nature_creation.creer": "Création d'une nature de ticket",
+    "nature_modification.modifier": "Modification d'une nature de ticket",
+    "parametres_tickets.modifier": "Modification des paramètres des tickets",
+    "liste_creation.creer": "Ajout d'un élément de référentiel",
+    "liste_modification.modifier": "Modification d'un élément de référentiel",
+    "liste_suppression.supprimer": "Suppression d'un élément de référentiel (définitive)",
+    "categorie_gammes.modifier": "Modification des gammes d'une catégorie de besoin",
+    "fusion_catalogue.fusionner": "Fusion de valeurs du catalogue matériel (irréversible)",
+    "cout_remplacement.enregistrer": "Enregistrement d'un coût de remplacement",
+    "cout_suppression.supprimer": "Suppression d'un coût de remplacement (définitive)",
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -149,6 +196,36 @@ CHAMPS = {
                        ("acces", "Accès accordé"), ("note", "Niveau (note)")),
     "echeances": (("id_externe", "Identifiant externe du matériel"), ("echeance_precedente", "Échéance actuelle"),
                   ("echeance", "Nouvelle échéance"), ("motif", "Motif")),
+    "application_creation": (("nom", "Nom"), ("description", "Description"), ("entite_code", "Entité"), ("actif", "Active")),
+    "application_modification": (("application_id", "Numéro de l'application"), ("nom_precedent", "Nom actuel"),
+                                 ("nom", "Nouveau nom"), ("description_precedente", "Description actuelle"),
+                                 ("description", "Nouvelle description"), ("entite_code_precedent", "Entité actuelle"),
+                                 ("entite_code", "Nouvelle entité"), ("actif_precedent", "Active actuellement"),
+                                 ("actif", "Active")),
+    "application_suppression": (("application_id", "Numéro de l'application"), ("nom", "Nom"), ("entite_code", "Entité")),
+    "nature_creation": (("code", "Code"), ("libelle", "Libellé"), ("signale_securite", "Signale sécurité"),
+                        ("actif", "Active"), ("ordre", "Ordre")),
+    "nature_modification": (("nature_id", "Numéro de la nature"), ("code", "Code"), ("libelle_precedent", "Libellé actuel"),
+                            ("libelle", "Libellé"), ("signale_securite", "Signale sécurité"),
+                            ("actif", "Active"), ("ordre", "Ordre")),
+    "parametres_tickets": (("cloture_auto_jours", "Clôture automatique (jours)"),
+                           ("delais_cibles_heures", "Délais cibles (heures)"),
+                           ("pj_taille_max_mio", "Taille max pièce jointe (Mio)"),
+                           ("pj_plafond_global_mio", "Plafond global pièces jointes (Mio)")),
+    "liste_creation": (("liste", "Référentiel"), ("nom", "Nom"), ("actif", "Actif")),
+    "liste_modification": (("liste", "Référentiel"), ("item_id", "Numéro"), ("nom_precedent", "Nom actuel"),
+                           ("nom", "Nouveau nom"), ("actif_precedent", "Actif actuellement"), ("actif", "Actif"),
+                           ("mis_a_jour", "Fiches renommées en cascade")),
+    "liste_suppression": (("liste", "Référentiel"), ("item_id", "Numéro"), ("nom", "Nom"),
+                          ("couts_supprimes", "Coûts de remplacement supprimés")),
+    "categorie_gammes": (("item_id", "Numéro de la catégorie"), ("nom", "Catégorie"),
+                         ("gammes_precedentes", "Gammes actuelles"), ("gammes", "Nouvelles gammes")),
+    "fusion_catalogue": (("catalogue", "Catalogue"), ("marque", "Marque"), ("sources", "Valeurs fusionnées"),
+                         ("cible", "Valeur cible"), ("materiels", "Matériels mis à jour")),
+    "cout_remplacement": (("type", "Type de matériel"), ("marque", "Marque"), ("modele", "Modèle"),
+                          ("montant", "Montant (EUR)")),
+    "cout_suppression": (("cout_id", "Numéro du coût"), ("type", "Type de matériel"), ("marque", "Marque"),
+                         ("modele", "Modèle"), ("montant", "Montant (EUR)")),
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
@@ -195,31 +272,38 @@ def espace_liens(source: str, account_id: int) -> str:
     return f"{source}#{account_id}"
 
 
+_OPERATIONS_FIXES = {
+    "arrivees": "arrivees.creer",
+    "corrections": "corrections.salarie",
+    "besoins": "besoins.creer",
+    "statuts": "statuts.besoin",
+    "departs": "departs.declarer",
+    "clotures": "clotures.depart",
+    "remises": "remises.creer",
+    "non_restitutions": "non_restitutions.constater",
+    "acces": "acces.attribuer",
+    "retraits_acces": "retraits_acces.retirer",
+    "echeances": "echeances.reporter",
+    "application_creation": "application_creation.creer",
+    "application_modification": "application_modification.modifier",
+    "application_suppression": "application_suppression.supprimer",
+    "nature_creation": "nature_creation.creer",
+    "nature_modification": "nature_modification.modifier",
+    "parametres_tickets": "parametres_tickets.modifier",
+    "liste_creation": "liste_creation.creer",
+    "liste_modification": "liste_modification.modifier",
+    "liste_suppression": "liste_suppression.supprimer",
+    "categorie_gammes": "categorie_gammes.modifier",
+    "fusion_catalogue": "fusion_catalogue.fusionner",
+    "cout_remplacement": "cout_remplacement.enregistrer",
+    "cout_suppression": "cout_suppression.supprimer",
+}
+
+
 def operation_de(genre: str, resultat_simule: str) -> str:
-    """Operation affichee a la personne : creer, lier (element existant retrouve) ou completer / modifier ; une arrivee
-    ne fait que creer, une correction que modifier."""
-    if genre == "arrivees":
-        return "arrivees.creer"
-    if genre == "corrections":
-        return "corrections.salarie"
-    if genre == "besoins":
-        return "besoins.creer"
-    if genre == "statuts":
-        return "statuts.besoin"
-    if genre == "departs":
-        return "departs.declarer"
-    if genre == "clotures":
-        return "clotures.depart"
-    if genre == "remises":
-        return "remises.creer"
-    if genre == "non_restitutions":
-        return "non_restitutions.constater"
-    if genre == "acces":
-        return "acces.attribuer"
-    if genre == "retraits_acces":
-        return "retraits_acces.retirer"
-    if genre == "echeances":
-        return "echeances.reporter"
+    """Operation affichee a la personne : creer, lier (element existant retrouve) ou completer / modifier."""
+    if genre in _OPERATIONS_FIXES:
+        return _OPERATIONS_FIXES[genre]
     if resultat_simule == "cree":
         return f"{genre}.creer"
     if resultat_simule == "lie":
@@ -237,27 +321,29 @@ def genre_de(operation: str) -> str:
     return operation.split(".", 1)[0]
 
 
-# Espace de noms des cibles : une nouvelle proposition ne remplace que celle du meme espace et de la meme cible. Un salarie
-# (users, arrivees, corrections), un materiel ou un besoin a creer est designe par son id_externe, texte libre ; un statut de
-# besoin, par l'identifiant Kikan du besoin. Espace a part, sinon la creation d'un besoin d'id_externe "besoins/42"
-# remplacerait le changement de statut en attente du besoin 42 (et inversement).
-# Le depart d'un salarie (declaration, puis cloture) est un objet metier distinct de sa fiche : proposer un depart ne
-# remplace pas une correction de la fiche en attente, mais une nouvelle date remplace la cloture en attente (et inversement).
-# Une remise a creer (designee par son id_externe, texte libre) et le constat de non-restitution d'une remise existante
-# (designee par son identifiant Kikan) ont chacun leur espace : un id_externe "remises/42" ne remplace pas un constat en
-# attente sur la remise 42, ni l'inverse.
-# Acces applicatifs (lot 0d-5) : l'attribution vise l'application d'un salarie (id_externe du salarie et numero de
-# l'application), le retrait un acces existant (identifiant Kikan) ; le report d'une echeance vise un materiel par son id_externe
-# mais n'est pas sa fiche : il ne remplace pas une modification du materiel en attente (PUT /v1/assets), ni l'inverse.
 ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset", "besoins": "besoin",
                 "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
                 "non_restitutions": "non_restitution", "acces": "acces_applicatif", "retraits_acces": "retrait_acces",
-                "echeances": "echeance"}
+                "echeances": "echeance",
+                "application_creation": "application_creation", "application_modification": "application",
+                "application_suppression": "application", "nature_creation": "nature_creation",
+                "nature_modification": "nature", "parametres_tickets": "parametres_tickets",
+                "liste_creation": "liste_creation", "liste_modification": "liste_item",
+                "liste_suppression": "liste_item", "categorie_gammes": "categorie_gammes",
+                "fusion_catalogue": "fusion_catalogue", "cout_remplacement": "cout_remplacement",
+                "cout_suppression": "cout_suppression"}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
                "remises": "api_remise", "non_restitutions": "api_non_restitution", "acces": "api_acces_applicatif",
-               "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report"}
+               "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report",
+               "application_creation": "api_application_creation", "application_modification": "api_application_modification",
+               "application_suppression": "api_application_suppression", "nature_creation": "api_nature_ticket_creation",
+               "nature_modification": "api_nature_ticket_modification", "parametres_tickets": "api_parametres_tickets",
+               "liste_creation": "api_parametrage_creation", "liste_modification": "api_parametrage_modification",
+               "liste_suppression": "api_parametrage_suppression", "categorie_gammes": "api_categorie_gammes",
+               "fusion_catalogue": "api_catalogue_fusion", "cout_remplacement": "api_cout_remplacement",
+               "cout_suppression": "api_cout_remplacement_suppression"}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -270,7 +356,7 @@ def action_clic(genre: str) -> str:
 
 def cible_de(genre: str, contenu: dict) -> str:
     """Cible d'une confirmation (une nouvelle simulation de la meme cible, dans le meme espace ESPACE_CIBLE, remplace
-    l'ancienne) : l'id_externe, ou le besoin vise par un changement de statut (sans id_externe)."""
+    l'ancienne)."""
     if genre == "statuts":
         return f"besoins/{contenu['besoin_id']}"
     if genre == "non_restitutions":
@@ -279,6 +365,28 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"{contenu['salarie_id_externe']}/applications/{contenu['application_id']}"
     if genre == "retraits_acces":
         return f"acces/{contenu['acces_id']}"
+    if genre == "application_creation":
+        return f"applications/{(contenu.get('entite_code') or 'global')}/{contenu['nom'].lower()}"
+    if genre in ("application_modification", "application_suppression"):
+        return f"applications/{contenu['application_id']}"
+    if genre == "nature_creation":
+        return f"natures/{contenu['code']}"
+    if genre == "nature_modification":
+        return f"natures/{contenu['nature_id']}"
+    if genre == "parametres_tickets":
+        return "parametres/tickets"
+    if genre == "liste_creation":
+        return f"{contenu['liste']}/{contenu['nom'].lower()}"
+    if genre in ("liste_modification", "liste_suppression"):
+        return f"{contenu['liste']}/{contenu['item_id']}"
+    if genre == "categorie_gammes":
+        return f"categories-besoin/{contenu['item_id']}/gammes"
+    if genre == "fusion_catalogue":
+        return f"fusion/{contenu['catalogue']}/{contenu.get('marque') or ''}/{contenu['cible'].lower()}"
+    if genre == "cout_remplacement":
+        return f"couts/{contenu['type'].lower()}/{(contenu.get('marque') or '').lower()}/{(contenu.get('modele') or '').lower()}"
+    if genre == "cout_suppression":
+        return f"couts/{contenu['cout_id']}"
     return contenu["id_externe"]
 
 

@@ -35,13 +35,13 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (acces_api, arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, echeance_api, resultats,
-               integration, mailer, postes, remise_api)
+               integration, mailer, parametrage_api, postes, remise_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
-from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, Confirmation, Entite,
-                     RevokedToken, Service, User, UserApplication, utcnow)
+from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
+                     Confirmation, CoutRemplacement, Entite, RevokedToken, Service, TicketNature, User, UserApplication, utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -61,10 +61,20 @@ MESSAGES = {
 }
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin", "statuts": "besoin",
          "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
-         "retraits_acces": "acces_applicatif", "echeances": "asset"}
+         "retraits_acces": "acces_applicatif", "echeances": "asset",
+         "application_creation": "application", "application_modification": "application", "application_suppression": "application",
+         "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket",
+         "liste_creation": "referentiel", "liste_modification": "referentiel", "liste_suppression": "referentiel",
+         "categorie_gammes": "categorie_besoin", "fusion_catalogue": "catalogue",
+         "cout_remplacement": "cout", "cout_suppression": "cout"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
-          "retraits_acces": UserApplication, "echeances": Asset}
+          "retraits_acces": UserApplication, "echeances": Asset,
+          "application_creation": Application, "application_modification": Application, "application_suppression": Application,
+          "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None,
+          "liste_creation": None, "liste_modification": None, "liste_suppression": None,
+          "categorie_gammes": BesoinCategorie, "fusion_catalogue": None,
+          "cout_remplacement": CoutRemplacement, "cout_suppression": CoutRemplacement}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -235,8 +245,9 @@ def entite_de(session: Session, genre: str, contenu: dict, objet_id: int | None)
     if contenu.get("entite_code"):
         entite = session.exec(select(Entite).where(Entite.code == contenu["entite_code"])).first()
         return entite.id if entite else None
-    objet = session.get(MODELE[genre], objet_id) if objet_id is not None else None
-    return objet.entite_id if objet is not None else None
+    modele = MODELE.get(genre)
+    objet = session.get(modele, objet_id) if (modele is not None and objet_id is not None) else None
+    return getattr(objet, "entite_id", None) if objet is not None else None
 
 
 def _systeme(token: ApiToken, conf: Confirmation) -> str:
@@ -254,7 +265,20 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
           "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
           "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {},
-          "acces": {"salarie_id_externe": 100, "note": 200}, "retraits_acces": {}, "echeances": {"id_externe": 100, "motif": 200}}
+          "acces": {"salarie_id_externe": 100, "note": 200}, "retraits_acces": {}, "echeances": {"id_externe": 100, "motif": 200},
+          "application_creation": {"nom": 200, "description": 2000, "entite_code": 100},
+          "application_modification": {"nom": 200, "description": 2000, "entite_code": 100},
+          "application_suppression": {},
+          "nature_creation": {"code": 50, "libelle": 100},
+          "nature_modification": {"libelle": 100},
+          "parametres_tickets": {},
+          "liste_creation": {"nom": 100},
+          "liste_modification": {"nom": 100},
+          "liste_suppression": {},
+          "categorie_gammes": {},
+          "fusion_catalogue": {"marque": 100, "cible": 100},
+          "cout_remplacement": {"type": 100, "marque": 100, "modele": 100},
+          "cout_suppression": {}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -271,6 +295,31 @@ def _textes_propres(contenu: dict, limites: dict) -> str | None:
             return f"Caractères invisibles ou de contrôle refusés : {champ}"
         contenu[champ] = propre
     return None
+
+
+def _liste_textes_propres(valeurs: list, limite: int, champ: str) -> tuple[list, str | None]:
+    propres = []
+    for v in valeurs:
+        if not isinstance(v, str):
+            propres.append(v)
+            continue
+        propre = integration.clean(v, limite)
+        if propre and regles.invisible(propre):
+            return valeurs, f"Caractères invisibles ou de contrôle refusés : {champ}"
+        propres.append(propre or "")
+    return propres, None
+
+
+def _verifier_sources_fusion(valeurs: list, limite: int = 100) -> tuple[list, str | None]:
+    """Les sources d'une fusion sont comparees a l'identique en base (ex. 'Dell  ') : ne pas ecraser les espaces."""
+    for v in valeurs:
+        if not isinstance(v, str):
+            continue
+        if len(v) > limite:
+            return valeurs, f"Une valeur source ne peut pas dépasser {limite} caractères"
+        if regles.invisible(v):
+            return valeurs, "Caractères invisibles ou de contrôle refusés : sources"
+    return valeurs, None
 
 
 def _categorie_lue(session: Session, nom: str | None) -> str | None:
@@ -323,6 +372,16 @@ def normaliser(session: Session, genre: str, item: dict) -> tuple[dict, str | No
         catalogue = AssetCatalog(session)
         contenu["marque"] = catalogue.canon_marque(contenu.get("marque"))
         contenu["modele"] = catalogue.canon_modele(contenu.get("marque"), contenu.get("modele"))
+    elif genre == "categorie_gammes":
+        propres, refus = _liste_textes_propres(list(contenu.get("gammes") or []), 40, "gammes")
+        if refus:
+            return contenu, refus
+        contenu["gammes"] = propres
+    elif genre == "fusion_catalogue":
+        propres, refus = _verifier_sources_fusion(list(contenu.get("sources") or []))
+        if refus:
+            return contenu, refus
+        contenu["sources"] = propres
     return contenu, None
 
 
@@ -517,6 +576,8 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     genre = regles.genre_de(conf.operation)
     if genre not in regles.GENRES_CONTEXTE:
         return None
+    if genre in regles.GENRES_PARAMETRAGE:
+        return {}
     if genre == "echeances":   # le materiel que la simulation a designe
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
                                          compute_scope(session, account))}
@@ -624,10 +685,56 @@ def _refuser(session: Session, conf: Confirmation, verdict: regles.Verdict) -> N
     raise HTTPException(verdict.code, message)
 
 
+def _ecrire_parametrage(session: Session, genre: str, contenu: dict, portee, profil: str, acteur: str) -> dict:
+    from .routers.api_v1 import (ApplicationIn, ApplicationModificationIn, CoutRemplacementIn, FusionMarquesIn,
+                                 FusionModelesIn, GammesIn, ListeElementIn, NatureCreationIn, NatureModificationIn,
+                                 ParametresTicketsIn)
+
+    if genre == "application_creation":
+        item = ApplicationIn.model_validate({c: contenu.get(c) for c in ApplicationIn.model_fields}).model_dump()
+        return parametrage_api.creer_application(session, portee, item, profil=profil)
+    if genre == "application_modification":
+        champs = {c: contenu[c] for c in ApplicationModificationIn.model_fields if c in contenu}
+        item = ApplicationModificationIn.model_validate(champs).model_dump(exclude_unset=True)
+        return parametrage_api.modifier_application(session, portee, int(contenu["application_id"]), item, profil=profil)
+    if genre == "application_suppression":
+        return parametrage_api.supprimer_application(session, portee, int(contenu["application_id"]), profil=profil)
+    if genre == "nature_creation":
+        item = NatureCreationIn.model_validate({c: contenu.get(c) for c in NatureCreationIn.model_fields}).model_dump()
+        return parametrage_api.creer_nature_ticket(session, portee, item, profil=profil)
+    if genre == "nature_modification":
+        champs = {c: contenu[c] for c in NatureModificationIn.model_fields if c in contenu}
+        item = NatureModificationIn.model_validate(champs).model_dump()
+        return parametrage_api.modifier_nature_ticket(session, portee, int(contenu["nature_id"]), item, profil=profil)
+    if genre == "parametres_tickets":
+        item = ParametresTicketsIn.model_validate({c: contenu.get(c) for c in ParametresTicketsIn.model_fields}).model_dump()
+        return parametrage_api.modifier_parametres_tickets(session, portee, item, profil=profil)
+    if genre == "liste_creation":
+        item = ListeElementIn.model_validate({c: contenu.get(c) for c in ListeElementIn.model_fields}).model_dump()
+        return parametrage_api.creer_liste(session, portee, contenu["liste"], item, profil=profil)
+    if genre == "liste_modification":
+        item = ListeElementIn.model_validate({c: contenu.get(c) for c in ListeElementIn.model_fields}).model_dump()
+        return parametrage_api.modifier_liste(session, portee, contenu["liste"], int(contenu["item_id"]), item, profil=profil)
+    if genre == "liste_suppression":
+        return parametrage_api.supprimer_liste(session, portee, contenu["liste"], int(contenu["item_id"]), profil=profil)
+    if genre == "categorie_gammes":
+        item = GammesIn.model_validate({"gammes": contenu.get("gammes") or []}).model_dump()
+        return parametrage_api.definir_gammes(session, portee, int(contenu["item_id"]), item["gammes"], profil=profil)
+    if genre == "fusion_catalogue":
+        cat = contenu["catalogue"]
+        modele = FusionMarquesIn if cat == "marques" else FusionModelesIn
+        item = modele.model_validate({c: contenu.get(c) for c in modele.model_fields}).model_dump()
+        return parametrage_api.fusionner_catalogue(session, portee, cat, item, profil=profil)
+    if genre == "cout_remplacement":
+        item = CoutRemplacementIn.model_validate({c: contenu.get(c) for c in CoutRemplacementIn.model_fields}).model_dump()
+        return parametrage_api.enregistrer_cout(session, portee, item, profil=profil, acteur=acteur)
+    return parametrage_api.supprimer_cout(session, portee, int(contenu["cout_id"]), profil=profil)
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
-    changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif
-    et un report d'echeance suivent les regles du role de la personne, relu au moment du clic."""
+    changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
+    un report d'echeance et le parametrage suivent les regles du role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
     from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, NonRestitutionIn,
                                  RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
@@ -635,6 +742,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     contenu.pop(ETAT_ATTENDU, None)
     acteur = f"api:{token.nom}"
+    if genre in regles.GENRES_PARAMETRAGE:
+        return _ecrire_parametrage(session, genre, contenu, portee, _role(account), acteur)
     if genre == "besoins":
         item = BesoinCreationIn.model_validate(contenu).model_dump()
         return besoins_api.creer_besoin(session, systeme, portee, item, acteur=acteur)
@@ -706,6 +815,45 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
     return resultat
 
 
+def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: dict, court: str) -> tuple[str, str, str]:
+    base = (f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, "
+            f"empreinte {court}, delegation {conf.delegation_id}")
+    if genre == "fusion_catalogue":
+        cat = contenu_avant.get("catalogue", "")
+        sources = contenu_avant.get("sources") or []
+        cible = contenu_avant.get("cible", "")
+        marque = contenu_avant.get("marque")
+        materiels = resultat.get("materiels", 0)
+        prefixe = f"{marque}: " if marque else ""
+        apercu = ", ".join(sources[:5]) + (f" (+{len(sources) - 5})" if len(sources) > 5 else "")
+        return (f"api_fusion_{cat}", f"catalogue/{cat}",
+                f"{prefixe}{len(sources)} source(s) [{apercu}] -> {cible}, {materiels} materiel(s) ; {base}")
+    if genre in ("liste_creation", "liste_modification", "liste_suppression"):
+        kind = contenu_avant.get("liste", "")
+        slug = kind.replace("-", "_")
+        suffix = genre.split("_", 1)[1]
+        infos = [contenu_avant.get("nom", "")]
+        if genre == "liste_modification":
+            infos.append(f"maj={resultat.get('mis_a_jour', 0)}")
+        elif genre == "liste_suppression" and kind == "types":
+            infos.append(f"couts_supprimes={resultat.get('couts_supprimes', 0)}")
+        return (f"api_parametrage_{slug}_{suffix}", f"{kind}/{conf.reference}",
+                f"{', '.join(i for i in infos if i)} ; {base}")
+    if genre == "parametres_tickets":
+        return ("api_parametres_tickets", "parametres/tickets",
+                f"cloture_auto={resultat.get('cloture_auto_jours')}j ; {base}")
+    if genre in ("nature_creation", "nature_modification"):
+        return (regles.action_clic(genre), f"natures_ticket/{conf.reference}",
+                f"{contenu_avant.get('code', '')} ; {base}")
+    if genre == "categorie_gammes":
+        return (regles.action_clic(genre), f"categories-besoin/{conf.reference}",
+                f"{len(resultat.get('gammes') or [])} gamme(s) ; {base}")
+    if genre in ("cout_remplacement", "cout_suppression"):
+        return (regles.action_clic(genre), f"couts/{conf.reference}",
+                f"{contenu_avant.get('type', '')}, {contenu_avant.get('montant')} EUR ; {base}")
+    return (regles.action_clic(genre), f"{OBJET[genre]}s/{conf.reference}", base)
+
+
 def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     """Clic = ecriture par Kikan, sous verrou de ligne : un second clic simultane attend puis recoit 409 (usage unique)."""
     account = clic.account
@@ -724,6 +872,7 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
         droit_present=regles.DROIT_ECRITURE[genre] in droits)
     if verdict.code != 200:
         _refuser(session, conf, verdict)
+    contenu_avant = dict(conf.contenu or {})
     resultat = _executer(session, conf, token, account)
     if resultat.get("id") is None:
         _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
@@ -732,9 +881,8 @@ def valider(session: Session, conf_id: str, clic: Clic) -> dict:
     session.add(conf)
     session.commit()
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
-    audit(acteur, regles.action_clic(genre), target=f"{OBJET[genre]}s/{conf.reference}", ip=clic.ip, confirme_par=account.username,
-          detail=f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, empreinte {court}, "
-                 f"delegation {conf.delegation_id}")
+    action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
+    audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,
           detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")
     return {"id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "operation": conf.operation,
