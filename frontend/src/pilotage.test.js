@@ -155,7 +155,7 @@ test("Statistiques : la répartition par service affiche ce que le serveur envoi
 test("styles.css : les classes d'avant du domaine sont retirées, ConfirmButton aussi", () => {
   const css = readFileSync(join(ici, "styles.css"), "utf-8");
   for (const classe of ["tiles", "tile", "check", "table-scroll", "ligne-alerte"]) {
-    assert.ok(!new RegExp(`(^|[\s,}.a-z])\.${classe}\b(?!-)`, "m").test(css), `.${classe} encore définie`);
+    assert.ok(!new RegExp(String.raw`(^|[\s,}.a-z])\.${classe}\b(?!-)`, "m").test(css), `.${classe} encore définie`);
   }
   assert.ok(!/form\.grid/.test(css), "form.grid encore définie");
   assert.ok(!existsSync(join(ici, "components/ConfirmButton.jsx")), "ConfirmButton.jsx encore présent");
