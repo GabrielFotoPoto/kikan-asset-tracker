@@ -288,7 +288,7 @@ def verifier_audit(ids, debut):
         comptes = {role: "pour test_" + MARQUEUR.lower() + "_" + role for role in ("informatique", "rh", "lecture")}
         verifier("lecture d'un assistant tracee avec le compte delegant et la delegation",
                  all(any((ligne.detail or "").startswith(compte + ", delegation ") for ligne in assistant)
-                     for compte in comptes.values()), [ligne.detail for ligne in assistant])
+                     for compte in comptes.values()))
         recherches = session.exec(select(AuditLog).where(AuditLog.id > debut,
                                                          AuditLog.action == "POST /v1/recherche")).all()
         verifier("aucun terme de recherche dans l'audit", not recherches or all(
