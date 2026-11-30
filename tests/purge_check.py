@@ -393,6 +393,94 @@ try:
         show("entree audit_purge presente dans la meme transaction, sans donnee personnelle",
              bool(ap_rows) and expected_limit in (ap_rows[0].detail or "") and "ZZPG" not in (ap_rows[0].detail or ""),
              ap_rows[0].detail if ap_rows else None)
+
+    # 5. Purge periodique des fichiers de charte orphelins (> 24 h) via reminders.tick()
+    print("\n--- Purge des fichiers de charte orphelins (> 24 h) ---")
+    from datetime import timezone  # noqa: E402
+    from app import filestore as fs_mod, reminders as reminders_mod  # noqa: E402
+    from app.models import Policy as PolicyModel  # noqa: E402
+
+    local_fs = fs_mod.get_backend("local")
+    pol_ref_id = None
+    keys_charte_test = (
+        "chartes/999901/charte.pdf",
+        "chartes/999902/charte.pdf",
+        "chartes/999903/charte.pdf",
+        "chartes/999903/origine.docx",
+    )
+    try:
+        ts_vieux = (utcnow() - timedelta(hours=25)).replace(tzinfo=timezone.utc).timestamp()
+        ts_recent = (utcnow() - timedelta(hours=1)).replace(tzinfo=timezone.utc).timestamp()
+        for k, data, ts_val in (
+            ("chartes/999901/charte.pdf", b"%PDF-zzpg-orphan-old", ts_vieux),
+            ("chartes/999902/charte.pdf", b"%PDF-zzpg-orphan-recent", ts_recent),
+            ("chartes/999903/charte.pdf", b"%PDF-zzpg-ref-pdf", ts_vieux),
+            ("chartes/999903/origine.docx", b"PK-zzpg-ref-src", ts_vieux),
+        ):
+            local_fs.write(k, data)
+            p_disk = local_fs._path(k)
+            os.utime(p_disk, (ts_val, ts_val))
+
+        with Session(engine) as ss:
+            pol_ref = PolicyModel(
+                version="ZZPG-REF",
+                titre="ZZPG Charte Referencee",
+                statut="archivee",
+                fichier_ref="local:chartes/999903/charte.pdf",
+                source_ref="local:chartes/999903/origine.docx",
+            )
+            ss.add(pol_ref)
+            ss.commit()
+            ss.refresh(pol_ref)
+            pol_ref_id = pol_ref.id
+
+        reminders_mod.tick()
+
+        show("charte orpheline (> 24 h) supprimee par la purge periodique",
+             not os.path.exists(local_fs._path("chartes/999901/charte.pdf"))
+             and not os.path.exists(os.path.dirname(local_fs._path("chartes/999901/charte.pdf"))))
+        show("charte orpheline recente (<= 24 h) conservee",
+             os.path.exists(local_fs._path("chartes/999902/charte.pdf")))
+        show("fichiers de charte references (fichier_ref et source_ref) conserves meme > 24 h",
+             os.path.exists(local_fs._path("chartes/999903/charte.pdf"))
+             and os.path.exists(local_fs._path("chartes/999903/origine.docx")))
+        with Session(engine) as ss:
+            pco = ss.exec(select(AuditLog).where(AuditLog.action == "purge_chartes_orphelines").order_by(AuditLog.id.desc())).first()
+            show("audit purge_chartes_orphelines present et sans chemin ni donnee personnelle",
+                 pco is not None and "fichier(s)" in (pco.detail or "") and "999901" not in (pco.detail or ""),
+                 pco.detail if pco else None)
+
+        from app import purge as purge_mod  # noqa: E402
+        purge_origine = purge_mod.purger_chartes_orphelines
+        appels_echec = []
+
+        def _purge_en_echec(*_a, **_kw):
+            appels_echec.append(1)
+            raise RuntimeError("ZZPG echec simule")
+
+        purge_mod.purger_chartes_orphelines = _purge_en_echec
+        try:
+            reminders_mod.tick()
+            tick_ok = True
+        except Exception as exc:  # noqa: BLE001
+            tick_ok = repr(exc)
+        finally:
+            purge_mod.purger_chartes_orphelines = purge_origine
+        show("un echec de la purge des chartes orphelines ne casse pas reminders.tick",
+             tick_ok is True and bool(appels_echec), (tick_ok, len(appels_echec)))
+    finally:
+        for k in keys_charte_test:
+            try:
+                local_fs.delete(k)
+            except Exception:
+                pass
+        fs_mod.nettoyer_dossiers_vides("chartes/")
+        if pol_ref_id:
+            with Session(engine) as ss:
+                pr = ss.get(PolicyModel, pol_ref_id)
+                if pr:
+                    ss.delete(pr)
+                    ss.commit()
 finally:
     j("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0})
     from app.models import User as UserModel  # noqa: E402

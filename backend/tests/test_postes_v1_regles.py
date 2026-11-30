@@ -160,3 +160,44 @@ def test_import_csv_accepte_les_accents_decomposes_et_les_compare_aux_composes()
     assert postes.lire_csv(texte)[0].libelle == decompose
     assert postes.cle(decompose) == postes.cle(compose)
     assert postes.proposer_code(decompose) == postes.proposer_code(compose) == "OPERATEUR"
+
+
+def test_refus_csv_apres_u2028_et_u2029_garde_le_bon_numero_de_ligne():
+    for separateur in (chr(0x2028), chr(0x2029)):
+        csv_invalide = "\n".join([
+            "code;libelle;alias",
+            "ZZ-1;Agent" + separateur + "silo;",
+            "ZZ-2;Cariste" + chr(0x200B) + ";",
+        ])
+        motif = _refus_csv(csv_invalide)
+        assert "ligne 3" in motif and "U+200B" in motif
+
+        csv_valide = "\n".join([
+            "code;libelle;alias",
+            "ZZ-1;Agent" + separateur + "silo;",
+            "ZZ-2;Cariste;",
+        ])
+        lignes = postes.lire_csv(csv_valide)
+        assert [(l.numero, l.code) for l in lignes] == [(2, "ZZ-1"), (3, "ZZ-2")]
+
+
+def test_compte_createur_utilise_cree_par_account_id_sans_repli_cree_par():
+    from types import SimpleNamespace
+    from app import postes_demandes
+
+    compte = SimpleNamespace(id=42, username="alice")
+
+    class FausseSession:
+        def get(self, model, pk):
+            return compte if pk == 42 else None
+
+        def exec(self, *args, **kwargs):
+            raise AssertionError("Ne doit pas rechercher par username cree_par")
+
+    ses = FausseSession()
+    jeton_lie = SimpleNamespace(cree_par="alice", cree_par_account_id=42)
+    jeton_compte_supprime = SimpleNamespace(cree_par="alice", cree_par_account_id=None)
+
+    assert postes_demandes.compte_createur(ses, jeton_lie) is compte
+    assert postes_demandes.compte_createur(ses, jeton_compte_supprime) is None
+

@@ -416,6 +416,7 @@ def _run(adm, smtp):
     with Session(engine) as ses:
         orphelin = ses.exec(select(ApiToken).where(ApiToken.nom == "ZZ1A2 Outil Orphelin")).one()
         orphelin.cree_par = "zz1a2_compte_supprime"
+        orphelin.cree_par_account_id = None
         ses.add(orphelin)
         ses.commit()
     s_orph, d_orph = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZ1A2 Jeton Orphelin"}, bearer=tok_orphelin)
@@ -423,6 +424,49 @@ def _run(adm, smtp):
         d_sans = ses.get(PosteDemande, d_orph["id"]) if s_orph == 202 else None
     show("createur du jeton outil introuvable : demande sans compte rattache (comportement d'avant)",
          d_sans is not None and d_sans.demande_par_account_id is None, (s_orph, d_orph))
+
+    # 2c. Compte createur supprime puis identifiant reutilise : la demande du jeton n'est PAS rattachee au nouveau compte
+    sc_a, _ = call("POST", "/auth/accounts",
+                   {"username": "zz1a2_reuse", "password": PW, "role": "informatique", "portee_globale": True, "entites": []},
+                   cookie=adm)
+    assert sc_a in (200, 201), sc_a
+    reuse_a_c = login("zz1a2_reuse", PW)
+    assert reuse_a_c
+    tid_reuse, tok_reuse = creer_jeton(reuse_a_c, "ZZ1A2 Reuse", "zz1a2_reuse", ["postes_demande"], assistant=False)
+    with Session(engine) as ses:
+        acc_a = ses.exec(select(Account).where(Account.username == "zz1a2_reuse")).one()
+        id_a = acc_a.id
+        tok_row = ses.get(ApiToken, tid_reuse)
+        lien_initial = tok_row.cree_par == "zz1a2_reuse" and tok_row.cree_par_account_id == id_a
+        ses.delete(acc_a)
+        ses.commit()
+    with Session(engine) as ses:
+        tok_apres = ses.get(ApiToken, tid_reuse)
+        set_null_ok = tok_apres.cree_par == "zz1a2_reuse" and tok_apres.cree_par_account_id is None
+    show("suppression du createur passe cree_par_account_id a NULL (ON DELETE SET NULL)",
+         lien_initial and set_null_ok, (lien_initial, set_null_ok))
+
+    sc_b, _ = call("POST", "/auth/accounts",
+                   {"username": "zz1a2_reuse", "password": PW, "role": "informatique", "portee_globale": True, "entites": []},
+                   cookie=adm)
+    assert sc_b in (200, 201), sc_b
+    reuse_b_c = login("zz1a2_reuse", PW)
+    assert reuse_b_c
+    del_reuse_b = creer_delegation(reuse_b_c, tid_ass)
+    s_rd, d_rd = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZ1A2 Reuse Demande"}, bearer=tok_reuse)
+    assert s_rd == 202, (s_rd, d_rd)
+    with Session(engine) as ses:
+        id_b = ses.exec(select(Account.id).where(Account.username == "zz1a2_reuse")).one()
+        dem_rd = ses.get(PosteDemande, d_rd["id"])
+        non_rattache = dem_rd is not None and dem_rd.demande_par_account_id is None and id_b != id_a
+    s_rb_sim, rb_sim = call("POST", f"/v1/parametres/postes/demandes/{d_rd['id']}/accepter?dry_run=true",
+                            {"libelle": "ZZ1A2 Reuse Demande", "code": "ZZ1A2-REUSE"},
+                            bearer=tok_ass, delegation=del_reuse_b)
+    s_rb_clic, b_rb_clic = (valider_confirmation(reuse_b_c, rb_sim["confirmation"]["id"])
+                            if s_rb_sim == 200 else (s_rb_sim, rb_sim))
+    show("identifiant reutilise : demande non rattachee au nouveau compte et validable par lui",
+         non_rattache and s_rb_sim == 200 and s_rb_clic == 200 and b_rb_clic.get("statut") == "validee",
+         (non_rattache, s_rb_sim, s_rb_clic, b_rb_clic))
 
     # 3. Creation + modification + changement de code + collisions + concurrence + echange salaries + cascade
     s_cp, cp = call("POST", "/v1/parametres/postes?dry_run=true",

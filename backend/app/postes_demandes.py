@@ -108,10 +108,14 @@ def _en_attente_du_plafond(session: Session, account_id: int | None, token_id: i
 
 
 def compte_createur(session: Session, token: ApiToken) -> Account | None:
-    """Compte qui a cree le jeton (cree_par garde son identifiant, qui ne change jamais) ; None s'il a ete supprime."""
-    if not token.cree_par:
+    """Compte qui a cree le jeton, d'apres sa cle etrangere stable cree_par_account_id.
+
+    Les jetons anterieurs a la migration 0036 ont ete rattaches une seule fois lors de la migration. On ne se replie pas sur
+    l'identifiant textuel cree_par : si le compte createur a ete supprime (ON DELETE SET NULL -> NULL) puis son identifiant
+    reutilise par une autre personne, la demande ne doit pas etre rattachee au nouveau compte."""
+    if token.cree_par_account_id is None:
         return None
-    return session.exec(select(Account).where(Account.username == token.cree_par)).first()
+    return session.get(Account, token.cree_par_account_id)
 
 
 def creer(session: Session, libelle, motif, *, account_id: int | None = None, token_id: int | None = None,

@@ -124,6 +124,7 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
                      droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale, mode_strict=data.mode_strict,
                      expire_le=date.today() + timedelta(days=data.jours), cree_par=admin.username,
+                     cree_par_account_id=admin.id,
                      confirmation_requise=data.usage == "assistant", roles_delegants=roles)
     session.add(token)
     session.flush()
