@@ -37,17 +37,19 @@ test("Parametrage > Postes : ajouter un poste", async ({ page }) => {
 test("Utilisateurs : creer un salarie avec ce poste puis le retrouver", async ({ page }) => {
   await page.goto("/utilisateurs");
   await expect(page.getByRole("heading", { name: "Utilisateurs" })).toBeVisible();
-  const fiche = page.locator("form").filter({ has: page.getByLabel("Matricule") });
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();  // fiche dans une feuille (charte, lot 5)
+  const fiche = page.getByRole("dialog", { name: "Ajouter un salarié" });
   await fiche.getByLabel("Matricule").fill(`E2E-${PASSAGE}`);
   await fiche.getByLabel("Nom", { exact: true }).fill(NOM);
   await fiche.getByLabel("Prénom").fill("Camille");
   await fiche.getByLabel("E-mail").fill(`camille.${PASSAGE.toLowerCase()}@exemple.test`);
   await fiche.getByLabel("Poste", { exact: true }).selectOption({ label: POSTE });
-  await fiche.getByRole("button", { name: "Ajouter" }).click();
+  await fiche.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(fiche).toBeHidden();
 
   const adresses = [];
   page.on("request", (r) => adresses.push(r.url()));
-  await page.getByPlaceholder("Rechercher nom / prénom / matricule").fill(NOM);
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(NOM);
   const ligne = page.getByRole("row").filter({ hasText: NOM });
   await expect(ligne).toHaveCount(1);
   await expect(ligne).toContainText("Camille");
@@ -63,6 +65,7 @@ test("Utilisateurs : creer un salarie avec ce poste puis le retrouver", async ({
 test("Demande de poste : le demandeur annule sa demande en attente, apres confirmation", async ({ page }) => {
   const libelle = `Poste annulable ${PASSAGE}`;
   await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();  // le lien de demande est dans la fiche
   await page.getByRole("button", { name: "Demander un nouveau poste" }).click();
   const fenetre = page.getByRole("dialog", { name: "Demander un nouveau poste" });
   await fenetre.getByLabel("Libellé proposé").fill(libelle);

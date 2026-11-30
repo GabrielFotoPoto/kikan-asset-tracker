@@ -17,111 +17,141 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
-import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { Empty, Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { libelleEntite } from "../personnes.js";
 
-const empty = { code: "", nom: "", code_parent: "", actif: true };
+const VIDE = { code: "", nom: "", code_parent: "", actif: true };
 
+// Entites et filiales : liste, ajout et modification dans une feuille (informatique), suppression par le dialogue commun.
 export default function Entites() {
   const { user } = useAuth();
   const writable = canWrite(user.role, "entites");
-  const [items, setItems] = useState([]);
-  const [form, setForm] = useState(empty);
-  const [editing, setEditing] = useState(null);
+  const demanderSuppression = useDialogueSuppression();
+  const [items, setItems] = useState(null);
+  const [form, setForm] = useState(VIDE);
+  const [editing, setEditing] = useState(null);       // entite en modification dans la feuille (null : ajout)
+  const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [errFeuille, setErrFeuille] = useState(null);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
+  const titreListe = useRef(null);
+  const [envoi, setEnvoi] = useState(false);  // enregistrement en cours : pas de double envoi
 
-  const load = () => api.get("/entites").then(setItems).catch((e) => setErr(errorText(e)));
+  const load = () => api.get("/entites").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
   useEffect(() => { load(); }, []);
 
-  const startEdit = (x) => {
+  const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
+  const ouvrirModification = (x) => {
     setEditing(x);
     setForm({ code: x.code, nom: x.nom, code_parent: x.code_parent || "", actif: x.actif });
-    setErr(null); setMsg(null);
-    window.scrollTo({ top: 0 });
+    setErrFeuille(null); setFeuilleOuverte(true);
   };
-  const cancel = () => { setEditing(null); setForm(empty); setErr(null); };
+  const fermerFeuille = () => { setFeuilleOuverte(false); setErrFeuille(null); };
 
-  const submit = async (e) => {
+  const enregistrer = async (e) => {
     e.preventDefault();
-    setErr(null); setMsg(null);
+    if (envoi) return;
+    setErrFeuille(null); setErr(null); setMsg(null);
     const payload = { ...form, code_parent: form.code_parent || null };
+    setEnvoi(true);
     try {
-      if (editing) {
-        await api.put(`/entites/${editing.id}`, payload);
-        setMsg(`Entité ${form.code} modifiée.`);
-      } else {
-        await api.post("/entites", payload);
-        setMsg(`Entité ${form.code} ajoutée.`);
-      }
-      cancel();
+      if (editing) await api.put(`/entites/${editing.id}`, payload);
+      else await api.post("/entites", payload);
+      setMsg(`Entité ${form.code} ${editing ? "modifiée" : "ajoutée"}.`);
+      fermerFeuille();
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
   };
 
-  const remove = async (x) => {
+  const supprimer = async (x) => {
     setErr(null); setMsg(null);
+    const ok = await demanderSuppression({
+      quoi: "cette entité",
+      elements: [{ cle: x.id, libelle: x.nom, detail: x.code }],
+      consequence: "Cette suppression est définitive. Une entité encore utilisée (salariés, matériel, applications, chartes, entités filles) est refusée : désactivez-la plutôt.",
+    });
+    if (!ok) return;
     try {
       await api.del(`/entites/${x.id}`);
       setMsg(`Entité ${x.code} supprimée.`);
-      if (editing && editing.id === x.id) cancel();
-      load();
+      await load();
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  const parents = items.filter((x) => !editing || x.id !== editing.id);
+  const colonnes = [
+    { cle: "code", titre: "Code", rendu: (x) => <span className="k-id">{x.code}</span> },
+    { cle: "nom", titre: "Nom" },
+    { cle: "code_parent", titre: "Parent", rendu: (x) => (x.code_parent ? <span className="k-id">{x.code_parent}</span> : "-") },
+    { cle: "actif", titre: "État", rendu: (x) => <BadgeStatut ton={x.actif ? "ok" : "neutre"}>{x.actif ? "Active" : "Inactive"}</BadgeStatut> },
+    ...(writable ? [{
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (x) => (
+        <div className="k-rangee">
+          <Bouton petit aria-label={`Modifier l'entité ${x.code}`} onClick={() => ouvrirModification(x)}>Modifier…</Bouton>
+          <Bouton petit variante="danger" aria-label={`Supprimer l'entité ${x.code}`} onClick={() => supprimer(x)}>Supprimer…</Bouton>
+        </div>
+      ),
+    }] : []),
+  ];
 
   return (
     <div>
-      <h1>Entités / filiales</h1>
+      <div className="k-entete-page">
+        <h1>Entités / filiales</h1>
+        {writable && <Bouton variante="principal" onClick={ouvrirAjout}>Ajouter une entité…</Bouton>}
+      </div>
       <Feedback err={err} msg={msg} />
+      <section className="card" aria-labelledby="titre-liste-entites">
+        <div className="k-entete-liste">
+          <h2 id="titre-liste-entites" ref={titreListe} tabIndex={-1}>Liste des entités</h2>
+          {items && <p className="muted">{items.length} entité(s)</p>}
+        </div>
+        {items === null ? <Loading label="Chargement des entités" />
+          : items.length === 0 ? <Empty title="Aucune entité" hint={writable ? "Ajoutez la première entité." : "Les entités sont saisies par l'informatique."} />
+          : <Tableau legende="Entités" legendeMasquee colonnes={colonnes} lignes={items} empilable />}
+      </section>
+
       {writable && (
-      <div className="card">
-        <h2>{editing ? `Modifier : ${editing.nom}` : "Ajouter"}</h2>
-        <form className="grid" onSubmit={submit}>
-          <label>Code<input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
-          <label>Nom<input value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} required /></label>
-          <label>Entité parente
-            <select value={form.code_parent} onChange={(e) => setForm({ ...form, code_parent: e.target.value })}>
-              <option value="">- (aucune)</option>
-              {parents.map((x) => <option key={x.id} value={x.code}>{x.code} - {x.nom}</option>)}
-            </select>
-          </label>
-          <label className="check"><input type="checkbox" checked={form.actif} onChange={(e) => setForm({ ...form, actif: e.target.checked })} /><span>Active</span></label>
-          <div className="row" style={{ alignSelf: "end" }}>
-            <button type="submit">{editing ? "Enregistrer" : "Ajouter"}</button>
-            {editing && <button type="button" className="ghost" onClick={cancel}>Annuler</button>}
-          </div>
-        </form>
-        {editing && form.code !== editing.code && (
-          <p className="muted">Le code change : les entités filles suivent automatiquement.</p>
-        )}
-      </div>
+        <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille} titre={editing ? `Modifier l'entité ${editing.code}` : "Ajouter une entité"}>
+          <FormulaireEntite form={form} setForm={setForm} editing={editing} entites={items || []}
+                            erreur={errFeuille} envoi={envoi} onSubmit={enregistrer} onAnnuler={fermerFeuille} />
+        </Feuille>
       )}
-      <div className="card">
-        <table>
-          <thead><tr><th>Code</th><th>Nom</th><th>Parent</th><th>Active</th>{writable && <th></th>}</tr></thead>
-          <tbody>
-            {items.map((x) => (
-              <tr key={x.id}>
-                <td>{x.code}</td><td>{x.nom}</td><td>{x.code_parent || "-"}</td>
-                <td>{x.actif ? "oui" : "non"}</td>
-                {writable && (
-                  <td>
-                    <div className="row">
-                      <button className="ghost" onClick={() => startEdit(x)}>Modifier</button>
-                      <ConfirmButton onConfirm={() => remove(x)}>Supprimer</ConfirmButton>
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </div>
+  );
+}
+
+function FormulaireEntite({ form, setForm, editing, entites, erreur, envoi, onSubmit, onAnnuler }) {
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const parents = entites.filter((x) => !editing || x.id !== editing.id);
+  const codeChange = editing && form.code !== editing.code;
+  return (
+    <form className="k-formulaire" onSubmit={onSubmit}>
+      <Champ libelle="Code" value={form.code} onChange={set("code")} required
+             aide={codeChange ? "Le code change : les entités filles suivent automatiquement." : undefined} />
+      <Champ libelle="Nom" value={form.nom} onChange={set("nom")} required />
+      <Champ libelle="Entité parente" element="select" value={form.code_parent} onChange={set("code_parent")}>
+        <option value="">Aucune</option>
+        {parents.map((x) => <option key={x.id} value={x.code}>{libelleEntite(x)}</option>)}
+      </Champ>
+      <label className="k-case">
+        <input type="checkbox" checked={form.actif} onChange={(e) => setForm({ ...form, actif: e.target.checked })} />Active
+      </label>
+      {erreur && <p className="k-msg-erreur" role="alert">{`! ${erreur}`}</p>}
+      <div className="k-rangee fin">
+        <Bouton onClick={onAnnuler}>Annuler</Bouton>
+        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? "Enregistrer" : "Ajouter"}</Bouton>
+      </div>
+    </form>
   );
 }

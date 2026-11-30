@@ -713,6 +713,17 @@ dialog.palette::backdrop { background: var(--voile); }
   .k-btn-discret { min-height: 44px; }
 }
 
+/* ---- Domaine Personnes (lot 5) : encadres de message, listes a puces, piles serrees, vues de la revue des acces ---- */
+.k-encadre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: 0; padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--info-line); border-radius: var(--r-1); background: var(--info-bg); color: var(--soft-ink); font-size: var(--fs-2); }
+.k-encadre.attention { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
+.k-encadre.danger { border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger); }
+.k-liste-puces { margin: var(--sp-1) 0; padding-left: var(--sp-5); }
+.k-pile.k-serre { gap: var(--sp-1); }
+.k-vues { margin-bottom: var(--sp-4); }
+/* Tableau avant / apres d'une fenetre de confirmation : etroit, la pastille passe a la ligne plutot que de deborder. */
+.k-comparatif .k-badge { white-space: normal; }
+
 /* Mouvement reduit : pas d'animation ni de defilement anime quand le systeme le demande. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

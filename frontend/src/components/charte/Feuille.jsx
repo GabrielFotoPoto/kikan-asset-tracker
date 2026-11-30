@@ -22,7 +22,8 @@ import { useEffect, useId, useRef } from "react";
 // Feuille : fenetre modale qui monte du bas, pour une tache courte qui suspend l'ecran (confirmation attendue,
 // saisie rapide). Element <dialog> natif : focus piege, reste de la page inerte, Echap ferme, focus rendu au declencheur.
 // Le contenu est un formulaire : Ctrl Entree le valide (App), le bouton principal est de type submit.
-export default function Feuille({ ouverte, titre, onFermer, children }) {
+// echapFerme={false} : Echap ne ferme pas (contenu montre une seule fois, mots de passe provisoires par exemple).
+export default function Feuille({ ouverte, titre, onFermer, echapFerme = true, children }) {
   const ref = useRef(null);
   const idTitre = useId();
   useEffect(() => {
@@ -34,7 +35,12 @@ export default function Feuille({ ouverte, titre, onFermer, children }) {
   // Le <dialog> reste dans la page, ferme : close() rend le focus au declencheur (un demontage ne le ferait pas).
   return (
     <dialog ref={ref} className="k-feuille" aria-labelledby={idTitre}
-            onCancel={(e) => { e.preventDefault(); onFermer(); }}>
+            onCancel={(e) => {
+              // L'evenement cancel de React remonte : celui d'une fenetre ouverte dans la feuille ne la ferme pas.
+              if (e.target !== e.currentTarget) return;
+              e.preventDefault();
+              if (echapFerme) onFermer();
+            }}>
       {ouverte && (
         <>
           <span className="k-poignee" aria-hidden="true" />

@@ -45,7 +45,7 @@ async function apercuSuppressionLot(page) {
 // Tableaux a champs par ligne : remplis pour que chaque champ ait un nom accessible verifie (#268).
 async function accesDunSalarie(page) {
   await page.getByRole("combobox", { name: "Salarié", exact: true }).selectOption({ index: 1 });
-  await page.getByRole("heading", { name: "Applications", exact: true }).waitFor();
+  await page.getByRole("table", { name: /^Applications de / }).waitFor();
 }
 
 async function compteEnModification(page) {
@@ -105,6 +105,23 @@ async function feuilleReport(page) {
   await page.getByRole("button", { name: "12 mois" }).click();
   await page.getByRole("button", { name: "Reporter…" }).first().click();
   await page.getByRole("dialog", { name: /Reporter l'échéance/ }).waitFor();
+}
+
+// Etats du domaine Personnes (lot 5) : inspecteur d'un salarie, feuille d'ajout, feuille d'ajout d'une entite,
+// detail d'une revue simulee en mobile.
+async function inspecteurSalarie(page) {
+  await page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().click();
+  await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+}
+
+async function feuilleAjoutSalarie(page) {
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+  await page.getByRole("dialog", { name: "Ajouter un salarié" }).waitFor();
+}
+
+async function feuilleAjoutEntite(page) {
+  await page.getByRole("button", { name: "Ajouter une entité…" }).click();
+  await page.getByRole("dialog", { name: "Ajouter une entité" }).waitFor();
 }
 
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
@@ -169,4 +186,11 @@ export const ECRANS = [
   { nom: "parc-renouvellements-feuille-report", chemin: "/renouvellements", preparer: feuilleReport },
   { nom: "parc-besoins-320px", chemin: "/besoins", largeur: 320 },
   { nom: "parc-previsions-320px", chemin: "/previsions", largeur: 320 },
+  // Domaine Personnes (lot 5)
+  { nom: "personnes-utilisateurs-inspecteur", chemin: "/utilisateurs", preparer: inspecteurSalarie },
+  { nom: "personnes-utilisateurs-feuille-ajout", chemin: "/utilisateurs", preparer: feuilleAjoutSalarie },
+  { nom: "personnes-utilisateurs-320px", chemin: "/utilisateurs", largeur: 320 },
+  { nom: "personnes-entites-feuille-ajout", chemin: "/entites", preparer: feuilleAjoutEntite },
+  { nom: "personnes-acces-salarie-320px", chemin: "/acces", largeur: 320, preparer: accesDunSalarie },
+  { nom: "personnes-revue-en-cours-320px", chemin: "/revues", onglet: "Revues", largeur: 320, simuler: simulerRevueEnCours, preparer: revueOuverte },
 ];

@@ -25,88 +25,99 @@ import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { libellePoste, optionsPoste } from "../postes.js";
 import DemandePoste from "../components/DemandePoste.jsx";
-import ConfirmButton from "../components/ConfirmButton.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import Pagination from "../components/Pagination.jsx";
-import ThTri from "../components/ThTri.jsx";
-import { filtrerSalaries } from "../rechercheSalaries.js";
-import { basculerId, cocherListe, paginer, touteCochee, trier } from "../tableau.js";
+import { Empty, Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import PanneauDetail from "../components/charte/PanneauDetail.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
+import { formaterDate } from "../format.js";
+import { actionsSalarie, choixStatutSalarie, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille } from "../personnes.js";
+import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
-// Le depart (en_depart, sorti) se declare depuis la page Sorties, avec restitution du materiel.
-const STATUTS = ["prevu", "actif"];
-const empty = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", code_poste: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
+const VIDE = { matricule: "", acronyme: "", nom: "", prenom: "", entite_id: "", service: "", code_poste: "", email: "", statut: "actif", date_arrivee: "", date_sortie: "" };
+const LOT_SUPPRESSION_MAX = 500;
+const LOT_PORTAIL_MAX = 200;
 
 const cle = (v) => (v || "").trim().toLowerCase();
 // Colonnes triables : "nom_tri" (nom puis prenom) et "filiale" sont calculees plus bas. Sans tri choisi : les derniers ajoutes d'abord.
 const COLONNES = [["matricule", "Matricule"], ["nom_tri", "Nom"], ["filiale", "Filiale"], ["service", "Service"], ["poste", "Poste"], ["statut", "Statut"], ["date_arrivee", "Arrivée"]];
 
+// Utilisateurs (salaries) : liste triee, recherche locale (le terme ne part jamais dans une adresse), inspecteur a la
+// demande (panneau de detail), ajout et modification dans une feuille, actions en lot avec apercu (informatique).
 export default function Users() {
   const { user } = useAuth();
   const confirm = useConfirm();
+  const demanderSuppression = useDialogueSuppression();
   const writable = canWrite(user.role, "users");
-  const canDelete = user.role === "informatique";
-  const [items, setItems] = useState([]);
+  const informatique = user.role === "informatique";
+  const [items, setItems] = useState(null);
   const [entites, setEntites] = useState([]);
   const [services, setServices] = useState([]);
   const [postes, setPostes] = useState([]);           // liste fermee (Parametrage > Postes), desactives compris
-  const [filtrePoste, setFiltrePoste] = useState("");
-  const [demandePoste, setDemandePoste] = useState(false);  // fenetre « Demander un nouveau poste »
-  const [form, setForm] = useState(empty);
-  const [editing, setEditing] = useState(null);
-  const premierChamp = useRef(null);
-  // La palette Ctrl K mene ici avec le salarie cherche deja filtre, par l'etat de navigation (pas de nom dans l'adresse) ;
-  // ?q= reste accepte pour les liens existants.
-  const [params, setParams] = useSearchParams();
-  const etatNavigation = useLocation().state;
-  const { tri, sens, taille, page, setParam, changerTri, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
-  const qAdresse = params.get("q") ?? etatNavigation?.q ?? null;
-  const [q, setQ] = useState(qAdresse || "");
-  useEffect(() => { if (qAdresse !== null) setQ(qAdresse); }, [qAdresse]);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
-  const [choix, setChoix] = useState([]);      // categories de besoin actives, avec leurs gammes
-  const [besoins, setBesoins] = useState({});   // souhaits coches : { categorie: gamme choisie ("" = non precisee) }
+  const [detailId, setDetailId] = useState(null);     // salarie ouvert dans l'inspecteur
+  const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [editing, setEditing] = useState(null);       // salarie en modification dans la feuille (null : ajout)
+  const [form, setForm] = useState(VIDE);
+  const [errFeuille, setErrFeuille] = useState(null);
+  const [besoins, setBesoins] = useState({});         // souhaits coches : { categorie: gamme choisie ("" = non precisee) }
+  const [choix, setChoix] = useState([]);             // categories de besoin actives, avec leurs gammes
+  const [portailRes, setPortailRes] = useState(null); // comptes portail crees : mots de passe montres une seule fois
+  const [envoi, setEnvoi] = useState(false);          // enregistrement en cours : pas de double envoi
+  const titreListe = useRef(null);
 
-  const load = () => api.get("/users").then(setItems).catch((e) => setErr(errorText(e)));
-  useEffect(() => { api.get("/entites").then(setEntites); }, []);
+  // La palette Ctrl K mene ici avec le salarie cherche, par l'etat de navigation (jamais de nom dans l'adresse).
+  // Le tri, la page et la taille vivent dans l'adresse (useTableau).
+  const [params, setParams] = useSearchParams();
+  const etatNavigation = useLocation().state;
+  const { tri, sens, taille, page, setParam, changerTri, choisirTri, inverserSens, changerTaille, changerPage } =
+    useTableau(params, setParams, COLONNES);
+  const qArrivee = etatNavigation?.q ?? null;
+  const [saisie, setSaisie] = useState(qArrivee || "");
+  useEffect(() => { if (qArrivee !== null) setSaisie(qArrivee); }, [qArrivee]);
+
+  // La liste entiere du perimetre est chargee une fois ; la recherche se fait ici (meme portee que le serveur).
+  const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
+  useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
   useEffect(() => { api.get("/besoins/choix").then(setChoix).catch(() => {}); }, []);
   useEffect(() => { api.get("/users/catalogue/services").then(setServices).catch(() => {}); }, [items]);
   useEffect(() => { api.get("/postes").then(setPostes).catch(() => {}); }, [items]);
-  useEffect(() => { load(); }, []);
 
-  const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "-";
-  // Recherche, tri puis decoupage en pages, dans le navigateur : seules les lignes de la page affichee sont rendues.
-  const lignes = useMemo(() => filtrerSalaries(items, q).map((u) => ({
-    ...u, nom_tri: `${u.nom || ""} ${u.prenom || ""}`.trim(), filiale: entites.find((e) => e.id === u.entite_id)?.nom || "",
-    poste: libellePoste(postes, u.code_poste),
-  })), [items, q, entites, postes]);
-  const triees = useMemo(() => (tri ? trier(lignes, tri, sens) : trier(lignes, "id", "desc")), [lignes, tri, sens]);
+  const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "";
+  const lignes = useMemo(() => (items || []).map((u) => ({
+    ...u, nom_tri: `${u.nom || ""} ${u.prenom || ""}`.trim(), filiale: entiteNom(u.entite_id), poste: libellePoste(postes, u.code_poste),
+  })), [items, entites, postes]);
+  const visibles = useMemo(() => filtrerSalaries(lignes, saisie), [lignes, saisie]);
+  const triees = useMemo(() => (tri ? trier(visibles, tri, sens) : trier(visibles, "id", "desc")), [visibles, tri, sens]);
   const pag = useMemo(() => paginer(triees, page, taille), [triees, page, taille]);
-  const locked = editing && ["en_depart", "sorti"].includes(editing.statut);
+  const detail = lignes.find((u) => u.id === detailId) || null;
+  const chercher = (v) => { setSaisie(v); setParam("page", ""); };
 
-  const startEdit = (u) => {
+  // ---- Feuille d'ajout et de modification ----
+  const ouvrirAjout = () => { setEditing(null); setForm(VIDE); setBesoins({}); setErrFeuille(null); setFeuilleOuverte(true); };
+  const ouvrirModification = (u) => {
     setEditing(u);
     setForm({
       matricule: u.matricule || "", acronyme: u.acronyme || "", nom: u.nom, prenom: u.prenom, entite_id: u.entite_id ?? "",
       service: u.service || "", code_poste: u.code_poste || "", email: u.email || "", statut: u.statut,
       date_arrivee: u.date_arrivee || "", date_sortie: u.date_sortie || "",
     });
-    setFiltrePoste("");
-    setErr(null); setMsg(null);
-    // Le focus suit le defilement : au clavier, on arrive dans le formulaire au lieu de rester sur la ligne du tableau.
-    requestAnimationFrame(() => { premierChamp.current?.scrollIntoView({ block: "center" }); premierChamp.current?.focus(); });
+    setErrFeuille(null); setFeuilleOuverte(true);
   };
-  const cancel = () => { setEditing(null); setForm(empty); setBesoins({}); setFiltrePoste(""); setErr(null); };
-  const toggleBesoin = (t) => setBesoins((cur) => {
-    if (t in cur) { const { [t]: _retire, ...reste } = cur; return reste; }
-    return { ...cur, [t]: "" };
-  });
+  const fermerFeuille = () => { setFeuilleOuverte(false); setErrFeuille(null); };
 
-  const submit = async (e) => {
+  const enregistrer = async (e) => {
     e.preventDefault();
-    setErr(null); setMsg(null);
+    if (envoi) return;
+    setErrFeuille(null); setErr(null); setMsg(null);
     const payload = {
       ...form,
       entite_id: form.entite_id ? Number(form.entite_id) : null,
@@ -120,58 +131,70 @@ export default function Users() {
     };
     try {
       if (editing) {
+        setEnvoi(true);
         await api.put(`/users/${editing.id}`, payload);
-        cancel();
+        fermerFeuille();
         setMsg(`Fiche de ${form.prenom} ${form.nom} modifiée.`);
       } else {
-        const homonyme = items.find((u) => cle(u.nom) === cle(form.nom) && cle(u.prenom) === cle(form.prenom));
+        const homonyme = (items || []).find((u) => cle(u.nom) === cle(form.nom) && cle(u.prenom) === cle(form.prenom));
         if (homonyme && !(await confirm({
           title: "Un salarié du même nom existe déjà",
-          message: `${homonyme.prenom} ${homonyme.nom} existe déjà (${entiteNom(homonyme.entite_id)}). Créer quand même ? Dans ce cas, pensez à différencier l'acronyme.`,
+          message: `${nomSalarie(homonyme)} existe déjà (${entiteNom(homonyme.entite_id) || "sans entité"}). Créer quand même ? Dans ce cas, pensez à différencier l'acronyme.`,
           confirmLabel: "Créer quand même",
         }))) return;
-        const created = await api.post("/users", payload);
-        const failed = [];
+        setEnvoi(true);
+        const cree = await api.post("/users", payload);
+        const echecs = [];
         const souhaits = Object.entries(besoins);
         for (const [type, gamme] of souhaits) {
-          try { await api.post("/besoins", { user_id: created.id, type, gamme: gamme || null }); } catch { failed.push(type); }
+          try { await api.post("/besoins", { user_id: cree.id, type, gamme: gamme || null }); } catch { echecs.push(type); }
         }
-        const ok = souhaits.length - failed.length;
-        cancel();
+        const ok = souhaits.length - echecs.length;
+        fermerFeuille();
         setMsg(`${form.prenom} ${form.nom} ajouté${ok ? `, ${ok} souhait(s) de matériel enregistré(s)` : ""}.`);
-        if (failed.length) setErr(`Souhait non enregistré (${failed.join(", ")}) : à signaler à l'informatique.`);
+        if (echecs.length) setErr(`Souhait non enregistré (${echecs.join(", ")}) : signalez-le à l'informatique.`);
       }
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
   };
 
-  const remove = async (u) => {
+  // ---- Suppression d'une fiche (inspecteur) ----
+  const supprimer = async (u) => {
     setErr(null); setMsg(null);
+    const ok = await demanderSuppression({
+      quoi: "cette fiche salarié",
+      elements: [{ cle: u.id, libelle: nomSalarie(u), detail: u.matricule || undefined }],
+      consequence: "Cette suppression est définitive. Un salarié avec historique se conserve (statut Sorti, page Sorties) ; son effacement relève de la purge RGPD.",
+    });
+    if (!ok) return;
     try {
       await api.del(`/users/${u.id}`);
-      setMsg(`Fiche de ${u.prenom} ${u.nom} supprimée.`);
-      if (editing && editing.id === u.id) cancel();
-      load();
+      setMsg(`Fiche de ${nomSalarie(u)} supprimée.`);
+      setDetailId(null);
+      await load();
+      // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  // Selection multiple (informatique) : survit au changement de page et de tri.
-  // La suppression passe toujours par un apercu (simulation) qui liste ce qui serait supprime ou refuse.
-  const [sel, setSel] = useState(() => new Set());
-  const [lotBusy, setLotBusy] = useState(false);
-  const [portailRes, setPortailRes] = useState(null);
-  const basculer = (id) => setSel((cur) => basculerId(cur, id));
-  const cocher = (liste, valeur) => setSel((cur) => cocherListe(cur, liste, valeur));
+  // ---- Comptes du portail salarie (informatique) ----
   const creerComptePortail = async (u) => {
-    setErr(null); setMsg(null); setPortailRes(null);
+    setErr(null); setMsg(null);
     try {
       const r = await api.post(`/users/${u.id}/compte-demandeur`, { mode: "mot_de_passe" });
       setPortailRes({ crees: [r], ignores: [] });
-      setMsg(`Compte portail créé pour ${u.prenom} ${u.nom}.`);
+      setMsg(`Compte portail créé pour ${nomSalarie(u)}.`);
     } catch (ex) { setErr(errorText(ex)); }
   };
+
+  // ---- Selection multiple (informatique) : survit au changement de page et de tri ----
+  // La suppression passe toujours par un apercu (simulation) qui liste ce qui serait supprime ou refuse.
+  const [sel, setSel] = useState(() => new Set());
+  const [lotBusy, setLotBusy] = useState(false);
+  const basculer = (u) => setSel((cur) => { const n = new Set(cur); if (n.has(u.id)) n.delete(u.id); else n.add(u.id); return n; });
+  const cocher = (liste, valeur) => setSel((cur) => { const n = new Set(cur); liste.forEach((u) => (valeur ? n.add(u.id) : n.delete(u.id))); return n; });
   const creerComptesPortailLot = async () => {
-    setErr(null); setMsg(null); setLotBusy(true); setPortailRes(null);
+    setErr(null); setMsg(null); setLotBusy(true);
     try {
       const r = await api.post("/users/comptes-demandeurs-lot", { ids: [...sel], mode: "mot_de_passe" });
       setPortailRes(r);
@@ -179,192 +202,267 @@ export default function Users() {
       setSel(new Set());
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
-  // Suppression en lot : apercu (simulation) puis fenetre de confirmation commune avant d'agir.
   const supprimerLot = async () => {
     setErr(null); setMsg(null); setLotBusy(true);
     try {
       const apercu = await api.post("/users/suppression-lot", { ids: [...sel], simulation: true });
       if (apercu.supprimes.length === 0) {
-        setErr(`Aucun salarié à supprimer : ${apercu.refuses.map((x) => `n ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
+        setErr(`Aucun salarié à supprimer : ${apercu.refuses.map((x) => `n° ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
         return;
       }
       const valide = await confirm({
         title: `Supprimer ${apercu.supprimes.length} salarié(s) ?`,
-        message: "Cette suppression est définitive. Un salarié avec historique se conserve (statut sorti via la page Sorties) ; son effacement définitif relève de la purge RGPD.",
+        message: "Cette suppression est définitive. Un salarié avec historique se conserve (statut Sorti, page Sorties) ; son effacement relève de la purge RGPD.",
         details: <ApercuSuppression apercu={apercu} />,
         confirmLabel: `Confirmer : supprimer ${apercu.supprimes.length} salarié(s)`,
         danger: true,
+        requireText: "SUPPRIMER",  // suppression de masse : mot a taper (charte)
       });
       if (!valide) return;
       const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: false });
       setMsg(`${r.supprimes.length} salarié(s) supprimé(s)${r.refuses.length ? `, ${r.refuses.length} refusé(s)` : ""}.`);
-      if (editing && r.supprimes.includes(editing.id)) cancel();
+      if (detailId && r.supprimes.includes(detailId)) setDetailId(null);
       setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
   const selNb = sel.size;
-  const pageToute = canDelete && touteCochee(sel, pag.tranche);
-  const filtreToute = canDelete && touteCochee(sel, triees);
+  const filtreToute = triees.length > 0 && triees.every((u) => sel.has(u.id));
+
+  const colonnes = [
+    { cle: "matricule", titre: "Matricule", triable: true, rendu: (u) => (u.matricule ? <span className="k-id">{u.matricule}</span> : "-") },
+    { cle: "nom_tri", titre: "Nom", triable: true, rendu: nomSalarie },
+    { cle: "filiale", titre: "Filiale", triable: true, rendu: (u) => u.filiale || "-" },
+    { cle: "service", titre: "Service", triable: true, rendu: (u) => u.service || "-" },
+    { cle: "poste", titre: "Poste", triable: true },
+    { cle: "statut", titre: "Statut", triable: true, rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
+    { cle: "date_arrivee", titre: "Arrivée", triable: true, classe: "chiffres", rendu: (u) => formaterDate(u.date_arrivee) },
+  ];
 
   return (
     <div>
-      <h1>Utilisateurs</h1>
+      <div className="k-entete-page">
+        <h1>Utilisateurs</h1>
+        {writable && <Bouton variante="principal" onClick={ouvrirAjout}>Ajouter un salarié…</Bouton>}
+      </div>
       <Feedback err={err} msg={msg} />
-      {writable && (
-      <div className="card">
-        <h2>{editing ? `Modifier : ${editing.prenom} ${editing.nom}` : "Ajouter (formulaire d'entrée)"}</h2>
-        <form className="grid" onSubmit={submit}>
-          <label>Matricule<input ref={premierChamp} value={form.matricule} onChange={(e) => setForm({ ...form, matricule: e.target.value })} /></label>
-          <label>Acronyme (3 lettres)
-            <input value={form.acronyme} maxLength={3} placeholder={acronymePropose(form.prenom, form.nom)}
-                   onChange={(e) => setForm({ ...form, acronyme: e.target.value.toUpperCase() })} />
-          </label>
-          <label>Nom<input value={form.nom} onChange={(e) => setForm({ ...form, nom: e.target.value })} required /></label>
-          <label>Prénom<input value={form.prenom} onChange={(e) => setForm({ ...form, prenom: e.target.value })} required /></label>
-          <label>E-mail<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-          <label>Filiale / entité
-            <select value={form.entite_id} onChange={(e) => setForm({ ...form, entite_id: e.target.value })}>
-              <option value="">-</option>
-              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
-            </select>
-          </label>
-          <div className="champ">
-            <label htmlFor="salarie-service">Service</label>
-            <Autocomplete id="salarie-service" value={form.service} items={services} nouveau="Nouveau service"
-                          onChange={(v) => setForm({ ...form, service: v })} />
-          </div>
-          <div className="champ-poste">
-            <span>Poste</span>
-            {postes.some((p) => p.actif) || form.code_poste ? (
-              <>
-                <input type="search" value={filtrePoste} placeholder="Filtrer (libellé ou alias)" aria-label="Filtrer les postes"
-                       onChange={(e) => setFiltrePoste(e.target.value)} />
-                <select value={form.code_poste} aria-label="Poste" onChange={(e) => setForm({ ...form, code_poste: e.target.value })}>
-                  <option value="">Aucun poste</option>
-                  {optionsPoste(postes, filtrePoste, form.code_poste).map((o) => <option key={o.code} value={o.code}>{o.libelle}</option>)}
-                </select>
-              </>
-            ) : (
-              <select disabled aria-label="Poste"><option>Aucun poste paramétré</option></select>
-            )}
-            <span>Poste absent de la liste ? <button type="button" className="lien" onClick={() => setDemandePoste(true)}>Demander un nouveau poste</button></span>
-          </div>
-          <label>Statut
-            <select value={form.statut} disabled={locked} onChange={(e) => setForm({ ...form, statut: e.target.value })}>
-              {locked ? <option value={form.statut}>{form.statut}</option> : STATUTS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </label>
-          <label>Date d'arrivée<input type="date" value={form.date_arrivee} onChange={(e) => setForm({ ...form, date_arrivee: e.target.value })} /></label>
-          <label>Date de sortie<input type="date" value={form.date_sortie} onChange={(e) => setForm({ ...form, date_sortie: e.target.value })} /></label>
-          {!editing && choix.length > 0 && (
-            <fieldset style={{ gridColumn: "1 / -1" }}>
-              <legend>Matériel souhaité</legend>
-              <p className="muted" style={{ marginTop: 0 }}>
-                Indiquez ce dont le salarié a besoin ; précisez la gamme si elle est proposée. L'informatique choisira le matériel exact.
-              </p>
-              <div className="row" style={{ alignItems: "flex-start" }}>
-                {choix.map((c) => (
-                  <div key={c.nom} style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 220 }}>
-                    <label className="row" style={{ gap: 6 }}>
-                      <input type="checkbox" checked={c.nom in besoins} onChange={() => toggleBesoin(c.nom)} />{c.nom}
-                    </label>
-                    {c.nom in besoins && c.gammes.length > 0 && (
-                      <select aria-label={`Gamme : ${c.nom}`} value={besoins[c.nom]} onChange={(e) => setBesoins({ ...besoins, [c.nom]: e.target.value })}>
-                        <option value="">Gamme : non précisée</option>
-                        {c.gammes.map((g) => <option key={g} value={g}>{g}</option>)}
-                      </select>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </fieldset>
-          )}
-          <div className="row" style={{ alignSelf: "end" }}>
-            <button type="submit">{editing ? "Enregistrer" : "Ajouter"}</button>
-            {editing && <button type="button" className="ghost" onClick={cancel}>Annuler</button>}
-          </div>
-        </form>
-        {/* Hors du formulaire de la fiche : la fenetre a son propre formulaire (jamais de formulaires imbriques) */}
-        {demandePoste && <DemandePoste postes={postes} onClose={() => setDemandePoste(false)} />}
-        {locked && <p className="muted">Ce salarié est en départ ou sorti : le statut se gère depuis la page Sorties.</p>}
-      </div>
-      )}
-      <div className="card">
-        <div className="row" style={{ marginBottom: 12 }}>
-          <input aria-label="Rechercher un salarié" placeholder="Rechercher nom / prénom / matricule" value={q} onChange={(e) => { setQ(e.target.value); setParam("page", ""); }} />
+
+      <section className="card" aria-label="Recherche">
+        <div className="k-filtres">
+          <Champ libelle="Rechercher un salarié" type="search" value={saisie} onChange={(e) => chercher(e.target.value)}
+                 placeholder="Nom, prénom ou matricule" className="k-filtre-large" />
         </div>
-        {canDelete && items.length > 0 && (
-          <div className="row" style={{ alignItems: "center", gap: 8, marginBottom: 8 }}>
-            <button type="button" className="ghost" onClick={() => cocher(triees, !filtreToute)}>
-              {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} affiché(s)
-            </button>
-            {selNb > 0 && <>
-              <strong>{selNb} sélectionné(s)</strong>
-              <button type="button" className="ghost" onClick={() => setSel(new Set())}>Vider la sélection</button>
-              <button type="button" className="ghost" onClick={creerComptesPortailLot} disabled={lotBusy || selNb > 200}>Créer comptes portail</button>
-              <button type="button" className="ghost" onClick={supprimerLot} disabled={lotBusy || selNb > 500}>Supprimer la sélection...</button>
-              {selNb > 500 && <span className="err" role="alert">500 salariés au plus par suppression.</span>}
-            </>}
+      </section>
+
+      <div className={detail ? "k-avec-panneau" : undefined}>
+        <section className="card" aria-labelledby="titre-liste-salaries">
+          <div className="k-entete-liste">
+            <h2 id="titre-liste-salaries" ref={titreListe} tabIndex={-1}>Liste des salariés</h2>
+            {items && <p className="muted" role="status"><strong>{visibles.length} résultat(s)</strong> sur {items.length} salarié(s)</p>}
           </div>
-        )}
-        {portailRes && (
-          <div className="card" role="status">
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <h2 style={{ margin: 0 }}>Comptes portail créés ({portailRes.crees.length})</h2>
-              <button type="button" className="ghost" onClick={() => setPortailRes(null)}>Fermer</button>
+          {informatique && items && visibles.length > 0 && (
+            <div className="k-rangee k-barre-selection">
+              <Bouton petit onClick={() => cocher(triees, !filtreToute)}>
+                {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} résultat(s)
+              </Bouton>
+              {selNb > 0 && <>
+                <strong>{selNb} sélectionné(s)</strong>
+                <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
+                <Bouton petit onClick={creerComptesPortailLot} disabled={lotBusy || selNb > LOT_PORTAIL_MAX}>Créer les comptes portail</Bouton>
+                <Bouton petit onClick={supprimerLot} disabled={lotBusy || selNb > LOT_SUPPRESSION_MAX}>Supprimer la sélection…</Bouton>
+                {selNb > LOT_PORTAIL_MAX && <span className="k-msg-erreur" role="alert">{`! ${LOT_PORTAIL_MAX} comptes portail au plus par lot, ${LOT_SUPPRESSION_MAX} salariés au plus par suppression.`}</span>}
+              </>}
             </div>
-            <p className="muted">Les mots de passe provisoires ne sont affichés qu'une seule fois et doivent être changés à la première connexion.</p>
-            {portailRes.crees.length > 0 && (
-              <table>
-                <thead><tr><th>Identifiant</th><th>Mot de passe provisoire</th></tr></thead>
-                <tbody>
-                  {portailRes.crees.map((c) => (
-                    <tr key={c.account_id}><td><code>{c.username}</code></td><td><code>{c.mot_de_passe_provisoire || "(lien envoyé)"}</code></td></tr>
-                  ))}
-                </tbody>
-              </table>
+          )}
+          {items === null ? <Loading label="Chargement des salariés" />
+            : items.length === 0 ? <Empty title="Aucun salarié enregistré" hint={writable ? "Ajoutez un salarié ou importez un fichier." : "Les salariés sont saisis par les RH ou l'informatique."} />
+            : visibles.length === 0 ? (
+              <Empty title="Aucun salarié ne correspond" hint="Vérifiez l'orthographe ou effacez la recherche.">
+                <Bouton onClick={() => chercher("")}>Effacer la recherche</Bouton>
+              </Empty>
+            ) : (
+              <>
+                <p className="muted">Entrée ou un clic ouvre la fiche d'une ligne.</p>
+                {/* Sur petit ecran, les en-tetes de colonnes sont masques : le tri se choisit ici. */}
+                <div className="k-tri-mobile">
+                  <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
+                    <option value="">Derniers ajoutés</option>
+                    {COLONNES.map(([c, libelle]) => <option key={c} value={c}>{libelle}</option>)}
+                  </Champ>
+                  {tri && (
+                    <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
+                      {sens === "asc" ? "▲ Croissant" : "▼ Décroissant"}
+                    </Bouton>
+                  )}
+                </div>
+                <Tableau legende="Salariés, page affichée" legendeMasquee colonnes={colonnes} lignes={pag.tranche} empilable
+                         tri={{ tri, sens, onTri: changerTri }} onOuvrir={(u) => setDetailId(u.id)}
+                         onModifier={writable ? ouvrirModification : undefined} onActualiser={load}
+                         ligneActive={detailId ?? undefined} idLigne={(u) => `salarie-${u.id}`}
+                         selection={informatique ? { choisis: sel, basculer, cocherTout: (v) => cocher(pag.tranche, v), libelle: nomSalarie } : undefined} />
+                <Pagination pag={pag} taille={taille} objet="salarié(s)" onTaille={changerTaille} onPage={changerPage} />
+              </>
             )}
-            {portailRes.ignores?.length > 0 && (
-              <p className="muted" style={{ marginTop: 8 }}>{portailRes.ignores.length} salarié(s) ignoré(s) (compte déjà existant ou salarié non actif).</p>
-            )}
-          </div>
+        </section>
+        {detail && (
+          <Inspecteur key={detail.id} u={detail} ecrit={writable} informatique={informatique}
+                      onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer}
+                      onComptePortail={creerComptePortail} />
         )}
-        <table>
-          <thead><tr>
-            {canDelete && <th><input type="checkbox" aria-label="Sélectionner les lignes de la page" checked={pageToute} onChange={() => cocher(pag.tranche, !pageToute)} /></th>}
-            {COLONNES.map(([c, libelle]) => <ThTri key={c} cle={c} tri={tri} sens={sens} onTri={changerTri}>{libelle}</ThTri>)}
-            {writable && <th></th>}
-          </tr></thead>
-          <tbody>
-            {pag.tranche.map((u) => (
-              <tr key={u.id}>
-                {canDelete && <td><input type="checkbox" aria-label={`Sélectionner ${u.prenom} ${u.nom}`} checked={sel.has(u.id)} onChange={() => basculer(u.id)} /></td>}
-                <td>{u.matricule || "-"}</td>
-                <td>{u.prenom} {u.nom}</td>
-                <td>{entiteNom(u.entite_id)}</td>
-                <td>{u.service || "-"}</td>
-                <td>{u.poste}</td>
-                <td><span className="badge">{u.statut}</span></td>
-                <td>{u.date_arrivee || "-"}</td>
-                {writable && (
-                  <td>
-                    <div className="row">
-                      <button className="ghost" onClick={() => startEdit(u)}>Modifier</button>
-                      {(u.statut === "prevu" || u.statut === "actif") && <Link to={`/arrivee/${u.id}`} className="ghost" style={{ padding: "6px 10px" }}>Parcours</Link>}
-                      <Link to={`/besoins?user=${u.id}`} className="ghost" style={{ padding: "6px 10px" }}>Besoins</Link>
-                      {user.role === "informatique" && u.statut === "actif" && <Link to={`/renouveler?user=${u.id}`} className="ghost" style={{ padding: "6px 10px" }}>Renouveler</Link>}
-                      {user.role === "informatique" && u.statut === "actif" && <button type="button" className="ghost" onClick={() => creerComptePortail(u)}>Compte portail</button>}
-                      {canDelete && <ConfirmButton onConfirm={() => remove(u)}>Supprimer</ConfirmButton>}
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <Pagination pag={pag} taille={taille} objet="salarié(s)" onTaille={changerTaille} onPage={changerPage} />
       </div>
+
+      {writable && (
+        <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille}
+                 titre={editing ? `Modifier la fiche de ${nomSalarie(editing)}` : "Ajouter un salarié"}>
+          <FormulaireSalarie form={form} setForm={setForm} editing={editing} entites={entites} services={services}
+                             postes={postes} choix={choix} besoins={besoins} setBesoins={setBesoins}
+                             erreur={errFeuille} envoi={envoi} onSubmit={enregistrer} onAnnuler={fermerFeuille} />
+        </Feuille>
+      )}
+
+      {/* Mots de passe montres une seule fois : Echap ne ferme pas, seul le bouton « J'ai noté » le fait. */}
+      <Feuille ouverte={!!portailRes} onFermer={() => setPortailRes(null)} echapFerme={false}
+               titre={`Comptes portail créés (${portailRes?.crees.length ?? 0})`}>
+        {portailRes && <ComptesPortailCrees resultat={portailRes} onFermer={() => setPortailRes(null)} />}
+      </Feuille>
     </div>
+  );
+}
+
+// Inspecteur d'un salarie : sa fiche et ses actions, a cote de la liste. Les roles en lecture voient les colonnes de la
+// liste, rien de plus (minimisation).
+function Inspecteur({ u, ecrit, informatique, onFermer, onModifier, onSupprimer, onComptePortail }) {
+  const actions = actionsSalarie(u, { ecrit, informatique });
+  return (
+    <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer}>
+      <div className="k-badges"><BadgeStatut domaine="salarie" code={u.statut} /></div>
+      <dl className="k-liste-def">
+        {ficheSalarie(u, { ecrit, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
+          <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
+        ))}
+      </dl>
+      {salarieVerrouille(u.statut) && <p className="muted">Ce salarié est en départ ou sorti : son statut se gère depuis la page Sorties.</p>}
+      {(actions.modifier || actions.besoins) && (
+        <div className="k-rangee">
+          {actions.modifier && <Bouton onClick={() => onModifier(u)}>Modifier…</Bouton>}
+          {actions.parcours && <Link to={`/arrivee/${u.id}`} className="k-btn k-btn-secondaire">Parcours d'arrivée</Link>}
+          {actions.besoins && <Link to={`/besoins?user=${u.id}`} className="k-btn k-btn-secondaire">Besoins</Link>}
+          {actions.renouveler && <Link to={`/renouveler?user=${u.id}`} className="k-btn k-btn-secondaire">Renouveler</Link>}
+          {actions.comptePortail && <Bouton onClick={() => onComptePortail(u)}>Créer le compte portail</Bouton>}
+          {actions.supprimer && <Bouton variante="danger" onClick={() => onSupprimer(u)}>Supprimer…</Bouton>}
+        </div>
+      )}
+    </PanneauDetail>
+  );
+}
+
+// Formulaire de la feuille : identite, rattachement, dates, puis souhaits de materiel (a la creation seulement).
+function FormulaireSalarie({ form, setForm, editing, entites, services, postes, choix, besoins, setBesoins, erreur, envoi, onSubmit, onAnnuler }) {
+  const [filtrePoste, setFiltrePoste] = useState("");
+  const [demandePoste, setDemandePoste] = useState(false);  // fenetre « Demander un nouveau poste »
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const verrouille = editing && salarieVerrouille(editing.statut);
+  const basculerBesoin = (t) => setBesoins((cur) => {
+    if (t in cur) { const { [t]: _retire, ...reste } = cur; return reste; }
+    return { ...cur, [t]: "" };
+  });
+  const postesDispos = postes.some((p) => p.actif) || form.code_poste;
+  return (
+    <>
+      <form className="k-formulaire k-grille-form" onSubmit={onSubmit}>
+        <Champ libelle="Matricule" value={form.matricule} onChange={set("matricule")} />
+        <Champ libelle="Acronyme (3 lettres)" value={form.acronyme} maxLength={3} placeholder={acronymePropose(form.prenom, form.nom)}
+               onChange={(e) => setForm({ ...form, acronyme: e.target.value.toUpperCase() })} />
+        <Champ libelle="Nom" value={form.nom} onChange={set("nom")} required />
+        <Champ libelle="Prénom" value={form.prenom} onChange={set("prenom")} required />
+        <Champ libelle="E-mail" type="email" value={form.email} onChange={set("email")} />
+        <Champ libelle="Filiale / entité" element="select" value={form.entite_id} onChange={set("entite_id")}>
+          <option value="">-</option>
+          {entites.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
+        </Champ>
+        <div className="k-champ">
+          <label className="k-libelle" htmlFor="salarie-service">Service</label>
+          <Autocomplete className="k-saisie" id="salarie-service" value={form.service} items={services} nouveau="Nouveau service"
+                        onChange={(v) => setForm({ ...form, service: v })} />
+        </div>
+        <div className="k-champ">
+          {postesDispos ? (
+            <>
+              <Champ libelle="Filtrer les postes" type="search" value={filtrePoste} placeholder="Libellé ou alias"
+                     onChange={(e) => setFiltrePoste(e.target.value)} />
+              <Champ libelle="Poste" element="select" value={form.code_poste} onChange={set("code_poste")}>
+                <option value="">Aucun poste</option>
+                {optionsPoste(postes, filtrePoste, form.code_poste).map((o) => <option key={o.code} value={o.code}>{o.libelle}</option>)}
+              </Champ>
+            </>
+          ) : (
+            <Champ libelle="Poste" element="select" disabled><option>Aucun poste paramétré</option></Champ>
+          )}
+          <p className="k-aide">Poste absent de la liste ? <Bouton variante="discret" onClick={() => setDemandePoste(true)}>Demander un nouveau poste</Bouton></p>
+        </div>
+        <Champ libelle="Statut" element="select" value={form.statut} disabled={verrouille} onChange={set("statut")}
+               aide={verrouille ? "En départ ou sorti : le statut se gère depuis la page Sorties." : undefined}>
+          {choixStatutSalarie(verrouille ? editing.statut : null).map(([c, l]) => <option key={c} value={c}>{l}</option>)}
+        </Champ>
+        <Champ libelle="Date d'arrivée" type="date" value={form.date_arrivee} onChange={set("date_arrivee")} />
+        <Champ libelle="Date de sortie" type="date" value={form.date_sortie} onChange={set("date_sortie")} />
+        {!editing && choix.length > 0 && (
+          <fieldset className="k-groupe-cases k-pleine">
+            <legend>Matériel souhaité</legend>
+            <p className="k-aide">Indiquez ce dont le salarié a besoin ; précisez la gamme si elle est proposée. L'informatique choisira le matériel exact.</p>
+            <ul className="k-liste-cases">
+              {choix.map((c) => (
+                <li key={c.nom} className="k-pile">
+                  <label className="k-case">
+                    <input type="checkbox" checked={c.nom in besoins} onChange={() => basculerBesoin(c.nom)} />{c.nom}
+                  </label>
+                  {c.nom in besoins && c.gammes.length > 0 && (
+                    <select className="k-saisie k-retrait" aria-label={`Gamme : ${c.nom}`} value={besoins[c.nom]}
+                            onChange={(e) => setBesoins({ ...besoins, [c.nom]: e.target.value })}>
+                      <option value="">Gamme : non précisée</option>
+                      {c.gammes.map((g) => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        )}
+        {erreur && <p className="k-msg-erreur k-pleine" role="alert">{`! ${erreur}`}</p>}
+        <div className="k-rangee fin k-pleine">
+          <Bouton onClick={onAnnuler}>Annuler</Bouton>
+          <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? "Enregistrer" : "Ajouter"}</Bouton>
+        </div>
+      </form>
+      {/* Hors du formulaire de la fiche : la fenetre a son propre formulaire (jamais de formulaires imbriques). */}
+      {demandePoste && <DemandePoste postes={postes} onClose={() => setDemandePoste(false)} />}
+    </>
+  );
+}
+
+// Comptes du portail salarie crees : identifiants et mots de passe provisoires, montres une seule fois.
+function ComptesPortailCrees({ resultat, onFermer }) {
+  return (
+    <form className="k-formulaire" onSubmit={(e) => { e.preventDefault(); onFermer(); }}>
+      <p className="k-aide">Les mots de passe provisoires ne sont affichés qu'une seule fois : notez-les maintenant. Ils devront être changés à la première connexion.</p>
+      {resultat.crees.length > 0 && (
+        <div className="k-defile" tabIndex={0} role="region" aria-label="Comptes créés">
+          <table className="k-tableau">
+            <thead><tr><th scope="col">Identifiant</th><th scope="col">Mot de passe provisoire</th></tr></thead>
+            <tbody>
+              {resultat.crees.map((c) => (
+                <tr key={c.account_id}><td className="k-id">{c.username}</td><td className="k-id">{c.mot_de_passe_provisoire || "(lien envoyé)"}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {resultat.ignores?.length > 0 && (
+        <p className="muted">{resultat.ignores.length} salarié(s) ignoré(s) : compte déjà existant ou salarié non actif.</p>
+      )}
+      <div className="k-rangee fin">
+        <Bouton variante="principal" type="submit">J'ai noté les mots de passe</Bouton>
+      </div>
+    </form>
   );
 }
 
@@ -375,15 +473,15 @@ function ApercuSuppression({ apercu }) {
       {apercu.refuses.length > 0 && (
         <div>
           <strong>{apercu.refuses.length} refusé(s) :</strong>
-          <ul>{apercu.refuses.map((r) => <li key={r.id}>n {r.id} : {r.raison}</li>)}</ul>
+          <ul>{apercu.refuses.map((r) => <li key={r.id}>n° {r.id} : {r.raison}</li>)}</ul>
         </div>
       )}
       {apercu.apercu.length > 0 && (
-        <div className="table-scroll apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernées">
-          <table>
-            <thead><tr><th>Matricule</th><th>Nom</th><th>Prénom</th></tr></thead>
+        <div className="k-defile apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernées">
+          <table className="k-tableau">
+            <thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Prénom</th></tr></thead>
             <tbody>{apercu.apercu.map((u) => (
-              <tr key={u.id}><td>{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
+              <tr key={u.id}><td className="k-id">{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
             ))}</tbody>
           </table>
         </div>

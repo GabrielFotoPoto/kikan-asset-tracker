@@ -1,0 +1,242 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Domaine Personnes (charte Clarte, lot 5) : Utilisateurs (feuille d'ajout et de modification, inspecteur, recherche hors
+// adresse, minimisation pour le role lecture, suppression en lot), Entites (feuille, dialogue de suppression), Acces
+// applicatifs, Revue des acces (vues en controle segmente), et aucun style en ligne dans les ecrans du domaine.
+// Donnees fictives, suffixe propre au passage.
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { PASSAGE, apiGet, apiPost, seConnecter } from "../lib/session.js";
+
+const NOM = `Personne${PASSAGE}`;
+const PRENOM = "Alexis";
+const MATRICULE = `E2E-P-${PASSAGE}`;
+const EMAIL = `alexis.${PASSAGE.toLowerCase()}@exemple.test`;
+const NOM_COMPLET = `${PRENOM} ${NOM}`;
+
+// Le salarie fictif du passage : cree par le parcours d'ajout ; recree par l'API si un test est rejoue seul (un echec
+// relance le processus de test, et PASSAGE change avec lui).
+async function assurerSalarie(request) {
+  const tous = await apiGet(request, "/users");
+  if (tous.some((u) => u.matricule === MATRICULE)) return;
+  await apiPost(request, "/users", { matricule: MATRICULE, nom: NOM, prenom: PRENOM, email: EMAIL, statut: "actif" });
+}
+
+async function chercher(page, texte) {
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(texte);
+  const ligne = page.getByRole("row").filter({ hasText: NOM });
+  await expect(ligne).toHaveCount(1);
+  return ligne;
+}
+
+test("Utilisateurs : titre d'onglet, un seul h1 et un seul bouton principal", async ({ page }) => {
+  await page.goto("/utilisateurs");
+  await expect(page).toHaveTitle("Utilisateurs - Kikan");
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("h1")).toHaveText("Utilisateurs");
+  await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);
+});
+
+test("Utilisateurs : ajouter un salarie dans la feuille, puis le retrouver sans que la recherche parte dans une adresse", async ({ page }) => {
+  const adresses = [];
+  page.on("request", (r) => adresses.push(r.url()));
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Ajouter un salarié" });
+  await expect(feuille).toBeVisible();
+  await expect(feuille.getByLabel("Matricule")).toBeFocused();  // premier champ
+  await feuille.getByLabel("Matricule").fill(MATRICULE);
+  await feuille.getByLabel("Nom", { exact: true }).fill(NOM);
+  await feuille.getByLabel("Prénom").fill(PRENOM);
+  await feuille.getByLabel("E-mail").fill(EMAIL);
+  await feuille.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(feuille).toBeHidden();
+  await expect(page.getByText(`${PRENOM} ${NOM} ajouté`)).toBeVisible();
+
+  const ligne = await chercher(page, NOM.toLowerCase());
+  await expect(ligne).toContainText("Actif");  // statut en libelle, jamais le code brut
+  await expect(ligne.locator(".k-id").first()).toHaveText(MATRICULE);  // identifiant en chasse fixe
+  await expect(page).not.toHaveURL(/q=/);
+  // Aucune requete de la page ne porte de recherche dans l'adresse (comparaison sans casse, adresse decodee).
+  const cherche = NOM.toLowerCase();
+  expect(adresses.filter((u) => /\/api\/users\?([^#]*&)?q=/.test(u) || decodeURIComponent(u).toLowerCase().includes(cherche)),
+    "terme cherche dans une adresse").toEqual([]);
+});
+
+test("Utilisateurs : inspecteur au clavier, modification dans la feuille, Echap ferme et rend le focus", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await page.goto("/utilisateurs");
+  const ligne = await chercher(page, MATRICULE);
+  await ligne.focus();
+  await page.keyboard.press("Enter");
+  const inspecteur = page.getByRole("complementary", { name: NOM_COMPLET });
+  await expect(inspecteur).toBeVisible();
+  await expect(inspecteur.getByRole("heading", { name: NOM_COMPLET })).toBeFocused();
+  await expect(inspecteur).toContainText(EMAIL);  // informatique : fiche complete
+  await expect(ligne).toHaveAttribute("aria-current", "true");
+
+  const modifier = inspecteur.getByRole("button", { name: "Modifier…" });
+  await modifier.click();
+  const feuille = page.getByRole("dialog", { name: `Modifier la fiche de ${NOM_COMPLET}` });
+  await expect(feuille).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(feuille).toBeHidden();
+  await expect(modifier).toBeFocused();
+
+  await modifier.click();
+  await feuille.getByLabel("Date d'arrivée").fill("2026-02-03");
+  await feuille.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(feuille).toBeHidden();
+  await expect(inspecteur).toContainText("03/02/2026");
+
+  await inspecteur.getByRole("heading", { name: NOM_COMPLET }).focus();
+  await page.keyboard.press("Escape");
+  await expect(inspecteur).toBeHidden();
+});
+
+test("Utilisateurs : le role lecture voit la liste sans e-mail ni action (minimisation)", async ({ page, browser }) => {
+  await assurerSalarie(page.request);
+  const lecteur = { username: `lecture.e2e.${PASSAGE.toLowerCase()}`, password: `Le-${randomBytes(12).toString("hex")}-Aa1` };
+  await apiPost(page.request, "/auth/accounts", { ...lecteur, role: "lecture", portee_globale: true, nom_affiche: "Lecture essai" });
+  const { baseURL } = test.info().project.use;
+  const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+  try {
+    const vue = await contexte.newPage();
+    await seConnecter(vue, lecteur);
+    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();  // session ouverte avant de naviguer
+    await vue.goto("/utilisateurs");
+    await vue.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(MATRICULE);
+    const ligne = vue.getByRole("row").filter({ hasText: NOM });
+    await expect(ligne).toHaveCount(1);  // liste chargee : les absences ci-dessous sont significatives
+    await expect(vue.getByRole("button", { name: "Ajouter un salarié…" })).toHaveCount(0);
+    await expect(vue.locator("#contenu .k-btn-principal")).toHaveCount(0);
+    await expect(vue.getByRole("checkbox", { name: "Sélectionner les lignes de la page" })).toHaveCount(0);
+    await expect(ligne.getByRole("checkbox")).toHaveCount(0);
+    await ligne.click();
+    const inspecteur = vue.getByRole("complementary", { name: NOM_COMPLET });
+    await expect(inspecteur).toBeVisible();
+    await expect(inspecteur).toContainText(MATRICULE);
+    await expect(inspecteur).not.toContainText(EMAIL);
+    await expect(inspecteur).not.toContainText("E-mail");
+    await expect(inspecteur.getByRole("button")).toHaveCount(1);  // seulement « Fermer le panneau »
+    await expect(inspecteur.getByRole("link")).toHaveCount(0);
+  } finally {
+    await contexte.close();
+  }
+});
+
+test("Utilisateurs : Echap dans « Demander un nouveau poste » ne ferme que cette fenetre, la fiche saisie reste", async ({ page }) => {
+  await page.goto("/utilisateurs");
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Ajouter un salarié" });
+  await feuille.getByLabel("Nom", { exact: true }).fill("Brouillon");
+  await feuille.getByRole("button", { name: "Demander un nouveau poste" }).click();
+  const demande = page.getByRole("dialog", { name: "Demander un nouveau poste" });
+  await expect(demande).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(demande).toBeHidden();
+  await expect(feuille).toBeVisible();
+  await expect(feuille.getByLabel("Nom", { exact: true })).toHaveValue("Brouillon");
+});
+
+test("Utilisateurs : la suppression en lot exige le mot SUPPRIMER", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await page.goto("/utilisateurs");
+  const ligne = await chercher(page, MATRICULE);
+  await ligne.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Supprimer la sélection…" }).click();
+  const fenetre = page.getByRole("alertdialog", { name: /Supprimer 1 salarié/ });
+  const confirmer = fenetre.getByRole("button", { name: /Confirmer : supprimer/ });
+  await expect(confirmer).toBeDisabled();
+  await fenetre.getByRole("textbox").fill("SUPPRIMER");
+  await expect(confirmer).toBeEnabled();
+  await page.keyboard.press("Escape");  // rien n'est supprime
+  await expect(fenetre).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: NOM })).toHaveCount(1);
+});
+
+test("Utilisateurs : a 320 px, la liste passe en cartes sans defilement horizontal", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/utilisateurs");
+  await chercher(page, MATRICULE);
+  await expect(page.getByLabel("Trier par")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Matricule" })).toBeHidden();  // en-tetes retires
+  const mesures = await page.evaluate(() => {
+    const zone = document.querySelector(".k-defile");
+    return { page: document.documentElement.scrollWidth > document.documentElement.clientWidth, liste: zone.scrollWidth > zone.clientWidth };
+  });
+  expect(mesures.page, "defilement horizontal de la page").toBe(false);
+  expect(mesures.liste, "defilement horizontal de la liste").toBe(false);
+});
+
+test("Entites : ajout dans une feuille, suppression par le dialogue commun (focus sur Annuler)", async ({ page }) => {
+  const code = `E2E-ENT-${PASSAGE}`;
+  await page.goto("/entites");
+  await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);
+  const ouvrir = page.getByRole("button", { name: "Ajouter une entité…" });
+  await ouvrir.click();
+  const feuille = page.getByRole("dialog", { name: "Ajouter une entité" });
+  await page.keyboard.press("Escape");
+  await expect(feuille).toBeHidden();
+  await expect(ouvrir).toBeFocused();
+
+  await ouvrir.click();
+  await feuille.getByLabel("Code").fill(code);
+  await feuille.getByLabel("Nom").fill(`Entité fictive ${PASSAGE}`);
+  await feuille.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(feuille).toBeHidden();
+  const ligne = page.getByRole("row").filter({ hasText: code });
+  await expect(ligne).toContainText("Active");
+
+  await ligne.getByRole("button", { name: `Supprimer l'entité ${code}` }).click();
+  const fenetre = page.getByRole("alertdialog", { name: "Supprimer cette entité ?" });
+  await expect(fenetre.getByRole("button", { name: "Annuler" })).toBeFocused();
+  await fenetre.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: code })).toHaveCount(0);
+});
+
+test("Acces applicatifs : acces d'un salarie dans un tableau nomme, enregistrement par application", async ({ page }) => {
+  const appli = `Appli fictive ${PASSAGE}`;
+  await assurerSalarie(page.request);
+  await apiPost(page.request, "/applications", { nom: appli, actif: true });
+  await page.goto("/acces");
+  await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);  // Ajouter une application...
+  const salarie = page.getByRole("combobox", { name: "Salarié", exact: true });
+  await salarie.selectOption({ label: NOM_COMPLET });
+  const tableau = page.getByRole("table", { name: `Applications de ${NOM_COMPLET}` });
+  await expect(tableau).toBeVisible();
+  await tableau.getByRole("checkbox", { name: `Accès à ${appli}` }).check();
+  await tableau.getByRole("button", { name: `Enregistrer l'accès à ${appli}` }).click();
+  await expect(page.getByText(`Accès à ${appli} enregistré.`)).toBeVisible();
+  await expect(tableau.getByRole("checkbox", { name: `Accès à ${appli}` })).toBeChecked();
+});
+
+test("Revue des acces : vues en controle segmente, etat ecrit en toutes lettres", async ({ page }) => {
+  await page.goto("/revues");
+  const vues = page.getByRole("group", { name: "Vue de la revue des accès" });
+  await expect(vues.getByRole("button", { name: "Anomalies" })).toHaveAttribute("aria-pressed", "true");
+  await vues.getByRole("button", { name: "Revues", exact: true }).click();
+  await expect(vues.getByRole("button", { name: "Revues", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Revue périodique" })).toBeVisible();
+  await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(await page.locator("#lancer-revue").count());  // un au plus
+});
+
+test("Personnes : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {
+  for (const chemin of ["/utilisateurs", "/entites", "/acces", "/revues"]) {
+    await page.goto(chemin);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await page.waitForLoadState("networkidle");
+    expect(await page.locator("#contenu [style]").count(), `attribut style dans ${chemin}`).toBe(0);
+  }
+});

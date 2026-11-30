@@ -17,89 +17,108 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
-import ConfirmButton from "../components/ConfirmButton.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import Bouton from "../components/charte/Bouton.jsx";
+import Champ from "../components/charte/Champ.jsx";
+import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
+import Feuille from "../components/charte/Feuille.jsx";
+import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
+import { nomSalarie, tonDeClasse } from "../personnes.js";
 import { avertissementApplication, badgeEtatApplication, cleChoix, libellePeriode, libellePeriodeApplication } from "../revuePeriode.js";
 
-const emptyApp = { nom: "", description: "", entite_id: "", actif: true };
+const VIDE = { nom: "", description: "", entite_id: "", actif: true };
 const PERIODES = [1, 3, 6, 12];
 
 function BadgeApplication({ etat }) {
   const b = badgeEtatApplication(etat.etat, etat.jours_restants);
-  return <span className={b.classe}>{b.texte}</span>;
+  return <BadgeStatut ton={tonDeClasse(b.classe)}>{b.texte}</BadgeStatut>;
 }
 
 const echeanceTexte = (e) => (e ? formaterDate(e) : "dès maintenant");
 
+// Acces applicatifs : acces d'un salarie (RH et informatique les modifient, lecture les consulte) et catalogue des
+// applications avec leur periode de revue (informatique).
 export default function Acces() {
   const { user } = useAuth();
   const writable = canWrite(user.role, "users"); // RH ou informatique
+  const isIT = user.role === "informatique";
+  const confirm = useConfirm();
+  const demanderSuppression = useDialogueSuppression();
   const [users, setUsers] = useState([]);
   const [apps, setApps] = useState([]);
   const [entites, setEntites] = useState([]);
-  const [appForm, setAppForm] = useState(emptyApp);
-  const [appEditing, setAppEditing] = useState(null);
-  const isIT = user.role === "informatique";
-  const confirm = useConfirm();
+  const [appForm, setAppForm] = useState(VIDE);
+  const [appEditing, setAppEditing] = useState(null);  // application en modification dans la feuille (null : ajout)
+  const [feuilleOuverte, setFeuilleOuverte] = useState(false);
+  const [errFeuille, setErrFeuille] = useState(null);
   const [periodeGlobale, setPeriodeGlobale] = useState(null);
   const [userId, setUserId] = useState("");
   const [state, setState] = useState({}); // application_id -> {acces, note, id}
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
+  const [envoi, setEnvoi] = useState(false);  // enregistrement d'une application en cours : pas de double envoi
+  const salarieAffiche = useRef("");          // une reponse arrivee apres le choix d'un autre salarie est ignoree
 
   useEffect(() => {
     Promise.all([api.get("/users"), api.get("/applications"), api.get("/entites")])
       .then(([u, a, e]) => { setUsers(u); setApps(a); setEntites(e); })
-      .catch((e) => setErr(e.message));
+      .catch((e) => setErr(errorText(e)));
     if (isIT) api.get("/revues/periodique").then((p) => setPeriodeGlobale(p.periode_mois)).catch((e) => setErr(errorText(e)));
   }, []);
 
   const loadAcces = async (uid) => {
-    setMsg(null);
+    salarieAffiche.current = uid;
     if (!uid) { setState({}); return; }
     const rows = await api.get(`/users/${uid}/applications`);
+    if (salarieAffiche.current !== uid) return;
     const m = {};
     for (const r of rows) m[r.application_id] = { acces: r.acces, note: r.note || "", id: r.id };
     setState(m);
   };
-  useEffect(() => { loadAcces(userId).catch((e) => setErr(e.message)); }, [userId]);
+  // Un autre salarie choisi : le message du precedent disparait (pas apres un enregistrement, qui recharge aussi la liste).
+  useEffect(() => { setMsg(null); loadAcces(userId).catch((e) => setErr(errorText(e))); }, [userId]);
 
   // --- Catalogue des applications (informatique) ---
   const reloadApps = () => api.get("/applications").then(setApps);
   const entiteNom = (id) => entites.find((e) => e.id === id)?.nom || "Toutes";
-  const cancelApp = () => { setAppEditing(null); setAppForm(emptyApp); };
-  const startEditApp = (a) => {
+  const ouvrirAjout = () => { setAppEditing(null); setAppForm(VIDE); setErrFeuille(null); setFeuilleOuverte(true); };
+  const ouvrirModification = (a) => {
     setAppEditing(a);
     setAppForm({ nom: a.nom, description: a.description || "", entite_id: a.entite_id ?? "", actif: a.actif });
-    setErr(null); setMsg(null);
+    setErrFeuille(null); setFeuilleOuverte(true);
   };
-  const submitApp = async (e) => {
+  const fermerFeuille = () => { setFeuilleOuverte(false); setErrFeuille(null); };
+  const enregistrerApp = async (e) => {
     e.preventDefault();
-    setErr(null); setMsg(null);
+    if (envoi) return;
+    setErrFeuille(null); setErr(null); setMsg(null);
+    setEnvoi(true);
     const payload = { ...appForm, description: appForm.description || null, entite_id: appForm.entite_id ? Number(appForm.entite_id) : null };
     try {
-      if (appEditing) {
-        await api.put(`/applications/${appEditing.id}`, payload);
-        setMsg(`Application ${appForm.nom} modifiée.`);
-      } else {
-        await api.post("/applications", payload);
-        setMsg(`Application ${appForm.nom} ajoutée.`);
-      }
-      cancelApp();
+      if (appEditing) await api.put(`/applications/${appEditing.id}`, payload);
+      else await api.post("/applications", payload);
+      setMsg(`Application ${appForm.nom} ${appEditing ? "modifiée" : "ajoutée"}.`);
+      fermerFeuille();
       await reloadApps();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
   };
-  const removeApp = async (a) => {
+  const supprimerApp = async (a) => {
     setErr(null); setMsg(null);
+    const ok = await demanderSuppression({
+      quoi: "cette application",
+      elements: [{ cle: a.id, libelle: a.nom }],
+      consequence: "Cette suppression est définitive. Une application qui porte encore des accès est refusée : désactivez-la plutôt.",
+    });
+    if (!ok) return;
     try {
       await api.del(`/applications/${a.id}`);
       setMsg(`Application ${a.nom} supprimée.`);
-      if (appEditing && appEditing.id === a.id) cancelApp();
       await reloadApps();
     } catch (ex) { setErr(errorText(ex)); }
   };
@@ -119,29 +138,28 @@ export default function Acces() {
     const ok = await confirm({
       title: `Période de revue de ${a.nom} : ${libellePeriodeApplication(vue.periode_mois, vue.periode_globale)} -> ${libellePeriodeApplication(choix, vue.periode_globale)} ?`,
       message: (
-        <ul className="muted" style={{ paddingLeft: 18, margin: "6px 0" }}>
+        <ul className="k-liste-puces muted">
           <li>Période propre : l'échéance part de la dernière revue clôturée qui couvrait cette application pour toutes les entités ({derniere}).</li>
           <li>Une application à période propre sort du cycle global : une revue complète n'a plus besoin de la cocher.</li>
           <li>Globale : l'application suit la période réglée dans Paramétrage et la revue complète.</li>
         </ul>
       ),
       details: (
-        <>
-          <table style={{ marginBottom: 8 }}>
-            <thead><tr><th></th><th>Avant</th><th>Après</th></tr></thead>
+        <div className="k-pile">
+          <table className="k-tableau k-comparatif">
+            <caption className="visually-hidden">Avant et après le changement</caption>
+            <thead><tr><td /><th scope="col">Avant</th><th scope="col">Après</th></tr></thead>
             <tbody>
-              <tr><td>Période</td><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
-              <tr><td>Prochaine échéance</td><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
-              <tr><td>État</td><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
+              <tr><th scope="row">Période</th><td>{libellePeriodeApplication(vue.periode_mois, vue.periode_globale)}</td><td>{libellePeriodeApplication(choix, vue.periode_globale)}</td></tr>
+              <tr><th scope="row">Prochaine échéance</th><td>{echeanceTexte(avant.echeance)}</td><td>{echeanceTexte(apres.echeance)}</td></tr>
+              <tr><th scope="row">État</th><td><BadgeApplication etat={avant} /></td><td><BadgeApplication etat={apres} /></td></tr>
             </tbody>
           </table>
-          {alerte && <p className={alerte.niveau === "err" ? "err" : "warn"}>{alerte.texte}</p>}
-          <label>
-            <span>Référence de la décision SMSI (facultatif, {vue.reference_max} caractères au plus)</span>
-            <input maxLength={vue.reference_max} placeholder="ex. PSSI v4, section 5.18" autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }} />
-            <span className="muted">Ne pas indiquer de nom de personne. Cette référence est conservée dans le journal d'audit.</span>
-          </label>
-        </>
+          {alerte && <p className={`k-encadre ${alerte.niveau === "err" ? "danger" : "attention"}`}>{alerte.texte}</p>}
+          <Champ libelle={`Référence de la décision SMSI (facultatif, ${vue.reference_max} caractères au plus)`} maxLength={vue.reference_max}
+                 placeholder="ex. PSSI v4, section 5.18" autoComplete="off" onChange={(e) => { saisie.reference = e.target.value; }}
+                 aide="N'indiquez pas de nom de personne. Cette référence est conservée dans le journal d'audit." />
+        </div>
       ),
       confirmLabel: "Confirmer le changement",
       danger: alerte?.niveau === "err",
@@ -157,112 +175,123 @@ export default function Acces() {
   const setField = (appId, field, value) =>
     setState((s) => ({ ...s, [appId]: { ...(s[appId] || { acces: false, note: "" }), [field]: value } }));
 
-  const save = async (appId) => {
+  const save = async (a) => {
     setErr(null); setMsg(null);
-    const cur = state[appId] || { acces: false, note: "" };
+    const cur = state[a.id] || { acces: false, note: "" };
     try {
-      await api.post(`/users/${userId}/applications`, {
-        application_id: appId, acces: !!cur.acces, note: cur.note || null,
-      });
-      setMsg("Accès enregistré.");
+      await api.post(`/users/${userId}/applications`, { application_id: a.id, acces: !!cur.acces, note: cur.note || null });
+      setMsg(`Accès à ${a.nom} enregistré.`);
       await loadAcces(userId);
     } catch (e) { setErr(errorText(e)); }
   };
 
+  const salarie = users.find((u) => String(u.id) === String(userId));
+  const colonnesAcces = [
+    { cle: "nom", titre: "Application" },
+    {
+      cle: "acces", titre: "Accès", rendu: (a) => (
+        <input type="checkbox" className="k-coche" aria-label={`Accès à ${a.nom}`} checked={!!state[a.id]?.acces} disabled={!writable}
+               onChange={(e) => setField(a.id, "acces", e.target.checked)} />
+      ),
+    },
+    {
+      cle: "note", titre: "Note (niveau)", rendu: (a) => (
+        <input className="k-saisie" aria-label={`Note (niveau) pour ${a.nom}`} value={state[a.id]?.note || ""} disabled={!writable}
+               placeholder="ex. admin, mêmes droits que..." onChange={(e) => setField(a.id, "note", e.target.value)} />
+      ),
+    },
+    ...(writable ? [{
+      cle: "enregistrer", titre: "Action", classe: "k-actions", rendu: (a) => (
+        <Bouton petit aria-label={`Enregistrer l'accès à ${a.nom}`} onClick={() => save(a)}>Enregistrer</Bouton>
+      ),
+    }] : []),
+  ];
+  const colonnesCatalogue = [
+    { cle: "nom", titre: "Application" },
+    { cle: "description", titre: "Description", rendu: (a) => a.description || "-" },
+    { cle: "entite", titre: "Entité", rendu: (a) => entiteNom(a.entite_id) },
+    { cle: "actif", titre: "État", rendu: (a) => <BadgeStatut ton={a.actif ? "ok" : "neutre"}>{a.actif ? "Active" : "Inactive"}</BadgeStatut> },
+    {
+      cle: "periode", titre: "Période de revue", rendu: (a) => (
+        <select className="k-saisie" aria-label={`Période de revue de ${a.nom}`} value={cleChoix(a.revue_periode_mois)}
+                disabled={periodeGlobale === null} onChange={(e) => changerPeriode(a, e.target.value)}>
+          <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
+          {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
+        </select>
+      ),
+    },
+    {
+      cle: "actions", titre: "Actions", classe: "k-actions", rendu: (a) => (
+        <div className="k-rangee">
+          <Bouton petit aria-label={`Modifier l'application ${a.nom}`} onClick={() => ouvrirModification(a)}>Modifier…</Bouton>
+          <Bouton petit variante="danger" aria-label={`Supprimer l'application ${a.nom}`} onClick={() => supprimerApp(a)}>Supprimer…</Bouton>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div>
-      <h1>Accès applicatifs</h1>
+      <div className="k-entete-page">
+        <h1>Accès applicatifs</h1>
+        {isIT && <Bouton variante="principal" onClick={ouvrirAjout}>Ajouter une application…</Bouton>}
+      </div>
       <Feedback err={err} msg={msg} />
 
+      <section className="card k-pile" aria-labelledby="titre-acces-salarie">
+        <h2 id="titre-acces-salarie">Accès d'un salarié</h2>
+        <Champ libelle="Salarié" element="select" className="k-champ-moyen" value={userId} onChange={(e) => setUserId(e.target.value)}>
+          <option value="">Choisissez un salarié</option>
+          {users.map((u) => <option key={u.id} value={u.id}>{nomSalarie(u)}</option>)}
+        </Champ>
+        {userId && (apps.length === 0
+          ? <p className="muted">Aucune application dans le catalogue.</p>
+          : <Tableau legende={`Applications de ${salarie ? nomSalarie(salarie) : "ce salarié"}`} colonnes={colonnesAcces} lignes={apps} empilable />)}
+      </section>
+
       {isIT && (
-        <div className="card">
-          <h2>Catalogue des applications</h2>
-          <form className="grid" onSubmit={submitApp}>
-            <label>Nom<input value={appForm.nom} onChange={(e) => setAppForm({ ...appForm, nom: e.target.value })} required /></label>
-            <label>Description<input value={appForm.description} onChange={(e) => setAppForm({ ...appForm, description: e.target.value })} /></label>
-            <label>Entité concernée
-              <select value={appForm.entite_id} onChange={(e) => setAppForm({ ...appForm, entite_id: e.target.value })}>
-                <option value="">Toutes</option>
-                {entites.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
-              </select>
-            </label>
-            <label className="check"><input type="checkbox" checked={appForm.actif} onChange={(e) => setAppForm({ ...appForm, actif: e.target.checked })} /><span>Active</span></label>
-            <div className="row" style={{ alignSelf: "end" }}>
-              <button type="submit">{appEditing ? "Enregistrer" : "Ajouter"}</button>
-              {appEditing && <button type="button" className="ghost" onClick={cancelApp}>Annuler</button>}
-            </div>
-          </form>
-          {apps.length > 0 && (
-            <table style={{ marginTop: 12 }}>
-              <thead><tr><th>Application</th><th>Description</th><th>Entité</th><th>Active</th><th>Période de revue</th><th></th></tr></thead>
-              <tbody>
-                {apps.map((a) => (
-                  <tr key={a.id}>
-                    <td>{a.nom}</td><td>{a.description || "-"}</td><td>{entiteNom(a.entite_id)}</td><td>{a.actif ? "oui" : "non"}</td>
-                    <td>
-                      <select aria-label={`Période de revue de ${a.nom}`} style={{ width: "auto" }} value={cleChoix(a.revue_periode_mois)}
-                        disabled={periodeGlobale === null} onChange={(e) => changerPeriode(a, e.target.value)}>
-                        <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
-                        {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
-                      </select>
-                    </td>
-                    <td>
-                      <div className="row">
-                        <button className="ghost" onClick={() => startEditApp(a)}>Modifier</button>
-                        <ConfirmButton onConfirm={() => removeApp(a)}>Supprimer</ConfirmButton>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <section className="card k-pile" aria-labelledby="titre-catalogue">
+          <h2 id="titre-catalogue">Catalogue des applications</h2>
+          {apps.length === 0 ? <p className="muted">Aucune application : ajoutez la première.</p> : (
+            <>
+              <Tableau legende="Catalogue des applications" legendeMasquee colonnes={colonnesCatalogue} lignes={apps} empilable />
+              <p className="k-aide">
+                « Globale » suit la période de revue réglée dans Paramétrage, Revue des accès{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
+                Une période propre, plus courte ou plus longue, remplace la période globale pour cette application ; chaque changement est confirmé et tracé dans le journal d'audit.
+              </p>
+            </>
           )}
-          {apps.length > 0 && (
-            <p className="muted">
-              « Globale » suit la période de revue réglée dans Paramétrage, Revue des accès{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
-              Une période propre, plus courte ou plus longue, remplace la période globale pour cette application ; chaque changement est confirmé et tracé dans le journal d'audit.
-            </p>
-          )}
-        </div>
+        </section>
       )}
 
-      <div className="card">
-        <label style={{ maxWidth: 360 }}>Salarié
-          <select value={userId} onChange={(e) => setUserId(e.target.value)}>
-            <option value="">-</option>
-            {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}</option>)}
-          </select>
-        </label>
-      </div>
-
-      {userId && (
-        <div className="card">
-          <h2>Applications</h2>
-          {apps.length === 0 && <p className="muted">Aucune application dans le catalogue.</p>}
-          <table>
-            <thead><tr><th>Application</th><th>Accès</th><th>Note (niveau)</th>{writable && <th></th>}</tr></thead>
-            <tbody>
-              {apps.map((a) => {
-                const cur = state[a.id] || { acces: false, note: "" };
-                return (
-                  <tr key={a.id}>
-                    <td>{a.nom}</td>
-                    <td>
-                      <input aria-label={`Accès à ${a.nom}`} type="checkbox" checked={!!cur.acces} disabled={!writable}
-                        onChange={(e) => setField(a.id, "acces", e.target.checked)} />
-                    </td>
-                    <td>
-                      <input aria-label={`Note (niveau) pour ${a.nom}`} value={cur.note} disabled={!writable} placeholder="ex: admin, mêmes droits que..."
-                        onChange={(e) => setField(a.id, "note", e.target.value)} style={{ width: "100%" }} />
-                    </td>
-                    {writable && <td><button className="ghost" onClick={() => save(a.id)}>Enregistrer</button></td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+      {isIT && (
+        <Feuille ouverte={feuilleOuverte} onFermer={fermerFeuille} titre={appEditing ? `Modifier l'application ${appEditing.nom}` : "Ajouter une application"}>
+          <FormulaireApplication form={appForm} setForm={setAppForm} editing={appEditing} entites={entites}
+                                 erreur={errFeuille} envoi={envoi} onSubmit={enregistrerApp} onAnnuler={fermerFeuille} />
+        </Feuille>
       )}
     </div>
+  );
+}
+
+function FormulaireApplication({ form, setForm, editing, entites, erreur, envoi, onSubmit, onAnnuler }) {
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  return (
+    <form className="k-formulaire" onSubmit={onSubmit}>
+      <Champ libelle="Nom" value={form.nom} onChange={set("nom")} required />
+      <Champ libelle="Description" value={form.description} onChange={set("description")} />
+      <Champ libelle="Entité concernée" element="select" value={form.entite_id} onChange={set("entite_id")}>
+        <option value="">Toutes</option>
+        {entites.map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
+      </Champ>
+      <label className="k-case">
+        <input type="checkbox" checked={form.actif} onChange={(e) => setForm({ ...form, actif: e.target.checked })} />Active
+      </label>
+      {erreur && <p className="k-msg-erreur" role="alert">{`! ${erreur}`}</p>}
+      <div className="k-rangee fin">
+        <Bouton onClick={onAnnuler}>Annuler</Bouton>
+        <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={envoi}>{editing ? "Enregistrer" : "Ajouter"}</Bouton>
+      </div>
+    </form>
   );
 }
