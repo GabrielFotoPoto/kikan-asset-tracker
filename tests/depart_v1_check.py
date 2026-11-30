@@ -186,7 +186,8 @@ def arrivee(ext, entite):
 
 
 ID = {ext: arrivee(ext, ent) for ext, ent in (("zzde-a1", "ZZDEA"), ("zzde-a2", "ZZDEA"), ("zzde-a3", "ZZDEA"),
-                                              ("zzde-a4", "ZZDEA"), ("zzde-mat", "ZZDEA"), ("zzde-ui", "ZZDEA"),
+                                              ("zzde-a4", "ZZDEA"), ("zzde-a5", "ZZDEA"), ("zzde-mat", "ZZDEA"),
+                                              ("zzde-ui", "ZZDEA"),
                                               ("zzde-b1", "ZZDEB"), ("zzde-purge", "ZZDEA"))}
 show("salaries fictifs actifs (ZZDEA, et zzde-b1 en ZZDEB)", all(ID.values()) and statut(ID["zzde-a1"]) == "actif", ID)
 
@@ -208,8 +209,8 @@ def remettre(user_id, asset_id):
     return adm("POST", "/assignments", {"user_id": user_id, "asset_ids": [asset_id], "sans_charte": True})[0]
 
 
-AS1, AS2 = materiel("zzde-as1", "1"), materiel("zzde-as2", "2")
-show("materiel fictif remis a zzde-mat", bool(AS1 and AS2) and remettre(ID["zzde-mat"], AS1) == 201, (AS1, AS2))
+AS1, AS2, AS3 = materiel("zzde-as1", "1"), materiel("zzde-as2", "2"), materiel("zzde-as3", "3")
+show("materiel fictif remis a zzde-mat", bool(AS1 and AS2 and AS3) and remettre(ID["zzde-mat"], AS1) == 201, (AS1, AS2, AS3))
 
 
 def declarer(ext, date_sortie=SORTIE, token=OUTIL, dry=False, delegation=None, corps=None):
@@ -356,7 +357,7 @@ DEL = r["delegation"] if s == 201 else None
 show("assistant RH et delegation du compte rh (ZZDEA)", bool(ASSIST and DEL), (s, r))
 with Session(engine) as ses:   # fiches liees dans l'espace d'identifiants de cet assistant pour ce compte
     RH_ID = ses.exec(select(Account).where(Account.username == "sec_de_rh")).one().id
-    for ext in ("zzde-a1", "zzde-a2", "zzde-a3", "zzde-a4", "zzde-mat", "zzde-ui", "zzde-b1"):
+    for ext in ("zzde-a1", "zzde-a2", "zzde-a3", "zzde-a4", "zzde-a5", "zzde-mat", "zzde-ui", "zzde-b1"):
         ses.add(ExternalLink(systeme=f"{SRC}#{RH_ID}", objet="user", externe_id=ext, kikan_id=ID[ext]))
     ses.commit()
 s, ME = call("GET", "/v1/me", bearer=ASSIST, delegation=DEL)
@@ -418,6 +419,14 @@ s2, r2 = cliquer(CONF, "sec_de_rh")
 s3, C = carte(CONF, "sec_de_rh")
 show("materiel remis avant le clic de la cloture -> 409 situation_modifiee, toujours en depart", CONF is not None and s0 == 201
      and s2 == 409 and C["motif"] == "situation_modifiee" and statut(ID["zzde-a1"]) == "en_depart", (s1, s0, s2, r2))
+s1, R = declarer("zzde-a5", SORTIE, token=ASSIST, dry=True, delegation=DEL)
+CONF = R.get("confirmation") if s1 == 200 else None
+s0 = remettre(ID["zzde-a5"], AS3)   # materiel remis apres la simulation (la carte annoncait 0 materiel detenu)
+s2, r2 = cliquer(CONF, "sec_de_rh")
+s3, C = carte(CONF, "sec_de_rh")
+show("materiel remis avant le clic de la declaration -> 409 situation_modifiee, toujours actif", CONF is not None
+     and R.get("nb_materiels_detenus") == 0 and s0 == 201 and s2 == 409 and C["motif"] == "situation_modifiee"
+     and statut(ID["zzde-a5"]) == "actif" and sortie(ID["zzde-a5"]) is None, (s1, R, s0, s2, r2))
 s, r = cloturer("zzde-a1", token=ASSIST, dry=True, delegation=DEL)
 show("cloture avec materiel affecte -> 409, pas de confirmation", s == 409 and r["detail"] == materiel_restant(1)
      and "confirmation" not in r, (s, r))

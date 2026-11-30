@@ -21,7 +21,8 @@ Partage par les routes /v1 (jeton outil : ecriture directe) et par le clic de co
 moment du clic, confirmations.py). Les ecritures sont celles de l'interface (depart_service), avec le profil de qui agit
 (role de la personne qui delegue ; un jeton outil agit avec le profil depart_regles.PROFIL_OUTIL). Comme arrivees.py et
 besoins_api.py, chaque ecriture porte "etat" : l'empreinte de la situation sur laquelle elle s'appuie (fiche designee, statut
-et date de sortie montres sur la carte), memorisee par la confirmation et comparee au clic (409 situation_modifiee).
+et date de sortie montres sur la carte, materiel detenu), memorisee par la confirmation et comparee au clic (409
+situation_modifiee).
 """
 from datetime import date
 
@@ -34,17 +35,20 @@ from .models import User
 from .scope import Scope
 
 
-def etat_depart(user: User) -> str:
-    """Situation d'un depart : la fiche designee, son statut et sa date de sortie. Un depart declare, corrige ou cloture par
-    un collegue entre la carte et le clic n'est pas celui que la personne a valide."""
-    return empreinte_etat({"salarie_id": user.id, "statut": depart_service.statut_de(user), "date_sortie": user.date_sortie})
+def etat_depart(session: Session, user: User) -> str:
+    """Situation d'un depart : la fiche designee, son statut, sa date de sortie et le materiel qu'il detient. Un depart
+    declare, corrige ou cloture par un collegue, ou du materiel remis ou rendu, entre la carte et le clic n'est pas la
+    situation que la personne a validee (la carte annonce le nombre de materiels detenus)."""
+    materiel = sorted(asset.id for asset, _ in depart_service.detenus(session, user.id))
+    return empreinte_etat({"salarie_id": user.id, "statut": depart_service.statut_de(user), "date_sortie": user.date_sortie,
+                           "materiel_detenu": materiel})
 
 
 def declarer_depart(session: Session, systeme: str, scope: Scope, ext: str, date_sortie: date, *, profil: str) -> dict:
     """Declaration (ou correction de la date) du depart d'un salarie du perimetre ; 404 sinon, 409 s'il est deja sorti.
     "etat" est relu sous le verrou du salarie, avant l'ecriture."""
     user = salarie_lie(session, systeme, scope, ext, verrou=True)
-    etat, precedent, date_precedente = etat_depart(user), depart_service.statut_de(user), user.date_sortie
+    etat, precedent, date_precedente = etat_depart(session, user), depart_service.statut_de(user), user.date_sortie
     resultat = depart_service.declarer(session, user, date_sortie, profil)
     session.flush()
     return {"resultat": resultat, "id": user.id, "statut": depart_service.statut_de(user), "statut_precedent": precedent,
@@ -56,7 +60,7 @@ def cloturer_depart(session: Session, systeme: str, scope: Scope, ext: str, *, p
     """Cloture du depart d'un salarie du perimetre : 403 au profil d'un jeton outil, 409 s'il n'est pas en depart ou detient
     encore du materiel. "etat" est relu sous le verrou du salarie, avant l'ecriture."""
     user = salarie_lie(session, systeme, scope, ext, verrou=True)
-    etat, precedent = etat_depart(user), depart_service.statut_de(user)
+    etat, precedent = etat_depart(session, user), depart_service.statut_de(user)
     depart_service.cloturer(session, user, profil)
     session.flush()
     return {"resultat": "modifie", "id": user.id, "statut": depart_service.statut_de(user), "statut_precedent": precedent,
