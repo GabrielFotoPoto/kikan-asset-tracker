@@ -142,8 +142,13 @@ def _out(session: Session, b: Besoin, users: dict[int, User] | None = None) -> d
     }
 
 
-def _visible(session: Session, scope: Scope, besoin_id: int) -> Besoin:
-    b = session.get(Besoin, besoin_id)
+def _visible(session: Session, scope: Scope, besoin_id: int, *, verrou: bool = False) -> Besoin:
+    """Besoin d'un salarie du perimetre (404 sinon). verrou : ligne verrouillee et relue en base (populate_existing) avant
+    une ecriture, sinon une remise validee entre la lecture et l'ecriture serait ecrasee (besoin solde rouvert ou corrige)."""
+    stmt = select(Besoin).where(Besoin.id == besoin_id)
+    if verrou:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    b = session.exec(stmt).first()
     user = session.get(User, b.user_id) if b else None
     if not b or not user or not scope.allows(user.entite_id):
         raise HTTPException(404, "Besoin introuvable")
@@ -219,7 +224,7 @@ def create_besoin(data: BesoinIn, session: Session = Depends(get_session), scope
 @router.put("/{besoin_id}", dependencies=[SAISIE])
 def update_besoin(besoin_id: int, data: BesoinUpdate, session: Session = Depends(get_session),
                   scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account)):
-    b = _visible(session, scope, besoin_id)
+    b = _visible(session, scope, besoin_id, verrou=True)
     controler_correction(b.statut, account.role)
     changed = []
     fields = data.model_fields_set
@@ -260,7 +265,7 @@ def set_statut(besoin_id: int, data: StatutIn, session: Session = Depends(get_se
                scope: Scope = Depends(scope_dep), account: Account = Depends(get_current_account)):
     """Changement de statut. "satisfait" n'est pas accepte ici : il resulte d'une remise. Les RH ne peuvent qu'annuler un
     besoin encore en demande ; la prise en charge et le retour en demande sont a l'informatique."""
-    b = _visible(session, scope, besoin_id)
+    b = _visible(session, scope, besoin_id, verrou=True)
     if account.role == "rh" and data.statut != "annule":
         raise HTTPException(403, "Droits insuffisants pour ce statut : les RH ne peuvent qu'annuler un besoin")
     if b.statut in ("satisfait", "annule"):
@@ -279,10 +284,16 @@ def set_statut(besoin_id: int, data: StatutIn, session: Session = Depends(get_se
 
 
 def settle(session: Session, besoin_ids: list[int], user_id: int, assignment_id: int, actor: str) -> int:
-    """Solde des besoins ouverts d'un salarie par une remise (appele a la creation de la remise, sans commit)."""
+    """Solde des besoins ouverts d'un salarie par une remise (appele a la creation de la remise, sans commit).
+
+    Les besoins sont verrouilles dans l'ordre croissant des identifiants (comme le materiel, apres lui : pas d'interblocage)
+    et relus en base : la verification faite avant la remise a pu garder en memoire un besoin annule depuis a l'ecran."""
+    ids = list(dict.fromkeys(besoin_ids))
+    verrouilles = {b.id: b for b in session.exec(select(Besoin).where(Besoin.id.in_(ids)).order_by(Besoin.id).with_for_update()
+                                                  .execution_options(populate_existing=True)).all()} if ids else {}
     n = 0
-    for bid in dict.fromkeys(besoin_ids):
-        b = session.get(Besoin, bid)
+    for bid in ids:
+        b = verrouilles.get(bid)
         if not b or b.user_id != user_id:
             raise HTTPException(400, "Besoin inconnu ou d'un autre salarié")
         if b.statut not in OUVERTS:
