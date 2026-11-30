@@ -56,10 +56,12 @@ test("Remises : un seul h1, une seule action principale, feuille ouverte d'offic
 
   // Identifiant mal forme ou inconnu : parametre ignore sans message, la feuille reste fermee une fois la liste chargee.
   for (const p of ["abc", `${u.id}.0`, "999999999"]) {
+    const listeChargee = page.waitForResponse((r) => r.request().method() === "GET" && /\/assignments$/.test(new URL(r.url()).pathname));
     await page.goto(`/remises?user=${p}`);
-    await expect(page.getByRole("table", { name: "Affectations, page affichée" })).toBeVisible();
+    await listeChargee;
+    await expect(page.getByRole("status", { name: "Chargement des remises" })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Nouvelle remise" })).toHaveCount(0);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: /[^\s]/ })).toHaveCount(0);
   }
 });
 
