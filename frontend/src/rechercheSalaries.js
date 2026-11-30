@@ -17,11 +17,16 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { fold } from "./tableau.js";
+
 // Recherche d'un salarie par nom, prenom ou matricule, faite dans le navigateur sur la liste deja autorisee par le serveur
 // (GET /users, perimetre applique cote serveur) : le terme ne passe ni dans l'adresse ni dans les journaux d'acces.
-// Meme regle que l'ancien filtre du serveur : sans tenir compte de la casse, le terme contenu dans l'un des trois champs.
-export function filtrerSalaries(salaries, terme) {
-  if (!terme) return salaries;
-  const cherche = terme.toLowerCase();
-  return salaries.filter((s) => [s.nom, s.prenom, s.matricule].some((v) => (v || "").toLowerCase().includes(cherche)));
+// Sans casse ni accents, chaque mot de la saisie doit se trouver dans le nom, le prenom ou le matricule.
+export function filtrerSalaries(salaries, saisie) {
+  const termes = fold(saisie).split(/\s+/).filter(Boolean);
+  if (!termes.length) return salaries;
+  return salaries.filter((s) => {
+    const meule = fold([s.nom, s.prenom, s.matricule].filter(Boolean).join(" "));
+    return termes.every((t) => meule.includes(t));
+  });
 }

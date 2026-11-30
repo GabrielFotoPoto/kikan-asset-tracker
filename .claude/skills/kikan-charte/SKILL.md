@@ -62,7 +62,7 @@ Classes préfixées `k-` : elles ne se mélangent pas aux classes d'avant, que l
 | `Segmente` | 2 à 5 choix exclusifs, effet immédiat (thème, vue) | groupe nommé, `aria-pressed` ; au-delà de 5, une liste déroulante |
 | `Interrupteur` | réglage oui/non appliqué tout de suite | `role="switch"`, état écrit en toutes lettres ; si un bouton Enregistrer est nécessaire, prendre une case à cocher |
 | `BadgeStatut` | statut d'un objet | **toujours un libellé** (`domaine` + `code` via `statuts.js`, ou texte libre) ; tons `neutre`, `info`, `ok`, `attention`, `danger` |
-| `Feuille` | tâche courte qui suspend l'écran (confirmation attendue, saisie rapide) | `<dialog>` modal : focus piégé, Échap, focus rendu ; contenu en `<form>` (Ctrl Entrée valide) |
+| `Feuille` | tâche courte qui suspend l'écran (confirmation attendue, saisie rapide) | `<dialog>` modal : focus piégé, Échap, focus rendu ; contenu en `<form>` (Ctrl Entrée valide) ; une fenêtre ouverte dans la feuille ne la ferme pas en se fermant ; `echapFerme={false}` pour un contenu montré une seule fois (mots de passe provisoires) |
 | `PanneauDetail` | détail d'une ligne à côté de la liste, ouvert à la demande | non modal, dans `.k-avec-panneau` ; focus sur son titre, Échap ou × referme et rend le focus |
 | `BarreLaterale` | coque seulement | sections repliables (`NavPrincipale`), compteurs `k-nb-menu`, devient une barre du haut sous 760 px |
 | `BarreOutils` | coque seulement | fil d'Ariane + bouton « Rechercher ou aller à… » (Ctrl K) |
@@ -132,3 +132,10 @@ un `style`. Modèle de liste avec inspecteur et feuille : `pages/Assets.jsx` (do
 3. Identifiants en `k-id` ; statuts bruts (`affecte`, `prevu`) en libellés (`statuts.js`).
 4. Retirer les classes d'avant devenues inutiles de `styles.css` dans la même PR.
 5. Captures du domaine régénérées (`run_e2e.sh --captures`, données fictives), relues avant commit.
+
+Domaine Personnes (deuxième migré) : même modèle que le Parc pour *Utilisateurs* (inspecteur, feuille, cartes sous 760 px) ;
+logique d'affichage et minimisation par rôle dans `frontend/src/personnes.js` (ce qu'un rôle en lecture voit dans la fiche,
+actions offertes à chaque rôle). Classes ajoutées : `k-encadre` (message en encadré, tons `info`, `attention`, `danger`,
+mêmes paires de couleurs que les badges), `k-liste-puces`, `k-serre` (pile à petit écart), `k-vues` (contrôle segmenté de
+vues sous le titre). Une recherche sur des personnes ne passe jamais dans une adresse : filtrer la liste déjà chargée, ou
+envoyer le terme dans le corps d'une requête (comme la palette).

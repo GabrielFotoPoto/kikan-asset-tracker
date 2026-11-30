@@ -22,6 +22,7 @@
 //   session  "demandeur" : portail salarie (session creee par lib/session-demandeur.setup.js)
 // Les captures non listees ici (signature en cours, echange, GLPI, SharePoint, DocuWare, e-mails recus,
 // alerte de sauvegarde...) demandent un etat particulier : elles restent manuelles pour l'instant (voir tests/e2e/README.md).
+import { simulerRevueEnCours } from "../accessibilite/simulations.js";
 import { apiGet, apiPost } from "../lib/session.js";
 
 export async function ticketIncident(page) {
@@ -99,6 +100,44 @@ export const CAPTURES = [
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },
   { nom: "revue-anomalies", chemin: "/revues", cadre: "contenu" },
+  // Domaine Personnes (lot 5) : fiche dans une feuille, inspecteur, revue des acces, catalogue des applications
+  {
+    nom: "fiche-salarie-poste", chemin: "/utilisateurs", hauteur: 1100,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+      await page.getByRole("dialog", { name: "Ajouter un salarié" }).waitFor();
+      await page.waitForTimeout(400);  // fin de l'animation d'ouverture de la feuille
+    },
+  },
+  {
+    nom: "personnes-utilisateurs-inspecteur", chemin: "/utilisateurs", hauteur: 1100,
+    preparer: async (page) => {
+      await page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().click();
+      await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture du panneau
+    },
+  },
+  { nom: "personnes-utilisateurs-sombre", chemin: "/utilisateurs", theme: "dark", hauteur: 1100 },
+  { nom: "personnes-utilisateurs-mobile", chemin: "/utilisateurs", largeur: 390, hauteur: 1200 },
+  { nom: "personnes-entites", chemin: "/entites", cadre: "contenu" },
+  { nom: "revue-periodique", chemin: "/revues", onglet: "Revues", cadre: "contenu" },
+  {
+    nom: "revue-campagne", chemin: "/revues", onglet: "Revues", cadre: "contenu", simuler: simulerRevueEnCours,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Ouvrir", exact: true }).first().click();
+      await page.getByRole("heading", { name: /Revue fictive/ }).waitFor();
+    },
+  },
+  { nom: "acces-catalogue-periode-revue", chemin: "/acces", cadre: "contenu" },
+  {
+    nom: "acces-periode-revue-confirmation", chemin: "/acces",
+    preparer: async (page) => {
+      // Ouvre seulement la fenetre de confirmation : le contexte est ferme sans confirmer, rien n'est modifie.
+      await page.getByRole("combobox", { name: /^Période de revue de / }).first().selectOption("3");
+      await page.getByRole("dialog", { name: /^Période de revue de / }).waitFor();
+      await page.waitForTimeout(300);
+    },
+  },
   { nom: "previsions", chemin: "/previsions", cadre: "contenu" },
   { nom: "renouvellements", chemin: "/renouvellements", cadre: "contenu" },
   { nom: "statistiques-filtres", chemin: "/statistiques", cadre: "contenu" },

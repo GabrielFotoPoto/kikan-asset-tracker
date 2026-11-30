@@ -51,6 +51,16 @@ const STATUTS = {
     ferme: [STATUT_TICKET_LABELS.ferme, "neutre"],
     annule: [STATUT_TICKET_LABELS.annule, "neutre"],
   },
+  // Revue des acces : etat d'une campagne et decision sur un acces.
+  revue: {
+    en_cours: ["En cours", "info"],
+    cloturee: ["Clôturée", "ok"],
+  },
+  decision_revue: {
+    a_traiter: ["À traiter", "attention"],
+    maintenu: ["Maintenu", "ok"],
+    a_retirer: ["À retirer", "danger"],
+  },
 };
 
 // Codes d'un domaine, dans l'ordre de declaration (listes de filtres).
