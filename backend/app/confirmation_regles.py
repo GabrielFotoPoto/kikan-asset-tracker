@@ -246,11 +246,14 @@ def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
     return lignes
 
 
-def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujourd_hui: date | None = None) -> list[dict]:
+def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujourd_hui: date | None = None,
+                  pris: dict[str, str] | None = None) -> list[dict]:
     """Tous les champs de l'operation, y compris ceux laisses vides (valeur null). avant = valeurs actuelles de l'element
     existant (carte de la personne seulement, jamais renvoyees a l'assistant) : valeur est alors celle que la fiche aura
     REELLEMENT apres l'ecriture ; une valeur proposee qui ne sera pas ecrite est marquee ignoree (avec la proposition).
+    pris = champ -> motif neutre, valeur proposee deja portee par une autre fiche : _fill_user ne remplit pas le champ vide.
     Arrivee : les besoins souhaites suivent, une ligne chacun."""
+    pris = pris or {}
     genre = genre_de(operation)
     if genre == "corrections":
         return _recapitulatif_correction(contenu, avant)
@@ -262,6 +265,9 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
         if avant is not None:
             actuel = propose if champ in CONSIGNES else _texte(avant.get(champ))
             apres, ignoree = _apres(effet, champ, propose, actuel)
+            if effet == "remplir" and champ in pris and actuel is None and propose is not None:
+                apres, ignoree = None, True
+                ligne["motif"] = pris[champ]
             ligne.update(valeur=apres, avant=actuel)
             if ignoree:
                 ligne.update(ignoree=True, propose=propose)

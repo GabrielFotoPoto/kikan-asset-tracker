@@ -185,6 +185,33 @@ test("Carte de liaison : seuls les champs vides remplis sont des changements, le
   expect(apres.entite_id, "entite vide : remplie").toBeTruthy();
 });
 
+test("Carte de liaison : un e-mail deja porte par une autre fiche est montre non ecrit, avec un motif neutre", async ({ page, playwright }) => {
+  numero += 1;
+  const id = `${PASSAGE.toLowerCase()}-${numero}`;
+  const matricule = `E2E-CF-${PASSAGE}-P${numero}`;
+  const emailPris = `pris.${id}@exemple.test`;
+  await apiPost(page.request, "/users", { nom: "Porteur", prenom: `Porteur${PASSAGE}`, matricule: `${matricule}-B`, email: emailPris });
+  const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Pris${PASSAGE}`, matricule });
+  const ext = `e2e-cf-pris-${id}`;
+  const conf = await simuler(page, playwright, ext, { nom: "Fictif", prenom: `Pris${PASSAGE}`, matricule, email: emailPris });
+  expect(conf.operation, "salarie retrouve par matricule").toBe("users.lier");
+
+  await page.goto(`/confirmations/${conf.id}`);
+  await expect(carte(page)).toContainText("Lier une fiche salarié existante, sans la modifier");
+  await expect(carte(page).getByRole("table").first()).not.toContainText("E-mail");   // jamais annonce rempli
+  await expect(carte(page)).toContainText("Valeurs proposées non écrites : la fiche garde sa valeur");
+  const ignoree = carte(page).getByRole("table").nth(1).getByRole("row").filter({ hasText: "E-mail" });
+  await expect(ignoree).toContainText(emailPris);
+  await expect(ignoree).toContainText("non renseigné");
+  await expect(ignoree).toContainText("E-mail déjà utilisé");
+  await expect(carte(page)).not.toContainText(`Porteur${PASSAGE}`);
+
+  await carte(page).getByRole("button", { name: "Valider et lier la fiche salarié" }).click();
+  await expect(carte(page)).toHaveAttribute("data-statut", "validee");
+  const apres = await apiGet(page.request, `/users/${fiche.id}`);
+  expect(apres.email ?? null, "e-mail pris par une autre fiche : jamais ecrit").toBeNull();
+});
+
 test("Clic refuse par le serveur (deja traitee ailleurs : 409) : message d'alerte, carte relue, sans bouton", async ({ page, playwright }) => {
   const { conf } = await preparerCreation(page, playwright);
   await page.goto(`/confirmations/${conf.id}`);

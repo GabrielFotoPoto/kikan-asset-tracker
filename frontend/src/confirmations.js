@@ -132,10 +132,16 @@ export function separerChamps(recapitulatif) {
 }
 
 // Titre du groupe des valeurs proposees non ecrites : un materiel est lie tel quel ; une fiche salarie n'est que completee.
-export function titreIgnorees(operation) {
-  return operation === "assets.lier"
-    ? "Valeurs proposées non écrites : le matériel existant est lié sans modification"
+// Une ligne avec un motif du serveur (e-mail deja utilise par une autre fiche) : titre general, motif sur chaque ligne.
+export function titreIgnorees(operation, lignes = []) {
+  if (operation === "assets.lier") return "Valeurs proposées non écrites : le matériel existant est lié sans modification";
+  return lignes.some((l) => l.motif)
+    ? "Valeurs proposées non écrites : la fiche garde sa valeur"
     : "Valeurs proposées non écrites : champ déjà renseigné, la fiche garde sa valeur";
+}
+
+export function motifIgnoree(ligne) {
+  return ligne.motif || "Champ déjà renseigné";
 }
 
 // Empreinte groupee par 4 pour la lecture (forme courte du serveur : 8 premiers ... 4 derniers).

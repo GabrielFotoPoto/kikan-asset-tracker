@@ -474,6 +474,31 @@ maj(User, U2, matricule="ZZCF-LIE")
 s, r = valider(cl)
 show("au clic, le matricule designe une autre fiche -> 409 situation_modifiee, aucun lien cree", s == 409
      and conf_db(cl["id"]).motif == "situation_modifiee" and not salaries("zzcf-lie"), (s, r))
+
+# E-mail deja porte par une autre fiche (ici hors du perimetre du delegant) : _fill_user ne remplit pas l'e-mail vide (#280),
+# la carte le dit avec un motif neutre, sans rien de l'autre fiche.
+with Session(engine) as s_:
+    u3 = User(nom="SANSMAIL", prenom="ZZCF Pris", matricule="ZZCF-PRIS", entite_id=ENT["ZZCFA"])
+    u4 = User(nom="PORTEUR", prenom="ZZCF Porteur", matricule="ZZCF-PORTEUR", email="zzcf.pris@exemple.test",
+              entite_id=ENT["ZZCFB"])
+    s_.add(u3)
+    s_.add(u4)
+    s_.commit()
+    U3 = u3.id
+s, r = call("PUT", "/v1/users/zzcf-pris?dry_run=true", {"matricule": "ZZCF-PRIS", "email": "ZZCF.Pris@exemple.test",
+                                                        "entite_code": "ZZCFA"}, bearer=ASSIST, delegation=DEL)
+cp = r.get("confirmation") if s == 200 else None
+s, carte = call("GET", f"/confirmations/{cp['id']}", cookie=COOKIE["sec_cf_rh"]) if cp else (None, {})
+ligne = next((c for c in (carte or {}).get("recapitulatif") or [] if c["champ"] == "email"), {})
+show("carte : e-mail pris par une autre fiche -> non ecrit, motif neutre, liaison sans modification", s == 200
+     and ligne.get("ignoree") is True and ligne.get("valeur") is None and ligne.get("propose") == "ZZCF.Pris@exemple.test"
+     and ligne.get("motif") == "E-mail d\u00e9j\u00e0 utilis\u00e9" and carte["libelle"] == "Lier une fiche salari\u00e9 existante, sans la modifier"
+     and "PORTEUR" not in str(carte) and "ZZCFB" not in str(carte), (s, carte))
+s, r = valider(cp) if cp else (None, None)
+with Session(engine) as s_:
+    email_u3 = s_.get(User, U3).email
+show("clic : la fiche est liee, son e-mail reste vide (ce que la carte annoncait)", s == 200 and email_u3 is None, (s, r, email_u3))
+
 s, r = call("PUT", "/v1/users/" + "x" * 101 + "?dry_run=true", CORPS, bearer=ASSIST, delegation=DEL)
 show("id_externe de plus de 100 caracteres -> refuse, jamais 500", s == 200 and r["resultat"] == "refuse" and "confirmation" not in r, (s, r))
 

@@ -449,6 +449,16 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
     return valeurs
 
 
+def _pris(session: Session, conf: Confirmation, avant: dict | None) -> dict[str, str]:
+    """E-mail propose pour remplir l'e-mail vide de la fiche mais deja porte par une autre : _fill_user ne l'ecrira pas (#280).
+    Motif neutre (meme texte que le refus de l'ecran), sans rien dire de la fiche qui le porte ni de son entite."""
+    if avant is None or regles.EFFETS.get(conf.operation) != "remplir" or avant.get("email"):
+        return {}
+    email = integration.clean((conf.contenu or {}).get("email"))
+    return ({"email": integration.DEJA_UTILISE["email"]}
+            if integration.identifiant_pris(session, "email", email, sauf=conf.objet_id) else {})
+
+
 def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
     """Carte rendue par Kikan pour le delegant : le recapitulatif stocke (jamais le texte de l'assistant), avec l'effet reel
     sur l'element existant (champs ecrits, propositions ignorees). Hors attente, sans le detail des champs (efface)."""
@@ -456,8 +466,10 @@ def vue_carte(session: Session, conf_id: str, account: Account) -> dict:
     _a_jour(session, conf)
     token = session.get(ApiToken, conf.token_id)
     entite = session.get(Entite, conf.entite_id) if conf.entite_id else None
-    recap = (regles.recapitulatif(conf.operation, conf.contenu or {}, _avant(session, conf, token, account))
-             if conf.statut == "en_attente" else None)
+    recap = None
+    if conf.statut == "en_attente":
+        avant = _avant(session, conf, token, account)
+        recap = regles.recapitulatif(conf.operation, conf.contenu or {}, avant, pris=_pris(session, conf, avant))
     return {
         "id": conf.id, "numero": regles.numero(conf.id), "statut": conf.statut, "motif": conf.motif,
         "operation": conf.operation, "libelle": regles.libelle(conf.operation, recap),
