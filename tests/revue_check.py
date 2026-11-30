@@ -204,7 +204,7 @@ s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux"}, token=LECA)
 show("recherche : le role lecture cherche dans son perimetre (POST de lecture, sans garde d'ecriture)", s == 200 and lq["total"] == 1, (s, lq))
 s, lq = j("POST", RECHERCHE, {"q": "ZZRVdeux", "decision": "a_traiter", "limit": 1, "offset": 0}, token=RHA)
 show("recherche : decision et pagination dans le corps", s == 200 and lq["total"] == 1 and len(lq["lignes"]) == 1, (s, lq))
-s, _ = call("POST", RECHERCHE, {"q": "ZZRVdeux"})
+s, _, _ = call("POST", RECHERCHE, {"q": "ZZRVdeux"})
 show("recherche sans authentification : 401", s == 401, s)
 s, _ = j("POST", "/revues/999999999/lignes/recherche", {"q": "ZZRVdeux"}, token=RHA)
 show("recherche dans une revue inexistante : 404", s == 404, s)
@@ -220,8 +220,10 @@ s, _ = j("GET", f"/revues/{RID}/lignes?q=ZZRVdeux", token=RHA)
 show("l'ancienne route GET /revues/{id}/lignes?q= n'existe plus", s in (404, 405), s)
 s, log = j("GET", "/audit?limit=200")
 log = log if isinstance(log, list) else log.get("items", [])
-show("la recherche, une lecture, n'ajoute aucune ligne au journal d'audit", not any("/lignes/recherche" in (x.get("action") or "") for x in log),
-     [x.get("action") for x in log if "/lignes/recherche" in (x.get("action") or "")][:3])
+_audit_recherche = [x for x in log if x.get("action") == f"POST {RECHERCHE}"]
+show("la recherche aboutie, une lecture, n'ajoute aucune ligne au journal d'audit", not [x for x in _audit_recherche if x.get("status") == 200],
+     _audit_recherche[:3])
+show("le refus sans authentification (401) reste journalise", any(x.get("status") == 401 for x in _audit_recherche), _audit_recherche[:3])
 
 # Journal d'acces d'uvicorn reel : un serveur uvicorn de test dans ce conteneur, ses lignes captees au vol.
 import logging  # noqa: E402
