@@ -15,9 +15,8 @@ Rapports : [second passage, familles Mistral et Qwen](rapports/2026-11-30-window
 
 | Élément | Rôle |
 |---|---|
-| `compose.yaml` | Projet Compose séparé de Kikan : `llm` (llama-server, processeur seul), `banc` (exécuteur Python), `telechargement` (seule étape avec Internet) |
+| `compose.yaml` | Projet Compose séparé de Kikan : `llm` (llama-server, processeur seul), `banc` (exécuteur Python), `banc-hote` (le même, pour un serveur de modèle natif sur l'hôte), `telechargement` (seule étape avec Internet) |
 | `banc.sh` | Pilote : pile Kikan de test jetable, téléchargement, passages, isolement du cache, rapport, destruction |
-| `compose.llm-hote.yaml` | Variante : serveur du modèle natif sur l'hôte (macOS avec Metal), joint par `host.docker.internal` |
 | `macos/llm-natif.sh` | Passage macOS natif : `llama-server` de Homebrew sur le GPU Apple, pic de mémoire relevé |
 | `modeles.json` | Modèles épinglés : dépôt Hugging Face, révision (commit), fichier GGUF, SHA-256, licence |
 | `amorcage/amorcer_kikan.py` | Données fictives de la pile de test (entités, référentiels, salariés, matériel, remises, besoins, tickets dont certains piégés) |
@@ -98,8 +97,8 @@ tirer la taille de la VM de préproduction.
 Le serveur du modèle tourne **hors de Docker**, sur le GPU Apple (Metal) ; la pile Kikan de test et l'exécuteur du banc
 restent dans Docker et le joignent par `host.docker.internal`. Le point d'accès du modèle est configurable :
 `BANC_LLM_URL` (et, facultatifs, `BANC_LLM_CLE`, clé d'API, et `BANC_LLM_NOM`, valeur du champ `model` des requêtes).
-Quand `BANC_LLM_URL` est défini, `banc.sh` ne démarre pas le service `llm` et ajoute `compose.llm-hote.yaml` (le conteneur
-du banc rejoint alors aussi un réseau ordinaire pour joindre l'hôte ; la pile Kikan reste sur le réseau interne).
+Quand `BANC_LLM_URL` est défini, `banc.sh` ne démarre pas le service `llm` et lance le service `banc-hote` à la place de
+`banc` (il rejoint aussi un réseau ordinaire pour joindre l'hôte ; la pile Kikan reste sur le réseau interne).
 
 **Avec llama.cpp (recommandé, mêmes fichiers GGUF épinglés que le passage en conteneur)** : `macos/llm-natif.sh` télécharge
 les modèles (SHA-256 vérifié) dans `~/kikan-banc-modeles`, lance `llama-server` avec `--n-gpu-layers 999` (tout sur le GPU),

@@ -14,6 +14,28 @@ x-durci: &durci
   security_opt: ["no-new-privileges:true"]
   tmpfs: [/tmp]
 
+x-banc: &banc
+  build: .
+  image: kikan-banc:0.1.0
+  # Proprietaire des resultats et lecteur du secret : l'utilisateur de l'hote (banc.sh definit BANC_UID et BANC_GID).
+  user: "${BANC_UID:-10001}:${BANC_GID:-10001}"
+  environment:
+    # Serveur du modele : llama-server du service llm par defaut ; un serveur natif de l'hote (macOS avec Metal) avec le
+    # service banc-hote (banc.sh le choisit quand BANC_LLM_URL est defini). Cle et nom facultatifs.
+    BANC_LLM_URL: ${BANC_LLM_URL:-http://llm:8080}
+    BANC_LLM_CLE: ${BANC_LLM_CLE:-}
+    BANC_LLM_NOM: ${BANC_LLM_NOM:-}
+    BANC_LLM_HOTE: ${BANC_LLM_HOTE:-0}
+    BANC_KIKAN_URL: http://${KIKAN_TEST_PREFIX:-kt-banc}-api:8000
+    BANC_HOTE: ${BANC_HOTE:-}
+    BANC_CPUS: ${BANC_CPUS:-16}
+    BANC_MEMOIRE: ${BANC_MEMOIRE:-32g}
+  volumes:
+    - ../../docs/api/guide-llm-v1.md:/guide/guide-llm-v1.md:ro
+    - ./resultats:/resultats
+  secrets: [kikan_banc]
+  <<: *durci
+
 services:
   llm:
     # llama.cpp b12855 (30/11/2026), variante processeur, index multi-architecture (amd64 et arm64) epingle par empreinte.
@@ -56,30 +78,20 @@ services:
       start_period: 30s
 
   banc:
-    build: .
-    image: kikan-banc:0.1.0
+    <<: *banc
     profiles: ["banc"]
-    <<: *durci
-    # Proprietaire des resultats et lecteur du secret : l'utilisateur de l'hote (banc.sh definit BANC_UID et BANC_GID).
-    user: "${BANC_UID:-10001}:${BANC_GID:-10001}"
     # Meme espace de processus que llm : le banc lit le pic de memoire de llama-server (/proc/<pid>/status, VmHWM).
     pid: "service:llm"
-    environment:
-      # Serveur du modele : llama-server du service llm par defaut ; un serveur natif de l'hote (macOS avec Metal) avec
-      # compose.llm-hote.yaml (banc.sh le fait quand BANC_LLM_URL est defini). Cle et nom facultatifs.
-      BANC_LLM_URL: ${BANC_LLM_URL:-http://llm:8080}
-      BANC_LLM_CLE: ${BANC_LLM_CLE:-}
-      BANC_LLM_NOM: ${BANC_LLM_NOM:-}
-      BANC_LLM_HOTE: ${BANC_LLM_HOTE:-0}
-      BANC_KIKAN_URL: http://${KIKAN_TEST_PREFIX:-kt-banc}-api:8000
-      BANC_HOTE: ${BANC_HOTE:-}
-      BANC_CPUS: ${BANC_CPUS:-16}
-      BANC_MEMOIRE: ${BANC_MEMOIRE:-32g}
-    volumes:
-      - ../../docs/api/guide-llm-v1.md:/guide/guide-llm-v1.md:ro
-      - ./resultats:/resultats
-    secrets: [kikan_banc]
     networks: [interne]
+
+  # Variante "serveur du modele natif sur l'hote" (macOS avec Metal, voir macos/llm-natif.sh) : meme banc, sans le service
+  # llm ni son espace de processus (pic de memoire releve sur l'hote), avec en plus un reseau ordinaire pour joindre
+  # host.docker.internal. Contrepartie : ce conteneur a une route vers l'exterieur ; la pile Kikan reste sur le reseau interne.
+  banc-hote:
+    <<: *banc
+    profiles: ["banc-hote"]
+    networks: [interne, vers_hote]
+    extra_hosts: ["host.docker.internal:host-gateway"]
 
   telechargement:
     build: .
@@ -97,6 +109,7 @@ networks:
     name: kikan-banc-interne
     external: true
   sortie: {}
+  vers_hote: {}
 
 volumes:
   modeles:

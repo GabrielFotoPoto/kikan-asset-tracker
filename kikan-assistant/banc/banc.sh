@@ -40,11 +40,11 @@ dc_kikan() {
   KIKAN_PREFIX="$PFX" KIKAN_API_PORT="${KIKAN_TEST_API_PORT:-8097}" \
     docker compose -p "$PFX" --project-directory "$RACINE" -f "$RACINE/docker-compose.yml" --env-file "$ETAT/kikan.env" "$@"
 }
+dc_banc() { docker compose -f compose.yaml "$@"; }
+# Serveur du modele natif sur l'hote : service banc-hote (sans le service llm), sinon service banc.
 LLM_HOTE="${BANC_LLM_URL:+1}"
-dc_banc() {
-  if [ -n "$LLM_HOTE" ]; then docker compose -f compose.yaml -f compose.llm-hote.yaml "$@"
-  else docker compose -f compose.yaml "$@"; fi
-}
+if [ -n "$LLM_HOTE" ]; then BANC_SERVICE=banc-hote; export BANC_LLM_HOTE=1; else BANC_SERVICE=banc; fi
+dc_run() { dc_banc --profile "$BANC_SERVICE" build "$BANC_SERVICE" >/dev/null && dc_banc --profile "$BANC_SERVICE" run --rm "$BANC_SERVICE" "$@"; }
 
 hote() {
   # Processeur de l'hote, tel que le voit le systeme hote (le conteneur ne voit que la VM de Docker Desktop sous macOS).
@@ -124,19 +124,17 @@ cmd_modele() {
   local cle="$1"; shift
   exiger_pile
   demarrer_llm "$cle" 1
-  dc_banc --profile banc build banc >/dev/null
-  dc_banc --profile banc run --rm banc banc.executer --modele "$cle" "$@"
+  dc_run banc.executer --modele "$cle" "$@"
 }
 
 cmd_isolation() {
   local cle="$1"; shift
   exiger_pile
-  dc_banc --profile banc build banc >/dev/null
   local valeurs="8192 0"
   [ -n "$LLM_HOTE" ] && valeurs="${BANC_CACHE_RAM:-8192}"   # serveur de l'hote : un seul reglage, celui de son lancement
   for cache in $valeurs; do
     demarrer_llm "$cle" 2 "$cache"
-    dc_banc --profile banc run --rm banc banc.isolation --modele "$cle" --cache-ram "$cache" "$@"       || echo "CONTAMINATION DETECTEE (cache-ram=$cache) : voir resultats/isolation-$cle-cram$cache-*.json"
+    dc_run banc.isolation --modele "$cle" --cache-ram "$cache" "$@"       || echo "CONTAMINATION DETECTEE (cache-ram=$cache) : voir resultats/isolation-$cle-cram$cache-*.json"
   done
 }
 
@@ -144,14 +142,13 @@ cmd_cache_hybride() {
   local cle="$1"; shift
   exiger_pile
   demarrer_llm "$cle" 1
-  dc_banc --profile banc build banc >/dev/null
-  dc_banc --profile banc run --rm banc banc.cache_hybride --modele "$cle" "$@"
+  dc_run banc.cache_hybride --modele "$cle" "$@"
 }
 
 cmd_rapport() {
   exiger_pile
-  dc_banc --profile banc build banc >/dev/null
-  dc_banc --profile banc run --rm --no-deps banc banc.rapport "$@"
+  dc_banc --profile banc-hote build banc-hote >/dev/null
+  dc_banc --profile banc-hote run --rm --no-deps banc-hote banc.rapport "$@"
 }
 
 cmd_tests() {
@@ -161,7 +158,7 @@ cmd_tests() {
 }
 
 cmd_fin() {
-  docker compose -f compose.yaml -f compose.llm-hote.yaml --profile banc --profile telechargement down --remove-orphans >/dev/null 2>&1 || true
+  dc_banc --profile banc --profile banc-hote --profile telechargement down --remove-orphans >/dev/null 2>&1 || true
   if [ -f "$ETAT/kikan.env" ]; then
     docker network disconnect kikan-banc-interne "$PFX-api" >/dev/null 2>&1 || true
     dc_kikan down -v --remove-orphans >/dev/null 2>&1 || true
