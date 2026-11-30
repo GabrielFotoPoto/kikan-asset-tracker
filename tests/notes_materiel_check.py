@@ -17,7 +17,9 @@
 
 """Notes libres d'un materiel (RGPD, minimisation) : seul le role informatique les recoit, sur toutes les lectures internes
 (liste /assets, fiche /assets/{id}, materiel detenu /lifecycle/holdings/{id}). Pour rh et lecture, le champ est ABSENT
-(ni vide ni null). L'etat des remises (CSV) et le contrat /v1 ne portent jamais la note.
+(ni vide ni null). L'etat des remises (CSV) et le contrat /v1 ne portent jamais la note. Couvre aussi : 404 hors portee pour
+des comptes rh et lecture restreints a une entite, 403 pour le demandeur, aucune note dans la palette ni dans le parcours de
+depart, et la lecture de valeurs historiques au-dela des bornes d'ecriture (pas de 500).
 
 Usage :
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/notes_materiel_check.py
@@ -157,6 +159,100 @@ s, b = call("PUT", f"/assets/{sans_note['id']}", {**{k: sans_note[k] for k in CH
 show("informatique : modification de la note", s == 200 and json.loads(b).get("notes") == "ZZ seconde note", f"HTTP {s}")
 s, fiche = jget(f"/assets/{sans_note['id']}", TOK["lecture"])
 show("lecture : la note modifiee reste masquee", s == 200 and "notes" not in fiche)
+
+# --- Comptes rh et lecture restreints a une entite : hors portee, 404 (le materiel et le salarie n'existent pas pour eux) ---
+SUFFIXE = secrets.token_hex(3).upper()
+
+
+def entite(code):
+    s, b = call("POST", "/entites", {"code": code, "nom": code}, ADM)
+    return json.loads(b)["id"] if s in (200, 201) else None
+
+
+def compte_restreint(nom, role, eid):
+    corps = {"username": nom, "password": TEST_PW, "role": role, "portee_globale": False, "entites": [eid]}
+    s, _ = call("POST", "/auth/accounts", corps, ADM)
+    if s == 409:
+        acc = next(a for a in json.loads(call("GET", "/auth/accounts", token=ADM)[1]) if a["username"] == nom)
+        call("PUT", f"/auth/accounts/{acc['id']}", {"actif": True, **corps}, ADM)
+    return login(nom, TEST_PW)
+
+
+EA, EB = entite("ZZNM-A-" + SUFFIXE), entite("ZZNM-B-" + SUFFIXE)
+show("entites de test creees", EA is not None and EB is not None)
+NOTE_B = "ZZ note fictive zznmsecret : clavier abime"
+s, b = call("POST", "/assets", {"type": "Portable", "marque": "ZZNM", "modele": "M1", "numero_serie": "ZZ-NM-B-" + SUFFIXE,
+                                "statut": "stock", "notes": NOTE_B, "entite_id": EB}, ADM)
+actif_b = json.loads(b) if s == 201 else {}
+s, b = call("POST", "/assets", {"type": "Portable", "marque": "ZZNM", "modele": "M1", "numero_serie": "ZZ-NM-A-" + SUFFIXE,
+                                "statut": "stock", "notes": NOTE_B, "entite_id": EA}, ADM)
+actif_a = json.loads(b) if s == 201 else {}
+s, b = call("POST", "/users", {"nom": "NotesBZZ", "prenom": "ZZNm", "matricule": "ZZNMB" + SUFFIXE, "statut": "actif",
+                               "email": f"zz.nm.{SUFFIXE.lower()}@exemple.test", "entite_id": EB}, ADM)
+uid_b = json.loads(b)["id"] if s in (200, 201) else None
+s, _ = call("POST", "/assignments", {"user_id": uid_b, "asset_ids": [actif_b.get("id")]}, ADM)
+show("materiel annote remis a un salarie de l'entite B", actif_b and actif_a and uid_b and s in (200, 201), f"HTTP {s}")
+
+for role in ("rh", "lecture"):
+    tok = compte_restreint(f"zz_nm_{role}_a", role, EA)
+    show(f"{role} restreint a A : connecte", bool(tok))
+    s, _ = call("GET", f"/assets/{actif_b.get('id')}", token=tok)
+    show(f"{role} restreint a A : /assets/{{id}} hors portee -> 404", s == 404, f"HTTP {s}")
+    s, _ = call("GET", f"/lifecycle/holdings/{uid_b}", token=tok)
+    show(f"{role} restreint a A : /lifecycle/holdings hors portee -> 404", s == 404, f"HTTP {s}")
+    s, liste = jget("/assets", tok)
+    ids = {a["id"] for a in liste or []}
+    show(f"{role} restreint a A : /assets ne liste pas le materiel de B", s == 200 and actif_b.get("id") not in ids, f"HTTP {s}")
+    s, fiche = jget(f"/assets/{actif_a.get('id')}", tok)
+    show(f"{role} restreint a A : materiel de A lisible sans champ notes", s == 200 and "notes" not in fiche, f"HTTP {s}")
+
+# --- Demandeur (portail salarie) : les lectures internes du parc lui sont refusees (403) ---
+s, b = call("POST", f"/users/{uid_b}/compte-demandeur", {"mode": "mot_de_passe"}, ADM)
+prov = json.loads(b) if s == 201 else {}
+s, b = call("POST", "/auth/login", {"username": prov.get("username"), "password": prov.get("mot_de_passe_provisoire")})
+provisoire = json.loads(b).get("access_token") if s == 200 else None
+s, b = call("POST", "/auth/change-password", {"old_password": prov.get("mot_de_passe_provisoire"), "new_password": TEST_PW},
+            provisoire)
+TOK_DEM = json.loads(b).get("access_token") if s == 200 else None
+show("demandeur de test connecte", bool(TOK_DEM), f"HTTP {s}")
+for chemin in ("/assets", f"/assets/{actif_b.get('id')}", f"/lifecycle/holdings/{uid_b}"):
+    s, b = call("GET", chemin, token=TOK_DEM)
+    show(f"demandeur : {chemin.split('/')[1]} -> 403 sans la note", s == 403 and NOTE_B.encode() not in b, f"HTTP {s}")
+
+# --- Autres lectures qui affichent un materiel : la palette et le parcours de depart ne portent jamais la note ---
+for role in ("informatique", "rh", "lecture"):
+    s, b = call("POST", "/palette", {"q": "ZZ-NM-B-" + SUFFIXE, "limit": 10}, TOK[role])
+    show(f"{role} : palette trouve le materiel annote, sans la note",
+         s == 200 and ("ZZ-NM-B-" + SUFFIXE).encode() in b and NOTE_B.encode() not in b and b'"notes"' not in b, f"HTTP {s}")
+    s, b = call("POST", "/palette", {"q": "zznmsecret", "limit": 10}, TOK[role])
+    show(f"{role} : la palette ne cherche pas dans les notes",
+         s == 200 and ("ZZ-NM-B-" + SUFFIXE).encode() not in b and NOTE_B.encode() not in b)
+for role in ("rh", "lecture"):
+    s, b = call("GET", f"/parcours/depart/{uid_b}", token=TOK[role])
+    show(f"{role} : parcours de depart sans la note", s == 200 and NOTE_B.encode() not in b and b'"notes"' not in b, f"HTTP {s}")
+
+# --- Valeurs historiques au-dela des bornes d'ecriture (ecrites avant la borne ou hors API) : la lecture reste possible ---
+from sqlmodel import Session  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import Asset  # noqa: E402
+
+NOTE_LONGUE, MARQUE_LONGUE = "ZZ " + "n" * 2497, "ZZNM" + "m" * 120  # bornes d'ecriture : 2000 et 100
+with Session(engine) as session:
+    historique = session.get(Asset, sans_note["id"])
+    historique.notes, historique.marque = NOTE_LONGUE, MARQUE_LONGUE
+    session.add(historique)
+    session.commit()
+s, liste = jget("/assets", TOK["informatique"])
+lu = du_lot(liste).get(sans_note["id"], {})
+show("informatique : /assets lisible avec une note historique trop longue", s == 200 and lu.get("notes") == NOTE_LONGUE, f"HTTP {s}")
+s, fiche = jget(f"/assets/{sans_note['id']}", TOK["informatique"])
+show("informatique : /assets/{id} lisible avec une marque historique trop longue",
+     s == 200 and fiche.get("marque") == MARQUE_LONGUE, f"HTTP {s}")
+for role in ("rh", "lecture"):
+    s, liste = jget("/assets", TOK[role])
+    lu = du_lot(liste).get(sans_note["id"], {})
+    show(f"{role} : /assets lisible avec des valeurs historiques trop longues, sans note",
+         s == 200 and lu.get("marque") == MARQUE_LONGUE and "notes" not in lu, f"HTTP {s}")
 
 print(f"\n{fails} echec(s)")
 sys.exit(1 if fails else 0)

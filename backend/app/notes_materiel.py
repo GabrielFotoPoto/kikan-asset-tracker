@@ -47,7 +47,9 @@ def actif_lu(asset: Asset, account: Account) -> AssetLu:
     champs = asset.model_dump()
     if not voit_notes(account):
         del champs["notes"]
-    return AssetLu(**champs)
+    # Une lecture ne repasse pas les bornes d'ecriture (_longueurs) : une valeur historique plus longue que la limite
+    # actuelle (anterieure a la borne, ou ecrite hors API) doit rester lisible au lieu de faire echouer la liste (500).
+    return AssetLu.model_construct(_fields_set=set(champs), **champs)
 
 
 def actifs_lus(assets: list[Asset], account: Account) -> list[AssetLu]:

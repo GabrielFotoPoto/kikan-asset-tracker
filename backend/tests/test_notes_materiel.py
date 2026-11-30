@@ -77,6 +77,18 @@ def test_liste_filtree_element_par_element():
     assert all("notes" not in x for x in lus) and len(lus) == 2
 
 
+@pytest.mark.parametrize("role", ["informatique", "rh"])
+def test_valeur_historique_trop_longue_reste_lisible(role):
+    """Une lecture ne repasse pas les bornes d'ecriture : une note ou une marque historiques au-dela de la limite ne
+    levent pas d'erreur (sinon GET /assets repondrait 500)."""
+    a = actif()
+    a.notes, a.marque = "n" * 2500, "m" * 150  # au-dela des bornes (2000 et 100), comme une donnee anterieure aux bornes
+    lu = serialise(actif_lu(a, compte(role)))
+    assert lu["marque"] == "m" * 150
+    assert ("notes" in lu) == (role == "informatique")
+    assert lu.get("notes") == ("n" * 2500 if role == "informatique" else None)
+
+
 def test_la_note_de_l_objet_source_n_est_pas_modifiee():
     a = actif()
     actif_lu(a, compte("lecture"))
