@@ -516,8 +516,10 @@ entité, description, échéance) est revue au clic sous verrou, relue en base :
 `situation_modifiee`). Ordre des verrous : salarié, application (verrou partagé), ligne d'accès ; matériel pour un report.
 Remplacement par objet métier : une nouvelle simulation sur le même accès (même salarié, même application), le même retrait ou le
 même matériel remplace la précédente ; attribution, retrait et report ont chacun leur espace (un report ne remplace pas une
-modification du matériel en attente). Après le clic, `GET /v1/confirmations/{id}` renvoie `resultat` parmi `cree`, `modifie`,
-`lie` et `supprime` (retrait d'un accès).
+modification du matériel en attente). Après le clic, `GET /v1/confirmations/{id}` renvoie `resultat` (`cree`, `modifie`, `lie`,
+énumération publiée inchangée ; `null` pour un retrait) et le champ facultatif `effet` (contrat `1.12.0`) : ce que Kikan a
+écrit, `supprime` compris. Valeurs définies à un seul endroit (`backend/app/resultats.py`), d'où le contrat dérive ces deux
+énumérations.
 
 **Droits** : `applications_lecture` et `applications_ecriture` sont nouveaux ; un jeton existant ne gagne rien (cases dans
 Paramétrage > Intégrations). `assets_ecriture` existait (matériel) ; pour un jeton outil, il n'ouvre pas le report d'échéance.

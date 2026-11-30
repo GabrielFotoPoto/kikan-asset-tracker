@@ -32,6 +32,7 @@ from sqlmodel import Session, select
 from .. import (acces_api, acces_regles, acces_service, arrivees, attachments as att_svc, besoins_api,
                confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service, echeance_api,
                echeance_regles, integration, postes, postes_demandes, referentiels, remise_api, remise_regles, remise_service,
+               resultats,
                tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..docname import normaliser_acronyme
@@ -198,8 +199,10 @@ class ConfirmationStatutOut(BaseModel):
         "remplacee, conversation terminee, droit retire, contenu ou situation change (voir motif). Rien n'est ecrit sauf validee"))
     motif: str | None = Field(description="Annulee seulement. Valeurs : " + ", ".join(regles.MOTIFS_ANNULATION))
     expire_le: datetime
-    resultat: Literal[regles.RESULTATS_ECRITS] | None = Field(description=(
-        "Validee seulement : resultat de l'ecriture (supprime : retrait d'un acces applicatif)"))
+    resultat: Literal[resultats.RESULTATS_RELUS] | None = Field(description=(
+        "Validee seulement : resultat de l'ecriture ; null aussi pour un effet hors de ces valeurs (retrait : voir effet)"))
+    effet: Literal[resultats.EFFETS] | None = Field(default=None, description=(
+        "Validee seulement : ce que Kikan a ecrit (supprime : retrait d'un acces applicatif). Contrat 1.12.0"))
     reference: str | None = Field(description="Validee seulement : identifiant Kikan de l'element ecrit (meme valeur a chaque relecture)")
 
 
@@ -751,7 +754,7 @@ def _run(session: Session, auth: ApiAuth, kind: str, items: list[dict], dry_run:
             with session.begin_nested():
                 results.append(fn(session, auth.systeme, auth.scope, item, strict=auth.token.mode_strict or auth.assistant))
         except Exception:  # noqa: BLE001  (un element en erreur n'arrete pas le lot)
-            results.append({"id_externe": item.get("id_externe"), "resultat": "refuse", "message": "Données non traitables"})
+            results.append({"id_externe": item.get("id_externe"), "resultat": resultats.REFUSE, "message": "Données non traitables"})
     ids_simules = [r.get("id") for r in results]
     if dry_run:
         session.rollback()
@@ -776,15 +779,15 @@ def _ecrire_unitaire(session: Session, auth: ApiAuth, genre: str, item: dict, dr
     _refuser_assistant_hors_simulation(auth, dry_run)
     if auth.assistant:
         if integration.clean(item.get("id_externe"), 100) != item.get("id_externe"):
-            return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": "refuse", "id": None,
+            return {"id_externe": integration.clean(item.get("id_externe"), 100), "resultat": resultats.REFUSE, "id": None,
                     "message": "id_externe invalide : 100 caractères au plus, sans espace en bordure ni caractère de contrôle"}
         item, refus = confirmations.normaliser(session, genre, item)
         if refus:
-            return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": "refuse", "id": None,
+            return {"id_externe": None if "id_externe" in refus else item.get("id_externe"), "resultat": resultats.REFUSE, "id": None,
                     "message": refus}
     lot = _run(session, auth, genre[:-1], [item], dry_run)
     resultat = lot["resultats"][0]
-    if not auth.assistant or resultat["resultat"] not in ("cree", "modifie", "lie"):
+    if not auth.assistant or resultat["resultat"] not in regles.RESULTATS_ECRITS:
         return resultat
     contenu = (UserIn if genre == "users" else AssetIn).model_validate(item).model_dump(mode="json")
     resultat["confirmation"] = _proposer(session, auth, genre, contenu, resultat["resultat"], lot["ids_simules"][0])
@@ -1034,7 +1037,7 @@ def creer_arrivee_v1(data: ArriveeIn, dry_run: bool = False, auth: ApiAuth = Dep
         reponse["champs_ignores"] = resultat["champs_ignores"]
     if auth.assistant and cree:
         contenu = ArriveeIn.model_validate(item).model_dump(mode="json")
-        reponse["confirmation"] = _proposer(session, auth, "arrivees", contenu, "cree", None, resultat["etat"])
+        reponse["confirmation"] = _proposer(session, auth, "arrivees", contenu, resultats.CREE, None, resultat["etat"])
     return reponse
 
 
@@ -1074,7 +1077,7 @@ def corriger_user_v1(data: CorrectionIn, id_externe: str = Path(max_length=100),
         reponse["champs_ignores"] = resultat["champs_ignores"]
     if auth.assistant and resultat["resultat"] == "modifie":
         stocke = {"id_externe": id_externe, **CorrectionIn.model_validate(champs).model_dump(mode="json", exclude_unset=True)}
-        reponse["confirmation"] = _proposer(session, auth, "corrections", stocke, "modifie", resultat["id"], resultat["etat"])
+        reponse["confirmation"] = _proposer(session, auth, "corrections", stocke, resultats.MODIFIE, resultat["id"], resultat["etat"])
     return reponse
 
 
@@ -1139,7 +1142,7 @@ def creer_besoin_v1(data: BesoinCreationIn, dry_run: bool = False, auth: ApiAuth
     if auth.assistant and cree:
         # La date souhaitee par defaut (arrivee du salarie) est figee dans le contenu : la carte montre ce que Kikan ecrira.
         contenu = BesoinCreationIn.model_validate({**item, "date_souhaitee": resultat["date_souhaitee"]}).model_dump(mode="json")
-        reponse["confirmation"] = _proposer(session, auth, "besoins", contenu, "cree", None, resultat["etat"],
+        reponse["confirmation"] = _proposer(session, auth, "besoins", contenu, resultats.CREE, None, resultat["etat"],
                                             entite_id=resultat["entite_id"])
     return reponse
 
@@ -1176,7 +1179,7 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
     if auth.assistant:
         # Statut de depart montre sur la carte ; la situation (etat) est revue au clic : s'il a change, rien n'est ecrit.
         contenu = {"besoin_id": besoin_id, "statut_precedent": resultat["statut_precedent"], "statut": data.statut}
-        reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, "modifie", besoin_id, resultat["etat"],
+        reponse["confirmation"] = _proposer(session, auth, "statuts", contenu, resultats.MODIFIE, besoin_id, resultat["etat"],
                                             entite_id=resultat["entite_id"])
     return reponse
 
@@ -1208,7 +1211,7 @@ def declarer_depart_v1(data: DepartIn, id_externe: str = Path(max_length=100), d
         contenu = {"id_externe": id_externe, "statut_precedent": resultat["statut_precedent"],
                    "date_sortie_precedente": precedente.isoformat() if precedente else None,
                    "date_sortie": data.date_sortie.isoformat()}
-        reponse["confirmation"] = _proposer(session, auth, "departs", contenu, "modifie", resultat["id"], resultat["etat"])
+        reponse["confirmation"] = _proposer(session, auth, "departs", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
     return reponse
 
 
@@ -1237,7 +1240,7 @@ def cloturer_depart_v1(id_externe: str = Path(max_length=100), dry_run: bool = F
         sortie = resultat["date_sortie"]
         contenu = {"id_externe": id_externe, "date_sortie": sortie.isoformat() if sortie else None,
                    "statut_precedent": resultat["statut_precedent"], "statut": resultat["statut"]}
-        reponse["confirmation"] = _proposer(session, auth, "clotures", contenu, "modifie", resultat["id"], resultat["etat"])
+        reponse["confirmation"] = _proposer(session, auth, "clotures", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
     return reponse
 
 
@@ -1369,7 +1372,7 @@ def creer_remise_v1(data: RemiseIn, dry_run: bool = False, auth: ApiAuth = Depen
                "besoins_soldes": resultat["besoins_soldes"], "charte_jointe": resultat["charte_jointe"]}
     if auth.assistant and cree:
         contenu = {**RemiseIn.model_validate(item).model_dump(mode="json"), "charte_jointe": resultat["charte_jointe"]}
-        reponse["confirmation"] = _proposer(session, auth, "remises", contenu, "cree", None, resultat["etat"],
+        reponse["confirmation"] = _proposer(session, auth, "remises", contenu, resultats.CREE, None, resultat["etat"],
                                             entite_id=resultat["entite_id"])
     return reponse
 
@@ -1401,7 +1404,7 @@ def constater_non_restitution_v1(data: NonRestitutionIn, remise_id: int = Path(g
         contenu = {"remise_id": remise_id, "materiel_ids": resultat["materiel_ids"], "motif": data.motif,
                    "statut_salarie_precedent": resultat["statut_salarie_precedent"],
                    "cloture_du_depart": resultat["cloture_du_depart"]}
-        reponse["confirmation"] = _proposer(session, auth, "non_restitutions", contenu, "modifie", resultat["id"],
+        reponse["confirmation"] = _proposer(session, auth, "non_restitutions", contenu, resultats.MODIFIE, resultat["id"],
                                             resultat["etat"], entite_id=resultat["entite_id"])
     return reponse
 
@@ -1523,7 +1526,7 @@ def retirer_acces_v1(request: Request, acces_id: int = Path(ge=1, le=2_147_483_6
     if auth.assistant:
         contenu = {"acces_id": acces_id, "application_id": resultat["application_id"], "acces": resultat["acces"],
                    "note": resultat["note"]}
-        reponse["confirmation"] = _proposer(session, auth, "retraits_acces", contenu, "supprime", acces_id, resultat["etat"],
+        reponse["confirmation"] = _proposer(session, auth, "retraits_acces", contenu, resultats.SUPPRIME, acces_id, resultat["etat"],
                                             entite_id=resultat["entite_id"])
     return reponse
 
@@ -1555,7 +1558,7 @@ def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: s
     if auth.assistant:
         contenu = {"id_externe": id_externe, "echeance_precedente": precedente.isoformat() if precedente else None,
                    "echeance": data.echeance.isoformat(), "motif": item.get("motif")}
-        reponse["confirmation"] = _proposer(session, auth, "echeances", contenu, "modifie", resultat["id"], resultat["etat"])
+        reponse["confirmation"] = _proposer(session, auth, "echeances", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
     return reponse
 
 
@@ -1825,7 +1828,7 @@ def put_ticket_v1(
             raise HTTPException(404, "Ticket introuvable")
         if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
             return {
-                "simulation": dry_run, "resultat": "inchange", "id": None if dry_run else ticket.id,
+                "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
                 "reference": ticket.reference, "id_externe": ext_id,
                 "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
             }
@@ -1835,7 +1838,7 @@ def put_ticket_v1(
         changed = (data.nature_code != ticket.nature_code) or (data.criticite != ticket.criticite) or asset_changed
         if not changed:
             return {
-                "simulation": dry_run, "resultat": "inchange", "id": None if dry_run else ticket.id,
+                "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
                 "reference": ticket.reference, "id_externe": ext_id,
                 "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
             }
@@ -1870,7 +1873,7 @@ def put_ticket_v1(
                         ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité (API)", dests,
                     )
         return {
-            "simulation": dry_run, "resultat": "modifie", "id": None if dry_run else ticket.id,
+            "simulation": dry_run, "resultat": resultats.MODIFIE, "id": None if dry_run else ticket.id,
             "reference": ticket.reference, "id_externe": ext_id,
             "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
         }
@@ -1920,7 +1923,7 @@ def put_ticket_v1(
     if dry_run:
         session.rollback()
         return {
-            "simulation": True, "resultat": "cree", "id": None, "reference": None,
+            "simulation": True, "resultat": resultats.CREE, "id": None, "reference": None,
             "id_externe": ext_id, "canal": data.canal, "demandeur_verifie": demandeur_verifie,
         }
     session.commit()
@@ -1941,7 +1944,7 @@ def put_ticket_v1(
                 ticket.id, ticket.reference, ticket.criticite, "Signalement sécurité (API)", dests,
             )
     return {
-        "simulation": False, "resultat": "cree", "id": ticket.id, "reference": ticket.reference,
+        "simulation": False, "resultat": resultats.CREE, "id": ticket.id, "reference": ticket.reference,
         "id_externe": ext_id, "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
     }
 

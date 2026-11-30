@@ -29,6 +29,7 @@ from . import acces_service, integration
 from .acces_regles import refus_acces
 from .arrivees import Refus, lever, salarie_lie
 from .confirmation_regles import empreinte_etat
+from .resultats import SUPPRIME
 from .models import Application, UserApplication
 from .scope import Scope
 
@@ -62,6 +63,6 @@ def retirer(session: Session, systeme: str, scope: Scope, acces_id: int, *, prof
     retire = acces_service.retirer(session, scope, acces_id, profil=profil)
     user = retire["user"]
     lien = integration.link_of(session, systeme, "user", user.id)
-    return {"resultat": "supprime", "id": retire["id"], "entite_id": user.entite_id,
+    return {"resultat": SUPPRIME, "id": retire["id"], "entite_id": user.entite_id,
             "salarie_id_externe": lien.externe_id if lien else None, "application_id": retire["application_id"],
             "acces": retire["acces"], "note": retire["note"], "etat": empreinte_etat(retire["situation"])}

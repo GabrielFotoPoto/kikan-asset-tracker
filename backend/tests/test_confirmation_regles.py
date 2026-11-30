@@ -765,33 +765,7 @@ def test_l_etat_actuel_de_l_acces_entre_dans_l_empreinte():
     assert a != b
 
 
-# --- Relecture d'une confirmation validee (GET /v1/confirmations/{id}) : chaque resultat propose est connu du contrat ---
-
-def _resultats_proposes():
-    """Resultat simule passe a _proposer par chaque route /v1 (constante), et filtre de _ecrire_unitaire."""
-    import ast
-    from pathlib import Path
-    import app
-    source = (Path(app.__file__).resolve().parent / "routers" / "api_v1.py").read_text(encoding="utf-8")
-    constantes, dynamiques = set(), 0
-    for noeud in ast.walk(ast.parse(source)):
-        if isinstance(noeud, ast.Call) and getattr(noeud.func, "id", None) == "_proposer":
-            arg = noeud.args[4]
-            if isinstance(arg, ast.Constant):
-                constantes.add(arg.value)
-            else:
-                dynamiques += 1
-    return constantes, dynamiques
-
-
-def test_chaque_resultat_propose_est_un_resultat_ecrit_du_contrat():
-    constantes, dynamiques = _resultats_proposes()
-    assert "supprime" in constantes   # retrait d'un acces : la relecture repondait 500 avant le correctif
-    assert constantes <= set(r.RESULTATS_ECRITS)
-    # Resultats lus a l'execution : users/assets (cree, modifie, lie) et acces (cree, modifie ; inchange ne propose rien).
-    assert dynamiques == 2
-    assert {"cree", "modifie", "lie"} <= set(r.RESULTATS_ECRITS)
-
+# --- Carte d'une modification de materiel : l'echeance n'est jamais ecrite (integration.upsert_asset) ---
 
 def test_echeance_d_un_materiel_existant_jamais_ecrite_par_une_modification():
     contenu = {"id_externe": "A1", "type": "PC", "marque": "Fictive", "echeance_renouvellement": "2031-01-01"}

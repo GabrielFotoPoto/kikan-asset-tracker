@@ -63,7 +63,7 @@ Sorties (tous les champs sont presents ; ? = peut etre null) :
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
-- ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie|supprime?, reference:str?
+- ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - DemandePosteDetailOut : id:int, libelle_propose:str, statut:en_attente|acceptee|refusee, cree_le:date-time, traite_le:date-time?, code_poste:str?, commentaire:str?
 - DemandePosteOut : id:int, statut:en_attente

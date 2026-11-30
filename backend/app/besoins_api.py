@@ -35,6 +35,7 @@ from .arrivees import Refus, lever, salarie_lie
 from .besoins_regles import refus_statut
 from .confirmation_regles import empreinte_etat
 from .models import Besoin, ExternalLink, User
+from .resultats import CREE, INCHANGE, MODIFIE
 from .scope import Scope
 
 OBJET = "besoin"   # espace des identifiants externes des besoins (external_links.objet)
@@ -90,7 +91,7 @@ def _creer_besoin(session: Session, systeme: str, scope: Scope, item: dict, *, a
         proprietaire = session.get(User, existant.user_id) if existant else None
         if proprietaire is None or not scope.allows(proprietaire.entite_id):
             raise Refus(409, ID_EXTERNE_PRIS)
-        return {"resultat": "inchange", "id": existant.id, "statut": existant.statut,
+        return {"resultat": INCHANGE, "id": existant.id, "statut": existant.statut,
                 "date_souhaitee": existant.date_souhaitee, "entite_id": proprietaire.entite_id}
     user = salarie_lie(session, systeme, scope, item["salarie_id_externe"])
     try:
@@ -101,7 +102,7 @@ def _creer_besoin(session: Session, systeme: str, scope: Scope, item: dict, *, a
         raise Refus(422, str(exc)) from exc
     session.add(ExternalLink(systeme=systeme, objet=OBJET, kikan_id=besoin.id, externe_id=item["id_externe"]))
     session.flush()
-    return {"resultat": "cree", "id": besoin.id, "statut": besoin.statut, "date_souhaitee": besoin.date_souhaitee,
+    return {"resultat": CREE, "id": besoin.id, "statut": besoin.statut, "date_souhaitee": besoin.date_souhaitee,
             "entite_id": user.entite_id, "etat": etat_creation(user)}
 
 
@@ -114,5 +115,5 @@ def changer_statut(session: Session, scope: Scope, besoin_id: int, statut: str, 
     precedent = besoin.statut
     besoins_service.changer_statut(session, besoin, statut, acteur)
     session.flush()
-    return {"resultat": "modifie", "id": besoin.id, "statut": statut, "statut_precedent": precedent, "entite_id": user.entite_id,
+    return {"resultat": MODIFIE, "id": besoin.id, "statut": statut, "statut_precedent": precedent, "entite_id": user.entite_id,
             "etat": etat}

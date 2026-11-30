@@ -24,6 +24,8 @@ refuse ou retire (acces false) et le retrait restent permis, un depart se termin
 d'un historique (routers/import_data.py) ne passe pas par ces regles : un salarie deja sorti peut y arriver avec ses acces,
 et la revue des acces signale alors l'anomalie.
 """
+from .resultats import CREE, INCHANGE, MODIFIE
+
 PROFIL_OUTIL = "outil"
 # Attribuer, modifier ou retirer un acces est un geste du RH ou de l'informatique, comme a l'ecran Acces : dans l'interface,
 # ou par un assistant dont la personne valide la carte. Un jeton outil ne fait ni l'un ni l'autre (un acces ouvre un systeme
@@ -52,5 +54,5 @@ def refus_etat(statut: str | None, accorde: bool) -> tuple[int, str] | None:
 def resultat_attribution(actuel: tuple[bool, str | None] | None, accorde: bool, note: str | None) -> str:
     """cree (aucune ligne pour cette application), inchange (meme acces, meme note : rien n'est ecrit) ou modifie."""
     if actuel is None:
-        return "cree"
-    return "inchange" if actuel == (accorde, note) else "modifie"
+        return CREE
+    return INCHANGE if actuel == (accorde, note) else MODIFIE

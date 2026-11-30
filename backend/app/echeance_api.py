@@ -29,6 +29,7 @@ from .arrivees import Refus, lever
 from .confirmation_regles import empreinte_etat
 from .docname import jour_local
 from .echeance_regles import DONNEE_INVALIDE, refus_report
+from .resultats import MODIFIE
 from .scope import Scope
 
 
@@ -50,5 +51,5 @@ def reporter(session: Session, systeme: str, scope: Scope, ext: str, item: dict,
                                            par=acteur)
     except Refus as exc:   # donnee invalide : 400 a l'ecran, 422 dans le contrat /v1 (meme message)
         raise (Refus(422, exc.message) if exc.code == DONNEE_INVALIDE else exc) from exc
-    return {"resultat": "modifie", "id": report.asset.id, "entite_id": report.asset.entite_id,
+    return {"resultat": MODIFIE, "id": report.asset.id, "entite_id": report.asset.entite_id,
             "echeance_precedente": report.ancienne, "echeance": report.nouvelle, "etat": empreinte_etat(report.situation)}

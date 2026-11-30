@@ -34,7 +34,7 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (acces_api, arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, echeance_api,
+from . import (acces_api, arrivees, besoins_api, besoins_service, depart_api, confirmation_regles as regles, echeance_api, resultats,
                integration, mailer, postes, remise_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
@@ -365,8 +365,10 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
     if etat_attendu is not None:
         contenu = {**contenu, ETAT_ATTENDU: etat_attendu}
     cible = regles.cible_de(genre, contenu)
+    if resultat_simule not in regles.RESULTATS_ECRITS:   # jamais une confirmation que le contrat ne saurait relire
+        raise ValueError(f"resultat hors du contrat /v1 : {resultat_simule}")
     operation = regles.operation_de(genre, resultat_simule)
-    objet_id = None if resultat_simule == "cree" else objet_id
+    objet_id = None if resultat_simule == resultats.CREE else objet_id
     # Verrou du compte : le plafond est compte sans course entre deux simulations simultanees, et une revocation concurrente
     # passe avant ou apres, jamais au milieu.
     account = session.exec(select(Account).where(Account.id == account.id).with_for_update()
@@ -600,7 +602,8 @@ def vue_assistant(session: Session, conf_id: str, token: ApiToken, delegation: A
     _a_jour(session, conf)
     validee = conf.statut == "validee"
     return {"id": conf.id, "operation": conf.operation, "statut": conf.statut, "motif": conf.motif, "expire_le": conf.expire_le,
-            "resultat": conf.resultat if validee else None, "reference": conf.reference if validee else None}
+            **(resultats.relu(conf.resultat) if validee else resultats.relu(None)),
+            "reference": conf.reference if validee else None}
 
 
 # --- Clic de la personne ---
@@ -692,7 +695,7 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
-        return {"resultat": "refuse", "id": None}
+        return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
                                        etat_attendu=(conf.contenu or {}).get(ETAT_ATTENDU), etat_reel=resultat.get("etat"))

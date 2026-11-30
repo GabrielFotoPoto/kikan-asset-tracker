@@ -28,6 +28,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from . import resultats
 from .accents import replier
 from .docname import jour_local
 
@@ -91,10 +92,8 @@ CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "depar
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",)}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
-# Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : seuls cree, modifie, lie ou supprime ouvrent une
-# confirmation (inchange n'en propose pas ; un constat, un report, un depart ecrivent "modifie"). Une valeur absente de
-# cette liste ferait repondre 500 a la relecture : backend/tests/test_confirmation_regles.py la tient a jour.
-RESULTATS_ECRITS = ("cree", "modifie", "lie", "supprime")
+# Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : definition unique dans resultats.py (services et contrat).
+RESULTATS_ECRITS = resultats.ECRITS
 
 OPERATIONS = {
     "users.creer": "Création d'un salarié",

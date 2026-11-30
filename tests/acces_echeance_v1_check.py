@@ -165,12 +165,15 @@ def cliquer(conf, compte):
         if conf else (0, None)
 
 
-def relecture(conf, delegation, attendu):
-    """GET /v1/confirmations/{id} par l'assistant qui l'a proposee, apres le clic (500 avant le correctif pour supprime)."""
+def relecture(conf, delegation, effet):
+    """GET /v1/confirmations/{id} par l'assistant qui l'a proposee, apres le clic (500 avant le correctif pour un retrait) :
+    effet dit ce qui a ete ecrit ; resultat garde l'enumeration publiee (null pour un retrait)."""
     s, r = call("GET", f"/v1/confirmations/{conf['id']}", bearer=ASSIST, delegation=delegation) if conf else (0, None)
     r = r if isinstance(r, dict) else {}
-    show(f"relecture /v1 apres validation ({r.get('operation')}) : 200, validee, {attendu}", s == 200
-         and r.get("statut") == "validee" and r.get("resultat") == attendu and bool(r.get("reference")), (s, r))
+    resultat = None if effet == "supprime" else effet
+    show(f"relecture /v1 apres validation ({r.get('operation')}) : 200, validee, effet {effet}, resultat {resultat}",
+         s == 200 and r.get("statut") == "validee" and r.get("effet") == effet and r.get("resultat") == resultat
+         and bool(r.get("reference")), (s, r))
 
 
 def import_acces(lignes_csv):

@@ -159,7 +159,7 @@ def relecture_validee(conf, bearer, delegation, resultat):
     """Non-regression : apres un clic reussi, la relecture repondait 500 si le resultat sortait du modele de reponse."""
     s, r = statut_lu(conf, bearer, delegation)
     show(f"relecture /v1 apres validation ({(conf or {}).get('operation')}) : 200, validee, {resultat}", s == 200
-         and isinstance(r, dict) and r.get("statut") == "validee" and r.get("resultat") == resultat
+         and isinstance(r, dict) and r.get("statut") == "validee" and r.get("resultat") == resultat and r.get("effet") == resultat
          and r.get("reference") is not None, (s, r))
 
 
