@@ -25,6 +25,7 @@ est limite a `limit` elements par groupe ; les totaux disent combien il y en a e
 from sqlmodel import Session, select
 
 from .asset_catalog import fold
+from .lectures_regles import TICKET_SENSIBLE
 from .models import Asset, Role, Ticket, User
 from .scope import Scope
 
@@ -54,7 +55,8 @@ def termes_de(q: str) -> list[str]:
     return termes if sum(len(t) for t in termes) >= MIN_CARACTERES else []
 
 
-def rechercher(session: Session, scope: Scope, role: str, termes: list[str], limit: int) -> dict:
+def rechercher(session: Session, scope: Scope, role: str, termes: list[str], limit: int,
+               *, masquer_tickets_sensibles: bool = False) -> dict:
     """Materiel et salaries de la portee du compte ; tickets pour l'informatique seulement (un autre role n'a pas la cle)."""
     est_it = role == Role.informatique
     if not termes:
@@ -86,8 +88,11 @@ def rechercher(session: Session, scope: Scope, role: str, termes: list[str], lim
         "total_utilisateurs": len(salaries),
     }
     if est_it:
+        tickets = scope.where(select(Ticket).where(Ticket.anonymise_le.is_(None)), Ticket.entite_id)
+        if masquer_tickets_sensibles:
+            tickets = tickets.where(Ticket.niveau_securite.notin_(TICKET_SENSIBLE))
         tickets_rows = _trouver(
-            session.exec(select(Ticket).where(Ticket.anonymise_le == None)).all(),  # noqa: E711
+            session.exec(tickets).all(),
             termes,
             ("reference", "titre"),
             lambda t: f"{t.reference} {t.titre or ''}",

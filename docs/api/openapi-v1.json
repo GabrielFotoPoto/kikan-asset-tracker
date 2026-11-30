@@ -188,6 +188,54 @@
         "title": "AccesOut",
         "type": "object"
       },
+      "ActiviteTicketsOut": {
+        "properties": {
+          "annules": {
+            "title": "Annules",
+            "type": "integer"
+          },
+          "crees": {
+            "title": "Crees",
+            "type": "integer"
+          },
+          "evolution_mensuelle": {
+            "items": {
+              "$ref": "#/components/schemas/EvolutionTicketsOut"
+            },
+            "title": "Evolution Mensuelle",
+            "type": "array"
+          },
+          "fermes": {
+            "title": "Fermes",
+            "type": "integer"
+          },
+          "par_canal": {
+            "items": {
+              "$ref": "#/components/schemas/CanalTotalOut"
+            },
+            "title": "Par Canal",
+            "type": "array"
+          },
+          "resolus": {
+            "title": "Resolus",
+            "type": "integer"
+          },
+          "stock_ouvert": {
+            "$ref": "#/components/schemas/StockTicketsOut"
+          }
+        },
+        "required": [
+          "crees",
+          "resolus",
+          "fermes",
+          "annules",
+          "stock_ouvert",
+          "evolution_mensuelle",
+          "par_canal"
+        ],
+        "title": "ActiviteTicketsOut",
+        "type": "object"
+      },
       "ApplicationEcriteOut": {
         "properties": {
           "actif": {
@@ -1062,6 +1110,17 @@
         "title": "AssetPut",
         "type": "object"
       },
+      "AssetStatus": {
+        "enum": [
+          "stock",
+          "affecte",
+          "rendu",
+          "reforme",
+          "non_restitue"
+        ],
+        "title": "AssetStatus",
+        "type": "string"
+      },
       "BesoinCreationIn": {
         "additionalProperties": false,
         "properties": {
@@ -1485,6 +1544,159 @@
           "icone"
         ],
         "title": "BrandingOut",
+        "type": "object"
+      },
+      "BudgetAnneeOut": {
+        "properties": {
+          "annee": {
+            "title": "Annee",
+            "type": "integer"
+          },
+          "montant": {
+            "title": "Montant",
+            "type": "number"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "integer"
+          },
+          "sans_estimation": {
+            "title": "Sans Estimation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nombre",
+          "montant",
+          "sans_estimation",
+          "annee"
+        ],
+        "title": "BudgetAnneeOut",
+        "type": "object"
+      },
+      "BudgetEntiteOut": {
+        "properties": {
+          "entite": {
+            "title": "Entite",
+            "type": "string"
+          },
+          "montant": {
+            "title": "Montant",
+            "type": "number"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "integer"
+          },
+          "sans_estimation": {
+            "title": "Sans Estimation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nombre",
+          "montant",
+          "sans_estimation",
+          "entite"
+        ],
+        "title": "BudgetEntiteOut",
+        "type": "object"
+      },
+      "BudgetMoisOut": {
+        "properties": {
+          "mois": {
+            "title": "Mois",
+            "type": "string"
+          },
+          "montant": {
+            "title": "Montant",
+            "type": "number"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "integer"
+          },
+          "sans_estimation": {
+            "title": "Sans Estimation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nombre",
+          "montant",
+          "sans_estimation",
+          "mois"
+        ],
+        "title": "BudgetMoisOut",
+        "type": "object"
+      },
+      "BudgetOut": {
+        "properties": {
+          "montant": {
+            "title": "Montant",
+            "type": "number"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "integer"
+          },
+          "sans_estimation": {
+            "title": "Sans Estimation",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nombre",
+          "montant",
+          "sans_estimation"
+        ],
+        "title": "BudgetOut",
+        "type": "object"
+      },
+      "BudgetTypeOut": {
+        "properties": {
+          "montant": {
+            "title": "Montant",
+            "type": "number"
+          },
+          "nombre": {
+            "title": "Nombre",
+            "type": "integer"
+          },
+          "sans_estimation": {
+            "title": "Sans Estimation",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nombre",
+          "montant",
+          "sans_estimation",
+          "type"
+        ],
+        "title": "BudgetTypeOut",
+        "type": "object"
+      },
+      "CanalTotalOut": {
+        "properties": {
+          "canal": {
+            "title": "Canal",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "canal"
+        ],
+        "title": "CanalTotalOut",
         "type": "object"
       },
       "CatalogueGroupeOut": {
@@ -1961,6 +2173,49 @@
           "cree_le"
         ],
         "title": "CommentaireOut",
+        "type": "object"
+      },
+      "CompteursTicketsOut": {
+        "properties": {
+          "en_attente": {
+            "title": "En Attente",
+            "type": "integer"
+          },
+          "en_cours": {
+            "title": "En Cours",
+            "type": "integer"
+          },
+          "hors_delai": {
+            "title": "Hors Delai",
+            "type": "integer"
+          },
+          "nouveaux": {
+            "title": "Nouveaux",
+            "type": "integer"
+          },
+          "ouverts": {
+            "title": "Ouverts",
+            "type": "integer"
+          },
+          "resolus": {
+            "title": "Resolus",
+            "type": "integer"
+          },
+          "securite_a_qualifier": {
+            "title": "Securite A Qualifier",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nouveaux",
+          "en_cours",
+          "en_attente",
+          "resolus",
+          "ouverts",
+          "securite_a_qualifier",
+          "hors_delai"
+        ],
+        "title": "CompteursTicketsOut",
         "type": "object"
       },
       "ConfirmationProposeeOut": {
@@ -2559,6 +2814,43 @@
         "title": "CoutRemplacementSupprimeOut",
         "type": "object"
       },
+      "DelaisTicketsOut": {
+        "properties": {
+          "echantillon": {
+            "title": "Echantillon",
+            "type": "integer"
+          },
+          "mediane": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediane"
+          },
+          "moyenne": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moyenne"
+          }
+        },
+        "required": [
+          "mediane",
+          "moyenne",
+          "echantillon"
+        ],
+        "title": "DelaisTicketsOut",
+        "type": "object"
+      },
       "DemandePosteDetailOut": {
         "properties": {
           "code_poste": {
@@ -2760,6 +3052,75 @@
         "title": "DepartOut",
         "type": "object"
       },
+      "DetentionOut": {
+        "properties": {
+          "entite": {
+            "title": "Entite",
+            "type": "string"
+          },
+          "identifiant_interne": {
+            "title": "Identifiant Interne",
+            "type": "string"
+          },
+          "marque": {
+            "title": "Marque",
+            "type": "string"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "numero_serie": {
+            "title": "Numero Serie",
+            "type": "string"
+          },
+          "prenom": {
+            "title": "Prenom",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entite",
+          "nom",
+          "prenom",
+          "type",
+          "marque",
+          "modele",
+          "numero_serie",
+          "identifiant_interne"
+        ],
+        "title": "DetentionOut",
+        "type": "object"
+      },
+      "DetentionsOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DetentionOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "rows"
+        ],
+        "title": "DetentionsOut",
+        "type": "object"
+      },
       "ElementReferentiel": {
         "properties": {
           "alias": {
@@ -2795,6 +3156,66 @@
           "gammes"
         ],
         "title": "ElementReferentiel",
+        "type": "object"
+      },
+      "EmployeeStatus": {
+        "enum": [
+          "prevu",
+          "actif",
+          "en_depart",
+          "sorti"
+        ],
+        "title": "EmployeeStatus",
+        "type": "string"
+      },
+      "EntiteOut": {
+        "properties": {
+          "entite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite"
+          },
+          "entite_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Id"
+          }
+        },
+        "required": [
+          "entite_id",
+          "entite"
+        ],
+        "title": "EntiteOut",
+        "type": "object"
+      },
+      "EntiteTotalOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "entite": {
+            "title": "Entite",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "entite"
+        ],
+        "title": "EntiteTotalOut",
         "type": "object"
       },
       "Erreur": {
@@ -2915,6 +3336,338 @@
           "detail"
         ],
         "title": "EtapeParcoursOut",
+        "type": "object"
+      },
+      "EvolutionTicketsOut": {
+        "properties": {
+          "crees": {
+            "title": "Crees",
+            "type": "integer"
+          },
+          "mois": {
+            "title": "Mois",
+            "type": "string"
+          },
+          "resolus": {
+            "title": "Resolus",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mois",
+          "crees",
+          "resolus"
+        ],
+        "title": "EvolutionTicketsOut",
+        "type": "object"
+      },
+      "FiabiliteParcOut": {
+        "properties": {
+          "par_nature": {
+            "items": {
+              "$ref": "#/components/schemas/NatureTotalOut"
+            },
+            "title": "Par Nature",
+            "type": "array"
+          },
+          "top_materiels": {
+            "items": {
+              "$ref": "#/components/schemas/ModeleFiabiliteOut"
+            },
+            "title": "Top Materiels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "par_nature",
+          "top_materiels"
+        ],
+        "title": "FiabiliteParcOut",
+        "type": "object"
+      },
+      "FicheMaterielOut": {
+        "properties": {
+          "date_achat": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Achat"
+          },
+          "echeance_renouvellement": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance Renouvellement"
+          },
+          "entite_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Id"
+          },
+          "fin_garantie": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fin Garantie"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "marque": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marque"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "statut": {
+            "$ref": "#/components/schemas/AssetStatus"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "marque",
+          "modele",
+          "numero_serie",
+          "identifiant_interne",
+          "statut",
+          "entite_id"
+        ],
+        "title": "FicheMaterielOut",
+        "type": "object"
+      },
+      "FiltreEntiteOut": {
+        "properties": {
+          "entite_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Id"
+          }
+        },
+        "required": [
+          "entite_id"
+        ],
+        "title": "FiltreEntiteOut",
+        "type": "object"
+      },
+      "FiltresStatsOut": {
+        "properties": {
+          "au": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Au"
+          },
+          "du": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Du"
+          },
+          "entite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite"
+          },
+          "entite_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Id"
+          }
+        },
+        "required": [
+          "entite_id",
+          "entite",
+          "du",
+          "au"
+        ],
+        "title": "FiltresStatsOut",
+        "type": "object"
+      },
+      "FiltresStatsTicketsOut": {
+        "properties": {
+          "au": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Au"
+          },
+          "criticite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criticite"
+          },
+          "du": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Du"
+          },
+          "entite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite"
+          },
+          "entite_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Id"
+          },
+          "nature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nature"
+          }
+        },
+        "required": [
+          "entite_id",
+          "entite",
+          "du",
+          "au",
+          "nature",
+          "criticite"
+        ],
+        "title": "FiltresStatsTicketsOut",
         "type": "object"
       },
       "FusionMarquesIn": {
@@ -3444,6 +4197,83 @@
         "title": "MaterielDetenuOut",
         "type": "object"
       },
+      "MaterielRechercheOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "marque": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marque"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "statut": {
+            "$ref": "#/components/schemas/AssetStatus"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "marque",
+          "modele",
+          "numero_serie",
+          "identifiant_interne",
+          "statut"
+        ],
+        "title": "MaterielRechercheOut",
+        "type": "object"
+      },
       "MaterielRemiseOut": {
         "properties": {
           "etat": {
@@ -3607,6 +4437,51 @@
         "title": "MeOut",
         "type": "object"
       },
+      "ModeleFiabiliteOut": {
+        "properties": {
+          "incidents": {
+            "title": "Incidents",
+            "type": "integer"
+          },
+          "marque": {
+            "title": "Marque",
+            "type": "string"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "parc": {
+            "title": "Parc",
+            "type": "integer"
+          },
+          "taux_pourcent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taux Pourcent"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "marque",
+          "modele",
+          "incidents",
+          "parc",
+          "taux_pourcent"
+        ],
+        "title": "ModeleFiabiliteOut",
+        "type": "object"
+      },
       "ModelePdfEcritOut": {
         "properties": {
           "confirmation": {
@@ -3737,6 +4612,93 @@
           "inclure_acces"
         ],
         "title": "ModelePdfOut",
+        "type": "object"
+      },
+      "ModeleTotalOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "marque": {
+            "title": "Marque",
+            "type": "string"
+          },
+          "modele": {
+            "title": "Modele",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "type",
+          "marque",
+          "modele"
+        ],
+        "title": "ModeleTotalOut",
+        "type": "object"
+      },
+      "MouvementsMoisOut": {
+        "properties": {
+          "achetes": {
+            "title": "Achetes",
+            "type": "integer"
+          },
+          "mois": {
+            "title": "Mois",
+            "type": "string"
+          },
+          "remis": {
+            "title": "Remis",
+            "type": "integer"
+          },
+          "restitues": {
+            "title": "Restitues",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "remis",
+          "restitues",
+          "achetes",
+          "mois"
+        ],
+        "title": "MouvementsMoisOut",
+        "type": "object"
+      },
+      "MouvementsOut": {
+        "properties": {
+          "achetes": {
+            "title": "Achetes",
+            "type": "integer"
+          },
+          "par_mois": {
+            "items": {
+              "$ref": "#/components/schemas/MouvementsMoisOut"
+            },
+            "title": "Par Mois",
+            "type": "array"
+          },
+          "remis": {
+            "title": "Remis",
+            "type": "integer"
+          },
+          "restitues": {
+            "title": "Restitues",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "remis",
+          "restitues",
+          "achetes",
+          "par_mois"
+        ],
+        "title": "MouvementsOut",
         "type": "object"
       },
       "NatureCreationIn": {
@@ -3919,6 +4881,29 @@
           "signale_securite"
         ],
         "title": "NatureOut",
+        "type": "object"
+      },
+      "NatureTotalOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "code",
+          "libelle"
+        ],
+        "title": "NatureTotalOut",
         "type": "object"
       },
       "NonRestitutionIn": {
@@ -4326,6 +5311,26 @@
           "journal"
         ],
         "title": "ParcoursDepartOut",
+        "type": "object"
+      },
+      "PeriodeOut": {
+        "properties": {
+          "au": {
+            "format": "date",
+            "title": "Au",
+            "type": "string"
+          },
+          "du": {
+            "format": "date",
+            "title": "Du",
+            "type": "string"
+          }
+        },
+        "required": [
+          "du",
+          "au"
+        ],
+        "title": "PeriodeOut",
         "type": "object"
       },
       "PieceJointeOut": {
@@ -4997,6 +6002,68 @@
         "title": "PostesDemandesListeOut",
         "type": "object"
       },
+      "PrevisionsOut": {
+        "properties": {
+          "devise": {
+            "const": "EUR",
+            "title": "Devise",
+            "type": "string"
+          },
+          "en_retard": {
+            "$ref": "#/components/schemas/BudgetOut"
+          },
+          "filtres": {
+            "$ref": "#/components/schemas/EntiteOut"
+          },
+          "par_annee": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetAnneeOut"
+            },
+            "title": "Par Annee",
+            "type": "array"
+          },
+          "par_entite": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetEntiteOut"
+            },
+            "title": "Par Entite",
+            "type": "array"
+          },
+          "par_mois": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetMoisOut"
+            },
+            "title": "Par Mois",
+            "type": "array"
+          },
+          "par_type": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetTypeOut"
+            },
+            "title": "Par Type",
+            "type": "array"
+          },
+          "periode": {
+            "$ref": "#/components/schemas/PeriodeOut"
+          },
+          "total": {
+            "$ref": "#/components/schemas/BudgetOut"
+          }
+        },
+        "required": [
+          "filtres",
+          "periode",
+          "devise",
+          "total",
+          "en_retard",
+          "par_mois",
+          "par_annee",
+          "par_type",
+          "par_entite"
+        ],
+        "title": "PrevisionsOut",
+        "type": "object"
+      },
       "ProchaineActionOut": {
         "properties": {
           "etape": {
@@ -5023,6 +6090,108 @@
           "texte"
         ],
         "title": "ProchaineActionOut",
+        "type": "object"
+      },
+      "ReactiviteTicketsOut": {
+        "properties": {
+          "mtta_heures": {
+            "$ref": "#/components/schemas/DelaisTicketsOut"
+          },
+          "mttr_heures": {
+            "$ref": "#/components/schemas/DelaisTicketsOut"
+          },
+          "reouvertures": {
+            "$ref": "#/components/schemas/ReouverturesTicketsOut"
+          }
+        },
+        "required": [
+          "mtta_heures",
+          "mttr_heures",
+          "reouvertures"
+        ],
+        "title": "ReactiviteTicketsOut",
+        "type": "object"
+      },
+      "RechercheV1In": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "q": {
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "title": "RechercheV1In",
+        "type": "object"
+      },
+      "RechercheV1Out": {
+        "properties": {
+          "materiel": {
+            "items": {
+              "$ref": "#/components/schemas/MaterielRechercheOut"
+            },
+            "title": "Materiel",
+            "type": "array"
+          },
+          "tickets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TicketRechercheOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tickets"
+          },
+          "total_materiel": {
+            "title": "Total Materiel",
+            "type": "integer"
+          },
+          "total_tickets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tickets"
+          },
+          "total_utilisateurs": {
+            "title": "Total Utilisateurs",
+            "type": "integer"
+          },
+          "utilisateurs": {
+            "items": {
+              "$ref": "#/components/schemas/SalarieRechercheOut"
+            },
+            "title": "Utilisateurs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "materiel",
+          "utilisateurs",
+          "total_materiel",
+          "total_utilisateurs"
+        ],
+        "title": "RechercheV1Out",
         "type": "object"
       },
       "ReferentielOut": {
@@ -5332,6 +6501,178 @@
         "title": "RemiseOut",
         "type": "object"
       },
+      "RenouvellementOut": {
+        "properties": {
+          "echeance": {
+            "format": "date",
+            "title": "Echeance",
+            "type": "string"
+          },
+          "entite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "identifiant_interne": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne"
+          },
+          "jours": {
+            "title": "Jours",
+            "type": "integer"
+          },
+          "marque": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marque"
+          },
+          "modele": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modele"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "situation": {
+            "enum": [
+              "en_retard",
+              "ce_mois",
+              "a_venir"
+            ],
+            "title": "Situation",
+            "type": "string"
+          },
+          "statut": {
+            "$ref": "#/components/schemas/AssetStatus"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "marque",
+          "modele",
+          "numero_serie",
+          "identifiant_interne",
+          "statut",
+          "entite",
+          "echeance",
+          "jours",
+          "situation"
+        ],
+        "title": "RenouvellementOut",
+        "type": "object"
+      },
+      "RenouvellementsOut": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "filtres": {
+            "$ref": "#/components/schemas/FiltreEntiteOut"
+          },
+          "horizon_mois": {
+            "title": "Horizon Mois",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RenouvellementOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "totaux": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Totaux",
+            "type": "object"
+          }
+        },
+        "required": [
+          "date",
+          "horizon_mois",
+          "filtres",
+          "totaux",
+          "items"
+        ],
+        "title": "RenouvellementsOut",
+        "type": "object"
+      },
+      "ReouverturesTicketsOut": {
+        "properties": {
+          "taux_pourcent": {
+            "title": "Taux Pourcent",
+            "type": "number"
+          },
+          "tickets_reouverts": {
+            "title": "Tickets Reouverts",
+            "type": "integer"
+          },
+          "tickets_resolus": {
+            "title": "Tickets Resolus",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tickets_reouverts",
+          "tickets_resolus",
+          "taux_pourcent"
+        ],
+        "title": "ReouverturesTicketsOut",
+        "type": "object"
+      },
       "ReportEcheanceIn": {
         "additionalProperties": false,
         "properties": {
@@ -5505,6 +6846,31 @@
         "title": "ResultatElement",
         "type": "object"
       },
+      "RetourStockOut": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "integer"
+          },
+          "retour_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retour Le"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "RetourStockOut",
+        "type": "object"
+      },
       "RetraitAccesOut": {
         "properties": {
           "acces": {
@@ -5563,6 +6929,264 @@
           "acces"
         ],
         "title": "RetraitAccesOut",
+        "type": "object"
+      },
+      "SalarieRechercheOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "prenom": {
+            "title": "Prenom",
+            "type": "string"
+          },
+          "statut": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          }
+        },
+        "required": [
+          "id",
+          "nom",
+          "prenom",
+          "statut"
+        ],
+        "title": "SalarieRechercheOut",
+        "type": "object"
+      },
+      "SecuriteTicketsOut": {
+        "properties": {
+          "classes_sans_suite": {
+            "title": "Classes Sans Suite",
+            "type": "integer"
+          },
+          "escalades_incident": {
+            "title": "Escalades Incident",
+            "type": "integer"
+          },
+          "par_origine": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Par Origine",
+            "type": "object"
+          },
+          "par_sous_categorie": {
+            "items": {
+              "$ref": "#/components/schemas/SousCategorieTotalOut"
+            },
+            "title": "Par Sous Categorie",
+            "type": "array"
+          },
+          "qualification_moyenne_heures": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualification Moyenne Heures"
+          },
+          "retrogradations": {
+            "title": "Retrogradations",
+            "type": "integer"
+          },
+          "signales_total": {
+            "title": "Signales Total",
+            "type": "integer"
+          },
+          "taux_sans_suite_pourcent": {
+            "title": "Taux Sans Suite Pourcent",
+            "type": "number"
+          },
+          "violations_potentielles": {
+            "title": "Violations Potentielles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "signales_total",
+          "par_origine",
+          "escalades_incident",
+          "classes_sans_suite",
+          "taux_sans_suite_pourcent",
+          "retrogradations",
+          "par_sous_categorie",
+          "qualification_moyenne_heures",
+          "violations_potentielles"
+        ],
+        "title": "SecuriteTicketsOut",
+        "type": "object"
+      },
+      "ServiceTotalOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "service"
+        ],
+        "title": "ServiceTotalOut",
+        "type": "object"
+      },
+      "SousCategorieTotalOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "sous_categorie": {
+            "title": "Sous Categorie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "sous_categorie"
+        ],
+        "title": "SousCategorieTotalOut",
+        "type": "object"
+      },
+      "StatistiquesParcOut": {
+        "properties": {
+          "actifs_par_statut": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Actifs Par Statut",
+            "type": "object"
+          },
+          "actifs_total": {
+            "title": "Actifs Total",
+            "type": "integer"
+          },
+          "age_moyen_annees": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Moyen Annees"
+          },
+          "besoins_a_traiter": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Besoins A Traiter"
+          },
+          "filtres": {
+            "$ref": "#/components/schemas/FiltresStatsOut"
+          },
+          "mouvements": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MouvementsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "par_entite": {
+            "items": {
+              "$ref": "#/components/schemas/EntiteTotalOut"
+            },
+            "title": "Par Entite",
+            "type": "array"
+          },
+          "par_service": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ServiceTotalOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Par Service"
+          },
+          "renouvellements": {
+            "$ref": "#/components/schemas/TotalPeriodeOut"
+          },
+          "renouvellements_12m": {
+            "$ref": "#/components/schemas/TotalOut"
+          },
+          "taux_equipement": {
+            "$ref": "#/components/schemas/TauxEquipementOut"
+          },
+          "top_modeles": {
+            "items": {
+              "$ref": "#/components/schemas/ModeleTotalOut"
+            },
+            "title": "Top Modeles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filtres",
+          "besoins_a_traiter",
+          "actifs_total",
+          "actifs_par_statut",
+          "top_modeles",
+          "par_entite",
+          "renouvellements_12m",
+          "renouvellements",
+          "age_moyen_annees",
+          "taux_equipement"
+        ],
+        "title": "StatistiquesParcOut",
+        "type": "object"
+      },
+      "StatistiquesTicketsOut": {
+        "properties": {
+          "activite": {
+            "$ref": "#/components/schemas/ActiviteTicketsOut"
+          },
+          "fiabilite_parc": {
+            "$ref": "#/components/schemas/FiabiliteParcOut"
+          },
+          "filtres": {
+            "$ref": "#/components/schemas/FiltresStatsTicketsOut"
+          },
+          "reactivite": {
+            "$ref": "#/components/schemas/ReactiviteTicketsOut"
+          },
+          "securite": {
+            "$ref": "#/components/schemas/SecuriteTicketsOut"
+          }
+        },
+        "required": [
+          "filtres",
+          "activite",
+          "reactivite",
+          "fiabilite_parc",
+          "securite"
+        ],
+        "title": "StatistiquesTicketsOut",
         "type": "object"
       },
       "StatutBesoinIn": {
@@ -5645,6 +7269,35 @@
         "title": "StatutBesoinOut",
         "type": "object"
       },
+      "StockTicketsOut": {
+        "properties": {
+          "par_anciennete": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Par Anciennete",
+            "type": "object"
+          },
+          "par_criticite": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Par Criticite",
+            "type": "object"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "par_criticite",
+          "par_anciennete"
+        ],
+        "title": "StockTicketsOut",
+        "type": "object"
+      },
       "SuppressionImageOut": {
         "properties": {
           "confirmation": {
@@ -5671,6 +7324,29 @@
           "resultat"
         ],
         "title": "SuppressionImageOut",
+        "type": "object"
+      },
+      "TauxEquipementOut": {
+        "properties": {
+          "equipes": {
+            "title": "Equipes",
+            "type": "integer"
+          },
+          "pourcentage": {
+            "title": "Pourcentage",
+            "type": "integer"
+          },
+          "salaries_actifs": {
+            "title": "Salaries Actifs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "salaries_actifs",
+          "equipes",
+          "pourcentage"
+        ],
+        "title": "TauxEquipementOut",
         "type": "object"
       },
       "TicketCommentIn": {
@@ -6218,6 +7894,51 @@
         "title": "TicketPut",
         "type": "object"
       },
+      "TicketRechercheOut": {
+        "properties": {
+          "criticite": {
+            "title": "Criticite",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "niveau_securite": {
+            "title": "Niveau Securite",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "statut": {
+            "title": "Statut",
+            "type": "string"
+          },
+          "titre": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Titre"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "titre",
+          "statut",
+          "criticite",
+          "niveau_securite"
+        ],
+        "title": "TicketRechercheOut",
+        "type": "object"
+      },
       "TicketStatutIn": {
         "additionalProperties": false,
         "properties": {
@@ -6232,6 +7953,44 @@
           "statut"
         ],
         "title": "TicketStatutIn",
+        "type": "object"
+      },
+      "TotalOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "TotalOut",
+        "type": "object"
+      },
+      "TotalPeriodeOut": {
+        "properties": {
+          "au": {
+            "format": "date",
+            "title": "Au",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "du": {
+            "format": "date",
+            "title": "Du",
+            "type": "string"
+          }
+        },
+        "required": [
+          "du",
+          "au",
+          "count"
+        ],
+        "title": "TotalPeriodeOut",
         "type": "object"
       },
       "UserBatch": {
@@ -6803,7 +8562,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10202,6 +11961,249 @@
           "api-v1"
         ],
         "x-kikan-droit": "assets_lecture"
+      }
+    },
+    "/v1/materiel/retours-stock": {
+      "get": {
+        "description": "Date du dernier retour visible pour les assistants informatique et RH.",
+        "operationId": "retours_stock_v1_v1_materiel_retours_stock_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RetourStockOut"
+                  },
+                  "title": "Response Retours Stock V1 V1 Materiel Retours Stock Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les materiels en stock apres restitution",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "retours_stock_lecture"
+      }
+    },
+    "/v1/materiel/{asset_id}": {
+      "get": {
+        "description": "Identifiant Kikan du materiel. Dates pour les assistants informatique et RH.",
+        "operationId": "fiche_materiel_v1_v1_materiel__asset_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Asset Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FicheMaterielOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire une fiche materiel et tracer la lecture",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "fiche_materiel_lecture"
       }
     },
     "/v1/me": {
@@ -14909,6 +16911,432 @@
         "x-kikan-droit": "parametrage_ecriture"
       }
     },
+    "/v1/previsions": {
+      "get": {
+        "operationId": "previsions_v1_v1_previsions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entite_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entite Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "du",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Du"
+            }
+          },
+          {
+            "in": "query",
+            "name": "au",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Au"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrevisionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les previsions budgetaires agregees de renouvellement",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "previsions_lecture"
+      }
+    },
+    "/v1/rapports/detentions": {
+      "get": {
+        "description": "Noms des detenteurs et identification du materiel. Les deux doivent etre dans le perimetre.",
+        "operationId": "detentions_v1_v1_rapports_detentions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entite_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entite Id"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetentionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire le rapport de detention du materiel et tracer la lecture",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "detentions_lecture"
+      }
+    },
+    "/v1/recherche": {
+      "post": {
+        "description": "Lecture sans confirmation. Le terme q est dans le corps. Tickets non sensibles avec tickets_lecture.",
+        "operationId": "rechercher_v1_v1_recherche_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RechercheV1In"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RechercheV1Out"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rechercher dans le materiel, les salaries et les tickets du perimetre",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "recherche_lecture"
+      }
+    },
     "/v1/referentiels/postes/demandes": {
       "post": {
         "operationId": "demander_poste_v1_referentiels_postes_demandes_post",
@@ -16092,6 +18520,530 @@
         "x-kikan-droit": "remises_ecriture"
       }
     },
+    "/v1/renouvellements": {
+      "get": {
+        "description": "Informatique. Echeances depassees ou dans l'horizon en mois, sans historique de report ni detenteur.",
+        "operationId": "renouvellements_v1_v1_renouvellements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "horizon_mois",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "maximum": 24,
+              "minimum": 0,
+              "title": "Horizon Mois",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entite_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entite Id"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenouvellementsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les materiels a renouveler",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "renouvellements_lecture"
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "description": "Agregats uniquement. Repartition par service visible pour les assistants informatique et RH.",
+        "operationId": "stats_parc_v1_v1_stats_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entite_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entite Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "du",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Du"
+            }
+          },
+          {
+            "in": "query",
+            "name": "au",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Au"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatistiquesParcOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les statistiques agregees du parc",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "stats_parc_lecture"
+      }
+    },
+    "/v1/stats/tickets": {
+      "get": {
+        "operationId": "stats_tickets_v1_v1_stats_tickets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "entite_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entite Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "du",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Du"
+            }
+          },
+          {
+            "in": "query",
+            "name": "au",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Au"
+            }
+          },
+          {
+            "in": "query",
+            "name": "nature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Nature"
+            }
+          },
+          {
+            "in": "query",
+            "name": "criticite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Criticite"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatistiquesTicketsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les statistiques agregees des tickets",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "stats_tickets_lecture"
+      }
+    },
     "/v1/tickets": {
       "get": {
         "operationId": "list_tickets_v1_tickets_get",
@@ -16290,6 +19242,114 @@
           "api-v1"
         ],
         "x-kikan-droit": "tickets_lecture"
+      }
+    },
+    "/v1/tickets/compteurs": {
+      "get": {
+        "operationId": "compteurs_tickets_v1_v1_tickets_compteurs_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompteursTicketsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Compter les tickets du perimetre par etat",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "compteurs_tickets_lecture"
       }
     },
     "/v1/tickets/natures": {
@@ -17407,6 +20467,159 @@
           "api-v1"
         ],
         "x-kikan-droit": "tickets_ecriture"
+      }
+    },
+    "/v1/tickets/{reference}/pieces-jointes/{pj_id}": {
+      "get": {
+        "description": "Nom de fichier neutre. Les pieces jointes des tickets sensibles sont introuvables par cette route.",
+        "operationId": "lire_piece_jointe_v1_v1_tickets__reference__pieces_jointes__pj_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "title": "Reference",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pj_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Pj Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Piece jointe avec nom de fichier neutre",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Telecharger une piece jointe de ticket et tracer la lecture",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "pieces_jointes_tickets_lecture"
       }
     },
     "/v1/tickets/{reference}/statut": {

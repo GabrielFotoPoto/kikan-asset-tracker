@@ -22,6 +22,8 @@ from contextlib import asynccontextmanager
 
 import anyio.to_thread
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, TimeoutError as PoolTimeoutError
@@ -34,6 +36,7 @@ from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
 from . import reminders, signing
 from .filestore import StorageError, sync_pending
+from .lectures_regles import RECHERCHE_V1
 from .routers import (
     apropos,
     applications,
@@ -78,7 +81,7 @@ from .routers import (
 log = logging.getLogger("kikan.main")
 
 # Recherches envoyees en POST pour garder le terme hors de l'adresse : des lectures, absentes du journal d'audit comme un GET.
-LECTURES_PAR_POST = revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST
+LECTURES_PAR_POST = revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST | {RECHERCHE_V1}
 
 
 def _sync_storage_in_background() -> None:
@@ -128,6 +131,16 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Kikan-Request"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_handler(request: Request, exc: RequestValidationError):
+    if getattr(request.scope.get("route"), "path", None) == RECHERCHE_V1:
+        # Le contenu d'une recherche invalide peut aussi être nominatif.
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": ["body"], "msg": "Recherche invalide", "type": "value_error"},
+        ]})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.exception_handler(StorageError)

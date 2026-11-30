@@ -31,7 +31,14 @@ import {
   libelleDroits,
 } from "./jetons.js";
 
+const DROITS_LECTURES = [
+  "fiche_materiel_lecture", "retours_stock_lecture", "renouvellements_lecture", "pieces_jointes_tickets_lecture",
+  "compteurs_tickets_lecture", "stats_parc_lecture", "stats_tickets_lecture", "previsions_lecture",
+  "detentions_lecture", "recherche_lecture",
+];
+
 const DROITS_SERVEUR = [
+  ...DROITS_LECTURES,
   "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
   "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
   "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
@@ -49,7 +56,7 @@ describe("jetons", () => {
 
   it("DROITS_PAR_DEFAUT : lecture des referentiels cochee, droits sensibles non coches", () => {
     assert.ok(DROITS_PAR_DEFAUT.includes("referentiels_lecture"));
-    for (const sensible of ["tickets_lecture", "tickets_interne", "users_ecriture", "arrivees_ecriture", "users_correction",
+    for (const sensible of [...DROITS_LECTURES, "tickets_lecture", "tickets_interne", "users_ecriture", "arrivees_ecriture", "users_correction",
       "besoins_ecriture", "besoins_statut", "depart_ecriture", "remises_lecture", "remises_ecriture", "documents_lecture",
       "applications_lecture", "applications_ecriture",
       "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",

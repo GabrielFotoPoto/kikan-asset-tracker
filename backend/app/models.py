@@ -523,7 +523,7 @@ class ApiToken(SQLModel, table=True):
     mode_strict: bool = False
     # Usage "assistant" (lot 0c) : toute ecriture attend le clic de la personne qui a delegue la conversation (confirmation
     # prouvee cote serveur). Faux pour les jetons d'avant la migration 0034 (usage "outil", aucune rupture) ; passage
-    # outil -> assistant possible, jamais l'inverse. roles_delegants : roles autorises a confier une conversation (rh, informatique).
+    # outil -> assistant possible, jamais l'inverse. roles_delegants : roles autorises a confier une conversation.
     confirmation_requise: bool = False
     roles_delegants: Optional[str] = Field(default=None, max_length=50)
     expire_le: date

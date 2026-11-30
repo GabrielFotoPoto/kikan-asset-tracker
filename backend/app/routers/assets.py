@@ -67,7 +67,7 @@ def retours_stock(session: Session = Depends(get_session), scope: Scope = Depend
         .where(Asset.statut == AssetStatus.stock, AssignmentAsset.date_retour.is_not(None))
         .group_by(Asset.id)
     )
-    stmt = scope.where(stmt, Asset.entite_id)
+    stmt = scope.where(stmt, Asset.entite_id).order_by(Asset.id)
     return [{"asset_id": asset_id, "retour_le": retour.isoformat()} for asset_id, retour in session.exec(stmt).all()]
 
 
@@ -140,7 +140,7 @@ def create_asset(data: AssetBase, session: Session = Depends(get_session), scope
     return obj
 
 
-def _visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
+def visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
     """Hors perimetre, un actif est introuvable (meme 404 qu'un actif inexistant)."""
     obj = session.get(Asset, asset_id)
     if not obj or not scope.allows(obj.entite_id):
@@ -151,7 +151,7 @@ def _visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
 @router.get("/{asset_id}", response_model=AssetLu, response_model_exclude_unset=True)
 def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
               account: Account = Depends(get_current_account)):
-    return actif_lu(_visible_asset(session, scope, asset_id), account)
+    return actif_lu(visible_asset(session, scope, asset_id), account)
 
 
 @router.put("/{asset_id}", response_model=Asset)
@@ -160,7 +160,7 @@ def update_asset(
     session: Session = Depends(get_session), account: Account = Depends(get_current_account),
     scope: Scope = Depends(scope_dep),
 ):
-    obj = _visible_asset(session, scope, asset_id)
+    obj = visible_asset(session, scope, asset_id)
     require_in_scope(scope, data.entite_id)  # ni sortir un actif du perimetre, ni y en introduire un hors perimetre
     _check_asset(session, data, obj.id)
     data.type = canonical_type(session, data.type)
@@ -295,7 +295,7 @@ def delete_assets_batch(
 
 @router.delete("/{asset_id}", status_code=204)
 def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    obj = _visible_asset(session, scope, asset_id)
+    obj = visible_asset(session, scope, asset_id)
     refuse_delete(
         "cet actif",
         {"affectation(s)": count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)},

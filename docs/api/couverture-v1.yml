@@ -30,13 +30,12 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 99
+seuil_a_couvrir: 89
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
   "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
   "1c-tickets-securite": "Dossier et qualification des tickets de securite."
-  "1d-lectures-statistiques-et-recherche": "Lectures complementaires (fiche materiel, retours en stock, renouvellements, piece jointe), statistiques, previsions, rapports, recherche."
   "1e-comptes-jetons-et-entites": "Comptes, roles, comptes du portail, jetons d'API, entites et perimetres."
   "1f-rgpd-audit-et-revues": "Journal d'audit, RGPD (conservation, purges, quarantaine), revues d'acces."
   "1g-import-et-connecteurs": "Import CSV, GLPI, annuaire LDAP, reglages de la connexion Microsoft 365."
@@ -92,7 +91,7 @@ routes:
     v1: "PUT /v1/assets/{id_externe}"
     note: "Création idempotente par id_externe ; le matériel arrive en stock."
   "GET /assets/{asset_id}":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/materiel/{asset_id}"
   "PUT /assets/{asset_id}":
     v1: "PUT /v1/assets/{id_externe}"
     note: "Équivalent partiel : mise à jour d'un matériel lié, sans changement de statut ni écrasement d'une modification manuelle."
@@ -106,7 +105,7 @@ routes:
     a_couvrir: {lot: "1b-suppressions-et-reforme"}
     note: "Risque élevé (réforme en lot, changement de statut) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /assets/retours-stock":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/materiel/retours-stock"
   "GET /assets/catalogue/types":
     v1: "GET /v1/referentiels/{type}"
     note: "Type types-materiel."
@@ -117,7 +116,7 @@ routes:
     v1: "GET /v1/materiel/catalogue/modeles"
     note: "Droit assets_lecture, filtre par le perimetre du jeton et marque facultative (1a)."
   "GET /renouvellements":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/renouvellements"
   "POST /renouvellements/{asset_id}/reporter":
     v1: "POST /v1/assets/{id_externe}/report-echeance"
     note: "Droit assets_ecriture : informatique, jeton assistant sous confirmation humaine ; jeton outil 403. Supprimer l'echeance (aucun renouvellement prevu) reste a l'ecran (0d-5)."
@@ -238,8 +237,8 @@ routes:
   "POST /tickets/{ticket_id}/pieces-jointes":
     v1: "POST /v1/tickets/{reference}/pieces-jointes"
   "GET /tickets/{ticket_id}/pieces-jointes/{pj_id}":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
-    note: "/v1 liste les pièces jointes mais ne permet pas encore de les télécharger."
+    v1: "GET /v1/tickets/{reference}/pieces-jointes/{pj_id}"
+    note: "Téléchargement tracé, nom neutre, ticket sensible exclu."
   "DELETE /tickets/{ticket_id}/pieces-jointes/{pj_id}":
     a_couvrir: {lot: "1b-suppressions-et-reforme"}
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
@@ -252,7 +251,7 @@ routes:
     v1: "PUT /v1/tickets/natures/{nature_id}"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
   "GET /tickets/compteurs":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/tickets/compteurs"
   "GET /tickets/materiel-salarie/{user_id}":
     v1: "GET /v1/users/{id_externe}/materiel-detenu"
     note: "Même donnée (matériel affecté au salarié), droit assets_lecture, dans le périmètre du jeton."
@@ -274,16 +273,16 @@ routes:
 
   # ---- Lecture transverse (stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
   "GET /stats":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/stats"
   "GET /stats/tickets":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/stats/tickets"
   "GET /previsions":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/previsions"
   "GET /reports/holdings":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
+    v1: "GET /v1/rapports/detentions"
   "POST /palette":
-    a_couvrir: {lot: "1d-lectures-statistiques-et-recherche"}
-    note: "Remplace GET /search (terme dans le corps, plus dans l'URL). La recherche transverse est à couvrir ; les pages et actions de la palette sont propres à l'interface."
+    v1: "POST /v1/recherche"
+    note: "Remplace GET /search (terme dans le corps, plus dans l'URL). La recherche transverse est couverte ; les pages et actions de la palette sont propres à l'interface."
 
   # ---- Referentiels et parametrage (parametres.py, dont les routes generees par _register) ----
   "GET /parametres/types":

@@ -33,6 +33,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session, select
 
 from . import confirmation_regles as regles
+from .lectures_regles import DROITS_LECTURES
 from .confirmations import DELEGATION_INVALIDE, delegation_valide
 from .auth import MUTATING
 from .db import get_session
@@ -48,7 +49,7 @@ DROITS = (
     "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-)
+) + tuple(sorted(DROITS_LECTURES))
 RATE_PER_MIN = 300
 MAX_BATCH = 100
 
@@ -124,7 +125,7 @@ def _refuser_ecriture_directe(request: Request) -> None:
     if request.method not in MUTATING:
         return
     cle = (request.method, getattr(request.scope.get("route"), "path", None))
-    if cle in regles.SANS_CONFIRMATION:
+    if cle in regles.SANS_CONFIRMATION or cle in regles.LECTURES_PAR_POST:
         return
     if cle in regles.CONFIRMABLES and regles.est_vrai(request.query_params.get("dry_run")):
         return
