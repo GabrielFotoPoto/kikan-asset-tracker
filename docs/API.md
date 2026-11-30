@@ -71,6 +71,9 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `PUT /v1/users/{id_externe}` | `users_ecriture` | Crée ou lie un salarié, complète ses champs vides |
 | `PATCH /v1/users/{id_externe}` | `users_correction` | Correction explicite : remplace les champs envoyés (voir [Arrivée et correction](#arrivée-et-correction-dun-salarié-contrat-180-lot-0d-1)) |
 | `POST /v1/arrivees` | `arrivees_ecriture` | Arrivée : fiche du salarié et besoins de matériel en une seule opération |
+| `GET /v1/besoins?statut=&salarie_id_externe=&limit=100&offset=0` | `besoins_lecture` | Besoins de matériel du périmètre (voir [Besoins](#besoins-de-matériel-contrat-190-lot-0d-2)) |
+| `POST /v1/besoins` | `besoins_ecriture` | Déclare un besoin pour un salarié du périmètre, idempotent par `id_externe` du besoin |
+| `POST /v1/besoins/{besoin_id}/statut` | `besoins_statut` | Change le statut d'un besoin (`demande`, `en_preparation`, `annule` ; `satisfait` : `409`) |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -91,7 +94,7 @@ Ajoutez `?dry_run=1` à une écriture pour une **simulation** : le résultat ann
 Une brique, ou un assistant, lit les valeurs autorisées **avant d'écrire**, puis envoie le `code` tel quel (`service`, `type`, nature, `entite_code`).
 
 - **Types** : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (contrat 1.2.0). Un autre type répond `404`.
-- **Réponse** : `{"type": "services", "version": "...", "elements": [{"code": "...", "libelle": "...", "alias": []}]}`. Valeurs **actives** seulement. Pour les listes de paramétrage (services, types, catégories), le code est le nom de la valeur ; pour les natures, leur code ; pour les entités, leur code, et **seulement celles du périmètre du jeton** (sous-entités comprises) ; pour les postes, leur code (`[A-Z0-9-]`, 30 caractères au plus). `alias` n'est rempli que pour les postes : autres noms du poste et **anciens codes**.
+- **Réponse** : `{"type": "services", "version": "...", "elements": [{"code": "...", "libelle": "...", "alias": [], "gammes": []}]}`. Valeurs **actives** seulement. Pour les listes de paramétrage (services, types, catégories), le code est le nom de la valeur ; pour les natures, leur code ; pour les entités, leur code, et **seulement celles du périmètre du jeton** (sous-entités comprises) ; pour les postes, leur code (`[A-Z0-9-]`, 30 caractères au plus). `alias` n'est rempli que pour les postes : autres noms du poste et **anciens codes**. `gammes` (contrat 1.9.0) n'est rempli que pour les catégories de besoin : gammes proposées, à envoyer dans le champ `gamme` d'un besoin.
 - **Version et ETag** : `version` est l'empreinte du contenu renvoyé ; elle change à chaque modification de la liste (ajout, renommage, désactivation, ordre) et elle est reprise dans l'en-tête `ETag`. Renvoyez-la dans `If-None-Match` : `304` sans corps tant que la liste n'a pas changé. Une liste revenue à un état antérieur retrouve sa version antérieure. Les réponses restent `Cache-Control: no-store` (pas de cache partagé) : c'est le client qui garde l'ETag.
 - **Codes** : `200`, `304`, `401` sans jeton valide, `403` sans le droit `referentiels_lecture` (contrôlé avant le type et avant l'ETag), `404` type inconnu, `429` débit.
 - **Données** : noms de listes de paramétrage et codes d'entité seulement ; aucune donnée personnelle, aucun identifiant interne, aucun compteur d'usage.
@@ -153,7 +156,7 @@ termine la précédente, même pour deux ouvertures simultanées). Un jeton qui 
 **Appels `/v1` d'un jeton assistant** : chaque requête porte `Authorization: Bearer kik_...` **et** `X-Kikan-Delegation: kdg_...` ;
 sans délégation valide, de ce jeton, `401`. Les **droits effectifs** sont l'intersection des droits du jeton et de ceux du rôle de la
 personne (`rh` : `assets_lecture`, `users_lecture`, `users_ecriture`, `referentiels_lecture`, `postes_demande`,
-`arrivees_ecriture`, `users_correction` ; `informatique` : tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
+`arrivees_ecriture`, `users_correction`, `besoins_lecture`, `besoins_ecriture`, `besoins_statut` ; `informatique` : tous) ; le **périmètre effectif** est l'intersection du périmètre du jeton et de celui de la personne, relus à chaque requête.
 `GET /v1/me` renvoie ces droits et ce périmètre effectifs.
 
 **Identifiants externes propres à la personne.** Un même jeton assistant sert plusieurs personnes du même rôle, aux périmètres
@@ -164,9 +167,17 @@ apprenait qu'il existait. Pour retrouver une fiche existante, l'assistant envoie
 dans le périmètre, résultat `lie` ; hors périmètre, le refus d'unicité au texte neutre (`Matricule déjà utilisé`...), déjà commun à
 tous les jetons. Les jetons `outil` gardent l'espace de leur source.
 
+**Une source par périmètre (recommandation).** Deux jetons `outil` de la même source partagent le même espace d'`id_externe`,
+même avec des périmètres différents : un `id_externe` déjà employé par l'un hors du périmètre de l'autre répond `409` à ce
+dernier (« Identifiant externe déjà utilisé » pour un besoin, refus d'unicité pour un salarié ou un matériel), ce qui lui apprend
+que l'identifiant existe ailleurs. Donnez donc une **source distincte à chaque jeton dont le périmètre est limité** (par exemple
+`sirh-nord` et `sirh-sud` plutôt que `sirh` pour les deux) ; réservez une source partagée aux jetons de même périmètre. Ce
+comportement est connu et non corrigé dans le code (relectures de sécurité des lots 0d-1 et 0d-2).
+
 **Écritures.** Un jeton assistant n'écrit jamais directement : sans simulation, `403` avec un `detail` qui commence par
-`confirmation_requise`. Seules quatre écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}`,
-`PUT /v1/assets/{id_externe}` et, depuis le contrat 1.8.0, `POST /v1/arrivees` et `PATCH /v1/users/{id_externe}`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
+`confirmation_requise`. Seules six écritures sont **confirmables**, une à la fois : `PUT /v1/users/{id_externe}`,
+`PUT /v1/assets/{id_externe}`, depuis le contrat 1.8.0 `POST /v1/arrivees` et `PATCH /v1/users/{id_externe}`, depuis le contrat
+1.9.0 `POST /v1/besoins` et `POST /v1/besoins/{besoin_id}/statut`, avec `?dry_run=true`. Les lots (`_batch`), les écritures de tickets et toute route `/v1` future sont
 refusés (`403 confirmation_requise`) tant qu'ils ne sont pas confirmables ; le même refus est répété dans le code des écritures
 (défense en profondeur). Exception : `POST /v1/referentiels/postes/demandes` reste permis, car c'est déjà une demande que
 l'informatique valide : elle est enregistrée **au nom de la personne qui délègue** (et du jeton), cette personne ne peut donc pas la
@@ -242,7 +253,8 @@ texte brut : il ne peut ni dessiner la carte ni un bouton. Voir [GUIDE-UTILISATE
 
 **Journal d'audit à deux identités.** Nouvelle colonne `confirme_par` : le compte qui a cliqué, rempli **uniquement par Kikan**
 depuis la session ; `actor` reste `api:<nom du jeton>`. Événements : `confirmation_creee`, `api_users_import` ou
-`api_assets_import` (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
+`api_assets_import`, `api_arrivees_import`, `api_corrections_import`, `api_besoins_import`, et pour un statut de besoin
+`api_besoin_statut` (même action que la route directe) (avec `confirme_par`), `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`,
 `confirmation_expiree`, `confirmation_annulee`, `confirmation_acces_refuse`, `delegation_creee`, `delegation_terminee`. Le détail
 ne contient que l'opération, l'empreinte courte, la référence et des comptes, jamais une valeur saisie ni un nom de salarié.
 `GET /audit` accepte `confirme_par=<compte>` et `confirmees=true` (seulement les lignes confirmées). Un champ `confirme_par`
@@ -278,6 +290,62 @@ d'un compte ou d'un jeton supprime ses délégations et confirmations.
 **Droits séparés** : `arrivees_ecriture` n'ouvre ni la correction ni la complétion ; `users_ecriture` (compléter) n'ouvre pas la correction, qui peut écraser une valeur. Un jeton existant ne gagne aucun pouvoir : les deux droits sont à cocher explicitement (Paramétrage > Intégrations). Pour un jeton assistant, ils font partie des droits des rôles `rh` et `informatique`.
 
 **Jeton assistant** : `POST /v1/arrivees?dry_run=true` et `PATCH /v1/users/{id_externe}?dry_run=true` renvoient une `confirmation` (opérations `arrivees.creer` et `corrections.salarie`). La carte montre aussi les valeurs calculées par Kikan (acronyme par défaut, statut à la création, date souhaitée par défaut de chaque besoin) et une ligne par besoin (« Besoin 1 : PC portable, gamme Pro, quantité 1, souhaité le 2026-12-14 ») ; pour une correction, la valeur actuelle et la nouvelle valeur de chaque champ. Kikan écrit au clic, avec la même fonction que la route, après avoir relu sous verrou la situation de la simulation : si la fiche a changé entre-temps (n'importe quelle valeur montrée sur la carte, même un champ que la correction ne touche pas), si le statut à la création n'est plus celui de la carte (minuit passé, compté au jour de l'organisation) ou si un matricule ou un e-mail a été pris, rien n'est écrit (`annulee`, `situation_modifiee`) : demander à l'assistant de préparer à nouveau.
+
+### Besoins de matériel (contrat 1.9.0, lot 0d-2)
+
+**Lecture** (`GET /v1/besoins`, droit `besoins_lecture`) : besoins des salariés du périmètre, par identifiant croissant (500 par page
+au plus). Filtres : `statut` (`demande`, `en_preparation`, `satisfait`, `annule`, ou `ouverts` = `demande` et `en_preparation`) et
+`salarie_id_externe` (un salarié inconnu ou hors périmètre répond `404`, comme un salarié inexistant). Chaque besoin donne son
+identifiant Kikan `id`, son `id_externe` pour ce jeton (`null` s'il a été saisi dans l'interface ou par un autre système),
+`salarie_id_externe` (`null` si le salarié n'est pas lié pour ce jeton), `entite_code`, `categorie`, `gamme`, `quantite`,
+`commentaire`, `date_souhaitee`, `statut`, `cree_le`, `maj_le`. Ni nom de salarié, ni identifiant interne du salarié, ni nom de
+compte (auteur, personne qui a traité), ni remise : `GET /v1/users/{id_externe}` donne la fiche à qui a `users_lecture`, et
+`PUT /v1/users/{id_externe}` lie une fiche par son matricule ou son e-mail. Le `commentaire` est une précision sur le matériel :
+par consigne de saisie, il ne contient aucune donnée personnelle (ni nom, ni santé, ni situation personnelle).
+
+**Déclaration** (`POST /v1/besoins`, droit `besoins_ecriture`) : un besoin seul pour un salarié du périmètre ; une arrivée avec ses
+besoins passe par `POST /v1/arrivees`.
+
+```json
+{"id_externe": "SIRH-B-2026-0412", "salarie_id_externe": "SIRH-2026-118", "categorie": "PC portable", "gamme": "Pro",
+ "quantite": 1, "date_souhaitee": "2026-12-14", "commentaire": "Clavier numérique"}
+```
+
+- `categorie` lue dans `GET /v1/referentiels/categories-besoin`, `gamme` parmi le champ `gammes` de la catégorie : hors liste, `422`,
+  rien n'est écrit (un besoin ne crée jamais de valeur de liste, quel que soit le mode du jeton). `date_souhaitee` : par défaut la date
+  d'arrivée du salarié. Le besoin est créé en `demande`.
+- **Reprise** : renvoyer le même `id_externe` répond `inchange` avec l'identifiant du besoin, sans rien écrire ; un `id_externe` déjà
+  utilisé pour un besoin hors du périmètre répond `409`, sans détail.
+- Comme dans l'interface, aucun contrôle sur le statut du salarié (un besoin peut être déclaré pour un salarié en départ).
+
+**Statut** (`POST /v1/besoins/{besoin_id}/statut`, droit `besoins_statut`, `{"statut": "en_preparation"}`), `besoin_id` = `id`
+Kikan du besoin :
+
+| Qui | Transitions permises |
+|---|---|
+| Jeton outil | celles de l'informatique : `demande` <-> `en_preparation`, et `annule` depuis l'un ou l'autre |
+| Jeton assistant | celles du **rôle de la personne qui délègue**, relu au clic : informatique comme ci-dessus ; `rh` : seulement `annule`, et seulement pour un besoin encore en `demande` |
+
+`satisfait` ne résulte que d'une remise : demandé ici, `409`. Un besoin clos (`satisfait`, `annule`) ne change plus ; demander le
+statut actuel répond aussi `409`. **Mêmes codes qu'à l'écran Besoins** : un refus lié au **rôle** de la personne (un RH qui demande
+autre chose qu'une annulation) répond `403`, un refus lié à l'**état** du besoin (`satisfait`, clos, déjà ce statut, déjà pris en
+charge pour un RH) `409`. Besoin inexistant ou d'un salarié hors périmètre : `404`, même message. Au clic d'une confirmation, un
+refus lié au rôle (rôle de la personne changé depuis la simulation) donne `403` `droit_retire`. Réponse :
+`statut`, `statut_precedent`. Une écriture de statut n'a pas d'`id_externe` : avant de la rejouer, relire le besoin.
+
+**Droits séparés** : `besoins_lecture`, `besoins_ecriture` et `besoins_statut` n'ouvrent qu'eux-mêmes. Un jeton existant ne gagne
+rien : ils se cochent dans Paramétrage > Intégrations. Pour un jeton assistant, ils font partie des droits des rôles `rh` (qui lit
+les besoins de son périmètre, comme à l'écran depuis #266) et `informatique`.
+
+**Jeton assistant** : `POST /v1/besoins?dry_run=true` et `POST /v1/besoins/{besoin_id}/statut?dry_run=true` renvoient une
+`confirmation` (opérations `besoins.creer` et `statuts.besoin`). La carte, rendue par Kikan pour la personne, nomme d'abord le
+salarié (relu dans son périmètre ; jamais renvoyé à l'assistant), puis, pour un statut, le besoin visé et son statut de départ
+(dans la confirmation et son empreinte). Comme pour l'arrivée, la situation vue à la simulation (fiche que désigne
+`salarie_id_externe`, statut de départ) est revue au clic sous verrou : si elle a changé, rien n'est écrit. Kikan
+écrit au clic, avec la même fonction que la route et les règles du rôle de la personne ; si la situation a changé entre-temps (besoin
+pris en charge par l'informatique avant qu'un RH ne l'annule, par exemple), rien n'est écrit (`annulee`, `situation_modifiee`).
+
+**Purge RGPD** : la purge d'un salarié supprime ses besoins et leurs identifiants externes (l'`id_externe` redevient libre).
 
 ### Tickets (`/v1/tickets*`)
 

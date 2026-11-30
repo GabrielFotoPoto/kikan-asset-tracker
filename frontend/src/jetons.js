@@ -31,6 +31,9 @@ export const DROITS_API = [
   ["postes_demande", "Demander l'ajout d'un poste (la liste ne change qu'après validation par l'informatique)", "Demander un poste"],
   ["arrivees_ecriture", "Déclarer des arrivées (fiche du salarié et besoins de matériel)", "Déclarer des arrivées"],
   ["users_correction", "Corriger les fiches salariés (remplace les valeurs, y compris déjà renseignées)", "Corriger les salariés"],
+  ["besoins_lecture", "Lire les besoins de matériel du périmètre", "Lire les besoins"],
+  ["besoins_ecriture", "Déclarer des besoins de matériel pour un salarié", "Déclarer des besoins"],
+  ["besoins_statut", "Changer le statut des besoins (prise en charge, retour en demande, annulation)", "Changer le statut des besoins"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -98,10 +101,12 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
   + "Les jetons existants restent « outil ».";
 
 // Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel, l'arrivee et la correction d'un salarie d'un
-// assistant passent par la validation humaine (operations confirmables des lots 0c et 0d-1 ; voir CONFIRMABLES et
+// assistant passent par la validation humaine, comme la declaration et le statut d'un besoin (operations confirmables des
+// lots 0c, 0d-1 et 0d-2 ; voir CONFIRMABLES et
 // DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est refusee a un assistant par le
 // serveur (apitoken.py).
-const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction"];
+const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
+  "besoins_statut"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

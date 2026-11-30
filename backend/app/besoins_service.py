@@ -15,12 +15,13 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Besoins de materiel : regles d'ecriture communes a l'interface (routers/besoins.py) et a l'API /v1 (arrivees.py).
+"""Besoins de materiel : regles d'ecriture communes a l'interface (routers/besoins.py) et a l'API /v1 (arrivees.py,
+besoins_api.py).
 
 Les categories et leurs gammes sont une liste du Parametrage, geree par l'informatique : un besoin ne cree jamais de valeur.
 Aucun commit ici : l'appelant decide (ecriture, ou simulation annulee).
 """
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import func
 from sqlmodel import Session, select
@@ -68,3 +69,9 @@ def creer(session: Session, user: User, *, categorie: str, gamme: str | None, qu
     session.add(besoin)
     session.flush()
     return besoin
+
+
+def changer_statut(session: Session, besoin: Besoin, statut: str, acteur: str) -> None:
+    """Nouveau statut, deja controle par besoins_regles.refus_statut ; acteur = qui l'a traite."""
+    besoin.statut, besoin.traite_par, besoin.maj_le = statut, acteur, datetime.utcnow()
+    session.add(besoin)

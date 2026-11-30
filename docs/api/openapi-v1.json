@@ -607,6 +607,287 @@
         "title": "AssetPut",
         "type": "object"
       },
+      "BesoinCreationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "categorie": {
+            "description": "Categorie de besoin active (GET /v1/referentiels/categories-besoin)",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Categorie",
+            "type": "string"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Precision utile, sans donnee personnelle",
+            "title": "Commentaire"
+          },
+          "date_souhaitee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Par defaut : date d'arrivee du salarie",
+            "title": "Date Souhaitee"
+          },
+          "gamme": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une des gammes de la categorie (referentiel, champ gammes), facultative",
+            "title": "Gamme"
+          },
+          "id_externe": {
+            "description": "Cle du besoin : le renvoyer ne cree jamais de doublon",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "quantite": {
+            "default": 1,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Quantite",
+            "type": "integer"
+          },
+          "salarie_id_externe": {
+            "description": "id_externe d'un salarie du perimetre",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Salarie Id Externe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id_externe",
+          "salarie_id_externe",
+          "categorie"
+        ],
+        "title": "BesoinCreationIn",
+        "type": "object"
+      },
+      "BesoinCreeOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"
+          },
+          "date_souhaitee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Souhaitee"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant Kikan du besoin, null en simulation d'une creation",
+            "title": "Id"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "description": "inchange : cet id_externe est deja enregistre, rien n'est ecrit",
+            "enum": [
+              "cree",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut": {
+            "description": "demande a la creation ; valeur actuelle si inchange",
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "statut",
+          "date_souhaitee"
+        ],
+        "title": "BesoinCreeOut",
+        "type": "object"
+      },
+      "BesoinOut": {
+        "properties": {
+          "categorie": {
+            "title": "Categorie",
+            "type": "string"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Precision saisie avec le besoin (interface ou API), sans donnee personnelle par consigne de saisie : ni nom, ni sante, ni situation personnelle",
+            "title": "Commentaire"
+          },
+          "cree_le": {
+            "description": "UTC",
+            "format": "date-time",
+            "title": "Cree Le",
+            "type": "string"
+          },
+          "date_souhaitee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Souhaitee"
+          },
+          "entite_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Code"
+          },
+          "gamme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gamme"
+          },
+          "id": {
+            "description": "Identifiant Kikan du besoin (changement de statut)",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe du besoin pour ce jeton, null s'il a ete saisi ailleurs",
+            "title": "Id Externe"
+          },
+          "maj_le": {
+            "description": "UTC",
+            "format": "date-time",
+            "title": "Maj Le",
+            "type": "string"
+          },
+          "quantite": {
+            "title": "Quantite",
+            "type": "integer"
+          },
+          "salarie_id_externe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (l'identifiant interne du salarie n'est pas donne : lier la fiche avec PUT /v1/users/{id_externe})",
+            "title": "Salarie Id Externe"
+          },
+          "statut": {
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "id_externe",
+          "salarie_id_externe",
+          "entite_code",
+          "categorie",
+          "gamme",
+          "quantite",
+          "commentaire",
+          "date_souhaitee",
+          "statut",
+          "cree_le",
+          "maj_le"
+        ],
+        "title": "BesoinOut",
+        "type": "object"
+      },
       "BesoinParcoursOut": {
         "properties": {
           "categorie": {
@@ -833,7 +1114,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin",
             "title": "Operation",
             "type": "string"
           },
@@ -886,7 +1167,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin",
             "title": "Operation",
             "type": "string"
           },
@@ -1284,6 +1565,14 @@
             "title": "Code",
             "type": "string"
           },
+          "gammes": {
+            "description": "Categories de besoin : gammes proposees (champ gamme d'un besoin) ; vide sinon",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gammes",
+            "type": "array"
+          },
           "libelle": {
             "title": "Libelle",
             "type": "string"
@@ -1292,7 +1581,8 @@
         "required": [
           "code",
           "libelle",
-          "alias"
+          "alias",
+          "gammes"
         ],
         "title": "ElementReferentiel",
         "type": "object"
@@ -1764,6 +2054,86 @@
           "id"
         ],
         "title": "ResultatElement",
+        "type": "object"
+      },
+      "StatutBesoinIn": {
+        "additionalProperties": false,
+        "properties": {
+          "statut": {
+            "description": "Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne (rh : annule, et seulement depuis demande). satisfait : toujours 409, il ne resulte que d'une remise",
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statut"
+        ],
+        "title": "StatutBesoinIn",
+        "type": "object"
+      },
+      "StatutBesoinOut": {
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "description": "Identifiant Kikan du besoin",
+            "title": "Id",
+            "type": "integer"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut": {
+            "description": "Statut apres l'ecriture (ou annonce en simulation)",
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut",
+            "type": "string"
+          },
+          "statut_precedent": {
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut Precedent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "statut",
+          "statut_precedent"
+        ],
+        "title": "StatutBesoinOut",
         "type": "object"
       },
       "TicketCommentIn": {
@@ -2896,7 +3266,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3437,6 +3807,500 @@
           "api-v1"
         ],
         "x-kikan-droit": "assets_ecriture"
+      }
+    },
+    "/v1/besoins": {
+      "get": {
+        "description": "statut : demande, en_preparation, satisfait, annule, ou ouverts (demande et en_preparation). salarie_id_externe : besoins d'un seul salarie (404 s'il est inconnu ou hors perimetre). Ordre : identifiant croissant.",
+        "operationId": "list_besoins_v1_v1_besoins_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "statut",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "demande",
+                    "en_preparation",
+                    "satisfait",
+                    "annule",
+                    "ouverts"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Statut"
+            }
+          },
+          {
+            "in": "query",
+            "name": "salarie_id_externe",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Salarie Id Externe"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BesoinOut"
+                  },
+                  "title": "Response List Besoins V1 V1 Besoins Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les besoins de materiel du perimetre (pagine, filtres)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "besoins_lecture"
+      },
+      "post": {
+        "description": "Idempotent par id_externe du besoin : le renvoyer repond inchange sans rien ecrire. Le besoin est cree en demande ; une arrivee avec ses besoins passe par POST /v1/arrivees. Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "operationId": "creer_besoin_v1_v1_besoins_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BesoinCreationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BesoinCreeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee) (salarie)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Identifiant externe deja utilise hors du perimetre"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides, categorie ou gamme hors referentiel"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Declarer un besoin de materiel pour un salarie du perimetre",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "besoins_ecriture"
+      }
+    },
+    "/v1/besoins/{besoin_id}/statut": {
+      "post": {
+        "description": "Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne (rh : annuler un besoin encore en demande seulement). satisfait ne resulte que d'une remise (409). Jeton assistant : ?dry_run=true seulement, puis confirmation.",
+        "operationId": "changer_statut_besoin_v1_v1_besoins__besoin_id__statut_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "besoin_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Besoin Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatutBesoinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatutBesoinOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou transition refusee au role de la personne (rh : autre chose qu'une annulation), comme a l'ecran Besoins"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Refus lie a l'etat du besoin : satisfait, besoin clos, deja ce statut, ou besoin deja pris en charge (rh)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Changer le statut d'un besoin de materiel",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "besoins_statut"
       }
     },
     "/v1/confirmations/{confirmation_id}": {

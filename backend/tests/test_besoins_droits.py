@@ -20,7 +20,8 @@ du traitement informatique. Sans base de donnees ; les routes et le perimetre so
 import pytest
 from fastapi import HTTPException
 
-from app.besoins_regles import CHAMPS_INFORMATIQUE, PRIS_EN_CHARGE, controler_correction, pour_role
+from app.besoins_regles import (CHAMPS_INFORMATIQUE, CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_SEULEMENT,
+                                PROFIL_REFUSE, SATISFAIT_PAR_REMISE, controler_correction, pour_role, refus_statut)
 
 
 def refus(statut, role):
@@ -59,3 +60,40 @@ def test_reponse_rh_sans_champs_informatique():
 @pytest.mark.parametrize("role", ["informatique", "lecture"])
 def test_reponse_inchangee_pour_informatique_et_lecture(role):
     assert pour_role(role, item()) == item()
+
+
+# --- Changement de statut (interface et API /v1, lot 0d-2) ---
+
+@pytest.mark.parametrize("actuel,demande", [("demande", "en_preparation"), ("en_preparation", "demande"),
+                                            ("demande", "annule"), ("en_preparation", "annule")])
+def test_informatique_prend_en_charge_remet_en_demande_et_annule(actuel, demande):
+    assert refus_statut(actuel, demande, "informatique") is None
+
+
+@pytest.mark.parametrize("profil", ["rh", "informatique"])
+@pytest.mark.parametrize("actuel", ["demande", "en_preparation", "satisfait", "annule"])
+def test_satisfait_ne_resulte_que_d_une_remise(profil, actuel):
+    assert refus_statut(actuel, "satisfait", profil) == (409, SATISFAIT_PAR_REMISE)
+
+
+@pytest.mark.parametrize("actuel", ["satisfait", "annule"])
+def test_besoin_clos_ne_change_plus(actuel):
+    assert refus_statut(actuel, "demande", "informatique") == (409, CLOS)
+    assert refus_statut(actuel, "annule", "rh") == (409, CLOS)
+
+
+def test_meme_statut_refuse():
+    assert refus_statut("en_preparation", "en_preparation", "informatique") == (409, DEJA_CE_STATUT)
+
+
+def test_rh_annule_seulement_un_besoin_en_demande():
+    assert refus_statut("demande", "annule", "rh") is None
+    assert refus_statut("en_preparation", "annule", "rh") == (409, PRIS_EN_CHARGE)
+    assert refus_statut("demande", "en_preparation", "rh") == (403, RH_ANNULE_SEULEMENT)
+    assert refus_statut("en_preparation", "demande", "rh") == (403, RH_ANNULE_SEULEMENT)
+
+
+@pytest.mark.parametrize("profil", ["lecture", "demandeur", "", None])
+def test_autre_profil_refuse_par_defaut(profil):
+    for actuel, demande in (("demande", "annule"), ("demande", "en_preparation"), ("en_preparation", "demande")):
+        assert refus_statut(actuel, demande, profil) == (403, PROFIL_REFUSE)

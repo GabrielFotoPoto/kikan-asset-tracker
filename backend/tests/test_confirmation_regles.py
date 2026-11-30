@@ -133,7 +133,8 @@ def test_dry_run_faux_ou_inconnu(valeur):
 
 def test_seules_les_ecritures_unitaires_sont_confirmables():
     assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}"),
-                                   ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}")}
+                                   ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}"),
+                                   ("POST", "/v1/besoins"), ("POST", "/v1/besoins/{besoin_id}/statut")}
     assert not any("_batch" in chemin or "tickets" in chemin for _, chemin in r.CONFIRMABLES)
 
 
@@ -178,7 +179,7 @@ def test_chaque_operation_a_un_libelle():
         for resultat in ("cree", "lie", "modifie"):
             assert r.operation_de(genre, resultat) in r.OPERATIONS
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
-                                 "arrivees.creer", "corrections.salarie"}
+                                 "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
@@ -490,3 +491,86 @@ def test_recapitulatif_de_l_arrivee_compte_les_jours_dans_le_fuseau_de_l_organis
         return next(l["valeur"] for l in lignes if l["champ"] == "statut")
     assert statut("2026-12-02") == "prevu"
     assert statut("2026-12-01") == "actif"
+
+
+# --- Lot 0d-2 : besoins ---
+
+def test_droits_des_besoins_pour_rh_et_informatique_jamais_pour_lecture():
+    besoins = "besoins_lecture,besoins_ecriture,besoins_statut"
+    assert r.droits_effectifs(besoins, "rh", "rh") == {"besoins_lecture", "besoins_ecriture", "besoins_statut"}
+    assert r.droits_effectifs(besoins, "informatique", "informatique") == {"besoins_lecture", "besoins_ecriture", "besoins_statut"}
+    assert r.droits_effectifs(besoins, "lecture", "rh,lecture") == frozenset()
+
+
+def test_creation_et_statut_d_un_besoin_exigent_deux_droits_distincts():
+    assert r.DROIT_ECRITURE["besoins"] == "besoins_ecriture"
+    assert r.DROIT_ECRITURE["statuts"] == "besoins_statut"
+    assert r.CONFIRMABLES[("POST", "/v1/besoins")] == "besoins"
+    assert r.CONFIRMABLES[("POST", "/v1/besoins/{besoin_id}/statut")] == "statuts"
+
+
+def test_operations_et_cibles_des_besoins():
+    assert r.operation_de("besoins", "cree") == "besoins.creer"
+    assert r.operation_de("statuts", "modifie") == "statuts.besoin"
+    assert r.genre_de("statuts.besoin") == "statuts"
+    assert r.cible_de("besoins", {"id_externe": "B1", "salarie_id_externe": "E1"}) == "B1"
+    assert r.cible_de("statuts", {"besoin_id": 12, "statut": "annule"}) == "besoins/12"
+    assert r.cible_de("users", {"id_externe": "E1"}) == "E1"
+
+
+def test_recapitulatif_d_un_besoin_pour_l_assistant_sans_donnee_du_salarie():
+    contenu = {"id_externe": "B1", "salarie_id_externe": "E1", "categorie": "Portable", "gamme": None, "quantite": 2,
+               "date_souhaitee": "2026-12-01", "commentaire": None}
+    lignes = r.recapitulatif("besoins.creer", contenu)
+    assert [l["champ"] for l in lignes] == [c for c, _ in r.CHAMPS["besoins"]]
+    par_champ = {l["champ"]: l["valeur"] for l in lignes}
+    assert par_champ["quantite"] == "2" and par_champ["gamme"] is None and par_champ["salarie_id_externe"] == "E1"
+    assert not any("avant" in l for l in lignes)
+
+
+def test_carte_d_un_besoin_montre_d_abord_le_salarie():
+    lignes = r.recapitulatif("besoins.creer", {"id_externe": "B1", "salarie_id_externe": "E1", "categorie": "Portable"},
+                             contexte={"salarie": "Lea FICTIF"})
+    assert lignes[0]["champ"] == "salarie" and lignes[0]["valeur"] == "Lea FICTIF"
+    assert [l["champ"] for l in lignes[1:]] == [c for c, _ in r.CHAMPS["besoins"]]
+
+
+def test_carte_d_un_statut_montre_le_besoin_et_le_statut_de_depart_fige():
+    contenu = {"besoin_id": 12, "statut_precedent": "demande", "statut": "annule"}
+    lignes = r.recapitulatif("statuts.besoin", contenu, contexte={"salarie": "Lea FICTIF", "besoin": "Portable, gamme Pro"})
+    assert [(l["champ"], l["valeur"]) for l in lignes] == [
+        ("salarie", "Lea FICTIF"), ("besoin", "Portable, gamme Pro"), ("besoin_id", "12"), ("statut_precedent", "demande"),
+        ("statut", "annule")]
+    assert [l["champ"] for l in r.recapitulatif("statuts.besoin", contenu)] == ["besoin_id", "statut_precedent", "statut"]
+
+
+def test_le_statut_de_depart_entre_dans_l_empreinte():
+    a = r.empreinte("statuts.besoin", "besoins/12", {"besoin_id": 12, "statut_precedent": "demande", "statut": "annule"}, "1.9.0")
+    b = r.empreinte("statuts.besoin", "besoins/12", {"besoin_id": 12, "statut_precedent": "en_preparation", "statut": "annule"},
+                    "1.9.0")
+    assert a != b
+
+
+def test_carte_d_un_besoin_hors_perimetre_sans_nom():
+    lignes = r.recapitulatif("statuts.besoin", {"besoin_id": 12, "statut": "annule"}, contexte={"salarie": None})
+    assert lignes[0] == {"champ": "salarie", "libelle": r.CHAMPS_CONTEXTE["salarie"], "valeur": None}
+    assert lignes[1] == {"champ": "besoin", "libelle": r.CHAMPS_CONTEXTE["besoin"], "valeur": None}
+
+
+def test_creation_et_statut_d_un_besoin_dans_deux_espaces_de_cibles():
+    # Un id_externe libre "besoins/12" a la meme cible que le statut du besoin 12 : seuls les espaces les separent.
+    assert r.cible_de("besoins", {"id_externe": "besoins/12"}) == r.cible_de("statuts", {"besoin_id": 12})
+    assert not r.meme_espace("besoins", "statuts")
+    assert r.meme_espace("statuts", "statuts") and r.meme_espace("besoins", "besoins")
+
+
+def test_une_fiche_salarie_reste_un_seul_espace_quelle_que_soit_la_route():
+    assert r.meme_espace("users", "arrivees") and r.meme_espace("users", "corrections")
+    assert not r.meme_espace("users", "assets") and not r.meme_espace("users", "besoins")
+    assert set(r.ESPACE_CIBLE) == set(r.DROIT_ECRITURE)
+
+
+def test_action_d_audit_du_clic():
+    assert r.action_clic("statuts") == "api_besoin_statut"
+    assert r.action_clic("besoins") == "api_besoins_import"
+    assert r.action_clic("users") == "api_users_import"
