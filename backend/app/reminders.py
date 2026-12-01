@@ -469,12 +469,41 @@ def run_report(session: Session, cfg: MailConfig, now: datetime) -> dict:
     return summary
 
 
+@dataclass(frozen=True)
+class Creneau:
+    """Calendrier d'envoi vu de l'organisation : jour, mois et heure murale du fuseau KIKAN_TIMEZONE."""
+    jour: str            # AAAA-MM-JJ, cle du cycle quotidien (mail_dernier_cycle)
+    mois: str            # AAAA-MM, cle du rapport mensuel (mail_dernier_rapport)
+    jour_du_mois: int
+    heure_atteinte: bool
+
+
+def creneau_local(maintenant: datetime, heure: int) -> Creneau:
+    """L'heure d'envoi reglee est une heure de l'organisation (Europe/Paris par defaut), pas celle du conteneur (UTC) :
+    maintenant est l'heure UTC naive du stockage. Un jour sans l'heure reglee (passage a l'heure d'ete) envoie a l'heure
+    suivante ; une heure jouee deux fois (retour a l'heure d'hiver) n'envoie qu'une fois grace a la cle du jour."""
+    local = heure_locale(maintenant)
+    return Creneau(local.date().isoformat(), "%d-%02d" % (local.year, local.month), local.day, local.hour >= heure)
+
+
+def rappels_dus(creneau: Creneau, dernier_cycle: str | None) -> bool:
+    """Une fois par jour de l'organisation, des l'heure choisie atteinte."""
+    return creneau.heure_atteinte and dernier_cycle != creneau.jour
+
+
+def rapport_du(creneau: Creneau, rapport_jour: int, dernier_rapport: str | None) -> bool:
+    """Une fois par mois de l'organisation, a partir du jour choisi et de l'heure choisie."""
+    return creneau.heure_atteinte and creneau.jour_du_mois >= rapport_jour and dernier_rapport != creneau.mois
+
+
 def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapport: bool = False,
          manual: bool = False) -> dict | None:
     """Un passage du planificateur : rappels (une fois par jour apres l'heure choisie) et rapport mensuel.
 
+    `now` : heure UTC naive (comme le stockage), quel que soit le fuseau du conteneur ; le calendrier d'envoi est celui
+    de l'organisation (creneau_local).
     `manual` : execution demandee par un administrateur, qui ne fait que ce qui est force (pas le reste du calendrier)."""
-    now = now or datetime.now()
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     with single_runner() as got:
         if not got:
             return None
@@ -500,23 +529,21 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                 return None
             result: dict = {}
             errors: list[str] = []
-            today = now.date().isoformat()
-            due_time = now.hour >= cfg.heure
+            creneau = creneau_local(now, cfg.heure)
             if (cfg.renouv or cfg.depart or cfg.nonrestit or cfg.besoins or cfg.purge or cfg.revue or _dpo_alerts(session, now)) and (
-                    force_rappels or (not manual and due_time and appsettings.get(session, "mail_dernier_cycle") != today)):
+                    force_rappels or (not manual and rappels_dus(creneau, appsettings.get(session, "mail_dernier_cycle")))):
                 result["rappels"] = run_reminders(session, cfg, now)
                 errors += result["rappels"]["erreurs"]
                 if not result["rappels"]["erreurs"] or result["rappels"]["envoyes"]:
-                    appsettings.put(session, "mail_dernier_cycle", today)
+                    appsettings.put(session, "mail_dernier_cycle", creneau.jour)
                 if result["rappels"]["envoyes"]:
                     audit("systeme", "rappels_envoyes", detail="%d message(s)" % result["rappels"]["envoyes"])
-            month = "%d-%02d" % (now.year, now.month)
-            if cfg.rapport and (force_rapport or (not manual and due_time and now.day >= cfg.rapport_jour
-                                                  and appsettings.get(session, "mail_dernier_rapport") != month)):
+            if cfg.rapport and (force_rapport or (not manual and rapport_du(
+                    creneau, cfg.rapport_jour, appsettings.get(session, "mail_dernier_rapport")))):
                 result["rapport"] = run_report(session, cfg, now)
                 errors += result["rapport"]["erreurs"]
                 if result["rapport"]["envoyes"]:
-                    appsettings.put(session, "mail_dernier_rapport", month)
+                    appsettings.put(session, "mail_dernier_rapport", creneau.mois)
                     audit("systeme", "rapport_mensuel_envoye", detail="%d message(s)" % result["rapport"]["envoyes"])
             if result:
                 sent = sum(r["envoyes"] for r in result.values())

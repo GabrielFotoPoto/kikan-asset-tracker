@@ -55,7 +55,7 @@ Renseignez au minimum :
 | `KIKAN_ADMIN_USER` / `KIKAN_ADMIN_PASSWORD` | premier compte | facultatif : sinon un mot de passe aléatoire est généré (voir étape 5) |
 
 Autres réglages utiles (tous facultatifs, commentés dans `.env.example`) : `KIKAN_BIND` et `KIKAN_TLS_SAN` (accès depuis le réseau, étape 6),
-`KIKAN_TIMEZONE` (fuseau des dates des noms de fichier, `Europe/Paris` par défaut), `KIKAN_STORAGE_BACKEND` (étape 8), `KIKAN_TOKEN_TTL_MIN` (durée de session, 240 min par défaut ; réglable ensuite dans Paramétrage).
+`KIKAN_TIMEZONE` (fuseau de l'organisation : dates des noms de fichier, jours et mois des statistiques et du rapport mensuel, heure d'envoi des rappels par e-mail ; `Europe/Paris` par défaut), `KIKAN_STORAGE_BACKEND` (étape 8), `KIKAN_TOKEN_TTL_MIN` (durée de session, 240 min par défaut ; réglable ensuite dans Paramétrage).
 
 ## 4. Démarrer
 
