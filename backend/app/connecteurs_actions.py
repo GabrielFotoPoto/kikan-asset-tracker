@@ -36,7 +36,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import arrivees, glpi, import_undo, ldap_auth, purge, sso
+from . import arrivees, glpi, import_undo, journal_securise, ldap_auth, purge, sso
 from . import connecteurs_actions_regles as regles
 from .audit import audit
 from .confirmation_regles import empreinte_etat
@@ -339,7 +339,7 @@ def executer_tache(genre: str, options: dict, acteur: str, valide_par: str) -> N
             with Session(engine) as session:
                 detail = "deplaces={deplaces}, en_attente={en_attente}".format(**purge.deplacer_en_attente(session, acteur))
     except Exception as exc:  # noqa: BLE001  (la tache ne doit pas tomber en silence ; aucun detail technique dans la trace)
-        log.error("Action de connecteur %s en echec (%s)", genre, type(exc).__name__)
+        journal_securise.erreur(log, "Action de connecteur %s en echec (%s)", genre, type(exc).__name__, exc=exc)
         detail = "echec"
     audit(acteur, f"api_{genre}_termine", target=f"connecteurs/{genre}", confirme_par=valide_par, detail=detail)
 

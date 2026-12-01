@@ -30,6 +30,7 @@ import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -40,7 +41,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import secrets
 import uuid
+
+from . import journal_securise
 
 log = logging.getLogger("kikan.filestore")
 
@@ -76,9 +80,26 @@ _REF_DOCUWARE_RE = re.compile(r"^docuware:(\d+)/")
 _NOM_DOC_RE = re.compile(r"[^\s/\\\"']+\.pdf\b", re.IGNORECASE)
 
 
+_URL_RE = re.compile(r"\b[a-z][a-z0-9+.\-]*://\S+", re.IGNORECASE)
+_CHEMIN_RE = re.compile(r"\S*[/\\]\S*")
+_VALEUR_CITEE_RE = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"|«[^»]*»")
+
+# Sel de l'empreinte des journaux : propre a l'installation (derive de KIKAN_SECRET_KEY), sinon aleatoire pour le processus
+# (developpement sans cle : meme comportement que la cle de session). La cle d'un document suit un format public
+# (AAAA_MM_JJ_TYPE_NOM_PRENOM_...) : sans sel, 12 hex se retrouveraient par dictionnaire de noms.
+_SEL_PROCESSUS = secrets.token_bytes(32)
+
+
+def _sel_journal() -> bytes:
+    secret = os.environ.get("KIKAN_SECRET_KEY", "").strip()
+    base = secret.encode("utf-8") if len(secret) >= 32 else _SEL_PROCESSUS
+    return hmac.new(base, b"kikan-journal-v1", hashlib.sha256).digest()
+
+
 def _empreinte_cle(cle_ou_ref: str) -> str:
-    """Empreinte SHA-256 courte (12 hex) non reversible d'une cle ou reference."""
-    return hashlib.sha256((cle_ou_ref or "").encode("utf-8")).hexdigest()[:12]
+    """Pseudonyme court (12 hex) d'une cle ou reference : HMAC-SHA-256 sale par l'installation, tronque. Sert a relier deux
+    lignes de journal d'un meme document, pas a retrouver le nom du salarie."""
+    return hmac.new(_sel_journal(), (cle_ou_ref or "").encode("utf-8"), hashlib.sha256).hexdigest()[:12]
 
 
 def identifiant_journal(cle_ou_ref: str | None, meta: dict | None = None) -> str:
@@ -109,9 +130,13 @@ def identifiant_journal(cle_ou_ref: str | None, meta: dict | None = None) -> str
 
 
 def _assainir_journal(texte: str, max_len: int = 200) -> str:
-    """Nettoie un texte technique pour le journal serveur : une ligne, tronque, sans nom de document PDF."""
+    """Nettoie un texte technique (souvent celui d'un serveur distant) pour le journal serveur : une ligne, tronque, sans adresse,
+    chemin, valeur entre guillemets ni nom de document PDF, ou un nom de salarie peut se trouver."""
     propre = " ".join(str(texte or "").split())
+    propre = _URL_RE.sub("<url>", propre)
     propre = _NOM_DOC_RE.sub("<doc>", propre)
+    propre = _CHEMIN_RE.sub("<chemin>", propre)
+    propre = _VALEUR_CITEE_RE.sub("<valeur>", propre)
     return propre[:max_len]
 
 
@@ -137,11 +162,20 @@ def _detail_journal(exc: Exception) -> str:
     return type(exc).__name__
 
 
+def _journaliser_erreur_stockage(message: str, *args, exc: Exception) -> None:
+    """Journal d'une erreur de stockage : une StorageError est un message ecrit par Kikan (aucune pile utile) ; toute autre
+    erreur garde sa pile d'appels, sans le texte de l'exception (journal_securise)."""
+    if isinstance(exc, StorageError):
+        log.error(message, *args)
+    else:
+        journal_securise.erreur(log, message, *args, exc=exc)
+
+
 def _motif_erreur(exc: Exception) -> str:
     """Message affichable pour une erreur de stockage : clair pour StorageError, generique sinon."""
     if isinstance(exc, StorageError):
         return str(exc)
-    log.error("stockage : erreur inattendue (%s)", _detail_journal(exc))
+    _journaliser_erreur_stockage("stockage : erreur inattendue (%s)", _detail_journal(exc), exc=exc)
     return _GENERIC_STORAGE_ERROR
 
 
@@ -696,7 +730,7 @@ def store_attachment(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         ident = identifiant_journal(key, meta)
-        log.error("Depot PJ sur %s differe pour %s : %s", target, ident, _detail_journal(exc))
+        _journaliser_erreur_stockage("Depot PJ sur %s differe pour %s : %s", target, ident, _detail_journal(exc), exc=exc)
         audit("systeme", "pj_depot_differe", target=ident, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)
@@ -801,7 +835,7 @@ def store_document(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         ident = identifiant_journal(key, meta)
-        log.error("Depot sur %s differe pour %s : %s", target, ident, _detail_journal(exc))
+        _journaliser_erreur_stockage("Depot sur %s differe pour %s : %s", target, ident, _detail_journal(exc), exc=exc)
         audit("systeme", "depot_differe", target=ident, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)  # tampon purge uniquement apres depot verifie

@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import appsettings, mailer, purge, revue_acces, revue_periode
+from . import appsettings, journal_securise, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
 from .docname import fuseau, heure_locale
@@ -523,7 +523,7 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     purge.purger_chartes_orphelines(session)   # fichiers de charte sans ligne en base depuis plus de 24 h
                 except Exception as exc:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
                     session.rollback()
-                    log.error("Echec de la purge des fichiers de charte orphelins (%s)", type(exc).__name__)
+                    journal_securise.erreur(log, "Echec de la purge des fichiers de charte orphelins (%s)", type(exc).__name__, exc=exc)
             cfg = mailer.load_config(session)
             if not cfg.actif or not cfg.pret:
                 return None

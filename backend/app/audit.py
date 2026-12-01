@@ -20,6 +20,7 @@ import logging
 
 from sqlmodel import Session
 
+from . import journal_securise
 from .db import engine_annexe
 from .models import AuditLog
 
@@ -35,4 +36,4 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
                                  status=status, ip=ip, detail=detail, confirme_par=confirme_par))
             session.commit()
     except Exception as exc:  # noqa: BLE001  (ne jamais faire echouer la requete a cause du journal)
-        log.error("Echec d'ecriture du journal d'audit (action=%s, erreur=%s)", action, type(exc).__name__)
+        journal_securise.erreur(log, "Echec d'ecriture du journal d'audit (action=%s, erreur=%s)", action, type(exc).__name__, exc=exc)

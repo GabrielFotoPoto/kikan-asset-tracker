@@ -34,7 +34,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, proxies_confiance, reminders, signing
+from . import auth as auth_mod, journal_securise, proxies_confiance, reminders, signing
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
@@ -102,7 +102,7 @@ def _sync_storage_in_background() -> None:
             log.warning("Depots en attente : %d, deposes : %d, echecs : %d",
                         result["pending"], result["synced"], result["failed"])
     except Exception as exc:  # noqa: BLE001
-        log.error("Synchronisation du stockage impossible au demarrage (%s)", type(exc).__name__)
+        journal_securise.erreur(log, "Synchronisation du stockage impossible au demarrage (%s)", type(exc).__name__, exc=exc)
 
 
 @asynccontextmanager
