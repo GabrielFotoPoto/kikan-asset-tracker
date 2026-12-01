@@ -397,7 +397,9 @@ def deposer_charte(session: Session, scope: Scope, item: dict, *,
     except Exception as exc:  # noqa: BLE001
         for ref in refs:
             delete_document(ref)
-        raise arrivees.Refus(*charte.refus_depot(exc)) from exc
+        if isinstance(exc, StorageError):   # message redige par Kikan (filestore), sans detail interne
+            raise arrivees.Refus(503, f"Dépôt de la charte impossible : {exc}") from exc
+        raise   # autre erreur (SQL...) : _appliquer (409 sur conflit d'integrite) ou gestionnaires globaux (500 sans texte)
     session.info.setdefault("refs_stockees_confirmation", []).extend(refs)
     if ecrire_audit:
         audit(acteur, "charte_deposee", target=f"chartes/{p.id}",

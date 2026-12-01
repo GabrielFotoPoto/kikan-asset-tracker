@@ -23,7 +23,6 @@ Le fichier d'origine est conserve tel quel pour archivage mais n'est jamais inte
 dans la normalisation.
 """
 import io
-import logging
 import os
 import re
 from xml.sax.saxutils import escape
@@ -35,31 +34,10 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import ListFlowable, ListItem, Paragraph, SimpleDocTemplate
-from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .filestore import StorageError
 from .models import Entite, Policy
 from .polices_pdf import feuille_de_styles
-
-log = logging.getLogger("kikan.charte")
-
-ECHEC_DEPOT_INATTENDU = "erreur inattendue, consultez le journal du serveur"
-DEPOT_CONCURRENT = "Une autre charte vient d'être déposée pour cette portée : rechargez la liste puis réessayez"
-
-
-def refus_depot(exc: Exception) -> tuple[int, str]:
-    """Reponse a un echec de depot de charte (ecran et /v1), sans jamais le texte brut de l'exception :
-    StorageError redigee par Kikan -> 503 avec son message ; conflit d'integrite (deux depots simultanes sur la meme
-    portee, index uq_policy_active_scope) -> 409 ; autre erreur -> 503 generique. Le journal ne garde que le type
-    d'erreur (ni trace ni parametres SQL, qui contiennent le compte et le nom du fichier)."""
-    if isinstance(exc, StorageError):
-        return 503, f"Dépôt de la charte impossible : {exc}"
-    if isinstance(exc, IntegrityError):
-        return 409, DEPOT_CONCURRENT
-    log.error("Depot de charte : echec inattendu (%s)", type(exc).__name__)
-    return 503, f"Dépôt de la charte impossible : {ECHEC_DEPOT_INATTENDU}"
-
 
 MAX_BYTES = int(os.environ.get("KIKAN_MAX_CHARTE_MB", "10")) * 1024 * 1024
 MAX_PAGES = 60

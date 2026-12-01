@@ -130,7 +130,9 @@ def upload_policy(
         session.rollback()
         for ref in refs:
             delete_document(ref)
-        raise HTTPException(*charte.refus_depot(exc)) from exc
+        if isinstance(exc, StorageError):   # message redige par Kikan (filestore), sans detail interne
+            raise HTTPException(503, f"Dépôt de la charte impossible : {exc}") from exc
+        raise   # autre erreur (SQL...) : gestionnaires globaux (409 sur doublon, sinon 500 sans le texte de l'exception)
     session.refresh(p)
     return view(session, p)
 
