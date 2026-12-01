@@ -83,7 +83,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
          "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
          **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS},
-         **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **{g: "entite" for g in regles.GENRES_COMPTES_ENTITES}}
+         **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
@@ -902,8 +902,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions   # import tardif : la brique s'appuie sur le routeur de l'ecran
-        return comptes_entites_actions.executer(session, contenu, portee, profil=_role(account), account=account,
-                                                acteur=acteur, etat_attendu=etat_attendu)
+        return comptes_entites_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
+                                                token=token, acteur=acteur, etat_attendu=etat_attendu)
     if genre in regles.GENRES_REVUES_RGPD:
         from . import revues_rgpd_actions   # import tardif : la brique s'appuie sur les routeurs de l'ecran
         return revues_rgpd_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,

@@ -88,8 +88,12 @@ def test_creation_confirmable_avec_son_droit():
 
 
 @pytest.mark.parametrize("methode,chemin", [("POST", "/v1/comptes"), ("PUT", "/v1/comptes/{account_id}"),
+                                            ("POST", "/v1/comptes/{account_id}/activer"),
+                                            ("POST", "/v1/comptes/{account_id}/reactiver"),
+                                            ("PUT", "/v1/comptes/{account_id}/role"),
                                             ("PUT", "/v1/entites/{entite_id}"), ("DELETE", "/v1/entites/{entite_id}"),
-                                            ("POST", "/v1/jetons"), ("POST", "/v1/jetons/{token_id}/revoquer")])
+                                            ("POST", "/v1/jetons"), ("PUT", "/v1/jetons/{token_id}/mode"),
+                                            ("POST", "/v1/jetons/{token_id}/droits")])
 def test_routes_exclues_jamais_confirmables(methode, chemin):
     assert (methode, chemin) not in conf.CONFIRMABLES
 
@@ -102,3 +106,48 @@ def test_lectures_jamais_cochees_par_defaut():
         pytest.skip("frontend absent")
     ligne = next(l for l in racine.read_text(encoding="utf-8").splitlines() if "DROITS_PAR_DEFAUT =" in l)
     assert not any(d in ligne for d in regles.DROITS)
+
+
+# --- Partie 2 : actions qui retirent un acces ou n'en changent aucun ---
+
+@pytest.mark.parametrize("genre,methode,chemin", [
+    (regles.JETON_REVOCATION, "POST", "/v1/jetons/{token_id}/revoquer"),
+    (regles.COMPTE_DESACTIVATION, "POST", "/v1/comptes/{account_id}/desactiver"),
+    (regles.ENTITE_MODIFICATION, "PATCH", "/v1/entites/{entite_id}"),
+])
+def test_actions_partie2_confirmables_avec_leur_droit(genre, methode, chemin):
+    assert conf.CONFIRMABLES[(methode, chemin)] == genre
+    operation = regles.OPERATION_DU_GENRE[genre]
+    assert operation in conf.OPERATIONS and conf.genre_de(operation) == genre
+    assert conf.DROIT_ECRITURE[genre] == regles.DROIT_DU_GENRE[genre] and genre in conf.GENRES_CONTEXTE
+    assert conf.action_clic(genre) == regles.ACTION_CLIC[genre]
+
+
+def test_cibles_par_identifiant_technique():
+    assert conf.cible_de(regles.JETON_REVOCATION, {"token_id": 4}) == "jetons/4"
+    assert conf.cible_de(regles.COMPTE_DESACTIVATION, {"account_id": 7}) == "comptes/7"
+    assert conf.cible_de(regles.ENTITE_MODIFICATION, {"entite_id": 2}) == "entites/2"
+
+
+def test_carte_sans_nom_de_personne():
+    """Ni identifiant de connexion, ni nom, ni e-mail d'un compte sur les cartes de ce lot."""
+    for genre in regles.GENRES:
+        champs = {c for c, _ in regles.CHAMPS[genre]}
+        assert not champs & {"username", "email", "nom_affiche", "cree_par", "prefixe", "token_hash"}
+
+
+def test_desactivation_jamais_pour_le_portail():
+    assert "demandeur" not in regles.ROLES_DESACTIVABLES
+
+
+@pytest.mark.parametrize("operation", ["compte_activation", "compte_role", "compte_portee", "jeton_creation", "jeton_droits",
+                                       "jeton_mode", "entite_deplacement", "entite_suppression"])
+def test_aucune_operation_qui_accorde_un_acces(operation):
+    assert operation not in regles.OPERATION_DU_GENRE and operation not in conf.DROIT_ECRITURE
+
+
+def test_droits_partie2_jamais_hors_informatique():
+    nouveaux = {regles.DROIT_JETONS_ACTION, regles.DROIT_COMPTES_ACTION}
+    assert nouveaux <= regles.DROITS
+    for role in ("rh", "lecture", "demandeur"):
+        assert conf.droits_effectifs(nouveaux, role, role) == frozenset()

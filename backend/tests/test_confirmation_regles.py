@@ -188,7 +188,9 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("DELETE", "/v1/materiel/{asset_id}"),
                                    ("POST", "/v1/materiel/suppression-lot"),
                                    ("POST", "/v1/materiel/reforme-lot"),
-                                   ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}")}
+                                   ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}"),
+                                   ("PATCH", "/v1/entites/{entite_id}"), ("POST", "/v1/jetons/{token_id}/revoquer"),
+                                   ("POST", "/v1/comptes/{account_id}/desactiver")}
     assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
 
@@ -259,7 +261,8 @@ def test_chaque_operation_a_un_libelle():
                                  "rgpd_conservation.allonger", "entite_creation.creer",
                                  "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
                                  "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer",
-                                 "materiel_reforme_lot.reformer", "piece_jointe_suppression.supprimer"}
+                                 "materiel_reforme_lot.reformer", "piece_jointe_suppression.supprimer",
+                                 "entite_modification.modifier", "jeton_revocation.revoquer", "compte_desactivation.desactiver"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

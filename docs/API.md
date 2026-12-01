@@ -850,8 +850,35 @@ la délégation.
   boucle `422`). Au clic, Kikan relit la situation sous verrou (code toujours libre, même parente) et la compare **avant**
   d'écrire (`409 situation_modifiee`, sans trace) ; la trace `entite_creee` est écrite après la comparaison, dans la même
   transaction ; un second clic reçoit `409`. Un jeton outil reçoit `403`, même en simulation.
-- **Restent à l'écran** : création et modification de comptes, rôles, comptes du portail, SSO, déplacement et suppression
-  d'entités, révocation de jetons. Aucune route `/v1` ne crée un jeton ni ne change ses droits ou ceux d'un autre jeton.
+- **Restent à l'écran** : création de comptes, réactivation, rôles, portées, comptes du portail, SSO, code, parente et
+  suppression d'entités. Aucune route `/v1` ne crée un jeton ni ne change ses droits ou ceux d'un autre jeton.
+
+### Comptes, jetons et entités : actions qui retirent un accès ou n'en changent aucun (contrat 1.28.0, lot 1e partie 2)
+
+Même règle que la création d'une entité : jeton **assistant** délégué par un compte `informatique` de portée globale,
+`?dry_run=true` sans effet, carte rendue par Kikan (identifiants techniques, nom du jeton ou code d'entité, jamais un nom de
+personne), clic de la personne. Au clic, Kikan relit la situation sous verrou et la compare **avant** d'écrire (`409
+situation_modifiee`, sans trace) ; la trace est écrite après la comparaison, dans la même transaction ; un second clic reçoit
+`409`. Un jeton outil reçoit `403`, même en simulation. Droits jamais cochés par défaut.
+
+| Route | Droit | Effet au clic |
+|---|---|---|
+| `POST /v1/jetons/{token_id}/revoquer` | `jetons_action` | Révoque le jeton, **définitivement** ; ses délégations sont terminées et leurs confirmations en attente annulées. Le jeton est refusé (`401`) dès la requête suivante |
+| `POST /v1/comptes/{account_id}/desactiver` | `comptes_action` | Désactive un compte `informatique`, `rh` ou `lecture` ; ses sessions sont révoquées et ses délégations terminées |
+| `PATCH /v1/entites/{entite_id}` | `entites_action` | Change le nom (`nom`) et l'état (`actif`) d'une entité ; un champ absent reste inchangé |
+
+- **Un jeton ne se révoque pas lui-même** (`409`) : révoquer le jeton appelant terminerait la délégation qui porte la
+  confirmation, qui serait annulée au moment même où la personne la valide. Pour couper ce jeton, utilisez l'écran
+  Intégrations ou terminez la délégation.
+- **Désactivation** : jamais son propre compte (`409`), jamais le dernier compte `informatique` actif ni le dernier compte de
+  secours quand le SSO est actif (`409`, même contrôle qu'à l'écran), jamais un compte du portail (`422`). Un compte déjà
+  désactivé reçoit `409` : **aucune réactivation par l'API**.
+- **Entité** : ni code ni parente (`422`), car ils changent le périmètre de comptes existants. L'état d'une entité n'entre
+  pas dans le calcul des périmètres : la désactiver ne retire ni n'élargit la visibilité de personne ; elle n'est plus
+  proposée dans le référentiel `entites` des formulaires. Sans changement, la réponse est `inchange`, sans confirmation.
+- **Traces** : `api_<genre>_simulation`, puis au clic `jeton_api_revoque`, `compte_modifie` (cible `comptes/{id}`) ou
+  `modification` (cible `entites/{id}`) avec `confirme_par`, et `api_<genre>`.
+
 ### Suppressions et réforme : actions sous confirmation prouvée (contrat 1.27.0, lot 1b)
 
 Six routes de suppression ou de réforme, réservées à un jeton **assistant** délégué par un compte `informatique`, dans son **périmètre effectif** (portée globale ou limitée à des entités), sous confirmation humaine prouvée (0c) : `?dry_run=true` sans effet, carte rendue par Kikan, clic de la personne. Un jeton **outil** reçoit `403`, même en simulation ; les rôles `rh` et `lecture` reçoivent `403` (droits jamais effectifs pour ces rôles). Quatre droits dédiés (`salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`), jamais cochés par défaut.
@@ -1049,14 +1076,14 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **couvert** (contrat 1.27.0), retiré du fichier |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
-| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; 10 entrées restent à couvrir (partie 2 ou décision humaine) |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; révocation d'un jeton, désactivation d'un compte, nom et état d'une entité **couverts** (contrat 1.28.0, partie 2) ; 7 entrées restent à couvrir : création de compte, mot de passe, comptes demandeurs (attribut « brique locale » absent), liaison et déliaison SSO, suppression d'entité |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; restent à l'écran, avec une note (9 entrées) : les quatre purges, la suppression et la restauration de la quarantaine, la confirmation GED, la clôture d'une revue et la confirmation des retraits |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.23.0, partie 2) ; restent à l'écran, avec une note (4 entrées) : réglages de l'annuaire LDAP et de Microsoft 365, activation et désactivation du SSO |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.22.0, partie 2) ; reste à l'écran, avec une note (1 entrée) : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
-**État au contrat 1.27.0** : 24 entrées `a_couvrir`, égal au seuil : 1e 10, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
+**État au contrat 1.28.0** : 21 entrées `a_couvrir`, égal au seuil : 1e 7, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages

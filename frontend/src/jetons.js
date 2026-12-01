@@ -99,8 +99,12 @@ export const DROITS_API = [
     "Lire les jetons"],
   ["entites_lecture", "Lister et lire les entités du périmètre : informatique, lecture tracée",
     "Lire les entités"],
-  ["entites_action", "Créer une entité : informatique, portée globale, jeton assistant seulement",
+  ["entites_action", "Créer une entité, la renommer ou changer son état (ni code ni parente) : informatique, portée globale, jeton assistant seulement",
     "Créer des entités"],
+  ["jetons_action", "Révoquer un jeton d'API (définitif ; jamais le jeton appelant) : informatique, portée globale, jeton assistant seulement",
+    "Révoquer des jetons"],
+  ["comptes_action", "Désactiver un compte (jamais le sien ni le dernier compte informatique ; pas de réactivation) : informatique, portée globale, jeton assistant seulement",
+    "Désactiver des comptes"],
   ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
@@ -195,7 +199,7 @@ const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecr
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
   "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
   "exploitation_action", "emails_action", "import_action", "connecteurs_action", "revues_action", "rgpd_action",
-  "entites_action", "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression"];
+  "entites_action", "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression", "jetons_action", "comptes_action"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

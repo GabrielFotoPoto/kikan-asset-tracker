@@ -43,7 +43,7 @@ DOMAINE = MARQUEUR.lower() + ".exemple.test"
 LECTURES = ["/v1/comptes", "/v1/jetons", "/v1/entites"]
 LECTURES_GLOBALES = ["/v1/comptes", "/v1/jetons"]
 ROUTES_EXCLUES = [("POST", "/v1/comptes"), ("PUT", "/v1/comptes/1"), ("PUT", "/v1/entites/1"), ("DELETE", "/v1/entites/1"),
-                  ("POST", "/v1/jetons"), ("PUT", "/v1/jetons/1"), ("POST", "/v1/jetons/1/revoquer")]
+                  ("POST", "/v1/jetons"), ("PUT", "/v1/jetons/1")]
 echecs = 0
 
 
