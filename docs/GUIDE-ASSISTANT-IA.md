@@ -41,7 +41,7 @@ Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous le
    - la **clôture scellée d'une revue d'accès** et la **confirmation de retrait d'un accès** ;
    - la **migration du stockage des documents** ;
    - les **réglages de l'annuaire LDAP**, les **réglages Microsoft 365 (SSO)**, ainsi que l'**activation et la désactivation du SSO** ;
-   - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan.
+   - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan (refus `409`).
 
 > **État de la couverture actuelle (contrat `/v1` `1.25.0`)** : la gestion des comptes, des rôles, des comptes portail, des entités et la consultation/révocation des jetons (lot `1e`), ainsi que les suppressions de salariés, matériels ou pièces jointes et la réforme en lot (lot `1b`), ne sont pas encore ouvertes dans `/v1` sur cette version et restent à l'écran.
 
@@ -57,7 +57,7 @@ Kikan distingue deux usages de jetons d'API, gérés dans **Administration > Par
 | **Écriture dans Kikan** | Directe, dans les droits et le périmètre du jeton | **Jamais directe** : simulation obligatoire (`?dry_run=true`), puis clic humain sur une carte Kikan |
 | **Délégation humaine** | Non | **Obligatoire** à chaque appel (délégation liée à la session de la personne, **30 minutes au plus**) |
 | **Droits et périmètre effectifs** | Ceux du jeton | **Intersection** entre ceux du jeton et ceux de la personne connectée (relus à chaque appel et au clic) |
-| **Actions réservées** | Refusé (`403`) sur les actions sensibles (clôture de départ, remises, non-restitutions, accès applicatifs, reports d'échéance, paramétrage, chartes, sécurité des tickets, exploitation, connecteurs, revues et RGPD) | Autorisé sous confirmation humaine dans la limite de ses droits et du rôle de la personne |
+| **Actions réservées** | Refusé (`403`) sur les actions sensibles (clôture de départ, remises, non-restitutions, accès applicatifs, reports d'échéance, paramétrage, postes, chartes, sécurité des tickets, exploitation, imports, connecteurs, revues et RGPD) | Autorisé sous confirmation humaine dans la limite de ses droits et du rôle de la personne |
 | **Mode strict / souple** | Strict par défaut ; modifiable en souple | **Strict uniquement** (mode souple interdit) |
 | **Identifiants externes (`id_externe`)** | Partagés par *système d'origine* | Isolés **par personne délégante** (un collègue ne voit jamais les identifiants externes d'un autre) |
 
@@ -79,7 +79,7 @@ Un jeton `outil` actif peut être converti en jeton `assistant` depuis la liste 
 
 - Lors de la création (jeton outil comme assistant), la durée de validité est comprise entre **1 et 365 jours** (**90 jours** par défaut). Toute valeur supérieure est refusée côté serveur (`422`).
 - **L'échéance ne se prolonge jamais** : pour renouveler un jeton avant son expiration, créez un nouveau jeton, configurez l'assistant avec la nouvelle clé, puis révoquez l'ancien.
-- Une fois expiré, le jeton affiche l'état **expiré** dans le tableau : tout appel `/v1` et toute nouvelle délégation sont refusés (`401`).
+- Une fois expiré, le jeton affiche l'état **expiré** dans le tableau : tout appel `/v1` est refusé (`401`) et aucune nouvelle délégation ne peut plus être ouverte.
 
 ### Révocation immédiate
 
@@ -119,7 +119,7 @@ L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
 
 ![Création d'un jeton assistant dans Paramétrage > Intégrations](captures/parametrage-jeton-assistant.png)
 
-> *Note sur la capture ci-dessus* : cette capture provient d'une version antérieure de l'écran (elle affiche encore la mention « 730 au plus » au lieu de « 365 au plus » et uniquement les droits antérieurs aux lots 1a à 1h). Sa mise à jour par les tests Playwright est listée en fin de document.
+> *Note sur la capture ci-dessus* : cette capture provient d'une version antérieure de l'écran (elle affiche encore la mention « 730 au plus » au lieu de « 365 au plus » et uniquement les droits antérieurs aux lots 1a à 1h). Le formulaire réel affiche bien « 365 au plus » ; la capture sera régénérée par une PR Playwright séparée (voir la liste en fin de document).
 
 ### Choisir les droits au plus juste : tableau des familles
 
@@ -206,7 +206,7 @@ Conséquences immédiates côté serveur :
 - si la messagerie SMTP est active dans Kikan, un **e-mail d'alerte** (`[Kikan] Action d'assistant signalée`) est envoyé automatiquement à l'équipe informatique (comptes `informatique` avec e-mail et adresse de liste). Cet e-mail cite le compte, le nom du jeton, le numéro `CNF-XXXX` et l'opération, mais **ne contient aucune donnée de salarié** ;
 - l'assistant ne sait jamais que la demande a été signalée : il voit seulement `statut: "refusee"`.
 
-**Réflexe administrateur en cas d'alerte** : vérifiez la ligne `confirmation_signalee` dans *Pilotage > Journal d'audit* et, en cas de comportement anormal, **révoquez immédiatement le jeton** dans *Paramétrage > Intégrations*.
+**Réflexe administrateur en cas d'alerte** : vérifiez la ligne `confirmation_signalee` dans *Administration > Journal d'audit* et, en cas de comportement anormal, **révoquez immédiatement le jeton** dans *Paramétrage > Intégrations*.
 
 ---
 
@@ -214,10 +214,10 @@ Conséquences immédiates côté serveur :
 
 ### Ce que le journal d'audit enregistre
 
-Accessible au rôle `informatique` dans **Pilotage > Journal d'audit**, le journal trace l'activité de l'API avec une **double identité** :
+Accessible au rôle `informatique` dans **Administration > Journal d'audit**, le journal trace l'activité de l'API avec une **double identité** :
 
 - **Compte** (`actor`) : `api:<nom du jeton>` ;
-- **Confirmé par** (`confirme_par`) : l'identifiant du compte humain qui a cliqué dans son navigateur (renseigné uniquement par Kikan depuis la session ; si une requête API tente d'envoyer un champ `confirme_par`, elle est refusée en `422`).
+- **Confirmé par** (`confirme_par`) : l'identifiant du compte humain qui a cliqué dans son navigateur (renseigné uniquement par Kikan depuis la session ; un champ `confirme_par` envoyé par l'API est refusé en `422` ou ignoré : il n'est jamais pris en compte).
 
 Dans le journal d'audit, vous pouvez filtrer par **Confirmé par** et cocher **Seulement les écritures confirmées**. Les lignes en échec (`4xx`/`5xx`) et les demandes signalées (`confirmation_signalee`) portent un badge rouge **Alerte**.
 
@@ -228,7 +228,7 @@ Dans le journal d'audit, vous pouvez filtrer par **Confirmé par** et cocher **S
 - **Simulations et écritures** : chaque simulation (`*_simulation`), puis l'action métier au moment du clic avec `confirme_par` (jamais de nom de salarié ni de valeur saisie dans le détail ; seul le gabarit de route est journalisé par l'API).
 - **Lectures sensibles** : téléchargement d'un PDF scellé, consultation des accès applicatifs, des chartes, d'un dossier sécurité, d'une pièce jointe de ticket, d'une fiche matériel, du rapport de détention, du journal d'audit, des revues d'accès, du RGPD, de l'exploitation et des connecteurs (avec le jeton, le compte délégant et le numéro de délégation).
 
-> *Rappel d'exploitation* : l'API ne journalise jamais les paramètres nominatifs dans ses propres journaux, mais les journaux d'accès du serveur web Nginx enregistrent les chemins complets (voir `SECURITY.md`, section « Journaux d'accès »).
+> *Rappel d'exploitation* : l'API ne journalise jamais les paramètres nominatifs dans ses propres journaux, mais le journal d'accès du serveur web Nginx enregistre les chemins complets, où peut figurer un identifiant externe nominatif : à traiter à l'installation (voir [SECURITY.md](../SECURITY.md), section « Risques acceptés et limites connues », point « Journaux d'accès et identifiants externes »).
 
 ### Alerte envoyée quand un PDF scellé a été altéré
 
@@ -254,10 +254,12 @@ Points clés à reprendre avec le DPO de votre organisation (les choix de concep
 
 - **Hébergement local du LLM, sans transfert hors UE** : Kikan est conçu pour être piloté par un assistant IA **hébergé localement** dans votre propre infrastructure. Dans ce schéma, **aucune donnée ne sort de l'organisation** : aucun sous-traitant tiers et aucun transfert hors Union européenne.
   - *Attention* : si une organisation décidait de brancher un fournisseur d'IA externe ou cloud, elle devrait refaire l'analyse RGPD complète (contrat de sous-traitance art. 28, transferts hors UE, conservation des conversations par le fournisseur) et mettre à jour son AIPD (art. 35).
-- **Base légale** : intérêt légitime (art. 6.1.f RGPD) pour l'assistance à la gestion sans ressaisie, et obligation de sécurité du traitement (art. 32 RGPD) pour le journal d'audit, la vérification d'intégrité des rapports et les lectures de contrôle.
+- **Base légale** (fiche T-06, validée par le DPO du projet) :
+  - **intérêt légitime** (art. 6.1.f RGPD) : piloter l'application par l'API pour automatiser des actions (gestion du parc et des habilitations sans ressaisie) ;
+  - **obligation de sécurité du traitement** (art. 32 RGPD) : pour le journal d'audit, le rapport de revue vérifié, l'alerte d'altération et les lectures d'exploitation.
 - **Minimisation et durées courtes intégrées** :
   - les clés de jetons (`kik_...`) et de délégations (`kdg_...`) sont conservées uniquement sous forme d'empreinte SHA-256 ;
-  - le contenu temporaire d'une carte de confirmation (y compris sa cible et un éventuel fichier d'import) est **effacé dès la décision ou l'expiration** (5 minutes au plus) ; la ligne technique résiduelle et les délégations expirées sont **supprimées automatiquement au bout de 24 heures** ;
+  - le contenu temporaire d'une carte de confirmation (y compris sa cible et un éventuel fichier d'import) est **effacé dès la décision** ; à l'expiration (5 minutes), il est effacé au plus tard au passage suivant du planificateur, qui tourne toutes les 5 minutes ; la ligne technique résiduelle et les délégations expirées sont **supprimées automatiquement au bout de 24 heures** ;
   - la durée de vie d'un jeton est plafonnée à **365 jours** ;
   - les réponses `/v1` sont minimisées (par exemple : journal d'audit sans IP ni détail libre, rapport de revue clôturée identifié par matricule sans nom ni commentaire, état RGPD en compteurs uniquement, connecteurs sans secrets ni adresses e-mail).
 
@@ -269,18 +271,18 @@ Lorsqu'un appel de l'assistant échoue, le code HTTP indique immédiatement la c
 
 | Code HTTP | Signification | Causes fréquentes et action administrateur |
 |---|---|---|
-| **`403`** | Accès refusé | - Le droit demandé n'est pas coché sur le jeton, ou n'est pas autorisé au rôle de la personne connectée.<br>- Le rôle de la personne n'est pas dans les *rôles délégants* du jeton.<br>- L'assistant a tenté d'écrire sans `?dry_run=true`, ou d'appeler une route interdite aux assistants (`tickets_ecriture`, lots `_batch`), ou un jeton *outil* a appelé une route réservée à un *assistant*.<br>- L'action exige le périmètre **Toute l'organisation** alors que le jeton ou le compte est limité à des entités.<br>- La personne tente de valider sa propre demande de poste, ou d'écrire via les routes génériques sur un ticket de sécurité (`signale`/`incident`). |
+| **`403`** | Accès refusé | - Le droit demandé n'est pas coché sur le jeton, ou n'est pas autorisé au rôle de la personne connectée.<br>- L'assistant a tenté d'écrire sans `?dry_run=true`, ou d'appeler une route interdite aux assistants (`tickets_ecriture`, lots `_batch`), ou un jeton *outil* a appelé une route réservée à un *assistant*.<br>- L'action exige le périmètre **Toute l'organisation** alors que le jeton ou le compte est limité à des entités.<br>- La personne tente de valider sa propre demande de poste, ou d'écrire via les routes génériques sur un ticket de sécurité (`signale`/`incident`). |
 | **`404`** | Introuvable (**réponse neutre**) | - L'élément n'existe pas **ou** se trouve **hors du périmètre commun** (jeton et personne) : Kikan renvoie volontairement le même `404` pour ne jamais révéler l'existence d'une fiche hors périmètre.<br>- Demande de confirmation ou demande de poste appartenant à une autre personne ou à un autre jeton.<br>- Pièce jointe d'un ticket sensible (`signale` ou `incident`) : volontairement masquée en `404`.<br>- Rapport d'une revue d'accès pas encore clôturée. |
-| **`422`** | Données refusées | - En mode **strict**, une valeur (`service`, `type`, `code_poste`, `categorie`, `gamme`) n'existe pas dans les référentiels actifs : demander à l'assistant de relire les référentiels avant de préparer l'action.<br>- Champ obligatoire manquant, format ou bornes invalides, ou champ interdit (envoi de `confirme_par`, réglage sensible SMTP/GLPI, baisse d'une durée de conservation RGPD, référence SMSI).<br>- Présence d'un caractère invisible ou de contrôle Unicode dans un texte. |
+| **`422`** | Données refusées | - En mode **strict**, un `service` ou un `code_poste` absent des référentiels actifs, lors d'une arrivée (`POST /v1/arrivees`) ou d'une correction de fiche (`PATCH /v1/users`), ou une `categorie` ou une `gamme` de besoin inconnue (quel que soit le mode) : demander à l'assistant de relire les référentiels avant de préparer l'action. *Attention* : pour la création ou la mise à jour d'un salarié ou d'un matériel (`PUT /v1/users`, `PUT /v1/assets`), une valeur hors référentiel ne donne pas d'erreur `422` mais une réponse `200` avec `resultat: "refuse"` et le message « Valeur hors referentiel ».<br>- Champ obligatoire manquant, format ou bornes invalides, ou champ interdit (envoi de `confirme_par`, réglage sensible SMTP/GLPI, baisse d'une durée de conservation RGPD, référence SMSI).<br>- Présence d'un caractère invisible ou de contrôle Unicode dans un texte. |
 | **`429`** | Trop de requêtes ou de demandes en attente | Quatre limites existent :<br>1. **Débit dépassé** : plus de **300 requêtes par minute** par jeton (en-tête `Retry-After: 60`, réessayer après une minute).<br>2. **20 confirmations en attente** déjà ouvertes pour la personne : valider, refuser ou attendre leur expiration (5 minutes).<br>3. **3 dépôts de charte** en attente pour la personne.<br>4. **10 demandes de poste** en attente pour la personne (assistant inclus) ou pour un jeton outil. |
 
-*(Pour mémoire : **`401`** signifie que le jeton est invalide, révoqué ou expiré, ou que la délégation de 30 minutes a expiré / été coupée par une déconnexion ; **`409`** signale un conflit métier, une carte déjà traitée, un changement de situation au clic `situation_modifiee` ou un rapport de revue altéré ; **`410`** signifie que la carte a dépassé ses 5 minutes.)*
+*(Pour mémoire : **`401`** signifie que le jeton est invalide, révoqué ou expiré, ou que la délégation de 30 minutes a expiré ou a été coupée (déconnexion, par exemple), ou encore que le rôle de la personne ne fait pas partie des *rôles délégants* du jeton ; **`409`** signale un conflit métier, une carte déjà traitée, un changement de situation au clic `situation_modifiee` ou un rapport de revue altéré ; **`410`** signifie que la carte a dépassé ses 5 minutes.)*
 
 ---
 
-## TODO : captures d'écran à générer ou mettre à jour (Playwright)
+## Captures d'écran à mettre à jour (pour les mainteneurs)
 
-Les captures ci-dessous sont à produire ou régénérer via la suite `tests/e2e/captures/catalogue.js` (aucune capture n'est fabriquée à la main) :
+Ces captures seront produites ou régénérées dans une PR séparée, par la suite Playwright `tests/e2e/captures/catalogue.js` (aucune capture n'est fabriquée à la main) :
 
 - [ ] **Régénérer `docs/captures/parametrage-jeton-assistant.png` et `docs/captures/parametrage-integrations.png`** : les fichiers actuels affichent encore « Durée de validité (jours, 730 au plus) » au lieu de « 365 au plus » et ne montrent pas les droits ajoutés par les lots 1a à 1h ni la case *Rôle lecture*.
 - [ ] **Corriger et régénérer `docs/captures/confirmation-journal.png`** : la capture actuelle filtre bien sur *Seulement les écritures confirmées* mais le tableau est vide (`0 entrée(s)`). Elle devrait montrer une ligne `confirmation_validee` (`api:...` + `Confirmé par`) et une ligne `confirmation_signalee` avec le badge rouge **Alerte**.
