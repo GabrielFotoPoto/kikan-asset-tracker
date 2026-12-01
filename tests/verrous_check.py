@@ -310,6 +310,93 @@ with Session(engine) as ses:
          ses.get(Account, acc_id).actif is False
          and not ses.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc_id)).all())
 j("PUT", f"/auth/accounts/{acc_id}", {"actif": False})
+print("== Concurrence sur token_epoch (F8 : reset-password et change-password) ==")
+import jwt as _jwt  # noqa: E402
+
+_f8_user = "zzvl_f8_epoch"
+_f8_pw0 = "Zzvl-Init-Passw0rd-2026"
+_f8_pw1 = "Zzvl-Next-Passw0rd-2026A"
+_f8_pw2 = "Zzvl-Next-Passw0rd-2026B"
+_s_acc, _acc_f8 = j("POST", "/auth/accounts", {
+    "username": _f8_user, "password": _f8_pw0, "role": "lecture", "portee_globale": True,
+})
+if _s_acc == 409:
+    _, _accs = j("GET", "/auth/accounts")
+    _acc_f8 = next(a for a in _accs if a["username"] == _f8_user)
+    call("PUT", f"/auth/accounts/{_acc_f8['id']}", {"actif": True}, T)
+    _s_rst0, _rst0 = j("POST", f"/auth/accounts/{_acc_f8['id']}/reset-password")
+    _f8_pw0 = _rst0["mot_de_passe_provisoire"]
+_acc_f8_id = _acc_f8["id"]
+
+
+def _epoch_de(jwt_tok):
+    return _jwt.decode(jwt_tok, options={"verify_signature": False}).get("te")
+
+
+try:
+    # 1. Deux reset-password simultanes : token_epoch doit croitre exactement de 2 (aucune mise a jour perdue)
+    _s_l0, _b_l0 = call("POST", "/auth/login", {"username": _f8_user, "password": _f8_pw0})
+    _tok0 = json.loads(_b_l0)["access_token"] if _s_l0 == 200 else None
+    _ep0 = _epoch_de(_tok0) if _tok0 else None
+    show("F8 compte de test connecte avant concurrence", _ep0 is not None, f"HTTP {_s_l0}")
+
+    if _ep0 is not None:
+        _b_r = threading.Barrier(2)
+        _res_r = []
+
+        def _do_reset():
+            _b_r.wait()
+            _s, _b = call("POST", f"/auth/accounts/{_acc_f8_id}/reset-password", None, T)
+            _res_r.append((_s, json.loads(_b).get("mot_de_passe_provisoire") if _s == 200 else None))
+
+        _ths = [threading.Thread(target=_do_reset), threading.Thread(target=_do_reset)]
+        for _t in _ths:
+            _t.start()
+        for _t in _ths:
+            _t.join()
+
+        show("F8 deux reset-password simultanes reussissent sans 500",
+             sorted(x[0] for x in _res_r) == [200, 200], _res_r)
+        # Seul le mot de passe du dernier commit fonctionne ; son token_epoch vaut _ep0 + 2
+        _tok1 = None
+        for _, _pw in _res_r:
+            if not _pw:
+                continue
+            _sl, _bl = call("POST", "/auth/login", {"username": _f8_user, "password": _pw})
+            if _sl == 200:
+                _tok1 = json.loads(_bl)["access_token"]
+                _pw_ok = _pw
+                break
+        _ep1 = _epoch_de(_tok1) if _tok1 else None
+        show("F8 token_epoch incremente exactement de 2 apres deux reset-password simultanes",
+             _ep1 == _ep0 + 2, f"avant={_ep0}, apres={_ep1}")
+
+        # 2. Deux change-password simultanes avec le meme ancien mot de passe : un seul reussit (200), l'autre echoue (400)
+        if _tok1:
+            _b_c = threading.Barrier(2)
+            _res_c = []
+
+            def _do_change(new_pw):
+                _b_c.wait()
+                _s, _b = call("POST", "/auth/change-password",
+                              {"old_password": _pw_ok, "new_password": new_pw}, _tok1)
+                _res_c.append((_s, json.loads(_b).get("access_token") if _s == 200 else None))
+
+            _ths2 = [threading.Thread(target=_do_change, args=(_f8_pw1,)),
+                     threading.Thread(target=_do_change, args=(_f8_pw2,))]
+            for _t in _ths2:
+                _t.start()
+            for _t in _ths2:
+                _t.join()
+
+            show("F8 deux change-password simultanes : un seul aboutit (200), l'autre est refuse (400)",
+                 sorted(x[0] for x in _res_c) == [200, 400], [x[0] for x in _res_c])
+            _tok2 = next((x[1] for x in _res_c if x[0] == 200), None)
+            _ep2 = _epoch_de(_tok2) if _tok2 else None
+            show("F8 token_epoch incremente exactement de 1 apres change-password concurrent",
+                 _ep2 == _ep1 + 1, f"avant={_ep1}, apres={_ep2}")
+finally:
+    call("PUT", f"/auth/accounts/{_acc_f8_id}", {"actif": False}, T)
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

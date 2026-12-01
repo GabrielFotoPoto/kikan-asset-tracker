@@ -26,11 +26,11 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel import Session, func, select
 
 from .. import filestore, rapport_alerte, revue_acces, revue_periode, xlsx_io
-from ..accents import replier, sql_replier
+from ..accents import echapper_like, replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
 from ..db import get_session
@@ -72,6 +72,15 @@ class RechercheLignesIn(BaseModel):
     anomalies: bool = False
     limit: int = Field(default=200, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
+
+    @field_validator("offset")
+    @classmethod
+    def _plafonner_offset(cls, v: int) -> int:
+        # Borne int32 PostgreSQL validee ici plutot que via Field(le=...) pour ne pas ajouter `maximum` au schema
+        # OpenAPI d'une route /v1 existante (classe en rupture majeure par oasdiff) tout en renvoyant un 422 propre.
+        if v > 2_147_483_647:
+            raise ValueError("Le décalage ne peut pas dépasser 2 147 483 647")
+        return v
 
 
 class IdsIn(BaseModel):
@@ -208,10 +217,14 @@ def chercher_lignes(session: Session, scope: Scope, revue_id: int, data: Recherc
             stmt = stmt.where(RevueLigne.decision == decision)
         if anomalies:
             stmt = stmt.where(RevueLigne.anomalie.is_not(None))
-        if q:  # sans tenir compte des accents ni de la casse : "operateur" trouve "Opérateur"
-            like = f"%{replier(q)}%"
-            stmt = stmt.where(sql_replier(RevueLigne.application).like(like) | sql_replier(func.coalesce(RevueLigne.matricule, "")).like(like)
-                              | sql_replier(func.coalesce(User.nom, "")).like(like) | sql_replier(func.coalesce(User.prenom, "")).like(like))
+        if q:  # sans tenir compte des accents ni de la casse : "operateur" trouve "Opérateur" ; % et _ sont litteraux
+            like = f"%{echapper_like(replier(q))}%"
+            stmt = stmt.where(
+                sql_replier(RevueLigne.application).like(like, escape="!")
+                | sql_replier(func.coalesce(RevueLigne.matricule, "")).like(like, escape="!")
+                | sql_replier(func.coalesce(User.nom, "")).like(like, escape="!")
+                | sql_replier(func.coalesce(User.prenom, "")).like(like, escape="!")
+            )
         return stmt
 
     total = session.exec(filtre(select(func.count(RevueLigne.id)).select_from(RevueLigne))).one()

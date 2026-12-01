@@ -604,6 +604,99 @@ finally:
     _fs_mod.get_backend = _prev_get_backend
     _fs_mod.ACTIVE = _prev_active
 
+print("== 18. Defauts faibles d'audit : plafond offset (F1) et jokers LIKE (F2) ==")
+_BIG_OFFSET = 2_147_483_648
+_HUGE_OFFSET = 99_999_999_999_999_999_999
+
+for _path in (
+    f"/audit?offset={_HUGE_OFFSET}",
+    f"/audit?offset={_BIG_OFFSET}",
+    f"/tickets?offset={_BIG_OFFSET}",
+):
+    _s, _, _ = call("GET", _path, token=adm)
+    show(f"F1 GET {_path} renvoie 422 (pas 500)", _s == 422, f"HTTP {_s}")
+
+_s, _, _ = call("POST", "/tickets/recherche", {"offset": _BIG_OFFSET}, adm)
+show("F1 POST /tickets/recherche offset hors bornes renvoie 422", _s == 422, f"HTTP {_s}")
+
+# Creation d'une revue et d'une application avec/sans '%' pour F1 et F2
+_s_app1, _b_app1, _ = call("POST", "/applications", {"nom": "ZZTEST App 50%"}, adm)
+_s_app2, _b_app2, _ = call("POST", "/applications", {"nom": "ZZTEST App 500"}, adm)
+_app1_id = json.loads(_b_app1)["id"] if _s_app1 in (200, 201) else None
+_app2_id = json.loads(_b_app2)["id"] if _s_app2 in (200, 201) else None
+_s_u_f2, _b_u_f2, _ = call("POST", "/users", {"nom": "ZZTESTF2", "prenom": "Alice", "matricule": "ZZTEST-F2", "statut": "actif"}, adm)
+_u_f2_id = json.loads(_b_u_f2)["id"] if _s_u_f2 in (200, 201) else None
+if _app1_id and _app2_id and _u_f2_id:
+    call("POST", f"/users/{_u_f2_id}/applications", {"application_id": _app1_id, "statut": "oui"}, adm)
+    call("POST", f"/users/{_u_f2_id}/applications", {"application_id": _app2_id, "statut": "oui"}, adm)
+_s_rev, _b_rev, _ = call("POST", "/revues", {
+    "titre": "ZZTEST Revue F1 F2",
+    "application_ids": [i for i in (_app1_id, _app2_id) if i],
+}, adm)
+_rev_id = json.loads(_b_rev)["id"] if _s_rev in (200, 201) else None
+show("F1/F2 revue de test creee", _rev_id is not None, f"HTTP {_s_rev}")
+
+if _rev_id is not None:
+    _s, _, _ = call("POST", f"/revues/{_rev_id}/lignes/recherche", {"offset": _BIG_OFFSET}, adm)
+    show("F1 POST /revues/{id}/lignes/recherche offset hors bornes renvoie 422", _s == 422, f"HTTP {_s}")
+
+    _s_pct, _b_pct, _ = call("POST", f"/revues/{_rev_id}/lignes/recherche", {"q": "50%"}, adm)
+    _lignes_pct = json.loads(_b_pct).get("lignes", []) if _s_pct == 200 else []
+    show("F2 recherche revue q='50%' ne trouve que '50%' (pas '500')",
+         _s_pct == 200 and len(_lignes_pct) == 1 and _lignes_pct[0].get("application") == "ZZTEST App 50%",
+         f"HTTP {_s_pct}, lignes={[x.get('application') for x in _lignes_pct]}")
+
+    _s_only, _b_only, _ = call("POST", f"/revues/{_rev_id}/lignes/recherche", {"q": "_"}, adm)
+    _lignes_us = json.loads(_b_only).get("lignes", []) if _s_only == 200 else []
+    show("F2 recherche revue q='_' traite '_' litteralement (0 resultat)",
+         _s_only == 200 and len(_lignes_us) == 0, f"HTTP {_s_only}, total={len(_lignes_us)}")
+
+# F2 filtre d'action du journal d'audit : '%' et '_' ne doivent pas agir comme jokers
+_s_aud_pct, _b_aud_pct, _ = call("GET", "/audit?action=%25", token=adm)
+_aud_pct = json.loads(_b_aud_pct) if _s_aud_pct == 200 else None
+show("F2 GET /audit?action=% renvoie 0 ligne (pas tout le journal)",
+     _s_aud_pct == 200 and _aud_pct == [], f"HTTP {_s_aud_pct}, count={len(_aud_pct) if isinstance(_aud_pct, list) else _aud_pct}")
+
+_s_aud_us, _b_aud_us, _ = call("GET", "/audit?action=_", token=adm)
+_aud_us = json.loads(_b_aud_us) if _s_aud_us == 200 else None
+show("F2 GET /audit?action=_ renvoie 0 ligne (pas toutes les actions)",
+     _s_aud_us == 200 and _aud_us == [], f"HTTP {_s_aud_us}, count={len(_aud_us) if isinstance(_aud_us, list) else _aud_us}")
+
+# F1 sur les routes /v1 (jeton API temporaire revoque ensuite)
+_exp = (datetime.date.today() + datetime.timedelta(days=7)).isoformat()
+_s_tok, _b_tok, _ = call("POST", "/integrations/tokens", {
+    "nom": "ZZTEST-F1",
+    "droits": ["assets_lecture", "users_lecture", "besoins_lecture", "remises_lecture",
+               "applications_lecture", "tickets_lecture", "revues_lecture", "audit_lecture"],
+    "portee_globale": True,
+    "expire_le": _exp,
+}, adm)
+_v1_raw = json.loads(_b_tok).get("jeton") if _s_tok in (200, 201) else None
+_v1_id = json.loads(_b_tok).get("id") if _s_tok in (200, 201) else None
+show("F1 jeton /v1 de test cree", bool(_v1_raw), f"HTTP {_s_tok}")
+if _v1_raw:
+    try:
+        for _v1_path in (
+            f"/v1/assets?offset={_BIG_OFFSET}",
+            f"/v1/users?offset={_BIG_OFFSET}",
+            f"/v1/besoins?offset={_BIG_OFFSET}",
+            f"/v1/remises?offset={_BIG_OFFSET}",
+            f"/v1/applications?offset={_BIG_OFFSET}",
+            f"/v1/tickets?offset={_BIG_OFFSET}",
+        ):
+            _s, _, _ = call("GET", _v1_path, token=_v1_raw)
+            show(f"F1 GET {_v1_path} renvoie 422", _s == 422, f"HTTP {_s}")
+        if _rev_id is not None:
+            _s, _, _ = call("POST", f"/v1/revues/{_rev_id}/lignes/recherche", {"offset": _BIG_OFFSET}, _v1_raw)
+            show("F1 POST /v1/revues/{id}/lignes/recherche offset hors bornes renvoie 422", _s == 422, f"HTTP {_s}")
+        _s_v1_aud, _b_v1_aud, _ = call("GET", "/v1/audit?action=%25", token=_v1_raw)
+        _v1_aud = json.loads(_b_v1_aud) if _s_v1_aud == 200 else {}
+        show("F2 GET /v1/audit?action=% renvoie 0 ligne",
+             _s_v1_aud == 200 and _v1_aud.get("total") == 0, f"HTTP {_s_v1_aud}, total={_v1_aud.get('total')}")
+    finally:
+        if _v1_id is not None:
+            call("POST", f"/integrations/tokens/{_v1_id}/revoquer", token=adm)
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)

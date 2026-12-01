@@ -450,21 +450,26 @@ def change_password(
     if wait:
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard",
                             headers={"Retry-After": str(wait)})
-    if not verify_password(data.old_password, account.hashed_password):
-        login_limiter.fail(ip, account.username)
+    # Verrou de ligne PostgreSQL : serialise deux changements simultanes et garantit l'increment atomique de token_epoch
+    # tout en declenchant le hook ORM before_flush (revocation des delegations actives).
+    locked = session.get(Account, account.id, with_for_update=True, populate_existing=True)
+    if not locked or not locked.actif:
+        raise HTTPException(401, "Compte inactif")
+    if not verify_password(data.old_password, locked.hashed_password):
+        login_limiter.fail(ip, locked.username)
         raise HTTPException(400, "Ancien mot de passe incorrect")
     check_password_policy(data.new_password)
-    if verify_password(data.new_password, account.hashed_password):
+    if verify_password(data.new_password, locked.hashed_password):
         raise HTTPException(400, "Le nouveau mot de passe doit être différent de l'ancien")
-    account.hashed_password = hash_password(data.new_password)
-    account.must_change_password = False
-    account.token_epoch += 1  # les autres sessions de ce compte sont revoquees
-    session.add(account)
+    locked.hashed_password = hash_password(data.new_password)
+    locked.must_change_password = False
+    locked.token_epoch += 1  # les autres sessions de ce compte sont revoquees
+    session.add(locked)
     session.commit()
-    audit(audit_actor(account), "mot_de_passe_change", ip=ip, status=200)
-    token = create_access_token(account.username, account.role.value, account.token_epoch, act=audit_actor(account))
+    audit(audit_actor(locked), "mot_de_passe_change", ip=ip, status=200)
+    token = create_access_token(locked.username, locked.role.value, locked.token_epoch, act=audit_actor(locked))
     set_session_cookie(request, response, token)
-    return TokenResponse(access_token=token, username=account.username, role=account.role.value)
+    return TokenResponse(access_token=token, username=locked.username, role=locked.role.value)
 
 
 AUTO_DESACTIVATION = "Vous ne pouvez pas désactiver votre propre compte"
@@ -685,7 +690,7 @@ def update_account(
 def reset_password(account_id: int, session: Session = Depends(get_session),
                    admin: Account = Depends(require_roles("informatique"))):
     """Nouveau mot de passe provisoire (affiche une seule fois), changement impose a la prochaine connexion."""
-    target = session.get(Account, account_id)
+    target = session.get(Account, account_id, with_for_update=True, populate_existing=True)
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if target.source_auth in ("sso", "ldap"):
@@ -738,7 +743,7 @@ def link_sso(account_id: int, data: LierSso, session: Session = Depends(get_sess
 @router.post("/accounts/{account_id}/delier-sso", response_model=AccountOut)
 def unlink_sso(account_id: int, session: Session = Depends(get_session),
                admin: Account = Depends(require_roles("informatique"))):
-    target = session.get(Account, account_id)
+    target = session.get(Account, account_id, with_for_update=True, populate_existing=True)
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if target.source_auth == "sso":

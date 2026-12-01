@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -35,7 +35,7 @@ from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, a
                echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
-from ..accents import replier, sql_replier
+from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
@@ -72,6 +72,17 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
 API_V1_VERSION = "1.30.0"
+
+
+def _verifier_decalage(v: int) -> int:
+    # Borne int32 PostgreSQL validee par AfterValidator sur les routes /v1 historiques pour ne pas ajouter `maximum` au
+    # schema OpenAPI (ce qu'oasdiff classerait en rupture majeure) tout en renvoyant un 422 propre.
+    if v > 2_147_483_647:
+        raise ValueError("Le décalage ne peut pas dépasser 2 147 483 647")
+    return v
+
+
+DecalageHistorique = Annotated[int, Query(ge=0), AfterValidator(_verifier_decalage)]
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -945,7 +956,7 @@ def lire_confirmation(confirmation_id: str = Path(max_length=32), auth: ApiAuth 
 
 @router.get("/assets", response_model=list[AssetOut], summary="Lister le materiel du perimetre (pagine)",
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("assets_lecture"))
-def list_assets(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+def list_assets(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                 auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("assets_lecture")
     stmt = auth.scope.where(select(Asset), Asset.entite_id).order_by(Asset.id).offset(offset).limit(limit)
@@ -967,7 +978,7 @@ def _user_out(u: User, ents: dict[int, str], id_externe: str | None) -> dict:
 def _recherche(stmt, texte: str):
     """Nom, prenom, "prenom nom", "nom prenom", matricule ou e-mail contenant le texte, sans accents ni casse ; % et _
     sont des caracteres ordinaires."""
-    motif = "%" + replier(texte).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    motif = f"%{echapper_like(replier(texte))}%"
     champs = (User.nom, User.prenom, User.prenom + " " + User.nom, User.nom + " " + User.prenom,
               func.coalesce(User.matricule, ""), func.coalesce(User.email, ""))
     condition = None
@@ -981,7 +992,7 @@ def _recherche(stmt, texte: str):
             description=("recherche : nom, prenom, nom complet, matricule ou e-mail, sans accents ni casse ; plusieurs "
                          "resultats = homonymes, a departager par matricule, e-mail ou entite_code."),
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("users_lecture"))
-def list_users(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+def list_users(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                recherche: str | None = Query(None, min_length=2, max_length=100),
                auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("users_lecture")
@@ -1120,7 +1131,7 @@ def _liens(session: Session, auth: ApiAuth, objet: str, ids: set[int]) -> dict[i
                          "salarie_id_externe : besoins d'un seul salarie (404 s'il est inconnu ou hors perimetre). Ordre : "
                          "identifiant croissant."),
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("besoins_lecture"))
-def list_besoins_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+def list_besoins_v1(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                     statut: Literal["demande", "en_preparation", "satisfait", "annule", "ouverts"] | None = None,
                     salarie_id_externe: str | None = Query(None, min_length=1, max_length=100),
                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -1313,7 +1324,7 @@ def _remise(session: Session, auth: ApiAuth, remise_id: int):
                          "materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou "
                          "restitue. Ordre : identifiant croissant."),
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("remises_lecture"))
-def list_remises_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+def list_remises_v1(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                     salarie_id_externe: str | None = Query(None, min_length=1, max_length=100),
                     materiel_id: int | None = Query(None, ge=1, le=2_147_483_647),
                     statut: Literal["en_cours", "restitue"] | None = None,
@@ -1452,7 +1463,7 @@ def _application_out(application: Application, entites: dict[int, str]) -> dict:
             summary="Catalogue des applications du perimetre (pagine)",
             description="Catalogue commun et applications des entites du perimetre, actives ou non. Ordre : nom.",
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("applications_lecture"))
-def list_applications_v1(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+def list_applications_v1(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                          actif: bool | None = Query(None, description="true : actives seulement ; false : desactivees"),
                          auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("applications_lecture")
@@ -1783,7 +1794,7 @@ def list_tickets(
     criticite: str | None = None,
     modifie_depuis: datetime | None = None,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: DecalageHistorique = 0,
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):

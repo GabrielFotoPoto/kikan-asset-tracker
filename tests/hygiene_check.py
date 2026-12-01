@@ -126,6 +126,10 @@ show("nginx : uniquement ECDHE (confidentialite persistante) avec GCM ou ChaCha2
      bool(suites) and all(s.startswith("ECDHE-") and ("GCM" in s or "CHACHA20" in s) for s in suites), suites)
 show("nginx : aucune suite CBC ni SHA-1", bool(suites) and not any(("CBC" in s or s.endswith("-SHA")) for s in suites))
 show("nginx : TLS 1.2 minimum", re.search(r"^\s*ssl_protocols\s+TLSv1\.2 TLSv1\.3;", conf, re.M) is not None)
+show("nginx : journal d'acces sans query string (F3)",
+     "log_format kikan_sans_query" in conf and "$kikan_uri" in conf and conf.count("access_log /var/log/nginx/access.log kikan_sans_query;") >= 2)
+show("nginx : redirection HTTP sans $host non valide (F4)",
+     "return 301 https://$host:" not in conf and "include /etc/nginx/kikan/http-redirect.conf;" in conf)
 
 print("== Validite ==")
 bad_py = []

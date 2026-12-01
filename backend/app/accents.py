@@ -62,3 +62,8 @@ def replier(texte: str | None) -> str:
 def sql_replier(expression):
     """Equivalent SQL de replier (sans le retrait des espaces) : lower(translate(expression, accentuees, sans accent))."""
     return func.lower(func.translate(expression, ACCENTUEES, SANS_ACCENT))
+
+
+def echapper_like(texte: str, escape: str = "!") -> str:
+    """Echappe les jokers LIKE (% et _) et le caractere d'echappement lui-meme pour une recherche litterale."""
+    return texte.replace(escape, escape + escape).replace("%", escape + "%").replace("_", escape + "_")

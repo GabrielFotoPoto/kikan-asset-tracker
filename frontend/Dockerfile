@@ -13,9 +13,12 @@ RUN apk add --no-cache openssl
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 # Reglages communs du relais vers l'API, inclus par les locations /api/ (hors modele : aucune variable a substituer).
 COPY proxy-api.conf /etc/nginx/kikan/proxy-api.conf
+# Genere la redirection HTTP -> HTTPS au demarrage (origine fixe KIKAN_PUBLIC_URL ou $kikan_valid_host strict).
+COPY gen-redirect.sh /docker-entrypoint.d/35-kikan-redirect.sh
 # Genere un certificat TLS auto-signe au premier demarrage (volume /etc/nginx/certs).
 COPY gen-cert.sh /docker-entrypoint.d/40-kikan-cert.sh
-RUN chmod +x /docker-entrypoint.d/40-kikan-cert.sh
+RUN chmod +x /docker-entrypoint.d/35-kikan-redirect.sh /docker-entrypoint.d/40-kikan-cert.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 ENV KIKAN_HTTPS_PORT=3443
+ENV KIKAN_PUBLIC_URL=""
 EXPOSE 80 443
