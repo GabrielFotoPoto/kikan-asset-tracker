@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 49
+seuil_a_couvrir: 39
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -504,15 +504,16 @@ routes:
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans tenant, client, adresses, compte ni blocages propres au compte connecte ; aucun appel a Microsoft (1g)."
   "PUT /auth/sso/admin/reglages":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Risque élevé (réglages de connexion et correspondance des rôles) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran."
   "POST /auth/sso/admin/activer":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Risque élevé (activation de la connexion Microsoft 365) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran."
   "POST /auth/sso/admin/desactiver":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Risque élevé (désactivation de la connexion Microsoft 365) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran."
   "POST /auth/sso/admin/tester-config":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/sso/tester-config"
+    note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; connexion a Microsoft au clic seulement (1g)."
   "POST /auth/sso/admin/test-start":
     exclusion:
       categorie: authentification
@@ -646,8 +647,8 @@ routes:
     v1: "GET /v1/import/specs"
     note: "Equivalent partiel : les colonnes et exemples du modele CSV ou Excel sont dans la description des imports ; le fichier pret a remplir reste a l'ecran (1g)."
   "POST /import/{kind}":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Une brique dispose déjà des routes /v1/*/_batch ; couvrir l'import CSV permet au LLM de déposer le fichier d'un humain tel quel."
+    v1: "POST /v1/import/{kind}"
+    note: "Fichier en base64 (2 Mo), droit import_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; la carte montre les comptes, le clic importe exactement le fichier simule (1g)."
   "GET /import/lots":
     v1: "GET /v1/import/lots"
     note: "Droit import_lecture, portee globale, tracee ; sans compte importateur ni annulateur (1g)."
@@ -655,23 +656,29 @@ routes:
     v1: "GET /v1/import/lots/{lot_id}/annulation"
     note: "Droit import_lecture, portee globale, tracee ; simulation sans ecriture (1g)."
   "POST /import/lots/{lot_id}/annuler":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
-    note: "Risque élevé (annulation d'un import, qui supprime les données importées) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/import/lots/{lot_id}/annuler"
+    note: "Droit import_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; meme analyse des blocages que l'ecran (1g)."
   "GET /glpi/config":
     v1: "GET /v1/glpi/config"
     note: "Equivalent partiel : sans adresse du serveur ni verification de l'adresse (resolution DNS). Droit connecteurs_lecture, portee globale, tracee (1g)."
   "PUT /glpi/config":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "PUT /v1/glpi/config"
+    note: "Equivalent partiel : correspondances et activation ; adresse du serveur et verification du certificat a l'ecran (422), jetons dans l'environnement. Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 (1g)."
   "POST /glpi/tester":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/glpi/tester"
+    note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; connexion au clic seulement (1g)."
   "POST /glpi/import/apercu":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/glpi/import/apercu"
+    note: "Lecture par POST, sans confirmation, jeton assistant informatique de portee globale ; lit GLPI comme l'ecran ; sans nom, identifiant de connexion, e-mail ni matricule (1g)."
   "POST /glpi/import/appliquer":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/glpi/import/appliquer"
+    note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; lance juste apres le clic, bilan dans l'historique GLPI (1g)."
   "POST /glpi/export/apercu":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/glpi/export/apercu"
+    note: "Lecture par POST, sans confirmation, jeton assistant informatique de portee globale ; lit GLPI comme l'ecran ; sans nom, e-mail ni matricule (1g)."
   "POST /glpi/export/appliquer":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/glpi/export/appliquer"
+    note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; envoie a GLPI ce que l'ecran envoie, lance juste apres le clic (1g)."
   "GET /glpi/historique":
     v1: "GET /v1/glpi/historique"
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans compte ni texte d'erreur (1g)."
@@ -680,8 +687,10 @@ routes:
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans serveurs, base, DN, mot de passe ni chemin (1g)."
   "PUT /admin/ldap":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
+    note: "Ecartee du lot 1g partie 2 : elle change la facon dont les personnes se connectent a Kikan (elle peut verrouiller l'acces ou en ouvrir un) ; decision humaine a l'ecran. Serveurs, base et compte de service restent dans l'environnement."
   "POST /admin/ldap/test":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "POST /v1/ldap/test"
+    note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; connexion au clic seulement (1g)."
   "GET /storage/status":
     v1: "GET /v1/stockage/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; sans reglages de connexion (1h)."

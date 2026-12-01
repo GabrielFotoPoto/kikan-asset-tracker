@@ -70,10 +70,11 @@ def get_config(session: Session = Depends(get_session)):
     return vue_config(session)
 
 
-@router.put("/config")
-def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
+def appliquer_config(session: Session, data: GlpiConfigIn, *, verifier_url: bool = True) -> None:
+    """Controle et enregistre les reglages (sans commit) : ecran GLPI et /v1. verifier_url=False (/v1, qui ne change jamais
+    l'adresse) : pas de resolution DNS de l'adresse deja enregistree."""
     url = data.url.strip()
-    if url:
+    if url and verifier_url:
         problem = glpi.url_problem(url)
         if problem:
             raise HTTPException(400, problem)
@@ -97,6 +98,11 @@ def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admi
               "glpi_entite_glpi": str(data.entite_glpi), "glpi_profil": " ".join(data.profil.split())}
     for key, value in values.items():
         appsettings.put(session, key, value)
+
+
+@router.put("/config")
+def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
+    appliquer_config(session, data)
     session.commit()
     audit(admin.username, "glpi_reglages", detail="reglages enregistres")
     return vue_config(session)
@@ -139,7 +145,8 @@ def test_connection(session: Session = Depends(get_session), admin: Account = De
             "profil_trouve": (not cfg.profil) or cfg.profil in snap.profils}
 
 
-def _read(session: Session):
+def lire_glpi(session: Session):
+    """Configuration, client et instantane GLPI (lecture seule, connexion sortante) : ecran et /v1."""
     cfg = _ready(session)
     client = _client(cfg)
     try:
@@ -149,15 +156,17 @@ def _read(session: Session):
         raise _gateway(exc) from exc
 
 
-def _run(session: Session, sens: str, admin: Account, outcome: dict, error: str | None = None) -> None:
-    session.add(IntegrationRun(systeme=glpi.SYSTEME, sens=sens, lance_par=admin.username, fin=datetime.utcnow(),
+def _run(session: Session, sens: str, admin: Account | str, outcome: dict, error: str | None = None) -> None:
+    """Historique d'une synchronisation ; admin : le compte (ecran) ou son nom (/v1, la personne qui a valide)."""
+    lance_par = admin if isinstance(admin, str) else admin.username
+    session.add(IntegrationRun(systeme=glpi.SYSTEME, sens=sens, lance_par=lance_par, fin=datetime.utcnow(),
                                resume=json.dumps(outcome.get("resume", {})), erreurs=error))
     session.commit()
 
 
 @router.post("/import/apercu")
 def import_preview(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
-    cfg, _, snap = _read(session)
+    cfg, _, snap = lire_glpi(session)
     proposals = glpi.import_proposals(session, cfg, snap)
     audit(admin.username, "glpi_import_apercu", detail=f"{len(proposals['actifs'])} actif(s), {len(proposals['salaries'])} salarie(s) lus")
     return {**proposals, "types": {"Computer": glpi.type_for(cfg, "Computer"), "Phone": glpi.type_for(cfg, "Phone")}}
@@ -178,7 +187,7 @@ class ImportIn(BaseModel):
 def import_apply(data: ImportIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     if not data.actifs and not data.salaries:
         raise HTTPException(400, "Rien n'est sélectionné")
-    cfg, _, snap = _read(session)   # les donnees sont relues dans GLPI : le client ne fournit que le choix des elements
+    cfg, _, snap = lire_glpi(session)   # les donnees sont relues dans GLPI : le client ne fournit que le choix des elements
     outcome = glpi.import_apply(session, cfg, snap, [s.model_dump() for s in data.actifs], [s.model_dump() for s in data.salaries])
     _run(session, "import", admin, outcome)
     audit(admin.username, "glpi_import", detail=", ".join(f"{k}={v}" for k, v in sorted(outcome["resume"].items())))
@@ -187,7 +196,7 @@ def import_apply(data: ImportIn, session: Session = Depends(get_session), admin:
 
 @router.post("/export/apercu")
 def export_preview(session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
-    cfg, _, snap = _read(session)
+    cfg, _, snap = lire_glpi(session)
     users = glpi.export_proposals(session, cfg, snap)
     audit(admin.username, "glpi_export_apercu", detail=f"{len(users)} salarie(s) examines")
     return {"salaries": users, "profil_trouve": (not cfg.profil) or cfg.profil in snap.profils, "profil": cfg.profil}

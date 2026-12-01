@@ -197,8 +197,10 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
             "a_supprimer": {k: v for k, v in a_supprimer.items() if v}, "deja_absents": absents, "bloquants": bloquants}
 
 
-def annuler(session: Session, lot: ImportLot, account: str) -> dict:
-    """Supprime ce que le lot a cree (l'appelant a verifie `analyser`). Valide en une seule transaction."""
+def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = True) -> dict:
+    """Supprime ce que le lot a cree (l'appelant a verifie `analyser`). Valide en une seule transaction. commit=False (clic
+    d'une confirmation /v1) : rien n'est valide ici et le rangement des PDF en quarantaine revient a l'appelant, apres son
+    commit (tickets_purges)."""
     statuts = (lot.elements or {}).get("statuts_actifs", {})
     for aid, prev in statuts.items():  # les actifs remis par un import d'affectations reprennent leur statut d'avant
         asset = session.get(Asset, int(aid))
@@ -225,6 +227,9 @@ def annuler(session: Session, lot: ImportLot, account: str) -> dict:
     lot.annule_le = datetime.utcnow()
     lot.annule_par = account
     session.add(lot)
+    if not commit:
+        session.flush()
+        return {"supprimes": supprimes, "tickets_purges": nb_tkt}
     session.commit()
     if nb_tkt:
         from . import purge as purge_svc

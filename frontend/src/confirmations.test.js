@@ -217,6 +217,12 @@ describe("recu", () => {
     assert.deepEqual(lienReference("stockage_sync.lancer", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.match(etatCarte("annulee", "action_echouee").texte, /^L'action a échoué/);
   });
+  it("import et connecteurs (lot 1g) : boutons, recus et liens", () => {
+    assert.equal(libelleBouton("import_fichier.importer"), "Valider et importer le fichier");
+    assert.equal(texteRecu("glpi_import.lancer", "modifie", "0"), "Import depuis GLPI lancé : référence Kikan 0.");
+    assert.deepEqual(lienReference("import_annulation.annuler", "3"), { to: "/import", texte: "Ouvrir la page Import" });
+    assert.deepEqual(lienReference("ldap_test.tester", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+  });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
   });

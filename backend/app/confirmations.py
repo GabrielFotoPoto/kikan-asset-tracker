@@ -78,7 +78,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket",
-         **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}}
+         **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS}}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
@@ -93,7 +93,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket,
-          **{g: None for g in regles.GENRES_EXPLOITATION}}
+          **{g: None for g in regles.GENRES_ACTIONS}}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -314,7 +314,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
-          **{g: {} for g in regles.GENRES_EXPLOITATION}}
+          **{g: {} for g in regles.GENRES_ACTIONS}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -630,7 +630,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     genre = regles.genre_de(conf.operation)
     if genre not in regles.GENRES_CONTEXTE:
         return None
-    if genre in regles.GENRES_PARAMETRAGE or genre in regles.GENRES_TICKETS_SECURITE or genre in regles.GENRES_EXPLOITATION:
+    if genre in regles.GENRES_PARAMETRAGE or genre in regles.GENRES_TICKETS_SECURITE or genre in regles.GENRES_ACTIONS:
         return {}
     if genre == "echeances":   # le materiel que la simulation a designe
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
@@ -889,9 +889,10 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     acteur = f"api:{token.nom}"
     if genre in regles.GENRES_TICKETS_SECURITE:
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
-    if genre in regles.GENRES_EXPLOITATION:
-        from . import exploitation_actions   # import tardif : la brique s'appuie sur les routeurs de l'ecran
-        return exploitation_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
+    if genre in regles.GENRES_ACTIONS:
+        from . import connecteurs_actions, exploitation_actions   # import tardif : ces briques s'appuient sur les routeurs
+        service = connecteurs_actions if genre in regles.GENRES_CONNECTEURS else exploitation_actions
+        return service.executer(session, genre, contenu, portee, profil=_role(account), account=account,
                                              acteur=acteur, etat_attendu=etat_attendu)
     if genre in regles.GENRES_APPARENCE_CHARTES:
         return _ecrire_apparence_chartes(session, genre, contenu, portee, account, _role(account), acteur,
@@ -992,8 +993,8 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
         return ("api_ticket_securite_maj", cible,
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
-    if genre in regles.GENRES_EXPLOITATION:
-        return regles.action_clic(genre), f"exploitation/{genre}", base
+    if genre in regles.GENRES_ACTIONS:
+        return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
     if genre == "fusion_catalogue":
         cat = contenu_avant.get("catalogue", "")
         sources = contenu_avant.get("sources") or []
@@ -1077,8 +1078,9 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
         )
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     if taches is not None and resultat.get("tache_exploitation"):
-        from . import exploitation_actions
-        taches.add_task(exploitation_actions.executer_tache, resultat["tache_exploitation"], resultat.get("options") or {},
+        from . import connecteurs_actions, exploitation_actions
+        service = connecteurs_actions if genre in regles.GENRES_CONNECTEURS else exploitation_actions
+        taches.add_task(service.executer_tache, resultat["tache_exploitation"], resultat.get("options") or {},
                         acteur, account.username)
     action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
     audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)

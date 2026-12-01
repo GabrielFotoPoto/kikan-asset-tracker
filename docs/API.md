@@ -758,6 +758,46 @@ même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi
 - **Écartée** : `POST /storage/migrer` (copie de tous les documents vers un autre moteur et réécriture de leurs références,
   sans retour arrière simple, dans une requête longue) reste à l'écran.
 
+### Import et connecteurs : actions sous confirmation prouvée (contrat 1.23.0, lot 1g partie 2)
+
+Même modèle que les actions d'exploitation : jeton **assistant** délégué par un compte `informatique` de portée globale,
+`?dry_run=true` sans effet, carte rendue par Kikan, clic de la personne ; relecture sous verrou au clic (`409
+situation_modifiee`), rejeu `409`, service injoignable au clic `502` (motif `action_echouee`, sans texte d'erreur). Un jeton
+outil reçoit `403`, même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi. Droits `import_action` et
+`connecteurs_action`, jamais cochés par défaut.
+
+| Route | Droit | Effet |
+|---|---|---|
+| `POST /v1/import/{kind}` | `import_action` | Importe un fichier CSV ou Excel (`fichier` en base64, 2 Mo au plus ; `strict` tout ou rien) |
+| `POST /v1/import/lots/{lot_id}/annuler` | `import_action` | Annule un import (supprime ce qu'il a créé), avec les mêmes blocages que l'écran |
+| `PUT /v1/glpi/config` | `connecteurs_action` | Correspondances et activation du connecteur GLPI (champs envoyés seulement) |
+| `POST /v1/glpi/tester` | `connecteurs_action` | Teste la connexion à GLPI, au clic seulement |
+| `POST /v1/glpi/import/apercu` | `connecteurs_action` | **Lecture** (sans confirmation) : ce que GLPI propose, états et identifiants techniques |
+| `POST /v1/glpi/import/appliquer` | `connecteurs_action` | Importe depuis GLPI les éléments choisis (lancé juste après le clic) |
+| `POST /v1/glpi/export/apercu` | `connecteurs_action` | **Lecture** (sans confirmation) : ce qui serait exporté, états et identifiants Kikan |
+| `POST /v1/glpi/export/appliquer` | `connecteurs_action` | Exporte vers GLPI les salariés choisis et leur matériel (lancé juste après le clic) |
+| `POST /v1/ldap/test` | `connecteurs_action` | Teste la connexion de service à l'annuaire, au clic seulement |
+| `POST /v1/sso/tester-config` | `connecteurs_action` | Vérifie que Microsoft 365 est joignable, au clic seulement |
+
+- **Import d'un fichier** : la simulation est celle de l'écran (rien n'est validé). La carte ne montre que des comptes
+  (lignes lues, créées, ignorées, refusées) et l'empreinte SHA-256 ; l'assistant reçoit aussi les numéros des lignes
+  refusées, sans leur message (il peut citer une valeur). Le clic importe exactement le fichier simulé ; si le résultat
+  diffère (une entité créée entre-temps, par exemple), rien n'est écrit (`409`). `inchange` sans confirmation si rien n'est
+  à créer, ou en tout-ou-rien avec des lignes refusées.
+- **Connexions sortantes** : les aperçus d'import et d'export GLPI, et la simulation d'un import ou d'un export GLPI,
+  lisent GLPI (lecture seule), comme l'écran le fait pour construire son aperçu ; aucune écriture dans GLPI ni dans Kikan
+  avant le clic. Les tests de GLPI, de l'annuaire et de Microsoft 365 ne se connectent qu'au clic.
+- **Synchronisations GLPI** : au clic, Kikan relit GLPI et compare la situation des éléments choisis (`409` si elle a
+  changé, `502` si GLPI est injoignable) ; l'import ou l'export part ensuite juste après le clic, par les fonctions de
+  l'écran, et son bilan va dans l'historique GLPI. L'export n'envoie que ce que l'écran envoie.
+- **Jamais par l'API** : jetons GLPI, adresse du serveur et vérification du certificat (`422`), mot de passe de liaison
+  LDAP, secret client Microsoft (dans l'environnement). **Restent à l'écran** les réglages de l'annuaire LDAP (activation,
+  attribut, groupe) et de la connexion Microsoft 365 (réglages, activation, désactivation) : ils changent la façon dont les
+  personnes se connectent à Kikan et peuvent verrouiller ou ouvrir un accès.
+- **Minimisation** : réponses, cartes et traces sans nom, identifiant de connexion, e-mail, matricule, serveur, DN, tenant
+  ni texte d'erreur ; traces `api_<action>_simulation`, `api_<action>` au clic (avec `confirme_par`), `import_reel`,
+  `import_annule`, `api_glpi_import_termine` et `api_glpi_export_termine` (compteurs seulement).
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -936,7 +976,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), reste à couvrir : écritures |
-| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1), reste à couvrir : actions et écritures |
+| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions sous confirmation prouvée (contrat 1.23.0, partie 2), sauf les réglages de l'annuaire et de Microsoft 365 et l'activation du SSO, qui restent à l'écran |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions sous confirmation prouvée (contrat 1.22.0, partie 2), reste à couvrir : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
