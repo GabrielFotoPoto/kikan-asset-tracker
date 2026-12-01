@@ -24,7 +24,7 @@ import pytest
 from fastapi import HTTPException
 
 from app import confirmation_regles as regles
-from app import confirmations, depot_verrou, revue_acces
+from app import confirmations, depot_verrou, revue_acces, revues_rgpd_actions
 
 
 def _verrou(pris, journal=None):
@@ -63,6 +63,22 @@ class _FausseSession:
         self.journal.append("commit")
 
 
+class _SessionEcran:
+    def __init__(self, journal):
+        self.journal = journal
+        self.ajouts = []
+
+    def add(self, obj):
+        self.ajouts.append(obj)
+        self.journal.append(f"add:{obj.action}")
+
+    def commit(self):
+        self.journal.append("commit")
+
+    def refresh(self, _obj):
+        self.journal.append("refresh")
+
+
 def _contexte_confirmation():
     maintenant = confirmations.utcnow()
     operation = f"{regles.revues_rgpd.REVUE_CREATION}.lancer"
@@ -97,10 +113,22 @@ def _contexte_confirmation():
     return account, token, delegation, conf, clic
 
 
-def test_un_seul_mecanisme_pour_ecran_et_v1():
-    assert revue_acces.depot_verrou.revue_lancement_unique is depot_verrou.revue_lancement_unique
-    assert confirmations.depot_verrou.revue_lancement_unique is depot_verrou.revue_lancement_unique
-    assert depot_verrou.VERROU_LANCEMENT_REVUE != depot_verrou.VERROU_DEPOT
+def test_un_seul_mecanisme_pour_ecran_et_v1(monkeypatch):
+    sentinelle = object()
+    monkeypatch.setattr(depot_verrou, "revue_lancement_unique", lambda: sentinelle)
+    assert revue_acces.depot_verrou is depot_verrou and revues_rgpd_actions.depot_verrou is depot_verrou
+    assert confirmations._verrou_du_clic(regles.revues_rgpd.REVUE_CREATION) is sentinelle
+
+
+@pytest.mark.parametrize("genre", [regles.revues_rgpd.REVUE_PERIODE, regles.revues_rgpd.RGPD_CONSERVATION, "asset_creation"])
+def test_autres_genres_sans_verrou_de_clic(genre):
+    with confirmations._verrou_du_clic(genre) as seul:
+        assert seul is True
+
+
+def test_cle_propre_au_lancement():
+    autres = {depot_verrou.VERROU_DEPOT, depot_verrou.VERROU_SYNCHRO_GLPI, revues_rgpd_actions.VERROU}
+    assert depot_verrou.VERROU_LANCEMENT_REVUE not in autres
 
 
 def test_message_neutre_ecran():
@@ -112,18 +140,17 @@ def test_ecran_refuse_sans_attendre_si_verrou_pris(monkeypatch):
     traces = []
     monkeypatch.setattr(revue_acces.depot_verrou, "revue_lancement_unique", _verrou(False))
     monkeypatch.setattr(revue_acces, "_creer_dans_session", lambda *_a, **_k: appels.append("creer"))
-    monkeypatch.setattr(revue_acces, "audit", lambda *_a, **_k: traces.append(_a))
+    session = _SessionEcran([])
     account = SimpleNamespace(username="it_test")
     with pytest.raises(HTTPException) as exc:
-        revue_acces.creer(object(), account, "Revue", None, [], [])
+        revue_acces.creer(session, account, "Revue", None, [], [])
     assert exc.value.status_code == 409
     assert exc.value.detail == depot_verrou.REVUE_LANCEMENT_EN_COURS
-    assert appels == [] and traces == []
+    assert appels == [] and session.ajouts == [] and session.journal == []
 
 
 def test_ecran_rend_verrou_et_ne_trace_pas_sur_exception(monkeypatch):
     journal = []
-    traces = []
 
     def echec(*_a, **_k):
         journal.append("creer")
@@ -131,24 +158,36 @@ def test_ecran_rend_verrou_et_ne_trace_pas_sur_exception(monkeypatch):
 
     monkeypatch.setattr(revue_acces.depot_verrou, "revue_lancement_unique", _verrou(True, journal))
     monkeypatch.setattr(revue_acces, "_creer_dans_session", echec)
-    monkeypatch.setattr(revue_acces, "audit", lambda *_a, **_k: traces.append(_a))
+    session = _SessionEcran(journal)
     account = SimpleNamespace(username="it_test")
     with pytest.raises(RuntimeError, match="panne simulee"):
-        revue_acces.creer(object(), account, "Revue", None, [], [])
+        revue_acces.creer(session, account, "Revue", None, [], [])
     assert journal == ["verrou_entre", "creer", "verrou_sort"]
-    assert traces == []
+    assert session.ajouts == []
+
+
+def test_ecran_trace_dans_la_transaction_de_creation_sous_verrou(monkeypatch):
+    journal = []
+    revue = SimpleNamespace(id=42)
+    monkeypatch.setattr(revue_acces.depot_verrou, "revue_lancement_unique", _verrou(True, journal))
+    monkeypatch.setattr(revue_acces, "_creer_dans_session", lambda *_a, **_k: (revue, 3))
+    session = _SessionEcran(journal)
+    account = SimpleNamespace(username="it_test")
+    assert revue_acces.creer(session, account, "Revue", None, [], []) is revue
+    assert journal == ["verrou_entre", "add:revue_lancee", "commit", "verrou_sort", "refresh"]
+    trace = session.ajouts[0]
+    assert (trace.actor, trace.target, trace.detail) == ("it_test", "revue/42", "3 acces a revoir")
 
 
 def test_v1_commit_false_laisse_verrou_a_confirmations(monkeypatch):
     journal = []
-    traces = []
     revue = SimpleNamespace(id=42)
     monkeypatch.setattr(revue_acces.depot_verrou, "revue_lancement_unique", _verrou(False, journal))
     monkeypatch.setattr(revue_acces, "_creer_dans_session", lambda *_a, **_k: (revue, 3))
-    monkeypatch.setattr(revue_acces, "audit", lambda *_a, **_k: traces.append(_a))
+    session = _SessionEcran(journal)
     account = SimpleNamespace(username="it_test")
-    assert revue_acces.creer(object(), account, "Revue", None, [], [], commit=False) is revue
-    assert journal == [] and traces == []
+    assert revue_acces.creer(session, account, "Revue", None, [], [], commit=False) is revue
+    assert journal == [] and session.ajouts == []
 
 
 def test_clic_v1_refuse_409_situation_modifiee_si_verrou_pris(monkeypatch):
@@ -160,7 +199,7 @@ def test_clic_v1_refuse_409_situation_modifiee_si_verrou_pris(monkeypatch):
     monkeypatch.setattr(confirmations, "_de_ce_compte", lambda *_a, **_k: conf)
     monkeypatch.setattr(confirmations, "jeton_assistant_utilisable", lambda *_a, **_k: True)
     monkeypatch.setattr(confirmations, "delegation_active", lambda *_a, **_k: True)
-    monkeypatch.setattr(confirmations.depot_verrou, "revue_lancement_unique", _verrou(False, journal))
+    monkeypatch.setattr(depot_verrou, "revue_lancement_unique", _verrou(False, journal))
     monkeypatch.setattr(confirmations, "_executer", lambda *_a, **_k: execs.append("exec"))
     monkeypatch.setattr(confirmations, "audit", lambda *_a, **_k: traces.append(_a))
 
@@ -181,7 +220,7 @@ def test_clic_v1_tient_le_verrou_jusqu_apres_commit(monkeypatch):
     monkeypatch.setattr(confirmations, "_de_ce_compte", lambda *_a, **_k: conf)
     monkeypatch.setattr(confirmations, "jeton_assistant_utilisable", lambda *_a, **_k: True)
     monkeypatch.setattr(confirmations, "delegation_active", lambda *_a, **_k: True)
-    monkeypatch.setattr(confirmations.depot_verrou, "revue_lancement_unique", _verrou(True, journal))
+    monkeypatch.setattr(depot_verrou, "revue_lancement_unique", _verrou(True, journal))
 
     def faux_executer(*_a, **_k):
         journal.append("executer")

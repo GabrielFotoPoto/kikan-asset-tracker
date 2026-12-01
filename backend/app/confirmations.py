@@ -26,6 +26,7 @@ Regles pures : confirmation_regles.py.
 import hashlib
 import logging
 import secrets
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -35,7 +36,7 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, depot_verrou, echeance_api, resultats,
+               confirmation_regles as regles, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
@@ -1039,6 +1040,14 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     return (regles.action_clic(genre), f"{OBJET[genre]}s/{conf.reference}", base)
 
 
+def _verrou_du_clic(genre: str):
+    """Verrou non bloquant fourni par la brique du genre, tenu jusqu'apres le commit (vrai si seul) ; sans verrou : seul."""
+    if genre in regles.GENRES_REVUES_RGPD:
+        from . import revues_rgpd_actions   # import tardif : la brique s'appuie sur les routeurs de l'ecran
+        return revues_rgpd_actions.verrou_du_clic(genre)
+    return nullcontext(True)
+
+
 def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
     """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
     resultat = _executer(session, conf, token, account)
@@ -1076,14 +1085,9 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     if verdict.code != 200:
         _refuser(session, conf, verdict)
     contenu_avant = dict(conf.contenu or {})
-    if genre == regles.revues_rgpd.REVUE_CREATION:
-        # Meme verrou non bloquant que l'ecran, tenu jusqu'apres le commit de la transaction : un lancement simultane
-        # n'attend pas et ne peut pas lire la table avant la validation en base (409 situation_modifiee, aucune trace).
-        with depot_verrou.revue_lancement_unique() as seul:
-            if not seul:
-                _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
-            resultat = _executer_et_valider(session, conf, token, account)
-    else:
+    with _verrou_du_clic(genre) as seul:
+        if not seul:   # meme ecriture deja en cours ailleurs (ecran ou /v1) : refus immediat, rien d'ecrit ni de trace
+            _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
         resultat = _executer_et_valider(session, conf, token, account)
     session.info.pop("refs_stockees_confirmation", None)
     if taches is not None and resultat.get("demande_mail_id"):
