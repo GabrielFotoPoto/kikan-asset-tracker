@@ -86,7 +86,7 @@ test("Jeton local : creation avec adresses, restriction, elargissement 422 et pa
   await dialogue.getByLabel("Adresses autorisées").fill("192.0.2.10");
   await dialogue.getByRole("button", { name: "Restreindre" }).click();
 
-  await expect(page.getByRole("status")).toContainText(`Jeton « ${nom} » : accès réseau restreint.`);
+  await expect(page.getByRole("status").filter({ hasText: `Jeton « ${nom} » : accès réseau restreint.` })).toBeVisible();
   await expect(ligne).toContainText("local : 192.0.2.10/32");
   await expect(ligne).not.toContainText("192.0.2.20");
 
