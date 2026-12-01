@@ -39,11 +39,11 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlmodel import Session, func, select
 
-from . import appsettings, revue_periode
+from . import appsettings, depot_verrou, revue_periode
 from .audit import audit
 from .filestore import meta_for, sha256_hex, store_document
 from .models import (
-    Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
+    Account, Application, AuditLog, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
 )
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from .scope import GLOBAL, Scope, expand_scope
@@ -150,10 +150,9 @@ def acces_a_revoir(session: Session, entite_ids: list[int], application_ids: lis
     return session.exec(stmt.order_by(User.nom, User.prenom, Application.nom)).all()
 
 
-def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int],
-          *, commit: bool = True) -> RevueAcces:
-    """Lance une revue. commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici, l'appelant trace dans
-    le meme point de sauvegarde."""
+def _creer_dans_session(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int],
+                        application_ids: list[int]) -> tuple[RevueAcces, int]:
+    """Ecrit la revue et ses lignes sans valider la transaction (flush) ; rend la revue et le nombre d'acces a revoir."""
     if revue_ouverte(session):
         raise HTTPException(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
     rows = acces_a_revoir(session, entite_ids, application_ids)
@@ -167,12 +166,25 @@ def creer(session: Session, account: Account, titre: str, echeance: date | None,
     for ua, u, a in rows:
         session.add(RevueLigne(revue_id=revue.id, user_id=u.id, user_application_id=ua.id, entite_id=u.entite_id,
                                matricule=u.matricule, application=a.nom, note=ua.note, anomalie=_anomalie(u, a, today)))
+    session.flush()
+    return revue, len(rows)
+
+
+def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int],
+          *, commit: bool = True) -> RevueAcces:
+    """Lance une revue. commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici ; confirmations.valider
+    tient le verrou revue_lancement_unique jusqu'apres le commit et l'appelant trace dans le meme point de sauvegarde."""
     if not commit:
-        session.flush()
-        return revue
-    session.commit()
+        return _creer_dans_session(session, account, titre, echeance, entite_ids, application_ids)[0]
+    with depot_verrou.revue_lancement_unique() as seul:
+        if not seul:
+            raise HTTPException(409, depot_verrou.REVUE_LANCEMENT_EN_COURS)
+        revue, nb_lignes = _creer_dans_session(session, account, titre, echeance, entite_ids, application_ids)
+        # Trace dans la transaction de creation, sous le verrou : jamais de revue sans sa trace, ni de trace sans revue.
+        session.add(AuditLog(actor=account.username, action="revue_lancee", target=f"revue/{revue.id}",
+                             detail=f"{nb_lignes} acces a revoir"))
+        session.commit()
     session.refresh(revue)
-    audit(account.username, "revue_lancee", target=f"revue/{revue.id}", detail=f"{len(rows)} acces a revoir")
     return revue
 
 

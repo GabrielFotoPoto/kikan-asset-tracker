@@ -26,6 +26,7 @@ Regles pures : confirmation_regles.py.
 import hashlib
 import logging
 import secrets
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -1039,6 +1040,32 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     return (regles.action_clic(genre), f"{OBJET[genre]}s/{conf.reference}", base)
 
 
+def _verrou_du_clic(genre: str):
+    """Verrou non bloquant fourni par la brique du genre, tenu jusqu'apres le commit (vrai si seul) ; sans verrou : seul."""
+    if genre in regles.GENRES_REVUES_RGPD:
+        from . import revues_rgpd_actions   # import tardif : la brique s'appuie sur les routeurs de l'ecran
+        return revues_rgpd_actions.verrou_du_clic(genre)
+    return nullcontext(True)
+
+
+def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
+    """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
+    resultat = _executer(session, conf, token, account)
+    if resultat.get("id") is None:
+        _nettoyer_refs_stockees(session)
+        _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
+    conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
+    _effacer(conf)
+    session.add(conf)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        _nettoyer_refs_stockees(session)
+        raise
+    return resultat
+
+
 def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     """Clic = ecriture par Kikan, sous verrou de ligne : un second clic simultane attend puis recoit 409 (usage unique)."""
     account = clic.account
@@ -1058,19 +1085,10 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     if verdict.code != 200:
         _refuser(session, conf, verdict)
     contenu_avant = dict(conf.contenu or {})
-    resultat = _executer(session, conf, token, account)
-    if resultat.get("id") is None:
-        _nettoyer_refs_stockees(session)
-        _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
-    conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
-    _effacer(conf)
-    session.add(conf)
-    try:
-        session.commit()
-    except Exception:
-        session.rollback()
-        _nettoyer_refs_stockees(session)
-        raise
+    with _verrou_du_clic(genre) as seul:
+        if not seul:   # meme ecriture deja en cours ailleurs (ecran ou /v1) : refus immediat, rien d'ecrit ni de trace
+            _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
+        resultat = _executer_et_valider(session, conf, token, account)
     session.info.pop("refs_stockees_confirmation", None)
     if taches is not None and resultat.get("demande_mail_id"):
         taches.add_task(postes_demandes.envoyer_mail_traitement, int(resultat["demande_mail_id"]))
