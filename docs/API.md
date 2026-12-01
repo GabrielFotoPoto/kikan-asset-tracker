@@ -170,7 +170,9 @@ Règles :
   - l'en-tête `X-Real-IP`, que le nginx de Kikan **écrase à chaque requête** avec l'adresse qu'il voit ;
   - accepté seulement si la connexion vient d'un proxy de confiance (`KIKAN_TRUSTED_PROXIES`) :
     - **vide (défaut)** : le seul conteneur `web` de la pile, dont l'adresse est demandée au DNS de Docker par son nom
-      (reprise au plus toutes les 30 secondes : un conteneur `web` recréé avec une autre adresse est retrouvé seul) ;
+      (en arrière-plan : adresse connue redemandée au plus toutes les 30 secondes, adresse inconnue au plus toutes les
+      2 secondes, si bien qu'un conteneur `web` recréé avec une autre adresse est retrouvé seul ; une requête n'attend jamais
+      le DNS plus de 0,5 seconde ; nom introuvable ou DNS trop lent = personne de confiance) ;
     - `none` : jamais ;
     - une liste d'adresses, de réseaux CIDR ou de noms d'hôte (ex. `web,192.168.1.10`) ;
     - `reseaux-prives` : l'ancien défaut (RFC 1918 et ULA), à ne garder que le temps d'une migration ;

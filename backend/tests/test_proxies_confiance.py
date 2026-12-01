@@ -17,6 +17,8 @@
 
 """Proxys de confiance pour X-Real-IP : par defaut le seul conteneur web, plus la passerelle Docker ni les voisins."""
 import ipaddress
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -70,6 +72,66 @@ def test_resolution_reprise_apres_le_delai(monkeypatch):
     horloge[0] += pc.RESOLUTION_SEC
     assert p.contient("172.18.0.7") and not p.contient("172.18.0.5")
     assert len(appels) == 2
+
+
+def test_web_recree_reconnu_sans_attendre_le_delai_complet(monkeypatch):
+    adresses = [frozenset({WEB})]
+    appels = []
+    horloge = [1000.0]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: horloge[0])
+    p = pc.analyser("", resolveur=lambda nom: appels.append(nom) or adresses[0])
+    assert p.contient("172.18.0.5")
+    adresses[0] = frozenset({ipaddress.ip_address("172.18.0.7")})   # conteneur web recree avec une autre adresse
+    assert not p.contient("172.18.0.7") and len(appels) == 1        # pair inconnu juste apres une resolution : pas de DNS
+    horloge[0] += pc.NOUVEL_ESSAI_SEC
+    assert p.contient("172.18.0.7") and len(appels) == 2             # bien avant RESOLUTION_SEC
+
+
+def test_pair_inconnu_ne_relance_pas_le_dns_a_chaque_requete(monkeypatch):
+    appels = []
+    horloge = [1000.0]
+    monkeypatch.setattr(pc.time, "monotonic", lambda: horloge[0])
+    p = pc.analyser("", resolveur=lambda nom: appels.append(nom) or frozenset({WEB}))
+    for _ in range(20):                       # X-Real-IP forge en rafale depuis un autre conteneur
+        assert not p.contient("172.18.0.9")
+    assert len(appels) == 1
+
+
+def test_resolveur_en_erreur_ne_fait_confiance_a_personne():
+    def casse(nom):
+        raise RuntimeError("panne")
+    assert not pc.analyser("", resolveur=casse).contient("172.18.0.5")
+
+
+def test_dns_lent_ne_bloque_pas_et_ne_fait_confiance_a_personne():
+    libere = threading.Event()
+    appels = []
+
+    def lent(nom):
+        appels.append(nom)
+        libere.wait(10)
+        return frozenset({WEB})
+
+    p = pc.analyser("", resolveur=lent)
+    resultats = []
+    debut = time.monotonic()
+    fils = [threading.Thread(target=lambda: resultats.append(p.contient("172.18.0.5"))) for _ in range(8)]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join(5)
+    duree = time.monotonic() - debut
+    try:
+        assert resultats == [False] * 8                 # echec sur : rien n'est cru tant que le DNS n'a pas repondu
+        assert duree < pc.ATTENTE_MAX_SEC + 1.5           # attente bornee, pas le delai du DNS
+        assert len(appels) == 1                          # une seule resolution a la fois
+    finally:
+        libere.set()
+    for _ in range(50):
+        if p.contient("172.18.0.5"):
+            break
+        time.sleep(0.05)
+    assert p.contient("172.18.0.5")                      # reprise une fois le DNS revenu
 
 
 def test_none_jamais():

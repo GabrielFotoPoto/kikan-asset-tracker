@@ -25,8 +25,10 @@ Seul auth.client_ip lit l'adresse du client ; ce module dit seulement si le pair
 - `reseaux-prives` : l'ancien defaut (RFC 1918 et ULA), a ne garder que le temps d'une migration ;
 - une liste, separee par des virgules, d'adresses, de reseaux CIDR ou de noms d'hote (ex. `web,192.168.1.10`).
 
-Un nom est resolu au plus toutes les RESOLUTION_SEC secondes : si le conteneur web redemarre avec une autre adresse, elle
-est reprise sans redemarrer l'API. Un nom qui ne se resout pas ne fait confiance a personne (echec sur).
+Un nom est resolu en arriere-plan, une seule resolution a la fois : une adresse connue est redemandee au plus toutes les
+RESOLUTION_SEC secondes, un pair inconnu (conteneur web recree avec une autre adresse, nom encore introuvable) au plus
+toutes les NOUVEL_ESSAI_SEC secondes. Une requete n'attend jamais la reponse du DNS plus de ATTENTE_MAX_SEC secondes ; un nom
+introuvable, ou une resolution trop lente, ne fait confiance a personne (echec sur).
 """
 import ipaddress
 import logging
@@ -39,6 +41,8 @@ log = logging.getLogger("kikan.security")
 
 PROXY_PAR_DEFAUT = "web"
 RESOLUTION_SEC = 30
+NOUVEL_ESSAI_SEC = 2
+ATTENTE_MAX_SEC = 0.5
 RESEAUX_PRIVES = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
 # Au-dela, un reseau de confiance couvre bien plus qu'un proxy : l'avertissement de demarrage le signale.
 PREFIXE_MAX_LARGE = {4: 24, 6: 64}
@@ -64,22 +68,38 @@ class ProxiesDeConfiance:
     def __init__(self, reseaux=(), noms=(), resolveur=None):
         self.reseaux = tuple(reseaux)
         self.noms = tuple(noms)
-        self._resolveur = resolveur
-        self._resolues: frozenset = frozenset()
-        self._resolu_a = float("-inf")
+        self._resolveur = resolveur or resoudre
+        self._resolution = (frozenset(), float("-inf"))   # (adresses, instant) remplace d'un bloc : lecture sans verrou
         self._verrou = threading.Lock()
+        self._en_cours: threading.Event | None = None
 
-    def _adresses_des_noms(self) -> frozenset:
+    def _rafraichir(self) -> threading.Event:
+        """Lance la resolution des noms dans un fil a part, sauf si une est deja en cours ; rend l'evenement de sa fin."""
+        with self._verrou:
+            if self._en_cours is None:
+                self._en_cours = threading.Event()
+                threading.Thread(target=self._resoudre_noms, args=(self._en_cours,), daemon=True).start()
+            return self._en_cours
+
+    def _resoudre_noms(self, fin: threading.Event) -> None:
+        try:
+            adresses = frozenset().union(*(self._resolveur(n) for n in self.noms))
+        except Exception:   # echec sur : un resolveur defaillant ne fait confiance a personne
+            adresses = frozenset()
+        self._resolution = (adresses, time.monotonic())
+        with self._verrou:
+            self._en_cours = None
+        fin.set()
+
+    def _est_un_nom_de_confiance(self, ip) -> bool:
         if not self.noms:
-            return frozenset()
-        maintenant = time.monotonic()
-        if maintenant - self._resolu_a >= RESOLUTION_SEC:
-            with self._verrou:
-                if maintenant - self._resolu_a >= RESOLUTION_SEC:
-                    resoudre_nom = self._resolveur or resoudre
-                    self._resolues = frozenset().union(*(resoudre_nom(n) for n in self.noms))
-                    self._resolu_a = maintenant
-        return self._resolues
+            return False
+        adresses, instant = self._resolution
+        if time.monotonic() - instant < (RESOLUTION_SEC if ip in adresses else NOUVEL_ESSAI_SEC):
+            return ip in adresses
+        if not self._rafraichir().wait(ATTENTE_MAX_SEC):
+            return False   # DNS trop lent : la requete n'attend pas davantage et personne n'est cru
+        return ip in self._resolution[0]
 
     def contient(self, pair: str) -> bool:
         try:
@@ -88,7 +108,7 @@ class ProxiesDeConfiance:
             return False
         if ip.version == 6 and ip.ipv4_mapped:
             ip = ip.ipv4_mapped
-        return any(ip in net for net in self.reseaux) or ip in self._adresses_des_noms()
+        return any(ip in net for net in self.reseaux) or self._est_un_nom_de_confiance(ip)
 
     def avertissements(self, passerelles=()) -> list[str]:
         """Configurations trop larges, a signaler dans les journaux au demarrage (jamais bloquant)."""
