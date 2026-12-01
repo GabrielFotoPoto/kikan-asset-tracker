@@ -127,6 +127,24 @@ ni commentaire. Un changement de période est tracé sous l'action `revue_period
 `revue_periode_application_modifiee`, cible `applications/{id}`, détail « globale -> 1 mois ; reference : ... » ou « 1 mois -> globale ». La conservation
 suit le réglage du journal d'audit (page RGPD).
 
+## Rapport scellé altéré
+
+À chaque lecture du rapport (bouton *Rapport* de l'écran ou `GET /v1/revues/{revue_id}/rapport`), Kikan relit le PDF scellé et le compare
+à l'empreinte enregistrée à la clôture. S'ils diffèrent, le PDF a été modifié ou remplacé dans le stockage :
+- l'appelant reçoit un `409` neutre (« Le rapport stocké ne correspond plus à son empreinte : document altéré »), sans contenu ni mention de
+  l'alerte ;
+- le journal d'audit enregistre la détection : action `revue_rapport_altere`, cible `revues/{id}`, statut `409`, auteur = compte de l'écran
+  ou jeton (`api:<nom>`) ; pour un jeton assistant, le détail donne le compte délégant et la délégation. Aucun nom, matricule ni titre ;
+- les comptes **informatique** actifs munis d'une adresse (les mêmes que pour les alertes de sécurité des tickets) reçoivent un e-mail
+  « [Kikan] Rapport de revue d'accès altéré - revue n° N » : numéro de la revue, date et heure de détection (fuseau de l'organisation) et lien
+  vers la page *Revue des accès*, sans titre libre ni donnée de salarié. Un message par compte, aucun ne voit les autres adresses ;
+- **anti-rafale** : une seule alerte par revue toutes les 24 heures, même si un client relit le rapport en boucle (chaque détection reste
+  tracée). L'envoi est tracé `revue_rapport_altere_alerte` (nombre de destinataires seulement), un échec d'envoi `revue_rapport_alerte_echec`
+  (type d'erreur seulement). Il faut que les e-mails soient activés et configurés (*Paramétrage, E-mails*).
+
+Que faire : restaurer le PDF d'origine depuis une sauvegarde (son empreinte figure dans le journal, action `revue_cloturee`), puis chercher
+dans le journal d'audit qui a eu accès au stockage.
+
 ## Limites à connaître
 
 - Le rapport scellé est une **preuve** : il est conservé avec les autres PDF scellés (stockage choisi, sauvegardes). Il ne contient que des matricules, mais un matricule

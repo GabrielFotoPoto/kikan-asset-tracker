@@ -3923,13 +3923,13 @@ LimiteLecture = Annotated[int, Query(ge=1, le=1000)]
 DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
 
-def _verifier_rapport_scelle(r) -> None:
+def _verifier_rapport_scelle(r, session: Session, auth: ApiAuth) -> None:
     """Integrite du PDF scelle, sans rien divulguer : une revue non cloturee recoit le meme 404 qu'une revue inconnue ou
     hors perimetre, et une panne de stockage un 503 sans le detail du moteur (chemin, serveur, code de retour)."""
     if not r.rapport_ref:
         raise HTTPException(404, "Revue introuvable")
     try:
-        revues_ui.rapport_verifie(r)
+        revues_ui.rapport_verifie(r, session, auth.actor, _pour(auth).removeprefix(", ") or None)
     except HTTPException as exc:
         if exc.status_code == 503:
             raise HTTPException(503, "Rapport momentanément indisponible") from None
@@ -3950,7 +3950,7 @@ def rapport_revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), limit: Limite
                      session: Session = Depends(get_session)):
     auth.need("revues_rapport_lecture")
     r, _ = revues_ui.revue_visible(session, auth.scope, revue_id)
-    _verifier_rapport_scelle(r)
+    _verifier_rapport_scelle(r, session, auth)
     total, lignes = revues_ui.chercher_lignes(session, auth.scope, revue_id,
                                               revues_ui.RechercheLignesIn(limit=limit, offset=offset))
     _auditer_lecture(auth, "api_revue_rapport_lu", f"revues/{revue_id}")

@@ -641,7 +641,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
-| `GET /v1/revues/{revue_id}/rapport` | `revues_rapport_lecture` | informatique | Revue clôturée : PDF scellé relu et comparé à son empreinte, puis lignes du périmètre en JSON (`limit` de 1 à 1000, `offset`), lecture tracée |
+| `GET /v1/revues/{revue_id}/rapport` | `revues_rapport_lecture` | informatique | Revue clôturée : PDF scellé relu et comparé à son empreinte, puis lignes du périmètre en JSON (`limit` de 1 à 1000, `offset`), lecture tracée. PDF altéré : `409` neutre, détection tracée (`revue_rapport_altere`) et alerte e-mail aux comptes informatique, une fois par revue et par 24 h ([REVUE-ACCES.md](REVUE-ACCES.md)) |
 | `GET /v1/rgpd/retention` | `rgpd_lecture` | informatique | Durées de conservation, portée globale, lecture tracée |
 | `GET /v1/rgpd/etat` | `rgpd_lecture` | informatique | Réglages et compteurs de la purge, portée globale, lecture tracée |
 | `GET /v1/rgpd/purge-preview` | `rgpd_lecture` | informatique | Aperçu de la purge : réglages et comptes par catégorie, portée globale, lecture tracée |
