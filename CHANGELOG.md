@@ -42,7 +42,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 - **Registre des traitements : API `/v1` (`docs/modeles/registre-traitements-rgpd.md`, `docs/RGPD.md`, `docs/API.md`, `README.md`, suite du choix (a) de #322)** :
   - **Fiche T-06** : accès par l'API `/v1`, avec jetons d'outil et d'assistant, délégations et confirmations ; lectures du journal d'audit, des revues, du rapport de revue par matricule, du RGPD et de l'exploitation ; alerte de rapport altéré. La fiche donne la finalité, la base légale proposée, les personnes concernées, les catégories de données, les destinataires, les durées et les mesures de sécurité.
   - **Compléments** dans T-03 (rapport `/v1` par matricule, intégrité), T-04 (traces `/v1`, alerte), la section 4 (jetons, délégations, confirmations), la section 5 (API `/v1` et assistant conversationnel comme destinataire possible hors de l'organisation) et la section 6.2.
-  - **À valider** : les choix à confirmer par chaque organisation sont marqués `[À valider par l'utilisateur]`. Le registre reste un modèle, sans donnée d'une organisation réelle.
+  - **Validé par le DPO du projet le 01/12/2026** (mentions `[À valider par l'utilisateur]` retirées) :
+    - base légale : intérêt légitime, piloter l'application par l'API pour automatiser des actions, afin de gagner en performance et en souplesse pour toute l'équipe et pour l'entreprise qui utilise ces interconnexions ;
+    - assistant conversationnel : hébergement local comme choix de conception de Kikan, aucun transfert hors UE, aucun sous-traitant. Une installation qui changerait d'hébergement doit refaire l'analyse et mettre à jour son AIPD (`docs/RGPD.md`) ;
+    - matricule dans le rapport de revue `/v1`, liste des jetons d'outil tenue dans la page *Intégrations*, durée maximale d'un jeton de 365 jours.
+  - Le registre reste un modèle, sans donnée d'une organisation réelle : chaque organisation le reprend avec son DPO si son usage diffère.
   - **Liens** depuis le README, `docs/API.md` et `docs/RGPD.md`.
   - Aucun champ ni traitement nouveau dans le code.
 - **API `/v1` : exploitation en lecture (lot 1h partie 1, contrat `1.20.0`)** (`backend/app/exploitation_regles.py`, `backend/app/exploitation_api.py`, `backend/app/routers/api_v1.py`, `backend/app/routers/mail_admin.py`, `backend/app/apitoken.py`, `backend/app/confirmation_regles.py`, `backend/app/openapi_v1.py`, `frontend/src/jetons.js`, `tests/exploitation_v1_check.py`) :
