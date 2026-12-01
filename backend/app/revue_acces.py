@@ -37,7 +37,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from . import appsettings, revue_periode
 from .audit import audit
@@ -92,25 +92,51 @@ def anomalies(session: Session, scope: Scope, today: date | None = None) -> list
     return out
 
 
-def acces(session: Session, scope: Scope, entite_id: int | None = None, application_id: int | None = None) -> list[dict]:
-    """Rapport "qui a acces a quoi" : une ligne par acces (actif ou non), dans le perimetre."""
-    noms = {e.id: e.nom for e in session.exec(select(Entite)).all()}
-    stmt = (select(UserApplication, User, Application)
-            .join(User, User.id == UserApplication.user_id)
+def _filtrer_acces(stmt, scope: Scope, entite_id: int | None = None, application_id: int | None = None):
+    stmt = (stmt.join(User, User.id == UserApplication.user_id)
             .join(Application, Application.id == UserApplication.application_id))
     stmt = scope.where(stmt, User.entite_id)
     if entite_id is not None:
         stmt = stmt.where(User.entite_id == entite_id)
     if application_id is not None:
         stmt = stmt.where(UserApplication.application_id == application_id)
+    return stmt
+
+
+def acces_pagine(session: Session, scope: Scope, entite_id: int | None = None, application_id: int | None = None,
+                 *, limit: int | None = None, offset: int = 0) -> tuple[int, list[dict]]:
+    """Rapport "qui a acces a quoi" : une page de lignes dans le perimetre, et le total."""
+    if offset < 0:
+        raise ValueError("offset doit etre positif ou nul")
+    if limit is not None and limit < 1:
+        raise ValueError("limit doit etre au moins 1")
+    stmt = _filtrer_acces(select(UserApplication, User, Application, Entite.nom), scope, entite_id, application_id)
+    stmt = stmt.outerjoin(Entite, Entite.id == User.entite_id).order_by(
+        Application.nom, User.nom, User.prenom, UserApplication.id
+    )
+    if limit is None and offset == 0:
+        total = None
+    else:
+        total = int(session.exec(
+            _filtrer_acces(select(func.count(UserApplication.id)).select_from(UserApplication), scope, entite_id, application_id)
+        ).one())
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
     today = date.today()
     rows = []
-    for ua, u, a in session.exec(stmt.order_by(Application.nom, User.nom, User.prenom)).all():
-        rows.append({"matricule": u.matricule or "", "salarie": _libelle(u), "entite": noms.get(u.entite_id) or "", "service": u.service or "",
+    for ua, u, a, entite_nom in session.exec(stmt).all():
+        rows.append({"matricule": u.matricule or "", "salarie": _libelle(u), "entite": entite_nom or "", "service": u.service or "",
                      "statut_salarie": u.statut.value, "application": a.nom, "acces": "oui" if ua.acces else "non", "note": ua.note or "",
                      "attribue_par": ua.attribue_par or "", "date_maj": str(ua.date_maj)[:10],
                      "anomalie": (_anomalie(u, a, today) or "") if ua.acces else ""})
-    return rows
+    return (len(rows) if total is None else total), rows
+
+
+def acces(session: Session, scope: Scope, entite_id: int | None = None, application_id: int | None = None) -> list[dict]:
+    """Rapport "qui a acces a quoi" : une ligne par acces (actif ou non), dans le perimetre."""
+    return acces_pagine(session, scope, entite_id, application_id)[1]
 
 
 # --- Campagnes ---

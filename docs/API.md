@@ -617,7 +617,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | `GET /v1/revues` | `revues_lecture` | informatique, RH, lecture | Revues visibles et compteurs du périmètre |
 | `GET /v1/revues/{revue_id}` | `revues_lecture` | informatique, RH, lecture | Une revue et ses compteurs du périmètre |
 | `POST /v1/revues/{revue_id}/lignes/recherche` | `revues_lecture` | informatique, RH, lecture | Lignes filtrées (`q`, `decision`, `anomalies`, `limit`, `offset` dans le corps), lecture tracée |
-| `GET /v1/revues/acces` | `revues_acces_lecture` | informatique, RH, lecture | Qui a accès à quoi (`entite_id`, `application_id`), JSON seulement, lecture tracée |
+| `GET /v1/revues/acces` | `revues_acces_lecture` | informatique, RH, lecture | Qui a accès à quoi, paginé (`entite_id`, `application_id`, `limit` de 1 à 1000, `offset` ; `count` = total correspondant aux filtres), JSON seulement, lecture tracée |
 | `GET /v1/revues/anomalies` | `revues_acces_lecture` | informatique, RH, lecture | Accès actifs d'un salarié sorti, d'une date de sortie dépassée ou d'une application désactivée, lecture tracée |
 | `GET /v1/revues/periodique` | `revues_lecture` | informatique, RH, lecture | Période, dernière revue complète, échéances (aucune donnée personnelle) |
 | `GET /v1/revues/retraits` | `revues_retraits_lecture` | informatique | Retraits d'accès à faire dans les applications, du périmètre, lecture tracée |

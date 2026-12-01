@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.24.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.25.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -383,7 +383,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/renouvellements | renouvellements_lecture | ?horizon_mois:int=3 (0-24) ?entite_id:int? | 200 RenouvellementsOut | 401 403 404 422 429 503 : Lister les materiels a renouveler. Informatique. Echeances depassees ou dans l'horizon en mois, sans historique de report ni detenteur.
 - GET /v1/revues | revues_lecture | - | 200 [RevueResumeOut] | 401 403 422 429 503 : Lister les revues d'acces du perimetre avec leurs compteurs. Compteurs limites aux lignes du perimetre, sans le compte qui a lance ou cloture la revue.
 - POST /v1/revues | revues_action | ?dry_run:bool=false RevueCreationIn | 200 EcritureRevueRgpdOut | 401 403 404 409 422 429 503 : Lancer une revue des droits d'acces, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Titre fixe par Kikan ; la carte montre le perimetre et le nombre d'acces a revoir. Les decisions et la cloture restent a l'ecran.
-- GET /v1/revues/acces | revues_acces_lecture | ?entite_id:int? ?application_id:int? | 200 RapportAccesOut | 401 403 404 422 429 503 : Lire le rapport des acces applicatifs du perimetre et tracer la lecture. Qui a acces a quoi, sans precision ni compte qui a attribue l'acces. Service du salarie visible pour les assistants informatique et RH. Export CSV ou Excel a l'ecran seulement.
+- GET /v1/revues/acces | revues_acces_lecture | ?entite_id:int? ?application_id:int? ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) | 200 RapportAccesOut | 401 403 404 422 429 503 : Lire le rapport des acces applicatifs du perimetre et tracer la lecture. Qui a acces a quoi, pagine (count = total correspondant aux filtres), sans precision ni compte qui a attribue l'acces. Service du salarie visible pour les assistants informatique et RH. Export CSV ou Excel a l'ecran seulement.
 - GET /v1/revues/anomalies | revues_acces_lecture | - | 200 AnomaliesOut | 401 403 422 429 503 : Lister les acces actifs qui posent probleme dans le perimetre et tracer la lecture. Salarie sorti, date de sortie depassee ou application desactivee.
 - GET /v1/revues/periodique | revues_lecture | - | 200 SituationPeriodiqueOut | 401 403 422 429 503 : Lire la situation de la revue periodique des acces. Periode, derniere revue complete, echeance et echeances des applications visibles. Aucune donnee personnelle.
 - GET /v1/revues/retraits | revues_retraits_lecture | - | 200 [RetraitOut] | 401 403 422 429 503 : Lister les retraits d'acces a faire dans les applications et tracer la lecture. Informatique. Lignes des revues cloturees du perimetre decidees a retirer, sans commentaire du reviseur.

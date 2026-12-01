@@ -68,7 +68,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.24.0"
+API_V1_VERSION = "1.25.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -3803,6 +3803,9 @@ def rechercher_v1(data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth
 # --- Journal d'audit et revues d'acces en lecture (lot 1f, partie 1) ---
 # Memes fonctions que l'ecran (routers/audit_log.py, routers/revues.py, routers/revue_periode.py), puis minimisation
 # (audit_revues_regles). Les routes nominatives sont tracees ; lire le journal d'audit l'est toujours.
+LimiteLecture = Annotated[int, Query(ge=1, le=1000)]
+DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
+
 
 @router.get("/audit", response_model=revues_api.JournalOut,
             summary="Lire le journal d'audit et tracer la lecture (portee globale)",
@@ -3811,7 +3814,7 @@ def rechercher_v1(data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
 def journal_audit_v1(action: str | None = Query(None, max_length=80, description="Debut de l'action, par exemple api_"),
                      confirmees: bool = Query(False, description="Seulement les ecritures validees par une personne (0c)"),
-                     limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0, le=2_147_483_647),
+                     limit: LimiteLecture = 200, offset: DecalageLecture = 0,
                      tri: Literal["id", "ts", "actor", "action", "status"] = "id", sens: Literal["asc", "desc"] = "desc",
                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("audit_lecture")
@@ -3833,15 +3836,18 @@ def revues_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_
 
 @router.get("/revues/acces", response_model=revues_api.RapportAccesOut, response_model_exclude_unset=True,
             summary="Lire le rapport des acces applicatifs du perimetre et tracer la lecture",
-            description=("Qui a acces a quoi, sans precision ni compte qui a attribue l'acces. Service du salarie visible "
-                         "pour les assistants informatique et RH. Export CSV ou Excel a l'ecran seulement."),
+            description=("Qui a acces a quoi, pagine (count = total correspondant aux filtres), sans precision ni compte qui a "
+                         "attribue l'acces. Service du salarie visible pour les assistants informatique et RH. "
+                         "Export CSV ou Excel a l'ecran seulement."),
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("revues_acces_lecture"))
 def revues_acces_v1(entite_id: IdEntiteLecture = None, application_id: IdEntiteLecture = None,
+                    limit: LimiteLecture = 200, offset: DecalageLecture = 0,
                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("revues_acces_lecture")
-    lignes = revues_ui.lire_acces(session, auth.scope, _profil(auth, "lecture"), entite_id, application_id)
+    total, lignes = revues_ui.lire_acces(session, auth.scope, _profil(auth, "lecture"), entite_id, application_id,
+                                         limit=limit, offset=offset)
     _auditer_lecture(auth, "api_revue_acces_lu", f"entites/{entite_id}" if entite_id is not None else None)
-    return {"date": date.today(), "count": len(lignes), "rows": [revues_regles.acces(ligne) for ligne in lignes]}
+    return {"date": date.today(), "count": total, "rows": [revues_regles.acces(ligne) for ligne in lignes]}
 
 
 @router.get("/revues/anomalies", response_model=revues_api.AnomaliesOut,
@@ -3924,8 +3930,6 @@ def reglage_revue_application_v1(application_id: int = Path(ge=1, le=2_147_483_6
 # --- Rapport de revue et lectures RGPD (lot 1f, partie 2) ---
 # Memes fonctions que l'ecran (routers/revues.py, routers/rgpd.py), puis minimisation (audit_revues_regles). Toutes tracees,
 # avec des identifiants techniques seulement. Aucune ecriture : la previsualisation de purge ne fait que compter.
-LimiteLecture = Annotated[int, Query(ge=1, le=1000)]
-DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
 
 def _verifier_rapport_scelle(r, session: Session, auth: ApiAuth) -> None:
@@ -3948,7 +3952,7 @@ def _verifier_rapport_scelle(r, session: Session, auth: ApiAuth) -> None:
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Le rapport stocke ne correspond plus a son empreinte (document altere)",
                                 503: ("Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai "
-                                     "Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard")}),
+                                      "Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard")}),
             openapi_extra=_droit("revues_rapport_lecture"))
 def rapport_revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), limit: LimiteLecture = 200,
                      offset: DecalageLecture = 0, auth: ApiAuth = Depends(api_auth),
@@ -4007,11 +4011,10 @@ def rgpd_documents_v1(limit: LimiteLecture = 200, offset: DecalageLecture = 0, a
                       session: Session = Depends(get_session)):
     auth.need("rgpd_lecture")
     _exiger_portee_globale(auth)
-    vue = rgpd_ui.lister_documents(session)
+    vue = rgpd_ui.lister_documents(session, limit=limit, offset=offset)
     _auditer_lecture(auth, "api_rgpd_documents_lus")
-    page = vue["documents"][offset:offset + limit]
-    return {"aujourdhui": vue["aujourdhui"], "total": len(vue["documents"]),
-            "documents": [revues_regles.document(doc) for doc in page]}
+    return {"aujourdhui": vue["aujourdhui"], "total": vue["total"],
+            "documents": [revues_regles.document(doc) for doc in vue["documents"]]}
 
 
 # --- Exploitation en lecture (lot 1h, partie 1) ---
