@@ -116,8 +116,8 @@ def identifiants(admin, ids, nom, droits, *, globale=False, usage="outil", roles
     return resultat["id"], resultat["jeton"]
 
 
-def delegation(role, token_id, admin, entite_id):
-    nom = "test_" + MARQUEUR.lower() + "_" + role
+def delegation(role, token_id, admin, entite_id, suffixe=""):
+    nom = "test_" + MARQUEUR.lower() + "_" + role + suffixe
     compte = {"username": nom, "password": SECRET_TEST, "role": role}
     if role != "informatique":
         compte["entites"] = [entite_id]
@@ -262,6 +262,32 @@ def verifier_concurrence(globale):
              statuts == [200] * LECTURES_SIMULTANEES and len(traces) == LECTURES_SIMULTANEES)
 
 
+def verifier_portee_limitee(ids, admin):
+    """Assistant delegue par l'informatique (compte toujours global) sur un jeton a portee limitee : portee commune limitee,
+    donc ni journal ni reglage de la periode, sans trace de lecture ; revues et retraits du seul perimetre."""
+    id_limite, limite = identifiants(admin, ids, "limite", DROITS, usage="assistant", roles=("informatique",))
+    profil = {"jeton": limite, "delegation": delegation("informatique", id_limite, admin, ids["entite"], "_limite")}
+    with Session(engine) as session:
+        debut = session.exec(select(func.coalesce(func.max(AuditLog.id), 0))).one()
+    for chemin in ("/v1/audit", "/v1/audit?action=api_&limit=1", "/v1/parametres/revue-acces",
+                   f"/v1/parametres/revue-acces/applications/{ids['application']}"):
+        statut, corps = appel("GET", chemin, **profil)
+        verifier(f"assistant informatique a portee limitee : GET {chemin} -> 403 (recu {statut})",
+                 statut == 403 and "entrees" not in json.dumps(corps))
+    with Session(engine) as session:
+        traces = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.action == "api_journal_audit_lu")).all()
+    verifier("journal refuse : aucune trace de lecture", not traces)
+    statut, retraits = appel("GET", "/v1/revues/retraits", **profil)
+    verifier("assistant informatique a portee limitee : retraits du seul perimetre", statut == 200
+             and [x["matricule"] for x in retraits if x["revue_id"] == ids["revue"]] == [MARQUEUR + "MI"])
+    statut, revues = appel("GET", "/v1/revues", **profil)
+    verifier("assistant informatique a portee limitee : revues du seul perimetre", statut == 200
+             and [v["id"] for v in revues if v["titre"].startswith(MARQUEUR)] == [ids["revue"]])
+    hors, absent = (appel("GET", f"/v1/revues/{n}", **profil) for n in (ids["revue_hors"], ABSENT))
+    verifier("assistant informatique a portee limitee : revue hors perimetre et inexistante indiscernables",
+             hors[0] == 404 and hors == absent)
+
+
 def verifier_audit(ids, debut):
     with Session(engine) as session:
         lignes = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor.startswith(f"api:{MARQUEUR}"))).all()
@@ -308,6 +334,7 @@ def main():
             verifier_contenus(ids, resultats)
         verifier_refus(ids, profils["outil"], profils["global"])
         verifier_concurrence(profils["global"])
+        verifier_portee_limitee(ids, admin)
         verifier_audit(ids, debut)
     finally:
         nettoyage()
