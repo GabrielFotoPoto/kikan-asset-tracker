@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import appsettings, mailer, purge, revue_acces, revue_periode
+from . import appsettings, journal_securise, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
 from .docname import fuseau, heure_locale
@@ -512,18 +512,18 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                 from . import confirmations, postes_demandes, purge, tickets as tickets_svc
                 try:
                     confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
-                except Exception:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     session.rollback()
-                    log.exception("Echec de la purge des confirmations")
+                    journal_securise.erreur(log, "Echec de la purge des confirmations (%s)", type(exc).__name__, exc=exc)
                 tickets_svc.cloturer_tickets_resolus_echus(session)
                 purgees = postes_demandes.purger(session)   # demandes de poste traitees, ou en attente, depuis plus de 12 mois
                 if purgees:
                     audit("systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
                 try:
                     purge.purger_chartes_orphelines(session)   # fichiers de charte sans ligne en base depuis plus de 24 h
-                except Exception:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
                     session.rollback()
-                    log.exception("Echec de la purge des fichiers de charte orphelins")
+                    journal_securise.erreur(log, "Echec de la purge des fichiers de charte orphelins (%s)", type(exc).__name__, exc=exc)
             cfg = mailer.load_config(session)
             if not cfg.actif or not cfg.pret:
                 return None
@@ -559,8 +559,8 @@ def _loop() -> None:
     while not _stop.wait(300):
         try:
             tick()
-        except Exception:  # noqa: BLE001  (le planificateur ne doit jamais s'arreter)
-            log.exception("Echec du cycle de rappels")
+        except Exception as exc:  # noqa: BLE001  (le planificateur ne doit jamais s'arreter)
+            journal_securise.erreur(log, "Echec du cycle de rappels (%s)", type(exc).__name__, exc=exc)
 
 
 def start_scheduler() -> None:

@@ -1,0 +1,178 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Tests unitaires des durcissements securite :
+- filtrage des cles input/url dans les erreurs 422 ;
+- en-tetes de defense en profondeur dans le middleware API (sans ecraser Cache-Control) ;
+- directive explicite script-src 'self' dans frontend/nginx.conf.
+"""
+import asyncio
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import Response
+
+from app.audit_revues_regles import RECHERCHE_LIGNES_V1
+from app.lectures_regles import RECHERCHE_V1
+
+
+@pytest.fixture
+def main_mod(monkeypatch):
+    """app.main exige une cle de session en production : mode developpement le temps de l'import."""
+    monkeypatch.setenv("KIKAN_ENV", "development")
+    from app import main as module
+    return module
+
+
+def _fake_request(path: str, method: str = "GET", route_path: str | None = None) -> Request:
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": [],
+        "client": ("127.0.0.1", 12345),
+        "scheme": "http",
+        "server": ("testserver", 80),
+    }
+    if route_path is not None:
+        scope["route"] = SimpleNamespace(path=route_path)
+    return Request(scope)
+
+
+def test_filtrer_erreurs_validation_retire_input_et_url(main_mod):
+    brut = [
+        {
+            "type": "string_type",
+            "loc": ("body", "password"),
+            "msg": "Input should be a valid string",
+            "input": ["SECRET_123"],
+            "url": "https://errors.pydantic.dev/2.14/v/string_type",
+        },
+        {
+            "type": "value_error",
+            "loc": ("body", "email"),
+            "msg": "Value error, Adresse e-mail invalide",
+            "input": "jean.dupont@exemple.test",
+            "ctx": {"error": ValueError("Adresse e-mail invalide")},
+            "url": "https://errors.pydantic.dev/2.14/v/value_error",
+        },
+    ]
+    nettoye = main_mod._filtrer_erreurs_validation(brut)
+    assert len(nettoye) == 2
+    for item in nettoye:
+        assert "input" not in item
+        assert "url" not in item
+    assert nettoye[0]["loc"] == ("body", "password")
+    assert nettoye[0]["type"] == "string_type"
+    assert "ctx" in nettoye[1]
+
+
+def test_validation_handler_sans_input_ni_url_ni_valeur_saisie(main_mod):
+    exc = RequestValidationError(
+        [
+            {
+                "type": "missing",
+                "loc": ("body", "username"),
+                "msg": "Field required",
+                "input": {"password": "MON_MOT_DE_PASSE_SECRET"},
+                "url": "https://errors.pydantic.dev/2.14/v/missing",
+            },
+            {
+                "type": "value_error",
+                "loc": ("body", "email"),
+                "msg": "Value error, Adresse invalide",
+                "input": "nom@exemple.test",
+                "ctx": {"error": ValueError("Adresse invalide")},
+                "url": "https://errors.pydantic.dev/2.14/v/value_error",
+            },
+        ]
+    )
+    req = _fake_request("/auth/login", method="POST", route_path="/auth/login")
+    resp = asyncio.run(main_mod.validation_handler(req, exc))
+    assert resp.status_code == 422
+    txt = resp.body.decode("utf-8")
+    assert "MON_MOT_DE_PASSE_SECRET" not in txt
+    assert "nom@exemple.test" not in txt
+    data = json.loads(txt)
+    assert len(data["detail"]) == 2
+    for err in data["detail"]:
+        assert "input" not in err
+        assert "url" not in err
+
+
+def test_validation_handler_conserve_comportement_minimal_recherches_v1(main_mod):
+    exc = RequestValidationError(
+        [{"type": "missing", "loc": ("body", "terme"), "msg": "Field required", "input": {"terme": "Dupont"}}]
+    )
+    for route in (RECHERCHE_V1, RECHERCHE_LIGNES_V1):
+        req = _fake_request(route, method="POST", route_path=route)
+        resp = asyncio.run(main_mod.validation_handler(req, exc))
+        assert resp.status_code == 422
+        assert json.loads(resp.body.decode("utf-8")) == {
+            "detail": [{"loc": ["body"], "msg": "Recherche invalide", "type": "value_error"}]
+        }
+
+
+def test_middleware_pose_entetes_securite_et_cache_control_si_absent(main_mod):
+    for path in ("/health", "/auth/login", "/v1/entites"):
+        req = _fake_request(path, method="GET")
+
+        async def _call_next(_req):
+            return Response(content=b"ok", status_code=200)
+
+        resp = asyncio.run(main_mod.audit_and_headers(req, _call_next))
+        assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+        assert resp.headers.get("Referrer-Policy") == "no-referrer"
+        assert resp.headers.get("Cache-Control") == "no-store"
+
+
+def test_middleware_necrase_pas_cache_control_existant(main_mod):
+    for header_name, header_val in (
+        ("Cache-Control", "private, max-age=300"),
+        ("cache-control", "public, max-age=60"),
+    ):
+        req = _fake_request("/branding/icone", method="GET")
+
+        async def _call_next(_req, k=header_name, v=header_val):
+            return Response(content=b"png", status_code=200, headers={k: v})
+
+        resp = asyncio.run(main_mod.audit_and_headers(req, _call_next))
+        assert resp.headers.get("Cache-Control") == header_val
+        assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+        assert resp.headers.get("Referrer-Policy") == "no-referrer"
+
+
+def test_nginx_csp_contient_script_src_self():
+    nginx_conf = Path(__file__).resolve().parents[2] / "frontend" / "nginx.conf"
+    if not nginx_conf.is_file():
+        return
+    txt = nginx_conf.read_text(encoding="utf-8")
+    m = re.search(r'add_header\s+Content-Security-Policy\s+"([^"]+)"', txt)
+    assert m is not None
+    csp = m.group(1)
+    assert "default-src 'self'" in csp
+    assert "script-src 'self'" in csp
+    script_dir = next((d.strip() for d in csp.split(";") if d.strip().startswith("script-src")), "")
+    assert "unsafe-inline" not in script_dir
+    assert "unsafe-eval" not in script_dir

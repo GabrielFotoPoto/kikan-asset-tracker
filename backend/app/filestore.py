@@ -30,6 +30,7 @@ import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -40,7 +41,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import secrets
 import uuid
+
+from . import journal_securise
 
 log = logging.getLogger("kikan.filestore")
 
@@ -63,13 +67,77 @@ class StorageError(Exception):
 
 _GENERIC_STORAGE_ERROR = "Erreur inattendue du stockage : consultez le journal du serveur"
 
+_TYPES_JOURNAL = {
+    "Remise": "remise",
+    "Echange": "echange",
+    "Restitution": "restitution",
+    "Revue des acces": "revue",
+    "PieceJointe": "pj",
+}
+_REF_CHARTE_RE = re.compile(r"^(?:[a-z]+:)?(?:A_PURGER/)?chartes/(\d+)/")
+_REF_REVUE_RE = re.compile(r"^(?:[a-z]+:)?(?:A_PURGER/)?\d{4}/\d{4}_\d{2}_\d{2}_REVUE-ACCES_(\d+)\.pdf$")
+_REF_DOCUWARE_RE = re.compile(r"^docuware:(\d+)/")
+_NOM_DOC_RE = re.compile(r"[^\s/\\\"']+\.pdf\b", re.IGNORECASE)
 
-def _motif_erreur(exc: Exception) -> str:
-    """Message affichable pour une erreur de stockage : clair pour StorageError, generique sinon."""
-    if isinstance(exc, StorageError):
-        return str(exc)
-    log.exception("stockage : erreur inattendue (%s)", type(exc).__name__)
-    return _GENERIC_STORAGE_ERROR
+
+_URL_RE = re.compile(r"\b[a-z][a-z0-9+.\-]*://\S+", re.IGNORECASE)
+_CHEMIN_RE = re.compile(r"\S*[/\\]\S*")
+_VALEUR_CITEE_RE = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"|«[^»]*»")
+
+# Sel de l'empreinte des journaux : propre a l'installation (derive de KIKAN_SECRET_KEY), sinon aleatoire pour le processus
+# (developpement sans cle : meme comportement que la cle de session). La cle d'un document suit un format public
+# (AAAA_MM_JJ_TYPE_NOM_PRENOM_...) : sans sel, 12 hex se retrouveraient par dictionnaire de noms.
+_SEL_PROCESSUS = secrets.token_bytes(32)
+
+
+def _sel_journal() -> bytes:
+    secret = os.environ.get("KIKAN_SECRET_KEY", "").strip()
+    base = secret.encode("utf-8") if len(secret) >= 32 else _SEL_PROCESSUS
+    return hmac.new(base, b"kikan-journal-v1", hashlib.sha256).digest()
+
+
+def _empreinte_cle(cle_ou_ref: str) -> str:
+    """Pseudonyme court (12 hex) d'une cle ou reference : HMAC-SHA-256 sale par l'installation, tronque. Sert a relier deux
+    lignes de journal d'un meme document, pas a retrouver le nom du salarie."""
+    return hmac.new(_sel_journal(), (cle_ou_ref or "").encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+
+
+def identifiant_journal(cle_ou_ref: str | None, meta: dict | None = None) -> str:
+    """Identifiant technique d'un document pour les journaux et l'audit : jamais la cle brute ni le nom d'un salarie.
+
+    Associe, lorsqu'il est connu et purement numerique, l'identifiant metier (remise, echange, revue, charte,
+    identifiant DocuWare) a une empreinte SHA-256 courte non reversible de la cle.
+    """
+    valeur = cle_ou_ref or ""
+    empreinte = f"doc#{_empreinte_cle(valeur)}"
+    if isinstance(meta, dict):
+        genre = _TYPES_JOURNAL.get(str(meta.get("type") or ""))
+        numero = str(meta.get("numero") or "").strip()
+        if genre and numero.isdigit():
+            return f"{genre}#{int(numero)} ({empreinte})"
+        if genre:
+            return f"{genre} ({empreinte})"
+    m = _REF_CHARTE_RE.match(valeur)
+    if m:
+        return f"charte#{int(m.group(1))} ({empreinte})"
+    m = _REF_REVUE_RE.match(valeur)
+    if m:
+        return f"revue#{int(m.group(1))} ({empreinte})"
+    m = _REF_DOCUWARE_RE.match(valeur)
+    if m:
+        return f"docuware#{int(m.group(1))} ({empreinte})"
+    return empreinte
+
+
+def _assainir_journal(texte: str, max_len: int = 200) -> str:
+    """Nettoie un texte technique (souvent celui d'un serveur distant) pour le journal serveur : une ligne, tronque, sans adresse,
+    chemin, valeur entre guillemets ni nom de document PDF, ou un nom de salarie peut se trouver."""
+    propre = " ".join(str(texte or "").split())
+    propre = _URL_RE.sub("<url>", propre)
+    propre = _NOM_DOC_RE.sub("<doc>", propre)
+    propre = _CHEMIN_RE.sub("<chemin>", propre)
+    propre = _VALEUR_CITEE_RE.sub("<valeur>", propre)
+    return propre[:max_len]
 
 
 def _cause_systeme(exc: OSError) -> str:
@@ -78,6 +146,37 @@ def _cause_systeme(exc: OSError) -> str:
     if isinstance(exc.errno, int):
         return os.strerror(exc.errno)
     return type(exc).__name__
+
+
+def _detail_journal(exc: Exception) -> str:
+    """Cause d'une erreur pour le journal applicatif du serveur, sans chemin ni URL ni nom de salarie."""
+    if isinstance(exc, StorageError):
+        cause = f" ({type(exc.__cause__).__name__})" if exc.__cause__ is not None else ""
+        return _assainir_journal(str(exc)) + cause
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTPError (HTTP {exc.code})"
+    if isinstance(exc, OSError):
+        if isinstance(exc.errno, int):
+            return f"{type(exc).__name__} (errno={exc.errno}, {_cause_systeme(exc)})"
+        return type(exc).__name__
+    return type(exc).__name__
+
+
+def _journaliser_erreur_stockage(message: str, *args, exc: Exception) -> None:
+    """Journal d'une erreur de stockage : une StorageError est un message ecrit par Kikan (aucune pile utile) ; toute autre
+    erreur garde sa pile d'appels, sans le texte de l'exception (journal_securise)."""
+    if isinstance(exc, StorageError):
+        log.error(message, *args)
+    else:
+        journal_securise.erreur(log, message, *args, exc=exc)
+
+
+def _motif_erreur(exc: Exception) -> str:
+    """Message affichable pour une erreur de stockage : clair pour StorageError, generique sinon."""
+    if isinstance(exc, StorageError):
+        return str(exc)
+    _journaliser_erreur_stockage("stockage : erreur inattendue (%s)", _detail_journal(exc), exc=exc)
+    return _GENERIC_STORAGE_ERROR
 
 
 def _motif_audit(exc: Exception) -> str:
@@ -103,6 +202,41 @@ def sha256_hex(data: bytes) -> str:
 
 def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
+
+
+def _entier_env(name: str, default: int, moteur: str) -> int:
+    raw = _env(name)
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        log.error("%s : valeur de configuration %s non numerique", moteur, name)
+        raise StorageError(f"{moteur} : paramètre {name} invalide") from exc
+    if val <= 0:
+        log.error("%s : valeur de configuration %s <= 0", moteur, name)
+        raise StorageError(f"{moteur} : paramètre {name} invalide")
+    return val
+
+
+def _ouvrir_contexte_tls(ca_env: str, moteur: str) -> ssl.SSLContext:
+    """Construit le contexte TLS sans exposer le chemin du fichier d'autorite en cas d'erreur."""
+    cafile = _env(ca_env) or None
+    try:
+        return ssl.create_default_context(cafile=cafile)
+    except (OSError, ssl.SSLError) as exc:
+        log.error("%s : chargement du fichier d'autorite TLS impossible (%s : %s)",
+                  moteur, ca_env, type(exc).__name__)
+        raise StorageError(f"{moteur} : certificat d'autorité invalide ou introuvable ({ca_env})") from exc
+
+
+def _retry_after(headers: dict, default: int = 2, maximum: int = 10) -> int:
+    raw = headers.get("Retry-After") or headers.get("retry-after") or ""
+    try:
+        val = int(str(raw).strip())
+        return max(0, min(maximum, val))
+    except (TypeError, ValueError):
+        return default
 
 
 # --- Backends ---
@@ -202,12 +336,13 @@ class LocalBackend:
                 pass
 
 
-# Messages lisibles pour les erreurs SMB les plus courantes (reconnues par le nom de la classe).
+# Messages neutres pour les erreurs SMB les plus courantes (reconnues par le nom de la classe).
 _SMB_HINTS = {
-    "LogonFailure": "authentification refusée (identifiant ou mot de passe)",
-    "BadNetworkName": "partage introuvable",
-    "AccessDenied": "accès refusé sur le partage",
-    "ObjectPathNotFound": "dossier introuvable",
+    "LogonFailure": "authentification refusée par le stockage",
+    "AccessDenied": "accès refusé par le stockage",
+    "BadNetworkName": "stockage distant indisponible",
+    "ObjectPathNotFound": "document introuvable sur le stockage",
+    "ObjectNameNotFound": "document introuvable sur le stockage",
 }
 
 
@@ -222,11 +357,11 @@ class SmbBackend:
         self.user = _env("KIKAN_SMB_USER")
         self.password = os.environ.get("KIKAN_SMB_PASSWORD", "")
         self.domain = _env("KIKAN_SMB_DOMAIN")
-        self.port = int(_env("KIKAN_SMB_PORT", "445"))
+        self.port = _entier_env("KIKAN_SMB_PORT", 445, "Partage SMB")
         # Chiffrement SMB 3 : active par defaut (desactiver seulement si le serveur ne le gere pas).
         self.encrypt = _env("KIKAN_SMB_ENCRYPT", "true").lower() not in ("0", "false", "non", "no")
         # La bibliotheque SMB peut attendre indefiniment (ex. partage inexistant) : delai global impose.
-        self.deadline = int(_env("KIKAN_STORAGE_DEADLINE_SEC", str(TIMEOUT * 2)))
+        self.deadline = _entier_env("KIKAN_STORAGE_DEADLINE_SEC", TIMEOUT * 2, "Partage SMB")
         if not (self.server and self.share and self.user):
             raise StorageError("Partage SMB non configuré (KIKAN_SMB_SERVER, KIKAN_SMB_SHARE, KIKAN_SMB_USER)")
         if self.base:
@@ -265,8 +400,9 @@ class SmbBackend:
     def _wrap(self, action: str, exc: Exception) -> StorageError:
         self._reset()
         name = type(exc).__name__
-        detail = next((text for key, text in _SMB_HINTS.items() if key in name), name)
-        return StorageError(f"Partage SMB : {action} impossible ({detail})")
+        log.error("SMB : %s impossible (%s)", action, name)
+        detail = next((text for key, text in _SMB_HINTS.items() if key in name), "stockage distant indisponible")
+        return StorageError(f"Partage SMB : {detail}")
 
     def _run(self, action: str, op):
         """Execute op dans un fil de travail avec un delai maximal."""
@@ -283,8 +419,8 @@ class SmbBackend:
         worker.join(self.deadline)
         if worker.is_alive():
             self._reset()
-            raise StorageError(f"Partage SMB : {action} sans réponse après {self.deadline} s "
-                               "(vérifier le nom du serveur et du partage)")
+            log.error("SMB : %s sans reponse apres %d s", action, self.deadline)
+            raise StorageError("Partage SMB : stockage distant indisponible (délai dépassé)")
         if "error" in box:
             raise box["error"]
         return box.get("value")
@@ -304,7 +440,12 @@ class SmbBackend:
             with smb.open_file(self._unc(key), mode="wb") as f:
                 f.write(data)
 
-        self._guarded("ecriture", op)
+        try:
+            self._guarded("ecriture", op)
+        except FileNotFoundError as exc:
+            log.error("SMB : destination introuvable a l'ecriture pour %s (FileNotFoundError)",
+                      identifiant_journal(key, meta))
+            raise StorageError("Partage SMB : destination introuvable sur le stockage") from exc
 
     def read(self, key: str) -> bytes:
         def op():
@@ -314,7 +455,8 @@ class SmbBackend:
         try:
             return self._guarded("lecture", op)
         except FileNotFoundError as exc:
-            raise StorageError("Document introuvable sur le partage SMB") from exc
+            log.warning("SMB : document introuvable a la lecture pour %s", identifiant_journal(key))
+            raise StorageError("Partage SMB : document introuvable sur le stockage") from exc
 
     def delete(self, key: str) -> None:
         try:
@@ -357,7 +499,7 @@ class WebDavBackend:
         if _env("KIKAN_WEBDAV_VERIFY_TLS").lower() in ("0", "false", "non", "no"):
             log.warning("KIKAN_WEBDAV_VERIFY_TLS a ete supprimee et est ignoree : la verification du "
                         "certificat reste active (utilisez KIKAN_WEBDAV_CA_BUNDLE).")
-        self._ctx = ssl.create_default_context(cafile=_env("KIKAN_WEBDAV_CA_BUNDLE") or None)
+        self._ctx = _ouvrir_contexte_tls("KIKAN_WEBDAV_CA_BUNDLE", "Partage WebDAV")
         self._opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=self._ctx))
 
     def _url(self, key: str) -> str:
@@ -374,23 +516,32 @@ class WebDavBackend:
             # Faux positif B310 : l'adresse vient de KIKAN_WEBDAV_URL, dont le schema (http ou https seulement) est verifie a la creation.
             with self._opener.open(req, timeout=TIMEOUT) as resp:  # nosec B310
                 if resp.status not in ok:
-                    raise StorageError(f"Partage WebDAV : réponse inattendue ({resp.status})")
+                    log.error("WebDAV : reponse inattendue (%s, HTTP %s)", method, resp.status)
+                    raise StorageError("Partage WebDAV : stockage distant indisponible")
                 return resp.read()
         except urllib.error.HTTPError as exc:
             if exc.code in ok:
                 return b""
             if exc.code == 404:
-                raise FileNotFoundError(url) from exc
+                raise FileNotFoundError() from exc
             if 300 <= exc.code < 400:
-                raise StorageError(f"Partage WebDAV : {method} redirigé (HTTP {exc.code}), redirection non suivie "
-                                   "(vérifiez KIKAN_WEBDAV_URL : adresse finale, https, sans barre oblique manquante)") from exc
-            raise StorageError(f"Partage WebDAV : {method} refusé (HTTP {exc.code})") from exc
+                log.error("WebDAV : %s redirige (HTTP %s)", method, exc.code)
+                raise StorageError("Partage WebDAV : accès redirigé (redirection non suivie, vérifiez KIKAN_WEBDAV_URL)") from exc
+            log.error("WebDAV : %s refuse (HTTP %s)", method, exc.code)
+            if exc.code == 401:
+                raise StorageError("Partage WebDAV : accès refusé par le stockage (HTTP 401)") from exc
+            if exc.code == 403:
+                raise StorageError("Partage WebDAV : accès refusé par le stockage") from exc
+            if exc.code >= 500 or exc.code == 429:
+                raise StorageError("Partage WebDAV : stockage distant indisponible") from exc
+            raise StorageError("Partage WebDAV : opération refusée par le stockage") from exc
         except (urllib.error.URLError, OSError, ssl.SSLError) as exc:
             reason = getattr(exc, "reason", exc)
+            log.error("WebDAV : %s impossible (%s)", method, type(reason).__name__)
             if isinstance(reason, ssl.SSLCertVerificationError):
                 raise StorageError("Partage WebDAV : certificat du serveur non reconnu "
                                    "(fournir l'autorité avec KIKAN_WEBDAV_CA_BUNDLE)") from exc
-            raise StorageError(f"Partage WebDAV injoignable ({type(reason).__name__})") from exc
+            raise StorageError("Partage WebDAV : stockage distant injoignable") from exc
 
     def _ensure_dirs(self, key: str) -> None:
         parts = safe_key(key).split("/")[:-1]
@@ -399,14 +550,20 @@ class WebDavBackend:
             self._request("MKCOL", url, ok=(200, 201, 204, 301, 405))  # 405 = existe deja
 
     def write(self, key: str, data: bytes, meta: dict | None = None) -> str | None:
-        self._ensure_dirs(key)
-        self._request("PUT", self._url(key), data=data)
+        try:
+            self._ensure_dirs(key)
+            self._request("PUT", self._url(key), data=data)
+        except FileNotFoundError as exc:
+            log.error("WebDAV : destination introuvable a l'ecriture pour %s (HTTP 404)",
+                      identifiant_journal(key, meta))
+            raise StorageError("Partage WebDAV : destination introuvable sur le stockage") from exc
 
     def read(self, key: str) -> bytes:
         try:
             return self._request("GET", self._url(key), ok=(200,))
         except FileNotFoundError as exc:
-            raise StorageError("Document introuvable sur le partage WebDAV") from exc
+            log.warning("WebDAV : document introuvable a la lecture pour %s", identifiant_journal(key))
+            raise StorageError("Partage WebDAV : document introuvable sur le stockage") from exc
 
     def delete(self, key: str) -> None:
         try:
@@ -456,7 +613,8 @@ def _instantiate_backend(name: str, profile: str):
 
 def get_backend(name: str, profile: str = "default"):
     if name not in BACKENDS:
-        raise StorageError(f"Backend de stockage inconnu : {name}")
+        log.error("Backend de stockage inconnu demande")
+        raise StorageError("Backend de stockage inconnu")
     key = (profile, name)
     with _instances_lock:
         if key not in _instances:
@@ -479,7 +637,8 @@ def describe_active() -> dict:
 
 def active_name() -> str:
     if ACTIVE not in BACKENDS:
-        raise StorageError(f"KIKAN_STORAGE_BACKEND invalide : {ACTIVE} (local, smb, webdav, sharepoint ou docuware)")
+        log.error("KIKAN_STORAGE_BACKEND invalide")
+        raise StorageError("Configuration du stockage invalide (KIKAN_STORAGE_BACKEND)")
     return ACTIVE
 
 
@@ -488,7 +647,8 @@ def attachments_active_name() -> str:
     if raw == "inherit":
         return ACTIVE if ACTIVE in ("local", "smb", "webdav") else "local"
     if raw not in BACKENDS:
-        raise StorageError(f"KIKAN_ATTACHMENTS_BACKEND invalide : {raw} (inherit, local, smb, webdav, sharepoint ou docuware)")
+        log.error("KIKAN_ATTACHMENTS_BACKEND invalide")
+        raise StorageError("Configuration du stockage des pièces jointes invalide (KIKAN_ATTACHMENTS_BACKEND)")
     return raw
 
 
@@ -569,8 +729,9 @@ def store_attachment(key: str, data: bytes, meta: dict | None = None) -> str:
         stored = _push_verified(target, key, data, meta, profile="attachments")
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
-        log.error("Depot PJ sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {_motif_audit(exc)}"[:500])
+        ident = identifiant_journal(key, meta)
+        _journaliser_erreur_stockage("Depot PJ sur %s differe pour %s : %s", target, ident, _detail_journal(exc), exc=exc)
+        audit("systeme", "pj_depot_differe", target=ident, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)
     return make_reference(target, stored)
@@ -587,7 +748,8 @@ def delete_attachment(reference: str) -> bool:
         get_backend(backend, profile="attachments").delete(key)
         return True
     except StorageError as exc:
-        log.warning("Suppression de la piece jointe impossible : %s", exc)
+        log.warning("Suppression de la piece jointe (%s) impossible : %s",
+                    identifiant_journal(reference), _detail_journal(exc))
         return False
 
 
@@ -672,8 +834,9 @@ def store_document(key: str, data: bytes, meta: dict | None = None) -> str:
         stored = _push_verified(target, key, data, meta)
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
-        log.error("Depot sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "depot_differe", target=key, detail=f"{target}: {_motif_audit(exc)}"[:500])
+        ident = identifiant_journal(key, meta)
+        _journaliser_erreur_stockage("Depot sur %s differe pour %s : %s", target, ident, _detail_journal(exc), exc=exc)
+        audit("systeme", "depot_differe", target=ident, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)  # tampon purge uniquement apres depot verifie
     return make_reference(target, stored)
@@ -691,7 +854,8 @@ def delete_document(reference: str) -> bool:
         get_backend(backend).delete(key)
         return True
     except StorageError as exc:
-        log.warning("Suppression du document impossible : %s", exc)
+        log.warning("Suppression du document (%s) impossible : %s",
+                    identifiant_journal(reference), _detail_journal(exc))
         return False
 
 
@@ -717,7 +881,8 @@ def lister_documents(prefix: str) -> list[tuple[str, datetime]]:
             for key, mtime in lister(prefix):
                 result.append((make_reference(nom, key), mtime))
         except StorageError as exc:
-            log.warning("Listage du stockage (%s, %s) impossible : %s", nom, prefix, exc)
+            prefixe_sur = prefix if prefix in LOCAL_ONLY_PREFIXES else identifiant_journal(prefix)
+            log.warning("Listage du stockage (%s, %s) impossible : %s", nom, prefixe_sur, _detail_journal(exc))
     return result
 
 
@@ -726,7 +891,8 @@ def nettoyer_dossiers_vides(prefix: str) -> None:
     try:
         get_backend("local").prune_empty_dirs(prefix)
     except StorageError as exc:
-        log.warning("Nettoyage des dossiers vides (%s) impossible : %s", prefix, exc)
+        prefixe_sur = prefix if prefix in LOCAL_ONLY_PREFIXES else identifiant_journal(prefix)
+        log.warning("Nettoyage des dossiers vides (%s) impossible : %s", prefixe_sur, _detail_journal(exc))
 
 
 QUARANTAINE = "A_PURGER"

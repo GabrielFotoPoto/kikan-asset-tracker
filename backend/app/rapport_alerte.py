@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlmodel import Session, func, select
 
-from . import mailer, tickets
+from . import journal_securise, mailer, tickets
 from .audit import audit
 from .docname import heure_locale
 from .models import AuditLog, utcnow
@@ -111,9 +111,10 @@ def signaler(session: Session, revue_id: int, acteur: str, detail: str | None = 
             return False
         if not _reserver_alerte(session, revue_id, len(destinataires), maintenant):
             return False
-    except Exception:  # noqa: BLE001  (l'alerte ne doit jamais changer la reponse 409)
+    except Exception as exc:  # noqa: BLE001  (l'alerte ne doit jamais changer la reponse 409)
         session.rollback()
-        log.exception("Alerte de rapport altere impossible a preparer (revue %s)", revue_id)
+        journal_securise.erreur(log, "Alerte de rapport altere impossible a preparer (revue %s, %s)", revue_id,
+                                type(exc).__name__, exc=exc)
         return False
     sujet, corps = message(revue_id, maintenant, mailer.public_url())
     threading.Thread(target=_envoyer, args=(cfg, destinataires, sujet, corps, revue_id), daemon=True,

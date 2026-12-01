@@ -22,7 +22,7 @@ from contextlib import asynccontextmanager
 
 import anyio.to_thread
 from fastapi import FastAPI, Request
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -34,7 +34,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, proxies_confiance, reminders, signing
+from . import auth as auth_mod, journal_securise, proxies_confiance, reminders, signing
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
@@ -101,8 +101,8 @@ def _sync_storage_in_background() -> None:
         if result["pending"]:
             log.warning("Depots en attente : %d, deposes : %d, echecs : %d",
                         result["pending"], result["synced"], result["failed"])
-    except Exception:  # noqa: BLE001
-        log.exception("Synchronisation du stockage impossible au demarrage")
+    except Exception as exc:  # noqa: BLE001
+        journal_securise.erreur(log, "Synchronisation du stockage impossible au demarrage (%s)", type(exc).__name__, exc=exc)
 
 
 @asynccontextmanager
@@ -144,6 +144,14 @@ app.add_middleware(
 )
 
 
+def _filtrer_erreurs_validation(erreurs) -> list:
+    """Retire 'input' et 'url' de chaque erreur Pydantic pour ne jamais refleter un mot de passe, secret ou donnee personnelle."""
+    return [
+        {k: v for k, v in err.items() if k not in ("input", "url")} if isinstance(err, dict) else err
+        for err in erreurs
+    ]
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_handler(request: Request, exc: RequestValidationError):
     if getattr(request.scope.get("route"), "path", None) in (RECHERCHE_V1, RECHERCHE_LIGNES_V1):
@@ -151,7 +159,7 @@ async def validation_handler(request: Request, exc: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": [
             {"loc": ["body"], "msg": "Recherche invalide", "type": "value_error"},
         ]})
-    return await request_validation_exception_handler(request, exc)
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(_filtrer_erreurs_validation(exc.errors()))})
 
 
 @app.exception_handler(StorageError)
@@ -252,8 +260,10 @@ async def audit_and_headers(request: Request, call_next):
             audit, actor_from_request(request), f"{request.method} {path}",
             status=response.status_code, ip=client_ip(request),
         )
-    response.headers["Cache-Control"] = "no-store"
+    # Defense en profondeur hors nginx (port 8080 ou proxy tiers) : ne pas ecraser un Cache-Control pose volontairement.
+    response.headers.setdefault("Cache-Control", "no-store")
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

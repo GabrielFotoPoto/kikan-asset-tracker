@@ -43,7 +43,7 @@ from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
-from .filestore import delete_document
+from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
                      Confirmation, CoutRemplacement, Entite, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
                      TicketNature, User, UserApplication, utcnow)
@@ -841,8 +841,9 @@ def _nettoyer_refs_stockees(session: Session) -> None:
     for ref in session.info.pop("refs_stockees_confirmation", []):
         try:
             delete_document(ref)
-        except Exception:  # noqa: BLE001
-            log.warning("Nettoyage impossible pour la reference stockee %s", ref)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Nettoyage impossible pour la reference stockee %s (%s)",
+                        identifiant_journal(ref), type(exc).__name__)
 
 
 def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str,

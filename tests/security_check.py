@@ -276,16 +276,62 @@ origin = h.get("access-control-allow-origin") or h.get("Access-Control-Allow-Ori
 show("origine hostile refusee par CORS", origin not in ("*", "http://evil.example"), f"allow-origin={origin}")
 
 print("== 11. En-tetes et divulgation ==")
+
+
+def _hdr(headers, name):
+    target = name.lower()
+    for k, v in headers.items():
+        if k.lower() == target:
+            return v
+    return ""
+
+
 s, _, h = call("GET", "/health")
-show("Cache-Control: no-store", "no-store" in (h.get("Cache-Control") or h.get("cache-control") or ""))
-show("X-Content-Type-Options: nosniff",
-     (h.get("X-Content-Type-Options") or h.get("x-content-type-options")) == "nosniff")
-show("en-tete Server non divulgue", "uvicorn" not in (h.get("server") or h.get("Server") or "").lower())
+show("Cache-Control: no-store", "no-store" in _hdr(h, "Cache-Control"))
+show("X-Content-Type-Options: nosniff", _hdr(h, "X-Content-Type-Options") == "nosniff")
+show("Referrer-Policy: no-referrer", _hdr(h, "Referrer-Policy") == "no-referrer")
+show("en-tete Server non divulgue", "uvicorn" not in _hdr(h, "Server").lower())
+for _label, _path, _tok in (
+    ("/auth/reset/config", "/auth/reset/config", None),
+    ("/auth/me", "/auth/me", adm),
+    ("/v1/entites", "/v1/entites", None),
+):
+    _, _, _hh = call("GET", _path, token=_tok)
+    show(f"{_label} : X-Content-Type-Options, Referrer-Policy et Cache-Control: no-store",
+         _hdr(_hh, "X-Content-Type-Options") == "nosniff"
+         and _hdr(_hh, "Referrer-Policy") == "no-referrer"
+         and "no-store" in _hdr(_hh, "Cache-Control"),
+         f"cto={_hdr(_hh, 'X-Content-Type-Options')} rp={_hdr(_hh, 'Referrer-Policy')} cc={_hdr(_hh, 'Cache-Control')}")
 s, _, _ = call("GET", "/docs")
 if PROD:
     show("/docs desactive en production", s == 404, f"HTTP {s}")
 else:
     print(f"INFO /docs expose (HTTP {s}) : normal en developpement, masque avec KIKAN_ENV=production")
+
+print("== 11a. Erreurs 422 sans champ input ni url ==")
+for _label, _path, _payload, _secrets in (
+    ("POST /auth/login (champ manquant)", "/auth/login",
+     {"password": "ZZ-SECRET-LOGIN-MANQUANT"}, ("ZZ-SECRET-LOGIN-MANQUANT",)),
+    ("POST /auth/login (types invalides)", "/auth/login",
+     {"username": ["ZZ-USER-TYPE-422"], "password": ["ZZ-SECRET-LOGIN-TYPE"]}, ("ZZ-USER-TYPE-422", "ZZ-SECRET-LOGIN-TYPE")),
+    ("POST /auth/reset (champ manquant)", "/auth/reset",
+     {"token": "ZZ-RESET-TOKEN-MANQUANT"}, ("ZZ-RESET-TOKEN-MANQUANT",)),
+    ("POST /auth/reset (types invalides)", "/auth/reset",
+     {"token": ["ZZ-RESET-TOKEN-TYPE"], "new_password": ["ZZ-RESET-PW-TYPE"]}, ("ZZ-RESET-TOKEN-TYPE", "ZZ-RESET-PW-TYPE")),
+):
+    _s422, _b422, _h422 = call("POST", _path, _payload)
+    _txt422 = _b422.decode("utf-8", errors="replace")
+    _err_list = json.loads(_txt422).get("detail", []) if _s422 == 422 else []
+    _no_keys = isinstance(_err_list, list) and len(_err_list) > 0 and all(
+        isinstance(item, dict) and "input" not in item and "url" not in item for item in _err_list
+    )
+    _no_leak = all(sec not in _txt422 for sec in _secrets)
+    show(f"422 {_label} sans input ni url ni valeur saisie",
+         _s422 == 422 and _no_keys and _no_leak, f"HTTP {_s422} body={_txt422[:160]}")
+    show(f"422 {_label} conserve les en-tetes de securite",
+         _hdr(_h422, "X-Content-Type-Options") == "nosniff"
+         and _hdr(_h422, "Referrer-Policy") == "no-referrer"
+         and "no-store" in _hdr(_h422, "Cache-Control"))
 
 print("== 11b. Une rafale anonyme n'aveugle pas le journal des refus d'un compte ==")
 _s, _b, _ = call("GET", "/audit?limit=1", token=adm)

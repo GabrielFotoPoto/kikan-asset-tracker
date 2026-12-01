@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -191,6 +192,124 @@ show("aucune erreur serveur (pas de 500 sur la cle etrangere)",
      res3.get("suppression") == 200 and res3.get("remise") in (201, 404, 409), res3)
 show("remise acceptee : l'actif existe et est affecte ; sinon il est supprime",
      (a3b.get("statut") == "affecte") if res3.get("remise") == 201 else (s == 404), (res3, s, a3b.get("statut") if s == 200 else None))
+
+print("== Double utilisation simultanee d'un lien /auth/reset ==")
+import datetime  # noqa: E402
+import hashlib  # noqa: E402
+import secrets  # noqa: E402
+
+if "/app" not in sys.path:
+    sys.path.insert(0, "/app")
+from sqlmodel import Session, select  # noqa: E402
+from app.db import engine  # noqa: E402
+from app.models import Account, PasswordResetToken  # noqa: E402
+
+PW_INIT = "ZzVl-Init-Passw0rd-2026"
+PW_A = "ZzVl-ResetA-Passw0rd-2026"
+PW_B = "ZzVl-ResetB-Passw0rd-2026"
+s_acc, acc_r = j("POST", "/auth/accounts", {"username": "zzvl_reset", "password": PW_INIT, "role": "rh", "portee_globale": True})
+if s_acc == 409:
+    accs = j("GET", "/auth/accounts")[1]
+    acc_id = next(a["id"] for a in accs if a["username"] == "zzvl_reset")
+    j("PUT", f"/auth/accounts/{acc_id}", {"actif": True, "role": "rh", "password": PW_INIT})
+else:
+    acc_id = acc_r["id"]
+s_old, b_old = call("POST", "/auth/login", {"username": "zzvl_reset", "password": PW_INIT})
+old_tok = json.loads(b_old)["access_token"] if s_old == 200 else None
+show("connexion initiale avant reinitialisation", bool(old_tok) and call("GET", "/auth/me", token=old_tok)[0] == 200)
+
+brut_tok = "zzvl-" + secrets.token_urlsafe(32)
+tok_hash = hashlib.sha256(brut_tok.encode()).hexdigest()
+with Session(engine) as ses:
+    acc_db = ses.get(Account, acc_id)
+    epoch0 = acc_db.token_epoch
+    for old_rt in ses.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc_id)).all():
+        ses.delete(old_rt)
+    ses.add(PasswordResetToken(
+        account_id=acc_id,
+        token_hash=tok_hash,
+        expire_le=datetime.datetime.utcnow() + datetime.timedelta(minutes=30),
+    ))
+    ses.commit()
+
+barrier_rst, res_rst = threading.Barrier(2), {}
+
+
+def tenter_reset(cle, nouveau_mdp):
+    barrier_rst.wait()
+    res_rst[cle] = call("POST", "/auth/reset", {"token": brut_tok, "new_password": nouveau_mdp})[0]
+
+
+ths_rst = [threading.Thread(target=tenter_reset, args=(k, pw)) for k, pw in (("a", PW_A), ("b", PW_B))]
+for t in ths_rst:
+    t.start()
+for t in ths_rst:
+    t.join()
+
+show("un seul des deux appels simultanes /auth/reset reussit (200 et 400)",
+     sorted(res_rst.values()) == [200, 400], res_rst)
+gagnant_pw = PW_A if res_rst.get("a") == 200 else PW_B
+perdant_pw = PW_B if gagnant_pw == PW_A else PW_A
+show("le mot de passe de l'appel gagnant permet de se connecter",
+     call("POST", "/auth/login", {"username": "zzvl_reset", "password": gagnant_pw})[0] == 200)
+show("le mot de passe de l'appel perdant est refuse",
+     call("POST", "/auth/login", {"username": "zzvl_reset", "password": perdant_pw})[0] == 401)
+show("l'ancien mot de passe ne fonctionne plus",
+     call("POST", "/auth/login", {"username": "zzvl_reset", "password": PW_INIT})[0] == 401)
+show("les sessions de l'ancien mot de passe sont revoquees (401)",
+     call("GET", "/auth/me", token=old_tok)[0] == 401)
+with Session(engine) as ses:
+    restants = ses.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc_id)).all()
+    acc_apres = ses.get(Account, acc_id)
+    show("jeton consomme dans la meme transaction et mot de passe change une seule fois",
+         len(restants) == 0 and acc_apres.token_epoch == epoch0 + 1,
+         f"restants={len(restants)} epoch={epoch0}->{acc_apres.token_epoch}")
+s_rejeu, _ = call("POST", "/auth/reset", {"token": brut_tok, "new_password": "ZzVl-Replay-Passw0rd-2026"})
+show("rejeu ulterieur du lien refuse (400)", s_rejeu == 400, f"HTTP {s_rejeu}")
+
+print("== /auth/reset contre un depart simultane : meme ordre de verrous (compte puis jeton), pas d'interblocage ==")
+from sqlalchemy import text  # noqa: E402
+
+brut_dep = "zzvl-dep-" + secrets.token_urlsafe(32)
+with Session(engine) as ses:
+    ses.add(PasswordResetToken(account_id=acc_id, token_hash=hashlib.sha256(brut_dep.encode()).hexdigest(),
+                               expire_le=datetime.datetime.utcnow() + datetime.timedelta(minutes=30)))
+    ses.commit()
+res_dep, erreur_dep = {}, []
+
+
+def lancer_reset_pendant_le_depart():
+    res_dep["reset"] = call("POST", "/auth/reset", {"token": brut_dep, "new_password": "ZzVl-Depart-Passw0rd-2026"})[0]
+
+
+with Session(engine) as depart:
+    # Meme ordre que auth.desactiver_compte_salarie : le compte verrouille, desactive, puis ses jetons supprimes.
+    cible = depart.exec(select(Account).where(Account.id == acc_id).with_for_update()).one()
+    cible.actif = False
+    cible.token_epoch += 1
+    depart.add(cible)
+    for rt in depart.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc_id)).all():
+        depart.delete(rt)
+    fil_reset = threading.Thread(target=lancer_reset_pendant_le_depart)
+    fil_reset.start()
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as surveillance:
+        for _ in range(150):   # le reset attend le verrou du compte (au plus 3 s)
+            if surveillance.execute(text("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                                         "AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'")).scalar() >= 1:
+                break
+            time.sleep(0.02)
+    try:
+        depart.commit()
+    except Exception as exc:  # noqa: BLE001
+        erreur_dep.append(type(exc).__name__)
+fil_reset.join(timeout=30)
+show("le depart simultane aboutit sans interblocage", not erreur_dep, erreur_dep)
+show("le reset concurrent d'un compte desactive est refuse proprement (400, jamais 500)", res_dep.get("reset") == 400, res_dep)
+with Session(engine) as ses:
+    show("le compte reste desactive et sans jeton de reinitialisation",
+         ses.get(Account, acc_id).actif is False
+         and not ses.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == acc_id)).all())
+j("PUT", f"/auth/accounts/{acc_id}", {"actif": False})
 
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)
