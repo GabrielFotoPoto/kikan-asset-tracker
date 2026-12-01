@@ -86,7 +86,8 @@ def _apercu(session: Session, today: date) -> dict:
     return out
 
 
-def _vue(session: Session) -> dict:
+def vue_reglage(session: Session) -> dict:
+    """Reglage de la periode de la revue : ecran Parametrage et /v1 (portee globale)."""
     today = date.today()
     return {"periodes": list(revue_periode.PERIODES_MOIS), "reference_max": revue_periode.REFERENCE_MAX,
             "situation": revue_acces.situation_periodique(session, today), "apercu": _apercu(session, today),
@@ -95,7 +96,7 @@ def _vue(session: Session) -> dict:
 
 @router.get("")
 def get_reglage(session: Session = Depends(get_session)):
-    return _vue(session)
+    return vue_reglage(session)
 
 
 # --- Etape 2 : periode propre a une application ---
@@ -146,9 +147,14 @@ def _vue_application(session: Session, app: Application) -> dict:
             "apercu": apercu}
 
 
+def vue_application(session: Session, application_id: int) -> dict:
+    """Periode propre d'une application : ecran Parametrage et /v1 (portee globale)."""
+    return _vue_application(session, _application(session, application_id))
+
+
 @router.get("/applications/{application_id}")
 def get_reglage_application(application_id: int, session: Session = Depends(get_session)):
-    return _vue_application(session, _application(session, application_id))
+    return vue_application(session, application_id)
 
 
 @router.put("/applications/{application_id}")
@@ -189,7 +195,7 @@ def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), accoun
     if data.periode_actuelle != actuelle:
         raise HTTPException(409, f"La période a été modifiée entre-temps (valeur actuelle : {actuelle} mois) : rechargez la page.")
     if data.periode_mois == actuelle:
-        return _vue(session)
+        return vue_reglage(session)
     appsettings.put(session, revue_periode.CLE_REGLAGE, str(data.periode_mois))
     if data.periode_mois > actuelle:
         appsettings.put(session, revue_periode.CLE_ALLONGEMENT,
@@ -201,4 +207,4 @@ def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), accoun
         raise HTTPException(409, "La période a été modifiée entre-temps : rechargez la page.") from exc
     audit(account.username, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
           detail=revue_periode.detail_audit(actuelle, data.periode_mois, data.reference))
-    return _vue(session)
+    return vue_reglage(session)

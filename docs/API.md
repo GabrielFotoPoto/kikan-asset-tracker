@@ -173,7 +173,8 @@ Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide ja
   rôle `informatique`, tracé `jeton_api_usage_modifie`). **Sens unique** : un assistant ne redevient jamais outil (`422`), ses rôles
   ne s'élargissent pas (`409`) : créer un nouveau jeton. **Mode souple interdit** (`422`) : le passage impose le mode strict.
   `roles_delegants` indique quels rôles peuvent confier une conversation au jeton. Les rôles `rh` et `informatique` sont
-  sélectionnables. Le rôle `lecture` est aussi sélectionnable dès qu'un droit de lecture complémentaire est attribué au jeton.
+  sélectionnables. Le rôle `lecture` est aussi sélectionnable dès qu'un droit de lecture complémentaire ou de lecture des
+  revues d'accès (`revues_lecture`, `revues_acces_lecture`) est attribué au jeton.
 
 **Délégation de conversation.** La personne connectée confie la conversation au jeton : `POST /delegations` `{"token_id": 12}`
 (route interne, **session du navigateur seulement** : cookie de session et en-tête `X-Kikan-Request: 1` ; un jeton présenté en
@@ -601,6 +602,42 @@ Envoyer `{"q": "exemple fictif", "limit": 5}` dans le corps de la recherche. Le 
 ni dans l'adresse, ni dans l'audit, ni dans la réponse de validation. Les fichiers sont renvoyés avec
 `Content-Type: application/octet-stream` et `Cache-Control: no-store`.
 
+### Journal d'audit et revues d'accès en lecture (contrat 1.18.0, lot 1f partie 1)
+
+Lectures seules, chacune avec un droit dédié à cocher dans *Paramétrage > Intégrations* (jamais coché par défaut). Elles
+appellent les mêmes fonctions que les écrans Journal, Revue des accès et Paramétrage, puis retirent ce dont une machine n'a
+pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux de la personne qui délègue.
+
+| Route | Droit du jeton | Rôles délégants | Données |
+|---|---|---|---|
+| `GET /v1/audit` | `audit_lecture` | informatique | Journal paginé (`action` = début de l'action, `confirmees`, `limit` de 1 à 1000, `offset`, `tri`, `sens`), portée globale, **lecture toujours tracée** |
+| `GET /v1/revues` | `revues_lecture` | informatique, RH, lecture | Revues visibles et compteurs du périmètre |
+| `GET /v1/revues/{revue_id}` | `revues_lecture` | informatique, RH, lecture | Une revue et ses compteurs du périmètre |
+| `POST /v1/revues/{revue_id}/lignes/recherche` | `revues_lecture` | informatique, RH, lecture | Lignes filtrées (`q`, `decision`, `anomalies`, `limit`, `offset` dans le corps), lecture tracée |
+| `GET /v1/revues/acces` | `revues_acces_lecture` | informatique, RH, lecture | Qui a accès à quoi (`entite_id`, `application_id`), JSON seulement, lecture tracée |
+| `GET /v1/revues/anomalies` | `revues_acces_lecture` | informatique, RH, lecture | Accès actifs d'un salarié sorti, d'une date de sortie dépassée ou d'une application désactivée, lecture tracée |
+| `GET /v1/revues/periodique` | `revues_lecture` | informatique, RH, lecture | Période, dernière revue complète, échéances (aucune donnée personnelle) |
+| `GET /v1/revues/retraits` | `revues_retraits_lecture` | informatique | Retraits d'accès à faire dans les applications, du périmètre, lecture tracée |
+| `GET /v1/parametres/revue-acces` | `revues_periode_lecture` | informatique | Réglage de la période de revue, aperçu et historique, portée globale |
+| `GET /v1/parametres/revue-acces/applications/{application_id}` | `revues_periode_lecture` | informatique | Période propre d'une application, portée globale |
+
+- **Refus** : droit absent ou rôle délégant non autorisé `403` ; journal et période en portée limitée `403` ; revue,
+  entité ou application inconnue ou hors périmètre : la même réponse `404` (une revue sans ligne dans le périmètre est
+  introuvable) ; valeur invalide `422`.
+- **Minimisation** : le journal ne renvoie ni l'adresse IP ni le détail (texte libre, compte délégant), et ne se filtre pas
+  par compte (un nom de compte n'a rien à faire dans l'adresse) ; les revues ne donnent pas le compte qui les a lancées ou
+  clôturées ; les lignes ne donnent ni précision, ni commentaire, ni compte du réviseur ; le rapport des accès ne donne ni
+  précision ni compte qui a attribué l'accès, et le service du salarié n'est visible que des assistants informatique et RH ;
+  les retraits ne donnent pas le commentaire ; l'historique de la période ne donne pas le compte qui l'a changée.
+- **Traces** : `api_journal_audit_lu`, `api_revue_lignes_lues` (cible `revues/{id}`), `api_revue_acces_lu`,
+  `api_revue_anomalies_lues`, `api_revue_retraits_lus`. Identifiants techniques seulement ; pour un assistant, le compte
+  délégant et la délégation, comme les autres lectures `/v1`. Le terme de recherche des lignes ne figure ni dans l'adresse,
+  ni dans l'audit, ni dans la réponse de validation (`422` neutre).
+- **Hors de cette partie** : le rapport scellé d'une revue (`GET /revues/{revue_id}/rapport`), les lectures RGPD
+  (`/rgpd/*`) et toutes les écritures (lancement et clôture d'une revue, confirmation des retraits, période, conservation,
+  purges, quarantaine), à couvrir dans la partie suivante sous confirmation prouvée (0c). La décision de revue reste exclue
+  de l'API (attestation humaine).
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -778,7 +815,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
-| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès |
+| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal et des revues **couvertes** (contrat 1.18.0, partie 1), reste à couvrir : rapport scellé, RGPD et écritures |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour |
 

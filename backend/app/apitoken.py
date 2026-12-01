@@ -34,6 +34,7 @@ from sqlmodel import Session, select
 
 from . import confirmation_regles as regles
 from .lectures_regles import DROITS_LECTURES
+from . import audit_revues_regles
 from .confirmations import DELEGATION_INVALIDE, delegation_valide
 from .auth import MUTATING
 from .db import get_session
@@ -50,7 +51,7 @@ DROITS = (
     "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
     "tickets_securite_lecture", "tickets_securite_ecriture",
-) + tuple(sorted(DROITS_LECTURES))
+) + tuple(sorted(DROITS_LECTURES)) + tuple(sorted(audit_revues_regles.DROITS))
 RATE_PER_MIN = 300
 MAX_BATCH = 100
 

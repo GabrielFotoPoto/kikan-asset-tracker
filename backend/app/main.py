@@ -36,6 +36,7 @@ from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
 from . import reminders, signing
 from .filestore import StorageError, sync_pending
+from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .lectures_regles import RECHERCHE_V1
 from .routers import (
     apropos,
@@ -81,7 +82,7 @@ from .routers import (
 log = logging.getLogger("kikan.main")
 
 # Recherches envoyees en POST pour garder le terme hors de l'adresse : des lectures, absentes du journal d'audit comme un GET.
-LECTURES_PAR_POST = revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST | {RECHERCHE_V1}
+LECTURES_PAR_POST = revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST | {RECHERCHE_V1, RECHERCHE_LIGNES_V1}
 
 
 def _sync_storage_in_background() -> None:
@@ -135,7 +136,7 @@ app.add_middleware(
 
 @app.exception_handler(RequestValidationError)
 async def validation_handler(request: Request, exc: RequestValidationError):
-    if getattr(request.scope.get("route"), "path", None) == RECHERCHE_V1:
+    if getattr(request.scope.get("route"), "path", None) in (RECHERCHE_V1, RECHERCHE_LIGNES_V1):
         # Le contenu d'une recherche invalide peut aussi être nominatif.
         return JSONResponse(status_code=422, content={"detail": [
             {"loc": ["body"], "msg": "Recherche invalide", "type": "value_error"},

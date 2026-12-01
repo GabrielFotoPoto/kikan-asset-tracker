@@ -92,19 +92,24 @@ def get_anomalies(session: Session = Depends(get_session), scope: Scope = Depend
     return {"count": len(rows), "anomalies": rows}
 
 
+def lire_acces(session: Session, scope: Scope, role, entite_id: int | None, application_id: int | None) -> list[dict]:
+    """Rapport "qui a acces a quoi" du perimetre (ecran et /v1) ; entite hors perimetre : 404. Role lecture : sans le service."""
+    if entite_id is not None and not scope.allows(entite_id):
+        raise HTTPException(404, "Entité introuvable")
+    rows = revue_acces.acces(session, scope, entite_id, application_id)
+    if not voit_service_et_dates(role):
+        rows = [sans_champs(r, "service") for r in rows]
+    return rows
+
+
 @router.get("/acces")
 def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_id: int | None = None, application_id: int | None = None,
               session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
               account: Account = Depends(get_current_account)):
     """Rapport "qui a acces a quoi", dans le perimetre (filtres : entite, application ; export CSV ou Excel). Role lecture :
     sans le service du salarie."""
-    if entite_id is not None and not scope.allows(entite_id):
-        raise HTTPException(404, "Entité introuvable")
-    rows = revue_acces.acces(session, scope, entite_id, application_id)
-    colonnes = COLONNES
-    if not voit_service_et_dates(account.role):
-        colonnes = COLONNES_LECTURE
-        rows = [sans_champs(r, "service") for r in rows]
+    rows = lire_acces(session, scope, account.role, entite_id, application_id)
+    colonnes = COLONNES if voit_service_et_dates(account.role) else COLONNES_LECTURE
     jour = date.today().isoformat()
     if format == "csv":
         contenu = ecrire_csv([[label for _, label in colonnes], *([_safe_cell(r[k]) for k, _ in colonnes] for r in rows)])
@@ -133,8 +138,8 @@ def _perimetre_libelle(perimetre: dict | None, complete: bool, entites: dict, ap
     return "" if complete else f"{apps}, {ents}"
 
 
-@router.get("")
-def list_revues(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def lister_revues(session: Session, scope: Scope) -> list[dict]:
+    """Revues visibles dans le perimetre (au moins une ligne, ou portee globale) : ecran et /v1."""
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     applications = {a.id: a.nom for a in session.exec(select(Application)).all()}
     globales = revue_acces.applications_globales(session)
@@ -147,6 +152,11 @@ def list_revues(session: Session = Depends(get_session), scope: Scope = Depends(
                         "cloture_le": r.cloture_le, "cloture_par": r.cloture_par, "rapport": bool(r.rapport_ref),
                         "complete": complete, "perimetre_libelle": _perimetre_libelle(r.perimetre, complete, entites, applications), **c})
     return out
+
+
+@router.get("")
+def list_revues(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    return lister_revues(session, scope)
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_roles("informatique"))])
@@ -166,23 +176,25 @@ def confirm_retraits(data: IdsIn, session: Session = Depends(get_session), accou
     return {"confirmes": revue_acces.confirmer_retraits(session, account, data.ids)}
 
 
-@router.get("/{revue_id}")
-def get_revue(revue_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def revue_visible(session: Session, scope: Scope, revue_id: int) -> tuple[RevueAcces, dict]:
+    """Revue et compteurs du perimetre ; 404 identique pour une revue inexistante et une revue sans ligne dans le perimetre."""
     r = _revue(session, revue_id)
     c = revue_acces.compteurs(session, r.id, scope)
     if not c["total"] and not scope.globale:
         raise HTTPException(404, "Revue introuvable")
+    return r, c
+
+
+@router.get("/{revue_id}")
+def get_revue(revue_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    r, c = revue_visible(session, scope, revue_id)
     return {"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "cree_par": r.cree_par, "echeance": r.echeance, "cloture_le": r.cloture_le,
             "cloture_par": r.cloture_par, "perimetre": r.perimetre, "rapport": bool(r.rapport_ref), "empreinte": r.rapport_empreinte, **c}
 
 
-@router_recherche.post("/{revue_id}/lignes/recherche")
-def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    """Lignes de la revue dans le perimetre, filtrees (decision, anomalies, nom, prenom, matricule ou application) et paginees.
-    POST pour que le terme de recherche reste dans le corps : il ne passe ni dans les journaux d'acces (Nginx, uvicorn) ni dans
-    l'historique du navigateur. Remplace GET /revues/{id}/lignes?q=, avec les memes droits."""
-    _revue(session, revue_id)
-    decision, anomalies, q, limit, offset = data.decision, data.anomalies, data.q, data.limit, data.offset
+def chercher_lignes(session: Session, scope: Scope, revue_id: int, data: RechercheLignesIn) -> tuple[int, list]:
+    """Lignes (RevueLigne, User) de la revue dans le perimetre, filtrees et paginees, et leur total : ecran et /v1."""
+    decision, anomalies, q = data.decision, data.anomalies, data.q
 
     def filtre(stmt):
         stmt = scope.where(stmt.join(User, User.id == RevueLigne.user_id, isouter=True).where(RevueLigne.revue_id == revue_id), RevueLigne.entite_id)
@@ -197,9 +209,23 @@ def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session =
         return stmt
 
     total = session.exec(filtre(select(func.count(RevueLigne.id)).select_from(RevueLigne))).one()
-    rows = session.exec(filtre(select(RevueLigne, User)).order_by(RevueLigne.id).offset(offset).limit(limit)).all()
+    rows = session.exec(filtre(select(RevueLigne, User)).order_by(RevueLigne.id).offset(data.offset).limit(data.limit)).all()
+    return total, rows
+
+
+def libelle_salarie(u: User | None) -> str | None:
+    return f"{u.prenom} {u.nom}".strip() if u else None
+
+
+@router_recherche.post("/{revue_id}/lignes/recherche")
+def rechercher_lignes(revue_id: int, data: RechercheLignesIn, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Lignes de la revue dans le perimetre, filtrees (decision, anomalies, nom, prenom, matricule ou application) et paginees.
+    POST pour que le terme de recherche reste dans le corps : il ne passe ni dans les journaux d'acces (Nginx, uvicorn) ni dans
+    l'historique du navigateur. Remplace GET /revues/{id}/lignes?q=, avec les memes droits."""
+    _revue(session, revue_id)
+    total, rows = chercher_lignes(session, scope, revue_id, data)
     return {"total": total, "lignes": [
-        {"id": l.id, "matricule": l.matricule, "salarie": f"{u.prenom} {u.nom}".strip() if u else None, "application": l.application, "note": l.note,
+        {"id": l.id, "matricule": l.matricule, "salarie": libelle_salarie(u), "application": l.application, "note": l.note,
          "anomalie": l.anomalie, "decision": l.decision, "commentaire": l.commentaire, "decide_par": l.decide_par, "decide_le": l.decide_le,
          "retrait": l.retrait} for l, u in rows]}
 

@@ -38,6 +38,31 @@ TRIS = {
 }
 
 
+Tri = Literal["id", "ts", "actor", "action", "status", "ip"]
+
+
+def lire_journal(session: Session, *, actor: str | None, action: str | None, confirme_par: str | None, confirmees: bool,
+                 limit: int, offset: int, tri: str, sens: str) -> tuple[int, list[AuditLog]]:
+    """Entrees filtrees et paginees du journal, et leur nombre total : ecran Journal et /v1."""
+    conditions = []
+    if actor:
+        conditions.append(AuditLog.actor == actor)
+    if action:
+        conditions.append(col(AuditLog.action).startswith(action))
+    if confirme_par:
+        conditions.append(AuditLog.confirme_par == confirme_par)
+    if confirmees:
+        conditions.append(col(AuditLog.confirme_par).is_not(None))
+    total = count(session, AuditLog, *conditions)
+    colonne = TRIS[tri]
+    ordre = colonne.asc() if sens == "asc" else colonne.desc()
+    # Valeurs vides (statut, IP) toujours en fin ; a valeur egale, l'ordre d'insertion departage dans le meme sens.
+    stmt = (select(AuditLog).where(*conditions)
+            .order_by(ordre.nulls_last(), col(AuditLog.id).asc() if sens == "asc" else col(AuditLog.id).desc())
+            .offset(offset).limit(limit))
+    return total, session.exec(stmt).all()
+
+
 @router.get("", response_model=list[AuditLog])
 def list_audit(
     response: Response,
@@ -48,25 +73,12 @@ def list_audit(
     confirmees: bool = Query(default=False, description="seulement les lignes confirmees par une personne (lot 0c)"),
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, description="nombre de lignes a sauter (pagination)"),
-    tri: Literal["id", "ts", "actor", "action", "status", "ip"] = Query(default="id", description="colonne de tri"),
+    tri: Tri = Query(default="id", description="colonne de tri"),
     sens: Literal["asc", "desc"] = Query(default="desc", description="sens du tri"),
 ):
     """Entrees du journal, les plus recentes d'abord par defaut. `X-Total-Count` donne le nombre total d'entrees
     qui verifient les filtres (toutes pages confondues), pour paginer avec `limit` et `offset`."""
-    conditions = []
-    if actor:
-        conditions.append(AuditLog.actor == actor)
-    if action:
-        conditions.append(col(AuditLog.action).startswith(action))
-    if confirme_par:
-        conditions.append(AuditLog.confirme_par == confirme_par)
-    if confirmees:
-        conditions.append(col(AuditLog.confirme_par).is_not(None))
-    response.headers["X-Total-Count"] = str(count(session, AuditLog, *conditions))
-    colonne = TRIS[tri]
-    ordre = colonne.asc() if sens == "asc" else colonne.desc()
-    # Valeurs vides (statut, IP) toujours en fin ; a valeur egale, l'ordre d'insertion departage dans le meme sens.
-    stmt = (select(AuditLog).where(*conditions)
-            .order_by(ordre.nulls_last(), col(AuditLog.id).asc() if sens == "asc" else col(AuditLog.id).desc())
-            .offset(offset).limit(limit))
-    return session.exec(stmt).all()
+    total, lignes = lire_journal(session, actor=actor, action=action, confirme_par=confirme_par, confirmees=confirmees,
+                                 limit=limit, offset=offset, tri=tri, sens=sens)
+    response.headers["X-Total-Count"] = str(total)
+    return lignes

@@ -44,6 +44,7 @@ from ..auth import client_ip
 from ..besoins_regles import OUVERTS
 from ..db import get_session
 from .. import lectures_api as lectures, lectures_regles
+from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -51,6 +52,7 @@ from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, A
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
+from . import audit_log, revue_periode as revue_periode_ui, revues as revues_ui
 from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -58,7 +60,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.17.0"
+API_V1_VERSION = "1.18.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -3788,3 +3790,124 @@ def rechercher_v1(data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth
     role = _profil(auth, "informatique") if auth.has("tickets_lecture") else "lecture"
     return recherche.rechercher(session, auth.scope, role, recherche.termes_de(data.q), data.limit,
                                 masquer_tickets_sensibles=True)
+
+
+# --- Journal d'audit et revues d'acces en lecture (lot 1f, partie 1) ---
+# Memes fonctions que l'ecran (routers/audit_log.py, routers/revues.py, routers/revue_periode.py), puis minimisation
+# (audit_revues_regles). Les routes nominatives sont tracees ; lire le journal d'audit l'est toujours.
+
+@router.get("/audit", response_model=revues_api.JournalOut,
+            summary="Lire le journal d'audit et tracer la lecture (portee globale)",
+            description=("Informatique. Sans adresse IP ni detail (texte libre), qui restent a l'ecran Journal ; pas de filtre "
+                         "par compte dans l'adresse. action filtre sur le debut de l'action. Chaque lecture est tracee."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
+def journal_audit_v1(action: str | None = Query(None, max_length=80, description="Debut de l'action, par exemple api_"),
+                     confirmees: bool = Query(False, description="Seulement les ecritures validees par une personne (0c)"),
+                     limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0, le=2_147_483_647),
+                     tri: Literal["id", "ts", "actor", "action", "status"] = "id", sens: Literal["asc", "desc"] = "desc",
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("audit_lecture")
+    _exiger_portee_globale(auth)
+    total, lignes = audit_log.lire_journal(session, actor=None, action=action, confirme_par=None, confirmees=confirmees,
+                                           limit=limit, offset=offset, tri=tri, sens=sens)
+    _auditer_lecture(auth, "api_journal_audit_lu")
+    return {"total": total, "entrees": [revues_regles.entree_journal(ligne) for ligne in lignes]}
+
+
+@router.get("/revues", response_model=list[revues_api.RevueResumeOut],
+            summary="Lister les revues d'acces du perimetre avec leurs compteurs",
+            description="Compteurs limites aux lignes du perimetre, sans le compte qui a lance ou cloture la revue.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("revues_lecture"))
+def revues_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_lecture")
+    return [revues_regles.revue(r) for r in revues_ui.lister_revues(session, auth.scope)]
+
+
+@router.get("/revues/acces", response_model=revues_api.RapportAccesOut, response_model_exclude_unset=True,
+            summary="Lire le rapport des acces applicatifs du perimetre et tracer la lecture",
+            description=("Qui a acces a quoi, sans precision ni compte qui a attribue l'acces. Service du salarie visible "
+                         "pour les assistants informatique et RH. Export CSV ou Excel a l'ecran seulement."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("revues_acces_lecture"))
+def revues_acces_v1(entite_id: IdEntiteLecture = None, application_id: IdEntiteLecture = None,
+                    auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_acces_lecture")
+    lignes = revues_ui.lire_acces(session, auth.scope, _profil(auth, "lecture"), entite_id, application_id)
+    _auditer_lecture(auth, "api_revue_acces_lu", f"entites/{entite_id}" if entite_id is not None else None)
+    return {"date": date.today(), "count": len(lignes), "rows": [revues_regles.acces(ligne) for ligne in lignes]}
+
+
+@router.get("/revues/anomalies", response_model=revues_api.AnomaliesOut,
+            summary="Lister les acces actifs qui posent probleme dans le perimetre et tracer la lecture",
+            description="Salarie sorti, date de sortie depassee ou application desactivee.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("revues_acces_lecture"))
+def revues_anomalies_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_acces_lecture")
+    lignes = revue_acces.anomalies(session, auth.scope)
+    _auditer_lecture(auth, "api_revue_anomalies_lues")
+    return {"count": len(lignes), "anomalies": lignes}
+
+
+@router.get("/revues/periodique", response_model=revues_api.SituationPeriodiqueOut,
+            summary="Lire la situation de la revue periodique des acces",
+            description="Periode, derniere revue complete, echeance et echeances des applications visibles. Aucune donnee personnelle.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("revues_lecture"))
+def revue_periodique_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_lecture")
+    return revue_acces.situation_periodique(session, scope=auth.scope)
+
+
+@router.get("/revues/retraits", response_model=list[revues_api.RetraitOut],
+            summary="Lister les retraits d'acces a faire dans les applications et tracer la lecture",
+            description="Informatique. Lignes des revues cloturees du perimetre decidees a retirer, sans commentaire du reviseur.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("revues_retraits_lecture"))
+def revues_retraits_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_retraits_lecture")
+    lignes = revue_acces.retraits(session, auth.scope)
+    _auditer_lecture(auth, "api_revue_retraits_lus")
+    return [revues_regles.retrait(ligne) for ligne in lignes]
+
+
+@router.get("/revues/{revue_id}", response_model=revues_api.RevueDetailOut,
+            summary="Lire une revue d'acces et ses compteurs du perimetre",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("revues_lecture"))
+def revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+             session: Session = Depends(get_session)):
+    auth.need("revues_lecture")
+    r, compteurs = revues_ui.revue_visible(session, auth.scope, revue_id)
+    return {"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "echeance": r.echeance,
+            "cloture_le": r.cloture_le, "perimetre": r.perimetre, "rapport": bool(r.rapport_ref),
+            "empreinte": r.rapport_empreinte, **compteurs}
+
+
+@router.post(revues_regles.RECHERCHE_LIGNES_V1.removeprefix("/v1"), response_model=revues_api.LignesRevueOut,
+             summary="Rechercher les lignes d'une revue d'acces du perimetre et tracer la lecture",
+             description=("Lecture sans confirmation. Terme q dans le corps (nom, prenom, matricule ou application). "
+                          "Sans precision, commentaire ni compte du reviseur."),
+             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("revues_lecture"))
+def revue_lignes_v1(data: revues_ui.RechercheLignesIn, revue_id: int = Path(ge=1, le=2_147_483_647),
+                    auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_lecture")
+    revues_ui.revue_visible(session, auth.scope, revue_id)
+    total, lignes = revues_ui.chercher_lignes(session, auth.scope, revue_id, data)
+    _auditer_lecture(auth, "api_revue_lignes_lues", f"revues/{revue_id}")
+    return {"total": total, "lignes": [revues_regles.ligne_revue(ligne, revues_ui.libelle_salarie(u)) for ligne, u in lignes]}
+
+
+@router.get("/parametres/revue-acces", response_model=revues_api.ReglageRevueOut,
+            summary="Lire le reglage de la periode de la revue des acces (portee globale)",
+            description="Informatique. Historique des changements sans le compte qui les a faits.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("revues_periode_lecture"))
+def reglage_revue_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_periode_lecture")
+    _exiger_portee_globale(auth)
+    return revues_regles.reglage(revue_periode_ui.vue_reglage(session))
+
+
+@router.get("/parametres/revue-acces/applications/{application_id}", response_model=revues_api.ReglageApplicationOut,
+            summary="Lire la periode de revue propre a une application (portee globale)",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 404: INTROUVABLE}), openapi_extra=_droit("revues_periode_lecture"))
+def reglage_revue_application_v1(application_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+                                 session: Session = Depends(get_session)):
+    auth.need("revues_periode_lecture")
+    _exiger_portee_globale(auth)
+    return revue_periode_ui.vue_application(session, application_id)

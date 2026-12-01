@@ -246,9 +246,11 @@ def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
     return {"acces_retires": retires, "lignes": len(lignes), "empreinte": revue.rapport_empreinte}
 
 
-def retraits(session: Session) -> list[dict]:
-    rows = session.exec(select(RevueLigne, RevueAcces).join(RevueAcces, RevueAcces.id == RevueLigne.revue_id)
-                        .where(RevueLigne.retrait == "a_faire").order_by(RevueAcces.cloture_le, RevueLigne.id)).all()
+def retraits(session: Session, scope: Scope = GLOBAL) -> list[dict]:
+    """Retraits a faire dans les applications : tous pour l'ecran (informatique), ceux du perimetre du jeton pour /v1."""
+    stmt = (select(RevueLigne, RevueAcces).join(RevueAcces, RevueAcces.id == RevueLigne.revue_id)
+            .where(RevueLigne.retrait == "a_faire").order_by(RevueAcces.cloture_le, RevueLigne.id))
+    rows = session.exec(scope.where(stmt, RevueLigne.entite_id)).all()
     noms = {u.id: _libelle(u) for u in session.exec(select(User).where(User.id.in_({l.user_id for l, _ in rows}))).all()} if rows else {}
     return [{"id": l.id, "revue_id": r.id, "revue": r.titre, "cloture_le": r.cloture_le, "matricule": l.matricule, "salarie": noms.get(l.user_id),
              "application": l.application, "commentaire": l.commentaire} for l, r in rows]

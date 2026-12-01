@@ -1,0 +1,208 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (ChatGPT, OpenAI).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Schemas publics des lectures /v1 du journal d'audit et des revues d'acces (lot 1f, partie 1)."""
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+Etat = Literal["a_jour", "bientot_due", "en_retard", "aucune", "en_cours"]
+
+
+class EntreeJournalOut(BaseModel):
+    id: int
+    ts: datetime
+    actor: str
+    action: str
+    target: str | None
+    status: int | None
+    confirme_par: str | None
+
+
+class JournalOut(BaseModel):
+    total: int
+    entrees: list[EntreeJournalOut]
+
+
+class CompteursRevueOut(BaseModel):
+    total: int
+    a_traiter: int
+    maintenu: int
+    a_retirer: int
+    anomalies: int
+
+
+class RevueResumeOut(CompteursRevueOut):
+    id: int
+    titre: str
+    statut: Literal["en_cours", "cloturee"]
+    cree_le: datetime
+    echeance: date | None
+    cloture_le: datetime | None
+    rapport: bool
+    complete: bool
+    perimetre_libelle: str
+
+
+class PerimetreRevueOut(BaseModel):
+    entites: list[int] = []
+    applications: list[int] = []
+
+
+class RevueDetailOut(CompteursRevueOut):
+    id: int
+    titre: str
+    statut: Literal["en_cours", "cloturee"]
+    cree_le: datetime
+    echeance: date | None
+    cloture_le: datetime | None
+    perimetre: PerimetreRevueOut | None
+    rapport: bool
+    empreinte: str | None
+
+
+class LigneRevueOut(BaseModel):
+    id: int
+    matricule: str | None
+    salarie: str | None
+    application: str
+    anomalie: str | None
+    decision: Literal["a_traiter", "maintenu", "a_retirer"]
+    decide_le: datetime | None
+    retrait: Literal["a_faire", "fait"] | None
+
+
+class LignesRevueOut(BaseModel):
+    total: int
+    lignes: list[LigneRevueOut]
+
+
+class AccesRevueOut(BaseModel):
+    matricule: str
+    salarie: str
+    entite: str
+    service: str | None = None
+    statut_salarie: str
+    application: str
+    acces: Literal["oui", "non"]
+    date_maj: str
+    anomalie: str
+
+
+class RapportAccesOut(BaseModel):
+    date: date
+    count: int
+    rows: list[AccesRevueOut]
+
+
+class AnomalieOut(BaseModel):
+    user_id: int
+    matricule: str | None
+    salarie: str
+    entite: str | None
+    application: str
+    anomalie: str
+    acces_id: int
+
+
+class AnomaliesOut(BaseModel):
+    count: int
+    anomalies: list[AnomalieOut]
+
+
+class RetraitOut(BaseModel):
+    id: int
+    revue_id: int
+    revue: str
+    cloture_le: datetime | None
+    matricule: str | None
+    salarie: str | None
+    application: str
+
+
+class RevueRefOut(BaseModel):
+    id: int
+    titre: str
+    cloture_le: datetime | None
+
+
+class EtatOut(BaseModel):
+    etat: Etat
+    jours_restants: int | None
+
+
+class EcheanceApplicationOut(EtatOut):
+    application_id: int
+    nom: str
+    periode_mois: int
+    acces_actifs: bool
+    derniere_revue: RevueRefOut | None
+    echeance: date | None
+
+
+class RevueEnCoursOut(BaseModel):
+    id: int
+    titre: str
+    echeance: date | None
+    complete: bool
+    echeance_si_cloturee_aujourdhui: date | None
+
+
+class SituationPeriodiqueOut(EtatOut):
+    periode_mois: int
+    periode_defaut: int
+    preavis_jours: int
+    derniere_complete: RevueRefOut | None
+    echeance: date | None
+    revue_en_cours: RevueEnCoursOut | None
+    date_limite_proposee: date
+    applications: list[EcheanceApplicationOut]
+
+
+class ApercuPeriodeOut(EtatOut):
+    echeance: date | None
+
+
+class HistoriquePeriodeOut(BaseModel):
+    le: datetime
+    ancienne: int | None
+    nouvelle: int | None
+    reference: str | None
+
+
+class ReglageRevueOut(BaseModel):
+    periodes: list[int]
+    reference_max: int
+    situation: SituationPeriodiqueOut
+    apercu: dict[str, ApercuPeriodeOut]
+    historique: list[HistoriquePeriodeOut]
+
+
+class ApercuPeriodeApplicationOut(ApercuPeriodeOut):
+    periode_mois: int
+
+
+class ReglageApplicationOut(BaseModel):
+    application_id: int
+    nom: str
+    periode_mois: int | None
+    periode_globale: int
+    periodes: list[int]
+    reference_max: int
+    derniere_revue: RevueRefOut | None
+    apercu: dict[str, ApercuPeriodeApplicationOut]
