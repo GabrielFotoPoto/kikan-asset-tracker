@@ -364,7 +364,11 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     if wait:
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard", headers={"Retry-After": str(wait)})
     now = datetime.utcnow()
-    row = session.exec(select(PasswordResetToken).where(PasswordResetToken.token_hash == _empreinte(data.token))).first()
+    row = session.exec(
+        select(PasswordResetToken)
+        .where(PasswordResetToken.token_hash == _empreinte(data.token))
+        .with_for_update()
+    ).first()
     account = session.get(Account, row.account_id) if row else None
     dem_actif = True
     if account and account.role == Role.demandeur:
