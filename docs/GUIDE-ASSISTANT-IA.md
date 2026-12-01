@@ -1,0 +1,290 @@
+# Guide administrateur : brancher un assistant IA sur Kikan
+
+Ce guide s'adresse aux administrateurs (**rôle `informatique`**) qui souhaitent relier un **assistant IA hébergé en local** (modèle de langage sur site) à Kikan via son API `/api/v1`.
+Il explique les règles de sécurité, la création d'un jeton *assistant*, le fonctionnement de la validation humaine, la traçabilité et le dépannage, sans prérequis de développement.
+
+Pour la référence technique complète des routes et des champs, voir [docs/API.md](API.md) et le guide compact pour LLM [docs/api/guide-llm-v1.md](api/guide-llm-v1.md). Pour le point de vue quotidien d'une personne qui valide une carte (RH ou informatique), voir aussi [docs/GUIDE-UTILISATEUR.md](GUIDE-UTILISATEUR.md#510-valider-une-action-préparée-par-un-assistant-rh-et-informatique).
+
+---
+
+## 1. À quoi ça sert, et ce que l'assistant ne peut jamais faire
+
+### À quoi sert un assistant IA dans Kikan
+
+Branché avec un **jeton assistant**, un modèle de langage local peut aider une personne connectée (RH, informatique ou lecture) à :
+
+- **consulter rapidement** le parc, les salariés, les besoins, les remises, les accès applicatifs, les statistiques, les revues d'accès ou l'état de l'exploitation, dans les limites exactes des droits et du périmètre de cette personne ;
+- **préparer des actions courantes** sans ressaisie manuelle (déclarer une arrivée avec besoins, corriger une fiche, créer ou mettre à jour un matériel, préparer une remise à signer, déclarer ou clôturer un départ, attribuer ou retirer un accès applicatif, ajuster le paramétrage, lancer une revue d'accès, tester un connecteur ou lancer une synchronisation GLPI).
+
+Principe fondamental : **l'assistant propose, la personne vérifie, Kikan écrit au moment du clic**. Toute écriture passe par une **carte de confirmation** affichée par Kikan dans le navigateur de la personne connectée. L'assistant ne peut jamais cliquer ni valider à sa place.
+
+### Ce que l'assistant ne peut JAMAIS faire
+
+Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous les droits ne peut pas les contourner.
+
+1. **Signer à la place d'un salarié ou d'une personne** (exclusion définitive `signature-humaine`) :
+   - aucune signature manuscrite de remise, d'échange ou de restitution sur tablette ;
+   - aucune décision de revue d'accès (maintenir / à retirer un accès) ;
+   - aucune validation ni aucun refus d'une carte de confirmation (`401` pour tout jeton d'API).
+2. **S'attribuer des droits, gérer des jetons ou ouvrir une délégation** (exclusion définitive `acces-machine`) :
+   - impossible de créer un jeton d'API, de passer un jeton en mode souple ou en jeton outil, d'élargir ses rôles délégants, ni d'ouvrir ou fermer une délégation de conversation.
+3. **Manipuler l'authentification ou des secrets** (exclusion définitive `authentification` et protections de routes) :
+   - pas d'accès aux mots de passe, sessions web ou connexion Microsoft 365 ;
+   - les réglages sensibles de messagerie SMTP et de GLPI (serveur, port, sécurité, compte, expéditeur, adresse de liste, vérification de certificat et secrets/jetons) restent à l'écran ou dans `.env` (`422` via `/v1`) ;
+   - aucune lecture de mot de passe ou de secret de connecteur.
+4. **Écrire en lot ou écrire des tickets classiques** :
+   - les imports en lot (`_batch`) et l'écriture des tickets classiques (`tickets_ecriture`) sont toujours refusés à un jeton assistant (`403`).
+5. **Exécuter les actions irréversibles ou critiques laissées volontairement à l'écran** (décision humaine documentée dans `docs/api/couverture-v1.yml`) :
+   - les **quatre purges RGPD** (salariés et documents, journal d'audit, tickets, statistiques de tickets) ;
+   - la **suppression définitive** et la **restauration de la quarantaine RGPD**, ainsi que la **confirmation de suppression dans la GED** ;
+   - la **baisse des durées de conservation RGPD** (l'API autorise uniquement leur allongement ; toute baisse renvoie `422`) ;
+   - la **clôture scellée d'une revue d'accès** et la **confirmation de retrait d'un accès** ;
+   - la **migration du stockage des documents** ;
+   - les **réglages de l'annuaire LDAP**, les **réglages Microsoft 365 (SSO)**, ainsi que l'**activation et la désactivation du SSO** ;
+   - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan.
+
+> **État de la couverture actuelle (contrat `/v1` `1.25.0`)** : la gestion des comptes, des rôles, des comptes portail, des entités et la consultation/révocation des jetons (lot `1e`), ainsi que les suppressions de salariés, matériels ou pièces jointes et la réforme en lot (lot `1b`), ne sont pas encore ouvertes dans `/v1` sur cette version et restent à l'écran.
+
+---
+
+## 2. Jeton outil ou jeton assistant : différences et règles de vie
+
+Kikan distingue deux usages de jetons d'API, gérés dans **Administration > Paramétrage > Intégrations**.
+
+| Critère | Jeton **outil** (défaut) | Jeton **assistant** |
+|---|---|---|
+| **Cas d'usage** | Script automatique, inventaire, connecteur sans humain devant l'écran | Assistant IA qui agit pour une personne connectée |
+| **Écriture dans Kikan** | Directe, dans les droits et le périmètre du jeton | **Jamais directe** : simulation obligatoire (`?dry_run=true`), puis clic humain sur une carte Kikan |
+| **Délégation humaine** | Non | **Obligatoire** à chaque appel (délégation liée à la session de la personne, **30 minutes au plus**) |
+| **Droits et périmètre effectifs** | Ceux du jeton | **Intersection** entre ceux du jeton et ceux de la personne connectée (relus à chaque appel et au clic) |
+| **Actions réservées** | Refusé (`403`) sur les actions sensibles (clôture de départ, remises, non-restitutions, accès applicatifs, reports d'échéance, paramétrage, chartes, sécurité des tickets, exploitation, connecteurs, revues et RGPD) | Autorisé sous confirmation humaine dans la limite de ses droits et du rôle de la personne |
+| **Mode strict / souple** | Strict par défaut ; modifiable en souple | **Strict uniquement** (mode souple interdit) |
+| **Identifiants externes (`id_externe`)** | Partagés par *système d'origine* | Isolés **par personne délégante** (un collègue ne voit jamais les identifiants externes d'un autre) |
+
+### Passage d'un jeton outil vers un jeton assistant
+
+Un jeton `outil` actif peut être converti en jeton `assistant` depuis la liste *Jetons existants* (bouton **Exiger la validation humaine…**). Ce passage est **à sens unique** :
+
+- un jeton `assistant` ne redevient jamais un jeton `outil` ;
+- le passage impose automatiquement le mode **strict** ;
+- ses **rôles délégants** ne peuvent plus être modifiés après coup (pour changer les rôles autorisés, créez un nouveau jeton puis révoquez l'ancien).
+
+### Mode strict ou mode souple
+
+- **Mode strict (recommandé, par défaut)** : si une requête envoie un service, un type de matériel ou un code de poste absent des référentiels actifs de Kikan, elle est refusée. Les listes de référence ne sont jamais modifiées par surprise.
+- **Mode souple** (réservé aux jetons `outil` existants ou spécifiques) : un service ou un type de matériel inconnu est ajouté automatiquement à la liste. Les postes restent toutefois une liste fermée.
+- **Pour un assistant IA, le mode souple est toujours interdit** : une IA ne crée jamais de valeur de liste. Dans le formulaire, le bouton *Souple* est désactivé avec la mention `(impossible pour un assistant)`.
+
+### Durée de validité maximale : 365 jours
+
+- Lors de la création (jeton outil comme assistant), la durée de validité est comprise entre **1 et 365 jours** (**90 jours** par défaut). Toute valeur supérieure est refusée côté serveur (`422`).
+- **L'échéance ne se prolonge jamais** : pour renouveler un jeton avant son expiration, créez un nouveau jeton, configurez l'assistant avec la nouvelle clé, puis révoquez l'ancien.
+- Une fois expiré, le jeton affiche l'état **expiré** dans le tableau : tout appel `/v1` et toute nouvelle délégation sont refusés (`401`).
+
+### Révocation immédiate
+
+Dans **Paramétrage > Intégrations**, tableau **Jetons existants**, cliquez sur **Révoquer…** puis **Confirmer la révocation**. La révocation est **immédiate et irréversible** :
+
+- tout appel `/v1` suivant reçoit `401` ;
+- dans la même transaction, Kikan **met fin à toutes les délégations actives** de ce jeton et **annule toutes ses confirmations en attente** en effaçant immédiatement leur contenu.
+
+---
+
+## 3. Créer un jeton assistant pas à pas
+
+L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
+
+### Étapes dans Kikan
+
+1. Ouvrez le menu **Administration > Paramétrage**, puis sélectionnez la section **Intégrations** à gauche.
+2. Descendez jusqu'au groupe **Jetons d'accès à l'API** (sous le connecteur GLPI).
+3. Renseignez les champs d'identification :
+   - **Nom du jeton** (3 à 60 caractères, par exemple `Assistant informatique` ou `Assistant RH`) : c'est ce nom qui apparaîtra sur les cartes de confirmation et dans le journal d'audit (`api:<nom>`).
+   - **Système d'origine (identifiant court)** : identifiant technique en minuscules sans espace (2 à 30 caractères, par exemple `assistant-it` ou `assistant-rh`).
+   - **Durée de validité (jours, 365 au plus)** : laissez `90` jours ou choisissez une durée adaptée à votre politique de rotation (365 jours maximum).
+4. Dans **Usage du jeton**, cochez **Assistant qui agit pour une personne connectée**.
+5. Cochez les **Personnes qui peuvent confier une conversation à cet assistant** :
+   - **Rôle informatique** ;
+   - **Rôle RH** ;
+   - **Rôle lecture (lectures complémentaires)** (utilisable dès qu'au moins un droit de lecture complémentaire ou de revue d'accès est coché).
+   - *Conseil* : créez **un jeton distinct par profil** (un jeton pour les RH, un pour l'informatique, un éventuel jeton lecture seule) afin d'appliquer strictement le moindre privilège et de distinguer clairement les usages dans le journal d'audit.
+6. Dans **Droits**, vérifiez attentivement les cases cochées :
+   - par défaut, seuls **trois droits** sont cochés (*Lire le matériel*, *Écrire le matériel* et *Lire les référentiels*) ; les **54 autres** ne sont jamais cochés par défaut ;
+   - en usage *Assistant*, les droits d'écriture et d'action confirmables portent la mention `(sous validation humaine)`, et *Écrire les tickets* est automatiquement décoché et grisé `(impossible pour un assistant)`.
+7. Dans **Valeurs hors référentiel**, vérifiez que **Strict (recommandé)** est sélectionné (seul choix actif pour un assistant).
+8. Dans **Périmètre**, choisissez **Toute l'organisation** ou cochez uniquement les **entités** autorisées (au moins une entité obligatoire si *Toute l'organisation* est décochée).
+   - *Rappel* : le périmètre effectif est toujours l'intersection entre celui du jeton et celui de la personne connectée. Certaines actions réservées à l'informatique (paramétrage global, journal d'audit, RGPD, exploitation, connecteurs, revues en écriture) exigent **Toute l'organisation**.
+9. Cliquez sur **Créer le jeton**.
+10. Un encadré **Jeton « ... »** s'affiche en haut de la section : cliquez sur **Copier** et rangez immédiatement le secret (`kik_...`) dans la configuration de votre assistant local. **Il ne sera plus jamais affiché** (Kikan ne conserve que son empreinte SHA-256). Cliquez ensuite sur **J'ai noté le jeton, fermer**.
+
+![Création d'un jeton assistant dans Paramétrage > Intégrations](captures/parametrage-jeton-assistant.png)
+
+> *Note sur la capture ci-dessus* : cette capture provient d'une version antérieure de l'écran (elle affiche encore la mention « 730 au plus » au lieu de « 365 au plus » et uniquement les droits antérieurs aux lots 1a à 1h). Sa mise à jour par les tests Playwright est listée en fin de document.
+
+### Choisir les droits au plus juste : tableau des familles
+
+Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui délègue la conversation. Le tableau ci-dessous regroupe les familles de droits disponibles (57 droits au total sur le contrat `1.25.0`, dont `tickets_ecriture` qui reste réservé aux jetons outil).
+
+| Famille | Droits de **lecture** | Droits d'**écriture / action** (tous sous confirmation 0c, sauf mention) | Rôles pouvant déléguer | Portée globale exigée |
+|---|---|---|---|---|
+| **Matériel et parc** | Lire le matériel (`assets_lecture`), fiches du matériel (`fiche_materiel_lecture`, tracée), retours en stock (`retours_stock_lecture`), échéances de renouvellement (`renouvellements_lecture`, IT) | Écrire le matériel et reporter une échéance (`assets_ecriture`, IT seul) | Lecture : IT, RH (et `lecture` pour fiches et retours) ; Écriture : IT | Non (périmètre) |
+| **Salariés, arrivées et départs** | Lire les salariés (`users_lecture`) | Écrire les salariés (`users_ecriture`), déclarer des arrivées (`arrivees_ecriture`), corriger une fiche (`users_correction`), déclarer ou clôturer un départ (`depart_ecriture`) | IT, RH | Non (périmètre) |
+| **Besoins de matériel** | Lire les besoins (`besoins_lecture`) | Déclarer un besoin (`besoins_ecriture`), changer le statut d'un besoin (`besoins_statut` ; en RH : annulation d'un besoin en demande seulement) | IT, RH | Non (périmètre) |
+| **Remises et documents scellés** | Lire les remises (`remises_lecture`, sans nom), lire les PDF scellés signés (`documents_lecture`, droit sensible, lecture tracée) | Préparer une remise à signer ou constater une non-restitution (`remises_ecriture`, IT seul) | Lecture : IT, RH ; Écriture : IT | Non (périmètre) |
+| **Accès applicatifs** | Lire le catalogue d'applications et les accès des salariés (`applications_lecture`, lecture tracée) | Attribuer, modifier ou retirer un accès applicatif (`applications_ecriture`) | IT, RH | Non (périmètre) |
+| **Tickets et sécurité** | Lire les tickets (`tickets_lecture`, droit sensible), notes internes (`tickets_interne`), pièces jointes (`pieces_jointes_tickets_lecture`, tracée), compteurs (`compteurs_tickets_lecture`), statistiques (`stats_tickets_lecture`), dossiers sécurité (`tickets_securite_lecture`, droit sensible, tracée) | Qualifier et instruire un dossier sécurité (`tickets_securite_ecriture`, droit sensible). *Note : `tickets_ecriture` est impossible pour un assistant.* | IT uniquement | Non (périmètre) |
+| **Référentiels, postes, paramétrage et chartes** | Lire les référentiels (`referentiels_lecture`), le paramétrage global (`parametrage_lecture`, IT), les chartes (`chartes_lecture`, tracée ; fichier source réservé IT) | **Sans carte 0c** : demander l'ajout d'un poste (`postes_demande`, IT/RH, validée ensuite par un autre IT). **Avec carte 0c (IT)** : modifier référentiels/paramètres/coûts (`parametrage_ecriture`), supprimer un élément de référentiel ou un coût (`parametrage_suppression`), fusionner marques/modèles (`parametrage_fusion`, irréversible), accepter/refuser une demande de poste (`postes_validation`, jamais sa propre demande), changer le code d'un poste (`postes_code_ecriture`), déposer/archiver une charte (`chartes_ecriture`) | Lecture référentiels/chartes et demande de poste : IT, RH ; Paramétrage et écriture : IT | **Oui** pour le paramétrage global et les postes ; périmètre pour les chartes d'entité |
+| **Pilotage et recherche** | Statistiques du parc (`stats_parc_lecture`), prévisions budgétaires (`previsions_lecture`), rapport de détention (`detentions_lecture`, tracée), recherche globale (`recherche_lecture`) | Aucun (lecture seule) | IT, RH, `lecture` | Non (périmètre) |
+| **Audit, revues d'accès et RGPD** | Journal d'audit (`audit_lecture`, IT), revues et lignes (`revues_lecture`), rapport d'accès et anomalies (`revues_acces_lecture`), retraits à faire (`revues_retraits_lecture`, IT), période de revue (`revues_periode_lecture`, IT), rapport clôturé vérifié par empreinte (`revues_rapport_lecture`, IT), conservation et aperçu de purge RGPD (`rgpd_lecture`, compteurs seuls, IT) | Lancer une revue et régler la période (`revues_action`), allonger les durées de conservation RGPD (`rgpd_action`) | `revues_lecture` et `revues_acces_lecture` : IT, RH, `lecture` ; reste : IT | **Oui** pour audit, période, RGPD et actions |
+| **Exploitation, e-mails, import et connecteurs** | État certificat/stockage/sauvegardes (`exploitation_lecture`), réglages e-mails sans adresses (`emails_lecture`), description et lots d'import (`import_lecture`), état GLPI/LDAP/Microsoft 365 sans secrets (`connecteurs_lecture`) | Tester le stockage et déposer les documents en attente (`exploitation_action`), régler les rappels / envoyer un e-mail de test à son compte / lancer un envoi (`emails_action`), importer un fichier ou annuler un import (`import_action`), régler/tester/synchroniser GLPI et tester LDAP ou Microsoft 365 (`connecteurs_action`) | IT uniquement | **Oui** (toute l'organisation) |
+
+**Bonne pratique de démarrage** : commencez avec un jeton limité aux **droits de lecture** utiles au besoin, vérifiez le comportement de l'assistant sur des questions réelles, puis n'ajoutez les droits d'écriture ou d'action que lorsqu'ils apportent un gain avéré.
+
+---
+
+## 4. Le cycle simulation, carte, clic
+
+Chaque écriture demandée par un assistant suit un parcours strict en quatre temps :
+
+1. **Délégation de conversation (30 minutes maximum)** : la personne connectée confie sa conversation au jeton assistant. La délégation dure au plus **30 minutes** et ne dépasse jamais la durée de la session. Elle se coupe automatiquement à la déconnexion, au changement ou à la réinitialisation du mot de passe, à la désactivation du compte ou à la révocation du jeton.
+   - *À confirmer* : Kikan expose déjà la route serveur de délégation (réservée à la session navigateur) ; le bouton permettant d'ouvrir ou de fermer une délégation depuis l'interface de discussion sera précisé lors de l'intégration de la brique cliente d'assistant (`kikan-assistant`).
+2. **Simulation (`?dry_run=true`)** : l'assistant prépare l'action. Kikan normalise les valeurs, vérifie les droits, le périmètre et les règles métier, refuse les caractères invisibles ou de contrôle, **n'écrit rien en base**, et enregistre une **confirmation en attente** valable **5 minutes** (plafond : **20 confirmations en attente** par personne, et **3 dépôts de charte** en attente).
+3. **Ouverture depuis « À valider »** : dès qu'une carte attend ou qu'une délégation est active, l'entrée **À valider** apparaît dans le menu de gauche de la personne concernée, accompagnée d'un badge rouge indiquant le nombre de cartes en attente. La liste n'affiche aucune donnée de salarié (opération, entité, assistant, heure, compte à rebours et lien **Ouvrir**).
+
+![Liste À valider](captures/confirmation-a-valider.png)
+
+4. **Vérification de la carte et clic humain** : la personne ouvre la carte bleue **« Récapitulatif Kikan »**, relit les informations rendues directement par Kikan, puis clique sur le bouton d'action explicite (par exemple **Valider et créer le salarié** ou **Valider et compléter la fiche**). Kikan exécute alors l'écriture sous verrou, efface aussitôt le détail temporaire et affiche un **reçu** confirmant l'opération.
+
+![Carte de confirmation en attente](captures/confirmation-carte.png)
+
+![Carte de modification avant / après](captures/confirmation-modification.png)
+
+![Reçu après validation](captures/confirmation-recu.png)
+
+### Que vérifier avant de cliquer
+
+Avant de valider une carte, la personne doit contrôler cinq points :
+
+- **L'opération et son origine** : le bandeau bleu indique exactement ce qui sera fait, quel assistant l'a proposé (`Proposé par ...`) et pour quelle entité.
+- **Le contexte relu par Kikan** : pour un besoin, un départ, une remise, un accès applicatif ou un report d'échéance, Kikan relit directement en base le salarié, le matériel ou l'application concernés (l'assistant ne peut pas falsifier ce contexte).
+- **Les champs et l'effet réel** : en création, tous les champs figurent sur la carte (y compris ceux laissés à `non renseigné`). En modification ou liaison, le tableau **Avant / Après** surligne ce qui change, et un tableau séparé **Valeurs proposées non écrites** signale toute proposition que Kikan ignorera (par exemple un champ déjà renseigné sur une fiche salarié, un e-mail déjà pris ou une échéance figée).
+- **Le libellé du bouton et l'empreinte** : le bouton annonce toujours l'action réelle (jamais un simple « OK »). Le numéro `CNF-XXXX` et l'empreinte courte (`xxxx xxxx ... xxxx`, SHA-256 complet sous *Détails techniques*) garantissent que le clic valide exactement le contenu affiché.
+- **Le compte à rebours** : la carte expire au bout de **5 minutes** (affichage en rouge sous 60 secondes).
+
+### Que signifient `409 situation_modifiee`, l'expiration et l'annulation ?
+
+Au moment du clic, Kikan verrouille les données concernées et **revérifie toutes les conditions** avant d'écrire quoi que ce soit :
+
+- **`409 situation_modifiee`** : la situation en base a changé entre la simulation de l'assistant et votre clic (par exemple, un collègue a modifié la fiche entre-temps, le matricule ou l'e-mail vient d'être attribué, le matériel a déjà été remis, un réglage a été modifié à l'écran, ou minuit est passé et fait changer un statut `prevu`/`actif`). **Rien n'est écrit** et la carte est annulée. Il suffit de demander à l'assistant de préparer à nouveau l'opération.
+- **Expiration (`410`)** : le délai de **5 minutes** est dépassé. Le contenu est effacé et rien n'est écrit ; demandez à l'assistant de relancer la simulation.
+- **Déjà traitée (`409`)** : une carte est à usage unique ; un double clic ou un clic sur une carte déjà validée, refusée ou annulée ne déclenche jamais de seconde écriture.
+
+Autres motifs d'annulation possibles d'une carte en attente :
+
+| Motif | Explication |
+|---|---|
+| `remplacee` | L'assistant a envoyé une nouvelle simulation sur le même élément dans la même conversation : seule la plus récente reste active. |
+| `delegation_terminee` | La délégation s'est terminée, a été remplacée ou le jeton a été révoqué. |
+| `session_fermee` | La personne s'est déconnectée ou sa session a été révoquée. |
+| `empreinte_differente` | L'empreinte renvoyée ne correspond plus au contenu préparé (sécurité anti-altération). |
+| `droit_retire` (`403`) | Le droit requis a été retiré au jeton ou au rôle de la personne avant le clic. |
+| `perimetre_retire` (`404`) | L'élément est sorti du périmètre commun (ou a disparu) avant le clic. |
+| `action_echouee` (`502`) | Un service distant (stockage, SMTP, GLPI, LDAP ou Microsoft 365) a échoué au moment du clic : rien n'a été écrit. |
+
+### La case « Je n'ai pas demandé cette action »
+
+Si une carte apparaît dans *À valider* alors que la personne n'en est pas à l'origine (erreur importante de l'assistant ou suspicion d'injection de consigne) :
+
+1. Cliquez sur **Refuser**. Une fenêtre *« Refuser cette demande ? »* s'ouvre (aucun motif libre n'est demandé).
+2. Cochez **« Je n'ai pas demandé cette action »**.
+3. Cliquez sur **Refuser la demande**.
+
+Conséquences immédiates côté serveur :
+
+- rien n'est écrit et le contenu de la carte est effacé ;
+- une ligne **`confirmation_signalee`** apparaît dans le journal d'audit avec un **badge rouge Alerte** ;
+- si la messagerie SMTP est active dans Kikan, un **e-mail d'alerte** (`[Kikan] Action d'assistant signalée`) est envoyé automatiquement à l'équipe informatique (comptes `informatique` avec e-mail et adresse de liste). Cet e-mail cite le compte, le nom du jeton, le numéro `CNF-XXXX` et l'opération, mais **ne contient aucune donnée de salarié** ;
+- l'assistant ne sait jamais que la demande a été signalée : il voit seulement `statut: "refusee"`.
+
+**Réflexe administrateur en cas d'alerte** : vérifiez la ligne `confirmation_signalee` dans *Pilotage > Journal d'audit* et, en cas de comportement anormal, **révoquez immédiatement le jeton** dans *Paramétrage > Intégrations*.
+
+---
+
+## 5. Traçabilité et alerte sur PDF scellé altéré
+
+### Ce que le journal d'audit enregistre
+
+Accessible au rôle `informatique` dans **Pilotage > Journal d'audit**, le journal trace l'activité de l'API avec une **double identité** :
+
+- **Compte** (`actor`) : `api:<nom du jeton>` ;
+- **Confirmé par** (`confirme_par`) : l'identifiant du compte humain qui a cliqué dans son navigateur (renseigné uniquement par Kikan depuis la session ; si une requête API tente d'envoyer un champ `confirme_par`, elle est refusée en `422`).
+
+Dans le journal d'audit, vous pouvez filtrer par **Confirmé par** et cocher **Seulement les écritures confirmées**. Les lignes en échec (`4xx`/`5xx`) et les demandes signalées (`confirmation_signalee`) portent un badge rouge **Alerte**.
+
+Événements enregistrés :
+
+- **Délégations** : `delegation_creee`, `delegation_terminee` (manuelle, déconnexion ou révocation du jeton).
+- **Confirmations** : `confirmation_creee`, `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`, `confirmation_expiree`, `confirmation_annulee` (avec motif), `confirmation_acces_refuse` (tentative d'accès par un autre compte).
+- **Simulations et écritures** : chaque simulation (`*_simulation`), puis l'action métier au moment du clic avec `confirme_par` (jamais de nom de salarié ni de valeur saisie dans le détail ; seul le gabarit de route est journalisé par l'API).
+- **Lectures sensibles** : téléchargement d'un PDF scellé, consultation des accès applicatifs, des chartes, d'un dossier sécurité, d'une pièce jointe de ticket, d'une fiche matériel, du rapport de détention, du journal d'audit, des revues d'accès, du RGPD, de l'exploitation et des connecteurs (avec le jeton, le compte délégant et le numéro de délégation).
+
+> *Rappel d'exploitation* : l'API ne journalise jamais les paramètres nominatifs dans ses propres journaux, mais les journaux d'accès du serveur web Nginx enregistrent les chemins complets (voir `SECURITY.md`, section « Journaux d'accès »).
+
+### Alerte envoyée quand un PDF scellé a été altéré
+
+Kikan contrôle l'intégrité (empreinte SHA-256) des documents PDF scellés **au moment de leur lecture**, aussi bien depuis l'interface web que depuis l'API `/v1` :
+
+- **Rapport PDF scellé d'une revue d'accès** (écran *Revue des accès* et `GET /v1/revues/{id}/rapport`) :
+  - si le fichier stocké ne correspond plus à son empreinte enregistrée en base, Kikan **bloque la lecture** (`409` neutre : document altéré) ;
+  - enregistre **`revue_rapport_altere`** dans le journal d'audit (avec l'identité du lecteur ou du jeton et du compte délégant, sans donnée de salarié) ;
+  - envoie automatiquement un **e-mail d'alerte** (si SMTP est configuré) à tous les comptes `informatique` actifs disposant d'une adresse e-mail : sujet `[Kikan] Rapport de revue d'accès altéré - revue n° <id>`, sans aucune donnée de salarié ni titre libre ;
+  - un **anti-rafale** limite l'envoi à **une alerte e-mail par revue toutes les 24 heures** (la trace d'audit reste enregistrée à chaque lecture). L'envoi et un éventuel échec SMTP sont eux-mêmes tracés (`revue_rapport_altere_alerte` / `revue_rapport_alerte_echec`) ;
+  - **conduite à tenir** : ne pas se fier au fichier altéré, vérifier le stockage et restaurer le document depuis une sauvegarde saine (voir [docs/SAUVEGARDE.md](SAUVEGARDE.md)).
+  - *Précision importante* : ce contrôle s'effectue **à la lecture** (écran ou API `/v1`) ; il n'existe pas de balayage périodique automatique en arrière-plan.
+- **Accusés scellés de remise, restitution ou échange et chartes PDF** :
+  - leur empreinte SHA-256 est également vérifiée à chaque lecture (écran et `/v1`), ce qui bloque immédiatement le téléchargement si le fichier a été modifié (erreur `500`, et ligne d'audit `document_altere` pour une remise), mais **sans envoi automatique d'e-mail d'alerte**.
+
+---
+
+## 6. RGPD et hébergement local
+
+Les traitements liés aux jetons d'API, aux délégations, aux cartes de confirmation et aux lectures de contrôle sont documentés dans la **fiche T-06** du modèle de registre des traitements : [docs/modeles/registre-traitements-rgpd.md](modeles/registre-traitements-rgpd.md) (voir aussi [docs/RGPD.md](RGPD.md)).
+
+Points clés à reprendre avec le DPO de votre organisation (les choix de conception de Kikan ont été validés par le DPO du projet le 01/12/2026) :
+
+- **Hébergement local du LLM, sans transfert hors UE** : Kikan est conçu pour être piloté par un assistant IA **hébergé localement** dans votre propre infrastructure. Dans ce schéma, **aucune donnée ne sort de l'organisation** : aucun sous-traitant tiers et aucun transfert hors Union européenne.
+  - *Attention* : si une organisation décidait de brancher un fournisseur d'IA externe ou cloud, elle devrait refaire l'analyse RGPD complète (contrat de sous-traitance art. 28, transferts hors UE, conservation des conversations par le fournisseur) et mettre à jour son AIPD (art. 35).
+- **Base légale** : intérêt légitime (art. 6.1.f RGPD) pour l'assistance à la gestion sans ressaisie, et obligation de sécurité du traitement (art. 32 RGPD) pour le journal d'audit, la vérification d'intégrité des rapports et les lectures de contrôle.
+- **Minimisation et durées courtes intégrées** :
+  - les clés de jetons (`kik_...`) et de délégations (`kdg_...`) sont conservées uniquement sous forme d'empreinte SHA-256 ;
+  - le contenu temporaire d'une carte de confirmation (y compris sa cible et un éventuel fichier d'import) est **effacé dès la décision ou l'expiration** (5 minutes au plus) ; la ligne technique résiduelle et les délégations expirées sont **supprimées automatiquement au bout de 24 heures** ;
+  - la durée de vie d'un jeton est plafonnée à **365 jours** ;
+  - les réponses `/v1` sont minimisées (par exemple : journal d'audit sans IP ni détail libre, rapport de revue clôturée identifié par matricule sans nom ni commentaire, état RGPD en compteurs uniquement, connecteurs sans secrets ni adresses e-mail).
+
+---
+
+## 7. Dépannage court
+
+Lorsqu'un appel de l'assistant échoue, le code HTTP indique immédiatement la cause :
+
+| Code HTTP | Signification | Causes fréquentes et action administrateur |
+|---|---|---|
+| **`403`** | Accès refusé | - Le droit demandé n'est pas coché sur le jeton, ou n'est pas autorisé au rôle de la personne connectée.<br>- Le rôle de la personne n'est pas dans les *rôles délégants* du jeton.<br>- L'assistant a tenté d'écrire sans `?dry_run=true`, ou d'appeler une route interdite aux assistants (`tickets_ecriture`, lots `_batch`), ou un jeton *outil* a appelé une route réservée à un *assistant*.<br>- L'action exige le périmètre **Toute l'organisation** alors que le jeton ou le compte est limité à des entités.<br>- La personne tente de valider sa propre demande de poste, ou d'écrire via les routes génériques sur un ticket de sécurité (`signale`/`incident`). |
+| **`404`** | Introuvable (**réponse neutre**) | - L'élément n'existe pas **ou** se trouve **hors du périmètre commun** (jeton et personne) : Kikan renvoie volontairement le même `404` pour ne jamais révéler l'existence d'une fiche hors périmètre.<br>- Demande de confirmation ou demande de poste appartenant à une autre personne ou à un autre jeton.<br>- Pièce jointe d'un ticket sensible (`signale` ou `incident`) : volontairement masquée en `404`.<br>- Rapport d'une revue d'accès pas encore clôturée. |
+| **`422`** | Données refusées | - En mode **strict**, une valeur (`service`, `type`, `code_poste`, `categorie`, `gamme`) n'existe pas dans les référentiels actifs : demander à l'assistant de relire les référentiels avant de préparer l'action.<br>- Champ obligatoire manquant, format ou bornes invalides, ou champ interdit (envoi de `confirme_par`, réglage sensible SMTP/GLPI, baisse d'une durée de conservation RGPD, référence SMSI).<br>- Présence d'un caractère invisible ou de contrôle Unicode dans un texte. |
+| **`429`** | Trop de requêtes ou de demandes en attente | Quatre limites existent :<br>1. **Débit dépassé** : plus de **300 requêtes par minute** par jeton (en-tête `Retry-After: 60`, réessayer après une minute).<br>2. **20 confirmations en attente** déjà ouvertes pour la personne : valider, refuser ou attendre leur expiration (5 minutes).<br>3. **3 dépôts de charte** en attente pour la personne.<br>4. **10 demandes de poste** en attente pour la personne (assistant inclus) ou pour un jeton outil. |
+
+*(Pour mémoire : **`401`** signifie que le jeton est invalide, révoqué ou expiré, ou que la délégation de 30 minutes a expiré / été coupée par une déconnexion ; **`409`** signale un conflit métier, une carte déjà traitée, un changement de situation au clic `situation_modifiee` ou un rapport de revue altéré ; **`410`** signifie que la carte a dépassé ses 5 minutes.)*
+
+---
+
+## TODO : captures d'écran à générer ou mettre à jour (Playwright)
+
+Les captures ci-dessous sont à produire ou régénérer via la suite `tests/e2e/captures/catalogue.js` (aucune capture n'est fabriquée à la main) :
+
+- [ ] **Régénérer `docs/captures/parametrage-jeton-assistant.png` et `docs/captures/parametrage-integrations.png`** : les fichiers actuels affichent encore « Durée de validité (jours, 730 au plus) » au lieu de « 365 au plus » et ne montrent pas les droits ajoutés par les lots 1a à 1h ni la case *Rôle lecture*.
+- [ ] **Corriger et régénérer `docs/captures/confirmation-journal.png`** : la capture actuelle filtre bien sur *Seulement les écritures confirmées* mais le tableau est vide (`0 entrée(s)`). Elle devrait montrer une ligne `confirmation_validee` (`api:...` + `Confirmé par`) et une ligne `confirmation_signalee` avec le badge rouge **Alerte**.
+- [ ] **Ajouter une capture de la fenêtre de refus avec la case « Je n'ai pas demandé cette action »** (scénario déjà testé dans `tests/e2e/parcours/08-confirmation.spec.js`).
+- [ ] **Ajouter une capture du tableau *Jetons existants*** montrant un jeton *assistant* actif (rôles délégants, échéance, bouton *Révoquer…*) et la fenêtre de confirmation de révocation.
+- [ ] **Ajouter une capture du menu latéral montrant l'entrée « À valider » avec son badge compteur** (`confirmation-a-valider.png` est actuellement cadrée sur le contenu principal seul).
+- [ ] *(Optionnel)* **Ajouter une capture d'une carte avec l'encadré « Valeurs proposées non écrites »** (liaison sans écrasement) et d'une carte annulée (`situation_modifiee`) ou expirée.
