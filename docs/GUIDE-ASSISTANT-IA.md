@@ -43,7 +43,7 @@ Les garde-fous sont appliqués côté serveur : même un jeton qui coche tous le
    - les **réglages de l'annuaire LDAP**, les **réglages Microsoft 365 (SSO)**, ainsi que l'**activation et la désactivation du SSO** ;
    - la suppression d'une échéance de renouvellement, l'annulation d'une demande de poste, et la modification de l'e-mail ou du matricule d'un salarié lié à un compte Kikan (refus `409`).
 
-> **État de la couverture actuelle (contrat `/v1` `1.25.0`)** : la gestion des comptes, des rôles, des comptes portail, des entités et la consultation/révocation des jetons (lot `1e`), ainsi que les suppressions de salariés, matériels ou pièces jointes et la réforme en lot (lot `1b`), ne sont pas encore ouvertes dans `/v1` sur cette version et restent à l'écran.
+> **État de la couverture actuelle (contrat `/v1` `1.26.0`)** : le lot `1e` est ouvert en partie. Un assistant peut, pour l'informatique, lister les comptes (sans nom ni e-mail), lister les jetons (métadonnées seulement, jamais le secret), lire les entités et créer une entité (sous confirmation humaine). Restent à l'écran sur cette version : la création, la modification et la réinitialisation des comptes, les comptes du portail, le déplacement et la suppression des entités, la révocation des jetons (suite du lot `1e`), ainsi que les suppressions de salariés, de matériels ou de pièces jointes et la réforme en lot (lot `1b`).
 
 ---
 
@@ -57,7 +57,7 @@ Kikan distingue deux usages de jetons d'API, gérés dans **Administration > Par
 | **Écriture dans Kikan** | Directe, dans les droits et le périmètre du jeton | **Jamais directe** : simulation obligatoire (`?dry_run=true`), puis clic humain sur une carte Kikan |
 | **Délégation humaine** | Non | **Obligatoire** à chaque appel (délégation liée à la session de la personne, **30 minutes au plus**) |
 | **Droits et périmètre effectifs** | Ceux du jeton | **Intersection** entre ceux du jeton et ceux de la personne connectée (relus à chaque appel et au clic) |
-| **Actions réservées** | Refusé (`403`) sur les actions sensibles (clôture de départ, remises, non-restitutions, accès applicatifs, reports d'échéance, paramétrage, postes, chartes, sécurité des tickets, exploitation, imports, connecteurs, revues et RGPD) | Autorisé sous confirmation humaine dans la limite de ses droits et du rôle de la personne |
+| **Actions réservées** | Refusé (`403`) sur les actions sensibles (clôture de départ, remises, non-restitutions, accès applicatifs, reports d'échéance, paramétrage, postes, chartes, sécurité des tickets, exploitation, imports, connecteurs, revues, RGPD et création d'entité) | Autorisé sous confirmation humaine dans la limite de ses droits et du rôle de la personne |
 | **Mode strict / souple** | Strict par défaut ; modifiable en souple | **Strict uniquement** (mode souple interdit) |
 | **Identifiants externes (`id_externe`)** | Partagés par *système d'origine* | Isolés **par personne délégante** (un collègue ne voit jamais les identifiants externes d'un autre) |
 
@@ -109,7 +109,7 @@ L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
    - **Rôle lecture (lectures complémentaires)** (utilisable dès qu'au moins un droit de lecture complémentaire ou de revue d'accès est coché).
    - *Conseil* : créez **un jeton distinct par profil** (un jeton pour les RH, un pour l'informatique, un éventuel jeton lecture seule) afin d'appliquer strictement le moindre privilège et de distinguer clairement les usages dans le journal d'audit.
 6. Dans **Droits**, vérifiez attentivement les cases cochées :
-   - par défaut, seuls **trois droits** sont cochés (*Lire le matériel*, *Écrire le matériel* et *Lire les référentiels*) ; les **54 autres** ne sont jamais cochés par défaut ;
+   - par défaut, seuls **trois droits** sont cochés (*Lire le matériel*, *Écrire le matériel* et *Lire les référentiels*) ; les **58 autres** ne sont jamais cochés par défaut ;
    - en usage *Assistant*, les droits d'écriture et d'action confirmables portent la mention `(sous validation humaine)`, et *Écrire les tickets* est automatiquement décoché et grisé `(impossible pour un assistant)`.
 7. Dans **Valeurs hors référentiel**, vérifiez que **Strict (recommandé)** est sélectionné (seul choix actif pour un assistant).
 8. Dans **Périmètre**, choisissez **Toute l'organisation** ou cochez uniquement les **entités** autorisées (au moins une entité obligatoire si *Toute l'organisation* est décochée).
@@ -123,7 +123,7 @@ L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
 
 ### Choisir les droits au plus juste : tableau des familles
 
-Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui délègue la conversation. Le tableau ci-dessous regroupe les familles de droits disponibles (57 droits au total sur le contrat `1.25.0`, dont `tickets_ecriture` qui reste réservé aux jetons outil).
+Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui délègue la conversation. Le tableau ci-dessous regroupe les familles de droits disponibles (61 droits au total sur le contrat `1.26.0`, dont `tickets_ecriture` qui reste réservé aux jetons outil).
 
 | Famille | Droits de **lecture** | Droits d'**écriture / action** (tous sous confirmation 0c, sauf mention) | Rôles pouvant déléguer | Portée globale exigée |
 |---|---|---|---|---|
@@ -137,6 +137,7 @@ Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui
 | **Pilotage et recherche** | Statistiques du parc (`stats_parc_lecture`), prévisions budgétaires (`previsions_lecture`), rapport de détention (`detentions_lecture`, tracée), recherche globale (`recherche_lecture`) | Aucun (lecture seule) | IT, RH, `lecture` | Non (périmètre) |
 | **Audit, revues d'accès et RGPD** | Journal d'audit (`audit_lecture`, IT), revues et lignes (`revues_lecture`), rapport d'accès et anomalies (`revues_acces_lecture`), retraits à faire (`revues_retraits_lecture`, IT), période de revue (`revues_periode_lecture`, IT), rapport clôturé vérifié par empreinte (`revues_rapport_lecture`, IT), conservation et aperçu de purge RGPD (`rgpd_lecture`, compteurs seuls, IT) | Lancer une revue et régler la période (`revues_action`), allonger les durées de conservation RGPD (`rgpd_action`) | `revues_lecture` et `revues_acces_lecture` : IT, RH, `lecture` ; reste : IT | **Oui** pour audit, période, RGPD et actions |
 | **Exploitation, e-mails, import et connecteurs** | État certificat/stockage/sauvegardes (`exploitation_lecture`), réglages e-mails sans adresses (`emails_lecture`), description et lots d'import (`import_lecture`), état GLPI/LDAP/Microsoft 365 sans secrets (`connecteurs_lecture`) | Tester le stockage et déposer les documents en attente (`exploitation_action`), régler les rappels / envoyer un e-mail de test à son compte / lancer un envoi (`emails_action`), importer un fichier ou annuler un import (`import_action`), régler/tester/synchroniser GLPI et tester LDAP ou Microsoft 365 (`connecteurs_action`) | IT uniquement | **Oui** (toute l'organisation) |
+| **Comptes, jetons et entités** | Liste des comptes sans nom ni e-mail (`comptes_lecture`, tracée), liste des jetons sans secret (`jetons_lecture`, tracée), entités du périmètre (`entites_lecture`, tracée) | Créer une entité (`entites_action`, jeton assistant seulement) | IT uniquement | **Oui** pour les comptes, les jetons et la création d'entité ; périmètre pour la lecture des entités |
 
 **Bonne pratique de démarrage** : commencez avec un jeton limité aux **droits de lecture** utiles au besoin, vérifiez le comportement de l'assistant sur des questions réelles, puis n'ajoutez les droits d'écriture ou d'action que lorsqu'ils apportent un gain avéré.
 
@@ -226,7 +227,7 @@ Dans le journal d'audit, vous pouvez filtrer par **Confirmé par** et cocher **S
 - **Délégations** : `delegation_creee`, `delegation_terminee` (manuelle, déconnexion ou révocation du jeton).
 - **Confirmations** : `confirmation_creee`, `confirmation_validee`, `confirmation_refusee`, `confirmation_signalee`, `confirmation_expiree`, `confirmation_annulee` (avec motif), `confirmation_acces_refuse` (tentative d'accès par un autre compte).
 - **Simulations et écritures** : chaque simulation (`*_simulation`), puis l'action métier au moment du clic avec `confirme_par` (jamais de nom de salarié ni de valeur saisie dans le détail ; seul le gabarit de route est journalisé par l'API).
-- **Lectures sensibles** : téléchargement d'un PDF scellé, consultation des accès applicatifs, des chartes, d'un dossier sécurité, d'une pièce jointe de ticket, d'une fiche matériel, du rapport de détention, du journal d'audit, des revues d'accès, du RGPD, de l'exploitation et des connecteurs (avec le jeton, le compte délégant et le numéro de délégation).
+- **Lectures sensibles** : téléchargement d'un PDF scellé, consultation des accès applicatifs, des chartes, d'un dossier sécurité, d'une pièce jointe de ticket, d'une fiche matériel, du rapport de détention, du journal d'audit, des revues d'accès, du RGPD, de l'exploitation, des connecteurs, des comptes, des jetons et des entités (avec le jeton, le compte délégant et le numéro de délégation).
 
 > *Rappel d'exploitation* : l'API ne journalise jamais les paramètres nominatifs dans ses propres journaux, mais le journal d'accès du serveur web Nginx enregistre les chemins complets, où peut figurer un identifiant externe nominatif : à traiter à l'installation (voir [SECURITY.md](../SECURITY.md), section « Risques acceptés et limites connues », point « Journaux d'accès et identifiants externes »).
 
@@ -284,7 +285,7 @@ Lorsqu'un appel de l'assistant échoue, le code HTTP indique immédiatement la c
 
 Ces captures seront produites ou régénérées dans une PR séparée, par la suite Playwright `tests/e2e/captures/catalogue.js` (aucune capture n'est fabriquée à la main) :
 
-- [ ] **Régénérer `docs/captures/parametrage-jeton-assistant.png` et `docs/captures/parametrage-integrations.png`** : les fichiers actuels affichent encore « Durée de validité (jours, 730 au plus) » au lieu de « 365 au plus » et ne montrent pas les droits ajoutés par les lots 1a à 1h ni la case *Rôle lecture*.
+- [ ] **Régénérer `docs/captures/parametrage-jeton-assistant.png` et `docs/captures/parametrage-integrations.png`** : les fichiers actuels affichent encore « Durée de validité (jours, 730 au plus) » au lieu de « 365 au plus » et ne montrent pas les droits ajoutés par les lots 1a à 1h et 1e ni la case *Rôle lecture*.
 - [ ] **Corriger et régénérer `docs/captures/confirmation-journal.png`** : la capture actuelle filtre bien sur *Seulement les écritures confirmées* mais le tableau est vide (`0 entrée(s)`). Elle devrait montrer une ligne `confirmation_validee` (`api:...` + `Confirmé par`) et une ligne `confirmation_signalee` avec le badge rouge **Alerte**.
 - [ ] **Ajouter une capture de la fenêtre de refus avec la case « Je n'ai pas demandé cette action »** (scénario déjà testé dans `tests/e2e/parcours/08-confirmation.spec.js`).
 - [ ] **Ajouter une capture du tableau *Jetons existants*** montrant un jeton *assistant* actif (rôles délégants, échéance, bouton *Révoquer…*) et la fenêtre de confirmation de révocation.
