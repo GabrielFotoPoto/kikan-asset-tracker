@@ -20,7 +20,8 @@
 preparer() : simulation sans effet, strictement dans le perimetre de l'appelant. Pour un lot, un seul identifiant
 inexistant ou hors perimetre refuse tout le lot avec le meme 404 uniforme (ne revele jamais l'existence hors perimetre).
 executer() : au clic, les lignes sont verrouillees (FOR UPDATE, ordre croissant des identifiants), la situation est relue et
-comparee a l'empreinte d'etat avant toute ecriture (409 situation_modifiee sinon). Les traces d'audit et les operations sur
+comparee a l'empreinte d'etat avant toute ecriture (409 situation_modifiee sinon). Sans empreinte attendue (None), rien
+n'est ecrit : la comparaison echoue fermee. Les traces d'audit et les operations sur
 fichiers (suppression PJ, mise en quarantaine) ne s'executent qu'apres le commit dans confirmations.valider().
 """
 from sqlalchemy import func
@@ -143,7 +144,7 @@ def _executer_salarie(session: Session, contenu: dict, scope, etat_attendu: str 
         raise arrivees.Refus(409, "situation modifiee")
     nb_tkt_avant, nb_pj_avant = _tickets_salarie_stats(session, obj.id)
     etat = _etat_salarie(obj, usages, nb_tkt_avant, nb_pj_avant)
-    if etat_attendu is not None and etat != etat_attendu:
+    if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     nb_tkt = users_ui.supprimer_salarie_dans_transaction(session, obj)
     return {
@@ -226,7 +227,7 @@ def _preparer_lot_salaries(session: Session, item: dict, scope) -> dict:
 def _executer_lot_salaries(session: Session, contenu: dict, scope, etat_attendu: str | None) -> dict:
     ids = regles.ids_uniques(contenu["ids"])
     supprimables, _, _, etat = _analyser_lot_salaries(session, ids, scope, verrou=True)
-    if not supprimables or (etat_attendu is not None and etat != etat_attendu):
+    if not supprimables or etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     supprimes_ids = [u.id for u in supprimables]
     nb_tkt = 0
@@ -291,7 +292,7 @@ def _executer_materiel(session: Session, contenu: dict, scope, etat_attendu: str
     if raison:
         raise arrivees.Refus(409, "situation modifiee")
     etat = _etat_materiel(obj, nb_aff)
-    if etat_attendu is not None and etat != etat_attendu:
+    if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     assets_ui.supprimer_actif_dans_transaction(session, obj)
     return {
@@ -377,7 +378,7 @@ def _preparer_lot_suppression_materiel(session: Session, item: dict, scope) -> d
 def _executer_lot_suppression_materiel(session: Session, contenu: dict, scope, etat_attendu: str | None) -> dict:
     ids = regles.ids_uniques(contenu["ids"])
     supprimables, _, etat = _analyser_lot_suppression_materiel(session, ids, scope, verrou=True)
-    if not supprimables or (etat_attendu is not None and etat != etat_attendu):
+    if not supprimables or etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     supprimes_ids = [a.id for a in supprimables]
     for obj in supprimables:
@@ -445,7 +446,7 @@ def _preparer_lot_reforme_materiel(session: Session, item: dict, scope) -> dict:
 def _executer_lot_reforme_materiel(session: Session, contenu: dict, scope, etat_attendu: str | None) -> dict:
     ids = regles.ids_uniques(contenu["ids"])
     reformables, _, etat = _analyser_lot_reforme_materiel(session, ids, scope, verrou=True)
-    if not reformables or (etat_attendu is not None and etat != etat_attendu):
+    if not reformables or etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     reformes_ids = [a.id for a in reformables]
     assets_ui.reformer_actifs_dans_transaction(session, reformables)
@@ -526,7 +527,7 @@ def _executer_piece_jointe(session: Session, contenu: dict, scope, etat_attendu:
     if att is None or att.entity_type != "ticket" or att.entity_id != ticket.id:
         raise arrivees.Refus(409, "situation modifiee")
     etat = _etat_piece_jointe(ticket, att)
-    if etat_attendu is not None and etat != etat_attendu:
+    if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     storage_ref, digest = att.storage_ref, att.sha256
     session.delete(att)
