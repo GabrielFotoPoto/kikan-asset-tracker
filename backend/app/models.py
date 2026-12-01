@@ -529,6 +529,11 @@ class ApiToken(SQLModel, table=True):
     # outil -> assistant possible, jamais l'inverse. roles_delegants : roles autorises a confier une conversation.
     confirmation_requise: bool = False
     roles_delegants: Optional[str] = Field(default=None, max_length=50)
+    # Hebergement (migration 0038) : "local" = brique d'IA de l'organisation, acceptee seulement depuis ips_autorisees
+    # (obligatoire) ; "externe" (defaut, jetons d'avant la migration) : ips_autorisees facultative, refus hors liste si
+    # elle existe. Liste CIDR normalisee, separee par des virgules (jetons_reseau). Modifiable seulement pour restreindre.
+    hebergement: str = Field(default="externe", max_length=10, sa_column_kwargs={"server_default": "externe"})
+    ips_autorisees: Optional[str] = Field(default=None, max_length=1000)
     expire_le: date
     actif: bool = True
     cree_par: Optional[str] = None

@@ -547,6 +547,11 @@ routes:
       categorie: acces-machine
       motif: "Changement du mode d'un jeton d'API (strict ou souple) : passer en souple autorise un outil à ajouter des valeurs aux listes, donc élargit un accès machine. Une IA ne le fait jamais ; seul un humain du rôle informatique le fait dans l'interface (Paramétrage, Intégrations), après confirmation."
     note: "Risque élevé (élargissement d'un accès machine) : réservé au rôle informatique côté serveur (403 pour les autres rôles, 401 pour tout jeton d'API, 404 pour un jeton inconnu), seul le champ mode_strict est accepté, chaque changement est tracé (jeton_api_mode_modifie, ancien et nouveau mode, jamais le jeton). Ajouté le 2026-11-29 (lot 0b-1, écran des jetons)."
+  "PUT /integrations/tokens/{token_id}/hebergement":
+    exclusion:
+      categorie: acces-machine
+      motif: "Hébergement (local ou externe) et adresses IP autorisées d'un jeton : seul un humain du rôle informatique restreint l'accès réseau d'un accès machine, dans l'interface. Sens unique (restreindre seulement) ; élargir exige un nouveau jeton."
+    note: "Lot 1e : réservé au rôle informatique côté serveur (401 pour tout jeton d'API), 404 jeton inconnu, 409 jeton révoqué, 422 élargissement ou adresse invalide ; confirmé à l'écran et tracé (jeton_api_reseau_restreint)."
   "PUT /integrations/tokens/{token_id}/usage":
     exclusion:
       categorie: acces-machine
