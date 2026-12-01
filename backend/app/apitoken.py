@@ -39,7 +39,9 @@ from . import exploitation_regles
 from . import comptes_entites_regles, revues_rgpd_actions_regles
 from . import suppressions_regles
 from .confirmations import DELEGATION_INVALIDE, delegation_valide
-from .auth import MUTATING
+from . import jetons_reseau
+from .audit import audit
+from .auth import MUTATING, client_ip
 from .db import get_session
 from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
 from .scope import GLOBAL, Scope, compute_scope, expand_scope
@@ -128,6 +130,36 @@ def _throttle(token_id: int) -> None:
         q.append(now)
 
 
+JETON_INVALIDE = "Jeton d'API invalide, révoqué ou expiré"
+# Refus d'adresse traces au plus TRACES_RESEAU_PAR_MINUTE fois par jeton et par minute : un jeton vole rejoue en boucle
+# depuis une autre adresse ne remplit pas le journal d'audit.
+TRACES_RESEAU_PAR_MINUTE = 10
+_traces_reseau: dict[int, deque] = defaultdict(deque)
+
+
+def _tracer_refus_reseau(token: ApiToken, ip: str) -> None:
+    now = time.monotonic()
+    with _lock:
+        q = _traces_reseau[token.id]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= TRACES_RESEAU_PAR_MINUTE:
+            return
+        q.append(now)
+    audit(f"api:{token.nom}", "jeton_api_adresse_refusee", target=str(token.id), status=401, ip=ip,
+          detail=f"hebergement {token.hebergement}, adresse hors liste")
+
+
+def _refuser_hors_reseau(request: Request, token: ApiToken) -> None:
+    """Jeton lie a des adresses (local, ou externe avec une liste) : refuse hors liste, avec la MEME reponse qu'un jeton
+    invalide (rien ne dit a l'appelant que le jeton est bon). Adresse = auth.client_ip : X-Real-IP pose par le nginx de
+    Kikan, accepte seulement d'un proxy de confiance (jamais X-Forwarded-For ni un en-tete du client)."""
+    ip = client_ip(request)
+    if not jetons_reseau.acces_reseau_autorise(token.hebergement, token.ips_autorisees, ip):
+        _tracer_refus_reseau(token, ip)
+        raise HTTPException(401, JETON_INVALIDE)
+
+
 def _refuser_ecriture_directe(request: Request) -> None:
     """Jeton assistant : seules passent la simulation d'une ecriture confirmable et la demande d'ajout de poste. Toute autre
     ecriture /v1, presente ou future, est refusee ici (refus par defaut, sans dependre de chaque route)."""
@@ -151,7 +183,8 @@ def api_auth(request: Request, session: Session = Depends(get_session),
         raise HTTPException(401, "Jeton d'API requis")
     token = session.exec(select(ApiToken).where(ApiToken.token_hash == digest(raw))).first()
     if token is None or not token.actif or token.expire_le < date.today():
-        raise HTTPException(401, "Jeton d'API invalide, révoqué ou expiré")
+        raise HTTPException(401, JETON_INVALIDE)
+    _refuser_hors_reseau(request, token)
     _throttle(token.id)
     token.derniere_utilisation = datetime.utcnow()
     token.utilisations += 1

@@ -211,6 +211,12 @@
 #### 3.6.2 Personnes concernées
 - **Salariés** dont les données sont lues ou écrites par l'API, dans les limites des droits du jeton : identité professionnelle, matériel, accès applicatifs, matricule dans le rapport de revue.
 - **Opérateurs Kikan** : créateurs des jetons, personnes qui délèguent une conversation et valident les confirmations. Ils apparaissent dans le journal d'audit.
+- **Hébergement des jetons** (migration `0038`) :
+  - un jeton peut être lié à des adresses IP ; c'est obligatoire pour un jeton « local », la brique d'IA de l'organisation ;
+  - ces adresses sont celles de **serveurs**, pas de personnes : elles ne sont pas des données personnelles ;
+  - en revanche, un appel refusé hors liste trace l'adresse vue, qui peut être celle du poste d'une personne : c'est une
+    donnée personnelle indirecte, conservée comme le reste du journal d'audit (`retention_audit_mois`), au plus 10 traces par
+    minute et par jeton.
 
 #### 3.6.3 Catégories de données personnelles traitées
 | Catégorie | Données (tables ou réponses `/v1`) | Mesures de minimisation |

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, select
 
-from .. import jetons_duree
+from .. import jetons_duree, jetons_reseau
 from ..apitoken import DROITS, digest, new_token
 from ..confirmation_regles import ROLE_DROITS, ROLES_DELEGANTS, roles_de
 from ..audit import audit
@@ -46,6 +46,9 @@ class TokenIn(BaseModel):
     # Usage (lot 0c) : "outil" ecrit directement ; "assistant" agit pour une personne connectee et toute ecriture attend son clic.
     usage: Literal["outil", "assistant"] = "outil"
     roles_delegants: list[Literal["rh", "informatique", "lecture"]] = Field(default_factory=list, max_length=len(ROLES_DELEGANTS))
+    # Hebergement : "externe" par defaut (le plus protecteur) ; "local" exige au moins une adresse (serveur d'IA).
+    hebergement: Literal["local", "externe"] = "externe"
+    ips_autorisees: list[str] = Field(default_factory=list, max_length=jetons_reseau.MAX_RESEAUX)
 
     @field_validator("nom")
     @classmethod
@@ -61,6 +64,24 @@ class UsageIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     usage: Literal["assistant"]
     roles_delegants: list[Literal["rh", "informatique", "lecture"]] = Field(min_length=1, max_length=len(ROLES_DELEGANTS))
+
+
+class HebergementIn(BaseModel):
+    """Restreindre l'acces reseau d'un jeton existant (sens unique) : externe -> local, ou liste d'adresses resserree. Tout
+    elargissement (repasser en externe, ajouter ou elargir une adresse, vider la liste) exige un nouveau jeton (422)."""
+    model_config = ConfigDict(extra="forbid")
+    hebergement: Literal["local", "externe"]
+    ips_autorisees: list[str] = Field(default_factory=list, max_length=jetons_reseau.MAX_RESEAUX)
+
+
+def _reseaux(hebergement: str, entrees: list[str]) -> tuple[str, ...]:
+    """Adresses normalisees, ou 422 au message fixe (sans renvoyer la valeur recue)."""
+    try:
+        reseaux = jetons_reseau.analyser_reseaux(entrees)
+        jetons_reseau.verifier_creation(hebergement, reseaux)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return reseaux
 
 
 SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne crée jamais de valeur de liste"
@@ -102,7 +123,8 @@ def _view(session: Session, t: ApiToken) -> dict:
             "usage": "assistant" if t.confirmation_requise else "outil", "roles_delegants": sorted(roles_de(t.roles_delegants)),
             "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_par_account_id": t.cree_par_account_id,
             "cree_le": t.cree_le,
-            "derniere_utilisation": t.derniere_utilisation, "utilisations": t.utilisations}
+            "derniere_utilisation": t.derniere_utilisation, "utilisations": t.utilisations,
+            "hebergement": t.hebergement, "ips_autorisees": (t.ips_autorisees or "").split(",") if t.ips_autorisees else []}
 
 
 @router.get("/tokens")
@@ -135,12 +157,14 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
         if found != set(data.entites):
             raise HTTPException(400, "Entité inconnue")
     roles = _verifier_usage(data.usage, data.roles_delegants, data.mode_strict, data.droits)
+    reseaux = _reseaux(data.hebergement, data.ips_autorisees)
     raw = new_token()
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
                      droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale, mode_strict=data.mode_strict,
                      expire_le=expire_le, cree_le=maintenant, cree_par=admin.username,
                      cree_par_account_id=admin.id,
-                     confirmation_requise=data.usage == "assistant", roles_delegants=roles)
+                     confirmation_requise=data.usage == "assistant", roles_delegants=roles,
+                     hebergement=data.hebergement, ips_autorisees=jetons_reseau.stocker(reseaux))
     session.add(token)
     session.flush()
     for eid in sorted(set(data.entites)):
@@ -148,7 +172,8 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
     session.commit()
     session.refresh(token)
     audit(admin.username, "jeton_api_cree", target=str(token.id),
-          detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}, {libelle_usage(token)}")
+          detail=f"{token.nom} ({token.droits}) {libelle_mode(token.mode_strict)}, {libelle_usage(token)}, "
+                 f"{jetons_reseau.libelle(token.hebergement, token.ips_autorisees)}")
     return {**_view(session, token), "jeton": raw}   # le jeton n'est montre qu'ici, une seule fois
 
 
@@ -192,6 +217,31 @@ def change_token_mode(token_id: int, data: ModeIn, session: Session = Depends(ge
     session.refresh(token)
     audit(admin.username, "jeton_api_mode_modifie", target=str(token.id),
           detail=f"{token.nom} : {libelle_mode(ancien)} -> {libelle_mode(token.mode_strict)}")
+    return _view(session, token)
+
+
+@router.put("/tokens/{token_id}/hebergement")
+def restreindre_reseau(token_id: int, data: HebergementIn, session: Session = Depends(get_session),
+                       admin: Account = Depends(require_roles("informatique"))):
+    """Restreindre l'acces reseau d'un jeton (sens unique, voir HebergementIn). Confirme a l'ecran et trace."""
+    token = session.exec(select(ApiToken).where(ApiToken.id == token_id).with_for_update()).first()
+    if not token:
+        raise HTTPException(404, "Jeton introuvable")
+    if not token.actif:
+        raise HTTPException(409, "Jeton révoqué : son hébergement ne se modifie plus")
+    reseaux = _reseaux(data.hebergement, data.ips_autorisees)
+    nouvelles = jetons_reseau.stocker(reseaux)
+    if (data.hebergement, nouvelles) == (token.hebergement, token.ips_autorisees):
+        return _view(session, token)
+    if not jetons_reseau.est_restriction((token.hebergement, token.ips_autorisees), (data.hebergement, reseaux)):
+        raise HTTPException(422, jetons_reseau.ELARGISSEMENT)
+    avant = jetons_reseau.libelle(token.hebergement, token.ips_autorisees)
+    token.hebergement, token.ips_autorisees = data.hebergement, nouvelles
+    session.add(token)
+    session.commit()
+    session.refresh(token)
+    audit(admin.username, "jeton_api_reseau_restreint", target=str(token.id),
+          detail=f"{token.nom} : {avant} -> {jetons_reseau.libelle(token.hebergement, token.ips_autorisees)}")
     return _view(session, token)
 
 

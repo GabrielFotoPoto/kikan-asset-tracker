@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.28.0"
+API_V1_VERSION = "1.29.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4681,6 +4681,8 @@ class JetonOut(BaseModel):
     revoque: bool = Field(description="Desactive a l'ecran Integrations (une echeance passee se lit dans expire_le)")
     cree_le: datetime
     cree_par_account_id: int | None = Field(description="Identifiant technique du compte createur (null pour un ancien jeton)")
+    hebergement: Literal["local", "externe"] = Field(description="local : serveur d'IA de l'organisation ; externe sinon")
+    restreint_par_ip: bool = Field(description="Le jeton n'est accepte que depuis certaines adresses (la liste ne sort jamais)")
 
 
 class EntiteOut(BaseModel):

@@ -20,7 +20,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AIDE_ASSISTANT, CONVERSION_SANS_DROIT, bilanConversion, confirmationUsage, creationPossible, droitImpossible, droitsUtilisables,
+  AIDE_ASSISTANT, CONVERSION_SANS_DROIT, adressesDepuisTexte, bilanConversion, confirmationReseau, confirmationUsage,
+  creationPossible, droitImpossible, droitsUtilisables, libelleReseau,
   formulairePourUsage, libelleDroit, libelleRoles,
   AIDE_DUREE,
   AIDE_MODIFICATION,
@@ -232,5 +233,23 @@ describe("duree de validite d'un jeton", () => {
     assert.match(LIBELLE_DUREE, /365 au plus/);
     assert.doesNotMatch(LIBELLE_DUREE, /730/);
     assert.match(AIDE_DUREE, /nouveau jeton/);
+  });
+});
+
+describe("hebergement d'un jeton", () => {
+  it("decoupe les adresses saisies", () => {
+    assert.deepEqual(adressesDepuisTexte(" 10.0.0.12, 10.0.0.0/28\nfd00::12 ,, "), ["10.0.0.12", "10.0.0.0/28", "fd00::12"]);
+    assert.deepEqual(adressesDepuisTexte(""), []);
+  });
+  it("un jeton local exige au moins une adresse", () => {
+    const form = { droits: ["assets_lecture"], usage: "outil", roles: [], hebergement: "local", ips: "" };
+    assert.equal(creationPossible(form), false);
+    assert.equal(creationPossible({ ...form, ips: "10.0.0.12" }), true);
+    assert.equal(creationPossible({ ...form, hebergement: "externe" }), true);
+  });
+  it("libelle et confirmation", () => {
+    assert.equal(libelleReseau({ hebergement: "local", ips_autorisees: ["10.0.0.12/32"] }), "local : 10.0.0.12/32");
+    assert.equal(libelleReseau({ hebergement: "externe", ips_autorisees: [] }), "externe, toute adresse");
+    assert.match(confirmationReseau("IA").message, /nouveau jeton/);
   });
 });

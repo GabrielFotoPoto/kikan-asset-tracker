@@ -33,7 +33,8 @@ VUE_COMPTE = {"id": 7, "username": "prenom.nom", "role": Role.rh, "actif": True,
 VUE_JETON = {"id": 4, "nom": "Assistant", "prefixe": "kik_abcd", "source": "assistant", "droits": ["entites_lecture"],
              "portee_globale": True, "mode_strict": True, "entites": [], "expire_le": date(2026, 12, 31), "actif": False,
              "usage": "assistant", "roles_delegants": ["informatique"], "expire": False, "cree_par": "prenom.nom",
-             "cree_par_account_id": 7, "cree_le": datetime(2026, 11, 1), "derniere_utilisation": None, "utilisations": 3}
+             "cree_par_account_id": 7, "cree_le": datetime(2026, 11, 1), "derniere_utilisation": None, "utilisations": 3,
+             "hebergement": "local", "ips_autorisees": ["10.0.0.12/32"]}
 
 
 @pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
@@ -55,11 +56,13 @@ def test_jeton_metadonnees_seulement():
     sortie = regles.jeton(VUE_JETON)
     assert set(sortie) == set(regles.CHAMPS_JETON)
     assert sortie["revoque"] is True and sortie["cree_par_account_id"] == 7
+    assert sortie["hebergement"] == "local" and sortie["restreint_par_ip"] is True and "10.0.0.12" not in repr(sortie)
     texte = repr(sortie)
     assert "kik_abcd" not in texte and "prenom.nom" not in texte and "token_hash" not in texte
 
 
-@pytest.mark.parametrize("interdit", ["prefixe", "token_hash", "source", "cree_par", "derniere_utilisation", "jeton"])
+@pytest.mark.parametrize("interdit", ["prefixe", "token_hash", "source", "cree_par", "derniere_utilisation", "jeton",
+                                      "ips_autorisees"])
 def test_jeton_jamais_de_champ_exploitable(interdit):
     assert interdit not in regles.CHAMPS_JETON
 
