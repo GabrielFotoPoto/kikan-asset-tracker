@@ -48,6 +48,7 @@ from .. import audit_revues_api as revues_api, audit_revues_regles as revues_reg
 from .. import exploitation_api, exploitation_regles
 from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
 from .. import exploitation_actions, exploitation_actions_regles as actions_regles
+from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -55,7 +56,7 @@ from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, A
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
-from . import audit_log, revue_periode as revue_periode_ui, revues as revues_ui, rgpd as rgpd_ui
+from . import audit_log, glpi_admin as glpi_ui, revue_periode as revue_periode_ui, revues as revues_ui, rgpd as rgpd_ui
 from . import (apropos as apropos_ui, backup_admin as backup_ui, mail_admin as mail_ui, parametres as parametres_ui,
                storage_admin as storage_ui)
 from . import glpi_admin as glpi_ui, import_data as import_ui, ldap_admin as ldap_ui
@@ -66,7 +67,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.22.0"
+API_V1_VERSION = "1.23.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4237,17 +4238,21 @@ def _preparer_action(request: Request, session: Session, auth: ApiAuth, genre: s
         raise HTTPException(403, ACTION_EXPLOITATION)
     _refuser_assistant_hors_simulation(auth, dry_run)
     _exiger_portee_globale(auth)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
     try:
-        prep = exploitation_actions.preparer(session, genre, item, auth.scope, profil=_profil(auth, parametrage_regles.PROFIL_OUTIL),
-                                             account=auth.account)
+        if genre in connecteurs_regles_actions.GENRES:
+            prep = connecteurs_actions.preparer(session, genre, item, auth.scope, profil=profil, account=auth.account,
+                                                acteur=auth.actor)
+        else:
+            prep = exploitation_actions.preparer(session, genre, item, auth.scope, profil=profil, account=auth.account)
     except arrivees.Refus as exc:
         session.rollback()
         raise HTTPException(exc.code, exc.message) from exc
     session.rollback()   # la simulation n'ecrit rien
-    audit(auth.actor, f"api_{genre}_simulation", target=f"exploitation/{genre}", ip=client_ip(request),
+    audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
           detail=_pour(auth).removeprefix(", ") or None)
-    reponse = {"simulation": True, "resultat": prep["resultat"], "operation": actions_regles.OPERATION_DU_GENRE[genre],
-               "apercu": prep["contenu"]}
+    reponse = {"simulation": True, "resultat": prep["resultat"], "operation": regles.operation_de(genre, prep["resultat"]),
+               "apercu": prep.get("apercu", prep["contenu"])}
     if prep["resultat"] in resultats.ECRITS:
         reponse["confirmation"] = _proposer(session, auth, genre, prep["contenu"], prep["resultat"], prep["id"], prep["etat"])
     return reponse
@@ -4331,3 +4336,193 @@ def cycle_emails_v1(request: Request, data: CycleEmailsIn, dry_run: bool = False
                     session: Session = Depends(get_session)):
     auth.need("emails_action")
     return _preparer_action(request, session, auth, actions_regles.EMAILS_CYCLE, data.model_dump(), dry_run)
+
+
+# --- Import et connecteurs : actions sous confirmation prouvee (lot 1g, partie 2) ---
+# Meme modele que les actions d'exploitation : jeton assistant delegue par l'informatique de portee globale, ?dry_run=true
+# sans effet, carte, clic. Les reglages qui changent la connexion des personnes (annuaire LDAP, Microsoft 365) restent a
+# l'ecran. Jamais de secret, de serveur, de DN, de tenant ni de texte d'erreur.
+ApercuAction = dict[str, int | str | bool | list[int] | list[str] | None]
+
+
+class ActionConnecteurOut(BaseModel):
+    simulation: bool
+    resultat: str = Field(description="cree, modifie ou supprime : une confirmation est ouverte ; inchange : rien a faire "
+                                      "(ou import tout-ou-rien avec des lignes refusees), aucune confirmation")
+    operation: str
+    apercu: ApercuAction = Field(description="Comptes et situations, sans donnee nominative ni secret")
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ImportFichierIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fichier: str = Field(min_length=1, max_length=2_900_000,
+                         description="Fichier CSV ou Excel en base64, 2 Mo au plus (colonnes : GET /v1/import/specs)")
+    strict: bool = Field(default=False, description="Tout ou rien : rien n'est importe si une ligne est refusee")
+
+
+class ReglagesGlpiIn(BaseModel):
+    """Correspondances et activation ; un champ absent reste inchange. L'adresse du serveur et la verification du
+    certificat restent a l'ecran ; les jetons GLPI viennent de l'environnement."""
+    model_config = ConfigDict(extra="forbid")
+    actif: bool | None = None
+    types_computer: list[Annotated[str, StringConstraints(max_length=100)]] | None = Field(default=None, max_length=10)
+    types_phone: list[Annotated[str, StringConstraints(max_length=100)]] | None = Field(default=None, max_length=10)
+    entites: dict[str, int] | None = Field(default=None, max_length=200)
+    champs: dict[str, str] | None = Field(default=None, max_length=20)
+    entite_kikan: int | None = None
+    entite_glpi: int | None = Field(default=None, ge=0)
+    profil: str | None = Field(default=None, max_length=60)
+
+
+class ApercuImportGlpiOut(BaseModel):
+    actifs: list[dict[str, str | int | bool | None]]
+    salaries: list[dict[str, str | int | bool | None]]
+
+
+class ApercuExportGlpiOut(BaseModel):
+    salaries: list[dict[str, str | int | bool | None | list[dict[str, str | int | None]]]]
+    profil_trouve: bool
+
+
+def _connecteur_assistant(auth: ApiAuth) -> str:
+    """Apres auth.need dans la route : assistant delegue par l'informatique de portee globale ; profil de la personne."""
+    if not auth.assistant:
+        raise HTTPException(403, ACTION_EXPLOITATION)
+    _exiger_portee_globale(auth)
+    return _profil(auth, parametrage_regles.PROFIL_OUTIL)
+
+
+def _apercu_glpi(request: Request, session: Session, auth: ApiAuth, sens: str) -> dict:
+    profil = _connecteur_assistant(auth)
+    try:
+        apercu = connecteurs_actions.apercu_glpi(session, sens, auth.scope, profil=profil)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    audit(auth.actor, f"api_glpi_{sens}_apercu", target=f"connecteurs/glpi_{sens}", ip=client_ip(request),
+          detail=_pour(auth).removeprefix(", ") or None)
+    return apercu
+
+
+@router.post("/import/lots/{lot_id}/annuler", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Annuler un import (supprimer ce qu'il a cree), apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. inchange (sans confirmation) si un element "
+                          "est deja utilise ailleurs : les motifs sont dans apercu.bloquants."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("import_action"))
+def annuler_import_v1(request: Request, lot_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("import_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.IMPORT_ANNULATION, {"lot_id": lot_id}, dry_run)
+
+
+@router.post("/import/{kind}", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Importer un fichier CSV ou Excel, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. La simulation est celle de l'ecran ; la carte "
+                          "montre les comptes (lues, creees, ignorees, refusees), jamais le contenu. Le clic importe exactement "
+                          "le fichier simule (empreinte SHA-256). Les numeros des lignes refusees sont dans l'apercu."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 404: "Type d'import inconnu", 409: "Import refuse en l'etat",
+                                 413: "Fichier trop volumineux ou trop de lignes", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("import_action"))
+def importer_fichier_v1(request: Request, data: ImportFichierIn, kind: str = Path(max_length=40), dry_run: bool = False,
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("import_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.IMPORT_FICHIER,
+                            {"kind": kind, **data.model_dump()}, dry_run)
+
+
+@router.put("/glpi/config", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+            summary="Modifier les correspondances et l'activation du connecteur GLPI, apres validation",
+            description=("Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent ; l'adresse "
+                         "du serveur et la verification du certificat (422 s'ils sont envoyes) restent a l'ecran."),
+            responses=_erreurs({403: ACTION_EXPLOITATION, 409: "Reglage refuse (entite inconnue, type en double...)",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("connecteurs_action"))
+def reglages_glpi_v1(request: Request, data: ReglagesGlpiIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.GLPI_REGLAGES,
+                            data.model_dump(exclude_unset=True), dry_run)
+
+
+@router.post("/glpi/tester", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Tester la connexion a GLPI, apres validation",
+             description="Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.",
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: "Adresse du serveur non renseignee", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("connecteurs_action"))
+def tester_glpi_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.GLPI_TEST, {}, dry_run)
+
+
+@router.post("/glpi/import/apercu", response_model=ApercuImportGlpiOut,
+             summary="Lire ce que GLPI propose a l'import (lecture, sans confirmation)",
+             description=("Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants techniques, sans nom, identifiant "
+                          "de connexion, e-mail ni matricule. Choisir ensuite les externe_id a importer."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: connecteurs_actions.GLPI_INJOIGNABLE,
+                                 502: connecteurs_actions.GLPI_INJOIGNABLE}),
+             openapi_extra=_droit("connecteurs_action"))
+def apercu_import_glpi_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _apercu_glpi(request, session, auth, "import")
+
+
+@router.post("/glpi/import/appliquer", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Importer depuis GLPI les elements choisis, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. La simulation relit GLPI (comme l'apercu de "
+                          "l'ecran) ; la carte compte les situations. L'import part juste apres le clic ; son bilan va dans "
+                          "l'historique GLPI."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: connecteurs_actions.GLPI_INJOIGNABLE,
+                                 502: connecteurs_actions.GLPI_INJOIGNABLE, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("connecteurs_action"))
+def importer_glpi_v1(request: Request, data: glpi_ui.ImportIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.GLPI_IMPORT, data.model_dump(), dry_run)
+
+
+@router.post("/glpi/export/apercu", response_model=ApercuExportGlpiOut,
+             summary="Lire ce qui serait exporte vers GLPI (lecture, sans confirmation)",
+             description="Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants Kikan, sans nom, e-mail ni matricule.",
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: connecteurs_actions.GLPI_INJOIGNABLE,
+                                 502: connecteurs_actions.GLPI_INJOIGNABLE}),
+             openapi_extra=_droit("connecteurs_action"))
+def apercu_export_glpi_v1(request: Request, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _apercu_glpi(request, session, auth, "export")
+
+
+@router.post("/glpi/export/appliquer", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Exporter vers GLPI les salaries choisis et leur materiel, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Envoie a GLPI exactement ce que l'ecran "
+                          "envoie. L'export part juste apres le clic ; son bilan va dans l'historique GLPI."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: connecteurs_actions.GLPI_INJOIGNABLE,
+                                 502: connecteurs_actions.GLPI_INJOIGNABLE, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("connecteurs_action"))
+def exporter_glpi_v1(request: Request, data: glpi_ui.ExportIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.GLPI_EXPORT, data.model_dump(), dry_run)
+
+
+@router.post("/ldap/test", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Tester la connexion de service a l'annuaire LDAP, apres validation",
+             description="Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.",
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: "Configuration incomplete", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("connecteurs_action"))
+def tester_ldap_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.LDAP_TEST, {}, dry_run)
+
+
+@router.post("/sso/tester-config", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Verifier que Microsoft 365 est joignable avec la configuration, apres validation",
+             description="Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.",
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: "Configuration incomplete", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("connecteurs_action"))
+def tester_sso_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.SSO_TEST, {}, dry_run)

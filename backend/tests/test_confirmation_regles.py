@@ -167,6 +167,10 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/stockage/sync"), ("POST", "/v1/stockage/pieces-jointes/sync"),
                                    ("PUT", "/v1/emails/config"), ("POST", "/v1/emails/test"),
                                    ("POST", "/v1/emails/executer"),
+                                   ("POST", "/v1/import/{kind}"), ("POST", "/v1/import/lots/{lot_id}/annuler"),
+                                   ("PUT", "/v1/glpi/config"), ("POST", "/v1/glpi/tester"),
+                                   ("POST", "/v1/glpi/import/appliquer"), ("POST", "/v1/glpi/export/appliquer"),
+                                   ("POST", "/v1/ldap/test"), ("POST", "/v1/sso/tester-config"),
                                    ("PUT", "/v1/parametres/icone"),
                                    ("DELETE", "/v1/parametres/icone"),
                                    ("PUT", "/v1/parametres/pdf"),
@@ -239,7 +243,9 @@ def test_chaque_operation_a_un_libelle():
                                  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
                                  "stockage_test.tester", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
-                                 "emails_cycle.lancer"}
+                                 "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
+                                 "glpi_reglages.modifier", "glpi_test.tester", "glpi_import.lancer", "glpi_export.lancer",
+                                 "ldap_test.tester", "sso_test.tester"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

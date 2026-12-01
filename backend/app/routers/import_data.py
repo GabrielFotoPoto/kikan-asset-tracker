@@ -538,7 +538,10 @@ async def import_csv(
 
 
 def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str | None, session: Session, account: Account,
-              scope: Scope) -> dict:
+              scope: Scope, *, acteur: str | None = None, confirme_par: str | None = None, commit: bool = True) -> dict:
+    """Import d'un fichier : ecran et /v1. commit=False (clic d'une confirmation /v1) : rien n'est valide ici, la
+    confirmation valide ou annule son point de sauvegarde. acteur : jeton /v1, confirme_par : la personne qui a clique."""
+    acteur = acteur or account.username
     digest = hashlib.sha256(raw).hexdigest()
     if attendu and attendu != digest:
         raise HTTPException(409, "Le fichier a changé depuis la simulation : relancez la simulation.")
@@ -585,19 +588,26 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
     if dry_run:
         session.rollback()
     elif strict and rep.errors_total:
-        session.rollback()
-        audit(account.username, "import_refuse", target=kind,
+        if commit:
+            session.rollback()
+        audit(acteur, "import_refuse", target=kind, confirme_par=confirme_par,
               detail=f"lignes={rep.total} erreurs={rep.errors_total} sha256={digest[:12]}")
         raise HTTPException(409, f"Import refusé : {rep.errors_total} ligne(s) en erreur. "
                                  "Corrigez le fichier puis relancez la simulation.")
     else:
         lot = import_undo.record(session, kind, account.username, digest, tracker, statuts)
-        session.commit()
+        if commit:
+            session.commit()
+        else:
+            session.flush()
         if lot is not None:
             rep.extra["lot_id"] = lot.id
-    audit(account.username, "import_simulation" if dry_run else "import_reel", target=kind,
-          detail=f"lignes={rep.total} creees={rep.imported} ignorees={rep.skipped} "
-                 f"erreurs={rep.errors_total} sha256={digest[:12]}")
+    detail = (f"lignes={rep.total} creees={rep.imported} ignorees={rep.skipped} "
+              f"erreurs={rep.errors_total} sha256={digest[:12]}")
+    if commit:
+        audit(acteur, "import_simulation" if dry_run else "import_reel", target=kind, confirme_par=confirme_par, detail=detail)
+    else:   # clic /v1 : la confirmation compare encore le resultat ; la trace ne part qu'une fois l'import valide
+        rep.extra["trace"] = ("import_reel", kind, detail)
     return rep.dict()
 
 

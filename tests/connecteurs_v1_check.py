@@ -233,11 +233,20 @@ def verifier_refus_et_absence_d_effet(ids, globale):
     statut, _ = appel("GET", "/v1/glpi/config", **globale)
     verifier("lecture GLPI immediate malgre une adresse qui ne se resout pas (aucune resolution)",
              statut == 200 and time.monotonic() - debut < 3)
-    for methode, chemin in (("PUT", "/v1/glpi/config"), ("POST", "/v1/glpi/tester"), ("POST", "/v1/glpi/import/apercu"),
-                            ("PUT", "/v1/ldap/etat"), ("POST", "/v1/ldap/test"), ("POST", "/v1/import/applications"),
-                            ("POST", f"/v1/import/lots/{ids['lot']}/annuler"), ("POST", "/v1/sso/activer")):
+    # Les actions existent depuis le lot 1g partie 2, sous confirmation prouvee : un jeton qui n'a que les droits de lecture
+    # est refuse (403, jamais 2xx), corps valide compris ; les chemins sans action restent inexistants (404 ou 405).
+    for methode, chemin, corps in (("PUT", "/v1/glpi/config", {}), ("POST", "/v1/glpi/tester", {}),
+                                   ("POST", "/v1/glpi/import/apercu", {}), ("POST", "/v1/ldap/test", {}),
+                                   ("POST", "/v1/import/applications", {"fichier": "eA=="}),
+                                   ("POST", f"/v1/import/lots/{ids['lot']}/annuler", {})):
+        statut, _ = appel(methode, chemin, corps, **globale)
+        verifier(f"les droits de lecture ne permettent aucune action : {methode} {chemin} -> 403 (recu {statut})", statut == 403)
+    for methode, chemin in (("PUT", "/v1/ldap/etat"), ("POST", "/v1/sso/activer")):
         statut, _ = appel(methode, chemin, {}, **globale)
-        verifier(f"aucune action ni ecriture par ce lot : {methode} {chemin} -> {statut}", statut in (404, 405))
+        verifier(f"aucune action LDAP ni SSO par l'API : {methode} {chemin} -> {statut}", statut in (404, 405))
+    with Session(engine) as session:
+        lot = session.get(ImportLot, ids["lot"])
+        verifier("refus des actions : l'import reste actif", lot is not None and lot.statut == "actif")
 
 
 def verifier_simulation_import_non_vide(ids, globale):

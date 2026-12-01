@@ -78,6 +78,14 @@ const BOUTONS = {
   "emails_reglages.modifier": "Valider et modifier les rappels",
   "emails_test.envoyer": "Valider et m'envoyer un e-mail de test",
   "emails_cycle.lancer": "Valider et lancer l'envoi des e-mails",
+  "import_fichier.importer": "Valider et importer le fichier",
+  "import_annulation.annuler": "Valider et annuler l'import",
+  "glpi_reglages.modifier": "Valider et modifier le connecteur GLPI",
+  "glpi_test.tester": "Valider et tester la connexion à GLPI",
+  "glpi_import.lancer": "Valider et importer depuis GLPI",
+  "glpi_export.lancer": "Valider et exporter vers GLPI",
+  "ldap_test.tester": "Valider et tester l'annuaire LDAP",
+  "sso_test.tester": "Valider et tester la configuration Microsoft 365",
 };
 
 export function libelleBouton(operation) {
@@ -194,6 +202,7 @@ export function empreinteLisible(hex) {
   return String(hex || "").replace(/(.{4})(?=.)/g, "$1 ");
 }
 
+const GENRES_CONNECTEURS = new Set(["glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test"]);
 const GENRES_EXPLOITATION = new Set(["stockage_test", "stockage_pj_test", "stockage_sync", "stockage_pj_sync",
   "emails_reglages", "emails_test", "emails_cycle"]);
 const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
@@ -215,7 +224,8 @@ export function lienReference(operation, reference) {
   if (operation === "echeances.reporter") return { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" };
   const genre = String(operation || "").split(".")[0];
   if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: "Ouvrir le ticket" };
-  if (GENRES_EXPLOITATION.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
+  if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
+  if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: "Ouvrir la page Import" };
   if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
 }
@@ -233,7 +243,9 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   ticket_securite_niveau: "Sécurité du ticket", ticket_securite_dossier: "Dossier de sécurité du ticket",
   stockage_test: "Stockage", stockage_pj_test: "Stockage des pièces jointes", stockage_sync: "Stockage",
   stockage_pj_sync: "Stockage des pièces jointes", emails_reglages: "Rappels par e-mail", emails_test: "E-mail de test",
-  emails_cycle: "Envoi des e-mails" };
+  emails_cycle: "Envoi des e-mails", import_fichier: "Import", import_annulation: "Import", glpi_reglages: "Connecteur GLPI",
+  glpi_test: "Connecteur GLPI", glpi_import: "Import GLPI", glpi_export: "Export GLPI", ldap_test: "Annuaire LDAP",
+  sso_test: "Microsoft 365" };
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
@@ -255,7 +267,15 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "stockage_pj_sync.lancer": "Dépôt des pièces jointes lancé",
   "emails_reglages.modifier": "Réglages des rappels modifiés",
   "emails_test.envoyer": "E-mail de test envoyé à l'adresse de votre compte",
-  "emails_cycle.lancer": "Envoi des e-mails lancé" };
+  "emails_cycle.lancer": "Envoi des e-mails lancé",
+  "import_fichier.importer": "Fichier importé",
+  "import_annulation.annuler": "Import annulé",
+  "glpi_reglages.modifier": "Réglages du connecteur GLPI modifiés",
+  "glpi_test.tester": "Connexion à GLPI réussie",
+  "glpi_import.lancer": "Import depuis GLPI lancé",
+  "glpi_export.lancer": "Export vers GLPI lancé",
+  "ldap_test.tester": "Connexion à l'annuaire LDAP réussie",
+  "sso_test.tester": "Configuration Microsoft 365 joignable" };
 
 export function texteRecu(operation, resultat, reference) {
   // Actions d'exploitation : aucun element cree, donc aucune reference Kikan a citer (le serveur renvoie 0).
