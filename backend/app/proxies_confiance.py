@@ -73,13 +73,21 @@ class ProxiesDeConfiance:
         self._verrou = threading.Lock()
         self._en_cours: threading.Event | None = None
 
-    def _rafraichir(self) -> threading.Event:
-        """Lance la resolution des noms dans un fil a part, sauf si une est deja en cours ; rend l'evenement de sa fin."""
+    def _rafraichir(self) -> threading.Event | None:
+        """Lance la resolution des noms dans un fil a part, sauf si une est deja en cours ; rend l'evenement de sa fin,
+        ou None si aucun fil ne peut etre lance (rien ne reste bloque : la requete suivante retente)."""
         with self._verrou:
-            if self._en_cours is None:
-                self._en_cours = threading.Event()
-                threading.Thread(target=self._resoudre_noms, args=(self._en_cours,), daemon=True).start()
-            return self._en_cours
+            if self._en_cours is not None:
+                return self._en_cours
+            fin = self._en_cours = threading.Event()
+        # Fil lance hors du verrou : la resolution le reprend a sa fin, meme si elle s'execute tout de suite.
+        try:
+            threading.Thread(target=self._resoudre_noms, args=(fin,), daemon=True).start()
+        except RuntimeError:
+            with self._verrou:
+                self._en_cours = None
+            return None
+        return fin
 
     def _resoudre_noms(self, fin: threading.Event) -> None:
         try:
@@ -97,8 +105,9 @@ class ProxiesDeConfiance:
         adresses, instant = self._resolution
         if time.monotonic() - instant < (RESOLUTION_SEC if ip in adresses else NOUVEL_ESSAI_SEC):
             return ip in adresses
-        if not self._rafraichir().wait(ATTENTE_MAX_SEC):
-            return False   # DNS trop lent : la requete n'attend pas davantage et personne n'est cru
+        fin = self._rafraichir()
+        if fin is None or not fin.wait(ATTENTE_MAX_SEC):
+            return False   # DNS trop lent (ou aucun fil disponible) : la requete n'attend pas davantage, personne n'est cru
         return ip in self._resolution[0]
 
     def contient(self, pair: str) -> bool:

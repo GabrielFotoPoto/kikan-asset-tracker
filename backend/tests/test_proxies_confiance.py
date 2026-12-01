@@ -103,6 +103,21 @@ def test_resolveur_en_erreur_ne_fait_confiance_a_personne():
     assert not pc.analyser("", resolveur=casse).contient("172.18.0.5")
 
 
+def test_fil_impossible_a_lancer_ne_bloque_rien(monkeypatch):
+    class SansFil:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    p = pc.analyser("", resolveur=web_seul)
+    monkeypatch.setattr(pc.threading, "Thread", SansFil)
+    assert not p.contient("172.18.0.5")                  # echec sur, sans attendre
+    monkeypatch.undo()
+    assert p.contient("172.18.0.5")                      # aucune resolution restee "en cours" : reprise normale
+
+
 def test_dns_lent_ne_bloque_pas_et_ne_fait_confiance_a_personne():
     libere = threading.Event()
     appels = []
