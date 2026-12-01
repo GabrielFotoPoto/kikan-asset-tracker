@@ -5,6 +5,8 @@
 > **Objet du document** : Ce registre recense l'ensemble des traitements de données à caractère personnel mis en œuvre au sein de l'application **Kikan** (*suivi du parc informatique, remise/échange/restitution de matériel signés sur tablette, gestion des accès applicatifs et conformité ISO 27001*), conformément à l'article 30 du Règlement (UE) 2016/679 (RGPD), en s'inspirant des rubriques du modèle de registre de la CNIL.
 >
 > **Note d'adaptation** : Les mentions entre crochets `[À compléter par l'organisation]` doivent être renseignées par le responsable de traitement ou le DPO de l'entité qui déploie Kikan.
+>
+> **Mise à jour API `/v1` (contrat `1.20.0`)** : fiche **T-06** ajoutée (jetons d'outil et d'assistant, délégations, confirmations, lectures du journal, des revues, du rapport par matricule, du RGPD et de l'exploitation) ; compléments dans T-03, T-04 et les sections 4, 5 et 6. Les mentions **`[À valider par l'utilisateur]`** désignent les choix proposés par Kikan que l'organisation qui le déploie (responsable de traitement) doit confirmer avec son DPO. Ce registre est un **modèle** : il ne contient aucune donnée d'une organisation réelle.
 
 ---
 
@@ -34,6 +36,7 @@
 | **T-03** | Gestion des droits d'accès applicatifs et campagnes de revue périodique | Tenir le registre des habilitations applicatives par salarié et conduire les revues périodiques de conformité | Intérêt légitime (Art. 6.1.f) - Sécurité du SI et contrôle des accès | A.5.15, A.5.18 |
 | **T-04** | Gestion des comptes d'accès à Kikan, authentification et journalisation d'audit | Contrôler l'accès à l'application Kikan (SSO / comptes locaux), cloisonner les droits par entité et tracer les opérations sensibles | Intérêt légitime (Art. 6.1.f) - Sécurité et traçabilité du traitement (Art. 32 RGPD) | A.5.16, A.8.5, A.8.15 |
 | **T-05** | Tickets d'assistance, portail salarié et documentation des violations de données (art. 33.5) | Assurer le support informatique interne via le portail salarié ou l'API `/v1`, suivre les incidents de sécurité et documenter les violations de données personnelles | Intérêt légitime (Art. 6.1.f) pour le support ; Obligation légale (Art. 6.1.c + Art. 33.5) pour les violations de données | A.5.24, A.5.25, A.5.26, A.5.28 |
+| **T-06** | Accès par l'API `/v1` (jetons d'outil et d'assistant) et lectures de contrôle | Alimenter et lire Kikan depuis des systèmes de l'organisation ou un assistant conversationnel agissant pour une personne connectée ; lire le journal, les revues, le rapport de revue par matricule, l'état RGPD et l'exploitation | Intérêt légitime (Art. 6.1.f) et sécurité du traitement (Art. 32) `[À valider par l'utilisateur]` | A.5.15, A.8.2, A.8.15, A.8.16 |
 
 ---
 
@@ -120,6 +123,8 @@
 - **Campagnes de revue (`revue_lignes` et rapport PDF scellé)** :
   - En base pendant la campagne : `user_id`, `matricule`, `entite_id`, `application`, `decision`, `commentaire`, `decide_par`, `decide_le`, `retrait_par`, `retrait_le`.
   - **Minimisation dans le rapport PDF scellé de clôture** : le rapport PDF scellé ne mentionne les salariés **que par leur matricule** (jamais leur nom ni leur prénom), ce qui permet de conserver la preuve d'audit ISO 27001 même après la purge RGPD du salarié.
+  - **Rapport lu par l'API `/v1`** (`GET /v1/revues/{revue_id}/rapport`, voir fiche T-06) : mêmes lignes que le PDF, désignées par **matricule**, sans nom, précision, commentaire ni compte du réviseur, et seulement après vérification de l'empreinte du PDF scellé. Le matricule reste un identifiant indirect : `[À valider par l'utilisateur : maintien du matricule dans le rapport /v1]`.
+  - **Intégrité du rapport** : un PDF scellé altéré n'est plus servi (`409`) ; la détection est tracée et l'informatique reçoit une alerte e-mail sans donnée de salarié (une par revue et par 24 h).
 
 ---
 
@@ -141,6 +146,8 @@
 | **Journal d'audit (`audit_log`)** | `ts` (horodatage UTC), `actor` (identifiant du compte), `action`, `target`, `status` (code HTTP), `ip` (adresse IP), `detail` | **Zéro donnée personnelle de salarié dans le journal** : lors d'une création, modification, suppression en lot ou purge RGPD, seuls l'identifiant technique (`users/{id}`), les noms des colonnes modifiées, des compteurs chiffrés et les empreintes SHA-256 des PDF sont journalisés |
 | **Tentatives sur compte inconnu** | `actor` sous la forme `inconnu:<empreinte_HMAC_12_car>` | Si un utilisateur saisit par erreur un nom, un e-mail tiers ou un mot de passe dans le champ identifiant, **la chaîne saisie n'est jamais enregistrée** : seule une empreinte HMAC irréversible est tracée |
 | **Rappels par e-mail (`reminder_sent`)** | `kind`, `cle`, `destinataire` (e-mail de l'opérateur), `envoye_le` | Les e-mails de rappel RGPD et de revue ne contiennent que des **compteurs**, jamais de noms de salariés |
+| **Traces de l'API `/v1`** | `actor` = `api:<nom du jeton>`, compte délégant et numéro de délégation pour un assistant, `confirme_par` pour une écriture confirmée ; lectures du journal, des revues, du rapport, du RGPD et de l'exploitation (actions `api_*`) | Gabarit de route seulement, aucune donnée de salarié ; le journal lu par l'API (`GET /v1/audit`) ne donne ni adresse IP ni détail (fiche T-06) |
+| **Alerte de rapport de revue altéré** | `revue_rapport_altere` (revue, compte ou jeton, statut `409`), `revue_rapport_altere_alerte` (nombre de destinataires), `revue_rapport_alerte_echec` (type d'erreur) | Ni nom, ni matricule, ni titre, ni adresse ; e-mail aux comptes informatique limité au numéro de revue, à la date et à un lien |
 
 ---
 
@@ -180,6 +187,67 @@
 
 ---
 
+### Fiche T-06 : Accès par l'API `/v1`, jetons d'outil et d'assistant, lectures de contrôle (journal, revues, RGPD, exploitation)
+
+> **Ajoutée pour l'API `/v1` (contrat `1.20.0`, version non publiée après 0.10.0-rc.2).** Les mentions **`[À valider par l'utilisateur]`** désignent les choix que l'organisation qui déploie Kikan (responsable de traitement) doit confirmer ou modifier avec son DPO. Kikan propose ; il ne décide pas de la base légale à votre place.
+
+#### 3.6.1 Finalités et base légale
+- **Finalités** :
+  - Permettre à des **systèmes de l'organisation** (outil de gestion de parc, annuaire, scripts) de lire et d'alimenter Kikan sans saisie manuelle, avec un **jeton d'outil** nominatif, expirable et limité à des droits et à un périmètre d'entités.
+  - Permettre à un **assistant conversationnel** (LLM) d'agir **pour une personne connectée** qui lui confie la conversation : **jeton d'assistant** et **délégation** de 30 minutes au plus. L'assistant n'écrit jamais seul : chaque écriture est une **confirmation** que la personne valide d'un clic dans Kikan.
+  - Donner aux équipes informatique des **lectures de contrôle** :
+    - le journal d'audit (`GET /v1/audit`) ;
+    - les revues d'accès, leurs retraits et leur période (`GET /v1/revues*`) ;
+    - le **rapport d'une revue clôturée vérifié contre l'empreinte du PDF scellé**, lignes désignées par **matricule** (`GET /v1/revues/{revue_id}/rapport`) ;
+    - la conservation et l'état de la purge RGPD, en comptes seulement (`GET /v1/rgpd/*`) ;
+    - l'état d'exploitation : certificat, stockage, sauvegardes, e-mails, version (`GET /v1/parametres/etat`, `/v1/stockage/etat`, `/v1/sauvegardes/etat`, `/v1/emails/*`, `/v1/apropos*`).
+  - Tracer chaque lecture et chaque écriture faite par l'API (imputabilité), et alerter l'informatique si un rapport scellé de revue est trouvé altéré.
+- **Base légale proposée** `[À valider par l'utilisateur]` :
+  - **Intérêt légitime** (Art. 6.1.f RGPD) : automatiser la gestion du parc et des habilitations, et outiller l'équipe informatique sans multiplier les saisies.
+  - **Obligation de sécurité du traitement** (Art. 32 RGPD) pour le journal d'audit, le rapport de revue vérifié, l'alerte d'altération et les lectures d'exploitation.
+  - L'usage d'un **assistant conversationnel** est un choix de l'organisation : `[À valider par l'utilisateur : opportunité, fournisseur du LLM, information des opérateurs concernés, mise à jour de l'AIPD si l'assistant est hébergé hors de l'organisation]`.
+
+#### 3.6.2 Personnes concernées
+- **Salariés** dont les données sont lues ou écrites par l'API, dans les limites des droits du jeton : identité professionnelle, matériel, accès applicatifs, matricule dans le rapport de revue.
+- **Opérateurs Kikan** : créateurs des jetons, personnes qui délèguent une conversation et valident les confirmations. Ils apparaissent dans le journal d'audit.
+
+#### 3.6.3 Catégories de données personnelles traitées
+| Catégorie | Données (tables ou réponses `/v1`) | Mesures de minimisation |
+|---|---|---|
+| **Jetons d'API** (`api_tokens`) | Nom du jeton, préfixe, droits, usage (`outil` ou `assistant`), rôles délégants, portée, date d'expiration, compte créateur (`cree_par`, `cree_par_account_id`) | Jeton stocké uniquement sous forme d'empreinte SHA-256 ; durée de vie 1 à 730 jours (90 par défaut) ; droits sensibles jamais cochés par défaut |
+| **Délégations** (`api_delegations`) | Compte qui délègue, jeton, session (`jti`, version de session), dates de création, d'expiration et de fin | Secret stocké sous forme d'empreinte ; 30 minutes au plus, jamais au-delà de la session ; **supprimées 24 h après expiration** |
+| **Confirmations** (`confirmations`) | Opération, cible (`id_externe`, qui peut être nominatif), contenu normalisé (peut contenir l'identité d'un futur salarié), empreinte, statut, comptes | Contenu **et cible effacés** dès que la confirmation n'est plus en attente (5 minutes au plus) ; ligne **supprimée 24 h après sa création** |
+| **Lectures et écritures `/v1`** (réponses) | Selon le droit : salariés, matériel, accès, tickets, besoins, postes, chartes. Chaque famille a sa liste de champs fermée (`*_regles.py`) | Les champs de chaque réponse sont choisis par le serveur. Pas de texte libre sensible (dossiers sécurité, commentaires des revues), pas de note libre pour les rôles qui ne la voient pas à l'écran |
+| **Journal d'audit lu par l'API** (`GET /v1/audit`, droit `audit_lecture`) | Horodatage, compte ou jeton auteur, action, cible technique, statut | **Sans adresse IP ni détail libre** ; portée globale exigée |
+| **Rapport de revue par matricule** (`GET /v1/revues/{revue_id}/rapport`, droit `revues_rapport_lecture`) | Matricule, application, entité (identifiant), anomalie (libellé fixe), décision, date de décision | **Ni nom, ni précision, ni commentaire, ni compte du réviseur.** Le matricule est un identifiant indirect, gardé parce que le PDF scellé désigne les salariés par matricule : il permet de rapprocher une ligne du PDF. Choix accepté par l'utilisateur du projet (#322, choix (a)) **à condition que ce registre le mentionne** : `[À valider par l'utilisateur pour votre installation]` |
+| **Lectures RGPD** (`GET /v1/rgpd/*`, droit `rgpd_lecture`) | Durées de conservation, comptes de la purge par catégorie, documents à supprimer (statut, moteur, échéance, empreinte) | **Comptes seulement** : jamais la liste nominative des salariés à purger, ni la référence de stockage d'un document (son nom de fichier contient le nom du salarié) |
+| **Lectures d'exploitation** (`/v1/parametres/etat`, `/v1/stockage/etat`, `/v1/sauvegardes/etat`, `/v1/emails/*`, `/v1/apropos*`, droits `exploitation_lecture` et `emails_lecture`) | État technique, réglages des rappels, nombre de destinataires des rappels | **Aucune adresse e-mail**, ni serveur, ni compte SMTP, ni chemin, ni message d'erreur libre, ni version de composant |
+| **Traces de l'API** (`audit_log`) | `actor` = `api:<nom du jeton>` ; pour un assistant, le détail donne le compte délégant et le numéro de délégation ; écriture confirmée : `confirme_par` (compte qui a cliqué) | Gabarit de la route seulement (`PUT /v1/users/{id_externe}`), jamais le chemin réel ni la chaîne de requête ; aucune donnée de salarié |
+| **Alerte de rapport altéré** (`revue_rapport_altere`, `revue_rapport_altere_alerte`, e-mail) | Identifiant de la revue, compte ou jeton qui lisait, date ; e-mail : numéro de revue, date, lien | Aucun nom, matricule ni titre de revue ; une alerte par revue et par 24 h |
+
+#### 3.6.4 Destinataires habilités
+- **Systèmes et assistants porteurs d'un jeton** : seulement les droits cochés sur le jeton et son périmètre d'entités. Un jeton d'assistant n'a que les droits **communs** au jeton et au rôle de la personne qui délègue (table rôle -> droits).
+- **Lectures de contrôle** (journal, rapport de revue, RGPD, exploitation) : réservées au rôle délégant `informatique` (`403` pour `rh` et `lecture`) ; journal, RGPD et exploitation exigent la portée globale.
+- **Revues d'accès et anomalies** (`revues_lecture`, `revues_acces_lecture`) : rôles délégants `informatique`, `rh` et `lecture`, dans leur périmètre, comme à l'écran ; retraits et période (`revues_retraits_lecture`, `revues_periode_lecture`) : `informatique`.
+- **Jeton d'outil sans délégation** (choix (b) de #322, accepté) : il lit ce que ses droits permettent, sans lien à un rôle humain. Seul un compte `informatique` crée un jeton et coche ses droits. `[À valider par l'utilisateur : liste des jetons d'outil autorisés et de leurs droits]`
+- **Fournisseur de l'assistant conversationnel** : il reçoit les réponses de l'API lues pendant la conversation. Voir la section 5.
+
+#### 3.6.5 Durées de conservation
+- **Jetons** : jusqu'à expiration (1 à 730 jours) ou révocation par l'informatique.
+- **Délégations** : 30 minutes au plus, supprimées 24 h après expiration.
+- **Confirmations** : contenu effacé dès la décision (5 minutes au plus), ligne supprimée 24 h après création.
+- **Traces `/v1` et alertes** : selon le journal d'audit (`retention_audit_mois`, section 4).
+- **E-mails d'alerte** : selon la politique de la messagerie de l'organisation `[À compléter par l'organisation]`.
+
+#### 3.6.6 Mesures de sécurité
+- Refus par défaut : chaque route exige un droit précis ; hors périmètre ou inconnu, même `404` sans révéler l'existence.
+- Assistant : aucune écriture sans clic humain (`403 confirmation_requise`), empreinte de l'opération recalculée au clic, droits et périmètre revérifiés au moment du clic.
+- Débit limité par jeton (`429` avec `Retry-After`) ; jetons expirables et révocables ; journal de chaque lecture sensible.
+- Rapport de revue relu et comparé à l'empreinte du PDF scellé à chaque lecture. S'il a été altéré : `409` neutre, trace et alerte e-mail à l'informatique.
+- Contrat versionné (`docs/api/openapi-v1.json`) contrôlé en intégration continue (aucune rupture sans version majeure).
+
+---
+
 ## 4. Durées de conservation et politique de purge RGPD
 
 Kikan intègre un moteur dédié de purge RGPD (page `/rgpd`, module `backend/app/purge.py`), paramétrable sans modification du code.
@@ -193,6 +261,8 @@ Kikan intègre un moteur dédié de purge RGPD (page `/rgpd`, module `backend/ap
 | **Documents PDF scellés** - *SharePoint Online ou DocuWare* | Durée de conservation du salarié sorti | Kikan ne supprime pas directement dans la GED externe : il génère la liste des références échues (`ged_a_supprimer`) à transmettre à l'administrateur de la GED, puis enregistre la confirmation de suppression |
 | **Rapports PDF scellés de revue des accès (`/revues`)** | Durée de conservation probatoire ISO 27001 `[ex. 3 à 5 ans selon politique interne]` | Les lignes individuelles en base (`revue_lignes`) sont supprimées lors de la purge RGPD du salarié ; le rapport PDF scellé de campagne ne contient que des matricules (sans nom ni prénom) |
 | **Journal d'audit (`audit_log`)** : compte opérateur, action, adresse IP, horodatage | `[À définir par votre organisation et son DPO - réglage retention_audit_mois dans la page RGPD : 0 = illimitée par défaut, sinon 6 à 120 mois]`. *Il ne contient aucun nom de salarié : les demandeurs y apparaissent sous un pseudonyme (`dem-<id>`), ce qui reste une donnée personnelle pseudonymisée ; il contient aussi les identifiants des comptes opérateurs et des adresses IP.* | Purge manuelle réservée au rôle `informatique` (`POST /rgpd/purge-audit`, après prévisualisation dans `GET /rgpd/purge-preview` et confirmation) ; trace l'opération (`audit_purge`, compteur et date limite UTC, sans donnée personnelle) dans la même transaction. Si réglé à `0`, conservation sans limite à justifier (preuve et sécurité, ISO 27001 A.8.15). |
+| **Jetons d'API (`api_tokens`)** *(API `/v1`)* | Jusqu'à l'expiration choisie à la création (1 à 730 jours, 90 par défaut) ou la révocation | Révocation immédiate par l'informatique (page *Intégrations*) ; la suppression d'un jeton supprime ses délégations et confirmations `[À valider par l'utilisateur : durée maximale autorisée dans votre organisation]` |
+| **Délégations et confirmations de l'assistant (`api_delegations`, `confirmations`)** | Délégation : 30 minutes au plus ; confirmation : 5 minutes au plus | Contenu et cible d'une confirmation effacés dès la décision ; lignes supprimées automatiquement 24 h après (planificateur toutes les 5 minutes) |
 | **Comptes opérateurs Kikan (`accounts`)** | Tant que l'opérateur est habilité | Désactivation immédiate (`actif = false`, révocation instantanée des sessions via `token_epoch`) au départ ou changement de fonction de l'opérateur |
 | **Jetons révoqués (`revoked_tokens`) et liens de réinitialisation (`password_reset_tokens`)** | Durée de vie du jeton (30 min pour la réinitialisation ; 4 h par défaut pour la session) | Purge automatique des jetons expirés |
 | **Sauvegardes chiffrées (`age`)** | **30 jours** (sauvegardes quotidiennes) + **12 mois** (1ère sauvegarde de chaque mois) par défaut `[À définir par votre organisation et son DPO - réglages KIKAN_BACKUP_KEEP_DAYS et KIKAN_BACKUP_KEEP_MONTHS dans .env]` | Rotation automatique par le service de sauvegarde. *Note : en cas de restauration d'une sauvegarde antérieure à une purge, relancer la purge sur la page `/rgpd`. Les sauvegardes contiennent encore les données purgées jusqu'à leur expiration.* |
@@ -210,7 +280,8 @@ Par conception, Kikan fonctionne en **circuit fermé (*on-premise*)** sans tél�
 | **Hébergeur de l'infrastructure interne** | Hébergement des conteneurs Docker et de la base PostgreSQL | Toutes les données de l'application | `[Interne / France / UE - Aucun transfert hors UE]` |
 | **Serveur de fichiers interne (SMB / WebDAV)** | Stockage des PDF scellés et des sauvegardes chiffrées | PDF scellés (nom, prénom, matériel, signature manuscrite), archives chiffrées `age` | `[Interne / France / UE - Aucun transfert hors UE]` |
 | **GLPI (interne)** *(si activé)* | Import (sur sélection) du matériel et des salariés depuis GLPI, et export vers GLPI des salariés et du matériel créés dans Kikan | Import : nom, prénom, e-mail, matricule, entité, matériel. Export : identifiant de connexion, nom, prénom, matricule, e-mail, matériel et numéro de série | `[Interne - Aucun transfert hors UE]` |
-| **API d'import (`/api/v1`) et imports CSV / Excel** *(si utilisés)* | Chargement de matériel, de salariés ou d'affectations par un système tiers (jeton d'API nominatif, expirable, limité à un périmètre) ou par un fichier importé par l'informatique | Selon le fichier ou le système émetteur : nom, prénom, matricule, e-mail, entité, matériel | `[Système émetteur interne ; fichiers importés à ne pas conserver hors Kikan]` |
+| **API d'intégration (`/v1`) et imports CSV / Excel** *(si utilisés)* | Lecture et alimentation de Kikan par un système de l'organisation (jeton d'outil nominatif, expirable, limité à des droits et à un périmètre) ou par un fichier importé par l'informatique | Selon les droits du jeton ou le fichier : nom, prénom, matricule, e-mail, entité, matériel, accès, tickets | `[Système émetteur interne ; fichiers importés à ne pas conserver hors Kikan]` |
+| **Assistant conversationnel (LLM)** *(si un jeton d'assistant est utilisé)* | Agit pour une personne connectée (fiche T-06) : lit par l'API, propose des écritures que la personne valide dans Kikan | Les réponses de l'API lues pendant la conversation, selon les droits communs au jeton et au rôle (par exemple fiches salariés, matériel, matricules d'un rapport de revue) | `[À compléter par l'organisation et à valider par l'utilisateur : fournisseur, hébergement (interne, UE ou hors UE), contrat de sous-traitance (art. 28), conservation des conversations chez le fournisseur, garanties de transfert hors UE le cas échéant]` |
 | **Relais SMTP** *(si activé)* | Envoi des rappels et du rapport mensuel | E-mail des opérateurs Kikan, compteurs d'alertes | `[Serveur de messagerie de l'organisation]` |
 | **Microsoft Entra ID (Microsoft 365)** *(si SSO ou SharePoint activé)* | Authentification OIDC des opérateurs RH/IT et/ou dépôt des PDF scellés sur SharePoint Online | Identité des comptes opérateurs (`oid`, `upn`, nom, e-mail) ; PDF scellés si moteur SharePoint actif | Hébergement selon la région du tenant Microsoft 365 de l'organisation (clauses contractuelles types / DPA Microsoft) |
 | **DocuWare** *(si activé)* | Archivage GED des PDF scellés | PDF scellés + métadonnées techniques (aucun index nominatif sans configuration explicite) | Selon l'hébergement DocuWare de l'organisation (On-premise ou Cloud UE) |
@@ -228,7 +299,7 @@ Par conception, Kikan fonctionne en **circuit fermé (*on-premise*)** sans tél�
 
 ### 6.2 Intégrité et valeur probante
 - **Scellement PAdES-B / PAdES-B-T** via `pyHanko` : chaque PDF signé (remise, échange, restitution, clôture de revue d'accès) est scellé cryptographiquement.
-- **Contrôle d'intégrité continu** : l'empreinte SHA-256 de chaque PDF est enregistrée en base et recalculée à chaque dépôt et à chaque lecture ; un fichier altéré sur le stockage est immédiatement rejeté et signalé dans le journal d'audit.
+- **Contrôle d'intégrité continu** : l'empreinte SHA-256 de chaque PDF est enregistrée en base et recalculée à chaque dépôt et à chaque lecture ; un fichier altéré sur le stockage est immédiatement rejeté et signalé dans le journal d'audit. Pour le rapport scellé d'une revue d'accès, l'informatique reçoit aussi une alerte e-mail (une par revue et par 24 h, sans donnée de salarié).
 - **Verrous transactionnels (`SELECT ... FOR UPDATE`)** : protection contre les accès concurrents et doubles soumissions lors des remises, échanges, restitutions, constats de non-restitution, clôtures de départ, opérations en lot et purges.
 
 ### 6.3 Minimisation et protection de la vie privée dès la conception (*Privacy by Design*)
