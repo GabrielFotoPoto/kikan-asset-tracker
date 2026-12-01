@@ -35,6 +35,7 @@ from sqlmodel import Session, select
 from . import appsettings, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
+from .docname import fuseau, heure_locale
 from .mailer import MailConfig, MailError
 from .models import (Account, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus,
                      ReminderSent, Role, User)
@@ -336,7 +337,15 @@ def digests(session: Session, cfg: MailConfig, now: datetime) -> list[Digest]:
     return result
 
 
+def debut_mois_local(maintenant: datetime) -> datetime:
+    """Debut du mois de l'organisation (fuseau KIKAN_TIMEZONE, Europe/Paris par defaut), en heure UTC naive comme le
+    stockage : le rapport mensuel coupe les mois comme les statistiques des tickets (routers/stats.py), pas a minuit UTC."""
+    debut = heure_locale(maintenant).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return debut.replace(tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str, str, list]:
+    """Rapport mensuel ; now : heure UTC naive (celle du conteneur, comme le stockage)."""
     import statistics
     from . import tickets as tickets_svc
     from .models import Ticket
@@ -346,7 +355,7 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
     by_status: dict[str, int] = {}
     for a in assets:
         by_status[a.statut.value] = by_status.get(a.statut.value, 0) + 1
-    month_start = datetime(now.year, now.month, 1)
+    month_start = debut_mois_local(now)
     remises = len(session.exec(select(Assignment).where(Assignment.date_remise >= month_start)).all())
     restitutions = len(session.exec(select(Assignment).where(Assignment.date_restitution >= month_start)).all())
     held = _holdings(session)
@@ -364,7 +373,8 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
         if (sec := tickets_svc.calculer_mttr_sec(t)) is not None
     ]
     tkt_mttr_med = "%.1f h" % statistics.median(tkt_mttr) if tkt_mttr else "-"
-    mois = "%02d/%d" % (now.month, now.year)
+    mois_local = heure_locale(now)
+    mois = "%02d/%d" % (mois_local.month, mois_local.year)
     body = ("Bonjour,\n\nRapport mensuel Kikan (%s) :\n\n"
             "- Parc : %d matériel(s) (en stock : %d, affectés : %d, rendus : %d, non restitués : %d, réformés : %d)\n"
             "- Remises ce mois : %d\n- Restitutions ce mois : %d\n"
