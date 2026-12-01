@@ -427,6 +427,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **Non vérifié** : lecteurs d'écran réels (NVDA, VoiceOver) ; zoom à 200 et 400 % ; Firefox et Safari ; connexion réelle à GLPI, SMTP, LDAP ou Microsoft 365 depuis les réglages (seulement avec les réponses simulées des parcours).
 
 ### Documentation
+- **Audit de code de décembre 2026** (`docs/audit/2026-12-audit-code.md`) : onze pistes de sécurité reprises une à une (injection SQL, XSS, courses, téléversements, CORS, jetons de session, `/v1`, IDOR, SSRF, authentification, divers), avec verdict, gravité et défauts de gravité faible. Aucun traitement de données.
 - **Guide administrateur pour brancher un assistant IA local (`docs/GUIDE-ASSISTANT-IA.md`, liens dans `README.md` et `docs/API.md`)** : guide en français clair destiné au rôle `informatique` (périmètre et garde-fous de l'assistant, différences jeton outil / assistant, mode strict et durée maximale de 365 jours, création pas à pas et tableau des familles de droits, cycle simulation / carte / clic, `409 situation_modifiee`, signalement « Je n'ai pas demandé cette action », journal d'audit et alerte d'altération d'un PDF scellé de revue, RGPD fiche T-06 et hébergement local sans transfert hors UE, dépannage `403`/`404`/`422`/`429`, liste des captures à régénérer dans une PR Playwright séparée). Aucune modification de code ni de traitement RGPD.
 
 ### Tests
