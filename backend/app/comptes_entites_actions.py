@@ -114,6 +114,27 @@ def _verrouiller(session: Session) -> None:
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
 
 
+def verrouiller_avant_clic(session: Session, genre: str, contenu: dict | None, account: Account) -> None:
+    """Prend les verrous du domaine avant celui de la ligne Confirmation : meme ordre strict (4_100_831 -> ApiToken ->
+    Account par identifiants croissants -> Confirmation) que l'ecran et _fin_automatique_des_delegations."""
+    _verrouiller(session)
+    donnees = contenu or {}
+    if genre == regles.COMPTE_DESACTIVATION:
+        comptes_ui.compte_verrouille(session, int(donnees.get("account_id") or 0), acteur_id=account.id)
+        return
+    comptes_ids = {account.id}
+    if genre == regles.JETON_REVOCATION:
+        token_id = int(donnees.get("token_id") or 0)
+        if token_id:
+            session.exec(select(ApiToken).where(ApiToken.id == token_id).with_for_update()
+                         .execution_options(populate_existing=True)).first()
+            for deleg_account_id in session.exec(select(ApiDelegation.account_id).where(
+                    ApiDelegation.token_id == token_id, ApiDelegation.terminee_le.is_(None))).all():
+                comptes_ids.add(deleg_account_id)
+    session.exec(select(Account).where(Account.id.in_(comptes_ids)).order_by(Account.id).with_for_update()
+                 .execution_options(populate_existing=True)).all()
+
+
 # Revocation d'un jeton (definitive)
 
 def _jeton_vise(session: Session, item: dict, appelant_id: int | None, *, verrou: bool = False) -> ApiToken:
@@ -156,8 +177,9 @@ def _revoquer(session, contenu, account, token, acteur, etat_attendu) -> dict:
 
 def _compte_vise(session: Session, item: dict, delegant: Account | None, *, verrou: bool = False) -> Account:
     account_id = int(item.get("account_id") or 0)
+    acteur_id = delegant.id if delegant else None
     # Au clic, meme verrou et meme ordre que l'ecran Comptes : le controle du dernier compte informatique tient.
-    cible = comptes_ui.compte_verrouille(session, account_id) if verrou else session.get(Account, account_id)
+    cible = comptes_ui.compte_verrouille(session, account_id, acteur_id=acteur_id) if verrou else session.get(Account, account_id)
     if cible is None:
         raise arrivees.Refus(404, "Compte introuvable")
     if getattr(cible.role, "value", cible.role) not in regles.ROLES_DESACTIVABLES:

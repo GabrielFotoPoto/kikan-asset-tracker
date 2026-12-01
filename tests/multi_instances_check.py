@@ -22,8 +22,8 @@ Lance en parallele une requete HTTP vers chaque instance pour verifier :
 1. deux depots vers le stockage (PR #332) : un seul depot reel, l'autre recoit 409 neutre ;
 2. deux synchronisations GLPI avec le faux GLPI existant (PR #334) : une seule reelle (export et import) ;
 3. deux lancements de revue (PR #338) : une seule revue creee avec sa trace (ecran+ecran et ecran+/v1) ;
-4. deux desactivations simultanees des deux derniers comptes informatique (PR #340) : il en reste toujours un actif ;
-   le cas ecran + /v1 (interblocage connu, voir verifier_defaut_connu_ecran_et_v1) est annonce XFAIL s'il renvoie un 500 ;
+4. deux desactivations simultanees des deux derniers comptes informatique (PR #340) : un 200 et un 409 neutre, un seul
+   compte actif restant et zero interblocage SQL (ecran+ecran, /v1+/v1 et les variantes deterministes ecran+/v1) ;
 5. aucun verrou consultatif ne reste dans pg_locks a la fin.
 
 Reutilise sans dupliquer les aides et faux services de depot_verrou_check, glpi_verrou_check,
@@ -55,7 +55,7 @@ import comptes_reductions_v1_check as cr_check  # noqa: E402
 import depot_verrou_check as dv_check  # noqa: E402
 import glpi_verrou_check as gv_check  # noqa: E402
 import revue_lancement_unique_check as rlu_check  # noqa: E402
-from app import depot_verrou, filestore  # noqa: E402
+from app import comptes_entites_actions, confirmations as conf_svc, depot_verrou, filestore  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (Account, Assignment, Entite, ExternalLink, IntegrationRun, Role, Signature, User)  # noqa: E402
 from app.routers import auth as comptes_ui  # noqa: E402
@@ -433,39 +433,100 @@ def _restaurer_comptes_it(ids):
         session.commit()
 
 
-def _attendre_deux_attentes_de_verrou(delai=5.0):
-    """Rend la main quand deux sessions attendent un verrou (les deux requetes sont donc bien en concurrence), ou au delai."""
-    fin = time.monotonic() + delai
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        while time.monotonic() < fin:
-            attentes = conn.execute(text(
-                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
-                "AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'")).scalar()
-            if attentes >= 2:
+def _nb_deadlocks():
+    """Compteur PostgreSQL cumulatif des interblocages detectes sur la base courante."""
+    with depot_verrou._engine_verrou.connect() as conn:
+        return int(conn.execute(
+            text("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
+        ).scalar() or 0)
+
+
+def _attendre_attentes_pg_locks(minimum, delai_max=DELAI_SECOURS):
+    """Attend dans pg_locks qu'au moins `minimum` verrous soient en attente (granted = false), sans pause fixe."""
+    echeance = time.monotonic() + delai_max
+    with depot_verrou._engine_verrou.connect() as conn:
+        while time.monotonic() < echeance:
+            en_attente = int(conn.execute(text("SELECT count(*) FROM pg_locks WHERE NOT granted")).scalar() or 0)
+            if en_attente >= minimum:
                 return True
-            time.sleep(0.02)
+            time.sleep(0.01)
     return False
 
 
-def _retenir_compte_superieur(id_haut, appel_1, appel_2):
-    """Tient FOR UPDATE sur max(id_a, id_b) jusqu'a ce que les deux requetes attendent un verrou (pas de pause fixe), pour
-    qu'elles entrent en concurrence sur auth.compte_verrouille avant de verifier _other_admin_exists."""
+def _retenir_verrous_temoins(id_haut, appel_1, appel_2, *, retenir_verrou_4100831=False):
+    """Tient Account(id_haut) FOR UPDATE (et en option 4_100_831) jusqu'a ce que les deux requetes concurrentes soient
+    effectivement bloquees dans pg_locks, puis relache simultanement pour provoquer un croisement deterministe."""
     pret = threading.Event()
+    go = threading.Event()
 
     def retenir():
         with Session(engine) as s:
+            if retenir_verrou_4100831:
+                s.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": comptes_entites_actions.VERROU})
             s.exec(select(Account.id).where(Account.id == id_haut).with_for_update()).one()
             pret.set()
-            _attendre_deux_attentes_de_verrou()
+            go.wait(timeout=5)
+            _attendre_attentes_pg_locks(2)
             s.rollback()
 
     fil_verrou = threading.Thread(target=retenir, daemon=True)
     fil_verrou.start()
     pret.wait(timeout=5)
     try:
-        return parallele(appel_1, appel_2)
+        r1 = [None]
+        r2 = [None]
+        barriere = threading.Barrier(3)
+
+        def f1():
+            barriere.wait(timeout=10)
+            r1[0] = appel_1()
+
+        def f2():
+            barriere.wait(timeout=10)
+            r2[0] = appel_2()
+
+        t1 = threading.Thread(target=f1, daemon=True)
+        t2 = threading.Thread(target=f2, daemon=True)
+        t1.start()
+        t2.start()
+        barriere.wait(timeout=10)
+        go.set()
+        t1.join(timeout=30)
+        t2.join(timeout=30)
+        return r1[0], r2[0]
     finally:
+        go.set()
         fil_verrou.join(timeout=10)
+
+
+def _preparer_paire_confirmations_desactivation(id_a, id_b, id_tok, tok_secret):
+    """Reconnecte A et B, ouvre leurs delegations et simule la desactivation croisee sur les deux instances."""
+    cookie_a = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_a"), cr_check.SECRET_TEST)
+    cookie_b = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_b"), cr_check.SECRET_TEST)
+    del_a = cr_check.deleguer(cookie_a, id_tok)
+    del_b = cr_check.deleguer(cookie_b, id_tok)
+    st_sb, sim_b = appel_sur(BASE_1, "POST", f"/v1/comptes/{id_b}/desactiver?dry_run=true",
+                             jeton=tok_secret, delegation=del_a)
+    st_sa, sim_a = appel_sur(BASE_2, "POST", f"/v1/comptes/{id_a}/desactiver?dry_run=true",
+                             jeton=tok_secret, delegation=del_b)
+    assert st_sb == 200 and st_sa == 200, f"Simulations refusees ({st_sb}, {st_sa})"
+    conf_b = sim_b["confirmation"]["id"]
+    conf_a = sim_a["confirmation"]["id"]
+    _, carte_b = appel_sur(BASE_1, "GET", "/confirmations/" + conf_b, cookie=cookie_a)
+    _, carte_a = appel_sur(BASE_2, "GET", "/confirmations/" + conf_a, cookie=cookie_b)
+    return cookie_a, cookie_b, conf_b, carte_b, conf_a, carte_a
+
+
+def _message_409_neutre(corps):
+    """Un 409 doit porter un message metier neutre, jamais de trace SQL ni d'identifiant technique interne."""
+    if not isinstance(corps, dict) or not isinstance(corps.get("detail"), str):
+        return False
+    detail = corps["detail"]
+    attendus = set(conf_svc.MESSAGES.values()) | {
+        comptes_ui.DERNIER_INFORMATIQUE,
+        "Cette demande ne peut plus aboutir : votre session a chang\u00e9",
+    }
+    return detail in attendus and "deadlock" not in detail.lower() and "select " not in detail.lower()
 
 
 def verifier_deux_derniers_informatique(admin):
@@ -475,15 +536,19 @@ def verifier_deux_derniers_informatique(admin):
         cookie_b = cr_check.compte(admin, "informatique", ids["a"], "_mi_b")
         id_a = cr_check.id_compte(cr_check.nom_compte("informatique", "_mi_a"))
         id_b = cr_check.id_compte(cr_check.nom_compte("informatique", "_mi_b"))
+        id_tok, tok_secret = cr_check.identifiants(admin, ids["a"], "mi_assistant", cr_check.DROITS,
+                                                   roles=("informatique",))
 
         # 4a. Ecran sur api + ecran sur api2 : A desactive B pendant que B desactive A
         retires = _isoler_deux_derniers_it(id_a, id_b)
         try:
-            r1, r2 = _retenir_compte_superieur(
+            dl_avant = _nb_deadlocks()
+            r1, r2 = _retenir_verrous_temoins(
                 max(id_a, id_b),
                 lambda: appel_sur(BASE_1, "PUT", f"/auth/accounts/{id_b}", {"actif": False}, cookie=cookie_a),
                 lambda: appel_sur(BASE_2, "PUT", f"/auth/accounts/{id_a}", {"actif": False}, cookie=cookie_b),
             )
+            dl_apres = _nb_deadlocks()
             reponses = sorted([r1, r2], key=lambda r: r[0])
             gagnant, perdant = reponses[0], reponses[1]
             actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
@@ -491,93 +556,156 @@ def verifier_deux_derniers_informatique(admin):
                      gagnant[0] == 200 and perdant[0] == 409 and isinstance(perdant[1], dict)
                      and perdant[1].get("detail") == comptes_ui.DERNIER_INFORMATIQUE,
                      f"r1={r1} r2={r2}")
-            verifier("comptes informatique ecran+ecran multi-instances : il reste exactement un compte informatique actif",
-                     actifs_restants == 1, f"actifs={actifs_restants}")
+            verifier("comptes informatique ecran+ecran multi-instances : un actif restant et zero interblocage SQL",
+                     actifs_restants == 1 and dl_apres == dl_avant,
+                     f"actifs={actifs_restants} deadlocks={dl_apres - dl_avant}")
         finally:
             _restaurer_comptes_it(retires + [id_a, id_b])
 
-        # 4b. Clic /v1 sur api + clic /v1 sur api2 (et/ou ecran + clic /v1) : A valide la desactivation de B pendant
-        # que B valide la desactivation de A
-        cookie_a = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_a"), cr_check.SECRET_TEST)
-        cookie_b = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_b"), cr_check.SECRET_TEST)
-        id_tok, tok_secret = cr_check.identifiants(admin, ids["a"], "mi_assistant", cr_check.DROITS,
-                                                   roles=("informatique",))
-        del_a = cr_check.deleguer(cookie_a, id_tok)
-        del_b = cr_check.deleguer(cookie_b, id_tok)
-        st_sb, sim_b = appel_sur(BASE_1, "POST", f"/v1/comptes/{id_b}/desactiver?dry_run=true",
-                                 jeton=tok_secret, delegation=del_a)
-        st_sa, sim_a = appel_sur(BASE_2, "POST", f"/v1/comptes/{id_a}/desactiver?dry_run=true",
-                                 jeton=tok_secret, delegation=del_b)
-        assert st_sb == 200 and st_sa == 200, f"Simulations refusees ({st_sb}, {st_sa})"
-        conf_b = sim_b["confirmation"]["id"]
-        conf_a = sim_a["confirmation"]["id"]
-        _, carte_b = appel_sur(BASE_1, "GET", "/confirmations/" + conf_b, cookie=cookie_a)
-        _, carte_a = appel_sur(BASE_2, "GET", "/confirmations/" + conf_a, cookie=cookie_b)
-
+        # 4b. Variante deterministe 1 (/v1 + /v1) : A valide la desactivation de B sur api pendant que B valide celle de A sur api2
+        cookie_a, cookie_b, conf_b, carte_b, conf_a, carte_a = _preparer_paire_confirmations_desactivation(
+            id_a, id_b, id_tok, tok_secret
+        )
         retires = _isoler_deux_derniers_it(id_a, id_b)
         try:
-            # DEFAUT CONNU (correctif dans une PR separee) : confirmations.valider verrouille Confirmation puis 4_100_831 et
-            # les comptes, alors que _fin_automatique_des_delegations (desactivation du compte) verrouille les comptes puis
-            # les Confirmation en attente. Ce scenario provoque cet interblocage PostgreSQL a chaque passage (~1 s,
-            # deadlock_timeout) ; la victime est absorbee par le point de sauvegarde de confirmations._executer et devient un
-            # 409 : le resultat attendu ici (un 200, un 409) est donc deja le bon, avec ou sans le correctif.
-            r1, r2 = _retenir_compte_superieur(
+            dl_avant = _nb_deadlocks()
+            r1, r2 = _retenir_verrous_temoins(
                 max(id_a, id_b),
                 lambda: appel_sur(BASE_1, "POST", f"/confirmations/{conf_b}/valider",
                                   {"empreinte": carte_b["empreinte"]}, cookie=cookie_a),
                 lambda: appel_sur(BASE_2, "POST", f"/confirmations/{conf_a}/valider",
                                   {"empreinte": carte_a["empreinte"]}, cookie=cookie_b),
             )
+            dl_apres = _nb_deadlocks()
             actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
             reponses = sorted([r1, r2], key=lambda r: r[0])
-            verifier("comptes informatique /v1+/v1 multi-instances : un 200 et un 409 sans erreur 500",
-                     reponses[0][0] == 200 and reponses[1][0] == 409,
+            verifier("comptes informatique /v1+/v1 multi-instances : un 200 et un 409 neutre sans erreur 500",
+                     reponses[0][0] == 200 and reponses[1][0] == 409 and _message_409_neutre(reponses[1][1]),
                      f"r1={r1} r2={r2}")
+            verifier("comptes informatique /v1+/v1 multi-instances : zero interblocage SQL (pg_stat_database.deadlocks)",
+                     dl_apres == dl_avant, f"deadlocks_delta={dl_apres - dl_avant} r1={r1} r2={r2}")
             verifier("comptes informatique /v1+/v1 multi-instances : il reste exactement un compte informatique actif",
                      actifs_restants == 1, f"actifs={actifs_restants} r1={r1} r2={r2}")
         finally:
             _restaurer_comptes_it(retires + [id_a, id_b])
 
-        verifier_defaut_connu_ecran_et_v1(admin, ids, id_a, id_b, id_tok, tok_secret)
+        # 4c. Variante deterministe 2a (ecran + /v1, A desactive B a l'ecran pendant que B valide la desactivation de A en /v1)
+        cookie_a, cookie_b, _, _, conf_a, carte_a = _preparer_paire_confirmations_desactivation(
+            id_a, id_b, id_tok, tok_secret
+        )
+        retires = _isoler_deux_derniers_it(id_a, id_b)
+        try:
+            dl_avant = _nb_deadlocks()
+            r_ecran, r_valider = _retenir_verrous_temoins(
+                max(id_a, id_b),
+                lambda: appel_sur(BASE_1, "PUT", f"/auth/accounts/{id_b}", {"actif": False}, cookie=cookie_a),
+                lambda: appel_sur(BASE_2, "POST", f"/confirmations/{conf_a}/valider",
+                                  {"empreinte": carte_a["empreinte"]}, cookie=cookie_b),
+            )
+            dl_apres = _nb_deadlocks()
+            actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
+            reponses = sorted([r_ecran, r_valider], key=lambda r: r[0])
+            verifier("comptes informatique ecran+/v1 multi-instances : un 200 et un 409 neutre sans erreur 500",
+                     reponses[0][0] == 200 and reponses[1][0] == 409 and _message_409_neutre(reponses[1][1]),
+                     f"ecran={r_ecran} valider={r_valider}")
+            verifier("comptes informatique ecran+/v1 multi-instances : zero interblocage SQL et un actif restant",
+                     dl_apres == dl_avant and actifs_restants == 1,
+                     f"deadlocks_delta={dl_apres - dl_avant} actifs={actifs_restants} ecran={r_ecran} valider={r_valider}")
+        finally:
+            _restaurer_comptes_it(retires + [id_a, id_b])
+
+        # 4d. Variante deterministe 2b (ecran + /v1, /v1 tient Account(min) pendant que l'ecran arrive sur PUT /auth/accounts)
+        cookie_a, cookie_b, conf_b, carte_b, _, _ = _preparer_paire_confirmations_desactivation(
+            id_a, id_b, id_tok, tok_secret
+        )
+        retires = _isoler_deux_derniers_it(id_a, id_b)
+        try:
+            dl_avant = _nb_deadlocks()
+            res_v1, res_ui = [None], [None]
+            with Session(engine) as s_temoin:
+                s_temoin.exec(select(Account.id).where(Account.id == max(id_a, id_b)).with_for_update()).one()
+                fil_v1 = threading.Thread(
+                    target=lambda: res_v1.__setitem__(0, appel_sur(
+                        BASE_2, "POST", f"/confirmations/{conf_b}/valider",
+                        {"empreinte": carte_b["empreinte"]}, cookie=cookie_a
+                    )),
+                    daemon=True,
+                )
+                fil_v1.start()
+                _attendre_attentes_pg_locks(1)
+                fil_ui = threading.Thread(
+                    target=lambda: res_ui.__setitem__(0, appel_sur(
+                        BASE_1, "PUT", f"/auth/accounts/{id_a}", {"actif": False}, cookie=cookie_b
+                    )),
+                    daemon=True,
+                )
+                fil_ui.start()
+                _attendre_attentes_pg_locks(2)
+                s_temoin.rollback()
+            fil_v1.join(timeout=30)
+            fil_ui.join(timeout=30)
+            r_v1, r_ui = res_v1[0], res_ui[0]
+            dl_apres = _nb_deadlocks()
+            actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
+            reponses = sorted([r_ui, r_v1], key=lambda r: r[0])
+            verifier("comptes informatique ecran+/v1 (/v1 devance) : un 200 et un 409 neutre sans erreur 500",
+                     reponses[0][0] == 200 and reponses[1][0] == 409 and _message_409_neutre(reponses[1][1]),
+                     f"r_ui={r_ui} r_v1={r_v1}")
+            verifier("comptes informatique ecran+/v1 (/v1 devance) : zero interblocage SQL et un actif restant",
+                     dl_apres == dl_avant and actifs_restants == 1,
+                     f"deadlocks_delta={dl_apres - dl_avant} actifs={actifs_restants} r_ui={r_ui} r_v1={r_v1}")
+        finally:
+            _restaurer_comptes_it(retires + [id_a, id_b])
+
+        # 4e. Variante deterministe 2c (ecran victime du 500 sans correctif : /v1 bloque sur 4_100_831, puis l'ecran
+        # desactive A ; sans correctif, l'ecran bloquait sur Confirmation(conf_b) avant que /v1 ne bloque sur Account(min)
+        # et PostgreSQL tuait l'ecran en HTTP 500).
+        cookie_a, cookie_b, conf_b, carte_b, _, _ = _preparer_paire_confirmations_desactivation(
+            id_a, id_b, id_tok, tok_secret
+        )
+        retires = _isoler_deux_derniers_it(id_a, id_b)
+        try:
+            dl_avant = _nb_deadlocks()
+            res_v1, res_ui = [None], [None]
+            with Session(engine) as s_temoin:
+                s_temoin.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": comptes_entites_actions.VERROU})
+                fil_v1 = threading.Thread(
+                    target=lambda: res_v1.__setitem__(0, appel_sur(
+                        BASE_2, "POST", f"/confirmations/{conf_b}/valider",
+                        {"empreinte": carte_b["empreinte"]}, cookie=cookie_a
+                    )),
+                    daemon=True,
+                )
+                fil_v1.start()
+                _attendre_attentes_pg_locks(1)
+                fil_ui = threading.Thread(
+                    target=lambda: res_ui.__setitem__(0, appel_sur(
+                        BASE_1, "PUT", f"/auth/accounts/{id_a}", {"actif": False}, cookie=cookie_b
+                    )),
+                    daemon=True,
+                )
+                fil_ui.start()
+                echeance = time.monotonic() + DELAI_SECOURS
+                while fil_ui.is_alive() and time.monotonic() < echeance:
+                    if _attendre_attentes_pg_locks(2, delai_max=0.05):
+                        time.sleep(0.05)
+                        break
+                s_temoin.rollback()
+            fil_v1.join(timeout=30)
+            fil_ui.join(timeout=30)
+            r_v1, r_ui = res_v1[0], res_ui[0]
+            dl_apres = _nb_deadlocks()
+            actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
+            verifier("comptes informatique ecran+/v1 (contention 4_100_831) : ecran 200 et /v1 409 neutre sans 500",
+                     r_ui[0] == 200 and r_v1[0] == 409 and _message_409_neutre(r_v1[1]),
+                     f"r_ui={r_ui} r_v1={r_v1}")
+            verifier("comptes informatique ecran+/v1 (contention 4_100_831) : zero interblocage SQL et un actif restant",
+                     dl_apres == dl_avant and actifs_restants == 1,
+                     f"deadlocks_delta={dl_apres - dl_avant} actifs={actifs_restants} r_ui={r_ui} r_v1={r_v1}")
+        finally:
+            _restaurer_comptes_it(retires + [id_a, id_b])
     finally:
         cr_check.nettoyage()
-
-
-def verifier_defaut_connu_ecran_et_v1(admin, ids, id_a, id_b, id_tok, tok_secret):
-    """DEFAUT CONNU, correctif dans une PR separee : le meme interblocage, mais cote ecran. A desactive B (PUT
-    /auth/accounts) pendant que B valide la desactivation de A (delegation de B avec une confirmation en attente). Si
-    PostgreSQL choisit l'ecran comme victime, la route renvoie un 500 au lieu d'un 409.
-    Le 500 depend de la victime choisie par PostgreSQL : il est donc annonce par une ligne XFAIL (ni PASS ni FAIL, non
-    comptee par tests/run_all.sh) et ne fait jamais echouer la suite. Une fois le correctif livre, la ligne devient PASS.
-    L'invariant (il reste exactement un compte informatique actif) est, lui, strict dans tous les cas."""
-    cookie_a = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_a"), cr_check.SECRET_TEST)
-    cookie_b = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_b"), cr_check.SECRET_TEST)
-    del_b = cr_check.deleguer(cookie_b, id_tok)
-    st, sim_a = appel_sur(BASE_1, "POST", f"/v1/comptes/{id_a}/desactiver?dry_run=true", jeton=tok_secret, delegation=del_b)
-    assert st == 200, f"Simulation refusee ({st})"
-    conf_a = sim_a["confirmation"]["id"]
-    _, carte_a = appel_sur(BASE_2, "GET", "/confirmations/" + conf_a, cookie=cookie_b)
-
-    retires = _isoler_deux_derniers_it(id_a, id_b)
-    try:
-        r_ecran, r_valider = _retenir_compte_superieur(
-            max(id_a, id_b),
-            lambda: appel_sur(BASE_1, "PUT", f"/auth/accounts/{id_b}", {"actif": False}, cookie=cookie_a),
-            lambda: appel_sur(BASE_2, "POST", f"/confirmations/{conf_a}/valider",
-                              {"empreinte": carte_a["empreinte"]}, cookie=cookie_b),
-        )
-        actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
-        verifier("comptes informatique ecran+/v1 multi-instances : il reste exactement un compte informatique actif",
-                 actifs_restants == 1, f"actifs={actifs_restants} ecran={r_ecran} valider={r_valider}")
-        if r_ecran[0] == 500 or r_valider[0] == 500:
-            print("XFAIL comptes informatique ecran+/v1 multi-instances : erreur 500 par interblocage PostgreSQL "
-                  f"(defaut connu, correctif dans la PR suivante) | ecran={r_ecran[0]} valider={r_valider[0]}")
-        else:
-            verifier("comptes informatique ecran+/v1 multi-instances : aucune erreur 500",
-                     r_ecran[0] in (200, 409) and r_valider[0] in (200, 401, 403, 409),
-                     f"ecran={r_ecran} valider={r_valider}")
-    finally:
-        _restaurer_comptes_it(retires + [id_a, id_b])
 
 
 # ---------------------------------------------------------------- 5. Aucun verrou consultatif restant dans pg_locks

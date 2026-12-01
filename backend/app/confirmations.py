@@ -173,14 +173,21 @@ def jeton_assistant_utilisable(token: ApiToken | None, account: Account) -> bool
 def creer_delegation(session: Session, account: Account, jti: str, fin_session: datetime, token_id: int) -> tuple[ApiDelegation, str]:
     """Nouvelle delegation (la precedente du meme compte pour le meme jeton est terminee). 404 si le jeton n'est pas un
     assistant utilisable par ce compte : meme reponse qu'un jeton inconnu."""
-    token = session.get(ApiToken, token_id)
+    # Meme ordre que la revocation d'un jeton : ApiToken -> Account -> Confirmation.
+    token = session.exec(select(ApiToken).where(ApiToken.id == token_id).with_for_update()
+                         .execution_options(populate_existing=True)).first()
     if not jeton_assistant_utilisable(token, account):
+        session.rollback()
         raise HTTPException(404, "Assistant introuvable")
     # Verrou du compte : deux ouvertures simultanees passent l'une apres l'autre, une seule delegation reste active.
-    session.exec(select(Account.id).where(Account.id == account.id).with_for_update()).one()
+    account = session.exec(select(Account).where(Account.id == account.id).with_for_update()
+                           .execution_options(populate_existing=True)).one()
+    if not account.actif or not jeton_assistant_utilisable(token, account):
+        session.rollback()
+        raise HTTPException(404, "Assistant introuvable")
     for ancienne in session.exec(select(ApiDelegation).where(
             ApiDelegation.account_id == account.id, ApiDelegation.token_id == token.id,
-            ApiDelegation.terminee_le.is_(None))).all():
+            ApiDelegation.terminee_le.is_(None)).order_by(ApiDelegation.id)).all():
         _terminer_delegation(session, ancienne)
     maintenant = utcnow()
     secret = PREFIXE_DELEGATION + secrets.token_urlsafe(32)
@@ -201,7 +208,8 @@ def _terminer_delegation(session: Session, d: ApiDelegation, motif: str = "deleg
     session.add(d)
     annulees = 0
     for conf in session.execute(select(Confirmation).where(Confirmation.delegation_id == d.id,
-                                                          Confirmation.statut == "en_attente").with_for_update()).scalars().all():
+                                                          Confirmation.statut == "en_attente")
+                                .order_by(Confirmation.id).with_for_update()).scalars().all():
         _terminer(session, conf, "annulee", motif)
         annulees += 1
     return annulees
@@ -224,7 +232,8 @@ def _fin_automatique_des_delegations(session, _contexte, _instances) -> None:
         return
     with session.no_autoflush:
         visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), or_(
-            ApiDelegation.jti.in_(jtis), ApiDelegation.account_id.in_(comptes), ApiDelegation.token_id.in_(jetons)))).scalars().all()
+            ApiDelegation.jti.in_(jtis), ApiDelegation.account_id.in_(comptes), ApiDelegation.token_id.in_(jetons)))
+                                 .order_by(ApiDelegation.id)).scalars().all()
         if visees:   # meme ordre de verrous que proposer et creer_delegation : le compte, puis ses confirmations ;
             # plusieurs comptes toujours verrouilles dans le meme ordre (identifiant), sinon deux revocations s'interbloquent
             session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees}))
@@ -241,6 +250,8 @@ def terminer_delegation(session: Session, account: Account, delegation_id: int) 
     d = session.get(ApiDelegation, delegation_id)
     if d is None or d.account_id != account.id:
         raise HTTPException(404, "Délégation introuvable")
+    session.exec(select(Account.id).where(Account.id == account.id).with_for_update()).one()
+    session.refresh(d)
     if d.terminee_le is None:
         annulees = _terminer_delegation(session, d)
         session.commit()
@@ -495,7 +506,8 @@ def proposer(session: Session, *, token: ApiToken, delegation: ApiDelegation, ac
         raise HTTPException(401, DELEGATION_INVALIDE)
     remplacees = [c for c in session.exec(select(Confirmation).where(
         Confirmation.delegation_id == delegation.id, Confirmation.cible == cible,
-        Confirmation.statut == "en_attente").with_for_update()).all() if regles.meme_espace(regles.genre_de(c.operation), genre)]
+        Confirmation.statut == "en_attente").order_by(Confirmation.id).with_for_update()).all()
+        if regles.meme_espace(regles.genre_de(c.operation), genre)]
     # Seule une remplacee encore valable libere une place ; une echue (pas encore purgee) n'est deja plus comptee.
     liberees = sum(1 for c in remplacees if c.expire_le > maintenant)
     if _en_attente_actives(session, account, maintenant) - liberees >= regles.MAX_EN_ATTENTE:
@@ -561,7 +573,9 @@ def _de_ce_compte(session: Session, conf_id: str, account: Account, *, verrou: b
     """La confirmation n'existe que pour son delegant : 404 identique pour un autre compte et pour un identifiant inconnu.
     Le compte fait partie de la requete (verrouillee ou non) : rien n'est lu ni verrouille pour un autre compte."""
     stmt = select(Confirmation).where(Confirmation.id == conf_id, Confirmation.account_id == account.id)
-    conf = session.exec(stmt.with_for_update() if verrou else stmt).first()
+    if verrou:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    conf = session.exec(stmt).first()
     if conf is None:
         if session.exec(select(Confirmation.id).where(Confirmation.id == conf_id)).first() is not None:
             audit(account.username, "confirmation_acces_refuse", target=f"confirmations/{conf_id}", status=404,
@@ -973,32 +987,39 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
 
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
     session.info["refs_stockees_confirmation"] = []
+    nb_audits = len(session.info.get(AUDITS_DIFFERES, ()))
     point = session.begin_nested()
     from .exploitation_actions import ActionEchouee
 
+    def _annuler_point() -> None:
+        point.rollback()
+        if AUDITS_DIFFERES in session.info:
+            del session.info[AUDITS_DIFFERES][nb_audits:]
+
     try:
         resultat = _ecrire(session, conf, token, account, portee)
+        session.flush()
     except ActionEchouee:   # action tentee au clic et echouee : rien n'est ecrit, motif neutre (jamais le texte d'erreur)
-        point.rollback()
+        _annuler_point()
         _refuser(session, conf, regles.Verdict(502, "annulee", regles.exploitation.ACTION_ECHOUEE))
     except arrivees.RefusDeRole:   # permis a la simulation : le role de la personne a change depuis
-        point.rollback()
+        _annuler_point()
         _nettoyer_refs_stockees(session)
         _refuser(session, conf, regles.Verdict(403, "annulee", "droit_retire"))
     except arrivees.Refus as exc:   # perimetre retire, valeur prise entre-temps... : rien n'est ecrit
-        point.rollback()
+        _annuler_point()
         _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
-        point.rollback()
+        _annuler_point()
         _nettoyer_refs_stockees(session)
         return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
                                        etat_attendu=(conf.contenu or {}).get(ETAT_ATTENDU), etat_reel=resultat.get("etat"))
     if verdict.code != 200:
-        point.rollback()
+        _annuler_point()
         _nettoyer_refs_stockees(session)
         _refuser(session, conf, verdict)
     point.commit()
@@ -1064,6 +1085,14 @@ def _verrou_du_clic(genre: str):
     return nullcontext(True)
 
 
+def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirmation, account: Account) -> None:
+    """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine et des comptes (par
+    identifiant croissant) AVANT la ligne Confirmation, dans le meme ordre que l'ecran et _fin_automatique_des_delegations."""
+    if genre in regles.GENRES_COMPTES_ENTITES:
+        from . import comptes_entites_actions
+        comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
+
+
 def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
     """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
     resultat = _executer(session, conf, token, account)
@@ -1083,8 +1112,12 @@ def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, 
 
 
 def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
-    """Clic = ecriture par Kikan, sous verrou de ligne : un second clic simultane attend puis recoit 409 (usage unique)."""
+    """Clic = ecriture par Kikan, sous verrous ordonnes (brique -> comptes -> ligne Confirmation) : un second clic ou une
+    revocation concurrente passent avant ou apres, jamais en interblocage, et le perdant recoit 409."""
     account = clic.account
+    conf_initiale = _de_ce_compte(session, conf_id, account, verrou=False)
+    genre = regles.genre_de(conf_initiale.operation)
+    _verrouiller_avant_confirmation(session, genre, conf_initiale, account)
     conf = _de_ce_compte(session, conf_id, account, verrou=True)
     token = session.get(ApiToken, conf.token_id)
     delegation = session.get(ApiDelegation, conf.delegation_id)

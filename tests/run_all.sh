@@ -196,7 +196,7 @@ wait_api2() {
 }
 
 suite_multi_instances() {
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --force-recreate api api2 >/dev/null 2>&1 || true
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
   wait_api && wait_api2
   suite multi_instances_check
   dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
@@ -261,7 +261,7 @@ else
   suite openapi_v1_check "openapi_v1_check (production)"
 
   echo "== Deux instances de l'API sur la meme base =="
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --force-recreate api api2 >/dev/null 2>&1 || true
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
   wait_api && wait_api2
   suite multi_instances_check
   dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true

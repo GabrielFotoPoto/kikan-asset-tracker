@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
 from ..audit import audit
@@ -464,13 +464,20 @@ def refus_desactivation(session: Session, target: Account, acteur_id: int | None
     return None
 
 
-def compte_verrouille(session: Session, account_id: int) -> Account | None:
-    """Relit un compte apres avoir verrouille les comptes informatique actifs, toujours dans le meme ordre (identifiants
-    croissants, puis le compte vise). L'ecran et /v1 passent par ici : deux retraits simultanes ne peuvent pas emporter
-    chacun l'un des deux derniers comptes informatique (ou de secours, qui sont des comptes informatique actifs)."""
-    session.exec(select(Account.id).where(Account.role == Role.informatique, Account.actif == True)  # noqa: E712
-                 .order_by(Account.id).with_for_update()).all()
-    return session.get(Account, account_id, with_for_update=True, populate_existing=True)
+def compte_verrouille(session: Session, account_id: int, *, acteur_id: int | None = None) -> Account | None:
+    """Relit un compte apres avoir verrouille en une seule requete, par identifiants croissants, les comptes informatique
+    actifs, le compte vise et (s'il est fourni) le compte de l'operateur. L'ecran et /v1 passent par ici : aucun croisement
+    d'ordre entre deux comptes, et les deux derniers comptes informatique ne peuvent jamais etre retires ensemble."""
+    ids_cibles = {account_id} | ({acteur_id} if acteur_id is not None else set())
+    session.exec(
+        select(Account)
+        .where(or_(and_(Account.role == Role.informatique, Account.actif == True),  # noqa: E712
+                   Account.id.in_(ids_cibles)))
+        .order_by(Account.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    return session.get(Account, account_id, populate_existing=True)
 
 
 def desactiver_compte(target: Account) -> None:
@@ -575,7 +582,8 @@ def update_account(
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
 ):
-    target = compte_verrouille(session, account_id)
+    epoch_admin = admin.token_epoch
+    target = compte_verrouille(session, account_id, acteur_id=admin.id)
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if data.role is not None and (data.role == Role.demandeur or target.role == Role.demandeur) and data.role != target.role:
@@ -589,6 +597,8 @@ def update_account(
                      and data.role is not None and data.role != Role.informatique)
     if removes_admin and not _other_admin_exists(session, target.id):
         raise HTTPException(409, DERNIER_INFORMATIQUE)
+    if not admin.actif or admin.role != Role.informatique or admin.token_epoch != epoch_admin:
+        raise HTTPException(409, "Cette demande ne peut plus aboutir : votre session a changé")
 
     if data.role is not None and data.role != target.role and (target.sso_oid or target.source_auth == "ldap"):
         raise HTTPException(409, "Le rôle de ce compte est géré par Microsoft 365 ou Active Directory")
