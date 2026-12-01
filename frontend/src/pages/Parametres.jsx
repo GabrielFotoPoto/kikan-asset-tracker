@@ -862,7 +862,7 @@ function Courriel({ setErr, setMsg }) {
         </ul>
         <p className="k-rangee k-espace-haut">
           <label className="k-libelle" htmlFor="heure-envoi">Heure d'envoi :</label>
-          <NombreCourt id="heure-envoi" min="0" max="23" value={f.heure} onChange={setN("heure")} /> h (heure du serveur)
+          <NombreCourt id="heure-envoi" min="0" max="23" value={f.heure} onChange={setN("heure")} /> h (heure de l'organisation : fuseau KIKAN_TIMEZONE, Europe/Paris par défaut)
         </p>
       </GroupeReglages>
 
