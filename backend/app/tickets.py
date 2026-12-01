@@ -817,6 +817,16 @@ def comptes_it_actifs(session: Session) -> list[str]:
     return sorted({a.email.strip() for a in rows if a.email and "@" in a.email})
 
 
+def evenement_montee_securite(niveau_avant: str | None, niveau_apres: str) -> str | None:
+    """Libelle de l'alerte securite a la montee du niveau (aucun -> signale ou incident, signale ou sans_suite -> incident) ;
+    None pour une retrogradation ou un niveau inchange : l'ecran et l'API /v1 alertent sur les memes transitions."""
+    if niveau_apres == "incident" and niveau_avant != "incident":
+        return "Incident de sécurité confirmé"
+    if niveau_apres == "signale" and niveau_avant == "aucun":
+        return "Événement de sécurité signalé"
+    return None
+
+
 def destinataires_alerte_securite(session: Session) -> list[str]:
     """Destinataires des alertes securite (dedie, pour pouvoir evoluer vers une liste specifique)."""
     return comptes_it_actifs(session)

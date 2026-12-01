@@ -864,16 +864,10 @@ def post_ticket_securite_niveau(
     ticket, sec = svc.changer_niveau_securite(
         session, admin, ticket_id, data.niveau_securite, sous_categorie=data.sous_categorie,
     )
-    # Alerte uniquement a la montee (aucun -> signale/incident, ou signale/sans_suite -> incident),
-    # jamais lors d'une retrogradation incident -> signale.
-    montee_securite = (
-        (ticket.niveau_securite == "incident" and niveau_avant != "incident")
-        or (ticket.niveau_securite == "signale" and niveau_avant == "aucun")
-    )
-    if montee_securite:
+    evt = svc.evenement_montee_securite(niveau_avant, ticket.niveau_securite)
+    if evt:
         dests = svc.destinataires_alerte_securite(session)
         if dests:
-            evt = "Incident de sécurité confirmé" if ticket.niveau_securite == "incident" else "Événement de sécurité signalé"
             background.add_task(
                 svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite, evt, dests,
             )

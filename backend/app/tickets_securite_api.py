@@ -160,12 +160,10 @@ def qualifier_niveau(
         raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
 
     alerte_securite = None
-    if (niveau_avant == "aucun" and ticket.niveau_securite in ("signale", "incident")) or (
-        niveau_avant != "incident" and ticket.niveau_securite == "incident"
-    ):
+    evenement = tickets.evenement_montee_securite(niveau_avant, ticket.niveau_securite)
+    if evenement:   # meme regle et meme libelle que l'ecran ; l'e-mail part au clic (confirmations.valider)
         destinataires = tickets.destinataires_alerte_securite(session)
         if destinataires:
-            evenement = "incident_securite" if ticket.niveau_securite == "incident" else "signalement_securite"
             alerte_securite = {
                 "ticket_id": ticket.id,
                 "reference": ticket.reference,
