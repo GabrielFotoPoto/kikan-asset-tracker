@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Droits et minimisation des lectures /v1 du journal d'audit et des revues d'acces (lot 1f, partie 1).
+"""Droits et minimisation des lectures /v1 du journal d'audit, des revues d'acces et du RGPD (lot 1f, parties 1 et 2).
 
 Fonctions pures, testees sans base (backend/tests/test_audit_revues_regles.py) : les routes /v1 appellent les memes
 fonctions que l'ecran, puis retirent ici ce qu'une machine n'a pas besoin de lire (texte libre, comptes des operateurs,
@@ -23,8 +23,10 @@ adresse IP).
 """
 # Lisibles par un assistant de tout role qui voit les revues a l'ecran (rh, informatique, lecture), dans son perimetre.
 DROITS_COMMUNS = frozenset({"revues_lecture", "revues_acces_lecture"})
-# Reserves au role informatique, comme a l'ecran : journal d'audit, retraits a faire, reglage de la periode.
-DROITS_INFORMATIQUE = frozenset({"audit_lecture", "revues_retraits_lecture", "revues_periode_lecture"})
+# Reserves au role informatique, comme a l'ecran : journal d'audit, retraits a faire, reglage de la periode, rapport scelle
+# d'une revue et lectures RGPD (conservation, etat et apercu de la purge, documents a supprimer).
+DROITS_INFORMATIQUE = frozenset({"audit_lecture", "revues_retraits_lecture", "revues_periode_lecture",
+                                 "revues_rapport_lecture", "rgpd_lecture"})
 DROITS = DROITS_COMMUNS | DROITS_INFORMATIQUE
 
 RECHERCHE_LIGNES_V1 = "/v1/revues/{revue_id}/lignes/recherche"
@@ -63,3 +65,25 @@ def retrait(ligne: dict) -> dict:
 def reglage(vue: dict) -> dict:
     """Historique du reglage sans le compte qui a change la periode."""
     return {**vue, "historique": [{c: v for c, v in h.items() if c != "compte"} for h in vue["historique"]]}
+
+
+# Rapport d'une revue : matricule (comme le PDF scelle), sans nom, commentaire ni compte du reviseur.
+CHAMPS_LIGNE_RAPPORT = ("matricule", "application", "entite_id", "anomalie", "decision", "decide_le")
+# Apercu de la purge : reglages et comptes seulement, jamais les listes (noms, matricules, references de tickets).
+CHAMPS_APERCU_PURGE = ("retention_mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_stats_tickets_mois",
+                       "retention_audit_mois", "audit_count", "audit_date_limite", "count", "tickets_clos_count",
+                       "tickets_stats_count")
+# Document a supprimer : sans la reference de stockage, dont le nom de fichier contient le nom du salarie.
+CHAMPS_DOCUMENT = ("id", "statut", "type_doc", "moteur", "echeance", "echu", "empreinte")
+
+
+def ligne_rapport(ligne) -> dict:
+    return {c: getattr(ligne, c) for c in CHAMPS_LIGNE_RAPPORT}
+
+
+def apercu_purge(apercu: dict) -> dict:
+    return {c: apercu[c] for c in CHAMPS_APERCU_PURGE}
+
+
+def document(doc: dict) -> dict:
+    return {c: doc[c] for c in CHAMPS_DOCUMENT}

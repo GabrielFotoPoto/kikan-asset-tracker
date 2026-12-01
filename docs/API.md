@@ -633,10 +633,33 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
   `api_revue_anomalies_lues`, `api_revue_retraits_lus`. Identifiants techniques seulement ; pour un assistant, le compte
   délégant et la délégation, comme les autres lectures `/v1`. Le terme de recherche des lignes ne figure ni dans l'adresse,
   ni dans l'audit, ni dans la réponse de validation (`422` neutre).
-- **Hors de cette partie** : le rapport scellé d'une revue (`GET /revues/{revue_id}/rapport`), les lectures RGPD
-  (`/rgpd/*`) et toutes les écritures (lancement et clôture d'une revue, confirmation des retraits, période, conservation,
-  purges, quarantaine), à couvrir dans la partie suivante sous confirmation prouvée (0c). La décision de revue reste exclue
-  de l'API (attestation humaine).
+- **Hors de cette partie** : le rapport d'une revue et les lectures RGPD sont couverts par la partie 2 (ci-dessous) ; toutes
+  les écritures (lancement et clôture d'une revue, confirmation des retraits, période, conservation, purges, quarantaine,
+  GED) restent à couvrir sous confirmation prouvée (0c). La décision de revue reste exclue de l'API (attestation humaine).
+
+### Rapport de revue et RGPD en lecture (contrat 1.19.0, lot 1f partie 2)
+
+| Route | Droit du jeton | Rôles délégants | Données |
+|---|---|---|---|
+| `GET /v1/revues/{revue_id}/rapport` | `revues_rapport_lecture` | informatique | Revue clôturée : PDF scellé relu et comparé à son empreinte, puis lignes du périmètre en JSON (`limit` de 1 à 1000, `offset`), lecture tracée |
+| `GET /v1/rgpd/retention` | `rgpd_lecture` | informatique | Durées de conservation, portée globale, lecture tracée |
+| `GET /v1/rgpd/etat` | `rgpd_lecture` | informatique | Réglages et compteurs de la purge, portée globale, lecture tracée |
+| `GET /v1/rgpd/purge-preview` | `rgpd_lecture` | informatique | Aperçu de la purge : réglages et comptes par catégorie, portée globale, lecture tracée |
+| `GET /v1/rgpd/documents` | `rgpd_lecture` | informatique | Documents des salariés purgés en attente de suppression, paginés, portée globale, lecture tracée |
+
+- **Refus** : droit absent, rôle délégant `rh` ou `lecture` : `403` ; RGPD en portée limitée : `403` ; revue inconnue, hors
+  périmètre ou sans ligne dans le périmètre : même `404` ; revue non clôturée : `404` ; PDF stocké altéré : `409` sans
+  contenu ; stockage indisponible : `503`.
+- **Rapport** : les mêmes contrôles que l'écran (`revues.rapport_verifie`) ; les lignes sont désignées par matricule comme
+  dans le PDF, sans nom, précision, commentaire ni compte du réviseur. Le PDF scellé, qui contient ces textes et comptes,
+  reste à l'écran.
+- **Aperçu de la purge** : une lecture pure, sans aucun effet (le test le vérifie) ; seulement des réglages et des comptes
+  (salariés, tickets clos, tickets statistiques, entrées du journal, date limite du journal), jamais de liste, de nom, de
+  matricule ni de référence de ticket.
+- **Documents** : sans la référence de stockage, dont le nom de fichier contient le nom du salarié (elle reste à l'écran
+  RGPD pour l'équipe de la GED).
+- **Traces** : `api_revue_rapport_lu` (cible `revues/{id}`), `api_rgpd_retention_lue`, `api_rgpd_etat_lu`,
+  `api_rgpd_apercu_purge_lu`, `api_rgpd_documents_lus`, avec des identifiants techniques seulement.
 
 ### Tickets (`/v1/tickets*`)
 
@@ -815,7 +838,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
-| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal et des revues **couvertes** (contrat 1.18.0, partie 1), reste à couvrir : rapport scellé, RGPD et écritures |
+| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), reste à couvrir : écritures |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour |
 

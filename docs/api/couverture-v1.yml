@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 76
+seuil_a_couvrir: 71
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -553,14 +553,17 @@ routes:
     v1: "GET /v1/audit"
     note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f)."
   "GET /rgpd/etat":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/rgpd/etat"
+    note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee ; comptes seulement (1f)."
   "GET /rgpd/retention":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/rgpd/retention"
+    note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee (1f)."
   "PUT /rgpd/retention":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (durées de conservation, qui déclenchent des purges) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /rgpd/purge-preview":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/rgpd/purge-preview"
+    note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee ; lecture pure, comptes par categorie sans nom, matricule ni reference (1f)."
   "POST /rgpd/purge":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
@@ -574,7 +577,8 @@ routes:
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /rgpd/documents":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/rgpd/documents"
+    note: "Droit rgpd_lecture, informatique, portee globale, pagine, lecture tracee ; sans la reference de stockage, nominative (1f)."
   "POST /rgpd/ged/confirmer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (confirmation d'un effacement) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
@@ -602,7 +606,8 @@ routes:
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (clôture d'une revue d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /revues/{revue_id}/rapport":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues/{revue_id}/rapport"
+    note: "Equivalent partiel : JSON verifie contre l'empreinte du PDF scelle, lignes du perimetre par matricule, sans commentaire ni compte ; le PDF reste a l'ecran. Droit revues_rapport_lecture, informatique, lecture tracee (1f)."
   "GET /revues/acces":
     v1: "GET /v1/revues/acces"
     note: "Droit revues_acces_lecture, JSON seulement (exports a l'ecran), lecture tracee ; sans precision ni compte attributeur (1f)."

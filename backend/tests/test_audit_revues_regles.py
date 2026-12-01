@@ -84,3 +84,35 @@ def test_reglage_historique_sans_compte():
     sortie = regles.reglage(vue)
     assert sortie["historique"] == [{"le": 1, "ancienne": 6, "nouvelle": 3, "reference": None}]
     assert vue["historique"][0]["compte"] == "fictif"
+
+
+# --- Lot 1f, partie 2 : rapport de revue et lectures RGPD ---
+
+def test_rgpd_et_rapport_reserves_a_informatique():
+    assert {"rgpd_lecture", "revues_rapport_lecture"} <= regles.DROITS_INFORMATIQUE
+    for role in ("rh", "lecture"):
+        assert droits_effectifs({"rgpd_lecture", "revues_rapport_lecture"}, role, role) == frozenset()
+    assert droits_effectifs({"rgpd_lecture"}, "informatique", "informatique") == {"rgpd_lecture"}
+
+
+def test_ligne_de_rapport_par_matricule_sans_nom_ni_commentaire():
+    ligne = SimpleNamespace(matricule="M1", application="ERP", entite_id=2, anomalie=None, decision="maintenu",
+                            decide_le=None, commentaire="libre", decide_par="fictif", user_id=9, note="libre")
+    assert regles.ligne_rapport(ligne) == {"matricule": "M1", "application": "ERP", "entite_id": 2, "anomalie": None,
+                                           "decision": "maintenu", "decide_le": None}
+
+
+def test_apercu_de_purge_sans_aucune_liste():
+    apercu = {c: 1 for c in regles.CHAMPS_APERCU_PURGE}
+    apercu.update({"candidats": [{"nom": "Fictif", "matricule": "M1"}], "tickets_clos": [{"reference": "TKT"}],
+                   "tickets_stats": [{"reference": "TKT"}]})
+    sortie = regles.apercu_purge(apercu)
+    assert set(sortie) == set(regles.CHAMPS_APERCU_PURGE)
+    assert not any(isinstance(v, (list, dict)) for v in sortie.values())
+
+
+def test_document_sans_reference_de_stockage():
+    doc = {"id": 1, "statut": "quarantaine", "type_doc": "pdf_scelle", "moteur": "local", "echeance": "2026-01-01",
+           "echu": True, "empreinte": "ab", "reference": "local:2026/2026_01_01_FICTIF_NOM_ABC_001.pdf"}
+    sortie = regles.document(doc)
+    assert "reference" not in sortie and set(sortie) == set(regles.CHAMPS_DOCUMENT)

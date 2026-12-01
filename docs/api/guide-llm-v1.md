@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.18.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.19.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -27,6 +27,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Parametrage (lot 1a) : catalogue materiel en lecture (`GET /v1/materiel/catalogue/{marques,modeles}`, droit assets_lecture) ; parametres globaux en lecture (`GET /v1/parametres/{tickets,marques,modeles,couts}`, droit parametrage_lecture, portee globale). Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, couts, fusions) : informatique uniquement, portee globale, jeton assistant sous validation humaine (droits parametrage_ecriture, parametrage_suppression, parametrage_fusion) ; un jeton outil recoit 403.
 - Lectures complementaires : un droit explicite par route. Le role lecture peut deleguer ces lectures selon ses droits ; le jeton outil et l'assistant lecture recoivent le parc sans service ni dates individuelles. Renouvellements et lectures de tickets : informatique pour les assistants. Statistiques et previsions : agregats seulement. Recherche : POST /v1/recherche avec le terme q dans le corps, sans confirmation. Tickets non sensibles uniquement avec tickets_lecture. Fiche materiel, detention et telechargement traces.
 - Journal d'audit et revues d'acces (lot 1f) : lectures seules, un droit dedie chacune. audit_lecture, revues_retraits_lecture, revues_periode_lecture : informatique ; journal et periode en portee globale. Lire le journal est trace ; il ne donne ni IP ni detail. Lignes d'une revue : POST /v1/revues/{revue_id}/lignes/recherche, terme q dans le corps, sans confirmation. Decision de revue : jamais par API (attestation humaine).
+- Rapport de revue et RGPD (lot 1f) : revues_rapport_lecture et rgpd_lecture, informatique ; RGPD en portee globale. Rapport : JSON verifie contre l'empreinte du PDF scelle, lignes par matricule. purge-preview ne purge rien et ne donne que des comptes. Toutes ces lectures sont tracees ; aucune ecriture RGPD par API pour l'instant.
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
@@ -85,6 +86,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
 - ApercuPeriodeApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?, periode_mois:int
 - ApercuPeriodeOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?
+- ApercuPurgeOut : retention_mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, audit_count:int, audit_date_limite:date?, count:int, tickets_clos_count:int, tickets_stats_count:int
 - ApplicationEcriteOut : simulation:bool, resultat:str, id:int?, nom:str, description:str?, entite_code:str?, actif:bool, confirmation:ConfirmationProposeeOut?
 - ApplicationOut : id:int, nom:str, description:str?, entite_code:str?, actif:bool
 - ApplicationSupprimeeOut : simulation:bool, resultat:str, id:int, nom:str, entite_code:str?, confirmation:ConfirmationProposeeOut?
@@ -111,6 +113,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, hors_delai:int
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
 - ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?
+- ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - CoutRemplacementEcritOut : simulation:bool, resultat:str, id:int?, type:str, marque:str?, modele:str?, montant:num, utilise:int, confirmation:ConfirmationProposeeOut?
 - CoutRemplacementOut : id:int, type:str, marque:str?, modele:str?, montant:num, utilise:int
@@ -121,6 +124,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - DepartOut : simulation:bool, resultat:modifie|inchange, id_externe:str, statut:en_depart, statut_precedent:str, date_sortie:date, nb_materiels_detenus:int, confirmation:ConfirmationProposeeOut?
 - DetentionOut : entite:str, nom:str, prenom:str, type:str, marque:str, modele:str, numero_serie:str, identifiant_interne:str
 - DetentionsOut : count:int, rows:[DetentionOut]
+- DocumentPurgeOut : id:int, statut:a_deplacer|quarantaine|ged_a_supprimer, type_doc:str, moteur:str, echeance:date, echu:bool, empreinte:str?
+- DocumentsPurgeOut : aujourdhui:date, total:int, documents:[DocumentPurgeOut]
 - EcheanceApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, application_id:int, nom:str, periode_mois:int, acces_actifs:bool, derniere_revue:RevueRefOut?, echeance:date?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
 - EmployeeStatus : prevu|actif|en_depart|sorti
@@ -129,6 +134,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
+- EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
 - EvolutionTicketsOut : mois:str, crees:int, resolus:int
 - FiabiliteParcOut : par_nature:[NatureTotalOut], top_materiels:[ModeleFiabiliteOut]
 - FicheMaterielOut : id:int, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:AssetStatus, entite_id:int?, date_achat:date?, fin_garantie:date?, echeance_renouvellement:date?
@@ -141,6 +147,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
 - JournalOut : total:int, entrees:[EntreeJournalOut]
 - JournalParcoursOut : quand:str, texte:str
+- LigneRapportOut : matricule:str?, application:str, entite_id:int?, anomalie:str?, decision:a_traiter|maintenu|a_retirer, decide_le:date-time?
 - LigneRevueOut : id:int, matricule:str?, salarie:str?, application:str, anomalie:str?, decision:a_traiter|maintenu|a_retirer, decide_le:date-time?, retrait:a_faire|fait?
 - LignesRevueOut : total:int, lignes:[LigneRevueOut]
 - ListeElementEcritOut : simulation:bool, resultat:str, id:int?, nom:str, actif:bool, utilise:int, mis_a_jour:int, confirmation:ConfirmationProposeeOut?
@@ -178,6 +185,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - PrevisionsOut : filtres:EntiteOut, periode:PeriodeOut, devise:EUR, total:BudgetOut, en_retard:BudgetOut, par_mois:[BudgetMoisOut], par_annee:[BudgetAnneeOut], par_type:[BudgetTypeOut], par_entite:[BudgetEntiteOut]
 - ProchaineActionOut : etape:str, qui:rh|informatique|rh_ou_informatique, texte:str
 - RapportAccesOut : date:date, count:int, rows:[AccesRevueOut]
+- RapportRevueOut : id:int, titre:str, cloture_le:date-time?, empreinte:str, integrite:verifiee, total:int, lignes:[LigneRapportOut]
 - ReactiviteTicketsOut : mtta_heures:DelaisTicketsOut, mttr_heures:DelaisTicketsOut, reouvertures:ReouverturesTicketsOut
 - RechercheV1Out : materiel:[MaterielRechercheOut], utilisateurs:[SalarieRechercheOut], total_materiel:int, total_utilisateurs:int, tickets:[TicketRechercheOut]?, total_tickets:int?
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
@@ -306,6 +314,11 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/revues/retraits | revues_retraits_lecture | - | 200 [RetraitOut] | 401 403 422 429 503 : Lister les retraits d'acces a faire dans les applications et tracer la lecture. Informatique. Lignes des revues cloturees du perimetre decidees a retirer, sans commentaire du reviseur.
 - GET /v1/revues/{revue_id} | revues_lecture | - | 200 RevueDetailOut | 401 403 404 422 429 503 : Lire une revue d'acces et ses compteurs du perimetre
 - POST /v1/revues/{revue_id}/lignes/recherche | revues_lecture | RechercheLignesIn | 200 LignesRevueOut | 401 403 404 422 429 503 : Rechercher les lignes d'une revue d'acces du perimetre et tracer la lecture. Lecture sans confirmation. Terme q dans le corps (nom, prenom, matricule ou application). Sans precision, commentaire ni compte du reviseur.
+- GET /v1/revues/{revue_id}/rapport | revues_rapport_lecture | ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) | 200 RapportRevueOut | 401 403 404 409 422 429 503 : Lire le rapport d'une revue cloturee, verifie contre l'empreinte du PDF scelle, et tracer la lecture. Informatique. Lignes du perimetre, paginees, designees par matricule comme le PDF, sans nom, commentaire ni compte du reviseur. Le PDF scelle reste a l'ecran. 404 avant la cloture.
+- GET /v1/rgpd/documents | rgpd_lecture | ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) | 200 DocumentsPurgeOut | 401 403 422 429 503 : Lister les documents de salaries purges en attente de suppression (portee globale). Informatique. Statut, moteur, echeance et empreinte, pagines ; sans la reference de stockage, dont le nom de fichier contient le nom du salarie (elle reste a l'ecran RGPD).
+- GET /v1/rgpd/etat | rgpd_lecture | - | 200 EtatRgpdOut | 401 403 422 429 503 : Lire l'etat de la purge RGPD : reglages et compteurs (portee globale). Informatique. Comptes seulement, aucune donnee nominative.
+- GET /v1/rgpd/purge-preview | rgpd_lecture | - | 200 ApercuPurgeOut | 401 403 422 429 503 : Previsualiser la purge RGPD sans rien purger : reglages et comptes par categorie (portee globale). Informatique. Lecture pure, sans aucun effet. Comptes de salaries, de tickets clos, de tickets statistiques et d'entrees du journal a purger ; jamais de nom, matricule ni reference.
+- GET /v1/rgpd/retention | rgpd_lecture | - | 200 ConservationOut | 401 403 422 429 503 : Lire les durees de conservation RGPD (portee globale). Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.
 - GET /v1/stats | stats_parc_lecture | ?entite_id:int? ?du:date? ?au:date? | 200 StatistiquesParcOut | 401 403 404 422 429 503 : Lire les statistiques agregees du parc. Agregats uniquement. Repartition par service visible pour les assistants informatique et RH.
 - GET /v1/stats/tickets | stats_tickets_lecture | ?entite_id:int? ?du:date? ?au:date? ?nature:str? ?criticite:str? | 200 StatistiquesTicketsOut | 401 403 404 422 429 503 : Lire les statistiques agregees des tickets
 - GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 503 : Lister les tickets du perimetre (pagine, filtres)

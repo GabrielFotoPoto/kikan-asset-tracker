@@ -472,6 +472,72 @@
         "title": "ApercuPeriodeOut",
         "type": "object"
       },
+      "ApercuPurgeOut": {
+        "properties": {
+          "audit_count": {
+            "title": "Audit Count",
+            "type": "integer"
+          },
+          "audit_date_limite": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Date Limite"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "delai_grace_jours": {
+            "title": "Delai Grace Jours",
+            "type": "integer"
+          },
+          "retention_audit_mois": {
+            "title": "Retention Audit Mois",
+            "type": "integer"
+          },
+          "retention_mois": {
+            "title": "Retention Mois",
+            "type": "integer"
+          },
+          "retention_stats_tickets_mois": {
+            "title": "Retention Stats Tickets Mois",
+            "type": "integer"
+          },
+          "retention_tickets_clos_mois": {
+            "title": "Retention Tickets Clos Mois",
+            "type": "integer"
+          },
+          "tickets_clos_count": {
+            "title": "Tickets Clos Count",
+            "type": "integer"
+          },
+          "tickets_stats_count": {
+            "title": "Tickets Stats Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "retention_mois",
+          "delai_grace_jours",
+          "retention_tickets_clos_mois",
+          "retention_stats_tickets_mois",
+          "retention_audit_mois",
+          "audit_count",
+          "audit_date_limite",
+          "count",
+          "tickets_clos_count",
+          "tickets_stats_count"
+        ],
+        "title": "ApercuPurgeOut",
+        "type": "object"
+      },
       "ApplicationEcriteOut": {
         "properties": {
           "actif": {
@@ -2602,6 +2668,44 @@
         "title": "ConfirmationStatutOut",
         "type": "object"
       },
+      "ConservationOut": {
+        "properties": {
+          "delai_grace_jours": {
+            "title": "Delai Grace Jours",
+            "type": "integer"
+          },
+          "mois": {
+            "title": "Mois",
+            "type": "integer"
+          },
+          "retention_audit_mois": {
+            "title": "Retention Audit Mois",
+            "type": "integer"
+          },
+          "retention_stats_tickets_mois": {
+            "title": "Retention Stats Tickets Mois",
+            "type": "integer"
+          },
+          "retention_tickets_clos_mois": {
+            "title": "Retention Tickets Clos Mois",
+            "type": "integer"
+          },
+          "retention_violations_mois": {
+            "title": "Retention Violations Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mois",
+          "delai_grace_jours",
+          "retention_tickets_clos_mois",
+          "retention_violations_mois",
+          "retention_stats_tickets_mois",
+          "retention_audit_mois"
+        ],
+        "title": "ConservationOut",
+        "type": "object"
+      },
       "CorrectionIn": {
         "additionalProperties": false,
         "description": "Champs a corriger : chaque champ envoye remplace la valeur de la fiche (null efface un champ facultatif) ; un champ\nabsent n'est pas touche.",
@@ -3357,6 +3461,89 @@
         "title": "DetentionsOut",
         "type": "object"
       },
+      "DocumentPurgeOut": {
+        "properties": {
+          "echeance": {
+            "format": "date",
+            "title": "Echeance",
+            "type": "string"
+          },
+          "echu": {
+            "title": "Echu",
+            "type": "boolean"
+          },
+          "empreinte": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empreinte"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "moteur": {
+            "title": "Moteur",
+            "type": "string"
+          },
+          "statut": {
+            "enum": [
+              "a_deplacer",
+              "quarantaine",
+              "ged_a_supprimer"
+            ],
+            "title": "Statut",
+            "type": "string"
+          },
+          "type_doc": {
+            "title": "Type Doc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "statut",
+          "type_doc",
+          "moteur",
+          "echeance",
+          "echu",
+          "empreinte"
+        ],
+        "title": "DocumentPurgeOut",
+        "type": "object"
+      },
+      "DocumentsPurgeOut": {
+        "properties": {
+          "aujourdhui": {
+            "format": "date",
+            "title": "Aujourdhui",
+            "type": "string"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPurgeOut"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aujourdhui",
+          "total",
+          "documents"
+        ],
+        "title": "DocumentsPurgeOut",
+        "type": "object"
+      },
       "EcheanceApplicationOut": {
         "properties": {
           "acces_actifs": {
@@ -3713,6 +3900,89 @@
           "detail"
         ],
         "title": "EtapeParcoursOut",
+        "type": "object"
+      },
+      "EtatRgpdOut": {
+        "properties": {
+          "a_deplacer": {
+            "title": "A Deplacer",
+            "type": "integer"
+          },
+          "audit": {
+            "title": "Audit",
+            "type": "integer"
+          },
+          "candidats": {
+            "title": "Candidats",
+            "type": "integer"
+          },
+          "delai_grace_jours": {
+            "title": "Delai Grace Jours",
+            "type": "integer"
+          },
+          "ged": {
+            "title": "Ged",
+            "type": "integer"
+          },
+          "ged_echus": {
+            "title": "Ged Echus",
+            "type": "integer"
+          },
+          "mois": {
+            "title": "Mois",
+            "type": "integer"
+          },
+          "quarantaine": {
+            "title": "Quarantaine",
+            "type": "integer"
+          },
+          "quarantaine_echus": {
+            "title": "Quarantaine Echus",
+            "type": "integer"
+          },
+          "retention_audit_mois": {
+            "title": "Retention Audit Mois",
+            "type": "integer"
+          },
+          "retention_stats_tickets_mois": {
+            "title": "Retention Stats Tickets Mois",
+            "type": "integer"
+          },
+          "retention_tickets_clos_mois": {
+            "title": "Retention Tickets Clos Mois",
+            "type": "integer"
+          },
+          "retention_violations_mois": {
+            "title": "Retention Violations Mois",
+            "type": "integer"
+          },
+          "tickets_clos": {
+            "title": "Tickets Clos",
+            "type": "integer"
+          },
+          "tickets_stats": {
+            "title": "Tickets Stats",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mois",
+          "delai_grace_jours",
+          "retention_tickets_clos_mois",
+          "retention_violations_mois",
+          "retention_stats_tickets_mois",
+          "retention_audit_mois",
+          "candidats",
+          "a_deplacer",
+          "quarantaine",
+          "quarantaine_echus",
+          "ged",
+          "ged_echus",
+          "tickets_clos",
+          "tickets_stats",
+          "audit"
+        ],
+        "title": "EtatRgpdOut",
         "type": "object"
       },
       "EvolutionTicketsOut": {
@@ -4404,6 +4674,78 @@
           "texte"
         ],
         "title": "JournalParcoursOut",
+        "type": "object"
+      },
+      "LigneRapportOut": {
+        "properties": {
+          "anomalie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anomalie"
+          },
+          "application": {
+            "title": "Application",
+            "type": "string"
+          },
+          "decide_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decide Le"
+          },
+          "decision": {
+            "enum": [
+              "a_traiter",
+              "maintenu",
+              "a_retirer"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "entite_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entite Id"
+          },
+          "matricule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matricule"
+          }
+        },
+        "required": [
+          "matricule",
+          "application",
+          "entite_id",
+          "anomalie",
+          "decision",
+          "decide_le"
+        ],
+        "title": "LigneRapportOut",
         "type": "object"
       },
       "LigneRevueOut": {
@@ -6701,6 +7043,61 @@
           "rows"
         ],
         "title": "RapportAccesOut",
+        "type": "object"
+      },
+      "RapportRevueOut": {
+        "properties": {
+          "cloture_le": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloture Le"
+          },
+          "empreinte": {
+            "title": "Empreinte",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "integrite": {
+            "const": "verifiee",
+            "title": "Integrite",
+            "type": "string"
+          },
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/LigneRapportOut"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "titre": {
+            "title": "Titre",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "titre",
+          "cloture_le",
+          "empreinte",
+          "integrite",
+          "total",
+          "lignes"
+        ],
+        "title": "RapportRevueOut",
         "type": "object"
       },
       "ReactiviteTicketsOut": {
@@ -10355,7 +10752,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.18.0"
+    "version": "1.19.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -21761,6 +22158,630 @@
           "api-v1"
         ],
         "x-kikan-droit": "revues_lecture"
+      }
+    },
+    "/v1/revues/{revue_id}/rapport": {
+      "get": {
+        "description": "Informatique. Lignes du perimetre, paginees, designees par matricule comme le PDF, sans nom, commentaire ni compte du reviseur. Le PDF scelle reste a l'ecran. 404 avant la cloture.",
+        "operationId": "rapport_revue_v1_v1_revues__revue_id__rapport_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "revue_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Revue Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RapportRevueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Le rapport stocke ne correspond plus a son empreinte (document altere)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire le rapport d'une revue cloturee, verifie contre l'empreinte du PDF scelle, et tracer la lecture",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "revues_rapport_lecture"
+      }
+    },
+    "/v1/rgpd/documents": {
+      "get": {
+        "description": "Informatique. Statut, moteur, echeance et empreinte, pagines ; sans la reference de stockage, dont le nom de fichier contient le nom du salarie (elle reste a l'ecran RGPD).",
+        "operationId": "rgpd_documents_v1_v1_rgpd_documents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentsPurgeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les documents de salaries purges en attente de suppression (portee globale)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "rgpd_lecture"
+      }
+    },
+    "/v1/rgpd/etat": {
+      "get": {
+        "description": "Informatique. Comptes seulement, aucune donnee nominative.",
+        "operationId": "rgpd_etat_v1_v1_rgpd_etat_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatRgpdOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire l'etat de la purge RGPD : reglages et compteurs (portee globale)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "rgpd_lecture"
+      }
+    },
+    "/v1/rgpd/purge-preview": {
+      "get": {
+        "description": "Informatique. Lecture pure, sans aucun effet. Comptes de salaries, de tickets clos, de tickets statistiques et d'entrees du journal a purger ; jamais de nom, matricule ni reference.",
+        "operationId": "rgpd_apercu_purge_v1_v1_rgpd_purge_preview_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApercuPurgeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Previsualiser la purge RGPD sans rien purger : reglages et comptes par categorie (portee globale)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "rgpd_lecture"
+      }
+    },
+    "/v1/rgpd/retention": {
+      "get": {
+        "description": "Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.",
+        "operationId": "rgpd_retention_v1_v1_rgpd_retention_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConservationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire les durees de conservation RGPD (portee globale)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "rgpd_lecture"
       }
     },
     "/v1/stats": {

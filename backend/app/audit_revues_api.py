@@ -206,3 +206,74 @@ class ReglageApplicationOut(BaseModel):
     reference_max: int
     derniere_revue: RevueRefOut | None
     apercu: dict[str, ApercuPeriodeApplicationOut]
+
+
+# --- Lot 1f, partie 2 : rapport de revue et lectures RGPD ---
+
+class LigneRapportOut(BaseModel):
+    matricule: str | None
+    application: str
+    entite_id: int | None
+    anomalie: str | None
+    decision: Literal["a_traiter", "maintenu", "a_retirer"]
+    decide_le: datetime | None
+
+
+class RapportRevueOut(BaseModel):
+    id: int
+    titre: str
+    cloture_le: datetime | None
+    empreinte: str
+    integrite: Literal["verifiee"]
+    total: int
+    lignes: list[LigneRapportOut]
+
+
+class ConservationOut(BaseModel):
+    mois: int
+    delai_grace_jours: int
+    retention_tickets_clos_mois: int
+    retention_violations_mois: int
+    retention_stats_tickets_mois: int
+    retention_audit_mois: int
+
+
+class EtatRgpdOut(ConservationOut):
+    candidats: int
+    a_deplacer: int
+    quarantaine: int
+    quarantaine_echus: int
+    ged: int
+    ged_echus: int
+    tickets_clos: int
+    tickets_stats: int
+    audit: int
+
+
+class ApercuPurgeOut(BaseModel):
+    retention_mois: int
+    delai_grace_jours: int
+    retention_tickets_clos_mois: int
+    retention_stats_tickets_mois: int
+    retention_audit_mois: int
+    audit_count: int
+    audit_date_limite: date | None
+    count: int
+    tickets_clos_count: int
+    tickets_stats_count: int
+
+
+class DocumentPurgeOut(BaseModel):
+    id: int
+    statut: Literal["a_deplacer", "quarantaine", "ged_a_supprimer"]
+    type_doc: str
+    moteur: str
+    echeance: date
+    echu: bool
+    empreinte: str | None
+
+
+class DocumentsPurgeOut(BaseModel):
+    aujourdhui: date
+    total: int
+    documents: list[DocumentPurgeOut]
