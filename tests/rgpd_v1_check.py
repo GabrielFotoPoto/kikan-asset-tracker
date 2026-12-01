@@ -101,8 +101,12 @@ def donnees(session, stockage):
     alteree = RevueAcces(titre=MARQUEUR + " alteree", rapport_empreinte="0" * 64, **commun)
     en_cours = RevueAcces(titre=MARQUEUR + " en cours", cree_par="compte_fictif", perimetre={"entites": [], "applications": []})
     hors = RevueAcces(titre=MARQUEUR + " hors", rapport_empreinte=empreinte, **commun)
-    inserer(session, cloturee, alteree, en_cours, hors)
-    for revue, salarie in ((cloturee, interne), (cloturee, externe), (alteree, interne), (en_cours, interne), (hors, externe)):
+    # Rapport scelle absent du stockage : panne simulee du moteur (503), sans toucher a la configuration de la pile.
+    indisponible = RevueAcces(titre=MARQUEUR + " indisponible", rapport_empreinte=empreinte,
+                              **{**commun, "rapport_ref": f"local:tests/{MARQUEUR}_ABSENT.pdf"})
+    inserer(session, cloturee, alteree, en_cours, hors, indisponible)
+    for revue, salarie in ((cloturee, interne), (cloturee, externe), (alteree, interne), (en_cours, interne), (hors, externe),
+                           (indisponible, interne)):
         inserer(session, RevueLigne(revue_id=revue.id, user_id=salarie.id, entite_id=salarie.entite_id,
                                     matricule=salarie.matricule, application=MARQUEUR + " ERP", note=MARQUEUR + " precision",
                                     decision="maintenu", commentaire=MARQUEUR + " commentaire", decide_par="compte_fictif",
@@ -111,7 +115,7 @@ def donnees(session, stockage):
                                      statut="quarantaine", empreinte=f"{i:064d}", echeance=date(2001, 1, i + 1))
                        for i in range(3)])
     ids = {"entite": dedans.id, "revue": cloturee.id, "alteree": alteree.id, "en_cours": en_cours.id, "hors": hors.id,
-           "sorti": sorti.id}
+           "indisponible": indisponible.id, "sorti": sorti.id}
     session.commit()
     return ids
 
@@ -212,10 +216,13 @@ def verifier_refus_et_pagination(ids, outil, globale):
 
     hors, absent = lire(f"/v1/revues/{ids['hors']}/rapport"), lire(f"/v1/revues/{ABSENT}/rapport")
     verifier("rapport d'une revue hors perimetre et inexistante indiscernables", hors[0] == 404 and hors == absent)
-    statut, _ = lire(f"/v1/revues/{ids['en_cours']}/rapport")
-    verifier("rapport d'une revue en cours : 404", statut == 404)
+    verifier("rapport d'une revue en cours : meme 404 qu'une revue inexistante",
+             lire(f"/v1/revues/{ids['en_cours']}/rapport") == absent)
     statut, corps = lire(f"/v1/revues/{ids['alteree']}/rapport")
     verifier("rapport altere : 409 sans contenu", statut == 409 and "lignes" not in corps)
+    statut, corps = lire(f"/v1/revues/{ids['indisponible']}/rapport")
+    verifier("stockage du rapport indisponible : 503 neutre, sans detail du moteur ni contenu",
+             statut == 503 and corps == {"detail": "Rapport momentan\u00e9ment indisponible"})
     verifier("identifiant invalide : 422", lire("/v1/revues/0/rapport")[0] == 422)
     verifier("limite hors bornes : 422", lire("/v1/rgpd/documents?limit=5000", globale)[0] == 422)
     tous = lire("/v1/rgpd/documents?limit=1000", globale)[1]["documents"]
@@ -271,6 +278,9 @@ def verifier_audit(ids, debut):
         (globale, "api_rgpd_apercu_purge_lu", None), (globale, "api_rgpd_documents_lus", None),
     } <= traces)
     lectures = [ligne for ligne in lignes if ligne.action.startswith(("api_rgpd", "api_revue_rapport"))]
+    refusees = {f"revues/{ids[cle]}" for cle in ("alteree", "indisponible", "en_cours", "hors")}
+    verifier("rapport refuse (404, 409, 503) jamais trace comme lu",
+             not any(ligne.action == "api_revue_rapport_lu" and ligne.target in refusees for ligne in lignes))
     verifier("aucun nom, matricule ni texte libre dans les traces", lectures and all(
         MARQUEUR not in (ligne.detail or "") + (ligne.target or "") and "compte_fictif" not in (ligne.detail or "")
         for ligne in lectures))

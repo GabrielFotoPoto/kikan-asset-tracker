@@ -3920,19 +3920,34 @@ LimiteLecture = Annotated[int, Query(ge=1, le=1000)]
 DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
 
 
+def _verifier_rapport_scelle(r) -> None:
+    """Integrite du PDF scelle, sans rien divulguer : une revue non cloturee recoit le meme 404 qu'une revue inconnue ou
+    hors perimetre, et une panne de stockage un 503 sans le detail du moteur (chemin, serveur, code de retour)."""
+    if not r.rapport_ref:
+        raise HTTPException(404, "Revue introuvable")
+    try:
+        revues_ui.rapport_verifie(r)
+    except HTTPException as exc:
+        if exc.status_code == 503:
+            raise HTTPException(503, "Rapport momentanément indisponible") from None
+        raise
+
+
 @router.get("/revues/{revue_id}/rapport", response_model=revues_api.RapportRevueOut,
             summary="Lire le rapport d'une revue cloturee, verifie contre l'empreinte du PDF scelle, et tracer la lecture",
             description=("Informatique. Lignes du perimetre, paginees, designees par matricule comme le PDF, sans nom, "
                          "commentaire ni compte du reviseur. Le PDF scelle reste a l'ecran. 404 avant la cloture."),
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
-                                409: "Le rapport stocke ne correspond plus a son empreinte (document altere)"}),
+                                409: "Le rapport stocke ne correspond plus a son empreinte (document altere)",
+                                503: ("Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai "
+                                     "Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard")}),
             openapi_extra=_droit("revues_rapport_lecture"))
 def rapport_revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), limit: LimiteLecture = 200,
                      offset: DecalageLecture = 0, auth: ApiAuth = Depends(api_auth),
                      session: Session = Depends(get_session)):
     auth.need("revues_rapport_lecture")
     r, _ = revues_ui.revue_visible(session, auth.scope, revue_id)
-    revues_ui.rapport_verifie(r)
+    _verifier_rapport_scelle(r)
     total, lignes = revues_ui.chercher_lignes(session, auth.scope, revue_id,
                                               revues_ui.RechercheLignesIn(limit=limit, offset=offset))
     _auditer_lecture(auth, "api_revue_rapport_lu", f"revues/{revue_id}")

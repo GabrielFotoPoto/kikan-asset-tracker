@@ -22306,7 +22306,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After ; ou stockage du rapport indisponible (sans Retry-After), reessayez plus tard",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
