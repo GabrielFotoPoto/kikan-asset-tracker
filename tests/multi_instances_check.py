@@ -23,6 +23,7 @@ Lance en parallele une requete HTTP vers chaque instance pour verifier :
 2. deux synchronisations GLPI avec le faux GLPI existant (PR #334) : une seule reelle (export et import) ;
 3. deux lancements de revue (PR #338) : une seule revue creee avec sa trace (ecran+ecran et ecran+/v1) ;
 4. deux desactivations simultanees des deux derniers comptes informatique (PR #340) : il en reste toujours un actif ;
+   le cas ecran + /v1 (interblocage connu, voir verifier_defaut_connu_ecran_et_v1) est annonce XFAIL s'il renvoie un 500 ;
 5. aucun verrou consultatif ne reste dans pg_locks a la fin.
 
 Reutilise sans dupliquer les aides et faux services de depot_verrou_check, glpi_verrou_check,
@@ -62,6 +63,9 @@ from app.routers import auth as comptes_ui  # noqa: E402
 BASE_1 = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
 BASE_2 = os.environ.get("TEST_BASE_URL_2", "http://api2:8000")
 PORT_WEBDAV = 2631
+# Delai de secours des points de synchronisation (jamais atteint en cas normal : le perdant relache le point des son 409).
+# Inferieur au delai du stockage (KIKAN_STORAGE_TIMEOUT_SEC = 5 s).
+DELAI_SECOURS = 3.0
 MARQUEUR = "ZZMI" + secrets.token_hex(3).upper()
 echecs = 0
 
@@ -162,7 +166,7 @@ class FauxWebdavLent(BaseHTTPRequestHandler):
         if methode == "MKCOL":
             return self._repondre(201)
         if methode == "PUT":
-            ETAT_DAV.debloquer.wait(timeout=1.5)
+            ETAT_DAV.debloquer.wait(timeout=DELAI_SECOURS)
             time.sleep(0.05)
             with ETAT_DAV.verrou:
                 ETAT_DAV.fichiers[cle] = corps
@@ -265,7 +269,7 @@ class FauxGlpiMulti(gv_check.FauxGlpi):
 
     def _route(self, methode):
         if self.path.endswith("/initSession"):
-            DEBLOQUER_GLPI.wait(timeout=1.5)
+            DEBLOQUER_GLPI.wait(timeout=DELAI_SECOURS)
         return super()._route(methode)
 
 
@@ -339,7 +343,7 @@ def _sous_verrou_lignes_revue(appel_1, appel_2):
         with Session(engine) as s:
             s.execute(text("LOCK TABLE revue_lignes IN EXCLUSIVE MODE"))
             pret.set()
-            relacher.wait(timeout=1.5)
+            relacher.wait(timeout=DELAI_SECOURS)
             s.rollback()
 
     fil_verrou = threading.Thread(target=retenir, daemon=True)
@@ -429,16 +433,30 @@ def _restaurer_comptes_it(ids):
         session.commit()
 
 
+def _attendre_deux_attentes_de_verrou(delai=5.0):
+    """Rend la main quand deux sessions attendent un verrou (les deux requetes sont donc bien en concurrence), ou au delai."""
+    fin = time.monotonic() + delai
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        while time.monotonic() < fin:
+            attentes = conn.execute(text(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'")).scalar()
+            if attentes >= 2:
+                return True
+            time.sleep(0.02)
+    return False
+
+
 def _retenir_compte_superieur(id_haut, appel_1, appel_2):
-    """Tient brievement FOR UPDATE sur max(id_a, id_b) pour que les deux transactions entrent en concurrence sur
-    auth.compte_verrouille avant de verifier _other_admin_exists."""
+    """Tient FOR UPDATE sur max(id_a, id_b) jusqu'a ce que les deux requetes attendent un verrou (pas de pause fixe), pour
+    qu'elles entrent en concurrence sur auth.compte_verrouille avant de verifier _other_admin_exists."""
     pret = threading.Event()
 
     def retenir():
         with Session(engine) as s:
             s.exec(select(Account.id).where(Account.id == id_haut).with_for_update()).one()
             pret.set()
-            time.sleep(0.25)
+            _attendre_deux_attentes_de_verrou()
             s.rollback()
 
     fil_verrou = threading.Thread(target=retenir, daemon=True)
@@ -447,7 +465,7 @@ def _retenir_compte_superieur(id_haut, appel_1, appel_2):
     try:
         return parallele(appel_1, appel_2)
     finally:
-        fil_verrou.join(timeout=5)
+        fil_verrou.join(timeout=10)
 
 
 def verifier_deux_derniers_informatique(admin):
@@ -498,11 +516,11 @@ def verifier_deux_derniers_informatique(admin):
 
         retires = _isoler_deux_derniers_it(id_a, id_b)
         try:
-            # Note : entre confirmations.valider (Confirmation FOR UPDATE puis 4_100_831 + Account FOR UPDATE) et
-            # _fin_automatique_des_delegations (Account FOR UPDATE puis Confirmation FOR UPDATE), PostgreSQL detecte un
-            # interblocage en /v1+/v1, absorbe par le point de sauvegarde de confirmations._executer en 409 ; en course
-            # ecran + /v1 sous contention de 4_100_831, la meme inversion peut provoquer un 500 cote ecran (defaut
-            # signale a part, non corrige dans cette PR de tests).
+            # DEFAUT CONNU (correctif dans une PR separee) : confirmations.valider verrouille Confirmation puis 4_100_831 et
+            # les comptes, alors que _fin_automatique_des_delegations (desactivation du compte) verrouille les comptes puis
+            # les Confirmation en attente. Ce scenario provoque cet interblocage PostgreSQL a chaque passage (~1 s,
+            # deadlock_timeout) ; la victime est absorbee par le point de sauvegarde de confirmations._executer et devient un
+            # 409 : le resultat attendu ici (un 200, un 409) est donc deja le bon, avec ou sans le correctif.
             r1, r2 = _retenir_compte_superieur(
                 max(id_a, id_b),
                 lambda: appel_sur(BASE_1, "POST", f"/confirmations/{conf_b}/valider",
@@ -519,8 +537,47 @@ def verifier_deux_derniers_informatique(admin):
                      actifs_restants == 1, f"actifs={actifs_restants} r1={r1} r2={r2}")
         finally:
             _restaurer_comptes_it(retires + [id_a, id_b])
+
+        verifier_defaut_connu_ecran_et_v1(admin, ids, id_a, id_b, id_tok, tok_secret)
     finally:
         cr_check.nettoyage()
+
+
+def verifier_defaut_connu_ecran_et_v1(admin, ids, id_a, id_b, id_tok, tok_secret):
+    """DEFAUT CONNU, correctif dans une PR separee : le meme interblocage, mais cote ecran. A desactive B (PUT
+    /auth/accounts) pendant que B valide la desactivation de A (delegation de B avec une confirmation en attente). Si
+    PostgreSQL choisit l'ecran comme victime, la route renvoie un 500 au lieu d'un 409.
+    Le 500 depend de la victime choisie par PostgreSQL : il est donc annonce par une ligne XFAIL (ni PASS ni FAIL, non
+    comptee par tests/run_all.sh) et ne fait jamais echouer la suite. Une fois le correctif livre, la ligne devient PASS.
+    L'invariant (il reste exactement un compte informatique actif) est, lui, strict dans tous les cas."""
+    cookie_a = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_a"), cr_check.SECRET_TEST)
+    cookie_b = cr_check.connexion(cr_check.nom_compte("informatique", "_mi_b"), cr_check.SECRET_TEST)
+    del_b = cr_check.deleguer(cookie_b, id_tok)
+    st, sim_a = appel_sur(BASE_1, "POST", f"/v1/comptes/{id_a}/desactiver?dry_run=true", jeton=tok_secret, delegation=del_b)
+    assert st == 200, f"Simulation refusee ({st})"
+    conf_a = sim_a["confirmation"]["id"]
+    _, carte_a = appel_sur(BASE_2, "GET", "/confirmations/" + conf_a, cookie=cookie_b)
+
+    retires = _isoler_deux_derniers_it(id_a, id_b)
+    try:
+        r_ecran, r_valider = _retenir_compte_superieur(
+            max(id_a, id_b),
+            lambda: appel_sur(BASE_1, "PUT", f"/auth/accounts/{id_b}", {"actif": False}, cookie=cookie_a),
+            lambda: appel_sur(BASE_2, "POST", f"/confirmations/{conf_a}/valider",
+                              {"empreinte": carte_a["empreinte"]}, cookie=cookie_b),
+        )
+        actifs_restants = int(cr_check.compte_actif(id_a)) + int(cr_check.compte_actif(id_b))
+        verifier("comptes informatique ecran+/v1 multi-instances : il reste exactement un compte informatique actif",
+                 actifs_restants == 1, f"actifs={actifs_restants} ecran={r_ecran} valider={r_valider}")
+        if r_ecran[0] == 500 or r_valider[0] == 500:
+            print("XFAIL comptes informatique ecran+/v1 multi-instances : erreur 500 par interblocage PostgreSQL "
+                  f"(defaut connu, correctif dans la PR suivante) | ecran={r_ecran[0]} valider={r_valider[0]}")
+        else:
+            verifier("comptes informatique ecran+/v1 multi-instances : aucune erreur 500",
+                     r_ecran[0] in (200, 409) and r_valider[0] in (200, 401, 403, 409),
+                     f"ecran={r_ecran} valider={r_valider}")
+    finally:
+        _restaurer_comptes_it(retires + [id_a, id_b])
 
 
 # ---------------------------------------------------------------- 5. Aucun verrou consultatif restant dans pg_locks
