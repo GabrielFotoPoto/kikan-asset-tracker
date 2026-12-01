@@ -29,6 +29,8 @@ lui-meme. Jamais de secret, de serveur, de DN, de tenant ni de texte d'erreur da
 import base64
 import binascii
 import logging
+import threading
+import time
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -39,14 +41,20 @@ from . import connecteurs_actions_regles as regles
 from .audit import audit
 from .confirmation_regles import empreinte_etat
 from .db import engine
-from .exploitation_actions import ActionEchouee
-from .models import Account, ImportLot
+from .exploitation_actions import ActionEchouee, verrou_unique
+from .models import Account, ImportLot, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
 from .routers import glpi_admin, import_data, sso as sso_ui
 
 log = logging.getLogger("kikan.connecteurs_actions")
 VERROU = 4_100_811
+VERROU_SYNCHRO_GLPI = 4_100_812
+# Apercus GLPI sans confirmation : chaque appel lit GLPI. Un assistant qui boucle ne fait qu'une lecture de GLPI par sens
+# et par periode : la reponse minimisee est gardee APERCU_DUREE secondes (l'ecran, lui, lit toujours GLPI).
+APERCU_DUREE = 30
+_apercus: dict[str, tuple[float, dict]] = {}
+_apercus_verrou = threading.Lock()
 GLPI_INJOIGNABLE = "GLPI inactif, mal réglé ou injoignable : vérifiez le connecteur à l'écran"
 FICHIER_REFUSE = "Fichier refusé : format illisible ou colonnes obligatoires absentes (voir GET /v1/import/specs)"
 
@@ -57,8 +65,13 @@ def _verifier(profil: str, scope) -> None:
         raise arrivees.RefusDeRole(*refus)
 
 
-def _verrouiller(session: Session) -> None:
+def _verrouiller(session: Session, genre: str) -> None:
+    """Verrou des actions /v1, puis, pour les reglages GLPI, leurs lignes dans l'ordre ou l'ecran les ecrit (cle
+    croissante, ordre des mises a jour de SQLAlchemy) : un enregistrement simultane a l'ecran attend au lieu d'etre ecrase."""
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
+    if genre == regles.GLPI_REGLAGES:
+        session.exec(select(Setting).where(Setting.key.in_(regles.CLES_REGLAGES_GLPI))
+                     .order_by(Setting.key).with_for_update()).all()
 
 
 def _refus_ecran(exc: HTTPException, message_neutre: str) -> arrivees.Refus:
@@ -107,7 +120,8 @@ def _preparer_import(session, item, scope, account, acteur) -> dict:
 def _executer_import(session, contenu, scope, account, acteur) -> dict:
     rapport = _importer(session, contenu, scope, account, simulation=False, acteur=acteur, confirme_par=account.username,
                         attendu=contenu["sha256"])
-    return {"resultat": CREE, "id": rapport.get("lot_id") or 0, "etat": empreinte_etat(regles.resume_import(rapport))}
+    return {"resultat": CREE, "id": rapport.get("lot_id") or 0, "etat": empreinte_etat(regles.resume_import(rapport)),
+            "traces": [rapport["trace"]]}
 
 
 # --- Annulation d'un import ---
@@ -136,9 +150,8 @@ def _executer_annulation(session, contenu, scope, account, acteur) -> dict:
     if not plan["annulable"]:
         raise arrivees.Refus(409, "situation modifiee")
     resultat = import_undo.annuler(session, lot, account.username, commit=False)
-    audit(acteur, "import_annule", target=f"lot/{lot.id}", confirme_par=account.username,
-          detail=f"{lot.kind} : {resultat['supprimes']} ligne(s) supprimee(s)")
-    reponse = {"resultat": SUPPRIME, "id": lot.id, "etat": empreinte_etat(plan)}
+    reponse = {"resultat": SUPPRIME, "id": lot.id, "etat": empreinte_etat(plan),
+               "traces": [("import_annule", f"lot/{lot.id}", f"{lot.kind} : {resultat['supprimes']} ligne(s) supprimee(s)")]}
     if resultat["tickets_purges"]:   # PDF des tickets purges : rangement en quarantaine apres le commit, comme l'ecran
         reponse.update(tache_exploitation=regles.IMPORT_ANNULATION, options={})
     return reponse
@@ -180,8 +193,8 @@ def _executer_reglages_glpi(session, contenu, acteur, account) -> dict:
     config, nouveaux, champs = _situation_reglages_glpi(session, contenu["valeurs"])
     etat = empreinte_etat({"config": config, "nouveaux": nouveaux})
     _appliquer_reglages_glpi(session, config, nouveaux)
-    audit(acteur, "glpi_reglages", confirme_par=account.username, detail="champs : " + (", ".join(champs) or "aucun"))
-    return {"resultat": MODIFIE, "id": 0, "etat": etat}
+    return {"resultat": MODIFIE, "id": 0, "etat": etat,
+            "traces": [("glpi_reglages", None, "champs : " + (", ".join(champs) or "aucun"))]}
 
 
 def lire_glpi(session: Session):
@@ -296,7 +309,7 @@ def executer(session: Session, genre: str, contenu: dict, scope, *, profil: str,
     """Au clic. Ecritures en base : comparees apres coup par la confirmation (point de sauvegarde annule si la situation
     differe). Essais et synchronisations GLPI : situation comparee AVANT toute connexion ou ecriture externe."""
     _verifier(profil, scope)
-    _verrouiller(session)
+    _verrouiller(session, genre)
     if genre == regles.IMPORT_FICHIER:
         return _executer_import(session, contenu, scope, account, acteur)
     if genre == regles.IMPORT_ANNULATION:
@@ -312,43 +325,57 @@ def executer(session: Session, genre: str, contenu: dict, scope, *, profil: str,
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     _essayer(session, genre, account)
-    audit(acteur, f"api_{genre}_reussi", target=f"connecteurs/{genre}", confirme_par=account.username)
-    return {"resultat": MODIFIE, "id": 0, "etat": etat}
+    return {"resultat": MODIFIE, "id": 0, "etat": etat, "traces": [(f"api_{genre}_reussi", f"connecteurs/{genre}", None)]}
 
 
 def executer_tache(genre: str, options: dict, acteur: str, valide_par: str) -> None:
     """Apres le clic, hors de la requete et avec ses propres transactions (comme l'ecran) : synchronisation GLPI, ou
     rangement en quarantaine des PDF des tickets purges par une annulation d'import."""
     try:
-        with Session(engine) as session:
-            if genre == regles.IMPORT_ANNULATION:
+        if genre in regles.DIFFEREES:
+            with verrou_unique(VERROU_SYNCHRO_GLPI) as seule:
+                detail = _synchroniser(genre, options, valide_par) if seule else regles.SYNCHRO_EN_COURS
+        else:
+            with Session(engine) as session:
                 detail = "deplaces={deplaces}, en_attente={en_attente}".format(**purge.deplacer_en_attente(session, acteur))
-            elif genre == regles.GLPI_IMPORT:
-                cfg, _, snap = glpi_admin.lire_glpi(session)
-                selection = options["selection"]
-                outcome = glpi.import_apply(session, cfg, snap, selection["actifs"], selection["salaries"])
-                glpi_admin._run(session, "import", valide_par, outcome)
-                detail = regles.bilan(outcome)
-            else:
-                cfg = glpi_admin._ready(session)
-                client = glpi_admin._client(cfg)
-                with client:
-                    snap = glpi.read_glpi(client)
-                    outcome = glpi.export_apply(session, cfg, client, snap, options["selection"]["user_ids"])
-                glpi_admin._run(session, "export", valide_par, outcome)
-                detail = regles.bilan(outcome)
     except Exception:  # noqa: BLE001  (la tache ne doit pas tomber en silence ; aucun detail technique dans la trace)
         log.exception("Action de connecteur %s en echec", genre)
         detail = "echec"
     audit(acteur, f"api_{genre}_termine", target=f"connecteurs/{genre}", confirme_par=valide_par, detail=detail)
 
 
+def _synchroniser(genre: str, options: dict, valide_par: str) -> str:
+    """Synchronisation GLPI validee par un clic, une seule a la fois (comme l'ecran, elle valide ses transactions)."""
+    with Session(engine) as session:
+        if genre == regles.GLPI_IMPORT:
+            cfg, _, snap = glpi_admin.lire_glpi(session)
+            selection = options["selection"]
+            outcome = glpi.import_apply(session, cfg, snap, selection["actifs"], selection["salaries"])
+            glpi_admin._run(session, "import", valide_par, outcome)
+            return regles.bilan(outcome)
+        cfg = glpi_admin._ready(session)
+        client = glpi_admin._client(cfg)
+        with client:
+            snap = glpi.read_glpi(client)
+            outcome = glpi.export_apply(session, cfg, client, snap, options["selection"]["user_ids"])
+        glpi_admin._run(session, "export", valide_par, outcome)
+        return regles.bilan(outcome)
+
+
 def apercu_glpi(session: Session, sens: str, scope, *, profil: str) -> dict:
     """Apercu d'import ou d'export GLPI, lecture seule comme a l'ecran (qui lit GLPI pour le construire), minimise : etats
     et identifiants techniques, sans nom, identifiant de connexion, e-mail ni matricule."""
     _verifier(profil, scope)
-    cfg, _, snap = lire_glpi(session)
-    if sens == "import":
-        return regles.apercu_import(glpi.import_proposals(session, cfg, snap))
-    return {"salaries": regles.apercu_export(glpi.export_proposals(session, cfg, snap)),
-            "profil_trouve": (not cfg.profil) or cfg.profil in snap.profils}
+    maintenant = time.monotonic()
+    with _apercus_verrou:
+        garde = _apercus.get(sens)
+        if garde and maintenant - garde[0] < APERCU_DUREE:
+            return garde[1]
+        cfg, _, snap = lire_glpi(session)
+        if sens == "import":
+            apercu = regles.apercu_import(glpi.import_proposals(session, cfg, snap))
+        else:
+            apercu = {"salaries": regles.apercu_export(glpi.export_proposals(session, cfg, snap)),
+                      "profil_trouve": (not cfg.profil) or cfg.profil in snap.profils}
+        _apercus[sens] = (maintenant, apercu)
+        return apercu

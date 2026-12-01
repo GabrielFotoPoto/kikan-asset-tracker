@@ -46,6 +46,10 @@ MAX_IMPORT_OCTETS = 2 * 1024 * 1024
 # Reglages GLPI modifiables par /v1 : correspondances et activation. L'adresse du serveur et la verification du
 # certificat restent a l'ecran ; les jetons GLPI viennent de l'environnement et ne sont jamais manipules.
 REGLAGES_GLPI = ("actif", "types_computer", "types_phone", "entites", "champs", "entite_kikan", "entite_glpi", "profil")
+# Lignes de reglage ecrites par glpi_admin.appliquer_config (ecran et /v1), verrouillees au clic dans cet ordre.
+CLES_REGLAGES_GLPI = tuple(sorted(("glpi_champs", "glpi_actif", "glpi_url", "glpi_verifier_cert", "glpi_types_computer",
+                                   "glpi_types_phone", "glpi_entites", "glpi_entite_kikan", "glpi_entite_glpi", "glpi_profil")))
+SYNCHRO_EN_COURS = "une autre synchronisation GLPI etait en cours"
 
 OPERATIONS = {
     f"{IMPORT_FICHIER}.importer": "Import d'un fichier",

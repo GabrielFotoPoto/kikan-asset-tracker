@@ -1082,6 +1082,8 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
         service = connecteurs_actions if genre in regles.GENRES_CONNECTEURS else exploitation_actions
         taches.add_task(service.executer_tache, resultat["tache_exploitation"], resultat.get("options") or {},
                         acteur, account.username)
+    for action_metier, cible_metier, detail_metier in resultat.get("traces") or ():   # apres le commit : action validee
+        audit(acteur, action_metier, target=cible_metier, confirme_par=account.username, detail=detail_metier)
     action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
     audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
     audit(acteur, "confirmation_validee", target=f"confirmations/{conf.id}", status=200, ip=clic.ip, confirme_par=account.username,

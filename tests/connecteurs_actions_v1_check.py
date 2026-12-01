@@ -23,6 +23,7 @@ portee limitee, simulation sans effet (aucune ecriture dans Kikan ni dans GLPI),
 rejeu, echec au clic (502 action_echouee), secrets et adresse refuses (422), minimisation, traces.
 """
 import base64
+import hashlib
 import json
 import os
 import secrets
@@ -355,6 +356,9 @@ def verifier_clics(ids, cookie_it, profil_it, simulations, debut):
     _, relu = appel("GET", "/v1/confirmations/" + simulation["confirmation"]["id"], **profil_it)
     verifier("changement concurrent : 409, rien d'importe, situation_modifiee",
              statut == 409 and entites(MARQUEUR + "D") == set() and relu.get("motif") == "situation_modifiee")
+    empreinte = hashlib.sha256(base64.b64decode(csv64(MARQUEUR + "C", MARQUEUR + "D"))).hexdigest()[:12]
+    verifier("import refuse au clic (409) : aucune trace import_reel pour ce fichier",
+             not [l for l in traces(debut, "import_reel") if empreinte in (l.detail or "")])
 
     statut, simulation = appel("POST", f"/v1/import/lots/{lot_id}/annuler?dry_run=true", None, **profil_it)
     verifier("annulation simulee : les deux entites, rien de supprime encore", statut == 200
@@ -399,6 +403,15 @@ def verifier_portee_limitee(admin, ids):
     verifier("apercu GLPI en portee limitee : 403", statut == 403)
 
 
+def verifier_apercu_en_cache(profil_it):
+    """Un assistant qui relit l'apercu en boucle ne relit pas GLPI a chaque fois (cache court de la reponse minimisee)."""
+    statut_1, premier = appel("POST", "/v1/glpi/import/apercu", None, **profil_it)
+    avant = len(GLPI.appels)
+    statuts = [appel("POST", "/v1/glpi/import/apercu", None, **profil_it) for _ in range(5)]
+    verifier("apercu GLPI relu 5 fois de suite : aucune nouvelle lecture de GLPI, meme reponse",
+             statut_1 == 200 and len(GLPI.appels) == avant and all(r == (200, premier) for r in statuts))
+
+
 def verifier_audit(debut):
     lignes = [l for l in traces(debut) if (l.actor or "").startswith(f"api:{MARQUEUR}")]
     actions = {l.action for l in lignes}
@@ -433,6 +446,7 @@ def main():
             verifier_simulations(ids, simulations, profils["informatique"])
             verifier_clics(ids, cookies["informatique"], profils["informatique"], simulations, debut)
         verifier_portee_limitee(admin, ids)
+        verifier_apercu_en_cache(profils['informatique'])
         verifier_audit(debut)
     finally:
         serveur.shutdown()

@@ -797,6 +797,9 @@ outil reçoit `403`, même en simulation ; un rôle `rh` ou `lecture`, ou une po
 - **Minimisation** : réponses, cartes et traces sans nom, identifiant de connexion, e-mail, matricule, serveur, DN, tenant
   ni texte d'erreur ; traces `api_<action>_simulation`, `api_<action>` au clic (avec `confirme_par`), `import_reel`,
   `import_annule`, `api_glpi_import_termine` et `api_glpi_export_termine` (compteurs seulement).
+- **Traces au clic** : `import_reel`, `import_annule`, `glpi_reglages` et `api_<essai>_reussi` ne sont écrites qu'**après** la validation de la confirmation. Un clic refusé (`409 situation_modifiee`, par exemple) ne laisse aucune trace d'import ou d'annulation qui n'a pas eu lieu.
+- **Aperçus GLPI** : chaque aperçu lit GLPI. Pour qu'un assistant qui relit en boucle ne charge pas le serveur GLPI, la réponse minimisée est gardée **30 secondes** par sens (import, export). L'écran, lui, lit toujours GLPI. La limite générale de 300 requêtes par minute et par jeton s'applique aussi.
+- **Une seule synchronisation GLPI à la fois** : deux confirmations validées coup sur coup ne lancent qu'une synchronisation (verrou consultatif). La seconde s'arrête et trace « une autre synchronisation GLPI etait en cours ». Au clic, les réglages GLPI sont verrouillés dans l'ordre où l'écran les écrit, et un enregistrement simultané à l'écran attend au lieu d'être écrasé.
 
 ### Tickets (`/v1/tickets*`)
 

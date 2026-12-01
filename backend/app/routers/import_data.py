@@ -602,9 +602,12 @@ def _importer(kind: str, raw: bytes, dry_run: bool, strict: bool, attendu: str |
             session.flush()
         if lot is not None:
             rep.extra["lot_id"] = lot.id
-    audit(acteur, "import_simulation" if dry_run else "import_reel", target=kind, confirme_par=confirme_par,
-          detail=f"lignes={rep.total} creees={rep.imported} ignorees={rep.skipped} "
-                 f"erreurs={rep.errors_total} sha256={digest[:12]}")
+    detail = (f"lignes={rep.total} creees={rep.imported} ignorees={rep.skipped} "
+              f"erreurs={rep.errors_total} sha256={digest[:12]}")
+    if commit:
+        audit(acteur, "import_simulation" if dry_run else "import_reel", target=kind, confirme_par=confirme_par, detail=detail)
+    else:   # clic /v1 : la confirmation compare encore le resultat ; la trace ne part qu'une fois l'import valide
+        rep.extra["trace"] = ("import_reel", kind, detail)
     return rep.dict()
 
 

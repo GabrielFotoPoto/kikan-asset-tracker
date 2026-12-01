@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.22.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.23.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -31,6 +31,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Exploitation (lot 1h) : lectures seules, informatique, portee globale (exploitation_lecture, emails_lecture). Ni secret, ni adresse e-mail, ni chemin, ni message d'erreur libre. Aucune action (test, envoi, sauvegarde, mise a jour).
 - Import et connecteurs (lot 1g) : lectures seules, informatique (import_lecture, connecteurs_lecture), portee globale sauf GET /v1/import/specs. Ni secret, ni adresse de serveur, ni identifiant de tenant ou de client, ni DN, ni texte d'erreur ; aucun appel a LDAP, GLPI ou Microsoft 365. Aucun import ni synchronisation par API pour l'instant.
 - Actions d'exploitation (lot 1h) : test et depot du stockage, reglages des rappels, e-mail de test, cycle d'envoi ; droits exploitation_action et emails_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis validation humaine (jeton outil 403). L'e-mail de test part a l'adresse du compte qui valide, jamais a une adresse fournie. Serveur, compte, adresses et mot de passe ne se reglent jamais par l'API ; migration du stockage a l'ecran.
+- Import et connecteurs (lot 1g) : import d'un fichier (base64, 2 Mo) et son annulation, reglages, test, import et export GLPI, tests LDAP et Microsoft 365 ; droits import_action et connecteurs_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis validation humaine. Apercus GLPI : POST en lecture, sans confirmation. Jamais par l'API : secrets, adresse GLPI, reglages de l'annuaire LDAP et de Microsoft 365, activation du SSO.
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
@@ -51,10 +52,13 @@ Entrees (* = requis, =valeur par defaut) :
 - CycleEmailsIn : rappels:bool=true, rapport:bool
 - DemandePosteIn : libelle*:str, motif:str?
 - DepartIn : date_sortie*:date
+- ExportIn : user_ids*:[int]
 - FusionMarquesIn : sources*:[str], cible*:str
 - FusionModelesIn : marque*:str, sources*:[str], cible*:str
 - GammesIn : gammes:[str]
 - ImageParametreIn : image*:str
+- ImportFichierIn : fichier*:str, strict:bool
+- ImportIn : actifs:[Selection], salaries:[Selection]
 - ListeElementIn : nom*:str, actif:bool=true
 - ModelePdfIn : organisation:str="", mentions:str="", pied:str="", inclure_acces:bool?
 - NatureCreationIn : code*:str, libelle*:str, signale_securite:bool, actif:bool=true, ordre:int=100
@@ -69,9 +73,11 @@ Entrees (* = requis, =valeur par defaut) :
 - PosteRefusIn : commentaire:str?
 - RechercheLignesIn : q:str="", decision:a_traiter|maintenu|a_retirer?, anomalies:bool, limit:int=200, offset:int
 - RechercheV1In : q*:str, limit:int=5
+- ReglagesGlpiIn : actif:bool?, types_computer:[str]?, types_phone:[str]?, entites:{str:int}?, champs:{str:str}?, entite_kikan:int?, entite_glpi:int?, profil:str?
 - ReglagesRappelsIn : actif:bool?, heure:int?, renouv:bool?, renouv_jours:int?, depart:bool?, depart_jours:int?, nonrestit:bool?, nonrestit_sem:int?, purge:bool?, purge_sem:int?, revue:bool?, besoins:bool?, besoins_jours:int?, rapport:bool?, rapport_jour:int?, rapport_pj:aucune|xlsx|pdf?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
 - ReportEcheanceIn : echeance*:date, motif:str?
+- Selection : externe_id*:str, entite_id:int?, homonyme:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
 - TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
@@ -87,12 +93,15 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - AccesEcritOut : simulation:bool, resultat:cree|modifie|inchange, id:int?, id_externe:str, application_id:int, acces:bool, note:str?, acces_precedent:bool?, confirmation:ConfirmationProposeeOut?
 - AccesOut : id:int, application_id:int, application_nom:str?, application_active:bool, acces:bool, note:str?, date_maj:date-time
 - AccesRevueOut : matricule:str, salarie:str, entite:str, service:str?, statut_salarie:str, application:str, acces:oui|non, date_maj:str, anomalie:str
+- ActionConnecteurOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool|[int]|[str]?}, confirmation:ConfirmationProposeeOut?
 - ActionExploitationOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ActiviteTicketsOut : crees:int, resolus:int, fermes:int, annules:int, stock_ouvert:StockTicketsOut, evolution_mensuelle:[EvolutionTicketsOut], par_canal:[CanalTotalOut]
 - AnnulationImportOut : annulable:bool, statut:str, a_supprimer:{str:int}, deja_absents:int, bloquants:[str]
 - AnomalieOut : user_id:int, matricule:str?, salarie:str, entite:str?, application:str, anomalie:str, acces_id:int
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
 - ApercuEmailsOut : rappels_destinataires:int, rappels_elements:{str:int}, rapport_destinataires:int
+- ApercuExportGlpiOut : salaries:[{str:str|int|bool|[{str:str|int?}]?}], profil_trouve:bool
+- ApercuImportGlpiOut : actifs:[{str:str|int|bool?}], salaries:[{str:str|int|bool?}]
 - ApercuPeriodeApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?, periode_mois:int
 - ApercuPeriodeOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?
 - ApercuPurgeOut : retention_mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, audit_count:int, audit_date_limite:date?, count:int, tickets_clos_count:int, tickets_stats_count:int
@@ -296,11 +305,20 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/emails/executer | emails_action | ?dry_run:bool=false CycleEmailsIn | 200 ActionExploitationOut | 401 403 409 422 429 503 : Lancer tout de suite un cycle d'envoi des rappels (et du rapport), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La carte montre le nombre de destinataires, jamais les adresses. Le cycle part apres le clic ; son bilan se lit dans les reglages des e-mails.
 - POST /v1/emails/test | emails_action | ?dry_run:bool=false | 200 ActionExploitationOut | 401 403 409 422 429 503 : Envoyer un e-mail de test a l'adresse du compte qui valide, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Aucune adresse n'est fournie par l'API : l'e-mail part a l'adresse du compte de la personne qui valide la carte.
 - GET /v1/glpi/config | connecteurs_lecture | - | 200 ConfigGlpiOut | 401 403 422 429 503 : Lire les reglages du connecteur GLPI (portee globale). Informatique. Sans l'adresse du serveur ; jetons seulement signales comme definis. Aucune connexion ni resolution DNS : configure dit seulement que les reglages sont complets.
+- PUT /v1/glpi/config | connecteurs_action | ?dry_run:bool=false ReglagesGlpiIn | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Modifier les correspondances et l'activation du connecteur GLPI, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent ; l'adresse du serveur et la verification du certificat (422 s'ils sont envoyes) restent a l'ecran.
+- POST /v1/glpi/export/apercu | connecteurs_action | - | 200 ApercuExportGlpiOut | 401 403 409 422 429 502 503 : Lire ce qui serait exporte vers GLPI (lecture, sans confirmation). Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants Kikan, sans nom, e-mail ni matricule.
+- POST /v1/glpi/export/appliquer | connecteurs_action | ?dry_run:bool=false ExportIn | 200 ActionConnecteurOut | 401 403 409 422 429 502 503 : Exporter vers GLPI les salaries choisis et leur materiel, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Envoie a GLPI exactement ce que l'ecran envoie. L'export part juste apres le clic ; son bilan va dans l'historique GLPI.
 - GET /v1/glpi/historique | connecteurs_lecture | - | 200 [PassageGlpiOut] | 401 403 422 429 503 : Lister les 50 dernieres synchronisations GLPI (portee globale). Informatique. Comptes par resultat, sans le compte qui a lance ni le texte de l'erreur.
+- POST /v1/glpi/import/apercu | connecteurs_action | - | 200 ApercuImportGlpiOut | 401 403 409 422 429 502 503 : Lire ce que GLPI propose a l'import (lecture, sans confirmation). Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants techniques, sans nom, identifiant de connexion, e-mail ni matricule. Choisir ensuite les externe_id a importer.
+- POST /v1/glpi/import/appliquer | connecteurs_action | ?dry_run:bool=false ImportIn | 200 ActionConnecteurOut | 401 403 409 422 429 502 503 : Importer depuis GLPI les elements choisis, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La simulation relit GLPI (comme l'apercu de l'ecran) ; la carte compte les situations. L'import part juste apres le clic ; son bilan va dans l'historique GLPI.
+- POST /v1/glpi/tester | connecteurs_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Tester la connexion a GLPI, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.
 - GET /v1/import/lots | import_lecture | ?limit:int=30 (1-200) | 200 [LotImportOut] | 401 403 422 429 503 : Lister les derniers imports reels (portee globale). Informatique. Sans le compte qui a importe ni celui qui a annule.
 - GET /v1/import/lots/{lot_id}/annulation | import_lecture | - | 200 AnnulationImportOut | 401 403 404 422 429 503 : Simuler l'annulation d'un import, sans rien supprimer (portee globale). Informatique. Comptes de ce qui serait supprime et motifs de blocage, sans aucune ecriture.
+- POST /v1/import/lots/{lot_id}/annuler | import_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 404 422 429 503 : Annuler un import (supprimer ce qu'il a cree), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. inchange (sans confirmation) si un element est deja utilise ailleurs : les motifs sont dans apercu.bloquants.
 - GET /v1/import/specs | import_lecture | - | 200 [SpecImportOut] | 401 403 422 429 503 : Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs. Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).
+- POST /v1/import/{kind} | import_action | ?dry_run:bool=false ImportFichierIn | 200 ActionConnecteurOut | 401 403 404 409 413 422 429 503 : Importer un fichier CSV ou Excel, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La simulation est celle de l'ecran ; la carte montre les comptes (lues, creees, ignorees, refusees), jamais le contenu. Le clic importe exactement le fichier simule (empreinte SHA-256). Les numeros des lignes refusees sont dans l'apercu.
 - GET /v1/ldap/etat | connecteurs_lecture | - | 200 EtatLdapOut | 401 403 422 429 503 : Lire l'etat de l'annuaire LDAP (portee globale). Informatique. Sans serveurs, base, DN de service, mot de passe, chemin du certificat ni DN du groupe. Aucune connexion a l'annuaire.
+- POST /v1/ldap/test | connecteurs_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Tester la connexion de service a l'annuaire LDAP, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.
 - GET /v1/materiel/catalogue/marques | assets_lecture | ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Marques distinctes du materiel visible dans le perimetre
 - GET /v1/materiel/catalogue/modeles | assets_lecture | ?marque:str? ?type:str? ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Modeles distincts du materiel visible dans le perimetre (filtre marque facultatif)
 - GET /v1/materiel/retours-stock | retours_stock_lecture | - | 200 [RetourStockOut] | 401 403 422 429 503 : Lister les materiels en stock apres restitution. Date du dernier retour visible pour les assistants informatique et RH.
@@ -369,6 +387,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/rgpd/retention | rgpd_lecture | - | 200 ConservationOut | 401 403 422 429 503 : Lire les durees de conservation RGPD (portee globale). Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.
 - GET /v1/sauvegardes/etat | exploitation_lecture | - | 200 SauvegardeOut | 401 403 422 429 503 : Lire l'etat de la derniere sauvegarde (portee globale). Informatique. Dates, taille, conservation et alerte, sans nom de fichier, destination ni message d'erreur.
 - GET /v1/sso/etat | connecteurs_lecture | - | 200 EtatSsoOut | 401 403 422 429 503 : Lire l'etat de la connexion Microsoft 365 (portee globale). Informatique. Sans tenant, client, adresses ni compte qui a fait le dernier test ; secret seulement signale comme present. Aucun appel a Microsoft.
+- POST /v1/sso/tester-config | connecteurs_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Verifier que Microsoft 365 est joignable avec la configuration, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.
 - GET /v1/stats | stats_parc_lecture | ?entite_id:int? ?du:date? ?au:date? | 200 StatistiquesParcOut | 401 403 404 422 429 503 : Lire les statistiques agregees du parc. Agregats uniquement. Repartition par service visible pour les assistants informatique et RH.
 - GET /v1/stats/tickets | stats_tickets_lecture | ?entite_id:int? ?du:date? ?au:date? ?nature:str? ?criticite:str? | 200 StatistiquesTicketsOut | 401 403 404 422 429 503 : Lire les statistiques agregees des tickets
 - GET /v1/stockage/etat | exploitation_lecture | - | 200 StockageOut | 401 403 422 429 503 : Lire l'etat du stockage des documents et des pieces jointes (portee globale). Informatique. Moteurs et comptes, sans reglages de connexion (site, partage, chemin).
@@ -409,7 +428,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - canal (TicketDetailOut, TicketOut) : portail, it, api, email
 - criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
 - niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
-- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer
+- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
 - statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue
