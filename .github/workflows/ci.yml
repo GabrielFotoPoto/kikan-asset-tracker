@@ -189,6 +189,9 @@ jobs:
           persist-credentials: false
       - name: Parcours principaux
         run: bash tests/e2e/run_e2e.sh
+      # Pile complete (nginx compris) : X-Real-IP forge depuis l'hote ou un autre conteneur ignore, adresse reelle par nginx.
+      - name: Confiance accordee a X-Real-IP (pile complete)
+        run: bash tests/proxy_confiance_check.sh
       # Rapport, captures d'ecran et traces des tests en echec : donnees fictives et secrets d'une pile deja detruite.
       - name: Rapport Playwright (en cas d'echec)
         if: failure()

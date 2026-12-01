@@ -33,7 +33,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import jeton_session
+from . import jeton_session, proxies_confiance
 from .db import engine, engine_annexe, get_session
 from .models import Account, RevokedToken, Role, Setting
 
@@ -157,43 +157,12 @@ login_limiter = LoginLimiter(
 )
 
 
-def _parse_trusted_proxies() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None:
-    raw = os.environ.get("KIKAN_TRUSTED_PROXIES")
-    if raw is None or not raw.strip():
-        return None
-    if raw.strip().lower() == "none":
-        return []
-    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    ignored = 0
-    for part in raw.split(","):
-        p = part.strip()
-        if not p:
-            continue
-        try:
-            nets.append(ipaddress.ip_network(p, strict=False))
-        except ValueError:
-            ignored += 1
-    if ignored:
-        log.warning("KIKAN_TRUSTED_PROXIES : %d entree(s) invalide(s) ignoree(s)", ignored)
-    return nets
-
-
-_TRUSTED_PROXIES = _parse_trusted_proxies()
-_DEFAULT_PROXY_NETS = (
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("fc00::/7"),
-)
+# Proxys de confiance pour X-Real-IP (KIKAN_TRUSTED_PROXIES) : par defaut le seul conteneur web (proxies_confiance).
+_TRUSTED_PROXIES = proxies_confiance.analyser(os.environ.get("KIKAN_TRUSTED_PROXIES"))
 
 
 def _is_trusted_proxy(peer: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(peer)
-    except ValueError:
-        return False
-    nets = _TRUSTED_PROXIES if _TRUSTED_PROXIES is not None else _DEFAULT_PROXY_NETS
-    return any(ip in net for net in nets)
+    return _TRUSTED_PROXIES.contient(peer)
 
 
 def client_ip(request: Request) -> str:

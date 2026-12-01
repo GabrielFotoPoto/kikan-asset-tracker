@@ -17,12 +17,18 @@
 
 """Hebergement des jetons d'API (local ou externe) et adresses autorisees : analyse CIDR, IPv4, IPv6, controle a
 l'authentification, sens unique de la modification, adresse du client derriere le proxy (en-tetes falsifies ignores)."""
+import ipaddress
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
-from app import apitoken, auth, jetons_reseau as r
+from app import apitoken, auth, jetons_reseau as r, proxies_confiance
+
+
+def nginx_seul():
+    """Configuration par defaut : seul le conteneur web (172.18.0.5 ici) est un proxy de confiance."""
+    return proxies_confiance.analyser("", resolveur=lambda nom: frozenset({ipaddress.ip_address("172.18.0.5")}))
 
 
 def jeton(hebergement="externe", ips=None, actif=True, nom="IA"):
@@ -148,7 +154,7 @@ def traces(monkeypatch):
 
 
 def test_refus_hors_liste_neutre_et_trace(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     t = jeton("local", "10.0.0.12/32")
     with pytest.raises(HTTPException) as exc:
         apitoken._refuser_hors_reseau(requete("198.51.100.2"), t)
@@ -158,7 +164,7 @@ def test_refus_hors_liste_neutre_et_trace(monkeypatch, traces):
 
 
 def test_acceptee_depuis_le_proxy_de_confiance(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)   # defaut : reseaux prives (le nginx de Kikan)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())   # defaut : le conteneur web (le nginx de Kikan)
     apitoken._refuser_hors_reseau(requete("172.18.0.5", {"x-real-ip": "10.0.0.12"}), jeton("local", "10.0.0.12/32"))
     assert not traces
 
@@ -167,7 +173,7 @@ def test_acceptee_depuis_le_proxy_de_confiance(monkeypatch, traces):
                                      {"x-forwarded-for": "10.0.0.12", "x-real-ip": "10.0.0.12", "forwarded": "for=10.0.0.12"}])
 def test_entetes_falsifies_ignores_hors_proxy_de_confiance(monkeypatch, traces, entetes):
     """Un client qui joint l'API sans passer par un proxy de confiance ne choisit pas son adresse."""
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     with pytest.raises(HTTPException) as exc:
         apitoken._refuser_hors_reseau(requete("198.51.100.2", entetes), jeton("local", "10.0.0.12/32"))
     assert exc.value.status_code == 401
@@ -175,25 +181,25 @@ def test_entetes_falsifies_ignores_hors_proxy_de_confiance(monkeypatch, traces, 
 
 def test_x_forwarded_for_jamais_lu_meme_depuis_le_proxy(monkeypatch, traces):
     """Seul X-Real-IP (que le nginx de Kikan ecrase a chaque requete) compte ; X-Forwarded-For n'est jamais lu."""
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     with pytest.raises(HTTPException):
         apitoken._refuser_hors_reseau(requete("172.18.0.5", {"x-forwarded-for": "10.0.0.12"}), jeton("local", "10.0.0.12/32"))
 
 
 def test_proxies_de_confiance_desactives(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", [])   # KIKAN_TRUSTED_PROXIES=none : X-Real-IP toujours ignore
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", proxies_confiance.analyser("none"))   # KIKAN_TRUSTED_PROXIES=none : X-Real-IP toujours ignore
     with pytest.raises(HTTPException):
         apitoken._refuser_hors_reseau(requete("172.18.0.5", {"x-real-ip": "10.0.0.12"}), jeton("local", "10.0.0.12/32"))
 
 
 def test_jeton_externe_sans_liste_jamais_refuse(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     apitoken._refuser_hors_reseau(requete("203.0.113.7"), jeton("externe", None))
     assert not traces
 
 
 def test_traces_de_refus_bornees(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     for _ in range(apitoken.TRACES_RESEAU_PAR_MINUTE + 5):
         with pytest.raises(HTTPException):
             apitoken._refuser_hors_reseau(requete("198.51.100.2"), jeton("local", "10.0.0.12/32"))
@@ -202,7 +208,7 @@ def test_traces_de_refus_bornees(monkeypatch, traces):
 
 def test_refus_non_traces_comptes_dans_la_trace_suivante(monkeypatch, traces):
     """Au-dela du plafond, les refus sont comptes : la premiere trace de la minute suivante les cite (attaque visible)."""
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     horloge = [1000.0]
     monkeypatch.setattr(apitoken.time, "monotonic", lambda: horloge[0])
     for _ in range(apitoken.TRACES_RESEAU_PAR_MINUTE + 7):
@@ -217,7 +223,7 @@ def test_refus_non_traces_comptes_dans_la_trace_suivante(monkeypatch, traces):
 
 
 def test_alerte_au_premier_refus_puis_une_fois_par_24_heures(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     horloge = [5000.0]
     monkeypatch.setattr(apitoken.time, "monotonic", lambda: horloge[0])
     for decalage in (0, 61, 3600, apitoken.ALERTE_RESEAU_INTERVALLE_S + 1):
@@ -228,6 +234,6 @@ def test_alerte_au_premier_refus_puis_une_fois_par_24_heures(monkeypatch, traces
 
 
 def test_aucune_alerte_ni_trace_pour_un_jeton_accepte(monkeypatch, traces):
-    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", nginx_seul())
     apitoken._refuser_hors_reseau(requete("172.18.0.5", {"x-real-ip": "10.0.0.12"}), jeton("local", "10.0.0.12/32"))
     assert not traces and not traces.alertes

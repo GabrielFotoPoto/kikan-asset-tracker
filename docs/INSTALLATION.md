@@ -115,6 +115,8 @@ Par défaut, l'interface n'est publiée que sur la machine locale (`127.0.0.1`).
 **Derrière un reverse-proxy d'entreprise** : Nginx ne voit alors que l'adresse du proxy, et tous les utilisateurs partageraient la même limite de tentatives
 de connexion. Décommentez dans `frontend/nginx.conf` les lignes `set_real_ip_from` / `real_ip_header` en indiquant l'adresse du proxy (jamais un réseau plus large).
 
+**Adresse du client vue par l'API** : laissez `KIKAN_TRUSTED_PROXIES` vide. L'API ne croit alors l'en-tête `X-Real-IP` que du conteneur `web` (le nginx de Kikan) ; la machine hôte et les autres conteneurs ne peuvent plus choisir l'adresse vue par Kikan. Si l'API journalise au démarrage `KIKAN_TRUSTED_PROXIES trop large`, revoyez cette variable (`docker compose logs api | grep TRUSTED`). Détails dans [API.md](API.md), « Adresse du client ».
+
 ## 7. Premier paramétrage
 
 Dans cet ordre, depuis un compte informatique (détail dans le [guide d'utilisation](GUIDE-UTILISATEUR.md)) :

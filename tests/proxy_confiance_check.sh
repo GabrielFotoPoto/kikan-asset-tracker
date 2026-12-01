@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+# Licence GPLv3 (voir LICENSE).
+#
+# Confiance accordee a X-Real-IP (KIKAN_TRUSTED_PROXIES), sur une pile Docker JETABLE complete (nginx compris) :
+#
+#   tests/proxy_confiance_check.sh            # KIKAN_PX_PREFIX (defaut kikprx), ports KIKAN_PX_API_PORT/HTTPS_PORT
+#
+# - un X-Real-IP forge depuis la machine hote (port publie de l'API) ou depuis un autre conteneur de la pile est ignore ;
+# - le trafic legitime par le nginx de Kikan est inchange (connexion, adresse reelle dans le journal) ;
+# - un jeton local est accepte depuis sa vraie adresse, par nginx comme en direct ;
+# - avertissement au demarrage quand la confiance est trop large (KIKAN_TRUSTED_PROXIES=reseaux-prives), absent par defaut ;
+#   avec cet ancien defaut, l'en-tete forge depuis l'hote est de nouveau cru (la faille corrigee est bien celle-ci).
+# Secrets aleatoires dans un fichier temporaire (jamais affiches), pile detruite a la fin (volumes compris).
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+export MSYS_NO_PATHCONV=1
+
+PFX="${KIKAN_PX_PREFIX:-kikprx}"
+API_PORT="${KIKAN_PX_API_PORT:-8193}"
+export COMPOSE_PROJECT_NAME="$PFX" KIKAN_PREFIX="$PFX"
+ENVF="tests/.env.proxy.tmp"
+SORTIE="$(mktemp -d)"
+HOTE_SORTIE="$(cd "$SORTIE" && (pwd -W 2>/dev/null || pwd))"
+HOTE="$(pwd -W 2>/dev/null || pwd)"
+AILLEURS="10.200.0.12"
+
+alea() { openssl rand -hex "$1" 2>/dev/null || python3 -c "import secrets,sys; print(secrets.token_hex(int(sys.argv[1])))" "$1"; }
+umask 077
+KIKAN_PX_PASSWORD="Px-$(alea 12)-Aa1"
+export KIKAN_PX_PASSWORD
+{
+  echo "POSTGRES_PASSWORD=$(alea 16)"
+  echo "KIKAN_SECRET_KEY=$(alea 32)"
+  echo "KIKAN_ADMIN_USER=admin"
+  echo "KIKAN_ADMIN_PASSWORD=$KIKAN_PX_PASSWORD"
+  echo "KIKAN_ENV=development"
+  echo "KIKAN_UPDATE_CHECK=false"
+  echo "KIKAN_HTTP_PORT=${KIKAN_PX_HTTP_PORT:-3190}"
+  echo "KIKAN_HTTPS_PORT=${KIKAN_PX_HTTPS_PORT:-3553}"
+  echo "KIKAN_API_PORT=$API_PORT"
+  echo "KIKAN_BIND=127.0.0.1"
+  echo "KIKAN_TRUSTED_PROXIES="
+} > "$ENVF"
+umask 022
+set -a
+# shellcheck disable=SC1090
+. "$ENVF"
+set +a
+dc() { docker compose --env-file "$ENVF" "$@"; }
+
+ECHECS=0
+show() { if [ "$2" = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; ECHECS=$((ECHECS + 1)); fi; }
+
+fin() {
+  echo "== Destruction de la pile de test ($PFX, volumes compris) =="
+  dc down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$ENVF" "$SORTIE"
+}
+trap fin EXIT
+
+attendre() {
+  for _ in $(seq 1 90); do "$@" >/dev/null 2>&1 && return 0; sleep 2; done
+  return 1
+}
+api_prete() {
+  attendre docker exec "$PFX-api" python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
+}
+# Champ du fichier d'etat ecrit par la sonde (JSON a plat, valeurs sans guillemet ni virgule).
+champ() { sed -E "s/.*\"$1\": \"?([^\",}]*)\"?.*/\1/" "$SORTIE/etat.json"; }
+# Code HTTP d'un appel depuis la machine hote, par le port publie de l'API (jeton lu dans le fichier d'etat, jamais affiche).
+depuis_hote() {
+  local jeton
+  jeton=$(champ ailleurs)
+  [ -n "$jeton" ] || { echo "jeton-absent"; return; }
+  curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $jeton" -H "X-Real-IP: $AILLEURS"        "http://127.0.0.1:$API_PORT/v1/me"
+}
+# Adresses vues par Kikan dans les refus du jeton "ailleurs" (journal d'audit), separees par des espaces.
+adresses_refusees() {
+  docker exec -i "$PFX-api" python - "$1" <<'EOF'
+import sys
+from sqlmodel import Session, select
+from app.db import engine
+from app.models import AuditLog
+with Session(engine) as s:
+    lignes = s.exec(select(AuditLog.ip).where(AuditLog.action == "jeton_api_adresse_refusee",
+                                              AuditLog.target == sys.argv[1])).all()
+print(" ".join(sorted(set(lignes))))
+EOF
+}
+
+echo "== Pile de test $PFX (nginx compris, repart de zero) =="
+dc down -v --remove-orphans >/dev/null 2>&1 || true
+dc up -d --build db converter api web >/dev/null 2>&1 || { echo "Demarrage impossible" >&2; dc logs --tail 40; exit 1; }
+api_prete || { dc logs --tail 60 api; exit 1; }
+attendre docker exec "$PFX-api" python -c \
+  "import ssl, urllib.request; urllib.request.urlopen('https://web/', timeout=3, context=ssl._create_unverified_context())" \
+  || { dc logs --tail 30 web; exit 1; }
+
+echo "== Defaut (variable vide) : seul le conteneur web est de confiance =="
+show "aucun avertissement de confiance trop large au demarrage" \
+  "$(dc logs api 2>&1 | grep -q 'KIKAN_TRUSTED_PROXIES trop large' && echo 0 || echo 1)"
+
+IMAGE=$(docker inspect -f '{{.Image}}' "$PFX-api")
+docker run --rm --network "${PFX}_default" --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" \
+  -e KIKAN_PX_PASSWORD -v "$HOTE/tests/proxy_confiance_sonde.py:/sonde.py:ro" -v "$HOTE_SORTIE:/sortie" \
+  --entrypoint python "$IMAGE" /sonde.py
+show "sonde (autre conteneur de la pile) sans echec" "$([ $? -eq 0 ] && echo 1 || echo 0)"
+[ -s "$SORTIE/etat.json" ] || { echo "Etat de la sonde absent" >&2; exit 1; }
+ICI=$(champ ici)
+ID=$(champ ailleurs_id)
+[ -n "$ICI" ] && [ -n "$ID" ] || { echo "Etat de la sonde illisible" >&2; exit 1; }
+
+show "hote, port publie de l'API, X-Real-IP forge : ignore (401)" "$([ "$(depuis_hote)" = 401 ] && echo 1 || echo 0)"
+VUES=$(adresses_refusees "$ID")
+show "journal : jamais l'adresse forgee $AILLEURS parmi les refus ($VUES)" \
+  "$(case " $VUES " in *" $AILLEURS "*) echo 0 ;; *) echo 1 ;; esac)"
+show "journal : l'adresse reelle de l'autre conteneur ($ICI) est tracee" \
+  "$(case " $VUES " in *" $ICI "*) echo 1 ;; *) echo 0 ;; esac)"
+CONNEXION=$(docker exec -i "$PFX-api" python - <<'EOF'
+from sqlmodel import Session, select
+from app.db import engine
+from app.models import AuditLog
+with Session(engine) as s:
+    print(s.exec(select(AuditLog.ip).where(AuditLog.action == "login_ok").order_by(AuditLog.id.desc())).first())
+EOF
+)
+show "connexion par nginx : adresse reelle du client dans le journal ($CONNEXION)" "$([ "$CONNEXION" = "$ICI" ] && echo 1 || echo 0)"
+
+echo "== Ancien defaut (KIKAN_TRUSTED_PROXIES=reseaux-prives) : avertissement, et la faille corrigee reapparait =="
+sed -i 's/^KIKAN_TRUSTED_PROXIES=.*/KIKAN_TRUSTED_PROXIES=reseaux-prives/' "$ENVF"
+export KIKAN_TRUSTED_PROXIES=reseaux-prives
+dc up -d --no-deps --force-recreate api >/dev/null 2>&1
+api_prete || { dc logs --tail 60 api; exit 1; }
+show "avertissement au demarrage : configuration trop large" \
+  "$(dc logs api 2>&1 | grep -q 'KIKAN_TRUSTED_PROXIES trop large' && echo 1 || echo 0)"
+show "avertissement au demarrage : la passerelle Docker est nommee" \
+  "$(dc logs api 2>&1 | grep -q 'passerelle Docker' && echo 1 || echo 0)"
+show "ancien defaut : X-Real-IP forge depuis l'hote de nouveau cru (200), d'ou le changement" \
+  "$([ "$(depuis_hote)" = 200 ] && echo 1 || echo 0)"
+
+echo "== Bilan : $ECHECS echec(s) =="
+[ "$ECHECS" -eq 0 ]
