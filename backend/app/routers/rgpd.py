@@ -86,9 +86,8 @@ def get_retention(session: Session = Depends(get_session)):
     return reglages(session)
 
 
-@router.put("/retention")
-def set_retention(data: RetentionSetting, session: Session = Depends(get_session),
-                  admin: Account = Depends(require_roles("informatique"))):
+def appliquer_retention(session: Session, data: RetentionSetting) -> tuple[dict, dict]:
+    """Controle et enregistre les durees de conservation (sans commit ni trace) : ecran et /v1. Retourne avant et apres."""
     before = reglages(session)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]
@@ -108,18 +107,29 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
         appsettings.put(session, tickets_svc.RETENTION_STATS_TICKETS_KEY, str(data.retention_stats_tickets_mois))
     if data.retention_audit_mois is not None:
         appsettings.put(session, purge.AUDIT_RETENTION_KEY, str(data.retention_audit_mois))
+    session.flush()
+    return before, reglages(session)
+
+
+def detail_retention(before: dict, after: dict) -> str:
+    """Trace d'un changement de durees : valeurs avant et apres, sans autre donnee."""
+    return (
+        f"conservation {before['mois']} -> {after['mois']} mois, "
+        f"grace {before['delai_grace_jours']} -> {after['delai_grace_jours']} jours, "
+        f"tickets clos {before['retention_tickets_clos_mois']} -> {after['retention_tickets_clos_mois']} mois, "
+        f"violations {before['retention_violations_mois']} -> {after['retention_violations_mois']} mois, "
+        f"stats tickets {before['retention_stats_tickets_mois']} -> {after['retention_stats_tickets_mois']} mois, "
+        f"audit {before['retention_audit_mois']} -> {after['retention_audit_mois']} mois"
+    )
+
+
+@router.put("/retention")
+def set_retention(data: RetentionSetting, session: Session = Depends(get_session),
+                  admin: Account = Depends(require_roles("informatique"))):
+    before, after = appliquer_retention(session, data)
     session.commit()
-    after = reglages(session)
     if after != before:
-        audit(admin.username, "rgpd_retention",
-              detail=(
-                  f"conservation {before['mois']} -> {after['mois']} mois, "
-                  f"grace {before['delai_grace_jours']} -> {after['delai_grace_jours']} jours, "
-                  f"tickets clos {before['retention_tickets_clos_mois']} -> {after['retention_tickets_clos_mois']} mois, "
-                  f"violations {before['retention_violations_mois']} -> {after['retention_violations_mois']} mois, "
-                  f"stats tickets {before['retention_stats_tickets_mois']} -> {after['retention_stats_tickets_mois']} mois, "
-                  f"audit {before['retention_audit_mois']} -> {after['retention_audit_mois']} mois"
-              ))
+        audit(admin.username, "rgpd_retention", detail=detail_retention(before, after))
     return after
 
 

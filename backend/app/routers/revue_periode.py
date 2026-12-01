@@ -157,25 +157,36 @@ def get_reglage_application(application_id: int, session: Session = Depends(get_
     return vue_application(session, application_id)
 
 
-@router.put("/applications/{application_id}")
-def set_reglage_application(application_id: int, data: PeriodeApplicationIn, session: Session = Depends(get_session),
-                            account: Account = Depends(get_current_account)):
+def appliquer_periode_application(session: Session, auteur: str, application_id: int, periode_mois: int | None,
+                                  periode_actuelle: int | None) -> tuple[Application, int | None]:
+    """Enregistre la periode propre d'une application (sans commit ni trace) : ecran et /v1. Verrou sur la ligne ; 409 si la
+    valeur a change depuis l'affichage (ou la simulation). Retourne l'application et la valeur d'avant."""
     # Verrou sur la ligne de l'application : deux enregistrements simultanes ne peuvent pas partir de la meme valeur affichee.
     app = _application(session, application_id, verrou=True)
     actuelle = revue_periode.lire_periode_application(app.revue_periode_mois)
-    if data.periode_actuelle != actuelle:
+    if periode_actuelle != actuelle:
         libelle = f"{actuelle} mois" if actuelle else "période globale"
         raise HTTPException(409, f"La période de cette application a été modifiée entre-temps (valeur actuelle : {libelle}) : rechargez la page.")
-    if data.periode_mois == actuelle:
-        return _vue_application(session, app)
+    if periode_mois == actuelle:
+        return app, actuelle
     globale = revue_acces.periode_mois(session)
     effective_avant = revue_periode.periode_effective(actuelle, globale)
-    effective_apres = revue_periode.periode_effective(data.periode_mois, globale)
-    app.revue_periode_mois = data.periode_mois
+    effective_apres = revue_periode.periode_effective(periode_mois, globale)
+    app.revue_periode_mois = periode_mois
     session.add(app)
     if effective_apres > effective_avant:
         appsettings.put(session, revue_periode.CLE_ALLONGEMENT_APPLICATION, revue_periode.valeur_allongement_application(
-            datetime.utcnow(), account.username, app.id, effective_avant, effective_apres))
+            datetime.utcnow(), auteur, app.id, effective_avant, effective_apres))
+    return app, actuelle
+
+
+@router.put("/applications/{application_id}")
+def set_reglage_application(application_id: int, data: PeriodeApplicationIn, session: Session = Depends(get_session),
+                            account: Account = Depends(get_current_account)):
+    app, actuelle = appliquer_periode_application(session, account.username, application_id, data.periode_mois,
+                                                  data.periode_actuelle)
+    if data.periode_mois == actuelle:
+        return _vue_application(session, app)
     try:
         session.commit()
     except IntegrityError as exc:  # premiere ecriture du signalement par deux comptes en meme temps
@@ -187,19 +198,28 @@ def set_reglage_application(application_id: int, data: PeriodeApplicationIn, ses
     return _vue_application(session, app)
 
 
-@router.put("")
-def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+def appliquer_periode(session: Session, auteur: str, periode_mois: int, periode_actuelle: int) -> int:
+    """Enregistre la periode globale (sans commit ni trace) : ecran et /v1. Verrou sur la ligne du reglage ; 409 si la valeur
+    a change depuis l'affichage (ou la simulation). Retourne la valeur d'avant."""
     # Verrou sur la ligne du reglage : deux enregistrements simultanes ne peuvent pas partir de la meme valeur affichee.
     ligne = session.exec(select(Setting).where(Setting.key == revue_periode.CLE_REGLAGE).with_for_update()).first()
     actuelle = revue_periode.lire_periode(ligne.value if ligne else None)
-    if data.periode_actuelle != actuelle:
+    if periode_actuelle != actuelle:
         raise HTTPException(409, f"La période a été modifiée entre-temps (valeur actuelle : {actuelle} mois) : rechargez la page.")
+    if periode_mois == actuelle:
+        return actuelle
+    appsettings.put(session, revue_periode.CLE_REGLAGE, str(periode_mois))
+    if periode_mois > actuelle:
+        appsettings.put(session, revue_periode.CLE_ALLONGEMENT,
+                        revue_periode.valeur_allongement(datetime.utcnow(), auteur, actuelle, periode_mois))
+    return actuelle
+
+
+@router.put("")
+def set_reglage(data: PeriodeIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    actuelle = appliquer_periode(session, account.username, data.periode_mois, data.periode_actuelle)
     if data.periode_mois == actuelle:
         return vue_reglage(session)
-    appsettings.put(session, revue_periode.CLE_REGLAGE, str(data.periode_mois))
-    if data.periode_mois > actuelle:
-        appsettings.put(session, revue_periode.CLE_ALLONGEMENT,
-                        revue_periode.valeur_allongement(datetime.utcnow(), account.username, actuelle, data.periode_mois))
     try:
         session.commit()
     except IntegrityError as exc:  # premiere ecriture du reglage par deux comptes en meme temps

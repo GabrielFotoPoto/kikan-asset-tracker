@@ -801,6 +801,34 @@ outil reçoit `403`, même en simulation ; un rôle `rh` ou `lecture`, ou une po
 - **Aperçus GLPI** : chaque aperçu lit GLPI. Pour qu'un assistant qui relit en boucle ne charge pas le serveur GLPI, la réponse minimisée est gardée **30 secondes** par sens (import, export). L'écran, lui, lit toujours GLPI. La limite générale de 300 requêtes par minute et par jeton s'applique aussi.
 - **Une seule synchronisation GLPI à la fois** : deux confirmations validées coup sur coup ne lancent qu'une synchronisation (verrou consultatif). La seconde s'arrête et trace « une autre synchronisation GLPI etait en cours ». Au clic, les réglages GLPI sont verrouillés dans l'ordre où l'écran les écrit, et un enregistrement simultané à l'écran attend au lieu d'être écrasé.
 
+### Revues d'accès et RGPD : écritures sous confirmation prouvée (contrat 1.24.0, lot 1f partie 3)
+
+Seules les écritures **réversibles** sont ouvertes à l'API, toutes sous confirmation prouvée (0c) : jeton **assistant**
+délégué par un compte `informatique` de portée globale, `?dry_run=true` sans aucune écriture, carte rendue par Kikan, clic
+de la personne. Au clic, Kikan relit la situation sous verrou et la compare **avant** toute écriture (`409
+situation_modifiee`, sans trace) ; la trace est écrite après la comparaison, dans la même transaction ; un second clic
+reçoit `409`. Un jeton outil reçoit `403`, même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi.
+Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
+
+| Route | Droit | Effet au clic |
+|---|---|---|
+| `POST /v1/revues` | `revues_action` | Lance une revue des accès (`echeance`, `entite_ids`, `application_ids`) ; titre fixé par Kikan, au nom de la personne qui clique |
+| `PUT /v1/parametres/revue-acces` | `revues_action` | Change la période de la revue (1, 3, 6 ou 12 mois) ; un allongement est signalé sur la carte et aux comptes informatique, comme à l'écran |
+| `PUT /v1/parametres/revue-acces/applications/{application_id}` | `revues_action` | Change la période propre d'une application (`null` : période globale) |
+| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` 0 = illimitée) |
+
+- **Aucun texte libre de l'assistant** : le titre d'une revue est fixé par Kikan (« Revue des accès du JJ/MM/AAAA ») ; la
+  référence SMSI d'un changement de période n'est pas acceptée par l'API (`422`), elle se saisit à l'écran.
+- **Allongement seulement** : une baisse de durée de conservation rendrait des données purgeables plus tôt ; elle se fait à
+  l'écran RGPD (`422` par l'API).
+- **Restent à l'écran** (non exposées) : les purges (`/rgpd/purge*`), la suppression et la restauration de la quarantaine,
+  la confirmation de suppression dans la GED, la clôture d'une revue (PDF scellé au nom d'une personne, accès retirés), la
+  confirmation des retraits et les décisions de revue (attestations humaines).
+- **Traces** : `api_<genre>_simulation`, puis au clic `revue_lancee`, `revue_periode_modifiee` (historique de l'écran),
+  `rgpd_retention` avec `confirme_par`, et `api_<genre>`.
+- **Allongement de période** : un allongement validé par l'API est signalé aux autres comptes informatique comme à l'écran. Il est enregistré au nom de la personne qui a cliqué, qui est exclue du signalement.
+- **Verrous** : au clic, les lignes des durées de conservation sont verrouillées dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran attend donc au lieu d'être écrasé. La période de revue verrouille déjà sa ligne, avec la même fonction qu'à l'écran.
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -978,7 +1006,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
-| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), reste à couvrir : écritures |
+| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; purges, quarantaine, GED, clôture, retraits et baisse des durées restent à l'écran |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions sous confirmation prouvée (contrat 1.23.0, partie 2), sauf les réglages de l'annuaire et de Microsoft 365 et l'activation du SSO, qui restent à l'écran |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions sous confirmation prouvée (contrat 1.22.0, partie 2), reste à couvrir : migration du stockage |
 
