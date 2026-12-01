@@ -72,12 +72,6 @@ def _motif_erreur(exc: Exception) -> str:
     return _GENERIC_STORAGE_ERROR
 
 
-def motif_erreur(exc: Exception) -> str:
-    """Message d'echec affichable par un appelant hors de ce module (meme filtre que _motif_erreur) : message d'une
-    StorageError redigee par Kikan, sinon message generique (le detail est journalise cote serveur)."""
-    return _motif_erreur(exc)
-
-
 def safe_key(key: str) -> str:
     """Cle relative sure : pas de '..', pas de chemin absolu, caracteres restreints."""
     if not _KEY_RE.match(key or "") or any(part in (".", "..") for part in key.split("/")):

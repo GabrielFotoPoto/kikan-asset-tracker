@@ -15,8 +15,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Depot de charte (ecran POST /policies et API /v1) : un echec ne renvoie jamais le texte brut d'une exception
-(SQL, chemin, detail interne) ; seul le message d'une StorageError redigee par Kikan est repris, sinon un message
-generique (le detail est journalise cote serveur).
+(SQL, chemin, detail interne). StorageError redigee par Kikan : 503 avec son message ; conflit d'integrite (deux depots
+simultanes sur la meme portee) : 409 ; autre erreur : 503 generique, et le journal ne garde que le type d'erreur.
 
 Sans base de donnees ni stockage reel : session, normalisation et filestore sont factices. Donnees fictives (ZZ).
 ASCII uniquement.
@@ -31,15 +31,16 @@ os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
 import pytest  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
 
-from app import apparence_chartes_api, arrivees, filestore  # noqa: E402
+from app import apparence_chartes_api, arrivees, charte, filestore  # noqa: E402
 from app.models import Policy  # noqa: E402
 from app.routers import policies as route_policies  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
 
 SECRET = "INSERT INTO policies VALUES ('/zz-test-secret/chemin', 'ZZ-SECRET')"
-PREFIXE = "Dépôt de la charte impossible : "
-MESSAGE_KIKAN = "Partage SMB : écriture impossible (Timeout)"
+PREFIXE = "D\u00e9p\u00f4t de la charte impossible : "
+MESSAGE_KIKAN = "Partage SMB : \u00e9criture impossible (Timeout)"
 
 
 class _Resultat:
@@ -51,8 +52,10 @@ class _Resultat:
 
 
 class SessionFactice:
-    def __init__(self, echec_commit=None):
+    def __init__(self, echec_commit=None, echec_flush=None):
         self.echec_commit = echec_commit
+        self.echec_flush = echec_flush
+        self.flushes = 0
         self.next_id = 100
 
     def exec(self, _stmt):
@@ -67,7 +70,9 @@ class SessionFactice:
             obj.id = self.next_id
 
     def flush(self):
-        return None
+        self.flushes += 1
+        if self.echec_flush and self.flushes == self.echec_flush[0]:
+            raise self.echec_flush[1]
 
     def commit(self):
         if self.echec_commit:
@@ -111,7 +116,8 @@ def _v1(session):
     return e.value.code, e.value.message
 
 
-GENERIQUE = PREFIXE + filestore._GENERIC_STORAGE_ERROR
+GENERIQUE = PREFIXE + charte.ECHEC_DEPOT_INATTENDU
+CONFLIT = IntegrityError(SECRET, {"depose_par": "sec_zz_it"}, Exception("uq_policy_active_scope ZZ-SECRET"))
 
 
 @pytest.mark.parametrize("depot", [_ecran, _v1], ids=["ecran", "v1"])
@@ -133,3 +139,36 @@ def test_ecran_echec_du_commit_sans_sql(normalisation, monkeypatch):
     code, detail = _ecran(SessionFactice(echec_commit=RuntimeError(SECRET)))
     assert (code, detail) == (503, GENERIQUE)
     assert "ZZ-SECRET" not in detail and "zz-test-secret" not in detail
+
+
+def test_ecran_conflit_au_commit_renvoie_409(normalisation, monkeypatch):
+    monkeypatch.setattr(route_policies, "store_document", lambda key, _data: key)
+    assert _ecran(SessionFactice(echec_commit=CONFLIT)) == (409, charte.DEPOT_CONCURRENT)
+
+
+# Dans deposer_charte, le 3e flush est celui qui suit l'ecriture des deux fichiers (1 : archivage, 2 : id de la charte).
+def test_v1_echec_du_flush_sans_sql(normalisation, monkeypatch):
+    monkeypatch.setattr(apparence_chartes_api, "store_document", lambda key, _data: key)
+    code, message = _v1(SessionFactice(echec_flush=(3, RuntimeError(SECRET))))
+    assert (code, message) == (503, GENERIQUE)
+
+
+def test_v1_conflit_au_flush_renvoie_409(normalisation, monkeypatch):
+    monkeypatch.setattr(apparence_chartes_api, "store_document", lambda key, _data: key)
+    assert _v1(SessionFactice(echec_flush=(3, CONFLIT))) == (409, charte.DEPOT_CONCURRENT)
+
+
+@pytest.mark.parametrize("depot", [_ecran, _v1], ids=["ecran", "v1"])
+def test_fichiers_deja_deposes_supprimes_apres_echec(normalisation, monkeypatch, depot):
+    module = route_policies if depot is _ecran else apparence_chartes_api
+    supprimes = []
+    monkeypatch.setattr(module, "delete_document", supprimes.append)
+    monkeypatch.setattr(module, "store_document", lambda key, _data: key)
+    session = SessionFactice(echec_commit=CONFLIT) if depot is _ecran else SessionFactice(echec_flush=(3, CONFLIT))
+    depot(session)
+    assert len(supprimes) == 2
+
+
+def test_journal_ne_garde_que_le_type(caplog):
+    charte.refus_depot(RuntimeError(SECRET))
+    assert caplog.records and all("ZZ-SECRET" not in r.getMessage() and not r.exc_info for r in caplog.records)
