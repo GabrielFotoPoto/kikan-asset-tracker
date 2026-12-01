@@ -185,6 +185,18 @@ REGLES_LLM = (
     "conservation ; droits revues_action et rgpd_action, informatique, portee globale, jeton assistant avec ?dry_run=true "
     "puis validation humaine. Jamais par l'API : purges, quarantaine, GED, cloture scellee, retraits, decisions de revue, "
     "baisse d'une duree de conservation.",
+    "Comptes, jetons et entites (lot 1e) : listes minimisees des comptes (identifiant technique, role, actif, portee) et "
+    "des jetons (metadonnees, jamais le secret, le prefixe ni l'empreinte), portee globale ; entites du perimetre ; "
+    "droits comptes_lecture, jetons_lecture, entites_lecture. Creer une entite : entites_action, informatique, portee "
+    "globale, jeton assistant avec ?dry_run=true puis validation humaine. Partie 2, meme regle, actions qui retirent un "
+    "acces ou n'en changent aucun : revoquer un autre jeton (jetons_action, definitif), desactiver un compte "
+    "(comptes_action ; jamais le sien ni le dernier compte informatique), renommer ou (de)activer une entite. Jamais par "
+    "l'API : creer ou reactiver un compte, role, portee, portail, SSO, code, parente ou suppression d'entite, creation ou "
+    "droits d'un jeton.",
+    "Suppressions et reforme (lot 1b) : salaries, materiel (unitaire et lot <= 500), reforme materiel en lot, piece jointe "
+    "de ticket ; droits salaries_suppression, materiel_suppression, materiel_reforme, pieces_jointes_tickets_suppression, "
+    "informatique dans son perimetre, jeton assistant avec ?dry_run=true puis validation humaine (jeton outil 403). Un seul "
+    "identifiant inconnu ou hors perimetre refuse tout le lot (404). Tickets sensibles : 404. Reponses et cartes minimisees.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

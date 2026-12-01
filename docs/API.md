@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-Ce document explique les règles. **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
+Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
 
 ## Principes
@@ -829,6 +829,76 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 - **Allongement de période** : un allongement validé par l'API est signalé aux autres comptes informatique comme à l'écran. Il est enregistré au nom de la personne qui a cliqué, qui est exclue du signalement.
 - **Verrous** : au clic, les lignes des durées de conservation sont verrouillées dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran attend donc au lieu d'être écrasé. La période de revue verrouille déjà sa ligne, avec la même fonction qu'à l'écran.
 
+### Comptes, jetons et entités (contrat 1.26.0, lot 1e partie 1)
+
+Mêmes fonctions que les écrans Comptes, Intégrations et Entités, puis liste blanche de champs. Droits dédiés, rôle
+`informatique` seulement, jamais cochés par défaut. Chaque lecture est tracée ; pour un assistant, avec le compte délégant et
+la délégation.
+
+| Route | Droit | Portée | Champs renvoyés |
+|---|---|---|---|
+| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
+| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id` |
+| `GET /v1/entites` | `entites_lecture` | périmètre du jeton | `id`, `code`, `nom`, `code_parent`, `actif` |
+| `GET /v1/entites/{entite_id}` | `entites_lecture` | périmètre du jeton ; `404` identique hors périmètre et inexistante | idem |
+| `POST /v1/entites` | `entites_action` | globale ; jeton assistant, confirmation prouvée | carte : `code`, `nom`, `code_parent`, `actif` |
+
+- **Jamais par l'API** : pour un compte, l'identifiant de connexion, le nom, l'e-mail, le MFA, le mot de passe, la dernière
+  connexion et le lien SSO ; pour un jeton, le secret, le préfixe et l'empreinte.
+- **Créer une entité** : jeton **assistant** délégué par un compte `informatique` de portée globale, `?dry_run=true` sans
+  effet, carte rendue par Kikan, clic de la personne. Mêmes contrôles que l'écran (code libre `409`, parente inconnue ou
+  boucle `422`). Au clic, Kikan relit la situation sous verrou (code toujours libre, même parente) et la compare **avant**
+  d'écrire (`409 situation_modifiee`, sans trace) ; la trace `entite_creee` est écrite après la comparaison, dans la même
+  transaction ; un second clic reçoit `409`. Un jeton outil reçoit `403`, même en simulation.
+- **Restent à l'écran** : création de comptes, réactivation, rôles, portées, comptes du portail, SSO, code, parente et
+  suppression d'entités. Aucune route `/v1` ne crée un jeton ni ne change ses droits ou ceux d'un autre jeton.
+
+### Comptes, jetons et entités : actions qui retirent un accès ou n'en changent aucun (contrat 1.28.0, lot 1e partie 2)
+
+Même règle que la création d'une entité : jeton **assistant** délégué par un compte `informatique` de portée globale,
+`?dry_run=true` sans effet, carte rendue par Kikan (identifiants techniques, nom du jeton ou code d'entité, jamais un nom de
+personne), clic de la personne. Au clic, Kikan relit la situation sous verrou et la compare **avant** d'écrire (`409
+situation_modifiee`, sans trace) ; la trace est écrite après la comparaison, dans la même transaction ; un second clic reçoit
+`409`. Un jeton outil reçoit `403`, même en simulation. Droits jamais cochés par défaut.
+
+| Route | Droit | Effet au clic |
+|---|---|---|
+| `POST /v1/jetons/{token_id}/revoquer` | `jetons_action` | Révoque le jeton, **définitivement** ; ses délégations sont terminées et leurs confirmations en attente annulées. Le jeton est refusé (`401`) dès la requête suivante |
+| `POST /v1/comptes/{account_id}/desactiver` | `comptes_action` | Désactive un compte `informatique`, `rh` ou `lecture` ; ses sessions sont révoquées et ses délégations terminées |
+| `PATCH /v1/entites/{entite_id}` | `entites_action` | Change le nom (`nom`) et l'état (`actif`) d'une entité ; un champ absent reste inchangé |
+
+- **Un jeton ne se révoque pas lui-même** (`409`) : révoquer le jeton appelant terminerait la délégation qui porte la
+  confirmation, qui serait annulée au moment même où la personne la valide. Pour couper ce jeton, utilisez l'écran
+  Intégrations ou terminez la délégation.
+- **Désactivation** : jamais son propre compte (`409`), jamais le dernier compte `informatique` actif ni le dernier compte de
+  secours quand le SSO est actif (`409`, même contrôle qu'à l'écran), jamais un compte du portail (`422`). Un compte déjà
+  désactivé reçoit `409` : **aucune réactivation par l'API**.
+- **Entité** : ni code ni parente (`422`), car ils changent le périmètre de comptes existants. L'état d'une entité n'entre
+  pas dans le calcul des périmètres : la désactiver ne retire ni n'élargit la visibilité de personne ; elle n'est plus
+  proposée dans le référentiel `entites` des formulaires. Sans changement, la réponse est `inchange`, sans confirmation.
+- **Traces** : `api_<genre>_simulation`, puis au clic `jeton_api_revoque`, `compte_modifie` (cible `comptes/{id}`) ou
+  `modification` (cible `entites/{id}`) avec `confirme_par`, et `api_<genre>`.
+
+### Suppressions et réforme : actions sous confirmation prouvée (contrat 1.27.0, lot 1b)
+
+Six routes de suppression ou de réforme, réservées à un jeton **assistant** délégué par un compte `informatique`, dans son **périmètre effectif** (portée globale ou limitée à des entités), sous confirmation humaine prouvée (0c) : `?dry_run=true` sans effet, carte rendue par Kikan, clic de la personne. Un jeton **outil** reçoit `403`, même en simulation ; les rôles `rh` et `lecture` reçoivent `403` (droits jamais effectifs pour ces rôles). Quatre droits dédiés (`salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`), jamais cochés par défaut.
+
+| Route | Droit | Effet |
+|---|---|---|
+| `DELETE /v1/salaries/{user_id}` | `salaries_suppression` | Supprime définitivement un salarié sans historique (`409` si affectations, accès ou besoins) |
+| `POST /v1/salaries/suppression-lot` | `salaries_suppression` | Supprime définitivement jusqu'à 500 salariés sans historique (les salariés avec historique sont listés dans `refuses`) |
+| `DELETE /v1/materiel/{asset_id}` | `materiel_suppression` | Supprime définitivement un matériel jamais remis (`409` si déjà remis ou non restitué) |
+| `POST /v1/materiel/suppression-lot` | `materiel_suppression` | Supprime définitivement jusqu'à 500 matériels jamais remis |
+| `POST /v1/materiel/reforme-lot` | `materiel_reforme` | Passe jusqu'à 500 matériels au statut `reforme` (refuse affecté, déjà réformé, non restitué) |
+| `DELETE /v1/tickets/{reference}/pieces-jointes/{pj_id}` | `pieces_jointes_tickets_suppression` | Supprime définitivement une pièce jointe d'un ticket ouvert non sensible (`409` si fermé/annulé) |
+
+- **Périmètre et anti-énumération** : un élément inexistant ou hors périmètre renvoie le même `404` uniforme. Pour les trois routes de lot, **un seul identifiant inexistant ou hors périmètre fait refuser tout le lot avec le même `404` uniforme**, sans rien écrire ni créer de confirmation (ne révèle jamais quels identifiants existent ailleurs).
+- **Lots sans effet** : si tous les éléments d'un lot sont refusés pour un motif métier (historique, déjà remis, déjà réformé...), la simulation répond `200` avec `resultat: "inchange"` et la liste `refuses`, sans créer de confirmation.
+- **Tickets sensibles** : `DELETE /v1/tickets/{reference}/pieces-jointes/{pj_id}` renvoie `404` uniforme sur tout ticket `signale` ou `incident`, en cohérence avec la lecture des pièces jointes.
+- **Concurrence et intégrité (TOCTOU)** : au clic, les lignes ciblées sont verrouillées (`SELECT ... FOR UPDATE`, dans l'ordre croissant des identifiants pour les lots) et la situation complète est relue et comparée à l'empreinte d'état de la simulation avant toute écriture (`409 situation_modifiee` si un état ou un historique a changé ; `404 perimetre_retire` si un élément est sorti du périmètre). Rejeu d'une carte déjà traitée : `409`.
+- **Fichiers et traces post-commit** : la simulation ne touche jamais aux fichiers ni aux pièces jointes. La suppression physique d'une pièce jointe de ticket et la mise en quarantaine des pièces jointes des tickets d'un salarié supprimé, ainsi que les traces métier (`suppression`, `modification`, `pj_suppression` avec `confirme_par`), ne s'exécutent qu'**après** le `commit` de la validation (aucune trace ni opération sur fichier après un `409`).
+- **Minimisation RGPD** : les réponses, cartes et traces ne contiennent jamais de nom, prénom, e-mail, matricule ni nom de fichier libre (`display_name`) ; seuls figurent les identifiants techniques, codes d'entité, statuts, compteurs, types MIME, tailles et empreintes SHA-256 (lots plafonnés à 25 lignes sur la carte avec « + N autres »).
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -1003,17 +1073,17 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 |---|---|
 | `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance ; **tous couverts** (contrats 1.8.0 à 1.12.0), retirés du fichier |
 | `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, postes, modèle PDF, habillage, chartes ; **couvert** (contrats 1.13.0 à 1.15.0), retiré du fichier |
-| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **non couvert** (6 entrées à couvrir) |
+| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **couvert** (contrat 1.27.0), retiré du fichier |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
-| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; **non couvert** (15 entrées à couvrir) |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; révocation d'un jeton, désactivation d'un compte, nom et état d'une entité **couverts** (contrat 1.28.0, partie 2) ; 7 entrées restent à couvrir : création de compte, mot de passe, comptes demandeurs (attribut « brique locale » absent), liaison et déliaison SSO, suppression d'entité |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; restent à l'écran, avec une note (9 entrées) : les quatre purges, la suppression et la restauration de la quarantaine, la confirmation GED, la clôture d'une revue et la confirmation des retraits |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.23.0, partie 2) ; restent à l'écran, avec une note (4 entrées) : réglages de l'annuaire LDAP et de Microsoft 365, activation et désactivation du SSO |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.22.0, partie 2) ; reste à l'écran, avec une note (1 entrée) : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
-**État au contrat 1.24.0** : 35 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 15, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
+**État au contrat 1.28.0** : 21 entrées `a_couvrir`, égal au seuil : 1e 7, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages

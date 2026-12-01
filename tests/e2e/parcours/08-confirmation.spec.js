@@ -284,6 +284,12 @@ test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant
   await expect(page.getByText("non réglables")).toBeVisible();
   await expect(ecrireTickets).not.toBeChecked();
   await expect(ecrireTickets).toBeDisabled();
+  const libellesDroits = await page.locator("fieldset", { hasText: "Droits" }).locator("label.k-case").allInnerTexts();
+  expect(libellesDroits.length).toBeGreaterThan(20);
+  for (const texte of libellesDroits) {
+    expect(texte, texte).not.toMatch(/\(validation humaine\)/i);
+    expect((texte.match(/validation humaine/gi) || []).length, texte).toBeLessThanOrEqual(1);
+  }
   const creer = page.getByRole("button", { name: "Créer le jeton" });
   await expect(creer).toBeDisabled();   // au moins un role autorise a deleguer
   await page.getByLabel("Rôle RH").check();
@@ -327,6 +333,30 @@ test("Journal d'audit : colonne et filtre Confirme par, refus signale en alerte"
   await expect(tableau.getByRole("columnheader", { name: "Confirmé par" })).toBeVisible();
   await expect(tableau).toContainText("confirmation_validee");
   await expect(tableau).not.toContainText("confirmation_creee");   // une simulation n'est confirmee par personne
+  // A 1440 px : aucun defilement horizontal et le nom d'assistant dans Compte ne coupe pas au milieu d'un mot.
+  const compte = tableau.locator("tbody tr", { hasText: `api:Assistant fictif ${PASSAGE}` }).first().locator(".k-coupe-mots");
+  await expect(compte).toBeVisible();
+  const renduCompte = await compte.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const noeud = el.firstChild;
+    const plage = document.createRange();
+    const mot = "api:Assistant";
+    plage.setStart(noeud, 0);
+    plage.setEnd(noeud, mot.length);
+    const rects = [...plage.getClientRects()];
+    return {
+      overflowWrap: cs.overflowWrap,
+      wordBreak: cs.wordBreak,
+      lignesPremierMot: new Set(rects.map((r) => Math.round(r.top))).size,
+      defilePage: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      defileTableau: el.closest(".k-defile").scrollWidth > el.closest(".k-defile").clientWidth,
+    };
+  });
+  expect(renduCompte.overflowWrap).toBe("break-word");
+  expect(renduCompte.wordBreak).toBe("normal");
+  expect(renduCompte.lignesPremierMot).toBe(1);
+  expect(renduCompte.defilePage).toBe(false);
+  expect(renduCompte.defileTableau).toBe(false);
   await page.getByLabel("Seulement les écritures confirmées").uncheck();
   await page.getByLabel("Action (début)").fill("confirmation_signalee");
   await page.getByRole("button", { name: "Filtrer" }).click();

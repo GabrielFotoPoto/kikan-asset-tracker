@@ -45,6 +45,7 @@ const DROITS_LECTURES = [
   "exploitation_action", "emails_action",
   "import_action", "connecteurs_action",
   "revues_action", "rgpd_action",
+  "comptes_lecture", "jetons_lecture", "entites_lecture", "entites_action", "jetons_action", "comptes_action",
 ];
 
 const DROITS_SERVEUR = [
@@ -56,6 +57,7 @@ const DROITS_SERVEUR = [
   "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
   "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
   "tickets_securite_lecture", "tickets_securite_ecriture",
+  "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression",
 ];
 
 describe("jetons", () => {
@@ -72,7 +74,8 @@ describe("jetons", () => {
       "applications_lecture", "applications_ecriture",
       "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
       "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-      "tickets_securite_lecture", "tickets_securite_ecriture"]) {
+      "tickets_securite_lecture", "tickets_securite_ecriture",
+      "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression"]) {
       assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
     }
     for (const d of DROITS_PAR_DEFAUT) assert.ok(DROITS_SERVEUR.includes(d));
@@ -149,6 +152,18 @@ describe("usage des jetons (lot 0c)", () => {
     assert.equal(libelleDroit("postes_code_ecriture", "Changer le code d'un poste", "assistant"),
       "Changer le code d'un poste (sous validation humaine)");
     assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
+  });
+  it("aucun droit n'affiche deux fois ou de facon incoherente la mention de validation humaine", () => {
+    for (const [cle, libelle, court] of DROITS_API) {
+      assert.doesNotMatch(libelle, /validation humaine/i, `${cle} (formulaire)`);
+      if (court) assert.doesNotMatch(court, /validation humaine/i, `${cle} (liste)`);
+      for (const usage of ["outil", "assistant"]) {
+        const rendu = libelleDroit(cle, libelle, usage);
+        assert.doesNotMatch(rendu, /\(validation humaine\)/i, `${cle} (${usage})`);
+        const nb = (rendu.match(/validation humaine/gi) || []).length;
+        assert.ok(nb <= 1, `${cle} (${usage}) : ${rendu}`);
+      }
+    }
   });
   it("roles delegants lisibles", () => {
     assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");

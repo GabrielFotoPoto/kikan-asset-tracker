@@ -42,7 +42,7 @@ const COLONNES = [["ts", "Date (UTC)"], ["actor", "Compte"], ["action", "Action"
 
 const colonnesTableau = [
   { cle: "ts", titre: "Date (UTC)", triable: true, rendu: (r) => <span className="chiffres">{horodatageAudit(r.ts)}</span> },
-  { cle: "actor", titre: "Compte", triable: true, rendu: (r) => <span className="k-id k-coupe">{r.actor}</span> },
+  { cle: "actor", titre: "Compte", triable: true, rendu: (r) => <span className="k-id k-coupe-mots">{r.actor}</span> },
   { cle: "confirme_par", titre: "Confirmé par", rendu: (r) => (r.confirme_par ? <span className="k-id">{r.confirme_par}</span> : "-") },
   { cle: "action", titre: "Action", triable: true, rendu: (r) => <span className="k-coupe">{r.action}{r.target ? ` (${r.target})` : ""}</span> },
   {

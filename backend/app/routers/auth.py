@@ -446,6 +446,40 @@ def change_password(
     return TokenResponse(access_token=token, username=account.username, role=account.role.value)
 
 
+AUTO_DESACTIVATION = "Vous ne pouvez pas désactiver votre propre compte"
+DERNIER_INFORMATIQUE = "Impossible : ce serait le dernier compte informatique actif"
+DERNIER_SECOURS = "Impossible : ce serait le dernier compte de secours actif"
+
+
+def refus_desactivation(session: Session, target: Account, acteur_id: int | None) -> tuple[int, str] | None:
+    """Controles de la desactivation d'un compte (ecran et /v1) : jamais le sien, jamais le dernier compte informatique
+    actif (toujours de portee globale), jamais le dernier compte de secours quand le SSO est actif."""
+    if target.id == acteur_id:
+        return 409, AUTO_DESACTIVATION
+    if target.role == Role.informatique and target.actif and not _other_admin_exists(session, target.id):
+        return 409, DERNIER_INFORMATIQUE
+    if (target.role == Role.informatique and target.secours and target.source_auth == "local"
+            and sso_policy.is_active(session) and sso_policy.breakglass_count(session, exclude_id=target.id) < 1):
+        return 409, DERNIER_SECOURS
+    return None
+
+
+def compte_verrouille(session: Session, account_id: int) -> Account | None:
+    """Relit un compte apres avoir verrouille les comptes informatique actifs, toujours dans le meme ordre (identifiants
+    croissants, puis le compte vise). L'ecran et /v1 passent par ici : deux retraits simultanes ne peuvent pas emporter
+    chacun l'un des deux derniers comptes informatique (ou de secours, qui sont des comptes informatique actifs)."""
+    session.exec(select(Account.id).where(Account.role == Role.informatique, Account.actif == True)  # noqa: E712
+                 .order_by(Account.id).with_for_update()).all()
+    return session.get(Account, account_id, with_for_update=True, populate_existing=True)
+
+
+def desactiver_compte(target: Account) -> None:
+    """Desactivation (ecran et /v1), sans validation : les sessions du compte sont revoquees, ses delegations terminees et
+    leurs confirmations annulees a l'ecriture (confirmations._fin_automatique_des_delegations)."""
+    target.actif = False
+    target.token_epoch += 1
+
+
 def _other_admin_exists(session: Session, exclude_id: int) -> bool:
     return session.exec(
         select(Account).where(Account.role == Role.informatique,
@@ -457,6 +491,11 @@ def _other_admin_exists(session: Session, exclude_id: int) -> bool:
 @router.get("/accounts", response_model=list[AccountOut],
             dependencies=[Depends(require_roles("informatique"))])
 def list_accounts(session: Session = Depends(get_session)):
+    return lister_comptes(session)
+
+
+def lister_comptes(session: Session) -> list[AccountOut]:
+    """Liste des comptes de l'ecran Comptes, reprise par /v1 (qui la minimise)."""
     rows = session.exec(select(Account)).all()
     scopes: dict[int, list[int]] = {}
     for r in session.exec(select(AccountScope)).all():
@@ -510,20 +549,20 @@ def update_account(
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
 ):
-    target = session.get(Account, account_id)
+    target = compte_verrouille(session, account_id)
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if data.role is not None and (data.role == Role.demandeur or target.role == Role.demandeur) and data.role != target.role:
         raise HTTPException(422, "Le rôle demandeur ne peut pas être modifié depuis cette route")
 
-    if target.id == admin.id and data.actif is False:
-        raise HTTPException(409, "Vous ne pouvez pas désactiver votre propre compte")
-    removes_admin = (
-        target.role == Role.informatique and target.actif
-        and ((data.actif is False) or (data.role is not None and data.role != Role.informatique))
-    )
+    if data.actif is False:
+        refus = refus_desactivation(session, target, admin.id)
+        if refus:
+            raise HTTPException(*refus)
+    removes_admin = (target.role == Role.informatique and target.actif
+                     and data.role is not None and data.role != Role.informatique)
     if removes_admin and not _other_admin_exists(session, target.id):
-        raise HTTPException(409, "Impossible : ce serait le dernier compte informatique actif")
+        raise HTTPException(409, DERNIER_INFORMATIQUE)
 
     if data.role is not None and data.role != target.role and (target.sso_oid or target.source_auth == "ldap"):
         raise HTTPException(409, "Le rôle de ce compte est géré par Microsoft 365 ou Active Directory")
@@ -533,9 +572,6 @@ def update_account(
         if not data.secours and target.role == Role.informatique and target.actif and sso_policy.is_active(session) \
                 and sso_policy.breakglass_count(session, exclude_id=target.id) < 1:
             raise HTTPException(409, "Impossible : ce serait le dernier compte de secours actif")
-    if (data.actif is False) and target.role == Role.informatique and target.secours and target.source_auth == "local" \
-            and sso_policy.is_active(session) and sso_policy.breakglass_count(session, exclude_id=target.id) < 1:
-        raise HTTPException(409, "Impossible : ce serait le dernier compte de secours actif")
     changed = []
     old_role = target.role
     revoke = False
