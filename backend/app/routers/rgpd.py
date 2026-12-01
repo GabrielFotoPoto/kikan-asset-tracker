@@ -23,7 +23,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from .. import appsettings, purge, tickets as tickets_svc
 from ..audit import audit
@@ -225,15 +225,31 @@ def run_purge_audit(session: Session = Depends(get_session),
 
 @router.get("/documents")
 def documents(session: Session = Depends(get_session)):
-    return lister_documents(session)
+    vue = lister_documents(session)
+    return {"aujourdhui": vue["aujourdhui"], "documents": vue["documents"]}
 
 
-def lister_documents(session: Session) -> dict:
-    """Documents des salaries purges a supprimer ou en quarantaine : ecran RGPD et /v1."""
+def lister_documents(session: Session, *, limit: int | None = None, offset: int = 0) -> dict:
+    """Documents des salaries purges a supprimer ou en quarantaine : ecran RGPD et /v1 (pagination SQL optionnelle)."""
+    if offset < 0:
+        raise ValueError("offset doit etre positif ou nul")
+    if limit is not None and limit < 1:
+        raise ValueError("limit doit etre au moins 1")
     today = date.today()
-    rows = session.exec(select(PurgeDocument).order_by(PurgeDocument.echeance, PurgeDocument.id)).all()
+    stmt = select(PurgeDocument).order_by(PurgeDocument.echeance, PurgeDocument.id)
+    if limit is None and offset == 0:
+        rows = session.exec(stmt).all()
+        total = len(rows)
+    else:
+        total = int(session.exec(select(func.count(PurgeDocument.id))).one())
+        if offset:
+            stmt = stmt.offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        rows = session.exec(stmt).all()
     return {
         "aujourdhui": str(today),
+        "total": total,
         "documents": [
             {"id": d.id, "statut": d.statut, "type_doc": d.type_doc, "moteur": d.moteur, "reference": d.reference, "echeance": str(d.echeance),
              "echu": d.echeance <= today, "empreinte": d.empreinte}

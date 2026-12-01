@@ -92,23 +92,29 @@ def get_anomalies(session: Session = Depends(get_session), scope: Scope = Depend
     return {"count": len(rows), "anomalies": rows}
 
 
-def lire_acces(session: Session, scope: Scope, role, entite_id: int | None, application_id: int | None) -> list[dict]:
+def lire_acces(session: Session, scope: Scope, role, entite_id: int | None, application_id: int | None,
+               *, limit: int | None = None, offset: int = 0) -> tuple[int, list[dict]]:
     """Rapport "qui a acces a quoi" du perimetre (ecran et /v1) ; entite hors perimetre : 404. Role lecture : sans le service."""
     if entite_id is not None and not scope.allows(entite_id):
         raise HTTPException(404, "Entité introuvable")
-    rows = revue_acces.acces(session, scope, entite_id, application_id)
+    total, rows = revue_acces.acces_pagine(session, scope, entite_id, application_id, limit=limit, offset=offset)
     if not voit_service_et_dates(role):
         rows = [sans_champs(r, "service") for r in rows]
-    return rows
+    return total, rows
 
 
 @router.get("/acces")
-def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_id: int | None = None, application_id: int | None = None,
+def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_id: int | None = None,
+              application_id: int | None = None, limit: int | None = Query(None, ge=1, le=1000),
+              offset: int = Query(0, ge=0, le=2_147_483_647),
               session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
               account: Account = Depends(get_current_account)):
     """Rapport "qui a acces a quoi", dans le perimetre (filtres : entite, application ; export CSV ou Excel). Role lecture :
     sans le service du salarie."""
-    rows = lire_acces(session, scope, account.role, entite_id, application_id)
+    page_limit = limit if format == "json" else None
+    page_offset = offset if format == "json" else 0
+    total, rows = lire_acces(session, scope, account.role, entite_id, application_id,
+                             limit=page_limit, offset=page_offset)
     colonnes = COLONNES if voit_service_et_dates(account.role) else COLONNES_LECTURE
     jour = date.today().isoformat()
     if format == "csv":
@@ -120,7 +126,7 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
         return Response(xlsx_io.build_table("Acces", [label for _, label in colonnes], [[r[k] for k, _ in colonnes] for r in rows],
                                             {colonne_date}),
                         media_type=xlsx_io.XLSX_MIME, headers={"Content-Disposition": f'attachment; filename="kikan-acces-{jour}.xlsx"'})
-    return {"date": jour, "count": len(rows), "rows": rows}
+    return {"date": jour, "count": total, "rows": rows}
 
 
 @router.get("/periodique")

@@ -235,6 +235,14 @@ def verifier_refus(ids, outil, globale):
     hors = lire("GET", f"/v1/revues/acces?entite_id={ids['entite_hors']}")
     verifier("rapport des acces : entite hors perimetre et inconnue indiscernables",
              hors[0] == 404 and hors == lire("GET", f"/v1/revues/acces?entite_id={ABSENT}"))
+    tous_acces = lire("GET", f"/v1/revues/acces?application_id={ids['application']}&limit=1000")
+    page_acces = lire("GET", f"/v1/revues/acces?application_id={ids['application']}&limit=1&offset=1")
+    verifier("rapport des acces pagine (count = total, fenetre slice)",
+             tous_acces[0] == 200 and tous_acces[1]["count"] == 2 and len(tous_acces[1]["rows"]) == 2
+             and page_acces[0] == 200 and page_acces[1]["count"] == 2
+             and page_acces[1]["rows"] == tous_acces[1]["rows"][1:2])
+    verifier("rapport des acces : bornes limit et offset refusees (422)",
+             all(lire("GET", f"/v1/revues/acces?{q}")[0] == 422 for q in ("limit=0", "limit=1001", "offset=-1")))
     statut, _ = lire("GET", f"/v1/parametres/revue-acces/applications/{ABSENT}", globale)
     verifier("application inconnue : 404", statut == 404)
     verifier("identifiant de revue invalide : 422", lire("GET", "/v1/revues/0")[0] == 422)
