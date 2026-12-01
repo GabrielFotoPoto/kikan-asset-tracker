@@ -86,6 +86,10 @@ const BOUTONS = {
   "glpi_export.lancer": "Valider et exporter vers GLPI",
   "ldap_test.tester": "Valider et tester l'annuaire LDAP",
   "sso_test.tester": "Valider et tester la configuration Microsoft 365",
+  "revue_creation.lancer": "Valider et lancer la revue des accès",
+  "revue_periode.modifier": "Valider et modifier la période de revue",
+  "revue_periode_application.modifier": "Valider et modifier la période de l'application",
+  "rgpd_conservation.allonger": "Valider et allonger les durées de conservation",
 };
 
 export function libelleBouton(operation) {
@@ -226,6 +230,9 @@ export function lienReference(operation, reference) {
   if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: "Ouvrir le ticket" };
   if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: "Ouvrir la page Import" };
+  if (genre === "revue_creation") return { to: "/revues", texte: "Ouvrir la revue des accès" };
+  if (genre === "rgpd_conservation") return { to: "/rgpd", texte: "Ouvrir la page RGPD" };
+  if (genre === "revue_periode" || genre === "revue_periode_application") return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
 }
@@ -245,7 +252,9 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   stockage_pj_sync: "Stockage des pièces jointes", emails_reglages: "Rappels par e-mail", emails_test: "E-mail de test",
   emails_cycle: "Envoi des e-mails", import_fichier: "Import", import_annulation: "Import", glpi_reglages: "Connecteur GLPI",
   glpi_test: "Connecteur GLPI", glpi_import: "Import GLPI", glpi_export: "Export GLPI", ldap_test: "Annuaire LDAP",
-  sso_test: "Microsoft 365" };
+  sso_test: "Microsoft 365",
+  revue_creation: "Revue des accès", revue_periode: "Période de revue", revue_periode_application: "Période de revue",
+  rgpd_conservation: "Durées de conservation" };
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
@@ -275,11 +284,21 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "glpi_import.lancer": "Import depuis GLPI lancé",
   "glpi_export.lancer": "Export vers GLPI lancé",
   "ldap_test.tester": "Connexion à l'annuaire LDAP réussie",
-  "sso_test.tester": "Configuration Microsoft 365 joignable" };
+  "sso_test.tester": "Configuration Microsoft 365 joignable",
+  "revue_creation.lancer": "Revue des accès lancée",
+  "revue_periode.modifier": "Période de revue modifiée",
+  "revue_periode_application.modifier": "Période de revue de l'application modifiée",
+  "rgpd_conservation.allonger": "Durées de conservation allongées" };
+
+// Actions sous confirmation des lots 1h, 1g et 1f (partie 3) : quand rien n'est cree (test, depot, reglage, duree), le
+// serveur renvoie la reference 0 ; le recu ne cite alors aucune reference (un import ou une revue gardent la leur).
+const GENRES_SANS_REFERENCE_NULLE = new Set([...GENRES_EXPLOITATION, ...GENRES_CONNECTEURS, "import_fichier",
+  "import_annulation", "revue_creation", "revue_periode", "revue_periode_application", "rgpd_conservation"]);
 
 export function texteRecu(operation, resultat, reference) {
-  // Actions d'exploitation : aucun element cree, donc aucune reference Kikan a citer (le serveur renvoie 0).
-  if (GENRES_EXPLOITATION.has(String(operation || "").split(".")[0])) return `${RECUS[operation] || "Action effectuée"}.`;
+  if (GENRES_SANS_REFERENCE_NULLE.has(String(operation || "").split(".")[0]) && (!reference || String(reference) === "0")) {
+    return `${RECUS[operation] || "Action effectuée"}.`;
+  }
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;
   const genre = String(operation || "").split(".")[0];
   const objet = OBJETS[genre] || "Élément";

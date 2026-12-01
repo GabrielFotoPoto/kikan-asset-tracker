@@ -179,6 +179,9 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/chartes"),
                                    ("POST", "/v1/chartes/{policy_id}/archiver"),
                                    ("PUT", "/v1/tickets/{reference}/securite"),
+                                   ("POST", "/v1/revues"), ("PUT", "/v1/parametres/revue-acces"),
+                                   ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
+                                   ("PUT", "/v1/rgpd/retention"),
                                    ("POST", "/v1/tickets/{reference}/securite/niveau")}
     assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
@@ -245,7 +248,9 @@ def test_chaque_operation_a_un_libelle():
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
                                  "glpi_reglages.modifier", "glpi_test.tester", "glpi_import.lancer", "glpi_export.lancer",
-                                 "ldap_test.tester", "sso_test.tester"}
+                                 "ldap_test.tester", "sso_test.tester",
+                                 "revue_creation.lancer", "revue_periode.modifier", "revue_periode_application.modifier",
+                                 "rgpd_conservation.allonger"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

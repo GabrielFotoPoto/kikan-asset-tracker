@@ -34,6 +34,7 @@ from .docname import jour_local
 from . import audit_revues_regles, connecteurs_regles, exploitation_regles, lectures_regles
 from . import exploitation_actions_regles as exploitation
 from . import connecteurs_actions_regles as connecteurs
+from . import revues_rgpd_actions_regles as revues_rgpd
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
@@ -54,7 +55,7 @@ ROLE_DROITS = {
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
-    | exploitation.DROITS | connecteurs.DROITS,
+    | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
@@ -133,7 +134,11 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/glpi/import/appliquer"): connecteurs.GLPI_IMPORT,
                 ("POST", "/v1/glpi/export/appliquer"): connecteurs.GLPI_EXPORT,
                 ("POST", "/v1/ldap/test"): connecteurs.LDAP_TEST,
-                ("POST", "/v1/sso/tester-config"): connecteurs.SSO_TEST}
+                ("POST", "/v1/sso/tester-config"): connecteurs.SSO_TEST,
+                ("POST", "/v1/revues"): revues_rgpd.REVUE_CREATION,
+                ("PUT", "/v1/parametres/revue-acces"): revues_rgpd.REVUE_PERIODE,
+                ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"): revues_rgpd.REVUE_PERIODE_APPLICATION,
+                ("PUT", "/v1/rgpd/retention"): revues_rgpd.RGPD_CONSERVATION}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
@@ -159,7 +164,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "charte_depot": "chartes_ecriture", "charte_archivage": "chartes_ecriture",
                   "ticket_securite_dossier": "tickets_securite_ecriture",
                   "ticket_securite_niveau": "tickets_securite_ecriture",
-                  **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE}
+                  **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
@@ -173,6 +178,8 @@ GENRES_EXPLOITATION = exploitation.GENRES
 GENRES_CONNECTEURS = connecteurs.GENRES
 # Actions sous confirmation sans objet metier ni contexte de salarie (lots 1h et 1g) : carte = contenu seul.
 GENRES_ACTIONS = GENRES_EXPLOITATION + GENRES_CONNECTEURS
+# Ecritures des revues et du RGPD (lot 1f) : sans objet metier ni salarie sur la carte, contenu seul.
+GENRES_REVUES_RGPD = revues_rgpd.GENRES
 GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
                       "nature_creation", "nature_modification", "parametres_tickets",
                       "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
@@ -185,7 +192,7 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
-               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + GENRES_ACTIONS}}
+               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + GENRES_ACTIONS + GENRES_REVUES_RGPD}}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
 # Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : definition unique dans resultats.py (services et contrat).
 RESULTATS_ECRITS = resultats.ECRITS
@@ -238,6 +245,7 @@ OPERATIONS = {
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
     **exploitation.OPERATIONS,
     **connecteurs.OPERATIONS,
+    **revues_rgpd.OPERATIONS,
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -340,6 +348,7 @@ CHAMPS = {
                                 ("actions_correctives", "Actions correctives")),
     **exploitation.CHAMPS,
     **connecteurs.CHAMPS,
+    **revues_rgpd.CHAMPS,
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
@@ -428,6 +437,7 @@ _OPERATIONS_FIXES = {
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
     **exploitation.OPERATION_DU_GENRE,
     **connecteurs.OPERATION_DU_GENRE,
+    **revues_rgpd.OPERATION_DU_GENRE,
 }
 
 
@@ -472,7 +482,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
                 "ticket_securite_dossier": "ticket_securite_dossier",
-                **{g: g for g in exploitation.GENRES + connecteurs.GENRES}}
+                **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES}}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
@@ -495,7 +505,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
                "ticket_securite_niveau": "api_ticket_securite_niveau",
                "ticket_securite_dossier": "api_ticket_securite_maj",
-               **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC}
+               **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -561,6 +571,10 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite/niveau"
     if genre == "ticket_securite_dossier":
         return f"tickets/{str(contenu['reference']).upper()}/securite"
+    if genre == revues_rgpd.REVUE_PERIODE_APPLICATION:
+        return f"revues/periode/applications/{contenu['application_id']}"
+    if genre in revues_rgpd.GENRES:
+        return f"revues_rgpd/{genre}"
     if genre in exploitation.GENRES:
         return f"exploitation/{genre}"
     if genre == connecteurs.IMPORT_FICHIER:

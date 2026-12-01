@@ -247,7 +247,10 @@ def verifier_refus(ids, outil, globale):
                             ("POST", f"/v1/revues/{ids['revue']}/cloturer"), ("PUT", "/v1/parametres/revue-acces"),
                             ("POST", "/v1/revues/retraits/confirmer")):
         statut, _ = lire(methode, chemin, globale, corps={})
-        verifier(f"aucune ecriture par ce lot : {methode} {chemin} -> {statut}", statut in (404, 405))
+        # Lancer une revue et regler sa periode existent depuis le lot 1f partie 3, sous confirmation prouvee et droit
+        # revues_action : un jeton de lecture est refuse (403 ou 422 sur le corps) ; le reste n'existe pas (404 ou 405).
+        verifier(f"les droits de lecture ne permettent aucune ecriture : {methode} {chemin} -> {statut}",
+                 statut in (403, 404, 405, 422))
 
 
 def verifier_concurrence(globale):

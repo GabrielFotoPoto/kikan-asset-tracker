@@ -1,0 +1,88 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (ChatGPT, OpenAI).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Ecritures /v1 des revues et du RGPD (lot 1f, partie 3) : droits, confirmation prouvee, routes exclues, allongement."""
+from datetime import date
+
+import pytest
+
+from app import confirmation_regles as conf
+from app import revues_rgpd_actions_regles as regles
+from app.apitoken import DROITS
+
+ACTUELLES = {"mois": 60, "delai_grace_jours": 30, "retention_tickets_clos_mois": 24, "retention_violations_mois": 60,
+             "retention_stats_tickets_mois": 36, "retention_audit_mois": 12}
+
+
+@pytest.mark.parametrize("role", ["rh", "lecture", "demandeur"])
+def test_ecritures_jamais_hors_informatique(role):
+    assert conf.droits_effectifs(regles.DROITS, role, role) == frozenset()
+
+
+def test_ecritures_pour_informatique_et_declarees_cote_jeton():
+    assert conf.droits_effectifs(regles.DROITS, "informatique", "informatique") == regles.DROITS
+    assert regles.DROITS <= set(DROITS)
+
+
+def test_chaque_ecriture_est_confirmable_avec_son_droit():
+    routes = {genre for genre in conf.CONFIRMABLES.values() if genre in regles.GENRES}
+    assert routes == set(regles.GENRES)
+    for genre in regles.GENRES:
+        operation = regles.OPERATION_DU_GENRE[genre]
+        assert operation in conf.OPERATIONS and conf.genre_de(operation) == genre
+        assert conf.DROIT_ECRITURE[genre] == regles.DROIT_DU_GENRE[genre] and genre in conf.GENRES_CONTEXTE
+
+
+@pytest.mark.parametrize("chemin", ["/v1/rgpd/purge", "/v1/rgpd/purge-audit", "/v1/rgpd/purge-tickets",
+                                    "/v1/rgpd/purge-stats-tickets", "/v1/rgpd/quarantaine/supprimer",
+                                    "/v1/rgpd/quarantaine/restaurer", "/v1/rgpd/ged/confirmer",
+                                    "/v1/revues/{revue_id}/cloturer", "/v1/revues/{revue_id}/decisions",
+                                    "/v1/revues/retraits/confirmer"])
+def test_routes_exclues_jamais_confirmables(chemin):
+    assert all(c != chemin for _, c in conf.CONFIRMABLES)
+
+
+def test_titre_de_revue_fixe():
+    assert regles.titre_revue(date(2026, 12, 1)) == "Revue des acc\u00e8s du 01/12/2026"
+
+
+def test_allongement_accepte_et_champs_modifies():
+    nouvelles, champs = regles.conservation_demandee(ACTUELLES, {"mois": 72, "retention_audit_mois": 0})
+    assert champs == ["mois", "retention_audit_mois"] and nouvelles["delai_grace_jours"] == 30
+    assert regles.conservation_demandee(ACTUELLES, {"mois": 60})[1] == []
+
+
+@pytest.mark.parametrize("demande", [{"mois": 59}, {"delai_grace_jours": 1}, {"retention_audit_mois": 6},
+                                     {"retention_stats_tickets_mois": 30}])
+def test_toute_baisse_refusee(demande):
+    with pytest.raises(ValueError):
+        regles.conservation_demandee(ACTUELLES, demande)
+
+
+def test_journal_illimite_ne_redescend_pas():
+    with pytest.raises(ValueError):
+        regles.conservation_demandee({**ACTUELLES, "retention_audit_mois": 0}, {"retention_audit_mois": 120})
+
+
+def test_champ_inconnu_refuse():
+    with pytest.raises(ValueError):
+        regles.conservation_demandee(ACTUELLES, {"purge": True})
+
+
+def test_allongement_de_periode():
+    assert regles.allongement(3, 6, 12) and not regles.allongement(6, 3, 12)
+    assert regles.allongement(None, None, 12) is False and regles.allongement(6, None, 12)

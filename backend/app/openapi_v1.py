@@ -181,6 +181,10 @@ REGLES_LLM = (
     "export GLPI, tests LDAP et Microsoft 365 ; droits import_action et connecteurs_action, informatique, portee globale, "
     "jeton assistant avec ?dry_run=true puis validation humaine. Apercus GLPI : POST en lecture, sans confirmation. "
     "Jamais par l'API : secrets, adresse GLPI, reglages de l'annuaire LDAP et de Microsoft 365, activation du SSO.",
+    "Revues et RGPD en ecriture (lot 1f) : lancer une revue (titre fixe), regler sa periode, ALLONGER des durees de "
+    "conservation ; droits revues_action et rgpd_action, informatique, portee globale, jeton assistant avec ?dry_run=true "
+    "puis validation humaine. Jamais par l'API : purges, quarantaine, GED, cloture scellee, retraits, decisions de revue, "
+    "baisse d'une duree de conservation.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

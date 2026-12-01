@@ -219,9 +219,17 @@ describe("recu", () => {
   });
   it("import et connecteurs (lot 1g) : boutons, recus et liens", () => {
     assert.equal(libelleBouton("import_fichier.importer"), "Valider et importer le fichier");
-    assert.equal(texteRecu("glpi_import.lancer", "modifie", "0"), "Import depuis GLPI lancé : référence Kikan 0.");
+    assert.equal(texteRecu("glpi_import.lancer", "modifie", "0"), "Import depuis GLPI lancé.");
+    assert.equal(texteRecu("import_fichier.importer", "cree", "12"), "Fichier importé : référence Kikan 12.");
     assert.deepEqual(lienReference("import_annulation.annuler", "3"), { to: "/import", texte: "Ouvrir la page Import" });
     assert.deepEqual(lienReference("ldap_test.tester", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+  });
+  it("revues et RGPD (lot 1f) : boutons, recus et liens", () => {
+    assert.equal(libelleBouton("revue_creation.lancer"), "Valider et lancer la revue des accès");
+    assert.equal(texteRecu("rgpd_conservation.allonger", "modifie", "0"), "Durées de conservation allongées.");
+    assert.equal(texteRecu("revue_creation.lancer", "cree", "4"), "Revue des accès lancée : référence Kikan 4.");
+    assert.deepEqual(lienReference("revue_creation.lancer", "4"), { to: "/revues", texte: "Ouvrir la revue des accès" });
+    assert.deepEqual(lienReference("revue_periode.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
   });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
