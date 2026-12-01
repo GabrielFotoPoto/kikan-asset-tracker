@@ -24,7 +24,7 @@ from sqlmodel import Session, select
 from .. import charte
 from ..auth import get_current_account, writer_guard
 from ..db import get_session
-from ..filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
+from ..filestore import StorageError, delete_document, is_pending, motif_erreur, read_document, sha256_hex, store_document
 from ..models import Account, Entite, Policy
 from ..scope import Scope, scope_dep
 
@@ -130,7 +130,7 @@ def upload_policy(
         session.rollback()
         for ref in refs:
             delete_document(ref)
-        raise HTTPException(503, f"Dépôt de la charte impossible : {exc}") from exc
+        raise HTTPException(503, f"Dépôt de la charte impossible : {motif_erreur(exc)}") from exc
     session.refresh(p)
     return view(session, p)
 

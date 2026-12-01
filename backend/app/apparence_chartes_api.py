@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 from . import acces_remise, arrivees, charte, parametrage_regles as regles, pdf_template
 from .audit import audit
 from .confirmation_regles import empreinte_etat
-from .filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
+from .filestore import StorageError, delete_document, is_pending, motif_erreur, read_document, sha256_hex, store_document
 from .models import Account, Entite, Policy, Setting
 from .pdfgen import build_receipt
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
@@ -397,7 +397,7 @@ def deposer_charte(session: Session, scope: Scope, item: dict, *,
     except Exception as exc:  # noqa: BLE001
         for ref in refs:
             delete_document(ref)
-        raise arrivees.Refus(503, f"Dépôt de la charte impossible : {exc}") from exc
+        raise arrivees.Refus(503, f"Dépôt de la charte impossible : {motif_erreur(exc)}") from exc
     session.info.setdefault("refs_stockees_confirmation", []).extend(refs)
     if ecrire_audit:
         audit(acteur, "charte_deposee", target=f"chartes/{p.id}",
