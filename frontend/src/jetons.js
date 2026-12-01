@@ -105,13 +105,13 @@ export const DROITS_API = [
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
     "Qualifier la sécurité des tickets"],
-  ["salaries_suppression", "Supprimer définitivement des salariés (unitaire ou en lot) : informatique, jeton assistant seulement (validation humaine)",
+  ["salaries_suppression", "Supprimer définitivement des salariés (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer des salariés"],
-  ["materiel_suppression", "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement (validation humaine)",
+  ["materiel_suppression", "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement",
     "Supprimer du matériel"],
-  ["materiel_reforme", "Passer du matériel au statut réformé en lot : informatique, jeton assistant seulement (validation humaine)",
+  ["materiel_reforme", "Passer du matériel au statut réformé en lot : informatique, jeton assistant seulement",
     "Réformer du matériel"],
-  ["pieces_jointes_tickets_suppression", "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement (validation humaine)",
+  ["pieces_jointes_tickets_suppression", "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement",
     "Supprimer des pièces jointes"],
 ];
 
