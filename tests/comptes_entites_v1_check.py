@@ -305,6 +305,16 @@ def verifier_audit(debut):
     verifier("aucun e-mail ni secret dans les traces", DOMAINE not in texte and SECRET_TEST not in texte)
 
 
+def verifier_ecran_jetons(cookies):
+    """Ecran Integrations : la liste des jetons (qui donne en plus cree_par_account_id) reste reservee a l'informatique."""
+    statut, jetons = appel("GET", "/integrations/tokens", cookie=cookies["informatique"])
+    verifier("ecran Integrations, informatique : liste des jetons avec cree_par_account_id",
+             statut == 200 and bool(jetons) and all("cree_par_account_id" in j for j in jetons))
+    for role in ("rh", "lecture"):
+        statut, _ = appel("GET", "/integrations/tokens", cookie=cookies[role])
+        verifier(f"ecran Integrations, role {role} : liste des jetons refusee (recu {statut})", statut == 403)
+
+
 def main():
     try:
         debut = dernier_audit()
@@ -331,6 +341,7 @@ def main():
         verifier_creation(ids, cookies["informatique"], profils["informatique"])
         verifier_concurrence(cookies["informatique"], profils["informatique"])
         verifier_refus(profils["informatique"])
+        verifier_ecran_jetons(cookies)
         verifier_audit(debut)
     finally:
         nettoyage()

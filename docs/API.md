@@ -829,7 +829,7 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 - **Allongement de période** : un allongement validé par l'API est signalé aux autres comptes informatique comme à l'écran. Il est enregistré au nom de la personne qui a cliqué, qui est exclue du signalement.
 - **Verrous** : au clic, les lignes des durées de conservation sont verrouillées dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran attend donc au lieu d'être écrasé. La période de revue verrouille déjà sa ligne, avec la même fonction qu'à l'écran.
 
-### Comptes, jetons et entités (contrat 1.25.0, lot 1e partie 1)
+### Comptes, jetons et entités (contrat 1.26.0, lot 1e partie 1)
 
 Mêmes fonctions que les écrans Comptes, Intégrations et Entités, puis liste blanche de champs. Droits dédiés, rôle
 `informatique` seulement, jamais cochés par défaut. Chaque lecture est tracée ; pour un assistant, avec le compte délégant et
@@ -1030,14 +1030,14 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **non couvert** (6 entrées à couvrir) |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
-| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.25.0, partie 1) ; 10 entrées restent à couvrir (partie 2 ou décision humaine) |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; 10 entrées restent à couvrir (partie 2 ou décision humaine) |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; restent à l'écran, avec une note (9 entrées) : les quatre purges, la suppression et la restauration de la quarantaine, la confirmation GED, la clôture d'une revue et la confirmation des retraits |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.23.0, partie 2) ; restent à l'écran, avec une note (4 entrées) : réglages de l'annuaire LDAP et de Microsoft 365, activation et désactivation du SSO |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.22.0, partie 2) ; reste à l'écran, avec une note (1 entrée) : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
-**État au contrat 1.25.0** : 30 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 10, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
+**État au contrat 1.26.0** : 30 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 10, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages
