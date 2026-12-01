@@ -44,6 +44,8 @@ def test_un_seul_mecanisme_pour_tous_les_chemins(main):
     assert exploitation_actions._depot_unique is depot_verrou.depot_unique
     assert storage_admin.depot_unique is depot_verrou.depot_unique
     assert main.depot_unique is depot_verrou.depot_unique
+    from app import connecteurs_actions
+    assert connecteurs_actions.verrou_unique is depot_verrou.verrou_unique   # synchronisations GLPI : meme connexion hors pool
 
 
 @pytest.mark.parametrize("route", [storage_admin.sync, storage_admin.sync_attachments])
@@ -90,7 +92,7 @@ class _ConnexionPerdue:
 
 
 def test_deverrouillage_en_echec_ne_masque_rien():
-    depot_verrou._rendre(_ConnexionPerdue())   # aucune exception : la fermeture de la connexion rend le verrou
+    depot_verrou._rendre(_ConnexionPerdue(), depot_verrou.VERROU_DEPOT)   # aucune exception : la fermeture de la connexion rend le verrou
 
 
 def test_message_neutre():

@@ -43,22 +43,27 @@ _engine_verrou = create_engine(settings.database_url, echo=False, poolclass=Null
 
 
 @contextmanager
-def depot_unique():
-    """Vrai si ce depot est le seul en cours ; le verrou est rendu a la sortie (connexion dediee, hors de toute transaction
-    de la requete), y compris sur exception."""
+def verrou_unique(cle: int):
+    """Vrai si cette tache est la seule en cours pour cette cle ; le verrou est rendu a la sortie (connexion dediee, hors de
+    toute transaction de la requete), y compris sur exception. Sert aux depots et aux synchronisations GLPI (#328)."""
     with _engine_verrou.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        pris = bool(conn.execute(text("SELECT pg_try_advisory_lock(:cle)"), {"cle": VERROU_DEPOT}).scalar())
+        pris = bool(conn.execute(text("SELECT pg_try_advisory_lock(:cle)"), {"cle": cle}).scalar())
         try:
             yield pris
         finally:
             if pris:
-                _rendre(conn)
+                _rendre(conn, cle)
 
 
-def _rendre(conn) -> None:
+def depot_unique():
+    """Vrai si ce depot est le seul en cours (ecran, demarrage, API /v1)."""
+    return verrou_unique(VERROU_DEPOT)
+
+
+def _rendre(conn, cle: int) -> None:
     """Deverrouille ; un echec (connexion perdue) ne masque pas l'erreur du depot : la fermeture de la connexion rend le
     verrou."""
     try:
-        conn.execute(text("SELECT pg_advisory_unlock(:cle)"), {"cle": VERROU_DEPOT})
+        conn.execute(text("SELECT pg_advisory_unlock(:cle)"), {"cle": cle})
     except Exception:  # noqa: BLE001
-        log.warning("Deverrouillage du depot impossible : verrou rendu par la fermeture de la connexion")
+        log.warning("Deverrouillage impossible (cle %d) : verrou rendu par la fermeture de la connexion", cle)
