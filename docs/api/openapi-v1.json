@@ -3088,7 +3088,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger",
             "title": "Operation",
             "type": "string"
           },
@@ -3159,7 +3159,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger",
             "title": "Operation",
             "type": "string"
           },
@@ -3215,6 +3215,87 @@
           "reference"
         ],
         "title": "ConfirmationStatutOut",
+        "type": "object"
+      },
+      "ConservationIn": {
+        "additionalProperties": false,
+        "description": "Durees a ALLONGER (un champ absent reste inchange) ; toute baisse se fait a l'ecran RGPD (422).",
+        "properties": {
+          "delai_grace_jours": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delai Grace Jours"
+          },
+          "mois": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mois"
+          },
+          "retention_audit_mois": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 = illimitee (la plus longue)",
+            "title": "Retention Audit Mois"
+          },
+          "retention_stats_tickets_mois": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Stats Tickets Mois"
+          },
+          "retention_tickets_clos_mois": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Tickets Clos Mois"
+          },
+          "retention_violations_mois": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Violations Mois"
+          }
+        },
+        "title": "ConservationIn",
         "type": "object"
       },
       "ConservationOut": {
@@ -4246,6 +4327,62 @@
           "echeance"
         ],
         "title": "EcheanceApplicationOut",
+        "type": "object"
+      },
+      "EcritureRevueRgpdOut": {
+        "properties": {
+          "apercu": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Contenu de la carte, sans nom ni texte libre",
+            "title": "Apercu",
+            "type": "object"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "resultat": {
+            "description": "cree ou modifie : une confirmation est ouverte ; inchange : rien a faire",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "operation",
+          "apercu"
+        ],
+        "title": "EcritureRevueRgpdOut",
         "type": "object"
       },
       "ElementReferentiel": {
@@ -7356,6 +7493,34 @@
         "title": "PerimetreRevueOut",
         "type": "object"
       },
+      "PeriodeApplicationRevueIn": {
+        "additionalProperties": false,
+        "properties": {
+          "periode_mois": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  3,
+                  6,
+                  12
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null : la periode globale s'applique",
+            "title": "Periode Mois"
+          }
+        },
+        "required": [
+          "periode_mois"
+        ],
+        "title": "PeriodeApplicationRevueIn",
+        "type": "object"
+      },
       "PeriodeOut": {
         "properties": {
           "au": {
@@ -7374,6 +7539,27 @@
           "au"
         ],
         "title": "PeriodeOut",
+        "type": "object"
+      },
+      "PeriodeRevueIn": {
+        "additionalProperties": false,
+        "description": "Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin.",
+        "properties": {
+          "periode_mois": {
+            "enum": [
+              1,
+              3,
+              6,
+              12
+            ],
+            "title": "Periode Mois",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "periode_mois"
+        ],
+        "title": "PeriodeRevueIn",
         "type": "object"
       },
       "PieceJointeOut": {
@@ -9890,6 +10076,46 @@
           "application"
         ],
         "title": "RetraitOut",
+        "type": "object"
+      },
+      "RevueCreationIn": {
+        "additionalProperties": false,
+        "description": "Perimetre de la revue (vide = tout). Le titre est fixe par Kikan, jamais fourni par l'API.",
+        "properties": {
+          "application_ids": {
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "title": "Application Ids",
+            "type": "array"
+          },
+          "echeance": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance"
+          },
+          "entite_ids": {
+            "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "title": "Entite Ids",
+            "type": "array"
+          }
+        },
+        "title": "RevueCreationIn",
         "type": "object"
       },
       "RevueDetailOut": {
@@ -12728,7 +12954,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.23.0"
+    "version": "1.24.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -23159,6 +23385,133 @@
           "api-v1"
         ],
         "x-kikan-droit": "revues_periode_lecture"
+      },
+      "put": {
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement.",
+        "operationId": "periode_revue_v1_v1_parametres_revue_acces_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodeRevueIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EcritureRevueRgpdOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier la periode de la revue des acces, apres validation",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "revues_action"
       }
     },
     "/v1/parametres/revue-acces/applications/{application_id}": {
@@ -23288,6 +23641,154 @@
           "api-v1"
         ],
         "x-kikan-droit": "revues_periode_lecture"
+      },
+      "put": {
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. null : la periode globale s'applique.",
+        "operationId": "periode_revue_application_v1_v1_parametres_revue_acces_applications__application_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Application Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodeApplicationRevueIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EcritureRevueRgpdOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Modifier la periode de revue propre a une application, apres validation",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "revues_action"
       }
     },
     "/v1/parametres/services": {
@@ -26288,6 +26789,153 @@
           "api-v1"
         ],
         "x-kikan-droit": "revues_lecture"
+      },
+      "post": {
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Titre fixe par Kikan ; la carte montre le perimetre et le nombre d'acces a revoir. Les decisions et la cloture restent a l'ecran.",
+        "operationId": "lancer_revue_v1_v1_revues_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevueCreationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EcritureRevueRgpdOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Entite ou application introuvable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Revue deja en cours ou aucun acces a revoir"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lancer une revue des droits d'acces, apres validation",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "revues_action"
       }
     },
     "/v1/revues/acces": {
@@ -27667,6 +28315,133 @@
           "api-v1"
         ],
         "x-kikan-droit": "rgpd_lecture"
+      },
+      "put": {
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait des donnees purgeables plus tot et se fait a l'ecran RGPD (422). Aucune purge par l'API.",
+        "operationId": "allonger_conservation_v1_v1_rgpd_retention_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConservationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EcritureRevueRgpdOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Baisse d'une duree ou valeur hors bornes"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Allonger des durees de conservation RGPD, apres validation",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "rgpd_action"
       }
     },
     "/v1/sauvegardes/etat": {

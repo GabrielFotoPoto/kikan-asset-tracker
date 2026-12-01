@@ -75,7 +75,12 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
     3. **Qui la voit** : la personne qui a délégué la conversation (carte) ; l'assistant ne reçoit que des comptes et des réglages.
     4. **Combien de temps** : la revue suit sa conservation habituelle ; le contenu de la confirmation est effacé à sa validation, son refus ou son annulation (une confirmation expirée est purgée sous 24 h) ; les traces suivent `retention_audit_mois`. L'API ne peut pas raccourcir une conservation.
     5. **Comment l'effacer** : lignes de revue d'un salarié avec la purge RGPD existante ; traces avec la purge confirmée du journal d'audit.
-  - **Non vérifié** : l'effet d'un allongement de période sur les rappels envoyés aux autres comptes informatique (même fonction que l'écran, non rejouée par ce test) ; un très grand périmètre de revue (la simulation relit tous les accès actifs, comme l'écran).
+  - **Corrigé et vérifié à la relecture** (Codync) :
+    - durées de conservation : les lignes de réglage sont verrouillées au clic dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran n'est plus écrasé par les durées relues (`backend/tests/test_revues_rgpd_actions_taches.py`) ;
+    - allongement de période (globale et d'une application) validé par l'API : enregistré au nom de la personne qui a cliqué, et signalé aux autres comptes informatique, auteur exclu, comme à l'écran (#238). Testé dans `tests/revues_rgpd_actions_v1_check.py` ;
+    - tests de #321 et #322 resserrés : `403` exact pour un jeton de lecture sur les écritures qui existent, `404` ou `405` pour les décisions, la clôture, les retraits, les purges, la quarantaine et la GED ;
+    - le reçu d'une action sans élément créé (référence 0) ne cite plus de référence, pour les actions des lots 1h, 1g et 1f partie 3.
+  - **Non vérifié** : l'envoi réel de l'e-mail de rappel qui signale l'allongement (la ligne et l'exclusion de l'auteur sont vérifiées) ; un très grand périmètre de revue (la simulation relit tous les accès actifs, comme l'écran).
 - **Registre des traitements : actions `/v1` des lots 1h et 1g (`docs/modeles/registre-traitements-rgpd.md`)** :
   - fiche T-06 complétée par la section 3.6.7, qui couvre les tests et dépôts du stockage, les réglages, le test et le cycle des e-mails (#325), puis l'import et son annulation, les réglages, tests, aperçus, import et export GLPI, et les tests LDAP et Microsoft 365 (#328) ;
   - pour chaque action : finalité, données, destinataires et traces ;

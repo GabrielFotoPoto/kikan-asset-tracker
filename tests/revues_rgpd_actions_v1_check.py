@@ -27,11 +27,12 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
+from datetime import date
 
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
-from app import appsettings, purge, revue_periode
+from app import appsettings, purge, reminders, revue_periode
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Application, AuditLog, Entite,
                         RevueAcces, RevueLigne, User, UserApplication)
@@ -241,9 +242,41 @@ def verifier_clics(ids, cookie_it, profil_it, simulations, debut, periode):
         appli = session.get(Application, ids["application"])
     verifier("periode de l'application ecrite au clic", statut == 200 and appli.revue_periode_mois == 3)
 
+    verifier_signalement_allongement(ids, cookie_it, profil_it, periode)
+
     statut, _, _ = valider(cookie_it, simulations["/v1/rgpd/retention"]["confirmation"]["id"])
     verifier("duree de conservation allongee au clic et tracee", statut == 200
              and reglage(purge.RETENTION_KEY) == str(purge.RETENTION_MAX) and traces(debut, "rgpd_retention"))
+
+
+def verifier_signalement_allongement(ids, cookie_it, profil_it, periode):
+    """Allongement valide par /v1 : meme signalement qu'a l'ecran (#238), une ligne pour les AUTRES comptes informatique,
+    l'auteur (la personne qui a clique) etant exclu par son adresse."""
+    auteur = "test_" + MARQUEUR.lower() + "_informatique"
+    adresse = "auteur-" + MARQUEUR.lower() + "@exemple.test"
+    with Session(engine) as session:   # adresse fictive de l'auteur, pour verifier qu'il est exclu du signalement
+        compte = session.exec(select(Account).where(Account.username == auteur)).one()
+        compte.email = adresse
+        session.add(compte)
+        session.commit()
+        allongement = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
+        ligne = reminders._allongement_recent(session, date.today())
+    verifier("allongement de la periode globale par /v1 : enregistre au nom de la personne qui a clique",
+             allongement is not None and allongement["auteur"] == auteur and allongement["nouvelle"] == periode
+             and allongement["ancienne"] < periode)
+    verifier("allongement de la periode globale : signale aux autres comptes informatique, auteur exclu",
+             ligne is not None and ligne["exclure"] == adresse and f"-> {periode} mois" in ligne["ligne"])
+    _, simulation = appel("PUT", f"/v1/parametres/revue-acces/applications/{ids['application']}?dry_run=true",
+                          {"periode_mois": 12}, **profil_it)
+    statut, _, _ = valider(cookie_it, simulation["confirmation"]["id"])
+    with Session(engine) as session:
+        allongement = revue_periode.lire_allongement_application(
+            appsettings.get(session, revue_periode.CLE_ALLONGEMENT_APPLICATION))
+        ligne = reminders._allongement_application_recent(session, date.today())
+    verifier("allongement de la periode d'une application par /v1 : enregistre et signale, auteur exclu",
+             statut == 200 and allongement is not None and allongement["auteur"] == auteur
+             and allongement["application_id"] == ids["application"] and allongement["nouvelle"] == 12
+             and ligne is not None and ligne["exclure"] == adresse and "-> 12 mois" in ligne["ligne"])
 
 
 def session_max():

@@ -62,6 +62,10 @@ CHAMPS = {
 ACTION_CLIC = {g: f"api_{g}" for g in GENRES}
 CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
                        "retention_stats_tickets_mois", "retention_audit_mois")
+# Lignes de reglage ecrites par rgpd.appliquer_retention (ecran et /v1) : purge.RETENTION_KEY, purge.GRACE_KEY, les trois
+# durees des tickets et purge.AUDIT_RETENTION_KEY, verrouillees au clic dans cet ordre (test_revues_rgpd_actions_taches).
+CLES_CONSERVATION = tuple(sorted(("retention_apres_sortie_mois", "purge_delai_grace_jours", "retention_tickets_clos_mois",
+                                  "retention_violations_mois", "retention_stats_tickets_mois", "retention_audit_mois")))
 BAISSE_A_L_ECRAN = ("Une baisse de durée de conservation se fait à l'écran RGPD (elle rend des données purgeables plus tôt) : "
                     "l'API ne fait qu'allonger")
 

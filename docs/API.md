@@ -826,6 +826,8 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
   confirmation des retraits et les décisions de revue (attestations humaines).
 - **Traces** : `api_<genre>_simulation`, puis au clic `revue_lancee`, `revue_periode_modifiee` (historique de l'écran),
   `rgpd_retention` avec `confirme_par`, et `api_<genre>`.
+- **Allongement de période** : un allongement validé par l'API est signalé aux autres comptes informatique comme à l'écran. Il est enregistré au nom de la personne qui a cliqué, qui est exclue du signalement.
+- **Verrous** : au clic, les lignes des durées de conservation sont verrouillées dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran attend donc au lieu d'être écrasé. La période de revue verrouille déjà sa ligne, avec la même fonction qu'à l'écran.
 
 ### Tickets (`/v1/tickets*`)
 

@@ -33,7 +33,7 @@ from sqlmodel import Session, select
 from . import arrivees, revue_acces, revue_periode
 from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
-from .models import Account, Application, AuditLog, Entite
+from .models import Account, Application, AuditLog, Entite, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -47,8 +47,14 @@ def _verifier(profil: str, scope) -> None:
         raise arrivees.RefusDeRole(*refus)
 
 
-def _verrouiller(session: Session) -> None:
+def _verrouiller(session: Session, genre: str) -> None:
+    """Verrou des ecritures /v1, puis, pour les durees de conservation, leurs lignes de reglage dans l'ordre ou l'ecran les
+    ecrit (cle croissante, ordre des mises a jour de SQLAlchemy) : un enregistrement simultane a l'ecran attend la fin du
+    clic au lieu d'etre ecrase par les durees relues. La periode de revue verrouille deja sa ligne (appliquer_periode*)."""
     session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
+    if genre == regles.RGPD_CONSERVATION:
+        session.exec(select(Setting).where(Setting.key.in_(regles.CLES_CONSERVATION))
+                     .order_by(Setting.key).with_for_update()).all()
 
 
 def _refus(exc: HTTPException) -> arrivees.Refus:
@@ -202,7 +208,7 @@ def executer(session: Session, genre: str, contenu: dict, scope, *, profil: str,
     """Au clic : verrou, situation relue et comparee avant toute ecriture, ecriture par l'ecran, trace dans la meme
     transaction."""
     _verifier(profil, scope)
-    _verrouiller(session)
+    _verrouiller(session, genre)
     if genre == regles.REVUE_CREATION:
         return _executer_revue(session, contenu, account, acteur, etat_attendu)
     if genre == regles.RGPD_CONSERVATION:

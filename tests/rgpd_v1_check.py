@@ -245,7 +245,7 @@ def verifier_refus_et_pagination(ids, outil, globale):
         # L'allongement des durees existe depuis le lot 1f partie 3 (droit rgpd_action, confirmation prouvee) : un jeton de
         # lecture est refuse (403) ; les purges, la quarantaine et la GED n'existent pas en /v1 (404 ou 405).
         verifier(f"les droits de lecture ne permettent aucune ecriture RGPD : {methode} {chemin} -> {statut}",
-                 statut in (403, 404, 405) if chemin == "/v1/rgpd/retention" else statut in (404, 405))
+                 statut == 403 if chemin == "/v1/rgpd/retention" else statut in (404, 405))
 
 
 def verifier_apercu_sans_effet(ids, globale):
