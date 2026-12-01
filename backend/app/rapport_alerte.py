@@ -1,0 +1,121 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Alerte sur un rapport de revue d'acces scelle altere (PDF dont l'empreinte ne correspond plus).
+
+A chaque detection (ecran ou /v1) : une trace d'audit avec des identifiants techniques seulement (revue, compte ou jeton
+qui lisait). Une fois par revue et par periode ANTI_RAFALE : un e-mail aux comptes informatique (memes destinataires que
+les alertes de securite des tickets), sans aucune donnee de salarie. Un client qui relit le rapport en boucle n'envoie donc
+qu'un e-mail par jour et par revue. L'appelant recoit toujours le meme 409 neutre.
+"""
+import logging
+import threading
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+from sqlmodel import Session, func, select
+
+from . import mailer, tickets
+from .audit import audit
+from .docname import heure_locale
+from .models import AuditLog, utcnow
+
+log = logging.getLogger("kikan.rapport_alerte")
+
+ACTION_DETECTION = "revue_rapport_altere"
+ACTION_ALERTE = "revue_rapport_altere_alerte"
+ACTION_ECHEC = "revue_rapport_alerte_echec"
+ANTI_RAFALE = timedelta(hours=24)
+# Verrou consultatif (cle a deux entiers : domaine, revue) : deux detections simultanees n'envoient qu'une alerte.
+VERROU_DOMAINE = 7301
+
+
+def cible(revue_id: int) -> str:
+    return f"revues/{revue_id}"
+
+
+def alerte_due(derniere_alerte: datetime | None, maintenant: datetime) -> bool:
+    return derniere_alerte is None or maintenant - derniere_alerte >= ANTI_RAFALE
+
+
+def message(revue_id: int, detecte_le: datetime, base_url: str) -> tuple[str, str]:
+    """Sujet et corps de l'e-mail : numero de revue, date de detection et lien, rien d'autre (ni titre libre, ni salarie)."""
+    lien = f"{base_url}/revues" if base_url else "/revues"
+    quand = heure_locale(detecte_le).strftime("%d/%m/%Y %H:%M")
+    sujet = f"[Kikan] Rapport de revue d'accès altéré - revue n° {revue_id}"
+    corps = "\n".join([
+        f"Le PDF scellé du rapport de la revue d'accès n° {revue_id} ne correspond plus à son empreinte : "
+        "il a été modifié ou remplacé dans le stockage.",
+        "",
+        f"Revue : n° {revue_id}",
+        f"Détecté le : {quand} (heure de l'organisation)",
+        f"Consulter dans Kikan : {lien}",
+        "",
+        "Kikan ne sert plus ce rapport (écran et API) tant que le document d'origine n'est pas restauré, par exemple depuis "
+        "une sauvegarde. Le journal d'audit indique qui l'a lu au moment de la détection.",
+        f"Au plus une alerte par revue toutes les {int(ANTI_RAFALE.total_seconds() // 3600)} heures.",
+        "",
+        "Cet e-mail ne contient aucune donnée de salarié.",
+    ])
+    return sujet, corps
+
+
+def _derniere_alerte(session: Session, revue_id: int) -> datetime | None:
+    return session.exec(select(func.max(AuditLog.ts)).where(AuditLog.action == ACTION_ALERTE,
+                                                            AuditLog.target == cible(revue_id))).one()
+
+
+def _reserver_alerte(session: Session, revue_id: int, nb_destinataires: int, maintenant: datetime) -> bool:
+    """Sous verrou : enregistre l'alerte si aucune n'est partie pendant ANTI_RAFALE, et dit si l'e-mail doit partir."""
+    session.execute(text("select pg_advisory_xact_lock(:d, :r)"), {"d": VERROU_DOMAINE, "r": revue_id})
+    if not alerte_due(_derniere_alerte(session, revue_id), maintenant):
+        session.rollback()
+        return False
+    session.add(AuditLog(ts=maintenant, actor="systeme", action=ACTION_ALERTE, target=cible(revue_id),
+                         detail=f"{nb_destinataires} destinataire(s)"))
+    session.commit()
+    return True
+
+
+def _envoyer(cfg: mailer.MailConfig, destinataires: list[str], sujet: str, corps: str, revue_id: int) -> None:
+    for destinataire in destinataires:  # un message par compte : aucun destinataire ne voit les autres adresses
+        try:
+            mailer.send(cfg, [destinataire], sujet, corps)
+        except Exception as exc:  # noqa: BLE001  (jamais d'adresse ni de message d'erreur dans le journal)
+            log.warning("Alerte de rapport altere non envoyee pour la revue %s : %s", revue_id, type(exc).__name__)
+            audit("systeme", ACTION_ECHEC, target=cible(revue_id), detail=type(exc).__name__)
+
+
+def signaler(session: Session, revue_id: int, acteur: str, detail: str | None = None) -> bool:
+    """Trace la detection puis, si l'anti-rafale le permet, envoie l'alerte en tache de fond. Vrai si un e-mail part."""
+    maintenant = utcnow()
+    audit(acteur, ACTION_DETECTION, target=cible(revue_id), status=409, detail=detail)
+    try:
+        cfg = mailer.load_config(session)
+        destinataires = tickets.destinataires_alerte_securite(session)
+        if not (cfg.actif and cfg.pret and destinataires):
+            return False
+        if not _reserver_alerte(session, revue_id, len(destinataires), maintenant):
+            return False
+    except Exception:  # noqa: BLE001  (l'alerte ne doit jamais changer la reponse 409)
+        session.rollback()
+        log.exception("Alerte de rapport altere impossible a preparer (revue %s)", revue_id)
+        return False
+    sujet, corps = message(revue_id, maintenant, mailer.public_url())
+    threading.Thread(target=_envoyer, args=(cfg, destinataires, sujet, corps, revue_id), daemon=True,
+                     name="kikan-alerte-rapport").start()
+    return True

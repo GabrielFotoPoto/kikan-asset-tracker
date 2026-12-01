@@ -104,7 +104,9 @@ def donnees(session, stockage):
     # Rapport scelle absent du stockage : panne simulee du moteur (503), sans toucher a la configuration de la pile.
     indisponible = RevueAcces(titre=MARQUEUR + " indisponible", rapport_empreinte=empreinte,
                               **{**commun, "rapport_ref": f"local:tests/{MARQUEUR}_ABSENT.pdf"})
-    inserer(session, cloturee, alteree, en_cours, hors, indisponible)
+    # Revue cloturee sans aucune ligne (choix (d) de #322) : un jeton global la voit, rien de plus que l'en-tete.
+    vide = RevueAcces(titre=MARQUEUR + " vide", rapport_empreinte=empreinte, **commun)
+    inserer(session, cloturee, alteree, en_cours, hors, indisponible, vide)
     for revue, salarie in ((cloturee, interne), (cloturee, externe), (alteree, interne), (en_cours, interne), (hors, externe),
                            (indisponible, interne)):
         inserer(session, RevueLigne(revue_id=revue.id, user_id=salarie.id, entite_id=salarie.entite_id,
@@ -115,7 +117,7 @@ def donnees(session, stockage):
                                      statut="quarantaine", empreinte=f"{i:064d}", echeance=date(2001, 1, i + 1))
                        for i in range(3)])
     ids = {"entite": dedans.id, "revue": cloturee.id, "alteree": alteree.id, "en_cours": en_cours.id, "hors": hors.id,
-           "indisponible": indisponible.id, "sorti": sorti.id}
+           "indisponible": indisponible.id, "vide": vide.id, "sorti": sorti.id}
     session.commit()
     return ids
 
@@ -220,6 +222,12 @@ def verifier_refus_et_pagination(ids, outil, globale):
              lire(f"/v1/revues/{ids['en_cours']}/rapport") == absent)
     statut, corps = lire(f"/v1/revues/{ids['alteree']}/rapport")
     verifier("rapport altere : 409 sans contenu", statut == 409 and "lignes" not in corps)
+    statut, corps = lire(f"/v1/revues/{ids['vide']}/rapport", globale)
+    verifier("revue sans ligne, jeton global : 200, en-tete seulement, aucune ligne",
+             statut == 200 and corps["total"] == 0 and corps["lignes"] == [] and corps["integrite"] == "verifiee"
+             and set(corps) == {"id", "titre", "cloture_le", "empreinte", "integrite", "total", "lignes"})
+    verifier("revue sans ligne, jeton a portee limitee : meme 404 qu'une revue inexistante",
+             lire(f"/v1/revues/{ids['vide']}/rapport") == absent)
     statut, corps = lire(f"/v1/revues/{ids['indisponible']}/rapport")
     verifier("stockage du rapport indisponible : 503 neutre, sans detail du moteur ni contenu",
              statut == 503 and corps == {"detail": "Rapport momentan\u00e9ment indisponible"})

@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, func, select
 
-from .. import filestore, revue_acces, revue_periode, xlsx_io
+from .. import filestore, rapport_alerte, revue_acces, revue_periode, xlsx_io
 from ..accents import replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
@@ -242,8 +242,9 @@ def post_cloturer(revue_id: int, session: Session = Depends(get_session), accoun
     return revue_acces.cloturer(session, account, _revue(session, revue_id))
 
 
-def rapport_verifie(r: RevueAcces) -> bytes:
-    """PDF scelle de la revue, relu et compare a son empreinte (ecran et /v1) : 404 avant cloture, 503 stockage, 409 altere."""
+def rapport_verifie(r: RevueAcces, session: Session, acteur: str, detail: str | None = None) -> bytes:
+    """PDF scelle de la revue, relu et compare a son empreinte (ecran et /v1) : 404 avant cloture, 503 stockage, 409 altere.
+    Un rapport altere est trace et signale aux comptes informatique (rapport_alerte) ; le 409 reste neutre."""
     if not r.rapport_ref:
         raise HTTPException(404, "Le rapport n'existe qu'une fois la revue clôturée")
     try:
@@ -251,12 +252,13 @@ def rapport_verifie(r: RevueAcces) -> bytes:
     except filestore.StorageError as exc:
         raise HTTPException(503, f"Rapport momentanément indisponible : {exc}") from exc
     if filestore.sha256_hex(data) != r.rapport_empreinte:
+        rapport_alerte.signaler(session, r.id, acteur, detail)
         raise HTTPException(409, "Le rapport stocké ne correspond plus à son empreinte : document altéré")
     return data
 
 
 @router.get("/{revue_id}/rapport", dependencies=[Depends(require_roles("informatique"))])
-def get_rapport(revue_id: int, session: Session = Depends(get_session)):
+def get_rapport(revue_id: int, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
     r = _revue(session, revue_id)
-    data = rapport_verifie(r)
+    data = rapport_verifie(r, session, account.username)
     return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{r.id}.pdf"'})

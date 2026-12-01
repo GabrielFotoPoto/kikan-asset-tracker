@@ -173,7 +173,7 @@ copier_contrats_v1() {
 # Suites qui pilotent elles-memes les cycles d'envoi des rappels : le planificateur de l'API (un cycle toutes les 5 minutes, meme
 # verrou consultatif) les ferait echouer au hasard. Elles tournent sur une API sans planificateur (tests/planificateur-off.override.yml),
 # remise ensuite en configuration normale.
-SANS_PLANIFICATEUR=(mail_check)
+SANS_PLANIFICATEUR=(mail_check rapport_alerte_check)
 suite_sans_planificateur() {
   up_api -f docker-compose.yml -f tests/planificateur-off.override.yml
   suite "$1"

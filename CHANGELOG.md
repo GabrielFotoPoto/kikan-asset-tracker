@@ -15,6 +15,27 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **Import CSV des postes après `U+2028` / `U+2029` (`backend/app/postes.py`, `backend/app/postes_api.py`)** : découpage des lignes CSV limité aux vraies fins de ligne (`CRLF`, `LF`, `CR`) via `postes.decouper_lignes_csv`, évitant le décalage d'une unité du numéro de ligne dans les refus et le rapport d'import après un séparateur Unicode `U+2028` ou `U+2029`.
 
 ### Sécurité
+- **Alerte sur un rapport de revue scellé altéré (`backend/app/rapport_alerte.py`, `backend/app/routers/revues.py`, `backend/app/routers/api_v1.py`, `tests/rapport_alerte_check.py`, `tests/run_all.sh`, `docs/REVUE-ACCES.md`, `docs/API.md`, suite du choix (c) de #322)** :
+  - **Détection** : quand le PDF scellé d'une revue d'accès ne correspond plus à son empreinte (écran *Rapport* ou `GET /v1/revues/{revue_id}/rapport`), Kikan trace la détection `revue_rapport_altere` : cible `revues/{id}`, statut `409`, compte ou jeton, et pour un assistant le compte délégant et la délégation.
+  - **E-mail** : il part aux comptes informatique actifs, les mêmes destinataires que les alertes de sécurité des tickets. Il ne contient que le numéro de revue, la date de détection et un lien. Envoi en tâche de fond, un message par destinataire ; un échec est tracé `revue_rapport_alerte_echec` (type d'erreur seulement).
+  - **Anti-rafale** : une alerte par revue et par 24 h. Elle est réservée sous verrou consultatif PostgreSQL et tracée `revue_rapport_altere_alerte` (nombre de destinataires seulement). Un client qui relit en boucle n'envoie qu'un e-mail par jour.
+  - **Réponse** : le `409` renvoyé reste identique et neutre ; le contrat `/v1` ne change pas.
+  - **Choix (d)** : un test vérifie qu'une revue clôturée sans ligne est lisible par un jeton global (en-tête seul, aucune ligne) et donne le même `404` qu'une revue inexistante à un jeton de portée limitée.
+  - **RGPD (5 questions)** :
+    1. **Quelle donnée** :
+       - dans le journal : identifiant de la revue, compte ou nom du jeton auteur de la lecture (et, pour un assistant, compte délégant et numéro de délégation), date ;
+       - dans l'e-mail : numéro de revue, date et lien.
+       
+       Ni nom, ni matricule, ni titre de revue, ni adresse dans le journal.
+    2. **Pourquoi** : détecter et signaler sans délai l'altération d'une pièce d'audit (intégrité, art. 32 RGPD ; ISO 27001 A.5.28 et A.8.15), et savoir qui l'a constatée.
+    3. **Qui la voit** : le journal, le rôle `informatique` (écran Journal, `GET /v1/audit` avec `audit_lecture`) ; l'e-mail, les comptes informatique actifs.
+    4. **Combien de temps** : le journal suit `retention_audit_mois` (page RGPD) ; les e-mails suivent la politique de la messagerie de l'organisation.
+    5. **Comment l'effacer** : purge confirmée du journal d'audit (`POST /rgpd/purge-audit`) ; suppression des e-mails dans la messagerie.
+  - **Vérifié** :
+    - `backend/tests/test_rapport_alerte.py` : anti-rafale, contenu de l'e-mail, trace toujours écrite, aucun e-mail si les e-mails sont coupés ou si l'anti-rafale refuse ;
+    - `tests/rapport_alerte_check.py` sur pile jetable, avec un faux serveur SMTP : 5 relectures en boucle donnent 5 traces et un seul e-mail par compte ; l'écran est tracé sans nouvel e-mail ; une nouvelle alerte part après 24 h simulées ; aucune donnée de salarié ni adresse dans les traces ou la réponse ;
+    - `tests/rgpd_v1_check.py` : revue sans ligne.
+  - **Non vérifié** : la réception sur un vrai serveur SMTP.
 - **Périmètre des chartes à l'écriture (`backend/app/routers/policies.py`)** : `POST /policies` et `POST /policies/{policy_id}/archiver` vérifient désormais le périmètre (`scope_dep`) côté serveur, en cohérence avec les lectures. Le dépôt ou l'archivage d'une charte globale exige une portée globale (`403` sinon) ; une charte ou une entité hors périmètre (y compris une entité parente) renvoie `404` sans révéler son existence. Aucun champ ni traitement RGPD nouveau. **Vérifié** : tests unitaires de périmètre (`backend/tests/test_policies_perimetre.py`) et suites `pytest_backend`, `policy_check`, `scope_check` sur pile de test jetable.
 
 ### Ajouté
