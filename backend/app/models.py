@@ -20,8 +20,11 @@ from enum import Enum
 from typing import Optional
 
 from pydantic import NaiveDatetime, field_validator
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, func, literal_column, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
+from sqlalchemy import inspect as sa_inspect
 from sqlmodel import JSON, Column, Field, SQLModel
+
+from . import jetons_duree
 
 
 def utcnow() -> datetime:
@@ -535,6 +538,27 @@ class ApiToken(SQLModel, table=True):
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     derniere_utilisation: Optional[NaiveDatetime] = None
     utilisations: int = 0
+
+
+# Filet de securite : quelle que soit la route (ecran, /integrations, /v1 a venir), aucune ecriture ne porte l'echeance
+# d'un jeton au-dela de 365 jours apres sa creation. La route de creation refuse avant (422 neutre) ; ici, une erreur.
+@event.listens_for(ApiToken, "before_insert")
+def _borne_echeance_creation(_mapper, _connexion, cible: ApiToken) -> None:
+    if not jetons_duree.echeance_acceptable(cible.cree_le, cible.expire_le):
+        raise jetons_duree.EcheanceInterdite(jetons_duree.DUREE_HORS_BORNES)
+
+
+@event.listens_for(ApiToken, "before_update")
+def _borne_echeance_modification(_mapper, connexion, cible: ApiToken) -> None:
+    etat = sa_inspect(cible)
+    if not (etat.attrs.expire_le.history.has_changes() or etat.attrs.cree_le.history.has_changes()):
+        return   # revocation, mode, usage, compteurs : l'echeance ne bouge pas (meme en delai de grace)
+    # Valeurs enregistrees relues en base : apres un commit, l'historique de l'objet ne garde pas l'ancienne valeur.
+    table = ApiToken.__table__
+    cree_avant, expire_avant = connexion.execute(
+        select(table.c.cree_le, table.c.expire_le).where(table.c.id == cible.id)).one()
+    if not jetons_duree.echeance_acceptable(min(cree_avant, cible.cree_le), cible.expire_le, expire_avant):
+        raise jetons_duree.EcheanceInterdite(jetons_duree.DUREE_HORS_BORNES)
 
 
 class ApiTokenScope(SQLModel, table=True):

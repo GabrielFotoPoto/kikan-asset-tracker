@@ -16,19 +16,20 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Administration des integrations : jetons d'API (informatique uniquement)."""
-from datetime import date, timedelta
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, select
 
+from .. import jetons_duree
 from ..apitoken import DROITS, digest, new_token
 from ..confirmation_regles import ROLE_DROITS, ROLES_DELEGANTS, roles_de
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
-from ..models import Account, ApiToken, ApiTokenScope, Entite
+from ..models import Account, ApiToken, ApiTokenScope, Entite, utcnow
 
 router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(require_roles("informatique"))])
 
@@ -40,7 +41,8 @@ class TokenIn(BaseModel):
     portee_globale: bool = False
     mode_strict: bool = True   # defaut protecteur : une valeur hors referentiel est refusee (souple = ancien comportement)
     entites: list[int] = Field(default_factory=list, max_length=200)
-    jours: int = Field(default=90, ge=1, le=730)
+    # Bornes verifiees dans create_token (jetons_duree) : 422 au message fixe, sans renvoyer la valeur recue.
+    jours: int = jetons_duree.DUREE_PAR_DEFAUT_JOURS
     # Usage (lot 0c) : "outil" ecrit directement ; "assistant" agit pour une personne connectee et toute ecriture attend son clic.
     usage: Literal["outil", "assistant"] = "outil"
     roles_delegants: list[Literal["rh", "informatique", "lecture"]] = Field(default_factory=list, max_length=len(ROLES_DELEGANTS))
@@ -110,6 +112,11 @@ def list_tokens(session: Session = Depends(get_session)):
 @router.post("/tokens", status_code=201)
 def create_token(data: TokenIn, session: Session = Depends(get_session),
                  admin: Account = Depends(require_roles("informatique"))):
+    maintenant = utcnow()
+    try:
+        expire_le = jetons_duree.echeance(maintenant, data.jours)
+    except jetons_duree.EcheanceInterdite:
+        raise HTTPException(422, jetons_duree.DUREE_HORS_BORNES) from None
     bad = [d for d in data.droits if d not in DROITS]
     if bad:
         raise HTTPException(422, "Droit inconnu : " + ", ".join(bad))
@@ -125,7 +132,7 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
     raw = new_token()
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
                      droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale, mode_strict=data.mode_strict,
-                     expire_le=date.today() + timedelta(days=data.jours), cree_par=admin.username,
+                     expire_le=expire_le, cree_le=maintenant, cree_par=admin.username,
                      cree_par_account_id=admin.id,
                      confirmation_requise=data.usage == "assistant", roles_delegants=roles)
     session.add(token)

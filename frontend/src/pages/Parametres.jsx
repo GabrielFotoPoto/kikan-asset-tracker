@@ -39,8 +39,8 @@ import {
 } from "../parametrage.js";
 import { ligneChaine } from "../scellement.js";
 import {
-  AIDE_ASSISTANT, AIDE_MODIFICATION, AIDE_REFERENTIELS, AIDE_SENS_UNIQUE, CONVERSION_SANS_DROIT, DROITS_API, DROITS_PAR_DEFAUT, MODES,
-  ROLES_DELEGANTS, SOUPLE_INTERDIT, USAGES, bilanConversion, cleMode, confirmationMode, confirmationUsage, creationPossible,
+  AIDE_ASSISTANT, AIDE_DUREE, AIDE_MODIFICATION, AIDE_REFERENTIELS, AIDE_SENS_UNIQUE, CONVERSION_SANS_DROIT, DROITS_API, DROITS_PAR_DEFAUT,
+  DUREE_MAX_JOURS, LIBELLE_DUREE, MODES, ROLES_DELEGANTS, SOUPLE_INTERDIT, USAGES, bilanConversion, cleMode, confirmationMode, confirmationUsage, creationPossible,
   droitImpossible, droitsUtilisables, formulairePourUsage, libelleDroit, libelleDroits, libelleRoles,
 } from "../jetons.js";
 import Glpi from "./Glpi.jsx";
@@ -1063,7 +1063,7 @@ function JetonsApi({ setErr, setMsg }) {
                    onChange={(e) => setForm({ ...form, nom: e.target.value })} />
             <Champ libelle="Système d'origine (identifiant court)" value={form.source} pattern={MOTIF_SOURCE_JETON} required
                    onChange={(e) => setForm({ ...form, source: e.target.value })} />
-            <Champ libelle="Durée de validité (jours, 730 au plus)" type="number" min="1" max="730" value={form.jours}
+            <Champ libelle={LIBELLE_DUREE} aide={AIDE_DUREE} type="number" min="1" max={DUREE_MAX_JOURS} value={form.jours}
                    onChange={(e) => setForm({ ...form, jours: e.target.value })} />
           </div>
           <fieldset className="k-groupe-cases" aria-describedby="aide-usage">
