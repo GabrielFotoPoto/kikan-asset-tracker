@@ -401,12 +401,14 @@ export const CAPTURES = [
       await page.getByLabel("Nom du jeton").fill("Assistant informatique fictif");
       await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
       await page.getByLabel("Rôle informatique").check();
+      await page.getByRole("radio", { name: /^Local/ }).check();
+      await page.getByLabel("Adresses autorisées (obligatoire)").fill("192.0.2.10");
     },
   },
   {
     nom: "parametrage-jetons-existants",
     chemin: garantirJetonVisible,
-    largeur: 1760,
+    largeur: 1920,
     style: "main.main { max-width: none !important; }",
     cadre: ".k-groupe:has(h3:text-is(\"Jetons existants\"))",
     preparer: async (page) => {
@@ -425,6 +427,24 @@ export const CAPTURES = [
       if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
       await ligne.getByRole("button", { name: /Révoquer le jeton Assistant RH fictif/ }).click();
       await page.getByRole("alertdialog", { name: /Révoquer le jeton/ }).waitFor();
+      await page.locator(".k-defile").evaluate((el) => el.scrollTo(0, 0));
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture du dialogue
+    },
+  },
+  {
+    nom: "parametrage-jeton-restreindre",
+    chemin: garantirJetonVisible,
+    largeur: 1920,
+    style: "main.main { max-width: none !important; }",
+    preparer: async (page) => {
+      const ligne = page.getByRole("row", { name: /Assistant RH fictif/ }).first();
+      await ligne.waitFor();
+      if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
+      await ligne.getByRole("button", { name: "Restreindre…" }).click();
+      const fenetre = page.getByRole("dialog", { name: /Restreindre l'accès réseau du jeton/ });
+      await fenetre.waitFor();
+      await fenetre.getByRole("radio", { name: /^Local/ }).check();
+      await fenetre.getByLabel("Adresses autorisées").fill("192.0.2.10, 192.0.2.0/28");
       await page.locator(".k-defile").evaluate((el) => el.scrollTo(0, 0));
       await page.waitForTimeout(300);  // fin de l'animation d'ouverture du dialogue
     },
