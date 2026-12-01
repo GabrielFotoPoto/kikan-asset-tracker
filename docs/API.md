@@ -669,13 +669,13 @@ contient de secret, d'adresse e-mail, de serveur, de compte, de chemin ni de mes
 
 | Route | Droit du jeton | Données |
 |---|---|---|
-| `GET /v1/parametres/etat` | `exploitation_lecture` | Certificat de scellement (auto-signé, validité, jours restants, empreinte), état et nombre de certificats de la chaîne, autorité de temps configurée (booléen), signature manuscrite obligatoire, moteur de stockage, limites |
+| `GET /v1/parametres/etat` | `exploitation_lecture` | Certificat de scellement (`certificat_etat` : `present` ou `absent`, jamais créé par la lecture ; auto-signé, validité, jours restants, empreinte), état et nombre de certificats de la chaîne, autorité de temps configurée (booléen), signature manuscrite obligatoire, moteur de stockage, limites |
 | `GET /v1/stockage/etat` | `exploitation_lecture` | Moteurs actifs et comptes de documents et de pièces jointes, volume, plafond, espace libre |
 | `GET /v1/sauvegardes/etat` | `exploitation_lecture` | Dernier succès, âge, taille, conservation, durée, dernier échec, alerte |
 | `GET /v1/emails/config` | `emails_lecture` | Réglages des e-mails et des rappels sans serveur, compte, expéditeur ni adresse de liste ; mot de passe et lien seulement signalés comme définis ; dernière erreur seulement signalée |
 | `GET /v1/emails/apercu` | `emails_lecture` | Nombre de destinataires et d'éléments par type de rappel, nombre de destinataires du rapport, sans rien envoyer |
 | `GET /v1/apropos` | `exploitation_lecture` | Version, licence et liens, sans version de Python ni des composants |
-| `GET /v1/apropos/mise-a-jour` | `exploitation_lecture` | Nouvelle version publiée ou non, depuis le cache de l'écran ; pas de vérification forcée |
+| `GET /v1/apropos/mise-a-jour` | `exploitation_lecture` | Nouvelle version publiée ou non, depuis le cache de l'écran ; pas de vérification forcée, mais un cache vide ou périmé (6 h, 5 min après une erreur) déclenche la même requête vers GitHub que l'écran, si `KIKAN_UPDATE_CHECK` l'autorise |
 
 - **Retiré par rapport à l'écran** : sujet et émetteurs du certificat, adresse de l'autorité de temps, message de la chaîne ;
   réglages de connexion du stockage (site, partage, chemin) ; nom du fichier, destination et message de la sauvegarde ;

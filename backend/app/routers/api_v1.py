@@ -4022,13 +4022,14 @@ def _lecture_exploitation(auth: ApiAuth, action: str) -> None:
 
 @router.get("/parametres/etat", response_model=exploitation_api.EtatParametresOut,
             summary="Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale)",
-            description=("Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; autorite de temps "
+            description=("Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; certificat_etat absent "
+                         "(certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps "
                          "configuree ou non, sans son adresse."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
 def etat_parametres_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
     _lecture_exploitation(auth, "api_etat_certificat_lu")
-    return exploitation_regles.etat_parametres(parametres_ui.state())
+    return exploitation_regles.etat_parametres(parametres_ui.etat_scellement())
 
 
 @router.get("/stockage/etat", response_model=exploitation_api.StockageOut,
