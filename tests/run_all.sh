@@ -99,7 +99,7 @@ NORMAL_SUITES=(security_check functional_smoke signature_check policy_check impo
                revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check revue_cloture_concurrence_check
                comptes_entites_v1_check comptes_jetons_pagination_check
                suppressions_v1_check comptes_reductions_v1_check
-               jetons_hebergement_check)
+               jetons_hebergement_check verrous_departs_check)
 SUMMARY=()
 FAILED=0
 
@@ -196,7 +196,7 @@ wait_api2() {
 }
 
 suite_multi_instances() {
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --force-recreate api api2 >/dev/null 2>&1 || true
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
   wait_api && wait_api2
   suite multi_instances_check
   dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
@@ -261,7 +261,7 @@ else
   suite openapi_v1_check "openapi_v1_check (production)"
 
   echo "== Deux instances de l'API sur la meme base =="
-  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --force-recreate api api2 >/dev/null 2>&1 || true
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --build --force-recreate api api2 >/dev/null 2>&1 || true
   wait_api && wait_api2
   suite multi_instances_check
   dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true

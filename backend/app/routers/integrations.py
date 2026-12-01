@@ -211,7 +211,8 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
 @router.post("/tokens/{token_id}/revoquer")
 def revoke_token(token_id: int, session: Session = Depends(get_session),
                  admin: Account = Depends(require_roles("informatique"))):
-    token = session.get(ApiToken, token_id)
+    token = session.exec(select(ApiToken).where(ApiToken.id == token_id).with_for_update()
+                         .execution_options(populate_existing=True)).first()
     if not token:
         raise HTTPException(404, "Jeton introuvable")
     revoquer_jeton(session, token)

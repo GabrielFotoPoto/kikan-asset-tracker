@@ -65,6 +65,31 @@ du dépôt) plutôt qu'une issue publique. Décrivez le problème, comment le re
 | Production | `KIKAN_ENV=production` (valeur par défaut) masque la documentation interactive (`/docs`, `/redoc`, `/openapi.json` : `404`, vérifié par `tests/openapi_v1_check.py` sur une API de test relancée en production) et impose le cookie de session `Secure`. Le contrat publié de l'API `/v1` (`docs/api/openapi-v1.json`) ne contient ni serveur, ni exemple, ni adresse, ni donnée personnelle (contrôlé par le même test). |
 | Dépendances | Versions figées et auditées avec `pip-audit` et `npm audit` (aucune vulnérabilité connue à la date de la dernière vérification). |
 
+## Ordre des verrous (interblocages PostgreSQL)
+
+Deux transactions qui prennent les mêmes verrous de lignes dans des ordres différents peuvent s'attendre mutuellement : PostgreSQL en annule une (`40P01`) et l'utilisateur voit une erreur `500` ou un refus trompeur. Kikan impose donc **un ordre unique**, du haut vers le bas, jamais en sens inverse. La source de référence est le commentaire de `backend/app/ordre_verrous.py`.
+
+| Rang | Verrou | Prise |
+|---|---|---|
+| 1 | Verrou consultatif de brique (`pg_advisory_xact_lock`) : `4_100_831` pour comptes, jetons et entités ; une clé propre pour les connecteurs, l'exploitation, les revues et le RGPD, le paramétrage et les lots d'intégration | une seule clé par opération |
+| 2 | Ligne `ApiToken` | révocation d'un jeton, ouverture d'une délégation |
+| 3 | Lignes `User` (salarié visé) | par identifiant croissant ; sert de portail pour tout ce qui concerne ce salarié |
+| 4 | Lignes `Account` | **toujours en une seule requête** `ORDER BY accounts.id` : le compte de la personne, le compte de connexion du salarié visé, les comptes informatique actifs que l'on retire |
+| 5 | Lignes `PasswordResetToken` d'un compte | **après** son compte : désactivation, suppression, réinitialisation par lien (`POST /auth/reset`), demande de lien (`POST /auth/forgot`) |
+| 6 | Lignes `Confirmation` | par identifiant croissant ; le crochet `_fin_automatique_des_delegations` les prend après les comptes |
+| 7 | Lignes métier : `Asset`, `Besoin`, `Ticket`, `RevueAcces`, `Application`, `Setting`... | par identifiant croissant ; la ligne `RevueAcces` vient après les comptes |
+
+Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (`confirmations.valider`) pour tout genre dont l'action peut désactiver ou supprimer un compte ou révoquer un jeton : comptes et entités, départs, clôtures, remises, constats de non-restitution, suppressions de salariés, annulation d'un import. Les autres genres ne touchent à aucun compte : leur ligne `Confirmation` est la seule verrouillée. La lecture qui permet de les déterminer (appartenance, périmètre, `404` neutres) se fait sans verrou, puis chaque action relit et recontrôle l'état sous verrou.
+
+**Limites connues.** Un compte de connexion rattaché à un salarié *pendant* l'attente du verrou est verrouillé à son tour, après les autres (seule entorse à l'ordre, fenêtre très étroite). Les chemins qui prennent des actifs avant le compte d'un salarié (restitution, constat de non-restitution) tiennent d'abord la ligne `User` de ce salarié : deux opérations sur des salariés différents ne partagent ni actif ni compte.
+
+**Précisions de relecture.**
+- Le verrou consultatif `4_100_831` est pris **en premier et une seule fois** par transaction (il est ré-entrant : un second appel dans la même transaction ne bloque pas). Il ne sérialise que les clics `/v1` des comptes, jetons et entités entre eux ; l'écran (`PUT /auth/accounts/{id}`, révocation d'un jeton) et les départs ne le prennent pas : leur sûreté repose sur l'ordre des verrous de ligne ci-dessus, qui est le même partout.
+- Tous les endroits qui verrouillent des lignes `ApiToken`, `User`, `Account`, `PasswordResetToken`, `Confirmation` ou `RevueAcces` ont été relevés : écran des comptes, révocation et ouverture de délégation, départs, clôtures, remises, suppression de salariés (écran, `/v1`, lot, purge RGPD, annulation d'un import), réinitialisation de mot de passe (par lien et par demande), crochet `_fin_automatique_des_delegations`, clôture et décisions de revue (`RevueAcces`, rang 7). La purge RGPD et l'annulation d'un import prenaient les comptes un à un : elles passent désormais par `ordre_verrous.verrouiller_salaries_et_comptes`.
+- **Hors de l'ordre, faute d'effet pratique** : la connexion SSO ou LDAP d'un compte demandeur supprime ses liens de réinitialisation dans la même écriture que la mise à jour du compte (le compte est écrit avant ses liens) ; `change_token_usage` et `change_token_mode` lisent le jeton sans verrou et ne verrouillent aucun compte. À reprendre si l'un de ces chemins devait verrouiller un compte avant un lien.
+
+**Pour ajouter un verrou** : se placer dans ce tableau, ne jamais verrouiller un rang plus haut après un rang plus bas, trier les identifiants quand il y en a plusieurs, relire l'état après le verrou (`populate_existing`), et ajouter un test d'ordre (`backend/tests/test_ordre_verrous_confirmations.py`) et, si deux requêtes peuvent se croiser, un essai déterministe comme `tests/verrous_departs_check.py` ou `tests/multi_instances_check.py`.
+
 ## Déploiement en production : liste de contrôle
 
 1. Copier `.env.example` en `.env` et renseigner **`POSTGRES_PASSWORD`** et **`KIKAN_SECRET_KEY`**

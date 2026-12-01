@@ -33,7 +33,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
-from . import appsettings, tickets as tickets_svc
+from . import appsettings, ordre_verrous, tickets as tickets_svc
 from .audit import audit
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
@@ -146,6 +146,10 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
     echeance = today + timedelta(days=delai_grace(session))
     nb_documents = 0
     nb_tickets = 0
+    # Ordre unique des verrous (app/ordre_verrous.py) : les salaries puis leurs comptes, en une seule requete ordonnee, AVANT les
+    # tickets et les autres lignes metier. Sans cela, les comptes etaient pris un a un, dans l'ordre des salaries, a l'inverse
+    # d'une suppression en lot simultanee (/v1) qui les prend par identifiant croissant.
+    ordre_verrous.verrouiller_salaries_et_comptes(session, [u.id for u in selection])
     for user in selection:
         from .auth import supprimer_compte_salarie
         nb_tickets += tickets_svc.purger_tickets_salarie(session, user.id)

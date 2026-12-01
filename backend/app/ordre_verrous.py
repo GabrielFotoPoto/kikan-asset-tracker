@@ -1,0 +1,73 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Ordre unique d'acquisition des verrous de lignes (PostgreSQL) : la regle qui interdit les interblocages (SQLSTATE 40P01).
+
+Deux transactions qui prennent les memes verrous dans des ordres differents peuvent s'attendre mutuellement : PostgreSQL en annule
+une, qui repond alors par une erreur 500 ou par un refus trompeur. Tout verrou de ligne est donc pris dans cet ordre, du haut vers
+le bas, jamais en sens inverse :
+
+  1. verrou consultatif de brique (pg_advisory_xact_lock) : 4_100_831 pour comptes, jetons et entites ; les autres briques
+     (connecteurs, exploitation, revues et RGPD, parametrage, lots d'integration) ont leur propre cle et ne se croisent pas ;
+  2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
+  3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
+  4. lignes Account, TOUJOURS en une seule requete ORDER BY accounts.id : le compte de la personne, le compte de connexion du
+     salarie vise, les comptes informatique actifs que l'on retire ;
+  5. lignes PasswordResetToken d'un compte (apres son compte : desactivation, reinitialisation par lien, demande de lien) ;
+  6. lignes Confirmation, par identifiant croissant : le crochet de session _fin_automatique_des_delegations les prend apres
+     le compte, comme tout le reste ;
+  7. lignes metier (Asset, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
+     plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
+     d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie.
+
+Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut
+desactiver ou supprimer un compte, ou revoquer un jeton : comptes et entites (comptes_entites_actions.verrouiller_avant_clic),
+departs, clotures, remises, constats de non-restitution, suppressions de salaries et annulation d'un import
+(confirmations._verrouiller_avant_confirmation). Les autres genres ne touchent a aucun compte : leur ligne Confirmation est la
+premiere et la seule verrouillee.
+
+La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
+perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
+Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), tests/multi_instances_check.py et
+tests/verrous_departs_check.py (concurrence reelle). Documentation : SECURITY.md, section « Ordre des verrous ».
+"""
+from collections.abc import Iterable
+
+from sqlmodel import Session, select
+
+from .models import Account, User
+
+
+def verrouiller_salaries_et_comptes(session: Session, salaries_ids: Iterable[int], comptes_ids: Iterable[int] = ()) -> None:
+    """Rang 3 puis 4 : les salaries (par identifiant), puis en une requete tous les comptes concernes (celui des salaries
+    vises, ceux que l'appelant a deja determines, par exemple le delegant). Les comptes de connexion sont relus apres le verrou
+    des salaries : un compte lie entre-temps est verrouille a son tour, et l'etat de chaque ligne est relu (populate_existing)."""
+    ids = sorted({int(i) for i in salaries_ids if i})
+    if ids:
+        session.exec(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update()).all()
+    voulus = {int(i) for i in comptes_ids if i}
+    if ids:
+        voulus |= set(session.exec(select(Account.id).where(Account.user_id.in_(ids))).all())
+    if not voulus:
+        return
+    session.exec(select(Account).where(Account.id.in_(sorted(voulus))).order_by(Account.id).with_for_update()
+                 .execution_options(populate_existing=True)).all()
+    if ids:   # un compte rattache a un de ces salaries pendant l'attente : verrouille a son tour (cas rare, seule entorse a l'ordre)
+        tardifs = set(session.exec(select(Account.id).where(Account.user_id.in_(ids))).all()) - voulus
+        if tardifs:
+            session.exec(select(Account).where(Account.id.in_(sorted(voulus | tardifs))).order_by(Account.id)
+                         .with_for_update().execution_options(populate_existing=True)).all()
