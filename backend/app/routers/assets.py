@@ -185,6 +185,26 @@ def update_asset(
     return obj
 
 
+def reformer_actifs_dans_transaction(session: Session, reformables: list[Asset]) -> None:
+    """Passe les actifs au statut reforme dans la transaction courante sans commit."""
+    now = datetime.utcnow()
+    for obj in reformables:
+        obj.statut = AssetStatus.reforme
+        obj.maj_le = now
+        session.add(obj)
+    session.flush()
+
+
+def supprimer_actif_dans_transaction(session: Session, obj: Asset) -> None:
+    """Supprime un actif jamais remis (et ses reports/liens) dans la transaction courante sans commit."""
+    for report in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id == obj.id)).all():
+        session.delete(report)   # l'historique des reports d'echeance d'un actif jamais remis part avec lui
+    integration.retirer_liens(session, "asset", obj.id)
+    session.flush()
+    session.delete(obj)
+    session.flush()
+
+
 class ReformeLot(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=500)
     simulation: bool = True   # vrai : ne change rien, annonce seulement ce qui serait reforme ou refuse
@@ -226,11 +246,7 @@ def reform_assets_batch(
         for o in reformables
     ]
     if not data.simulation:
-        now = datetime.utcnow()
-        for obj in reformables:
-            obj.statut = AssetStatus.reforme
-            obj.maj_le = now
-            session.add(obj)
+        reformer_actifs_dans_transaction(session, reformables)
         session.commit()
         for asset_id in ids_ok:
             audit_change(account.username, "assets", asset_id, ["statut"])
@@ -277,11 +293,7 @@ def delete_assets_batch(
     ]
     if not data.simulation:
         for obj in supprimables:
-            for report in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id == obj.id)).all():
-                session.delete(report)
-            integration.retirer_liens(session, "asset", obj.id)
-            session.flush()
-            session.delete(obj)
+            supprimer_actif_dans_transaction(session, obj)
         session.commit()
         for asset_id in supprimes_ids:
             audit(account.username, "suppression", target=f"assets/{asset_id}", detail="suppression en lot")
@@ -302,9 +314,5 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
         ("Un matériel non restitué se conserve dans l'inventaire (son statut est figé)." if obj.statut == AssetStatus.non_restitue
          else "Un actif déjà remis se conserve : passez-le au statut réformé."),
     )
-    for report in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id == obj.id)).all():
-        session.delete(report)   # l'historique des reports d'echeance d'un actif jamais remis part avec lui
-    integration.retirer_liens(session, "asset", obj.id)
-    session.flush()
-    session.delete(obj)
+    supprimer_actif_dans_transaction(session, obj)
     session.commit()

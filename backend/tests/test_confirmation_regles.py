@@ -182,7 +182,13 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/revues"), ("PUT", "/v1/parametres/revue-acces"),
                                    ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"),
                                    ("PUT", "/v1/rgpd/retention"), ("POST", "/v1/entites"),
-                                   ("POST", "/v1/tickets/{reference}/securite/niveau")}
+                                   ("POST", "/v1/tickets/{reference}/securite/niveau"),
+                                   ("DELETE", "/v1/salaries/{user_id}"),
+                                   ("POST", "/v1/salaries/suppression-lot"),
+                                   ("DELETE", "/v1/materiel/{asset_id}"),
+                                   ("POST", "/v1/materiel/suppression-lot"),
+                                   ("POST", "/v1/materiel/reforme-lot"),
+                                   ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}")}
     assert not any("_batch" in chemin or chemin in ("/v1/tickets", "/v1/tickets/{ticket_id}") for _, chemin in r.CONFIRMABLES)
 
 
@@ -250,7 +256,10 @@ def test_chaque_operation_a_un_libelle():
                                  "glpi_reglages.modifier", "glpi_test.tester", "glpi_import.lancer", "glpi_export.lancer",
                                  "ldap_test.tester", "sso_test.tester",
                                  "revue_creation.lancer", "revue_periode.modifier", "revue_periode_application.modifier",
-                                 "rgpd_conservation.allonger", "entite_creation.creer"}
+                                 "rgpd_conservation.allonger", "entite_creation.creer",
+                                 "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
+                                 "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer",
+                                 "materiel_reforme_lot.reformer", "piece_jointe_suppression.supprimer"}
     assert r.genre_de("assets.modifier") == "assets"
 
 
