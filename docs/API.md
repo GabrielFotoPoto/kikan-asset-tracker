@@ -661,6 +661,33 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 - **Traces** : `api_revue_rapport_lu` (cible `revues/{id}`), `api_rgpd_retention_lue`, `api_rgpd_etat_lu`,
   `api_rgpd_apercu_purge_lu`, `api_rgpd_documents_lus`, avec des identifiants techniques seulement.
 
+### Exploitation en lecture (contrat 1.20.0, lot 1h partie 1)
+
+Lectures seules, rôle délégant `informatique`, portée globale (`403` sinon), droits dédiés jamais cochés par défaut. Mêmes
+fonctions que les écrans Paramétrage, Stockage, E-mails, Sauvegardes et À propos, puis minimisation : aucune réponse ne
+contient de secret, d'adresse e-mail, de serveur, de compte, de chemin ni de message d'erreur libre.
+
+| Route | Droit du jeton | Données |
+|---|---|---|
+| `GET /v1/parametres/etat` | `exploitation_lecture` | Certificat de scellement (auto-signé, validité, jours restants, empreinte), état et nombre de certificats de la chaîne, autorité de temps configurée (booléen), signature manuscrite obligatoire, moteur de stockage, limites |
+| `GET /v1/stockage/etat` | `exploitation_lecture` | Moteurs actifs et comptes de documents et de pièces jointes, volume, plafond, espace libre |
+| `GET /v1/sauvegardes/etat` | `exploitation_lecture` | Dernier succès, âge, taille, conservation, durée, dernier échec, alerte |
+| `GET /v1/emails/config` | `emails_lecture` | Réglages des e-mails et des rappels sans serveur, compte, expéditeur ni adresse de liste ; mot de passe et lien seulement signalés comme définis ; dernière erreur seulement signalée |
+| `GET /v1/emails/apercu` | `emails_lecture` | Nombre de destinataires et d'éléments par type de rappel, nombre de destinataires du rapport, sans rien envoyer |
+| `GET /v1/apropos` | `exploitation_lecture` | Version, licence et liens, sans version de Python ni des composants |
+| `GET /v1/apropos/mise-a-jour` | `exploitation_lecture` | Nouvelle version publiée ou non, depuis le cache de l'écran ; pas de vérification forcée |
+
+- **Retiré par rapport à l'écran** : sujet et émetteurs du certificat, adresse de l'autorité de temps, message de la chaîne ;
+  réglages de connexion du stockage (site, partage, chemin) ; nom du fichier, destination et message de la sauvegarde ;
+  serveur, compte, expéditeur, adresse de liste et texte de la dernière erreur des e-mails ; adresses des destinataires de
+  l'aperçu ; versions de Python et des composants.
+- **Traces** : `api_etat_certificat_lu`, `api_etat_stockage_lu`, `api_etat_sauvegarde_lu`, `api_config_emails_lue`,
+  `api_apercu_emails_lu`, `api_apropos_lu`, `api_mise_a_jour_lue`, sans cible ni détail (pour un assistant : compte délégant
+  et délégation).
+- **Hors de cette partie** : toute action ou écriture (test et synchronisation du stockage, migration, réglages et test des
+  e-mails, exécution d'un cycle, lancement d'une sauvegarde ou d'une mise à jour), à couvrir sous confirmation prouvée (0c).
+  `GET /v1/apropos` est réservé à l'informatique, alors que l'écran À propos est ouvert à tous les comptes.
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -840,7 +867,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), reste à couvrir : écritures |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 |
-| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour |
+| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1), reste à couvrir : actions et écritures |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
