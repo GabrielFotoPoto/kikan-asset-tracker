@@ -17,6 +17,7 @@
 
 """Connecteur GLPI : reglages, test, import (proposition puis application), export, historique. Informatique uniquement."""
 import json
+from contextlib import contextmanager
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -29,6 +30,7 @@ from ..auth import require_roles
 from ..db import get_session
 from ..glpi import GlpiClient, GlpiError
 from ..models import Account, Entite, IntegrationRun
+from ..depot_verrou import SYNCHRO_GLPI_EN_COURS, VERROU_SYNCHRO_GLPI, verrou_unique
 
 router = APIRouter(prefix="/glpi", tags=["glpi"], dependencies=[Depends(require_roles("informatique"))])
 
@@ -172,6 +174,16 @@ def import_preview(session: Session = Depends(get_session), admin: Account = Dep
     return {**proposals, "types": {"Computer": glpi.type_for(cfg, "Computer"), "Phone": glpi.type_for(cfg, "Phone")}}
 
 
+@contextmanager
+def _synchro_seule():
+    """Une seule synchronisation GLPI a la fois, ecran et API /v1 compris (meme verrou) : 409 neutre si une autre est en
+    cours, jamais d'attente ; le verrou est rendu a la sortie, erreur comprise."""
+    with verrou_unique(VERROU_SYNCHRO_GLPI) as seule:
+        if not seule:
+            raise HTTPException(409, SYNCHRO_GLPI_EN_COURS)
+        yield
+
+
 class Selection(BaseModel):
     externe_id: str = Field(max_length=60)
     entite_id: int | None = None
@@ -187,8 +199,10 @@ class ImportIn(BaseModel):
 def import_apply(data: ImportIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     if not data.actifs and not data.salaries:
         raise HTTPException(400, "Rien n'est sélectionné")
-    cfg, _, snap = lire_glpi(session)   # les donnees sont relues dans GLPI : le client ne fournit que le choix des elements
-    outcome = glpi.import_apply(session, cfg, snap, [s.model_dump() for s in data.actifs], [s.model_dump() for s in data.salaries])
+    with _synchro_seule():
+        cfg, _, snap = lire_glpi(session)   # les donnees sont relues dans GLPI : le client ne fournit que le choix des elements
+        outcome = glpi.import_apply(session, cfg, snap, [s.model_dump() for s in data.actifs],
+                                    [s.model_dump() for s in data.salaries])
     _run(session, "import", admin, outcome)
     audit(admin.username, "glpi_import", detail=", ".join(f"{k}={v}" for k, v in sorted(outcome["resume"].items())))
     return outcome
@@ -210,12 +224,13 @@ class ExportIn(BaseModel):
 def export_apply(data: ExportIn, session: Session = Depends(get_session), admin: Account = Depends(require_roles("informatique"))):
     cfg = _ready(session)
     client = _client(cfg)
-    try:
-        with client:
-            snap = glpi.read_glpi(client)
-            outcome = glpi.export_apply(session, cfg, client, snap, list(dict.fromkeys(data.user_ids)))
-    except GlpiError as exc:
-        raise _gateway(exc) from exc
+    with _synchro_seule():
+        try:
+            with client:
+                snap = glpi.read_glpi(client)
+                outcome = glpi.export_apply(session, cfg, client, snap, list(dict.fromkeys(data.user_ids)))
+        except GlpiError as exc:
+            raise _gateway(exc) from exc
     _run(session, "export", admin, outcome)
     audit(admin.username, "glpi_export", detail=", ".join(f"{k}={v}" for k, v in sorted(outcome["resume"].items())))
     return outcome

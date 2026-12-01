@@ -41,15 +41,15 @@ from . import connecteurs_actions_regles as regles
 from .audit import audit
 from .confirmation_regles import empreinte_etat
 from .db import engine
-from .exploitation_actions import ActionEchouee, verrou_unique
+from .exploitation_actions import ActionEchouee
 from .models import Account, ImportLot, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
 from .routers import glpi_admin, import_data, sso as sso_ui
+from .depot_verrou import VERROU_SYNCHRO_GLPI, verrou_unique   # meme verrou que l'ecran GLPI
 
 log = logging.getLogger("kikan.connecteurs_actions")
 VERROU = 4_100_811
-VERROU_SYNCHRO_GLPI = 4_100_812
 # Apercus GLPI sans confirmation : chaque appel lit GLPI. Un assistant qui boucle ne fait qu'une lecture de GLPI par sens
 # et par periode : la reponse minimisee est gardee APERCU_DUREE secondes (l'ecran, lui, lit toujours GLPI).
 APERCU_DUREE = 30

@@ -21,6 +21,10 @@ processus et les conteneurs qui partagent la base ; un second demandeur ne l'att
 cours (409 a l'ecran, trace pour /v1, tour passe au demarrage). Une seule cle pour les documents et les pieces jointes :
 le depot des documents depose aussi les pieces jointes (filestore.sync_pending), deux cles laisseraient deux depots
 envoyer les memes pieces jointes en meme temps.
+
+Le meme mecanisme sert aux synchronisations GLPI (VERROU_SYNCHRO_GLPI), ecran et API /v1 : une seule cle pour l'import ET
+l'export, car les deux sens creent des salaries, du materiel et les memes liens externes (ExternalLink) ; un import et un
+export simultanes pourraient creer deux fois le meme objet ou le lier deux fois.
 """
 import logging
 from contextlib import contextmanager
@@ -34,6 +38,8 @@ log = logging.getLogger("kikan.depot_verrou")
 
 VERROU_DEPOT = 4_100_802
 DEPOT_EN_COURS = "Un dépôt vers le stockage est déjà en cours : réessayez dans quelques instants"
+VERROU_SYNCHRO_GLPI = 4_100_812
+SYNCHRO_GLPI_EN_COURS = "Une synchronisation GLPI est déjà en cours : réessayez dans quelques instants"
 
 # Connexion propre au verrou, hors des pools (NullPool) : l'ecran la demande alors que sa requete tient deja une connexion du
 # pool principal ; l'emprunter a ce pool recreerait l'interblocage decrit dans db.py, et le pool annexe, petit, serait occupe

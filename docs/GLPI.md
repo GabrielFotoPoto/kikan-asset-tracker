@@ -126,6 +126,11 @@ cochés ; **Exporter la sélection** :
 
 L'historique des synchronisations (compteurs, sans données personnelles) est affiché en bas de la section.
 
+**Une seule synchronisation à la fois**, import et export confondus, qu'elle soit lancée depuis cet écran ou par l'API `/v1`
+(action validée par une personne) : si une synchronisation est déjà en cours, la seconde ne part pas et l'écran affiche
+« Une synchronisation GLPI est déjà en cours : réessayez dans quelques instants ». Un import et un export simultanés
+pourraient sinon créer deux fois le même utilisateur ou matériel, dans GLPI ou dans Kikan.
+
 ## Limites
 
 - L'API REST historique de GLPI pourrait être dépréciée dans une version future ; tous les appels sont isolés dans
