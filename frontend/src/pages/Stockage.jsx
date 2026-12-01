@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { api } from "../api.js";
+import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -64,7 +64,7 @@ export default function Stockage() {
 
   const run = async (fn) => {
     setErr(null); setBusy(true);
-    try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
   };
 
   const doTest = () => run(async () => { setTest(await api.post("/storage/test", {})); });

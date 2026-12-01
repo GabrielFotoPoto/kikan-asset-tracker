@@ -43,7 +43,8 @@ from fastapi import HTTPException  # noqa: E402
 from sqlalchemy import delete  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
-from app import appsettings, connecteurs_actions, connecteurs_actions_regles as regles, verrous  # noqa: E402
+from app import appsettings, connecteurs_actions, connecteurs_actions_regles as regles  # noqa: E402
+from app import depot_verrou  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import Entite, ExternalLink, IntegrationRun, User  # noqa: E402
 from app.routers import glpi_admin  # noqa: E402
@@ -174,14 +175,14 @@ def verifier_entre_processus():
                                                   "password": os.environ["TEST_ADMIN_PASSWORD"]})
     assert statut == 200, f"Connexion de test refusee ({statut})"
     admin = corps["access_token"]
-    with verrous.verrou_unique(verrous.VERROU_SYNCHRO_GLPI) as seule:
+    with depot_verrou.verrou_unique(depot_verrou.VERROU_SYNCHRO_GLPI) as seule:
         verifier("ce script obtient le verrou de synchronisation GLPI", seule)
         for chemin, corps in (("/glpi/import/appliquer", {"salaries": [{"externe_id": "User:401"}]}),
                               ("/glpi/export/appliquer", {"user_ids": [1]})):
             debut = time.monotonic()
             statut, reponse = appel("POST", chemin, corps, cookie=admin)
             verifier(f"ecran pendant une synchronisation d'un autre processus : {chemin} -> 409 neutre, sans attendre",
-                     statut == 409 and reponse.get("detail") == verrous.SYNCHRO_GLPI_EN_COURS
+                     statut == 409 and reponse.get("detail") == depot_verrou.SYNCHRO_GLPI_EN_COURS
                      and time.monotonic() - debut < 5)
     verifier("aucune creation dans GLPI pendant ce temps", CREATIONS == [])
 
@@ -244,12 +245,12 @@ def verifier_simultanes(salarie_id):
 
 def verifier_rendu_apres_erreur():
     try:
-        with verrous.verrou_unique(verrous.VERROU_SYNCHRO_GLPI) as seule:
+        with depot_verrou.verrou_unique(depot_verrou.VERROU_SYNCHRO_GLPI) as seule:
             assert seule
             raise RuntimeError("panne fictive")
     except RuntimeError:
         pass
-    with verrous.verrou_unique(verrous.VERROU_SYNCHRO_GLPI) as seule:
+    with depot_verrou.verrou_unique(depot_verrou.VERROU_SYNCHRO_GLPI) as seule:
         verifier("verrou rendu apres une erreur dans la synchronisation", seule)
 
 

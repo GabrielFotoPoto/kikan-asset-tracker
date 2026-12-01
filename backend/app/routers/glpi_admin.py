@@ -30,7 +30,7 @@ from ..auth import require_roles
 from ..db import get_session
 from ..glpi import GlpiClient, GlpiError
 from ..models import Account, Entite, IntegrationRun
-from ..verrous import SYNCHRO_GLPI_EN_COURS, VERROU_SYNCHRO_GLPI, verrou_unique
+from ..depot_verrou import SYNCHRO_GLPI_EN_COURS, VERROU_SYNCHRO_GLPI, verrou_unique
 
 router = APIRouter(prefix="/glpi", tags=["glpi"], dependencies=[Depends(require_roles("informatique"))])
 

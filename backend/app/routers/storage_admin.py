@@ -18,13 +18,14 @@
 """Supervision du stockage des PDF scelles (role informatique)."""
 from collections import Counter
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, filestore as storage
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
+from ..depot_verrou import DEPOT_EN_COURS, depot_unique
 from ..models import Account, Attachment, Signature
 
 router = APIRouter(
@@ -97,10 +98,18 @@ def migrate(dry_run: bool = True, session: Session = Depends(get_session),
     return result
 
 
+def _depot_seul(depot, session: Session) -> dict:
+    """Un seul depot a la fois (ecran, demarrage, API /v1) : 409 neutre si un autre est en cours, jamais d'attente."""
+    with depot_unique() as seul:
+        if not seul:
+            raise HTTPException(409, DEPOT_EN_COURS)
+        return depot(session)
+
+
 @router.post("/sync")
 def sync(session: Session = Depends(get_session)):
     """Depose sur le partage distant les documents restes dans le tampon local."""
-    return storage.sync_pending(session)
+    return _depot_seul(storage.sync_pending, session)
 
 
 @router.post("/pieces-jointes/test")
@@ -112,4 +121,4 @@ def test_attachments_connection():
 @router.post("/pieces-jointes/sync")
 def sync_attachments(session: Session = Depends(get_session)):
     """Depose sur le stockage PJ distant les pieces jointes restees dans le tampon local."""
-    return storage.sync_pending_attachments(session)
+    return _depot_seul(storage.sync_pending_attachments, session)

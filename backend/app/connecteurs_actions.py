@@ -46,7 +46,7 @@ from .models import Account, ImportLot, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
 from .routers import glpi_admin, import_data, sso as sso_ui
-from .verrous import VERROU_SYNCHRO_GLPI, verrou_unique   # meme verrou que l'ecran GLPI
+from .depot_verrou import VERROU_SYNCHRO_GLPI, verrou_unique   # meme verrou que l'ecran GLPI
 
 log = logging.getLogger("kikan.connecteurs_actions")
 VERROU = 4_100_811

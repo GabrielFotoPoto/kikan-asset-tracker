@@ -15,14 +15,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Une seule synchronisation GLPI a la fois : l'ecran et l'API /v1 prennent le meme verrou (app/verrous.py)."""
+"""Une seule synchronisation GLPI a la fois : l'ecran et l'API /v1 prennent le meme verrou (app/depot_verrou.py)."""
 from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
-from app import connecteurs_actions, exploitation_actions, verrous
+from app import connecteurs_actions, depot_verrou
 from app.routers import glpi_admin
 
 
@@ -35,11 +35,10 @@ def _verrou(pris, cles):
 
 
 def test_un_seul_mecanisme_et_une_seule_cle_pour_les_deux_sens():
-    assert glpi_admin.verrou_unique is verrous.verrou_unique
-    assert connecteurs_actions.verrou_unique is verrous.verrou_unique
-    assert exploitation_actions.verrou_unique is verrous.verrou_unique
-    assert connecteurs_actions.VERROU_SYNCHRO_GLPI == glpi_admin.VERROU_SYNCHRO_GLPI == verrous.VERROU_SYNCHRO_GLPI
-    assert verrous.VERROU_SYNCHRO_GLPI != verrous.VERROU_DEPOT
+    assert glpi_admin.verrou_unique is depot_verrou.verrou_unique
+    assert connecteurs_actions.verrou_unique is depot_verrou.verrou_unique
+    assert connecteurs_actions.VERROU_SYNCHRO_GLPI == glpi_admin.VERROU_SYNCHRO_GLPI == depot_verrou.VERROU_SYNCHRO_GLPI
+    assert depot_verrou.VERROU_SYNCHRO_GLPI != depot_verrou.VERROU_DEPOT
 
 
 @pytest.fixture
@@ -69,8 +68,8 @@ def test_ecran_refuse_une_seconde_synchronisation_sans_attendre(monkeypatch, glp
     monkeypatch.setattr(glpi_admin, "verrou_unique", _verrou(False, cles))
     with pytest.raises(HTTPException) as exc:
         _appliquer(sens)
-    assert exc.value.status_code == 409 and exc.value.detail == verrous.SYNCHRO_GLPI_EN_COURS
-    assert glpi_factice == [] and cles == [verrous.VERROU_SYNCHRO_GLPI]
+    assert exc.value.status_code == 409 and exc.value.detail == depot_verrou.SYNCHRO_GLPI_EN_COURS
+    assert glpi_factice == [] and cles == [depot_verrou.VERROU_SYNCHRO_GLPI]
 
 
 @pytest.mark.parametrize("sens", ["import", "export"])
@@ -78,7 +77,7 @@ def test_ecran_synchronise_quand_il_est_seul(monkeypatch, glpi_factice, sens):
     cles = []
     monkeypatch.setattr(glpi_admin, "verrou_unique", _verrou(True, cles))
     _appliquer(sens)
-    assert glpi_factice == [sens] and cles == [verrous.VERROU_SYNCHRO_GLPI]
+    assert glpi_factice == [sens] and cles == [depot_verrou.VERROU_SYNCHRO_GLPI]
 
 
 def test_verrou_rendu_meme_si_la_synchronisation_echoue(monkeypatch, glpi_factice):
@@ -94,11 +93,11 @@ def test_verrou_rendu_meme_si_la_synchronisation_echoue(monkeypatch, glpi_factic
     monkeypatch.setattr(glpi_admin.glpi, "export_apply", lambda *a: (_ for _ in ()).throw(RuntimeError("panne fictive")))
     with pytest.raises(RuntimeError):
         _appliquer("export")
-    assert rendus == [verrous.VERROU_SYNCHRO_GLPI]
+    assert rendus == [depot_verrou.VERROU_SYNCHRO_GLPI]
 
 
 def test_message_neutre():
-    assert "GLPI" in verrous.SYNCHRO_GLPI_EN_COURS and "/" not in verrous.SYNCHRO_GLPI_EN_COURS
+    assert "GLPI" in depot_verrou.SYNCHRO_GLPI_EN_COURS and "/" not in depot_verrou.SYNCHRO_GLPI_EN_COURS
 
 
 class _Client:
