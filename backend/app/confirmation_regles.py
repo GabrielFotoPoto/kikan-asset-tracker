@@ -36,6 +36,7 @@ from . import exploitation_actions_regles as exploitation
 from . import connecteurs_actions_regles as connecteurs
 from . import revues_rgpd_actions_regles as revues_rgpd
 from . import comptes_entites_regles as comptes_entites
+from . import suppressions_regles as suppressions
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
@@ -56,7 +57,7 @@ ROLE_DROITS = {
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
-    | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS,
+    | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
@@ -140,7 +141,16 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/parametres/revue-acces"): revues_rgpd.REVUE_PERIODE,
                 ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"): revues_rgpd.REVUE_PERIODE_APPLICATION,
                 ("PUT", "/v1/rgpd/retention"): revues_rgpd.RGPD_CONSERVATION,
-                ("POST", "/v1/entites"): comptes_entites.ENTITE_CREATION}
+                ("POST", "/v1/entites"): comptes_entites.ENTITE_CREATION,
+                ("DELETE", "/v1/salaries/{user_id}"): suppressions.SALARIE_SUPPRESSION,
+                ("POST", "/v1/salaries/suppression-lot"): suppressions.SALARIES_SUPPRESSION_LOT,
+                ("DELETE", "/v1/materiel/{asset_id}"): suppressions.MATERIEL_SUPPRESSION,
+                ("POST", "/v1/materiel/suppression-lot"): suppressions.MATERIEL_SUPPRESSION_LOT,
+                ("POST", "/v1/materiel/reforme-lot"): suppressions.MATERIEL_REFORME_LOT,
+                ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}"): suppressions.PIECE_JOINTE_SUPPRESSION,
+                ("PATCH", "/v1/entites/{entite_id}"): comptes_entites.ENTITE_MODIFICATION,
+                ("POST", "/v1/jetons/{token_id}/revoquer"): comptes_entites.JETON_REVOCATION,
+                ("POST", "/v1/comptes/{account_id}/desactiver"): comptes_entites.COMPTE_DESACTIVATION}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
@@ -167,7 +177,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_securite_dossier": "tickets_securite_ecriture",
                   "ticket_securite_niveau": "tickets_securite_ecriture",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
-                  **comptes_entites.DROIT_DU_GENRE}
+                  **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
@@ -179,6 +189,7 @@ GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "pdf_mode
 GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier")
 GENRES_EXPLOITATION = exploitation.GENRES
 GENRES_CONNECTEURS = connecteurs.GENRES
+GENRES_SUPPRESSIONS = suppressions.GENRES
 # Actions sous confirmation sans objet metier ni contexte de salarie (lots 1h et 1g) : carte = contenu seul.
 GENRES_ACTIONS = GENRES_EXPLOITATION + GENRES_CONNECTEURS
 # Ecritures des revues et du RGPD (lot 1f) : sans objet metier ni salarie sur la carte, contenu seul.
@@ -198,7 +209,8 @@ CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "depar
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
                **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + GENRES_ACTIONS + GENRES_REVUES_RGPD
-                             + GENRES_COMPTES_ENTITES}}
+                             + GENRES_COMPTES_ENTITES
+                             + GENRES_SUPPRESSIONS}}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
 # Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : definition unique dans resultats.py (services et contrat).
 RESULTATS_ECRITS = resultats.ECRITS
@@ -253,6 +265,7 @@ OPERATIONS = {
     **connecteurs.OPERATIONS,
     **revues_rgpd.OPERATIONS,
     **comptes_entites.OPERATIONS,
+    **suppressions.OPERATIONS,
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -357,6 +370,7 @@ CHAMPS = {
     **connecteurs.CHAMPS,
     **revues_rgpd.CHAMPS,
     **comptes_entites.CHAMPS,
+    **suppressions.CHAMPS,
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
@@ -447,6 +461,7 @@ _OPERATIONS_FIXES = {
     **connecteurs.OPERATION_DU_GENRE,
     **revues_rgpd.OPERATION_DU_GENRE,
     **comptes_entites.OPERATION_DU_GENRE,
+    **suppressions.OPERATION_DU_GENRE,
 }
 
 
@@ -491,7 +506,8 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
                 "ticket_securite_dossier": "ticket_securite_dossier",
-                **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES + comptes_entites.GENRES}}
+                **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES + comptes_entites.GENRES
+                          + suppressions.GENRES}}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
@@ -515,7 +531,7 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "ticket_securite_niveau": "api_ticket_securite_niveau",
                "ticket_securite_dossier": "api_ticket_securite_maj",
                **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC,
-               **comptes_entites.ACTION_CLIC}
+               **comptes_entites.ACTION_CLIC, **suppressions.ACTION_CLIC}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -586,7 +602,7 @@ def cible_de(genre: str, contenu: dict) -> str:
     if genre in revues_rgpd.GENRES:
         return f"revues_rgpd/{genre}"
     if genre in comptes_entites.GENRES:
-        return comptes_entites.cible(contenu)
+        return comptes_entites.cible(contenu, genre)
     if genre in exploitation.GENRES:
         return f"exploitation/{genre}"
     if genre == connecteurs.IMPORT_FICHIER:
@@ -595,6 +611,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"imports/lots/{contenu['lot_id']}"
     if genre in connecteurs.GENRES:
         return f"connecteurs/{genre}"
+    if genre in suppressions.GENRES:
+        return suppressions.cible_de(genre, contenu)
     return contenu["id_externe"]
 
 
@@ -713,7 +731,10 @@ def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | Non
                   for champ in CONTEXTE_DE[genre]]
     lignes += [{"champ": champ, "libelle": libelle_champ, "valeur": _texte(contenu.get(champ))}
                for champ, libelle_champ in CHAMPS[genre]]
-    return lignes + (_lignes_import_postes(contenu) if genre == "postes_import" else [])
+    extra = _lignes_import_postes(contenu) if genre == "postes_import" else (
+        suppressions.lignes_detail_lot(genre, contenu) if genre in suppressions.GENRES_LOTS else []
+    )
+    return lignes + extra
 
 
 def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujourd_hui: date | None = None,

@@ -116,13 +116,8 @@ def get_entite(entite_id: int, session: Session = Depends(get_session), scope: S
     return entite_visible(session, scope, entite_id)
 
 
-@router.put("/{entite_id}", response_model=Entite)
-def update_entite(
-    entite_id: int, data: EntiteBase,
-    session: Session = Depends(get_session), account: Account = Depends(get_current_account),
-    scope: Scope = Depends(scope_dep),
-):
-    obj = _visible(session, scope, entite_id)
+def modifier_entite(session: Session, scope: Scope, obj: Entite, data: EntiteBase) -> list[str]:
+    """Modification d'une entite (ecran et /v1), sans validation ; renvoie les champs changes (journal)."""
     values = _clean(data)
     if values["code_parent"] != obj.code_parent:
         _exiger_parent_dans_portee(session, scope, values["code_parent"])
@@ -138,6 +133,17 @@ def update_entite(
         for child in session.exec(select(Entite).where(Entite.code_parent == old_code)).all():
             child.code_parent = values["code"]
             session.add(child)
+    return fields
+
+
+@router.put("/{entite_id}", response_model=Entite)
+def update_entite(
+    entite_id: int, data: EntiteBase,
+    session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+    scope: Scope = Depends(scope_dep),
+):
+    obj = _visible(session, scope, entite_id)
+    fields = modifier_entite(session, scope, obj, data)
     session.commit()
     session.refresh(obj)
     audit_change(account.username, "entites", obj.id, fields)

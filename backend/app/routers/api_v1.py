@@ -51,6 +51,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
+from .. import suppressions_api, suppressions_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -70,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.26.0"
+API_V1_VERSION = "1.28.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4787,3 +4788,311 @@ def creer_entite_v1(request: Request, data: EntiteCreationIn, dry_run: bool = Fa
     return {"simulation": True, "resultat": prep["resultat"], "operation": regles.operation_de(genre, prep["resultat"]),
             "apercu": prep["apercu"],
             "confirmation": _proposer(session, auth, genre, prep["contenu"], prep["resultat"], prep["id"], prep["etat"])}
+
+
+# --- Suppressions et reforme sous confirmation prouvee (lot 1b) ---
+# Toutes ces routes sont reservees au role informatique (dans son perimetre), avec un jeton assistant uniquement
+# (?dry_run=true puis clic humain sur une carte 0c) : un jeton outil recoit 403 meme en simulation.
+# Pour les lots, si un seul identifiant est inexistant ou hors perimetre, tout le lot est refuse avec le meme 404 uniforme.
+ACTION_SUPPRESSION = (
+    "Droit insuffisant, role autre qu'informatique, ou jeton outil (reserve a un jeton assistant avec ?dry_run=true "
+    "puis validation humaine dans Kikan)"
+)
+IdPositif = Annotated[int, Field(ge=1, le=2_147_483_647)]
+
+
+class LotIdsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[IdPositif] = Field(
+        min_length=1,
+        max_length=suppressions_regles.MAX_LOT,
+        description="Identifiants Kikan a traiter (500 au plus, dedoublonnes)",
+    )
+
+
+class LotRefusOut(BaseModel):
+    id: int
+    raison: str
+    identifiant: str | None = None
+
+
+class SuppressionSalarieOut(BaseModel):
+    simulation: bool
+    resultat: str
+    operation: str
+    user_id: int
+    statut: str
+    entite_code: str | None = None
+    tickets_a_purger: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class SuppressionSalariesLotOut(BaseModel):
+    simulation: bool
+    resultat: str
+    operation: str
+    supprimes: list[int]
+    refuses: list[LotRefusOut]
+    a_supprimer: int
+    tickets_a_purger: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class SuppressionMaterielOut(BaseModel):
+    simulation: bool
+    resultat: str
+    operation: str
+    asset_id: int
+    identifiant_interne: str | None = None
+    type: str
+    statut: str
+    entite_code: str | None = None
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class SuppressionMaterielLotOut(BaseModel):
+    simulation: bool
+    resultat: str
+    operation: str
+    supprimes: list[int]
+    refuses: list[LotRefusOut]
+    a_supprimer: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ReformeMaterielLotOut(BaseModel):
+    simulation: bool
+    resultat: str
+    operation: str
+    reformes: list[int]
+    refuses: list[LotRefusOut]
+    a_reformer: int
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class SuppressionPieceJointeOut(BaseModel):
+    simulation: bool
+    resultat: str
+    operation: str
+    reference: str
+    pj_id: int
+    mime_type: str
+    taille: int
+    sha256: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+def _preparer_suppression(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
+    """Apres auth.need dans la route : assistant informatique seulement, simulation dans le perimetre, puis carte 0c."""
+    if not auth.assistant:
+        raise HTTPException(403, suppressions_regles.RESERVE_INFORMATIQUE)
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    try:
+        prep = suppressions_api.preparer(session, genre, item, auth.scope, profil=profil)
+    except arrivees.Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
+    session.rollback()   # la simulation n'ecrit rien
+    audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
+          detail=_pour(auth).removeprefix(", ") or None)
+    reponse = {
+        "simulation": True,
+        "resultat": prep["resultat"],
+        "operation": regles.operation_de(genre, prep["resultat"]),
+        **prep["apercu"],
+    }
+    if prep["resultat"] == resultats.SUPPRIME:
+        reponse["confirmation"] = _proposer(
+            session, auth, genre, prep["contenu"], resultats.SUPPRIME, prep["id"], prep["etat"]
+        )
+    elif prep["resultat"] == resultats.MODIFIE:
+        reponse["confirmation"] = _proposer(
+            session, auth, genre, prep["contenu"], resultats.MODIFIE, prep["id"], prep["etat"]
+        )
+    return reponse
+
+
+@router.post("/salaries/suppression-lot", response_model=SuppressionSalariesLotOut, response_model_exclude_unset=True,
+             summary="Supprimer definitivement plusieurs salaries en lot, apres validation",
+             description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine. Si un seul identifiant est "
+                          "inexistant ou hors perimetre, tout le lot est refuse avec 404. Les salaries ayant un historique "
+                          "(affectations, acces, besoins) sont listes dans refuses ; s'il ne reste rien a supprimer, resultat "
+                          "= inchange sans confirmation. Carte sans nom ni prenom."),
+             responses=_erreurs({403: ACTION_SUPPRESSION, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("salaries_suppression"))
+def supprimer_salaries_lot_v1(request: Request, data: LotIdsIn, dry_run: bool = False,
+                              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("salaries_suppression")
+    return _preparer_suppression(request, session, auth, suppressions_regles.SALARIES_SUPPRESSION_LOT,
+                                 data.model_dump(), dry_run)
+
+
+@router.delete("/salaries/{user_id}", response_model=SuppressionSalarieOut, response_model_exclude_unset=True,
+               summary="Supprimer definitivement un salarie sans historique, apres validation",
+               description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine. Refuse (409) si le salarie "
+                            "a un historique (affectations, acces applicatifs, besoins). Carte minimisee (identifiant, statut, "
+                            "entite, tickets purges en cascade, sans nom ni prenom)."),
+               responses=_erreurs({403: ACTION_SUPPRESSION, 404: INTROUVABLE,
+                                   409: "Salarie utilise par des affectations, acces ou besoins", 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("salaries_suppression"))
+def supprimer_salarie_v1(request: Request, user_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("salaries_suppression")
+    return _preparer_suppression(request, session, auth, suppressions_regles.SALARIE_SUPPRESSION,
+                                 {"user_id": user_id}, dry_run)
+
+
+@router.post("/materiel/suppression-lot", response_model=SuppressionMaterielLotOut, response_model_exclude_unset=True,
+             summary="Supprimer definitivement plusieurs materiels jamais remis en lot, apres validation",
+             description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine. Si un seul identifiant est "
+                          "inexistant ou hors perimetre, tout le lot est refuse avec 404. Les materiels deja remis ou non "
+                          "restitues sont listes dans refuses ; s'il ne reste rien a supprimer, resultat = inchange sans "
+                          "confirmation."),
+             responses=_erreurs({403: ACTION_SUPPRESSION, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("materiel_suppression"))
+def supprimer_materiel_lot_v1(request: Request, data: LotIdsIn, dry_run: bool = False,
+                              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("materiel_suppression")
+    return _preparer_suppression(request, session, auth, suppressions_regles.MATERIEL_SUPPRESSION_LOT,
+                                 data.model_dump(), dry_run)
+
+
+@router.post("/materiel/reforme-lot", response_model=ReformeMaterielLotOut, response_model_exclude_unset=True,
+             summary="Passer plusieurs materiels au statut reforme en lot, apres validation",
+             description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine. Si un seul identifiant est "
+                          "inexistant ou hors perimetre, tout le lot est refuse avec 404. Les materiels affectes, deja "
+                          "reformes ou non restitues sont listes dans refuses ; s'il ne reste rien a reformer, resultat = "
+                          "inchange sans confirmation."),
+             responses=_erreurs({403: ACTION_SUPPRESSION, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("materiel_reforme"))
+def reformer_materiel_lot_v1(request: Request, data: LotIdsIn, dry_run: bool = False,
+                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("materiel_reforme")
+    return _preparer_suppression(request, session, auth, suppressions_regles.MATERIEL_REFORME_LOT,
+                                 data.model_dump(), dry_run)
+
+
+@router.delete("/materiel/{asset_id}", response_model=SuppressionMaterielOut, response_model_exclude_unset=True,
+               summary="Supprimer definitivement un materiel jamais remis, apres validation",
+               description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine. Refuse (409) si le materiel "
+                            "a deja ete remis ou est non restitue."),
+               responses=_erreurs({403: ACTION_SUPPRESSION, 404: INTROUVABLE,
+                                   409: "Materiel deja remis ou non restitue", 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("materiel_suppression"))
+def supprimer_materiel_v1(request: Request, asset_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                          auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("materiel_suppression")
+    return _preparer_suppression(request, session, auth, suppressions_regles.MATERIEL_SUPPRESSION,
+                                 {"asset_id": asset_id}, dry_run)
+
+
+@router.delete("/tickets/{reference}/pieces-jointes/{pj_id}", response_model=SuppressionPieceJointeOut,
+               response_model_exclude_unset=True,
+               summary="Supprimer definitivement une piece jointe de ticket, apres validation",
+               description=("Jeton assistant (informatique), ?dry_run=true puis validation humaine. Les pieces jointes des "
+                            "tickets sensibles (signale, incident) sont introuvables (404). Refuse (409) sur un ticket ferme "
+                            "ou annule. Carte minimisee (sans nom de fichier). Le fichier n'est supprime qu'apres le clic."),
+               responses=_erreurs({403: ACTION_SUPPRESSION, 404: INTROUVABLE,
+                                   409: "Ticket ferme ou annule", 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("pieces_jointes_tickets_suppression"))
+def supprimer_piece_jointe_ticket_v1(request: Request, reference: str = Path(max_length=40),
+                                     pj_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("pieces_jointes_tickets_suppression")
+    return _preparer_suppression(request, session, auth, suppressions_regles.PIECE_JOINTE_SUPPRESSION,
+                                 {"reference": reference, "pj_id": pj_id}, dry_run)
+
+
+# --- Comptes, jetons et entites : actions qui retirent un acces ou n'en changent aucun (lot 1e, partie 2) ---
+# Jeton assistant delegue par l'informatique de portee globale ; ?dry_run=true sans ecriture ; carte ; Kikan ecrit au clic
+# apres avoir relu la situation sous verrou (409 sinon). Jamais par l'API : reactiver un compte, changer un role ou une
+# portee, creer un jeton ou elargir ses droits, changer le code ou la parente d'une entite (restent a l'ecran).
+ECRITURE_COMPTES_ENTITES = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+
+
+class ActionCompteEntiteOut(BaseModel):
+    simulation: bool
+    resultat: str = Field(description="modifie : une confirmation est ouverte ; inchange : rien a faire")
+    operation: str
+    apercu: dict[str, int | str | bool | None] = Field(
+        description="Contenu de la carte : identifiants techniques, nom du jeton ou code d'entite, jamais un nom de personne")
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class EntiteModificationIn(BaseModel):
+    """Nom et etat seulement (un champ absent reste inchange) : le code et la parente changent des perimetres, ils restent a
+    l'ecran Entites. Desactiver une entite ne retire ni n'elargit la visibilite de personne (la portee ne lit pas l'etat)."""
+    model_config = ConfigDict(extra="forbid")
+    nom: str | None = Field(default=None, min_length=1, max_length=200)
+    actif: bool | None = None
+
+
+def _preparer_compte_entite(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict,
+                            dry_run: bool) -> dict:
+    """Apres auth.need dans la route : assistant seulement, simulation sans ecriture, puis confirmation."""
+    if not auth.assistant:
+        raise HTTPException(403, ECRITURE_COMPTES_ENTITES)
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _exiger_portee_globale(auth)
+    item = _normaliser_assistant(session, auth, genre, item)
+    try:
+        prep = comptes_entites_actions.preparer_partie2(session, genre, item, auth.scope,
+                                                        profil=_profil(auth, parametrage_regles.PROFIL_OUTIL),
+                                                        delegant=auth.account, appelant=auth.token)
+    except arrivees.Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
+    session.rollback()   # la simulation n'ecrit rien
+    audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
+          detail=_pour(auth).removeprefix(", ") or None)
+    reponse = {"simulation": True, "resultat": prep["resultat"], "operation": regles.operation_de(genre, prep["resultat"]),
+               "apercu": prep["apercu"]}
+    if prep["resultat"] in resultats.ECRITS:
+        reponse["confirmation"] = _proposer(session, auth, genre, prep["contenu"], prep["resultat"], prep["id"], prep["etat"])
+    return reponse
+
+
+@router.post("/jetons/{token_id}/revoquer", response_model=ActionCompteEntiteOut, response_model_exclude_unset=True,
+             summary="Revoquer un jeton d'API (definitif), apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. La revocation est definitive (aucune route ne "
+                          "reactive un jeton) ; les delegations du jeton sont terminees. Un jeton ne se revoque pas lui-meme "
+                          "(409) : cela terminerait la delegation qui porte la confirmation ; le faire a l'ecran."),
+             responses=_erreurs({403: ECRITURE_COMPTES_ENTITES, 404: INTROUVABLE,
+                                 409: "Jeton deja revoque, ou jeton appelant", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("jetons_action"))
+def revoquer_jeton_v1(request: Request, token_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("jetons_action")
+    return _preparer_compte_entite(request, session, auth, comptes_entites_regles.JETON_REVOCATION,
+                                   {"token_id": token_id}, dry_run)
+
+
+@router.post("/comptes/{account_id}/desactiver", response_model=ActionCompteEntiteOut, response_model_exclude_unset=True,
+             summary="Desactiver un compte Kikan, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Jamais son propre compte, jamais le dernier "
+                          "compte informatique actif ni le dernier compte de secours (409), pas un compte du portail (422). "
+                          "Sessions revoquees et delegations terminees. La reactivation reste a l'ecran Comptes."),
+             responses=_erreurs({403: ECRITURE_COMPTES_ENTITES, 404: INTROUVABLE,
+                                 409: "Compte deja desactive, son propre compte ou dernier compte informatique",
+                                 422: "Compte du portail", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("comptes_action"))
+def desactiver_compte_v1(request: Request, account_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("comptes_action")
+    return _preparer_compte_entite(request, session, auth, comptes_entites_regles.COMPTE_DESACTIVATION,
+                                   {"account_id": account_id}, dry_run)
+
+
+@router.patch("/entites/{entite_id}", response_model=ActionCompteEntiteOut, response_model_exclude_unset=True,
+              summary="Renommer, activer ou desactiver une entite, apres validation",
+              description=("Jeton assistant, ?dry_run=true puis validation humaine. Nom et etat seulement : ni code ni parente "
+                           "(ils changent des perimetres, a l'ecran Entites). L'etat d'une entite ne change la visibilite de "
+                           "personne."),
+              responses=_erreurs({403: ECRITURE_COMPTES_ENTITES, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+              openapi_extra=_droit("entites_action"))
+def modifier_entite_v1(request: Request, data: EntiteModificationIn, entite_id: int = Path(ge=1, le=2_147_483_647),
+                       dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("entites_action")
+    return _preparer_compte_entite(request, session, auth, comptes_entites_regles.ENTITE_MODIFICATION,
+                                   {"entite_id": entite_id, **data.model_dump(exclude_none=True)}, dry_run)

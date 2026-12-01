@@ -231,23 +231,28 @@ def ajouter_piece_jointe(
     return att
 
 
+def supprimer_fichier_piece_jointe_apres_commit(session: Session, storage_ref: str, sha256: str) -> None:
+    """Supprime le fichier sur le stockage apres commit ; si indisponible, enregistre une tache de purge."""
+    if not filestore.delete_attachment(storage_ref):
+        # Si le partage distant est indisponible, on conserve une trace de purge pour eviter un fichier orphelin.
+        try:
+            moteur = filestore.parse_reference(storage_ref)[0]
+        except filestore.StorageError:
+            moteur = "inconnu"
+        statut = "ged_a_supprimer" if moteur in filestore.DOCUMENT_ONLY else "a_deplacer"
+        session.add(PurgeDocument(
+            reference=storage_ref, moteur=moteur, statut=statut, type_doc="piece_jointe",
+            empreinte=sha256, echeance=date.today(),
+        ))
+        session.commit()
+
+
 def supprimer_piece_jointe(session: Session, actor_account: Account, att: Attachment, target_audit: str) -> None:
     ref = att.storage_ref
     digest = att.sha256
     session.delete(att)
     session.commit()
-    if not filestore.delete_attachment(ref):
-        # Si le partage distant est indisponible, on conserve une trace de purge pour eviter un fichier orphelin.
-        try:
-            moteur = filestore.parse_reference(ref)[0]
-        except filestore.StorageError:
-            moteur = "inconnu"
-        statut = "ged_a_supprimer" if moteur in filestore.DOCUMENT_ONLY else "a_deplacer"
-        session.add(PurgeDocument(
-            reference=ref, moteur=moteur, statut=statut, type_doc="piece_jointe",
-            empreinte=digest, echeance=date.today(),
-        ))
-        session.commit()
+    supprimer_fichier_piece_jointe_apres_commit(session, ref, digest)
     audit(audit_actor(actor_account), "pj_suppression", target=target_audit, detail=f"sha256={digest}")
 
 

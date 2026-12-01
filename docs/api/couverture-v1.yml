@@ -30,11 +30,10 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 30
+seuil_a_couvrir: 21
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
-  "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
   "1e-comptes-jetons-et-entites": "Comptes, roles, comptes du portail, jetons d'API, entites et perimetres."
   "1f-rgpd-audit-et-revues": "Journal d'audit, RGPD (conservation, purges, quarantaine), revues d'acces."
   "1g-import-et-connecteurs": "Import CSV, GLPI, annuaire LDAP, reglages de la connexion Microsoft 365."
@@ -56,11 +55,11 @@ routes:
     v1: "GET /v1/referentiels/{type}"
     note: "Type services."
   "POST /users/suppression-lot":
-    a_couvrir: {lot: "1b-suppressions-et-reforme"}
-    note: "Risque élevé (suppression en lot) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/salaries/suppression-lot"
+    note: "Risque élevé (suppression en lot) : droit dédié salaries_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."
   "DELETE /users/{user_id}":
-    a_couvrir: {lot: "1b-suppressions-et-reforme"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/salaries/{user_id}"
+    note: "Risque élevé (suppression) : droit dédié salaries_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; carte minimisée sans nom (1b)."
   "GET /arrivee/{user_id}":
     v1: "GET /v1/users/{id_externe}/arrivee"
   "GET /users/{user_id}/applications":
@@ -74,10 +73,10 @@ routes:
     note: "Risque élevé (retrait d'un accès applicatif) : droit applications_ecriture, RH ou informatique, jeton assistant sous confirmation humaine prouvée (0c) ; jeton outil 403 (0d-5)."
   "POST /users/comptes-demandeurs-lot":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+    note: "Risque élevé (création de comptes en lot, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : l'attribut brique locale n'existe pas encore."
   "POST /users/{user_id}/compte-demandeur":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+    note: "Risque élevé (création de compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : compte du portail, et l'attribut brique locale n'existe pas encore."
   "GET /mon-espace/materiel":
     exclusion:
       categorie: portail-salarie
@@ -95,14 +94,14 @@ routes:
     v1: "PUT /v1/assets/{id_externe}"
     note: "Équivalent partiel : mise à jour d'un matériel lié, sans changement de statut ni écrasement d'une modification manuelle."
   "DELETE /assets/{asset_id}":
-    a_couvrir: {lot: "1b-suppressions-et-reforme"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/materiel/{asset_id}"
+    note: "Risque élevé (suppression) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) (1b)."
   "POST /assets/suppression-lot":
-    a_couvrir: {lot: "1b-suppressions-et-reforme"}
-    note: "Risque élevé (suppression en lot) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/materiel/suppression-lot"
+    note: "Risque élevé (suppression en lot) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."
   "POST /assets/reforme-lot":
-    a_couvrir: {lot: "1b-suppressions-et-reforme"}
-    note: "Risque élevé (réforme en lot, changement de statut) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/materiel/reforme-lot"
+    note: "Risque élevé (réforme en lot, changement de statut) : droit dédié materiel_reforme, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."
   "GET /assets/retours-stock":
     v1: "GET /v1/materiel/retours-stock"
   "GET /assets/catalogue/types":
@@ -239,8 +238,8 @@ routes:
     v1: "GET /v1/tickets/{reference}/pieces-jointes/{pj_id}"
     note: "Téléchargement tracé, nom neutre, ticket sensible exclu."
   "DELETE /tickets/{ticket_id}/pieces-jointes/{pj_id}":
-    a_couvrir: {lot: "1b-suppressions-et-reforme"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "DELETE /v1/tickets/{reference}/pieces-jointes/{pj_id}"
+    note: "Risque élevé (suppression) : droit dédié pieces_jointes_tickets_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; ticket sensible exclu (404 uniforme), carte sans nom de fichier (1b)."
   "GET /tickets/natures":
     v1: "GET /v1/tickets/natures"
   "POST /tickets/natures":
@@ -487,19 +486,19 @@ routes:
     note: "Droit comptes_lecture, informatique, portee globale, lecture tracee ; identifiant technique, role, actif et portee seulement : ni identifiant de connexion, nom, e-mail, MFA, hash, derniere connexion ni lien SSO (1e)."
   "POST /auth/accounts":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+    note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e (actions qui retirent un acces) : elle accorde un role."
   "PUT /auth/accounts/{account_id}":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (modification du rôle ou du périmètre d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/comptes/{account_id}/desactiver"
+    note: "Equivalent partiel (1e, partie 2) : desactivation seulement, droit comptes_action, confirmation prouvee (0c) ; jamais son propre compte, le dernier compte informatique actif ni un compte du portail. Exclus definitivement de l'API car ils accordent ou elargissent un droit : reactivation, changement de role, de portee ou d'entites, secours, mot de passe ; nom et e-mail restent a l'ecran."
   "POST /auth/accounts/{account_id}/reset-password":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (réinitialisation du mot de passe d'un compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
+    note: "Risque élevé (réinitialisation du mot de passe d'un compte, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28. Ecartee de la partie 2 du lot 1e : produit un secret, attribut brique locale absent."
   "POST /auth/accounts/{account_id}/lier-sso":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
   "POST /auth/accounts/{account_id}/delier-sso":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : comptes du portail et SSO restent a l'ecran."
   "GET /auth/sso/admin/etat":
     v1: "GET /v1/sso/etat"
     note: "Droit connecteurs_lecture, portee globale, tracee ; sans tenant, client, adresses, compte ni blocages propres au compte connecte ; aucun appel a Microsoft (1g)."
@@ -531,11 +530,11 @@ routes:
     v1: "GET /v1/entites/{entite_id}"
     note: "Droit entites_lecture, 404 identique hors perimetre et inexistante, lecture tracee (1e)."
   "PUT /entites/{entite_id}":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (déplacement d'une entité, qui change les périmètres) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "PATCH /v1/entites/{entite_id}"
+    note: "Equivalent partiel (1e, partie 2) : nom et etat (actif) seulement, droit entites_action, confirmation prouvee (0c) ; l'etat d'une entite n'entre pas dans le calcul des perimetres (scope.py). Exclus definitivement : changement de code ou de parente, qui change le perimetre de comptes existants."
   "DELETE /entites/{entite_id}":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Ecartee de la partie 2 du lot 1e : suppression, hors du perimetre (retirer un acces ou n'en changer aucun)."
   "GET /integrations/tokens":
     v1: "GET /v1/jetons"
     note: "Droit jetons_lecture, informatique, portee globale, lecture tracee ; metadonnees seulement (nom, usage, mode, droits, echeance, revoque, creation, createur en identifiant technique), jamais le secret, le prefixe ni l'empreinte (1e)."
@@ -554,8 +553,8 @@ routes:
       motif: "Passage d'un jeton outil en assistant (validation humaine exigée pour toute écriture) : seul un humain du rôle informatique règle l'usage d'un accès machine, dans l'interface. Sens unique (jamais assistant vers outil), mode strict imposé."
     note: "Lot 0c-1 : réservé au rôle informatique côté serveur (403 pour les autres rôles, 401 pour tout jeton d'API, 404 pour un jeton inconnu, 409 pour un jeton révoqué ou un élargissement des rôles), tracé (jeton_api_usage_modifie)."
   "POST /integrations/tokens/{token_id}/revoquer":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (révocation d'un jeton) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Action défensive (couper un accès machine), donc couverte, contrairement à la création d'un jeton qui est exclue."
+    v1: "POST /v1/jetons/{token_id}/revoquer"
+    note: "Droit jetons_action, jeton assistant delegue par l'informatique de portee globale, confirmation prouvee (0c) ; revocation definitive ; jamais le jeton appelant (sa revocation terminerait la delegation qui porte la confirmation) (1e, partie 2)."
   "GET /audit":
     v1: "GET /v1/audit"
     note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f)."

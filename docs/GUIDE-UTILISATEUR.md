@@ -303,6 +303,8 @@ attend **votre clic**, sous votre session.
   assistant est ouverte). La liste ne montre que **vos** demandes : opération, entité, assistant, heure de préparation et temps
   restant. Aucun nom ni champ du salarié n'y figure : le détail s'affiche en ouvrant la demande.
 
+![Menu latéral avec l'entrée À valider et son compteur rouge](captures/confirmation-menu-a-valider.png)
+
 ![Liste À valider](captures/confirmation-a-valider.png)
 
 - **La carte** (bouton *Ouvrir*, page `/confirmations/...`) : cadre bleu et bandeau **« Recapitulatif Kikan »**. Son contenu vient de
@@ -328,6 +330,8 @@ attend **votre clic**, sous votre session.
 ![Carte de modification : avant / après, champs inchangés repliés](captures/confirmation-modification.png)
 
 ![Reçu après validation](captures/confirmation-recu.png)
+
+![Fenêtre de refus avec case de signalement](captures/confirmation-refus.png)
 
 Côté informatique, le **Journal d'audit** montre les deux identités : *Compte* (`api:<nom de l'assistant>`, qui a proposé) et
 **Confirmé par** (le compte qui a cliqué). Filtre *Confirmé par* et case *Seulement les écritures confirmées* ; les tentatives refusées
@@ -493,6 +497,10 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 ![Paramétrage - jeton assistant](captures/parametrage-jeton-assistant.png)
 
 ![Paramétrage - section Intégrations (GLPI et jetons d'accès API)](captures/parametrage-integrations.png)
+
+![Tableau des jetons existants avec un jeton assistant actif](captures/parametrage-jetons-existants.png)
+
+![Fenêtre de confirmation de révocation d'un jeton](captures/parametrage-jeton-revocation.png)
 
 ### 7.5 Postes (informatique)
 

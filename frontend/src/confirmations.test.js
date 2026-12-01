@@ -232,7 +232,29 @@ describe("recu", () => {
     assert.equal(libelleBouton("entite_creation.creer"), "Valider et créer l'entité");
     assert.deepEqual(lienReference("entite_creation.creer", "7"), { to: "/entites", texte: "Ouvrir la page Entités" });
     assert.equal(texteRecu("entite_creation.creer", "cree", "7"), "Entité créée : référence Kikan 7.");
+    assert.equal(libelleBouton("jeton_revocation.revoquer"), "Valider et révoquer le jeton (définitif)");
+    assert.deepEqual(lienReference("compte_desactivation.desactiver", "3"), { to: "/comptes", texte: "Ouvrir la page Comptes" });
+    assert.deepEqual(lienReference("entite_modification.modifier", "7"), { to: "/entites", texte: "Ouvrir la page Entités" });
     assert.deepEqual(lienReference("revue_periode.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+  });
+
+  it("suppressions et reforme (lot 1b) : boutons, recus sans reference 0 pour les lots, et liens", () => {
+    assert.equal(libelleBouton("salarie_suppression.supprimer"), "Valider et supprimer le salarié");
+    assert.equal(libelleBouton("salaries_suppression_lot.supprimer"), "Valider et supprimer les salariés");
+    assert.equal(libelleBouton("materiel_suppression.supprimer"), "Valider et supprimer le matériel");
+    assert.equal(libelleBouton("materiel_suppression_lot.supprimer"), "Valider et supprimer les matériels");
+    assert.equal(libelleBouton("materiel_reforme_lot.reformer"), "Valider et réformer les matériels");
+    assert.equal(libelleBouton("piece_jointe_suppression.supprimer"), "Valider et supprimer la pièce jointe");
+    assert.equal(texteRecu("salarie_suppression.supprimer", "supprime", "14"), "Salarié supprimé : référence Kikan 14.");
+    assert.equal(texteRecu("salaries_suppression_lot.supprimer", "supprime", "0"), "Salariés supprimés.");
+    assert.equal(texteRecu("materiel_suppression.supprimer", "supprime", "22"), "Matériel supprimé : référence Kikan 22.");
+    assert.equal(texteRecu("materiel_suppression_lot.supprimer", "supprime", "0"), "Matériels supprimés.");
+    assert.equal(texteRecu("materiel_reforme_lot.reformer", "modifie", "0"), "Matériels réformés.");
+    assert.equal(texteRecu("piece_jointe_suppression.supprimer", "supprime", "9"), "Pièce jointe supprimée : référence Kikan 9.");
+    assert.deepEqual(lienReference("salarie_suppression.supprimer", "14"), { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" });
+    assert.deepEqual(lienReference("salaries_suppression_lot.supprimer", "0"), { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" });
+    assert.deepEqual(lienReference("materiel_reforme_lot.reformer", "0"), { to: "/materiel", texte: "Ouvrir la liste du matériel" });
+    assert.deepEqual(lienReference("piece_jointe_suppression.supprimer", "9"), { to: "/tickets", texte: "Ouvrir la liste des tickets" });
   });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
