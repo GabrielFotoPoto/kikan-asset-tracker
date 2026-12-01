@@ -147,7 +147,10 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("DELETE", "/v1/materiel/{asset_id}"): suppressions.MATERIEL_SUPPRESSION,
                 ("POST", "/v1/materiel/suppression-lot"): suppressions.MATERIEL_SUPPRESSION_LOT,
                 ("POST", "/v1/materiel/reforme-lot"): suppressions.MATERIEL_REFORME_LOT,
-                ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}"): suppressions.PIECE_JOINTE_SUPPRESSION}
+                ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}"): suppressions.PIECE_JOINTE_SUPPRESSION,
+                ("PATCH", "/v1/entites/{entite_id}"): comptes_entites.ENTITE_MODIFICATION,
+                ("POST", "/v1/jetons/{token_id}/revoquer"): comptes_entites.JETON_REVOCATION,
+                ("POST", "/v1/comptes/{account_id}/desactiver"): comptes_entites.COMPTE_DESACTIVATION}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
@@ -599,7 +602,7 @@ def cible_de(genre: str, contenu: dict) -> str:
     if genre in revues_rgpd.GENRES:
         return f"revues_rgpd/{genre}"
     if genre in comptes_entites.GENRES:
-        return comptes_entites.cible(contenu)
+        return comptes_entites.cible(contenu, genre)
     if genre in exploitation.GENRES:
         return f"exploitation/{genre}"
     if genre == connecteurs.IMPORT_FICHIER:

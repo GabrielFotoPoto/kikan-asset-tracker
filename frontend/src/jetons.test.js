@@ -45,7 +45,7 @@ const DROITS_LECTURES = [
   "exploitation_action", "emails_action",
   "import_action", "connecteurs_action",
   "revues_action", "rgpd_action",
-  "comptes_lecture", "jetons_lecture", "entites_lecture", "entites_action",
+  "comptes_lecture", "jetons_lecture", "entites_lecture", "entites_action", "jetons_action", "comptes_action",
 ];
 
 const DROITS_SERVEUR = [

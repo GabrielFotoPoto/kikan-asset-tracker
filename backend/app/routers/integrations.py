@@ -158,11 +158,17 @@ def revoke_token(token_id: int, session: Session = Depends(get_session),
     token = session.get(ApiToken, token_id)
     if not token:
         raise HTTPException(404, "Jeton introuvable")
-    token.actif = False
-    session.add(token)
+    revoquer_jeton(session, token)
     session.commit()
     audit(admin.username, "jeton_api_revoque", target=str(token.id), detail=token.nom)
     return _view(session, token)
+
+
+def revoquer_jeton(session: Session, token: ApiToken) -> None:
+    """Revocation (ecran et /v1), sans validation : definitive, aucune route ne reactive un jeton. Les delegations du jeton
+    sont terminees et ses confirmations en attente annulees a l'ecriture (confirmations._fin_automatique_des_delegations)."""
+    token.actif = False
+    session.add(token)
 
 
 @router.put("/tokens/{token_id}/mode")

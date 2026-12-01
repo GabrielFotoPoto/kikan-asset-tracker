@@ -114,7 +114,7 @@ def test_chaque_confirmation_proposee_est_un_resultat_du_contrat():
     assert resultats.SUPPRIME in constants   # retrait d'un acces : la relecture repondait 500 avant le correctif
     assert constants <= set(resultats.ECRITS)
     assert dynamiques == ["resultat['resultat']", "resultat['resultat']", "prep['resultat']", "prep['resultat']",
-                          "prep['resultat']"]
+                          "prep['resultat']", "prep['resultat']"]
 
 
 def _annotation(champ_nom):

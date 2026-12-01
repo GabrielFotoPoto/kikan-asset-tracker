@@ -97,6 +97,9 @@ const BOUTONS = {
   "materiel_suppression_lot.supprimer": "Valider et supprimer les matériels",
   "materiel_reforme_lot.reformer": "Valider et réformer les matériels",
   "piece_jointe_suppression.supprimer": "Valider et supprimer la pièce jointe",
+  "entite_modification.modifier": "Valider et modifier l'entité",
+  "jeton_revocation.revoquer": "Valider et révoquer le jeton (définitif)",
+  "compte_desactivation.desactiver": "Valider et désactiver le compte",
 };
 
 export function libelleBouton(operation) {
@@ -245,7 +248,9 @@ export function lienReference(operation, reference) {
   if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: "Ouvrir la page Import" };
   if (genre === "revue_creation") return { to: "/revues", texte: "Ouvrir la revue des accès" };
   if (genre === "rgpd_conservation") return { to: "/rgpd", texte: "Ouvrir la page RGPD" };
-  if (genre === "entite_creation") return { to: "/entites", texte: "Ouvrir la page Entités" };
+  if (genre === "entite_creation" || genre === "entite_modification") return { to: "/entites", texte: "Ouvrir la page Entités" };
+  if (genre === "jeton_revocation") return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
+  if (genre === "compte_desactivation") return { to: "/comptes", texte: "Ouvrir la page Comptes" };
   if (genre === "revue_periode" || genre === "revue_periode_application") return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
@@ -271,13 +276,14 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   rgpd_conservation: "Durées de conservation", entite_creation: "Entité",
   salarie_suppression: "Salarié", salaries_suppression_lot: "Salariés",
   materiel_suppression: "Matériel", materiel_suppression_lot: "Matériels",
-  materiel_reforme_lot: "Matériels", piece_jointe_suppression: "Pièce jointe" };
+  materiel_reforme_lot: "Matériels", piece_jointe_suppression: "Pièce jointe",
+  entite_modification: "Entité", jeton_revocation: "Jeton d'API", compte_desactivation: "Compte" };
 
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature, une piece jointe).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
   "application_creation", "application_modification", "application_suppression",
-  "nature_creation", "nature_modification", "entite_creation", "piece_jointe_suppression"]);
+  "nature_creation", "nature_modification", "entite_creation", "piece_jointe_suppression", "entite_modification"]);
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
 const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "retraits_acces.retirer": "Accès applicatif retiré",
   "echeances.reporter": "Échéance reportée", "parametres_tickets.modifier": "Paramètres des tickets enregistrés",
@@ -309,7 +315,9 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "rgpd_conservation.allonger": "Durées de conservation allongées",
   "salaries_suppression_lot.supprimer": "Salariés supprimés",
   "materiel_suppression_lot.supprimer": "Matériels supprimés",
-  "materiel_reforme_lot.reformer": "Matériels réformés" };
+  "materiel_reforme_lot.reformer": "Matériels réformés",
+  "jeton_revocation.revoquer": "Jeton d'API révoqué",
+  "compte_desactivation.desactiver": "Compte désactivé" };
 
 // Actions sous confirmation des lots 1h, 1g, 1f (partie 3) et lots de suppression/reforme (1b) : quand rien n'est cree
 // (test, depot, reglage, duree, lot), le serveur renvoie la reference 0 ; le recu ne cite alors aucune reference.

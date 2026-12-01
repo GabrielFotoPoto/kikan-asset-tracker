@@ -232,6 +232,9 @@ describe("recu", () => {
     assert.equal(libelleBouton("entite_creation.creer"), "Valider et créer l'entité");
     assert.deepEqual(lienReference("entite_creation.creer", "7"), { to: "/entites", texte: "Ouvrir la page Entités" });
     assert.equal(texteRecu("entite_creation.creer", "cree", "7"), "Entité créée : référence Kikan 7.");
+    assert.equal(libelleBouton("jeton_revocation.revoquer"), "Valider et révoquer le jeton (définitif)");
+    assert.deepEqual(lienReference("compte_desactivation.desactiver", "3"), { to: "/comptes", texte: "Ouvrir la page Comptes" });
+    assert.deepEqual(lienReference("entite_modification.modifier", "7"), { to: "/entites", texte: "Ouvrir la page Entités" });
     assert.deepEqual(lienReference("revue_periode.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
   });
 
