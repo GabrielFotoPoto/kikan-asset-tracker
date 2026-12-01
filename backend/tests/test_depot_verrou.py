@@ -75,6 +75,24 @@ def test_demarrage_passe_son_tour_si_un_depot_est_en_cours(monkeypatch, main):
     assert appels == ["depot"]
 
 
+def test_connexion_du_verrou_hors_des_pools():
+    """L'ecran tient deja une connexion du pool principal : le verrou n'en emprunte pas une seconde (interblocage de db.py),
+    et une connexion fermee est coupee, donc jamais rendue a un pool avec le verrou."""
+    from sqlalchemy.pool import NullPool
+    from app import db
+    assert isinstance(depot_verrou._engine_verrou.pool, NullPool)
+    assert depot_verrou._engine_verrou is not db.engine and depot_verrou._engine_verrou is not db.engine_annexe
+
+
+class _ConnexionPerdue:
+    def execute(self, *_a, **_k):
+        raise RuntimeError("connexion perdue")
+
+
+def test_deverrouillage_en_echec_ne_masque_rien():
+    depot_verrou._rendre(_ConnexionPerdue())   # aucune exception : la fermeture de la connexion rend le verrou
+
+
 def test_message_neutre():
     assert "stockage" in depot_verrou.DEPOT_EN_COURS and "/" not in depot_verrou.DEPOT_EN_COURS
 

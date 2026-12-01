@@ -22,24 +22,43 @@ cours (409 a l'ecran, trace pour /v1, tour passe au demarrage). Une seule cle po
 le depot des documents depose aussi les pieces jointes (filestore.sync_pending), deux cles laisseraient deux depots
 envoyer les memes pieces jointes en meme temps.
 """
+import logging
 from contextlib import contextmanager
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import NullPool
 
-from .db import engine
+from .config import settings
+
+log = logging.getLogger("kikan.depot_verrou")
 
 VERROU_DEPOT = 4_100_802
 DEPOT_EN_COURS = "Un dépôt vers le stockage est déjà en cours : réessayez dans quelques instants"
+
+# Connexion propre au verrou, hors des pools (NullPool) : l'ecran la demande alors que sa requete tient deja une connexion du
+# pool principal ; l'emprunter a ce pool recreerait l'interblocage decrit dans db.py, et le pool annexe, petit, serait occupe
+# pendant tout le depot. Fermer cette connexion la coupe vraiment : PostgreSQL rend alors le verrou, meme si le deverrouillage
+# explicite a echoue (connexion perdue), et aucune connexion encore verrouillee ne retourne dans un pool.
+_engine_verrou = create_engine(settings.database_url, echo=False, poolclass=NullPool)
 
 
 @contextmanager
 def depot_unique():
     """Vrai si ce depot est le seul en cours ; le verrou est rendu a la sortie (connexion dediee, hors de toute transaction
-    de la requete)."""
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+    de la requete), y compris sur exception."""
+    with _engine_verrou.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         pris = bool(conn.execute(text("SELECT pg_try_advisory_lock(:cle)"), {"cle": VERROU_DEPOT}).scalar())
         try:
             yield pris
         finally:
             if pris:
-                conn.execute(text("SELECT pg_advisory_unlock(:cle)"), {"cle": VERROU_DEPOT})
+                _rendre(conn)
+
+
+def _rendre(conn) -> None:
+    """Deverrouille ; un echec (connexion perdue) ne masque pas l'erreur du depot : la fermeture de la connexion rend le
+    verrou."""
+    try:
+        conn.execute(text("SELECT pg_advisory_unlock(:cle)"), {"cle": VERROU_DEPOT})
+    except Exception:  # noqa: BLE001
+        log.warning("Deverrouillage du depot impossible : verrou rendu par la fermeture de la connexion")

@@ -34,6 +34,7 @@ import urllib.request
 os.environ.setdefault("KIKAN_ENV", "development")
 
 from fastapi import HTTPException  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
 from app import depot_verrou, exploitation_actions, exploitation_actions_regles as regles  # noqa: E402
 from app import main as app_main  # noqa: E402
@@ -149,9 +150,26 @@ def verifier_trois_chemins():
         verifier("verrou rendu apres les depots", seul)
 
 
+def verifier_rendu_sur_erreur():
+    """Un depot qui echoue rend le verrou, et aucune session de la base ne le garde ensuite."""
+    def depot_en_echec(_session):
+        raise RuntimeError("panne fictive du stockage")
+    try:
+        storage_admin._depot_seul(depot_en_echec, None)
+    except RuntimeError:
+        pass
+    with depot_verrou.depot_unique() as seul:
+        verifier("depot en echec : verrou rendu", seul)
+    with depot_verrou._engine_verrou.connect() as conn:
+        restants = conn.execute(text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = :cle"),
+                                {"cle": depot_verrou.VERROU_DEPOT}).scalar()
+    verifier("aucune session ne garde le verrou de depot", restants == 0)
+
+
 def main():
     verifier_entre_processus()
     verifier_trois_chemins()
+    verifier_rendu_sur_erreur()
     print(f"ECHECS: {echecs}")
     return int(bool(echecs))
 
