@@ -58,7 +58,7 @@ Le journal d'audit n'est plus strictement en ajout seul : lorsque le réglage *C
 
 ## Registre des traitements
 
-Un **modèle de registre des activités de traitement** (article 30 du RGPD), prérempli avec ce que fait Kikan (finalités, données, destinataires, durées, mesures de sécurité), est fourni dans [modeles/registre-traitements-rgpd.md](modeles/registre-traitements-rgpd.md). À compléter par votre organisation et à faire valider par son DPO.
+Un **modèle de registre des activités de traitement** (article 30 du RGPD), prérempli avec ce que fait Kikan (finalités, données, destinataires, durées, mesures de sécurité), est fourni dans [modeles/registre-traitements-rgpd.md](modeles/registre-traitements-rgpd.md). À compléter par votre organisation et à faire valider par son DPO. La fiche **T-06** couvre l'API `/v1` (jetons d'outil et d'assistant, lectures de contrôle, rapport de revue par matricule, alerte de rapport altéré) ; les mentions `[À valider par l'utilisateur]` sont les choix proposés par Kikan que votre organisation doit confirmer.
 
 ## Paramètres à définir par chaque organisation
 

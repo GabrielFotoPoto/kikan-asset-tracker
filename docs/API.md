@@ -8,6 +8,8 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 
 ## Principes
 
+> **RGPD** : les traitements faits par l'API (jetons d'outil et d'assistant, délégations, confirmations, lectures du journal, des revues, du rapport par matricule, du RGPD et de l'exploitation) sont décrits dans la fiche T-06 du [modèle de registre des traitements](modeles/registre-traitements-rgpd.md), à compléter et valider par chaque organisation.
+
 - **Jetons** : créés par l'informatique dans *Paramétrage, onglet Intégrations*. Chaque jeton a un **nom**, un **système
   d'origine** (identifiant court, ex. `inventaire`), des **droits** (`assets_lecture`, `assets_ecriture`, `users_lecture`,
   `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`, `referentiels_lecture`, `postes_demande`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**

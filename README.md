@@ -86,7 +86,7 @@ La dernière version publiée figure dans les [versions GitHub](https://github.c
 |---|---|
 | **installer** Kikan, le configurer, le sauvegarder et le mettre à jour | [Guide d'installation](docs/INSTALLATION.md) |
 | **utiliser** Kikan (RH, informatique, lecture, demandeur) : arrivées, remises signées, départs, tickets, portail salarié, revue des accès, purge | [Guide d'utilisation](docs/GUIDE-UTILISATEUR.md) |
-| comprendre la sécurité, le RGPD et la mise en production | [SECURITY.md](SECURITY.md), [RGPD](docs/RGPD.md) |
+| comprendre la sécurité, le RGPD et la mise en production | [SECURITY.md](SECURITY.md), [RGPD](docs/RGPD.md), [modèle de registre des traitements](docs/modeles/registre-traitements-rgpd.md) |
 | brancher Microsoft 365, Active Directory, GLPI, SharePoint, DocuWare, l'API, les tickets | [SSO](docs/SSO.md), [AD / LDAP](docs/AD-LDAP.md), [GLPI](docs/GLPI.md), [SharePoint](docs/SHAREPOINT.md), [DocuWare](docs/DOCUWARE.md), [API](docs/API.md), [Tickets](docs/TICKETS.md), [Passerelle e-mail](docs/TICKETS-EMAIL.md) |
 | sauvegarder et restaurer | [Sauvegarde](docs/SAUVEGARDE.md) |
 
