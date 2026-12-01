@@ -106,7 +106,9 @@ REGLES_LLM = (
     "Echeance de renouvellement : `POST /v1/assets/{id_externe}/report-echeance` (droit assets_ecriture, `echeance` ni passee "
     "ni au-dela de 5 ans, `motif` facultatif) ; informatique seulement, jeton assistant sous validation humaine ; un jeton outil "
     "recoit 403 ; materiel rendu ou reforme = 409.",
-    "Lots : 100 elements au plus ; listes paginees par `limit` et `offset`.",
+    "Lots : 100 elements au plus ; listes paginees par `limit` et `offset` : une page de `limit` elements peut avoir une "
+    "suite, relire avec `offset` augmente de `limit` jusqu'a une page plus courte ; `X-Total-Count` (en-tete), quand il "
+    "est renvoye, donne le total avant pagination.",
     "Referentiels : lire `GET /v1/referentiels/{type}` avant d'ecrire et envoyer le `code` tel quel (service, type, nature, "
     "entite_code) ; garder l'`ETag` et le renvoyer dans `If-None-Match` : 304 sans corps tant que la liste n'a pas change.",
     "Postes : liste fermee geree par l'informatique ; envoyer `code_poste` lu dans `GET /v1/referentiels/postes` (les anciens "

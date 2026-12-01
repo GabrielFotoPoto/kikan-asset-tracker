@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.29.0"
+API_V1_VERSION = "1.30.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -81,6 +81,7 @@ class Erreur(BaseModel):
 
 
 RETRY_AFTER = {"Retry-After": {"description": "Secondes a attendre avant de reessayer", "schema": {"type": "integer"}}}
+TOTAL_HEADER = {"X-Total-Count": {"description": "Nombre total d'elements avant pagination", "schema": {"type": "integer"}}}
 
 
 def _erreurs(codes: dict[int, str] | None = None) -> dict:
@@ -4711,29 +4712,37 @@ class EcritureEntiteOut(BaseModel):
 
 
 @router.get("/comptes", response_model=list[CompteOut],
-            summary="Lister les comptes, minimises (portee globale)",
+            summary="Lister les comptes, minimises et pagines (portee globale)",
             description=("Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, "
-                         "e-mail, MFA, mot de passe ni derniere connexion. Creer ou modifier un compte reste a l'ecran."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("comptes_lecture"))
-def comptes_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+                         "e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par id croissant (limit 1 a 1000, "
+                         "defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou modifier un compte reste a l'ecran."),
+            responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE})},
+            openapi_extra=_droit("comptes_lecture"))
+def comptes_v1(response: Response, limit: LimiteLecture = 200, offset: DecalageLecture = 0,
+               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("comptes_lecture")
     _exiger_portee_globale(auth)
-    comptes = [comptes_entites_regles.compte(c.model_dump()) for c in comptes_ui.lister_comptes(session)]
+    total, lignes = comptes_ui.lister_comptes_pagine(session, limit=limit, offset=offset)
     _auditer_lecture(auth, "api_comptes_lus")
-    return sorted(comptes, key=lambda c: c["id"])
+    response.headers["X-Total-Count"] = str(total)
+    return [comptes_entites_regles.compte(c.model_dump()) for c in lignes]
 
 
 @router.get("/jetons", response_model=list[JetonOut],
-            summary="Lister les jetons d'API, metadonnees seulement (portee globale)",
+            summary="Lister les jetons d'API, metadonnees seulement et pagines (portee globale)",
             description=("Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. "
-                         "Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations."),
-            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("jetons_lecture"))
-def jetons_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+                         "Pagine en SQL par id decroissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete "
+                         "X-Total-Count). Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations."),
+            responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE})},
+            openapi_extra=_droit("jetons_lecture"))
+def jetons_v1(response: Response, limit: LimiteLecture = 200, offset: DecalageLecture = 0,
+              auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("jetons_lecture")
     _exiger_portee_globale(auth)
-    jetons = [comptes_entites_regles.jeton(vue) for vue in jetons_ui.lister_jetons(session)]
+    total, lignes = jetons_ui.lister_jetons_pagine(session, limit=limit, offset=offset)
     _auditer_lecture(auth, "api_jetons_lus")
-    return jetons
+    response.headers["X-Total-Count"] = str(total)
+    return [comptes_entites_regles.jeton(vue) for vue in lignes]
 
 
 @router.get("/entites", response_model=list[EntiteOut],

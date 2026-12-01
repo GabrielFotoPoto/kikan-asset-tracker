@@ -33,6 +33,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
     `"homonyme": "lier"` ou `"homonyme": "creer"`.
 - **Périmètre** : un jeton limité à des entités doit préciser `entite_code` pour chaque élément ; un élément hors périmètre est refusé
   sans rien révéler.
+- **Pagination** : les listes se lisent par pages avec `limit` et `offset` ; une page qui contient `limit` éléments peut avoir une suite (relire avec `offset` augmenté de `limit` jusqu'à une page plus courte). `GET /v1/comptes` et `GET /v1/jetons` renvoient en plus le total avant pagination dans l'en-tête `X-Total-Count` (exposé en CORS aux origines autorisées), le corps restant un tableau.
 - **Débit** : 300 requêtes par minute et par jeton (réponse `429` avec `Retry-After: 60` au-delà) ; 100 éléments au plus par lot.
 - **Surcharge** : toutes les connexions à la base occupées pendant 30 s (réglable) : `503` avec `Retry-After` (secondes). Réessayer après ce délai ; une écriture par `id_externe` se rejoue sans doublon, une écriture sans `id_externe` (statut, commentaire) se relit avant d'être rejouée.
 - Toute utilisation est tracée dans le journal d'audit (nom du jeton, compteurs), jamais le contenu des messages ni le jeton.
@@ -885,8 +886,8 @@ la délégation.
 
 | Route | Droit | Portée | Champs renvoyés |
 |---|---|---|---|
-| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
-| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.29.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
+| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | Paginé en SQL par `id` croissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
+| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | Paginé en SQL par `id` décroissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.29.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
 | `GET /v1/entites` | `entites_lecture` | périmètre du jeton | `id`, `code`, `nom`, `code_parent`, `actif` |
 | `GET /v1/entites/{entite_id}` | `entites_lecture` | périmètre du jeton ; `404` identique hors périmètre et inexistante | idem |
 | `POST /v1/entites` | `entites_action` | globale ; jeton assistant, confirmation prouvée | carte : `code`, `nom`, `code_parent`, `actif` |

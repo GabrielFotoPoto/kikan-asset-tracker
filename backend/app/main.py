@@ -139,6 +139,7 @@ app.add_middleware(
     allow_origins=_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Kikan-Request"],
+    expose_headers=["X-Total-Count"],  # total des listes /v1 paginees (comptes, jetons), lisible par un client autorise
 )
 
 
