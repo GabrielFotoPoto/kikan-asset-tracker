@@ -796,7 +796,7 @@ class Confirmation(SQLModel, table=True):
     confirmation n'est plus en attente ; le reste (operation, cible = id_externe, empreinte, statut, reference) ne contient
     aucune donnee personnelle. Ligne purgee 24 h apres sa creation (confirmations.purger).
     statut : en_attente | validee | refusee | expiree | annulee (motif : remplacee, delegation_terminee, session_fermee,
-    empreinte_differente, droit_retire, perimetre_retire, situation_modifiee)."""
+    empreinte_differente, droit_retire, perimetre_retire, situation_modifiee, action_echouee)."""
     __tablename__ = "confirmations"
     id: str = Field(primary_key=True, max_length=32)
     token_id: int = Field(sa_column=Column(Integer, ForeignKey("api_tokens.id", ondelete="CASCADE"), index=True, nullable=False))

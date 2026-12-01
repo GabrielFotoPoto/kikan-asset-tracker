@@ -71,6 +71,13 @@ const BOUTONS = {
   "charte_archivage.archiver": "Valider et archiver la charte",
   "ticket_securite_niveau.qualifier": "Valider et qualifier la sécurité du ticket",
   "ticket_securite_dossier.modifier": "Valider et mettre à jour le dossier sécurité",
+  "stockage_test.tester": "Valider et tester le stockage",
+  "stockage_pj_test.tester": "Valider et tester le stockage des pièces jointes",
+  "stockage_sync.lancer": "Valider et déposer les documents en attente",
+  "stockage_pj_sync.lancer": "Valider et déposer les pièces jointes en attente",
+  "emails_reglages.modifier": "Valider et modifier les rappels",
+  "emails_test.envoyer": "Valider et m'envoyer un e-mail de test",
+  "emails_cycle.lancer": "Valider et lancer l'envoi des e-mails",
 };
 
 export function libelleBouton(operation) {
@@ -86,6 +93,7 @@ const MOTIFS = {
   droit_retire: "Vous n'avez plus le droit de faire cette action.",
   perimetre_retire: "Cet élément est hors de votre périmètre.",
   situation_modifiee: "La situation a changé depuis la préparation : demandez à l'assistant de la préparer à nouveau.",
+  action_echouee: "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran.",
 };
 
 // Etat affiche dans le bandeau de la carte. Classe propre au bandeau (etat-carte), pas les badges generiques : ceux-ci
@@ -186,6 +194,8 @@ export function empreinteLisible(hex) {
   return String(hex || "").replace(/(.{4})(?=.)/g, "$1 ");
 }
 
+const GENRES_EXPLOITATION = new Set(["stockage_test", "stockage_pj_test", "stockage_sync", "stockage_pj_sync",
+  "emails_reglages", "emails_test", "emails_cycle"]);
 const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
   "nature_creation", "nature_modification", "parametres_tickets", "liste_creation", "liste_modification",
   "liste_suppression", "categorie_gammes", "fusion_catalogue", "cout_remplacement", "cout_suppression",
@@ -205,6 +215,7 @@ export function lienReference(operation, reference) {
   if (operation === "echeances.reporter") return { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" };
   const genre = String(operation || "").split(".")[0];
   if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier") return { to: `/tickets/${reference}`, texte: "Ouvrir le ticket" };
+  if (GENRES_EXPLOITATION.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
 }
@@ -219,7 +230,10 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   fusion_catalogue: "Catalogue matériel", cout_remplacement: "Coût de remplacement", cout_suppression: "Coût de remplacement",
   poste_demande_acceptation: "Demande de poste", poste_demande_refus: "Demande de poste",
   poste_creation: "Poste", poste_modification: "Poste", poste_code: "Code du poste", postes_import: "Import de postes",
-  ticket_securite_niveau: "Sécurité du ticket", ticket_securite_dossier: "Dossier de sécurité du ticket" };
+  ticket_securite_niveau: "Sécurité du ticket", ticket_securite_dossier: "Dossier de sécurité du ticket",
+  stockage_test: "Stockage", stockage_pj_test: "Stockage des pièces jointes", stockage_sync: "Stockage",
+  stockage_pj_sync: "Stockage des pièces jointes", emails_reglages: "Rappels par e-mail", emails_test: "E-mail de test",
+  emails_cycle: "Envoi des e-mails" };
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
@@ -234,9 +248,18 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "poste_code.changer": "Code du poste modifié",
   "postes_import.importer": "Postes importés",
   "ticket_securite_niveau.qualifier": "Niveau de sécurité du ticket enregistré",
-  "ticket_securite_dossier.modifier": "Dossier de sécurité du ticket modifié" };
+  "ticket_securite_dossier.modifier": "Dossier de sécurité du ticket modifié",
+  "stockage_test.tester": "Stockage testé avec succès",
+  "stockage_pj_test.tester": "Stockage des pièces jointes testé avec succès",
+  "stockage_sync.lancer": "Dépôt des documents lancé",
+  "stockage_pj_sync.lancer": "Dépôt des pièces jointes lancé",
+  "emails_reglages.modifier": "Réglages des rappels modifiés",
+  "emails_test.envoyer": "E-mail de test envoyé à l'adresse de votre compte",
+  "emails_cycle.lancer": "Envoi des e-mails lancé" };
 
 export function texteRecu(operation, resultat, reference) {
+  // Actions d'exploitation : aucun element cree, donc aucune reference Kikan a citer (le serveur renvoie 0).
+  if (GENRES_EXPLOITATION.has(String(operation || "").split(".")[0])) return `${RECUS[operation] || "Action effectuée"}.`;
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;
   const genre = String(operation || "").split(".")[0];
   const objet = OBJETS[genre] || "Élément";

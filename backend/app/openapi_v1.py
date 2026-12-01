@@ -173,6 +173,10 @@ REGLES_LLM = (
     "Import et connecteurs (lot 1g) : lectures seules, informatique (import_lecture, connecteurs_lecture), portee globale "
     "sauf GET /v1/import/specs. Ni secret, ni adresse de serveur, ni identifiant de tenant ou de client, ni DN, ni texte "
     "d'erreur ; aucun appel a LDAP, GLPI ou Microsoft 365. Aucun import ni synchronisation par API pour l'instant.",
+    "Actions d'exploitation (lot 1h) : test et depot du stockage, reglages des rappels, e-mail de test, cycle d'envoi ; "
+    "droits exploitation_action et emails_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis "
+    "validation humaine (jeton outil 403). L'e-mail de test part a l'adresse du compte qui valide, jamais a une adresse "
+    "fournie. Serveur, compte, adresses et mot de passe ne se reglent jamais par l'API ; migration du stockage a l'ecran.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

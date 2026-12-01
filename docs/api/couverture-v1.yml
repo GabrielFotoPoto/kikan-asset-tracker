@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 56
+seuil_a_couvrir: 49
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -686,27 +686,35 @@ routes:
     v1: "GET /v1/stockage/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; sans reglages de connexion (1h)."
   "POST /storage/test":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "POST /v1/stockage/test"
+    note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; echec au clic : annulee, motif action_echouee, sans texte d'erreur (1h)."
   "POST /storage/sync":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "POST /v1/stockage/sync"
+    note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; depot lance apres le clic, bilan trace en compteurs (1h)."
   "POST /storage/migrer":
     a_couvrir: {lot: "1h-exploitation"}
+    note: "Ecartee du lot 1h partie 2 : la migration copie potentiellement tous les documents vers un autre moteur et reecrit leurs references en base (pas de retour arriere simple), dans une requete longue ; une carte de confirmation ne peut pas montrer son effet reel. Reste a l'ecran."
   "POST /storage/pieces-jointes/test":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "POST /v1/stockage/pieces-jointes/test"
+    note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 (1h)."
   "POST /storage/pieces-jointes/sync":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "POST /v1/stockage/pieces-jointes/sync"
+    note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; depot lance apres le clic (1h)."
   "GET /mail/config":
     v1: "GET /v1/emails/config"
     note: "Equivalent partiel : sans serveur, compte, expediteur, adresse de liste ni texte de la derniere erreur. Droit emails_lecture, portee globale, tracee (1h)."
   "PUT /mail/config":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "PUT /v1/emails/config"
+    note: "Equivalent partiel : reglages des rappels et du rapport seulement ; serveur, port, securite, compte, expediteur, adresse de liste et verification du certificat restent a l'ecran (le mot de passe vient de l'environnement, jamais manipule). Droit emails_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 (1h)."
   "GET /mail/apercu":
     v1: "GET /v1/emails/apercu"
     note: "Equivalent partiel : comptes seulement, jamais les adresses. Droit emails_lecture, portee globale, tracee (1h)."
   "POST /mail/test":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "POST /v1/emails/test"
+    note: "Droit emails_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; l'e-mail part a l'adresse du compte qui valide, jamais a une adresse fournie par l'API ni a l'adresse de liste (1h)."
   "POST /mail/executer":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "POST /v1/emails/executer"
+    note: "Droit emails_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; la carte montre le nombre de destinataires ; le cycle part apres le clic (1h)."
   "GET /backup/status":
     v1: "GET /v1/sauvegardes/etat"
     note: "Droit exploitation_lecture, portee globale, tracee ; sans fichier, destination ni message (1h)."

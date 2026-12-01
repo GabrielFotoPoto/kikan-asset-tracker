@@ -81,6 +81,10 @@ export const DROITS_API = [
   ["emails_lecture", "Lire les réglages des e-mails et l'aperçu des rappels, sans adresses (informatique, portée globale)"],
   ["import_lecture", "Lire la description des imports, les derniers imports et simuler leur annulation (informatique)"],
   ["connecteurs_lecture", "Lire l'état de GLPI, de l'annuaire LDAP et de la connexion Microsoft 365, sans secret ni adresse (informatique, portée globale)"],
+  ["exploitation_action", "Tester le stockage et déposer les documents en attente : informatique, portée globale, jeton assistant seulement (validation humaine)",
+    "Agir sur le stockage"],
+  ["emails_action", "Régler les rappels, envoyer un e-mail de test à son propre compte et lancer un envoi : informatique, portée globale, jeton assistant seulement (validation humaine)",
+    "Agir sur les e-mails"],
   ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
@@ -165,7 +169,8 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
 const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
   "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture",
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-  "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture"];
+  "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
+  "exploitation_action", "emails_action"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

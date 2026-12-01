@@ -32,6 +32,7 @@ from . import resultats
 from .accents import replier
 from .docname import jour_local
 from . import audit_revues_regles, connecteurs_regles, exploitation_regles, lectures_regles
+from . import exploitation_actions_regles as exploitation
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
@@ -51,7 +52,8 @@ ROLE_DROITS = {
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture",
-    }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS,
+    }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
+    | exploitation.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
@@ -69,7 +71,7 @@ ROLE_DROITS = {
 
 STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
 MOTIFS_ANNULATION = ("remplacee", "delegation_terminee", "session_fermee", "empreinte_differente", "droit_retire",
-                     "perimetre_retire", "situation_modifiee")
+                     "perimetre_retire", "situation_modifiee", exploitation.ACTION_ECHOUEE)
 
 # Ecritures /v1 qu'un jeton assistant peut proposer (simulation obligatoire) : (methode, chemin de la route) -> genre.
 CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets",
@@ -115,7 +117,14 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/chartes"): "charte_depot",
                 ("POST", "/v1/chartes/{policy_id}/archiver"): "charte_archivage",
                 ("PUT", "/v1/tickets/{reference}/securite"): "ticket_securite_dossier",
-                ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau"}
+                ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
+                ("POST", "/v1/stockage/test"): exploitation.STOCKAGE_TEST,
+                ("POST", "/v1/stockage/pieces-jointes/test"): exploitation.STOCKAGE_PJ_TEST,
+                ("POST", "/v1/stockage/sync"): exploitation.STOCKAGE_SYNC,
+                ("POST", "/v1/stockage/pieces-jointes/sync"): exploitation.STOCKAGE_PJ_SYNC,
+                ("PUT", "/v1/emails/config"): exploitation.EMAILS_REGLAGES,
+                ("POST", "/v1/emails/test"): exploitation.EMAILS_TEST,
+                ("POST", "/v1/emails/executer"): exploitation.EMAILS_CYCLE}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1)}
@@ -139,7 +148,8 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "pdf_logo_suppression": "parametrage_suppression",
                   "charte_depot": "chartes_ecriture", "charte_archivage": "chartes_ecriture",
                   "ticket_securite_dossier": "tickets_securite_ecriture",
-                  "ticket_securite_niveau": "tickets_securite_ecriture"}
+                  "ticket_securite_niveau": "tickets_securite_ecriture",
+                  **exploitation.DROIT_DU_GENRE}
 GENRES_BESOIN = ("besoins", "statuts")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
@@ -149,6 +159,7 @@ GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_crea
 GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "pdf_modele", "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
 GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier")
+GENRES_EXPLOITATION = exploitation.GENRES
 GENRES_PARAMETRAGE = ("application_creation", "application_modification", "application_suppression",
                       "nature_creation", "nature_modification", "parametres_tickets",
                       "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
@@ -161,7 +172,7 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
-               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE}}
+               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + GENRES_EXPLOITATION}}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
 # Resultat d'une ecriture validee (GET /v1/confirmations/{id}) : definition unique dans resultats.py (services et contrat).
 RESULTATS_ECRITS = resultats.ECRITS
@@ -212,6 +223,7 @@ OPERATIONS = {
     "charte_archivage.archiver": "Archivage d'une charte informatique",
     "ticket_securite_niveau.qualifier": "Qualification du niveau de sécurité d'un ticket",
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
+    **exploitation.OPERATIONS,
 }
 CHAMPS = {
     "users": (("id_externe", "Identifiant externe"), ("nom", "Nom"), ("prenom", "Prénom"), ("matricule", "Matricule"),
@@ -312,6 +324,7 @@ CHAMPS = {
                                 ("notification_cnil_requise", "Notification CNIL requise"),
                                 ("confine_le", "Confinement (UTC)"), ("cause_racine", "Cause racine"),
                                 ("actions_correctives", "Actions correctives")),
+    **exploitation.CHAMPS,
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
@@ -398,6 +411,7 @@ _OPERATIONS_FIXES = {
     "charte_archivage": "charte_archivage.archiver",
     "ticket_securite_niveau": "ticket_securite_niveau.qualifier",
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
+    **exploitation.OPERATION_DU_GENRE,
 }
 
 
@@ -441,7 +455,8 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "pdf_logo_suppression": "parametres_pdf_logo",
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
-                "ticket_securite_dossier": "ticket_securite_dossier"}
+                "ticket_securite_dossier": "ticket_securite_dossier",
+                **{g: g for g in exploitation.GENRES}}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
 ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
@@ -463,7 +478,8 @@ ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "cloture
                "pdf_logo_suppression": "api_pdf_logo_suppression",
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
                "ticket_securite_niveau": "api_ticket_securite_niveau",
-               "ticket_securite_dossier": "api_ticket_securite_maj"}
+               "ticket_securite_dossier": "api_ticket_securite_maj",
+               **exploitation.ACTION_CLIC}
 
 
 def meme_espace(genre_a: str, genre_b: str) -> bool:
@@ -529,6 +545,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite/niveau"
     if genre == "ticket_securite_dossier":
         return f"tickets/{str(contenu['reference']).upper()}/securite"
+    if genre in exploitation.GENRES:
+        return f"exploitation/{genre}"
     return contenu["id_externe"]
 
 
