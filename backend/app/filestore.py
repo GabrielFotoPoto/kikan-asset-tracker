@@ -72,6 +72,11 @@ def _motif_erreur(exc: Exception) -> str:
     return _GENERIC_STORAGE_ERROR
 
 
+def _cause_systeme(exc: OSError) -> str:
+    """Cause d'une erreur systeme sans chemin de fichier : libelle du systeme (strerror), sinon le seul type d'erreur."""
+    return exc.strerror or type(exc).__name__
+
+
 def safe_key(key: str) -> str:
     """Cle relative sure : pas de '..', pas de chemin absolu, caracteres restreints."""
     if not _KEY_RE.match(key or "") or any(part in (".", "..") for part in key.split("/")):
@@ -114,7 +119,7 @@ class LocalBackend:
         except OSError as exc:
             if os.path.exists(tmp):
                 os.remove(tmp)
-            raise StorageError(f"Écriture locale impossible : {exc.strerror or exc}") from exc
+            raise StorageError(f"Écriture locale impossible : {_cause_systeme(exc)}") from exc
 
     def read(self, key: str) -> bytes:
         try:
@@ -123,7 +128,7 @@ class LocalBackend:
         except FileNotFoundError as exc:
             raise StorageError("Document introuvable") from exc
         except OSError as exc:
-            raise StorageError(f"Lecture locale impossible : {exc.strerror or exc}") from exc
+            raise StorageError(f"Lecture locale impossible : {_cause_systeme(exc)}") from exc
 
     def delete(self, key: str) -> None:
         try:
@@ -131,7 +136,7 @@ class LocalBackend:
         except FileNotFoundError:
             pass
         except OSError as exc:
-            raise StorageError(f"Suppression locale impossible : {exc.strerror or exc}") from exc
+            raise StorageError(f"Suppression locale impossible : {_cause_systeme(exc)}") from exc
 
     def _dossier_sans_lien(self, prefix: str) -> str | None:
         """Chemin du sous-dossier `prefix`, ou None s'il n'existe pas ou s'il passe par un lien symbolique.
