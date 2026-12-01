@@ -978,8 +978,9 @@ un jeton en souple élargit un accès machine, ce qu'une IA ne fait jamais. La l
 (`POST /integrations/tokens/{token_id}/revoquer`, action défensive) restent `a_couvrir`, avec la note « Risque élevé ».
 
 **Décisions de revue d'accès : humaines.** `POST /revues/{revue_id}/decisions` est une exclusion `signature-humaine` : une décision
-de revue est une attestation du réviseur (ISO 27001, A.5.18). Le reste des revues d'accès reste `a_couvrir` (anomalies, accès,
-liste, lancement et clôture avec confirmation, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies.
+de revue est une attestation du réviseur (ISO 27001, A.5.18). Les lectures des revues (liste, accès, anomalies, rapport,
+retraits, période) et leur lancement sont couverts (lot 1f) ; la clôture (PDF scellé au nom d'une personne) et la
+confirmation des retraits restent `a_couvrir`, à l'écran par décision humaine.
 
 **Règle des exclusions.** Une exclusion se limite à ce qu'une machine ne doit jamais faire, ou qui n'a pas de sens par API. Les
 catégories forment une liste fermée :
@@ -1002,15 +1003,17 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 |---|---|
 | `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance ; **tous couverts** (contrats 1.8.0 à 1.12.0), retirés du fichier |
 | `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, postes, modèle PDF, habillage, chartes ; **couvert** (contrats 1.13.0 à 1.15.0), retiré du fichier |
-| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot |
+| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **non couvert** (6 entrées à couvrir) |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
-| `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
-| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
-| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; purges, quarantaine, GED, clôture, retraits et baisse des durées restent à l'écran |
-| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions sous confirmation prouvée (contrat 1.23.0, partie 2), sauf les réglages de l'annuaire et de Microsoft 365 et l'activation du SSO, qui restent à l'écran |
-| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions sous confirmation prouvée (contrat 1.22.0, partie 2), reste à couvrir : migration du stockage |
+| `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; **non couvert** (15 entrées à couvrir) |
+| `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; restent à l'écran, avec une note (9 entrées) : les quatre purges, la suppression et la restauration de la quarantaine, la confirmation GED, la clôture d'une revue et la confirmation des retraits |
+| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.23.0, partie 2) ; restent à l'écran, avec une note (4 entrées) : réglages de l'annuaire LDAP et de Microsoft 365, activation et désactivation du SSO |
+| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.22.0, partie 2) ; reste à l'écran, avec une note (1 entrée) : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
+
+**État au contrat 1.24.0** : 35 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 15, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages
