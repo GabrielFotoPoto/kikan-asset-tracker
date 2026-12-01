@@ -96,3 +96,19 @@ def test_lot_et_passage_glpi_sans_compte_ni_texte_d_erreur():
                "erreurs": "echec pour x@" + DOMAINE}
     sortie = regles.passage_glpi(passage)
     assert sortie["erreur"] is True and "compte_fictif" not in json.dumps(sortie) and DOMAINE not in json.dumps(sortie)
+
+
+def test_ecran_glpi_verifie_toujours_l_adresse(monkeypatch):
+    """Ecran inchange : par defaut, l'adresse est verifiee (pret et probleme_url), comme avant l'option verifier_adresse."""
+    config = glpi.GlpiConfig(actif=True, url="https://glpi." + DOMAINE, verifier_cert=True, types_computer=[], types_phone=[],
+                             entites={}, entite_kikan=None, entite_glpi=0, champs={}, profil="")
+    monkeypatch.setattr(glpi, "load_config", lambda _session: config)
+    monkeypatch.setattr(glpi, "user_token", lambda: "jeton-fictif")
+    appels = []
+    monkeypatch.setattr(glpi, "url_problem", lambda url: appels.append(url) or "Adresse refusee (fictif)")
+    vue = glpi_admin.vue_config(None)
+    assert vue["pret"] is False and vue["probleme_url"] == "Adresse refusee (fictif)" and appels
+    assert vue["config"]["url"] == "https://glpi." + DOMAINE
+    monkeypatch.setattr(glpi, "url_problem", lambda url: None)
+    vue = glpi_admin.vue_config(None)
+    assert vue["pret"] is True and vue["probleme_url"] is None

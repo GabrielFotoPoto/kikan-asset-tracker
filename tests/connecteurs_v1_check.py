@@ -36,7 +36,8 @@ from sqlmodel import Session, select
 from app import appsettings, ldap_auth, sso_policy
 from app.connecteurs_regles import DROITS
 from app.db import engine
-from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog, Entite, ImportLot,
+from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Application, Assignment, AuditLog,
+                        Entite, ImportLot, User, UserApplication,
                         IntegrationRun)
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -124,7 +125,26 @@ def donnees(session):
                              erreurs="echec fictif pour test@" + DOMAINE)
     session.add_all([entite, lot, passage])
     session.commit()
-    return {"entite": entite.id, "lot": lot.id, "passage": passage.id}
+    return {"entite": entite.id, "lot": lot.id, "passage": passage.id, **import_non_vide(session, entite.id)}
+
+
+def import_non_vide(session, entite_id):
+    """Import fictif qui a cree deux salaries et un acces : l'un des salaries a recu depuis une affectation (bloquant),
+    et un actif de l'import a deja disparu. La simulation doit tout compter sans rien ecrire ni nommer personne."""
+    application = Application(nom=MARQUEUR + " ERP", entite_id=entite_id)
+    affecte = User(nom=MARQUEUR, prenom="Affecte", matricule=MARQUEUR + "M1", entite_id=entite_id)
+    libre = User(nom=MARQUEUR, prenom="Libre", matricule=MARQUEUR + "M2", entite_id=entite_id)
+    session.add_all([application, affecte, libre])
+    session.flush()
+    acces = UserApplication(user_id=libre.id, application_id=application.id, note=MARQUEUR + " precision")
+    affectation = Assignment(user_id=affecte.id, cree_par=COMPTE)
+    session.add_all([acces, affectation])
+    session.flush()
+    lot = ImportLot(kind="salaries", cree_par=COMPTE, nb_creees=4, statut="actif",
+                    elements={"ids": {"salarie": [affecte.id, libre.id], "acces": [acces.id], "actif": [ABSENT]}})
+    session.add(lot)
+    session.commit()
+    return {"lot_plein": lot.id, "salaries": [affecte.id, libre.id], "acces": acces.id, "affectation": affectation.id}
 
 
 def nettoyage(anciens):
@@ -138,6 +158,10 @@ def nettoyage(anciens):
             delete(AccountScope).where(AccountScope.account_id.in_(comptes)),
             delete(Account).where(Account.id.in_(comptes)),
             delete(ImportLot).where(ImportLot.cree_par == COMPTE),
+            delete(UserApplication).where(UserApplication.note == MARQUEUR + " precision"),
+            delete(Assignment).where(Assignment.cree_par == COMPTE),
+            delete(User).where(User.nom == MARQUEUR),
+            delete(Application).where(Application.nom == MARQUEUR + " ERP"),
             delete(IntegrationRun).where(IntegrationRun.lance_par == COMPTE),
             delete(Entite).where(Entite.code.startswith(MARQUEUR)),
         ):
@@ -216,6 +240,25 @@ def verifier_refus_et_absence_d_effet(ids, globale):
         verifier(f"aucune action ni ecriture par ce lot : {methode} {chemin} -> {statut}", statut in (404, 405))
 
 
+def verifier_simulation_import_non_vide(ids, globale):
+    statut, plan = appel("GET", f"/v1/import/lots/{ids['lot_plein']}/annulation", **globale)
+    verifier("import non vide : comptes de ce qui serait supprime, element deja absent compte",
+             statut == 200 and plan["a_supprimer"] == {"acces": 1, "salarie": 2}
+             and plan["deja_absents"] == 1 and plan["statut"] == "actif")
+    verifier("import non vide : bloquant en nombre, annulation refusee",
+             plan["annulable"] is False and len(plan["bloquants"]) == 1 and plan["bloquants"][0].startswith("1 ")
+             and "affectation" in plan["bloquants"][0])
+    verifier("import non vide : ni nom, ni matricule, ni identifiant de salarie dans la reponse",
+             MARQUEUR not in json.dumps(plan) and set(plan) == {"annulable", "statut", "a_supprimer", "deja_absents", "bloquants"})
+    with Session(engine) as session:
+        lot = session.get(ImportLot, ids["lot_plein"])
+        intacts = (all(session.get(User, i) is not None for i in ids["salaries"])
+                   and session.get(UserApplication, ids["acces"]) is not None
+                   and session.get(Assignment, ids["affectation"]) is not None)
+        verifier("import non vide : la simulation ne supprime ni salarie, ni acces, ni affectation, et l'import reste actif",
+                 intacts and lot.statut == "actif" and lot.annule_le is None and lot.annule_par is None)
+
+
 def verifier_portee_limitee(admin, ids):
     id_limite, limite = identifiants(admin, ids["entite"], "limite", DROITS, usage="assistant", roles=("informatique",))
     profil = {"jeton": limite, "delegation": delegation("informatique", id_limite, admin, ids["entite"], "_limite")}
@@ -266,6 +309,7 @@ def main():
         if not echecs:
             verifier_minimisation(ids, resultats)
         verifier_refus_et_absence_d_effet(ids, profils["global"])
+        verifier_simulation_import_non_vide(ids, profils["global"])
         verifier_portee_limitee(admin, ids)
         verifier_audit(debut, ids)
     finally:
