@@ -34,5 +34,5 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
             session.add(AuditLog(actor=actor, action=action, target=target,
                                  status=status, ip=ip, detail=detail, confirme_par=confirme_par))
             session.commit()
-    except Exception:  # noqa: BLE001  (ne jamais faire echouer la requete a cause du journal)
-        log.exception("Echec d'ecriture du journal d'audit")
+    except Exception as exc:  # noqa: BLE001  (ne jamais faire echouer la requete a cause du journal)
+        log.error("Echec d'ecriture du journal d'audit (action=%s, erreur=%s)", action, type(exc).__name__)

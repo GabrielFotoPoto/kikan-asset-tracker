@@ -101,8 +101,8 @@ def _sync_storage_in_background() -> None:
         if result["pending"]:
             log.warning("Depots en attente : %d, deposes : %d, echecs : %d",
                         result["pending"], result["synced"], result["failed"])
-    except Exception:  # noqa: BLE001
-        log.exception("Synchronisation du stockage impossible au demarrage")
+    except Exception as exc:  # noqa: BLE001
+        log.error("Synchronisation du stockage impossible au demarrage (%s)", type(exc).__name__)
 
 
 @asynccontextmanager

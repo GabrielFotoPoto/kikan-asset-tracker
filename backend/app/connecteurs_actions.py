@@ -338,8 +338,8 @@ def executer_tache(genre: str, options: dict, acteur: str, valide_par: str) -> N
         else:
             with Session(engine) as session:
                 detail = "deplaces={deplaces}, en_attente={en_attente}".format(**purge.deplacer_en_attente(session, acteur))
-    except Exception:  # noqa: BLE001  (la tache ne doit pas tomber en silence ; aucun detail technique dans la trace)
-        log.exception("Action de connecteur %s en echec", genre)
+    except Exception as exc:  # noqa: BLE001  (la tache ne doit pas tomber en silence ; aucun detail technique dans la trace)
+        log.error("Action de connecteur %s en echec (%s)", genre, type(exc).__name__)
         detail = "echec"
     audit(acteur, f"api_{genre}_termine", target=f"connecteurs/{genre}", confirme_par=valide_par, detail=detail)
 

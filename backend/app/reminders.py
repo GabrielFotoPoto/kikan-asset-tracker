@@ -521,9 +521,9 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     audit("systeme", "postes_demandes_purge", detail=f"{purgees} demande(s)")
                 try:
                     purge.purger_chartes_orphelines(session)   # fichiers de charte sans ligne en base depuis plus de 24 h
-                except Exception:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante reprendra sans bloquer les rappels)
                     session.rollback()
-                    log.exception("Echec de la purge des fichiers de charte orphelins")
+                    log.error("Echec de la purge des fichiers de charte orphelins (%s)", type(exc).__name__)
             cfg = mailer.load_config(session)
             if not cfg.actif or not cfg.pret:
                 return None

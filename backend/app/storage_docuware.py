@@ -23,6 +23,7 @@ d'index sont ceux que l'administrateur associe dans KIKAN_DOCUWARE_FIELDS : un c
 (les donnees nominatives ne partent que si vous le decidez). Identifiants dans l'environnement, certificat toujours verifie.
 """
 import json
+import logging
 import re
 import ssl
 import threading
@@ -35,7 +36,18 @@ from datetime import date, datetime, timezone
 
 from . import netguard
 from .docname import cle_sans_nom
-from .filestore import TIMEOUT, StorageError, _env, safe_key
+from .filestore import (
+    TIMEOUT,
+    StorageError,
+    _assainir_journal,
+    _env,
+    _ouvrir_contexte_tls,
+    _retry_after,
+    identifiant_journal,
+    safe_key,
+)
+
+log = logging.getLogger("kikan.filestore.docuware")
 
 LOGICAL_FIELDS = ("cle", "type", "annee", "entite", "numero", "matricule", "salarie", "date")
 _ID_RE = re.compile(r"^(\d+)/(.+)$")
@@ -62,7 +74,8 @@ def parse_fields(spec: str) -> dict[str, tuple[str, str]]:
             out[logical] = (name, kind)
         return out
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise StorageError(f"KIKAN_DOCUWARE_FIELDS invalide ({exc})") from exc
+        log.error("DocuWare : KIKAN_DOCUWARE_FIELDS invalide (%s)", type(exc).__name__)
+        raise StorageError("DocuWare : configuration des champs d'index invalide (KIKAN_DOCUWARE_FIELDS)") from exc
 
 
 class DocuWareBackend:
@@ -80,7 +93,7 @@ class DocuWareBackend:
         if urllib.parse.urlparse(self.url).scheme != "https" and _env("KIKAN_DOCUWARE_ALLOW_HTTP", "false").lower() not in ("1", "true", "oui", "yes"):
             raise StorageError("DocuWare en HTTP refusé (identifiants en clair) : utilisez https")
         self.fields = parse_fields(_env("KIKAN_DOCUWARE_FIELDS"))
-        ctx = ssl.create_default_context(cafile=_env("KIKAN_DOCUWARE_CA_BUNDLE") or None)
+        ctx = _ouvrir_contexte_tls("KIKAN_DOCUWARE_CA_BUNDLE", "DocuWare")
         proxy = _env("KIKAN_DOCUWARE_PROXY")
         self._opener = urllib.request.build_opener(
             _NoRedirect(), urllib.request.HTTPSHandler(context=ctx),
@@ -103,22 +116,26 @@ class DocuWareBackend:
         except urllib.error.HTTPError as exc:
             return exc.code, dict(exc.headers or {}), exc.read(1_000_000)
         except ssl.SSLError as exc:
+            log.error("DocuWare : echec TLS (%s, %s)", method, type(exc).__name__)
             raise StorageError("DocuWare : échec TLS (certificat ou protocole ; KIKAN_DOCUWARE_CA_BUNDLE)") from exc
         except (urllib.error.URLError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
+            log.error("DocuWare : %s impossible (%s)", method, type(reason).__name__)
             if isinstance(reason, ssl.SSLCertVerificationError):
                 raise StorageError("DocuWare : certificat du serveur non reconnu (KIKAN_DOCUWARE_CA_BUNDLE)") from exc
-            raise StorageError(f"DocuWare injoignable ({type(reason).__name__})") from exc
+            raise StorageError("DocuWare : stockage distant indisponible") from exc
 
     def _identity_url(self) -> str:
         if self._identity:
             return self._identity
         status, _, raw = self._raw("GET", f"{self.url}/Home/IdentityServiceInfo", headers={"Accept": "application/json"})
         if status != 200:
-            raise StorageError(f"DocuWare : service d'identité introuvable (HTTP {status} ; KIKAN_DOCUWARE_URL ?)")
+            log.error("DocuWare : service d'identite indisponible (HTTP %s)", status)
+            raise StorageError("DocuWare : stockage distant indisponible")
         try:
             ident = str(json.loads(raw)["IdentityServiceUrl"]).strip().rstrip("/")
         except (ValueError, KeyError, TypeError) as exc:
+            log.error("DocuWare : reponse du service d'identite inattendue (%s)", type(exc).__name__)
             raise StorageError("DocuWare : réponse du service d'identité inattendue") from exc
         parsed = urllib.parse.urlparse(ident)
         base_scheme = urllib.parse.urlparse(self.url).scheme
@@ -139,12 +156,14 @@ class DocuWareBackend:
             status, _, raw = self._raw("POST", f"{self._identity_url()}/connect/token", body,
                                        {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
             if status != 200:
-                raise StorageError("DocuWare : authentification refusée (compte de service, mot de passe ou droits)")
+                log.error("DocuWare : authentification refusee (HTTP %s)", status)
+                raise StorageError("DocuWare : authentification refusée par le stockage")
             try:
                 payload = json.loads(raw)
                 self._token = payload["access_token"]
                 self._token_until = time.time() + int(payload.get("expires_in", 3600))
-            except (ValueError, KeyError) as exc:
+            except (ValueError, KeyError, TypeError) as exc:
+                log.error("DocuWare : reponse d'authentification inattendue (%s)", type(exc).__name__)
                 raise StorageError("DocuWare : réponse d'authentification inattendue") from exc
             return self._token
 
@@ -156,32 +175,49 @@ class DocuWareBackend:
                 self._access_token(force=True)
                 continue
             if status in (429, 503) and attempt < 2:
-                time.sleep(min(10, int(resp_headers.get("Retry-After", "2") or 2)))
+                time.sleep(_retry_after(resp_headers))
                 continue
             break
         if status in ok:
             return status, resp_headers, raw
         if status == 404:
-            raise FileNotFoundError(path)
+            raise FileNotFoundError()
         if status in (401, 403):
-            raise StorageError("DocuWare : droits insuffisants pour le compte de service sur cette armoire")
+            log.error("DocuWare : acces refuse (%s, HTTP %s)", method, status)
+            raise StorageError("DocuWare : accès refusé par le stockage")
         detail = ""
         try:
             parsed = json.loads(raw)
-            detail = str(parsed.get("Message") or parsed.get("message") or "")[:160]
+            if isinstance(parsed, dict):
+                detail = _assainir_journal(parsed.get("Message") or parsed.get("message") or "")
         except (ValueError, AttributeError):
             pass
-        raise StorageError(f"DocuWare : {method} refusé (HTTP {status}{' : ' + detail if detail else ''})")
+        log.error("DocuWare : %s refuse (HTTP %s%s)", method, status, f" - {detail}" if detail else "")
+        if status >= 500 or status == 429:
+            raise StorageError("DocuWare : stockage distant indisponible")
+        raise StorageError("DocuWare : opération refusée par le stockage")
 
     def _cabinet(self) -> str:
         if self._cabinet_id:
             return self._cabinet_id
-        _, _, raw = self._call("GET", "/FileCabinets")
-        for c in json.loads(raw).get("FileCabinet", []):
+        try:
+            _, _, raw = self._call("GET", "/FileCabinets")
+        except FileNotFoundError as exc:
+            log.error("DocuWare : liste des armoires introuvable (HTTP 404)")
+            raise StorageError("DocuWare : armoire introuvable sur le stockage (KIKAN_DOCUWARE_CABINET)") from exc
+        try:
+            cabinets = json.loads(raw).get("FileCabinet", [])
+            if not isinstance(cabinets, list):
+                raise TypeError("FileCabinet non liste")
+        except (ValueError, TypeError, AttributeError) as exc:
+            log.error("DocuWare : reponse de liste des armoires inattendue (%s)", type(exc).__name__)
+            raise StorageError("DocuWare : stockage distant indisponible") from exc
+        for c in cabinets:
             if not c.get("IsBasket") and (c.get("Name", "").lower() == self.cabinet.lower() or c.get("Id", "").lower() == self.cabinet.lower()):
                 self._cabinet_id = c["Id"]
                 return self._cabinet_id
-        raise StorageError(f"DocuWare : armoire « {self.cabinet} » introuvable (KIKAN_DOCUWARE_CABINET)")
+        log.error("DocuWare : armoire configuree introuvable (KIKAN_DOCUWARE_CABINET)")
+        raise StorageError("DocuWare : armoire introuvable sur le stockage (KIKAN_DOCUWARE_CABINET)")
 
     # ------------------------------------------------------------------ indexation
     def _index(self, key: str, meta: dict | None) -> dict:
@@ -221,10 +257,15 @@ class DocuWareBackend:
     def write(self, key: str, data: bytes, meta: dict | None = None) -> str | None:
         safe_key(key)
         body, ctype = self._multipart(self._index(key, meta), key.rsplit("/", 1)[-1], data)
-        _, _, raw = self._call("POST", f"/FileCabinets/{self._cabinet()}/Documents", body, {"Content-Type": ctype}, ok=(200, 201))
+        try:
+            _, _, raw = self._call("POST", f"/FileCabinets/{self._cabinet()}/Documents", body, {"Content-Type": ctype}, ok=(200, 201))
+        except FileNotFoundError as exc:
+            log.error("DocuWare : destination introuvable a l'ecriture pour %s (HTTP 404)", identifiant_journal(key, meta))
+            raise StorageError("DocuWare : destination introuvable sur le stockage") from exc
         try:
             doc_id = int(json.loads(raw)["Id"])
         except (ValueError, KeyError, TypeError) as exc:
+            log.error("DocuWare : identifiant du document absent pour %s (%s)", identifiant_journal(key, meta), type(exc).__name__)
             raise StorageError("DocuWare : identifiant du document absent de la réponse") from exc
         return f"{doc_id}/{key}"
 
@@ -240,7 +281,8 @@ class DocuWareBackend:
             _, _, raw = self._call("GET", f"/FileCabinets/{self._cabinet()}/Documents/{self._doc_id(key)}/FileDownload?targetFileType=Auto",
                                    headers={"Accept": "application/pdf, application/octet-stream, */*"})
         except FileNotFoundError as exc:
-            raise StorageError("Document introuvable dans DocuWare") from exc
+            log.warning("DocuWare : document introuvable a la lecture pour %s", identifiant_journal(f"docuware:{key}"))
+            raise StorageError("DocuWare : document introuvable sur le stockage") from exc
         return raw
 
     def delete(self, key: str) -> None:
