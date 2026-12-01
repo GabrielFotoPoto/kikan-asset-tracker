@@ -81,7 +81,10 @@ DEJA_INACTIF = "Compte déjà désactivé"
 
 # Listes blanches : un champ ajoute a l'ecran ne sort pas par l'API sans decision.
 CHAMPS_COMPTE = ("id", "role", "actif", "portee_globale", "entites")
-CHAMPS_JETON = ("id", "nom", "usage", "mode_strict", "droits", "expire_le", "revoque", "cree_le", "cree_par_account_id")
+CHAMPS_JETON = ("id", "nom", "usage", "mode_strict", "droits", "expire_le", "revoque", "cree_le", "cree_par_account_id",
+                "hebergement", "restreint_par_ip")
+# Calcules a partir de la vue de l'ecran : jamais la liste des adresses autorisees (minimisation), seulement son existence.
+CHAMPS_JETON_CALCULES = ("revoque", "restreint_par_ip")
 CHAMPS_ENTITE = ("id", "code", "nom", "code_parent", "actif")
 
 
@@ -94,8 +97,9 @@ def compte(vue: dict) -> dict:
 
 def jeton(vue: dict) -> dict:
     """Metadonnees d'un jeton : revoque = desactive a l'ecran (une echeance passee se lit dans expire_le)."""
-    sortie = {c: vue[c] for c in CHAMPS_JETON if c != "revoque"}
+    sortie = {c: vue[c] for c in CHAMPS_JETON if c not in CHAMPS_JETON_CALCULES}
     sortie["revoque"] = not vue["actif"]
+    sortie["restreint_par_ip"] = bool(vue.get("ips_autorisees"))
     return sortie
 
 

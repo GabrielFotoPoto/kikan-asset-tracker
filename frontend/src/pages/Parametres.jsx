@@ -39,7 +39,7 @@ import {
 } from "../parametrage.js";
 import { ligneChaine } from "../scellement.js";
 import {
-  AIDE_ASSISTANT, AIDE_DUREE, AIDE_MODIFICATION, AIDE_REFERENTIELS, AIDE_SENS_UNIQUE, CONVERSION_SANS_DROIT, DROITS_API, DROITS_PAR_DEFAUT,
+  AIDE_ADRESSES, AIDE_ASSISTANT, AIDE_DUREE, AIDE_MODIFICATION, HEBERGEMENTS, adressesDepuisTexte, confirmationReseau, libelleReseau, AIDE_REFERENTIELS, AIDE_SENS_UNIQUE, CONVERSION_SANS_DROIT, DROITS_API, DROITS_PAR_DEFAUT,
   DUREE_MAX_JOURS, LIBELLE_DUREE, MODES, ROLES_DELEGANTS, SOUPLE_INTERDIT, USAGES, bilanConversion, cleMode, confirmationMode, confirmationUsage, creationPossible,
   droitImpossible, droitsUtilisables, formulairePourUsage, libelleDroit, libelleDroits, libelleRoles,
 } from "../jetons.js";
@@ -913,7 +913,7 @@ const fmtDate = (d) => formaterDateHeure(d, "jamais");
 
 // Jetons de l'API d'integration (/v1) : un outil externe pousse du materiel et des salaries vers Kikan.
 function JetonsApi({ setErr, setMsg }) {
-  const emptyForm = { nom: "", source: "api", droits: DROITS_PAR_DEFAUT, globale: false, strict: true, entites: [], jours: 90, usage: "outil", roles: [] };
+  const emptyForm = { nom: "", source: "api", droits: DROITS_PAR_DEFAUT, globale: false, strict: true, entites: [], jours: 90, usage: "outil", roles: [], hebergement: "externe", ips: "" };
   const assistant = (f) => f.usage === "assistant";
   const [tokens, setTokens] = useState([]);
   const [entites, setEntites] = useState([]);
@@ -938,6 +938,7 @@ function JetonsApi({ setErr, setMsg }) {
         nom: form.nom, source: form.source, droits: droitsUtilisables(form.droits, form.usage), portee_globale: form.globale, mode_strict: assistant(form) || form.strict,
         entites: form.globale ? [] : form.entites, jours: Number(form.jours) || 90,
         usage: form.usage, roles_delegants: assistant(form) ? form.roles : [],
+        hebergement: form.hebergement, ips_autorisees: adressesDepuisTexte(form.ips),
       });
       setSecret({ nom: r.nom, jeton: r.jeton }); setCopied(false);
       setForm(emptyForm);
@@ -1000,6 +1001,39 @@ function JetonsApi({ setErr, setMsg }) {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
+  // Sens unique : restreindre seulement (externe -> local, adresses resserrees) ; le serveur refuse tout elargissement.
+  const restreindreReseau = async (t) => {
+    const choix = { hebergement: t.hebergement, ips: (t.ips_autorisees || []).join(", ") };
+    const ok = await confirm({
+      ...confirmationReseau(t.nom),
+      details: (
+        <div className="k-pile">
+          <fieldset className="k-groupe-cases">
+            <legend>Hébergement</legend>
+            {["local", "externe"].map((h) => (
+              <label key={h} className="k-case">
+                <input type="radio" name={`hebergement-${t.id}`} defaultChecked={t.hebergement === h}
+                       disabled={t.hebergement === "local" && h === "externe"} onChange={() => { choix.hebergement = h; }} />
+                <span><strong>{HEBERGEMENTS[h].titre}</strong> : {HEBERGEMENTS[h].aide}</span>
+              </label>
+            ))}
+          </fieldset>
+          <label className="k-champ">Adresses autorisées
+            <textarea rows={2} defaultValue={choix.ips} onChange={(e) => { choix.ips = e.target.value; }} />
+          </label>
+          <p className="k-aide">{AIDE_ADRESSES}</p>
+        </div>
+      ),
+    });
+    if (!ok) return;
+    setErr(null); setMsg(null);
+    try {
+      await api.put(`/integrations/tokens/${t.id}/hebergement`, { hebergement: choix.hebergement, ips_autorisees: adressesDepuisTexte(choix.ips) });
+      setMsg(`Jeton « ${t.nom} » : accès réseau restreint.`);
+      await load();
+    } catch (ex) { setErr(errorText(ex)); }
+  };
+
   const copy = async () => {
     try { await navigator.clipboard.writeText(secret.jeton); setCopied(true); } catch { setErr("Copie impossible : sélectionnez le jeton à la main."); }
   };
@@ -1029,6 +1063,12 @@ function JetonsApi({ setErr, setMsg }) {
       </div>
     ) },
     { cle: "perimetre", titre: "Périmètre", rendu: scope },
+    { cle: "hebergement", titre: "Hébergement", rendu: (t) => (
+      <div className="k-pile k-serre">
+        <span className="k-id">{libelleReseau(t)}</span>
+        {t.actif && <Bouton petit onClick={() => restreindreReseau(t)}>Restreindre…</Bouton>}
+      </div>
+    ) },
     { cle: "expire_le", titre: "Expire le", rendu: (t) => formaterDate(t.expire_le) },
     { cle: "utilisation", titre: "Dernière utilisation", rendu: (t) => `${fmtDate(t.derniere_utilisation)}${t.utilisations ? ` (${t.utilisations})` : ""}` },
     { cle: "etat", titre: "État", rendu: (t) => { const e = etatJeton(t); return <BadgeStatut ton={e.ton}>{e.libelle}</BadgeStatut>; } },
@@ -1106,6 +1146,20 @@ function JetonsApi({ setErr, setMsg }) {
               </label>
             ))}
             <p id="aide-mode" className="k-aide k-retrait">{AIDE_MODIFICATION}</p>
+          </fieldset>
+          <fieldset className="k-groupe-cases">
+            <legend>Hébergement</legend>
+            {["externe", "local"].map((h) => (
+              <label key={h} className="k-case">
+                <input type="radio" name="hebergement-jeton" checked={form.hebergement === h} onChange={() => setForm({ ...form, hebergement: h })} />
+                <span><strong>{HEBERGEMENTS[h].titre}</strong> : {HEBERGEMENTS[h].aide}</span>
+              </label>
+            ))}
+            <label className="k-champ k-retrait">Adresses autorisées{form.hebergement === "local" ? " (obligatoire)" : " (facultatif)"}
+              <input type="text" value={form.ips} maxLength={1000} placeholder="ex. 10.0.0.12, fd00::12"
+                     required={form.hebergement === "local"} onChange={(e) => setForm({ ...form, ips: e.target.value })} />
+            </label>
+            <p className="k-aide k-retrait">{AIDE_ADRESSES}</p>
           </fieldset>
           <fieldset className="k-groupe-cases">
             <legend>Périmètre</legend>

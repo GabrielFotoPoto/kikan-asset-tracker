@@ -22,6 +22,7 @@ l'API /v1, avec des droits et un perimetre limites et une date d'expiration. Il 
 endpoint ne l'accepte.
 """
 import hashlib
+import logging
 import secrets
 import threading
 import time
@@ -39,7 +40,9 @@ from . import exploitation_regles
 from . import comptes_entites_regles, revues_rgpd_actions_regles
 from . import suppressions_regles
 from .confirmations import DELEGATION_INVALIDE, delegation_valide
-from .auth import MUTATING
+from . import jetons_reseau
+from .audit import audit
+from .auth import MUTATING, client_ip
 from .db import get_session
 from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
 from .scope import GLOBAL, Scope, compute_scope, expand_scope
@@ -64,6 +67,7 @@ MAX_BATCH = 100
 
 _hits: dict[int, deque] = defaultdict(deque)
 _lock = threading.Lock()
+log = logging.getLogger("kikan.apitoken")
 
 
 def new_token() -> str:
@@ -128,6 +132,76 @@ def _throttle(token_id: int) -> None:
         q.append(now)
 
 
+JETON_INVALIDE = "Jeton d'API invalide, révoqué ou expiré"
+# Refus d'adresse traces au plus TRACES_RESEAU_PAR_MINUTE fois par jeton et par minute : un jeton vole rejoue en boucle
+# depuis une autre adresse ne remplit pas le journal d'audit. Les refus non traces sont comptes et cites dans la trace
+# suivante : l'attaque reste visible. Un e-mail previent l'informatique au premier refus, puis au plus une fois par 24 h
+# et par jeton (un refus d'adresse avec le bon secret signale un jeton probablement vole).
+TRACES_RESEAU_PAR_MINUTE = 10
+ALERTE_RESEAU_INTERVALLE_S = 24 * 3600
+_traces_reseau: dict[int, deque] = defaultdict(deque)
+_refus_non_traces: dict[int, int] = defaultdict(int)
+_alertes_reseau: dict[int, float] = {}
+
+
+def _tracer_refus_reseau(token: ApiToken, ip: str) -> None:
+    now = time.monotonic()
+    with _lock:
+        q = _traces_reseau[token.id]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= TRACES_RESEAU_PAR_MINUTE:
+            _refus_non_traces[token.id] += 1
+            return
+        q.append(now)
+        non_traces = _refus_non_traces.pop(token.id, 0)
+        derniere_alerte = _alertes_reseau.get(token.id)
+        alerter = derniere_alerte is None or now - derniere_alerte >= ALERTE_RESEAU_INTERVALLE_S
+        if alerter:
+            _alertes_reseau[token.id] = now
+    detail = f"hebergement {token.hebergement}, adresse hors liste"
+    if non_traces:
+        detail += f", {non_traces} refus non trace(s) depuis la trace precedente (plafond {TRACES_RESEAU_PAR_MINUTE} par minute)"
+    audit(f"api:{token.nom}", "jeton_api_adresse_refusee", target=str(token.id), status=401, ip=ip, detail=detail)
+    if alerter:   # hors de la requete : un serveur de messagerie lent ne retarde pas le 401
+        threading.Thread(target=alerter_refus_reseau, args=(token.id, token.nom), daemon=True).start()
+
+
+def alerter_refus_reseau(token_id: int, nom: str) -> bool:
+    """E-mail a l'informatique (comptes informatique et adresse de liste), sans l'adresse vue (elle est dans le journal)."""
+    from . import mailer
+    from .db import engine_annexe   # import tardif : la configuration (secret) n'est pas exigee par les tests unitaires
+    from .reminders import report_recipients
+    try:
+        with Session(engine_annexe) as session:
+            cfg = mailer.load_config(session)
+            destinataires = report_recipients(session, cfg) if cfg.actif and cfg.pret else []
+        if not destinataires:
+            return False
+        corps = "\n".join([
+            f"Le jeton d'API \"{nom}\" (numéro {token_id}) a été présenté depuis une adresse hors de sa liste. Il a été refusé.",
+            "Le secret présenté était le bon : le jeton a peut-être été copié ou volé.",
+            "Vérifier le journal d'audit (jeton_api_adresse_refusee) et, si ce n'est pas attendu, révoquer le jeton dans "
+            "Paramétrage > Intégrations.",
+            "", "Prochaine alerte pour ce jeton : pas avant 24 h. Cet e-mail ne contient aucune donnée de salarié."])
+        for adresse in destinataires:
+            mailer.send(cfg, [adresse], "[Kikan] Jeton d'API présenté depuis une adresse non autorisée", corps)
+        return True
+    except Exception as exc:  # noqa: BLE001  (une alerte en echec ne change pas le refus, deja trace)
+        log.warning("Alerte de jeton hors liste non envoyee : %s", type(exc).__name__)
+        return False
+
+
+def _refuser_hors_reseau(request: Request, token: ApiToken) -> None:
+    """Jeton lie a des adresses (local, ou externe avec une liste) : refuse hors liste, avec la MEME reponse qu'un jeton
+    invalide (rien ne dit a l'appelant que le jeton est bon). Adresse = auth.client_ip : X-Real-IP pose par le nginx de
+    Kikan, accepte seulement d'un proxy de confiance (jamais X-Forwarded-For ni un en-tete du client)."""
+    ip = client_ip(request)
+    if not jetons_reseau.acces_reseau_autorise(token.hebergement, token.ips_autorisees, ip):
+        _tracer_refus_reseau(token, ip)
+        raise HTTPException(401, JETON_INVALIDE)
+
+
 def _refuser_ecriture_directe(request: Request) -> None:
     """Jeton assistant : seules passent la simulation d'une ecriture confirmable et la demande d'ajout de poste. Toute autre
     ecriture /v1, presente ou future, est refusee ici (refus par defaut, sans dependre de chaque route)."""
@@ -151,7 +225,8 @@ def api_auth(request: Request, session: Session = Depends(get_session),
         raise HTTPException(401, "Jeton d'API requis")
     token = session.exec(select(ApiToken).where(ApiToken.token_hash == digest(raw))).first()
     if token is None or not token.actif or token.expire_le < date.today():
-        raise HTTPException(401, "Jeton d'API invalide, révoqué ou expiré")
+        raise HTTPException(401, JETON_INVALIDE)
+    _refuser_hors_reseau(request, token)
     _throttle(token.id)
     token.derniere_utilisation = datetime.utcnow()
     token.utilisations += 1
