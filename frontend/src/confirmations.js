@@ -258,6 +258,8 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "emails_cycle.lancer": "Envoi des e-mails lancé" };
 
 export function texteRecu(operation, resultat, reference) {
+  // Actions d'exploitation : aucun element cree, donc aucune reference Kikan a citer (le serveur renvoie 0).
+  if (GENRES_EXPLOITATION.has(String(operation || "").split(".")[0])) return `${RECUS[operation] || "Action effectuée"}.`;
   if (RECUS[operation]) return `${RECUS[operation]} : référence Kikan ${reference}.`;
   const genre = String(operation || "").split(".")[0];
   const objet = OBJETS[genre] || "Élément";

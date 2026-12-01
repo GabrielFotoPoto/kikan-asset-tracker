@@ -744,8 +744,16 @@ même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi
 - **Échec au clic** (stockage ou serveur d'e-mails injoignable) : `502`, confirmation `annulee` avec le motif
   `action_echouee`, sans texte d'erreur ni serveur ; trace `api_<action>_echec`.
 - **Dépôts et cycle d'e-mails** : ils ouvrent leurs propres transactions, comme à l'écran ; ils partent en tâche de fond
-  juste après le clic. Leur bilan est tracé (`api_stockage_sync_termine`, `api_emails_cycle_termine`, compteurs seulement)
-  et se lit ensuite dans l'état du stockage ou la dernière exécution des e-mails.
+  juste après le clic. Leur bilan est tracé (`api_stockage_sync_termine`, `api_emails_cycle_termine`, compteurs seulement :
+  `en_attente`, `deposes`, `echecs` ; `rappels envoyes=N, echecs=M`) et se lit ensuite dans l'état du stockage ou la dernière
+  exécution des e-mails. **Jamais deux à la fois** : deux confirmations validées coup sur coup ne lancent qu'un dépôt (verrou
+  consultatif ; le second s'arrête et trace « un autre depot etait en cours ») et qu'un cycle (verrou du planificateur).
+- **Ordre au clic des actions immédiates** (tests, e-mail de test, réglages) : l'action a lieu dans la transaction de la
+  confirmation, puis la confirmation est enregistrée validée. Les réglages sont écrits dans cette même transaction (tout ou
+  rien), après verrouillage des lignes de réglage dans l'ordre où l'écran les écrit : un enregistrement simultané à l'écran
+  attend au lieu d'être écrasé. Si l'enregistrement de la confirmation échouait après l'envoi de l'e-mail de test (base
+  indisponible), le message serait parti et la carte resterait en attente : un nouveau clic enverrait un second message à
+  la même adresse. C'est le moindre mal : valider avant d'agir ferait perdre le `502 action_echouee` immédiat.
 - **Traces** : `api_<action>_simulation`, puis au clic `api_<action>` avec `confirme_par`, et `confirmation_validee`.
 - **Écartée** : `POST /storage/migrer` (copie de tous les documents vers un autre moteur et réécriture de leurs références,
   sans retour arrière simple, dans une requête longue) reste à l'écran.

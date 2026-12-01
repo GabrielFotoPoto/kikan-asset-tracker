@@ -74,6 +74,15 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
     3. **Qui la voit** : la personne qui a délégué la conversation (carte) ; l'assistant ne reçoit que l'aperçu minimisé.
     4. **Combien de temps** : le contenu de la confirmation est effacé à la fin de l'attente (24 h au plus), comme toute confirmation ; les traces suivent `retention_audit_mois`.
     5. **Comment l'effacer** : purge des confirmations existante et purge confirmée du journal d'audit.
+  - **Corrigé à la relecture** (Codync) :
+    - deux dépôts validés coup sur coup tournaient en même temps (aucun verrou dans `filestore.sync_pending`) : un seul dépôt à la fois par l'API (verrou consultatif non bloquant, le second trace « un autre depot etait en cours ») ;
+    - la fin du cycle d'e-mails traçait seulement « rappels, rapport » : elle trace maintenant des compteurs (`envoyes`, `echecs`) ;
+    - un réglage enregistré à l'écran pendant le clic pouvait être écrasé : les lignes de réglage sont verrouillées dans l'ordre où l'écran les écrit ;
+    - la carte validée affichait « référence Kikan 0 » : plus de référence pour ces actions ;
+    - le test de #323 acceptait `403`, `404` ou `405` partout : `403` exact sur les actions existantes, `404` ou `405` ailleurs ;
+    - `docs/API.md` : tableau de couverture sans les lignes 1g et 1h en double laissées par la fusion de #324.
+    - L'ordre des opérations au clic est documenté.
+    - Tests : `backend/tests/test_exploitation_actions_taches.py`.
   - **Non vérifié** : un stockage distant réel (SMB, WebDAV, SharePoint, DocuWare) pour les tests et les dépôts (la pile de test est en stockage local : test réussi, dépôt `inchange`) ; le cycle d'e-mails avec des rappels réellement dus (testé lancé et tracé, sans rappel ni rapport forcé).
 - **API `/v1` : import et connecteurs en lecture (lot 1g partie 1, contrat `1.21.0`)** (`backend/app/connecteurs_regles.py`, `backend/app/connecteurs_api.py`, `backend/app/routers/api_v1.py`, `backend/app/routers/glpi_admin.py`, `backend/app/apitoken.py`, `backend/app/confirmation_regles.py`, `backend/app/openapi_v1.py`, `frontend/src/jetons.js`, `tests/connecteurs_v1_check.py`) :
   - **7 routes nouvelles, toutes en lecture** : `GET /v1/import/specs`, `GET /v1/import/lots`, `GET /v1/import/lots/{lot_id}/annulation`, `GET /v1/sso/etat`, `GET /v1/glpi/config`, `GET /v1/glpi/historique`, `GET /v1/ldap/etat`. `GET /import/modeles/{kind}` est couvert par `GET /v1/import/specs` (mêmes colonnes et exemples). Mêmes fonctions que les écrans ; `glpi_admin._view` devient `vue_config(session, verifier_adresse=True)` : l'écran ne change pas, `/v1` lit sans résolution DNS.

@@ -212,7 +212,8 @@ describe("recu", () => {
   it("actions d'exploitation (lot 1h) : boutons, recus, lien vers le parametrage et motif d'echec", () => {
     assert.equal(libelleBouton("emails_test.envoyer"), "Valider et m'envoyer un e-mail de test");
     assert.equal(libelleBouton("stockage_test.tester"), "Valider et tester le stockage");
-    assert.equal(texteRecu("emails_cycle.lancer", "modifie", "0"), "Envoi des e-mails lancé : référence Kikan 0.");
+    assert.equal(texteRecu("emails_cycle.lancer", "modifie", "0"), "Envoi des e-mails lancé.");
+    assert.equal(texteRecu("stockage_test.tester", "modifie", "0"), "Stockage testé avec succès.");
     assert.deepEqual(lienReference("stockage_sync.lancer", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.match(etatCarte("annulee", "action_echouee").texte, /^L'action a échoué/);
   });
