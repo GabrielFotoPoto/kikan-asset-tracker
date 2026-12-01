@@ -1,0 +1,65 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (ChatGPT, OpenAI).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Droits et minimisation des lectures /v1 du journal d'audit et des revues d'acces (lot 1f, partie 1).
+
+Fonctions pures, testees sans base (backend/tests/test_audit_revues_regles.py) : les routes /v1 appellent les memes
+fonctions que l'ecran, puis retirent ici ce qu'une machine n'a pas besoin de lire (texte libre, comptes des operateurs,
+adresse IP).
+"""
+# Lisibles par un assistant de tout role qui voit les revues a l'ecran (rh, informatique, lecture), dans son perimetre.
+DROITS_COMMUNS = frozenset({"revues_lecture", "revues_acces_lecture"})
+# Reserves au role informatique, comme a l'ecran : journal d'audit, retraits a faire, reglage de la periode.
+DROITS_INFORMATIQUE = frozenset({"audit_lecture", "revues_retraits_lecture", "revues_periode_lecture"})
+DROITS = DROITS_COMMUNS | DROITS_INFORMATIQUE
+
+RECHERCHE_LIGNES_V1 = "/v1/revues/{revue_id}/lignes/recherche"
+
+# Journal : ni detail (texte libre, compte delegant) ni adresse IP, qui restent a l'ecran Journal.
+CHAMPS_JOURNAL = ("id", "ts", "actor", "action", "target", "status", "confirme_par")
+# Revue : sans le compte qui l'a lancee ou cloturee.
+COMPTES_REVUE = ("cree_par", "cloture_par")
+# Ligne de revue : sans precision ni commentaire (texte libre) ni compte du reviseur.
+CHAMPS_LIGNE = ("id", "matricule", "salarie", "application", "anomalie", "decision", "decide_le", "retrait")
+# Rapport des acces : sans precision (texte libre) ni compte qui a attribue l'acces.
+CHAMPS_RETIRES_ACCES = ("note", "attribue_par")
+
+
+def entree_journal(ligne) -> dict:
+    return {champ: getattr(ligne, champ) for champ in CHAMPS_JOURNAL}
+
+
+def revue(donnees: dict) -> dict:
+    return {cle: valeur for cle, valeur in donnees.items() if cle not in COMPTES_REVUE}
+
+
+def ligne_revue(ligne, libelle: str | None) -> dict:
+    valeurs = {"salarie": libelle, **{c: getattr(ligne, c) for c in CHAMPS_LIGNE if c != "salarie"}}
+    return {c: valeurs[c] for c in CHAMPS_LIGNE}
+
+
+def acces(ligne: dict) -> dict:
+    return {cle: valeur for cle, valeur in ligne.items() if cle not in CHAMPS_RETIRES_ACCES}
+
+
+def retrait(ligne: dict) -> dict:
+    return {cle: valeur for cle, valeur in ligne.items() if cle != "commentaire"}
+
+
+def reglage(vue: dict) -> dict:
+    """Historique du reglage sans le compte qui a change la periode."""
+    return {**vue, "historique": [{c: v for c, v in h.items() if c != "compte"} for h in vue["historique"]]}

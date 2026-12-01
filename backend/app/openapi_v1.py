@@ -161,6 +161,10 @@ REGLES_LLM = (
     "lectures de tickets : informatique pour les assistants. Statistiques et previsions : agregats seulement. "
     "Recherche : POST /v1/recherche avec le terme q dans le corps, sans confirmation. "
     "Tickets non sensibles uniquement avec tickets_lecture. Fiche materiel, detention et telechargement traces.",
+    "Journal d'audit et revues d'acces (lot 1f) : lectures seules, un droit dedie chacune. audit_lecture, "
+    "revues_retraits_lecture, revues_periode_lecture : informatique ; journal et periode en portee globale. Lire le journal "
+    "est trace ; il ne donne ni IP ni detail. Lignes d'une revue : POST /v1/revues/{revue_id}/lignes/recherche, terme q dans "
+    "le corps, sans confirmation. Decision de revue : jamais par API (attestation humaine).",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

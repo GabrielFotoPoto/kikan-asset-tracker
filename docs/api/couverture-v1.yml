@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 86
+seuil_a_couvrir: 76
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -550,7 +550,8 @@ routes:
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (révocation d'un jeton) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan). Action défensive (couper un accès machine), donc couverte, contrairement à la création d'un jeton qui est exclue."
   "GET /audit":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/audit"
+    note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f)."
   "GET /rgpd/etat":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
   "GET /rgpd/retention":
@@ -583,14 +584,16 @@ routes:
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (suppression définitive) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /revues":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues"
+    note: "Droit revues_lecture, perimetre du jeton ; sans compte createur ni cloturant (1f)."
   "POST /revues":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
   "GET /revues/{revue_id}":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues/{revue_id}"
+    note: "Droit revues_lecture ; 404 identique hors perimetre et inexistante (1f)."
   "POST /revues/{revue_id}/lignes/recherche":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Remplace GET /revues/{revue_id}/lignes?q= (terme de recherche dans le corps, plus dans l'URL ni les journaux d'accès). Une lecture : mêmes droits qu'un GET."
+    v1: "POST /v1/revues/{revue_id}/lignes/recherche"
+    note: "Terme de recherche dans le corps, plus dans l'URL ni les journaux d'accès. Une lecture sans confirmation : droit revues_lecture, tracée ; sans précision, commentaire ni compte du réviseur (1f)."
   "POST /revues/{revue_id}/decisions":
     exclusion:
       categorie: signature-humaine
@@ -601,26 +604,31 @@ routes:
   "GET /revues/{revue_id}/rapport":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
   "GET /revues/acces":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues/acces"
+    note: "Droit revues_acces_lecture, JSON seulement (exports a l'ecran), lecture tracee ; sans precision ni compte attributeur (1f)."
   "GET /revues/anomalies":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues/anomalies"
     note: "Les revues d'accès restent couvertes (anomalies, accès, liste, lancement et clôture avec confirmation 0c, rapport, retraits) pour qu'une IA puisse analyser et signaler les anomalies ; seule la décision de revue (POST /revues/{revue_id}/decisions) est exclue : elle reste une attestation humaine."
   # Periode de la revue periodique (#238, routers/revue_periode.py et GET /revues/periodique) : routes nouvelles, seuil monte de
   # 168 a 171 (meme regle que les postes en 0b-2), a couvrir en 1f avec la confirmation humaine prouvee de 0c.
   "GET /revues/periodique":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues/periodique"
+    note: "Droit revues_lecture (1f)."
   "GET /parametres/revue-acces":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/parametres/revue-acces"
+    note: "Droit revues_periode_lecture, informatique, portee globale ; historique sans compte (1f)."
   "PUT /parametres/revue-acces":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (allonger la période retarde la revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
   "GET /parametres/revue-acces/applications/{application_id}":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/parametres/revue-acces/applications/{application_id}"
+    note: "Droit revues_periode_lecture, informatique, portee globale (1f)."
   "PUT /parametres/revue-acces/applications/{application_id}":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (allonger la période d'une application retarde sa revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
   "GET /revues/retraits":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "GET /v1/revues/retraits"
+    note: "Droit revues_retraits_lecture, informatique, perimetre du jeton, lecture tracee ; sans commentaire (1f)."
   "POST /revues/retraits/confirmer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (retrait de droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."

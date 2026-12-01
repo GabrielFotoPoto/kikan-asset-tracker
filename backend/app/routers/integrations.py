@@ -24,11 +24,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, select
 
 from ..apitoken import DROITS, digest, new_token
-from ..confirmation_regles import ROLES_DELEGANTS, roles_de
+from ..confirmation_regles import ROLE_DROITS, ROLES_DELEGANTS, roles_de
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
-from ..lectures_regles import DROITS_COMMUNS
 from ..models import Account, ApiToken, ApiTokenScope, Entite
 
 router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(require_roles("informatique"))])
@@ -75,7 +74,7 @@ def _verifier_usage(usage: str, roles: list[str], mode_strict: bool, droits: lis
         raise HTTPException(422, "Un assistant exige au moins un rôle autorisé à lui confier une conversation")
     if not mode_strict:
         raise HTTPException(422, SOUPLE_INTERDIT)
-    if "lecture" in roles and not DROITS_COMMUNS.intersection(droits):
+    if "lecture" in roles and not ROLE_DROITS["lecture"].intersection(droits):
         raise HTTPException(422, "Le rôle lecture exige un droit de lecture complémentaire")
     return ",".join(sorted(set(roles)))
 
