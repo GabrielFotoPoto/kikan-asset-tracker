@@ -1065,7 +1065,7 @@ function JetonsApi({ setErr, setMsg }) {
     { cle: "perimetre", titre: "Périmètre", rendu: scope },
     { cle: "hebergement", titre: "Hébergement", rendu: (t) => (
       <div className="k-pile k-serre">
-        <span className="k-id">{libelleReseau(t)}</span>
+        <span className="k-id k-coupe-mots">{libelleReseau(t)}</span>
         {t.actif && <Bouton petit onClick={() => restreindreReseau(t)}>Restreindre…</Bouton>}
       </div>
     ) },
