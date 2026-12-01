@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 from . import arrivees
 from . import comptes_entites_regles as regles
 from .confirmation_regles import empreinte_etat
-from .models import Account, AccountScope, ApiDelegation, ApiToken, AuditLog, Entite, EntiteBase, Role
+from .models import Account, AccountScope, ApiDelegation, ApiToken, AuditLog, Entite, EntiteBase
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import auth as comptes_ui, entites as entites_ui, integrations as jetons_ui
@@ -155,10 +155,9 @@ def _revoquer(session, contenu, account, token, acteur, etat_attendu) -> dict:
 # Desactivation d'un compte (sans reactivation par l'API)
 
 def _compte_vise(session: Session, item: dict, delegant: Account | None, *, verrou: bool = False) -> Account:
-    if verrou:   # comptes informatique actifs verrouilles (ordre fixe) : le controle du dernier compte tient
-        session.exec(select(Account.id).where(Account.role == Role.informatique, Account.actif.is_(True))
-                     .order_by(Account.id).with_for_update()).all()
-    cible = session.get(Account, int(item.get("account_id") or 0))
+    account_id = int(item.get("account_id") or 0)
+    # Au clic, meme verrou et meme ordre que l'ecran Comptes : le controle du dernier compte informatique tient.
+    cible = comptes_ui.compte_verrouille(session, account_id) if verrou else session.get(Account, account_id)
     if cible is None:
         raise arrivees.Refus(404, "Compte introuvable")
     if getattr(cible.role, "value", cible.role) not in regles.ROLES_DESACTIVABLES:

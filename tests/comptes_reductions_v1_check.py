@@ -20,12 +20,14 @@ desactiver un compte, renommer ou (de)activer une entite. Pile de test isolee, d
 
 Matrice des droits, portee limitee, simulation sans effet, carte puis clic, concurrence sans trace orpheline, rejeu,
 autorevocation et autodesactivation refusees, dernier compte informatique protege, jeton revoque inutilisable aussitot,
-etat d'une entite sans effet sur la visibilite, routes exclues inatteignables.
+etat d'une entite sans effet sur la visibilite, routes exclues inatteignables, confirmations en attente d'un jeton
+revoque annulees, course ecran contre API sur le dernier compte informatique.
 """
 import json
 import os
 import secrets
 import sys
+import threading
 import urllib.error
 import urllib.request
 
@@ -303,6 +305,86 @@ def verifier_dernier_informatique(cibles):
     verifier("son propre compte : refuse avant tout (409)", refus_soi is not None and "propre compte" in refus_soi[1])
 
 
+def en_fond(methode, chemin, corps=None, **auth):
+    """Requete lancee dans un fil a part : son resultat se lit apres join()."""
+    resultat = {}
+
+    def lancer():
+        resultat["statut"], resultat["corps"] = appel(methode, chemin, corps, **auth)
+
+    fil = threading.Thread(target=lancer, daemon=True)
+    fil.start()
+    return fil, resultat
+
+
+def verifier_confirmations_du_jeton_revoque(cibles, cookies, profil_it, profil_second):
+    """Revoquer un jeton annule ses confirmations en attente : elles ne sont plus validables."""
+    statut, attente = appel("PATCH", f"/v1/entites/{cibles['b']}?dry_run=true", {"nom": MARQUEUR + " B attente"},
+                            **profil_second)
+    verifier("jeton revoque : une confirmation de ce jeton est en attente", statut == 200 and "confirmation" in attente)
+    _, simulation = appel("POST", f"/v1/jetons/{cibles['second']}/revoquer?dry_run=true", **profil_it)
+    statut, _, _ = valider(cookies["informatique"], simulation["confirmation"]["id"])
+    conf_id = attente["confirmation"]["id"]
+    statut_carte, carte = appel("GET", "/confirmations/" + conf_id, cookie=cookies["cible"])
+    verifier("jeton revoque : sa confirmation en attente est annulee (delegation terminee)", statut == 200
+             and statut_carte == 200 and carte.get("statut") == "annulee" and carte.get("motif") == "delegation_terminee")
+    statut_clic, _ = appel("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte.get("empreinte") or "0" * 64},
+                           cookie=cookies["cible"])
+    verifier(f"jeton revoque : sa confirmation annulee n'est plus validable (recu {statut_clic})", statut_clic != 200
+             and entite(cibles["b"]).nom != MARQUEUR + " B attente")
+
+
+def verifier_clic_attend_le_verrou(cibles, cookies, profil_it):
+    """Le clic /v1 prend le meme verrou que l'ecran : tant qu'une autre transaction le tient, la desactivation attend."""
+    _, simulation = appel("POST", f"/v1/comptes/{cibles['course_api']}/desactiver?dry_run=true", **profil_it)
+    conf_id = simulation["confirmation"]["id"]
+    _, carte = appel("GET", "/confirmations/" + conf_id, cookie=cookies["informatique"])
+    with Session(engine) as ecran:
+        comptes_ui.compte_verrouille(ecran, cibles["course_api"])
+        fil, resultat = en_fond("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte["empreinte"]},
+                                cookie=cookies["informatique"])
+        fil.join(3)
+        en_attente = fil.is_alive()
+        ecran.rollback()
+    fil.join(60)
+    verifier("clic /v1 : la desactivation attend le verrou des comptes informatique actifs", en_attente)
+    verifier(f"clic /v1 : verrou rendu, desactivation faite (recu {resultat.get('statut')})",
+             resultat.get("statut") == 200 and not compte_actif(cibles["course_api"]))
+
+
+def verifier_course_dernier_informatique(cibles, admin):
+    """Course signalee par l'auteur du lot : une transaction tient le verrou des comptes informatique actifs (celui du clic
+    /v1) et retire tous les autres comptes informatique ; pendant ce temps, l'ecran demande la desactivation de la cible.
+    L'ecran doit attendre le verrou, relire la situation et refuser le dernier compte (409). Sans ce verrou, il validait
+    son controle avant l'attente et laissait Kikan sans aucun compte informatique actif. Les comptes retires sont remis
+    en etat a la fin, meme en cas d'echec."""
+    course = cibles["course"]
+    retires = []
+    try:
+        with Session(engine) as autre_chemin:
+            comptes_ui.compte_verrouille(autre_chemin, course)
+            fil, resultat = en_fond("PUT", f"/auth/accounts/{course}", {"actif": False}, cookie=admin)
+            fil.join(3)
+            en_attente = fil.is_alive()
+            for compte_it in autre_chemin.exec(select(Account).where(
+                    Account.role == Role.informatique, Account.actif.is_(True), Account.id != course)).all():
+                retires.append(compte_it.id)
+                compte_it.actif = False
+                autre_chemin.add(compte_it)
+            autre_chemin.commit()
+        fil.join(60)
+        verifier("course ecran contre API : l'ecran attend le verrou des comptes informatique actifs", en_attente)
+        verifier(f"course ecran contre API : apres l'attente, dernier compte informatique refuse (409, recu "
+                 f"{resultat.get('statut')})", resultat.get("statut") == 409 and compte_actif(course))
+    finally:
+        with Session(engine) as session:
+            for account_id in retires:
+                compte_it = session.get(Account, account_id)
+                compte_it.actif = True
+                session.add(compte_it)
+            session.commit()
+
+
 def verifier_entite(cibles, cookie_it, profil_it, limite_outil, admin):
     debut = dernier_audit()
     statut, simulation = appel("PATCH", f"/v1/entites/{cibles['a']}?dry_run=true",
@@ -377,6 +459,10 @@ def main():
                     for nom in ("victime", "victime2", "victime_matrice")}
         cookies = {role: compte(admin, role, ids["a"]) for role in ("informatique", "rh", "lecture")}
         cookies["cible"] = compte(admin, "informatique", ids["a"], "_cible")
+        id_second, second = identifiants(admin, ids["a"], "second", DROITS, roles=("informatique",))
+        profil_second = {"jeton": second, "delegation": deleguer(cookies["cible"], id_second)}
+        for suffixe in ("_course", "_course_api"):
+            compte(admin, "informatique", ids["a"], suffixe)
         profils = {"outil": {"jeton": outil}}
         for role in ("informatique", "rh", "lecture"):
             profils[role] = {"jeton": assistant, "delegation": deleguer(cookies[role], id_assistant)}
@@ -384,15 +470,20 @@ def main():
             compte(admin, "informatique", ids["a"], "_limite"), id_limite)}}
         cibles = {**ids, "assistant": id_assistant, "secret_assistant": assistant, "rh": id_compte(nom_compte("rh")),
                   "informatique": id_compte(nom_compte("informatique")),
-                  "cible": id_compte(nom_compte("informatique", "_cible")),
+                  "cible": id_compte(nom_compte("informatique", "_cible")), "second": id_second,
+                  "course": id_compte(nom_compte("informatique", "_course")),
+                  "course_api": id_compte(nom_compte("informatique", "_course_api")),
                   **{nom: v[0] for nom, v in victimes.items()}}
         verifier_matrice(cibles, profils, limites)
         verifier_revocation(cibles, {nom: v[1] for nom, v in victimes.items()}, cookies["informatique"],
                             profils["informatique"], admin)
+        verifier_confirmations_du_jeton_revoque(cibles, cookies, profils["informatique"], profil_second)
         verifier_desactivation(cibles, cookies, profils["informatique"], admin)
         verifier_entite(cibles, cookies["informatique"], profils["informatique"], limite_outil, admin)
         verifier_exclues(profils["informatique"])
         verifier_audit(debut)
+        verifier_clic_attend_le_verrou(cibles, cookies, profils["informatique"])
+        verifier_course_dernier_informatique(cibles, admin)
     finally:
         nettoyage()
     print(f"ECHECS: {echecs}")

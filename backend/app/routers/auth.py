@@ -464,6 +464,15 @@ def refus_desactivation(session: Session, target: Account, acteur_id: int | None
     return None
 
 
+def compte_verrouille(session: Session, account_id: int) -> Account | None:
+    """Relit un compte apres avoir verrouille les comptes informatique actifs, toujours dans le meme ordre (identifiants
+    croissants, puis le compte vise). L'ecran et /v1 passent par ici : deux retraits simultanes ne peuvent pas emporter
+    chacun l'un des deux derniers comptes informatique (ou de secours, qui sont des comptes informatique actifs)."""
+    session.exec(select(Account.id).where(Account.role == Role.informatique, Account.actif == True)  # noqa: E712
+                 .order_by(Account.id).with_for_update()).all()
+    return session.get(Account, account_id, with_for_update=True, populate_existing=True)
+
+
 def desactiver_compte(target: Account) -> None:
     """Desactivation (ecran et /v1), sans validation : les sessions du compte sont revoquees, ses delegations terminees et
     leurs confirmations annulees a l'ecriture (confirmations._fin_automatique_des_delegations)."""
@@ -540,7 +549,7 @@ def update_account(
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
 ):
-    target = session.get(Account, account_id)
+    target = compte_verrouille(session, account_id)
     if not target:
         raise HTTPException(404, "Compte introuvable")
     if data.role is not None and (data.role == Role.demandeur or target.role == Role.demandeur) and data.role != target.role:
