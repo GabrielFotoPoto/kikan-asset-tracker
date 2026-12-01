@@ -38,6 +38,7 @@ const DROITS_LECTURES = [
   "audit_lecture", "revues_lecture", "revues_acces_lecture", "revues_retraits_lecture", "revues_periode_lecture",
   "revues_rapport_lecture", "rgpd_lecture",
   "exploitation_lecture", "emails_lecture",
+  "import_lecture", "connecteurs_lecture",
 ];
 
 const DROITS_SERVEUR = [

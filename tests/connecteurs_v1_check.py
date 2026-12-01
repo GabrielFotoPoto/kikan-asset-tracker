@@ -1,0 +1,278 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Controle HTTP des lectures /v1 de l'import et des connecteurs (lot 1g, partie 1), sur la pile de test isolee.
+
+Types de jeton et roles delegants, portee globale exigee, 404 neutre, minimisation (ni secret, ni adresse, ni compte, ni
+texte d'erreur), simulation d'annulation sans effet, aucune action, traces. Reglages fictifs (exemple.test), restaures a la
+fin. L'absence d'appel sortant est verifiee par les tests unitaires (backend/tests/test_connecteurs_regles.py) : ici, une
+adresse GLPI qui ne se resout pas ne ralentit ni ne change la lecture.
+"""
+import json
+import os
+import secrets
+import sys
+import time
+import urllib.error
+import urllib.request
+
+from sqlalchemy import delete, func
+from sqlmodel import Session, select
+
+from app import appsettings, ldap_auth, sso_policy
+from app.connecteurs_regles import DROITS
+from app.db import engine
+from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog, Entite, ImportLot,
+                        IntegrationRun)
+
+BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
+MARQUEUR = "ZZ1G" + secrets.token_hex(4).upper()
+SECRET_TEST = secrets.token_urlsafe(24)
+ABSENT = 2_147_483_647
+DOMAINE = MARQUEUR.lower() + ".exemple.test"
+COMPTE = "compte_" + MARQUEUR.lower()
+REGLAGES_FICTIFS = {
+    "glpi_url": "https://glpi." + DOMAINE,
+    ldap_auth.KEY_GROUPE_DN: f"CN={MARQUEUR},OU=Groupes,DC=exemple,DC=test",
+    sso_policy.KEYS["test"]: json.dumps({"par": COMPTE, "upn": "test@" + DOMAINE, "role": "informatique",
+                                         "ts": time.time(), "mfa": True}),
+}
+ROUTES = {
+    "/v1/import/lots": ("import_lecture", True),
+    "/v1/sso/etat": ("connecteurs_lecture", True),
+    "/v1/glpi/config": ("connecteurs_lecture", True),
+    "/v1/glpi/historique": ("connecteurs_lecture", True),
+    "/v1/ldap/etat": ("connecteurs_lecture", True),
+    "/v1/import/specs": ("import_lecture", False),
+}
+TRACES = {"api_imports_lus", "api_etat_sso_lu", "api_config_glpi_lue", "api_historique_glpi_lu", "api_etat_ldap_lu",
+          "api_import_annulation_simulee"}
+echecs = 0
+
+
+def verifier(libelle, condition):
+    global echecs
+    echecs += not condition
+    print(("PASS " if condition else "FAIL ") + libelle)
+
+
+def appel(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=None):
+    headers = {"Content-Type": "application/json"}
+    if cookie:
+        headers.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
+    if jeton:
+        headers["Authorization"] = "Bearer " + jeton
+    if delegation:
+        headers["X-Kikan-Delegation"] = delegation
+    data = json.dumps(corps).encode() if corps is not None else None
+    requete = urllib.request.Request(BASE + chemin, data=data, method=methode, headers=headers)
+    try:
+        reponse = urllib.request.urlopen(requete, timeout=60)
+    except urllib.error.HTTPError as erreur:
+        reponse = erreur
+    with reponse:
+        contenu = reponse.read()
+        if reponse.headers.get_content_type() == "application/json":
+            contenu = json.loads(contenu)
+        return reponse.status, contenu
+
+
+def connexion(nom, mot_de_passe):
+    statut, corps = appel("POST", "/auth/login", {"username": nom, "password": mot_de_passe})
+    assert statut == 200, f"Connexion de test refusee ({statut})"
+    return corps["access_token"]
+
+
+def identifiants(admin, entite_id, nom, droits, *, globale=False, usage="outil", roles=()):
+    corps = {"nom": MARQUEUR + " " + nom, "droits": sorted(droits), "usage": usage, "roles_delegants": list(roles), "jours": 1}
+    corps.update({"portee_globale": True} if globale else {"entites": [entite_id]})
+    statut, resultat = appel("POST", "/integrations/tokens", corps, cookie=admin)
+    assert statut == 201, f"Creation du jeton de test refusee ({statut})"
+    return resultat["id"], resultat["jeton"]
+
+
+def delegation(role, token_id, admin, entite_id, suffixe=""):
+    nom = "test_" + MARQUEUR.lower() + "_" + role + suffixe
+    compte = {"username": nom, "password": SECRET_TEST, "role": role}
+    if role != "informatique":
+        compte["entites"] = [entite_id]
+    statut, _ = appel("POST", "/auth/accounts", compte, cookie=admin)
+    assert statut == 201, f"Compte {role} refuse ({statut})"
+    statut, corps = appel("POST", "/delegations", {"token_id": token_id}, cookie=connexion(nom, SECRET_TEST))
+    assert statut == 201, f"Delegation {role} refusee ({statut})"
+    return corps["delegation"]
+
+
+def donnees(session):
+    entite = Entite(code=MARQUEUR + "A", nom=MARQUEUR + "A")
+    lot = ImportLot(kind="applications", cree_par=COMPTE, nb_creees=0, elements={"ids": {}}, statut="actif")
+    passage = IntegrationRun(systeme="glpi", sens="import", lance_par=COMPTE, resume=json.dumps({"actif_cree": 2}),
+                             erreurs="echec fictif pour test@" + DOMAINE)
+    session.add_all([entite, lot, passage])
+    session.commit()
+    return {"entite": entite.id, "lot": lot.id, "passage": passage.id}
+
+
+def nettoyage(anciens):
+    with Session(engine) as session:
+        tokens = select(ApiToken.id).where(ApiToken.nom.startswith(MARQUEUR))
+        comptes = select(Account.id).where(Account.username.startswith("test_" + MARQUEUR.lower() + "_"))
+        for requete in (
+            delete(ApiDelegation).where(ApiDelegation.token_id.in_(tokens)),
+            delete(ApiTokenScope).where(ApiTokenScope.token_id.in_(tokens)),
+            delete(ApiToken).where(ApiToken.id.in_(tokens)),
+            delete(AccountScope).where(AccountScope.account_id.in_(comptes)),
+            delete(Account).where(Account.id.in_(comptes)),
+            delete(ImportLot).where(ImportLot.cree_par == COMPTE),
+            delete(IntegrationRun).where(IntegrationRun.lance_par == COMPTE),
+            delete(Entite).where(Entite.code.startswith(MARQUEUR)),
+        ):
+            session.execute(requete)
+        for cle, valeur in anciens.items():
+            appsettings.put(session, cle, valeur)
+        session.commit()
+
+
+def secrets_de_l_environnement():
+    """Valeurs des variables sensibles du conteneur, jamais affichees : seulement comparees aux reponses."""
+    noms = [n for n in os.environ if any(m in n for m in ("PASSWORD", "SECRET", "TOKEN", "KEY", "TENANT", "CLIENT_ID"))]
+    return [os.environ[n] for n in noms if len(os.environ[n]) >= 8]
+
+
+def verifier_matrice(ids, profils):
+    routes = {**ROUTES, f"/v1/import/lots/{ids['lot']}/annulation": ("import_lecture", True)}
+    accordes = {"global": True, "informatique": True}
+    resultats = {}
+    for nom, authentification in profils.items():
+        for chemin, (_, globale) in routes.items():
+            statut, corps = appel("GET", chemin, **authentification)
+            autorise = nom in accordes or (nom == "outil" and not globale)
+            attendu = 200 if autorise else 403
+            verifier(f"{nom} GET {chemin} -> {attendu} (recu {statut})", statut == attendu)
+            resultats[nom, chemin] = corps
+    return resultats
+
+
+def verifier_minimisation(ids, r):
+    reponses = {chemin: r["global", chemin] for chemin in ROUTES}
+    reponses["annulation"] = r["global", f"/v1/import/lots/{ids['lot']}/annulation"]
+    texte = json.dumps(reponses)
+    verifier("aucune adresse, aucun compte ni DN fictifs dans les reponses",
+             DOMAINE not in texte and COMPTE not in texte and MARQUEUR not in texte)
+    secrets_env = secrets_de_l_environnement()
+    verifier(f"aucune valeur secrete de l'environnement dans les reponses ({len(secrets_env)} comparees)",
+             not any(valeur in texte for valeur in secrets_env))
+    lot = next(x for x in reponses["/v1/import/lots"] if x["id"] == ids["lot"])
+    verifier("import sans compte importateur ni annulateur", not {"cree_par", "annule_par"} & lot.keys())
+    passage = next(x for x in reponses["/v1/glpi/historique"] if x["id"] == ids["passage"])
+    verifier("synchronisation GLPI : erreur signalee sans texte ni compte", passage["erreur"] is True
+             and passage["resume"] == {"actif_cree": 2} and not {"lance_par", "erreurs"} & passage.keys())
+    glpi = reponses["/v1/glpi/config"]
+    verifier("GLPI sans adresse du serveur ni verification de l'adresse", "url" not in glpi["config"]
+             and "probleme_url" not in glpi and isinstance(glpi["configure"], bool))
+    ldap = reponses["/v1/ldap/etat"]
+    verifier("LDAP sans serveurs, base, DN ni chemin ; groupe seulement signale", ldap["reglages"]["groupe_defini"] is True
+             and not {"hosts", "base_dn", "bind_dn", "ca_bundle", "groupe_dn"} & (ldap.keys() | ldap["reglages"].keys()))
+    sso = reponses["/v1/sso/etat"]
+    verifier("Microsoft 365 sans tenant, client ni adresses ; dernier test sans compte",
+             not {"tenant", "client_id", "public_url", "redirect_uri", "autorite", "blocages"} & sso.keys()
+             and sso["dernier_test"]["recent"] is True and not {"par", "upn"} & sso["dernier_test"].keys())
+    specs = reponses["/v1/import/specs"]
+    verifier("description des imports avec colonnes et exemples", len(specs) >= 5 and all(s["colonnes"] for s in specs))
+    plan = reponses["annulation"]
+    verifier("simulation d'annulation : comptes et motifs", plan["statut"] == "actif" and isinstance(plan["bloquants"], list))
+
+
+def verifier_refus_et_absence_d_effet(ids, globale):
+    hors = appel("GET", f"/v1/import/lots/{ABSENT}/annulation", **globale)
+    verifier("import inconnu : 404", hors[0] == 404)
+    verifier("identifiant d'import invalide : 422", appel("GET", "/v1/import/lots/0/annulation", **globale)[0] == 422)
+    verifier("limite hors bornes : 422", appel("GET", "/v1/import/lots?limit=500", **globale)[0] == 422)
+    with Session(engine) as session:
+        lot = session.get(ImportLot, ids["lot"])
+        verifier("la simulation d'annulation ne change rien", lot is not None and lot.statut == "actif" and lot.annule_le is None)
+    debut = time.monotonic()
+    statut, _ = appel("GET", "/v1/glpi/config", **globale)
+    verifier("lecture GLPI immediate malgre une adresse qui ne se resout pas (aucune resolution)",
+             statut == 200 and time.monotonic() - debut < 3)
+    for methode, chemin in (("PUT", "/v1/glpi/config"), ("POST", "/v1/glpi/tester"), ("POST", "/v1/glpi/import/apercu"),
+                            ("PUT", "/v1/ldap/etat"), ("POST", "/v1/ldap/test"), ("POST", "/v1/import/applications"),
+                            ("POST", f"/v1/import/lots/{ids['lot']}/annuler"), ("POST", "/v1/sso/activer")):
+        statut, _ = appel(methode, chemin, {}, **globale)
+        verifier(f"aucune action ni ecriture par ce lot : {methode} {chemin} -> {statut}", statut in (404, 405))
+
+
+def verifier_portee_limitee(admin, ids):
+    id_limite, limite = identifiants(admin, ids["entite"], "limite", DROITS, usage="assistant", roles=("informatique",))
+    profil = {"jeton": limite, "delegation": delegation("informatique", id_limite, admin, ids["entite"], "_limite")}
+    for chemin, (_, globale) in ROUTES.items():
+        statut, _ = appel("GET", chemin, **profil)
+        attendu = 403 if globale else 200
+        verifier(f"assistant informatique a portee limitee : GET {chemin} -> {attendu} (recu {statut})", statut == attendu)
+
+
+def verifier_audit(debut, ids):
+    with Session(engine) as session:
+        lignes = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor.startswith(f"api:{MARQUEUR}"))).all()
+    globale = [ligne for ligne in lignes if ligne.actor == f"api:{MARQUEUR} global"]
+    verifier("chaque lecture tracee avec des identifiants techniques", TRACES <= {ligne.action for ligne in globale}
+             and all(not ligne.detail for ligne in globale if ligne.action in TRACES)
+             and any(ligne.target == f"lot/{ids['lot']}" for ligne in globale if ligne.action == "api_import_annulation_simulee"))
+    lectures = [ligne for ligne in lignes if ligne.action in TRACES]
+    verifier("aucune adresse ni compte fictif dans les traces", lectures and all(
+        DOMAINE not in (ligne.detail or "") + (ligne.target or "") and COMPTE not in (ligne.detail or "") for ligne in lectures))
+    verifier("trace d'un assistant avec le compte delegant et la delegation", any(
+        (ligne.detail or "").startswith("pour test_" + MARQUEUR.lower() + "_informatique, delegation ") for ligne in lectures))
+    verifier("aucune lecture refusee tracee comme lue", not any(
+        (ligne.detail or "").startswith(f"pour test_{MARQUEUR.lower()}_{role},") for ligne in lectures for role in ("rh", "lecture")))
+
+
+def main():
+    anciens = {}
+    try:
+        with Session(engine) as session:
+            debut = session.exec(select(func.coalesce(func.max(AuditLog.id), 0))).one()
+            anciens = {cle: appsettings.get(session, cle) for cle in REGLAGES_FICTIFS}
+            for cle, valeur in REGLAGES_FICTIFS.items():
+                appsettings.put(session, cle, valeur)
+            session.commit()
+            ids = donnees(session)
+        admin = connexion(os.environ.get("TEST_ADMIN_USER", "admin"), os.environ["TEST_ADMIN_PASSWORD"])
+        _, outil = identifiants(admin, ids["entite"], "outil", DROITS)
+        _, globale = identifiants(admin, ids["entite"], "global", DROITS, globale=True)
+        _, ancien = identifiants(admin, ids["entite"], "ancien", {"referentiels_lecture", "audit_lecture"}, globale=True)
+        roles = ("informatique", "rh", "lecture")
+        # Le role lecture exige un droit qu'il peut deleguer : revues_lecture, sans effet sur ces routes.
+        id_assistant, assistant = identifiants(admin, ids["entite"], "assistant", DROITS | {"revues_lecture"}, globale=True,
+                                               usage="assistant", roles=roles)
+        profils = {"outil": {"jeton": outil}, "global": {"jeton": globale}, "ancien": {"jeton": ancien}}
+        for role in roles:
+            profils[role] = {"jeton": assistant, "delegation": delegation(role, id_assistant, admin, ids["entite"])}
+        resultats = verifier_matrice(ids, profils)
+        if not echecs:
+            verifier_minimisation(ids, resultats)
+        verifier_refus_et_absence_d_effet(ids, profils["global"])
+        verifier_portee_limitee(admin, ids)
+        verifier_audit(debut, ids)
+    finally:
+        nettoyage(anciens)
+    print(f"ECHECS: {echecs}")
+    return int(bool(echecs))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

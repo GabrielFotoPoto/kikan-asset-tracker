@@ -79,6 +79,8 @@ export const DROITS_API = [
   ["rgpd_lecture", "Lire la conservation RGPD, l'état et l'aperçu de la purge (comptes seulement, informatique, portée globale)"],
   ["exploitation_lecture", "Lire l'état du certificat, du stockage, des sauvegardes et la version (informatique, portée globale)"],
   ["emails_lecture", "Lire les réglages des e-mails et l'aperçu des rappels, sans adresses (informatique, portée globale)"],
+  ["import_lecture", "Lire la description des imports, les derniers imports et simuler leur annulation (informatique)"],
+  ["connecteurs_lecture", "Lire l'état de GLPI, de l'annuaire LDAP et de la connexion Microsoft 365, sans secret ni adresse (informatique, portée globale)"],
   ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
