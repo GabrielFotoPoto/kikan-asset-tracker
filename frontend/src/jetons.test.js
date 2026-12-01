@@ -36,6 +36,7 @@ const DROITS_LECTURES = [
   "compteurs_tickets_lecture", "stats_parc_lecture", "stats_tickets_lecture", "previsions_lecture",
   "detentions_lecture", "recherche_lecture",
   "audit_lecture", "revues_lecture", "revues_acces_lecture", "revues_retraits_lecture", "revues_periode_lecture",
+  "revues_rapport_lecture", "rgpd_lecture",
 ];
 
 const DROITS_SERVEUR = [

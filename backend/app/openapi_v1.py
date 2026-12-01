@@ -165,6 +165,9 @@ REGLES_LLM = (
     "revues_retraits_lecture, revues_periode_lecture : informatique ; journal et periode en portee globale. Lire le journal "
     "est trace ; il ne donne ni IP ni detail. Lignes d'une revue : POST /v1/revues/{revue_id}/lignes/recherche, terme q dans "
     "le corps, sans confirmation. Decision de revue : jamais par API (attestation humaine).",
+    "Rapport de revue et RGPD (lot 1f) : revues_rapport_lecture et rgpd_lecture, informatique ; RGPD en portee globale. "
+    "Rapport : JSON verifie contre l'empreinte du PDF scelle, lignes par matricule. purge-preview ne purge rien et ne donne "
+    "que des comptes. Toutes ces lectures sont tracees ; aucune ecriture RGPD par API pour l'instant.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

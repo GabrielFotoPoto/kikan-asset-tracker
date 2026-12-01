@@ -75,6 +75,8 @@ export const DROITS_API = [
   ["revues_acces_lecture", "Lire le rapport des accès et les anomalies (noms des salariés, lecture tracée)"],
   ["revues_retraits_lecture", "Lire les retraits d'accès à faire (informatique, lecture tracée)"],
   ["revues_periode_lecture", "Lire le réglage de la période de revue (informatique, portée globale)"],
+  ["revues_rapport_lecture", "Lire le rapport d'une revue clôturée, vérifié contre son empreinte (informatique, lecture tracée)"],
+  ["rgpd_lecture", "Lire la conservation RGPD, l'état et l'aperçu de la purge (comptes seulement, informatique, portée globale)"],
   ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",

@@ -69,7 +69,8 @@ class IdsRequest(BaseModel):
     ids: list[int] | None = None
 
 
-def _reglages(session: Session) -> dict:
+def reglages(session: Session) -> dict:
+    """Durees de conservation : ecran RGPD et /v1."""
     return {
         "mois": purge.retention_mois(session),
         "delai_grace_jours": purge.delai_grace(session),
@@ -82,13 +83,13 @@ def _reglages(session: Session) -> dict:
 
 @router.get("/retention")
 def get_retention(session: Session = Depends(get_session)):
-    return _reglages(session)
+    return reglages(session)
 
 
 @router.put("/retention")
 def set_retention(data: RetentionSetting, session: Session = Depends(get_session),
                   admin: Account = Depends(require_roles("informatique"))):
-    before = _reglages(session)
+    before = reglages(session)
     eff_clos = data.retention_tickets_clos_mois if data.retention_tickets_clos_mois is not None else before["retention_tickets_clos_mois"]
     eff_stats = data.retention_stats_tickets_mois if data.retention_stats_tickets_mois is not None else before["retention_stats_tickets_mois"]
     if eff_stats < eff_clos:
@@ -108,7 +109,7 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
     if data.retention_audit_mois is not None:
         appsettings.put(session, purge.AUDIT_RETENTION_KEY, str(data.retention_audit_mois))
     session.commit()
-    after = _reglages(session)
+    after = reglages(session)
     if after != before:
         audit(admin.username, "rgpd_retention",
               detail=(
@@ -122,13 +123,23 @@ def set_retention(data: RetentionSetting, session: Session = Depends(get_session
     return after
 
 
+def etat_purge(session: Session) -> dict:
+    """Reglages et compteurs de la purge : ecran RGPD et /v1."""
+    return {**reglages(session), **purge.etat(session)}
+
+
 @router.get("/etat")
 def etat(session: Session = Depends(get_session)):
-    return {**_reglages(session), **purge.etat(session)}
+    return etat_purge(session)
 
 
 @router.get("/purge-preview")
 def purge_preview(session: Session = Depends(get_session)):
+    return apercu_purge(session)
+
+
+def apercu_purge(session: Session) -> dict:
+    """Previsualisation de la purge, sans aucune ecriture : ecran RGPD et /v1 (qui n'en garde que les comptes)."""
     retention = purge.retention_mois(session)
     retention_tkt = tickets_svc.retention_tickets_clos_mois(session)
     retention_stats = tickets_svc.retention_stats_tickets_mois(session)
@@ -204,6 +215,11 @@ def run_purge_audit(session: Session = Depends(get_session),
 
 @router.get("/documents")
 def documents(session: Session = Depends(get_session)):
+    return lister_documents(session)
+
+
+def lister_documents(session: Session) -> dict:
+    """Documents des salaries purges a supprimer ou en quarantaine : ecran RGPD et /v1."""
     today = date.today()
     rows = session.exec(select(PurgeDocument).order_by(PurgeDocument.echeance, PurgeDocument.id)).all()
     return {

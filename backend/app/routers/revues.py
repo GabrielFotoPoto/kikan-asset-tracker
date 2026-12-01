@@ -242,9 +242,8 @@ def post_cloturer(revue_id: int, session: Session = Depends(get_session), accoun
     return revue_acces.cloturer(session, account, _revue(session, revue_id))
 
 
-@router.get("/{revue_id}/rapport", dependencies=[Depends(require_roles("informatique"))])
-def get_rapport(revue_id: int, session: Session = Depends(get_session)):
-    r = _revue(session, revue_id)
+def rapport_verifie(r: RevueAcces) -> bytes:
+    """PDF scelle de la revue, relu et compare a son empreinte (ecran et /v1) : 404 avant cloture, 503 stockage, 409 altere."""
     if not r.rapport_ref:
         raise HTTPException(404, "Le rapport n'existe qu'une fois la revue clôturée")
     try:
@@ -253,4 +252,11 @@ def get_rapport(revue_id: int, session: Session = Depends(get_session)):
         raise HTTPException(503, f"Rapport momentanément indisponible : {exc}") from exc
     if filestore.sha256_hex(data) != r.rapport_empreinte:
         raise HTTPException(409, "Le rapport stocké ne correspond plus à son empreinte : document altéré")
+    return data
+
+
+@router.get("/{revue_id}/rapport", dependencies=[Depends(require_roles("informatique"))])
+def get_rapport(revue_id: int, session: Session = Depends(get_session)):
+    r = _revue(session, revue_id)
+    data = rapport_verifie(r)
     return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="revue-acces-{r.id}.pdf"'})

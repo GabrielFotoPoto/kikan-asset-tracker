@@ -52,7 +52,7 @@ from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, A
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
-from . import audit_log, revue_periode as revue_periode_ui, revues as revues_ui
+from . import audit_log, revue_periode as revue_periode_ui, revues as revues_ui, rgpd as rgpd_ui
 from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -60,7 +60,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.18.0"
+API_V1_VERSION = "1.19.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -3911,3 +3911,81 @@ def reglage_revue_application_v1(application_id: int = Path(ge=1, le=2_147_483_6
     auth.need("revues_periode_lecture")
     _exiger_portee_globale(auth)
     return revue_periode_ui.vue_application(session, application_id)
+
+
+# --- Rapport de revue et lectures RGPD (lot 1f, partie 2) ---
+# Memes fonctions que l'ecran (routers/revues.py, routers/rgpd.py), puis minimisation (audit_revues_regles). Toutes tracees,
+# avec des identifiants techniques seulement. Aucune ecriture : la previsualisation de purge ne fait que compter.
+LimiteLecture = Annotated[int, Query(ge=1, le=1000)]
+DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
+
+
+@router.get("/revues/{revue_id}/rapport", response_model=revues_api.RapportRevueOut,
+            summary="Lire le rapport d'une revue cloturee, verifie contre l'empreinte du PDF scelle, et tracer la lecture",
+            description=("Informatique. Lignes du perimetre, paginees, designees par matricule comme le PDF, sans nom, "
+                         "commentaire ni compte du reviseur. Le PDF scelle reste a l'ecran. 404 avant la cloture."),
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
+                                409: "Le rapport stocke ne correspond plus a son empreinte (document altere)"}),
+            openapi_extra=_droit("revues_rapport_lecture"))
+def rapport_revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), limit: LimiteLecture = 200,
+                     offset: DecalageLecture = 0, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("revues_rapport_lecture")
+    r, _ = revues_ui.revue_visible(session, auth.scope, revue_id)
+    revues_ui.rapport_verifie(r)
+    total, lignes = revues_ui.chercher_lignes(session, auth.scope, revue_id,
+                                              revues_ui.RechercheLignesIn(limit=limit, offset=offset))
+    _auditer_lecture(auth, "api_revue_rapport_lu", f"revues/{revue_id}")
+    return {"id": r.id, "titre": r.titre, "cloture_le": r.cloture_le, "empreinte": r.rapport_empreinte,
+            "integrite": "verifiee", "total": total,
+            "lignes": [revues_regles.ligne_rapport(ligne) for ligne, _ in lignes]}
+
+
+@router.get("/rgpd/retention", response_model=revues_api.ConservationOut,
+            summary="Lire les durees de conservation RGPD (portee globale)",
+            description="Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+def rgpd_retention_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("rgpd_lecture")
+    _exiger_portee_globale(auth)
+    _auditer_lecture(auth, "api_rgpd_retention_lue")
+    return rgpd_ui.reglages(session)
+
+
+@router.get("/rgpd/etat", response_model=revues_api.EtatRgpdOut,
+            summary="Lire l'etat de la purge RGPD : reglages et compteurs (portee globale)",
+            description="Informatique. Comptes seulement, aucune donnee nominative.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+def rgpd_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("rgpd_lecture")
+    _exiger_portee_globale(auth)
+    _auditer_lecture(auth, "api_rgpd_etat_lu")
+    return rgpd_ui.etat_purge(session)
+
+
+@router.get("/rgpd/purge-preview", response_model=revues_api.ApercuPurgeOut,
+            summary="Previsualiser la purge RGPD sans rien purger : reglages et comptes par categorie (portee globale)",
+            description=("Informatique. Lecture pure, sans aucun effet. Comptes de salaries, de tickets clos, de tickets "
+                         "statistiques et d'entrees du journal a purger ; jamais de nom, matricule ni reference."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+def rgpd_apercu_purge_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("rgpd_lecture")
+    _exiger_portee_globale(auth)
+    _auditer_lecture(auth, "api_rgpd_apercu_purge_lu")
+    return revues_regles.apercu_purge(rgpd_ui.apercu_purge(session))
+
+
+@router.get("/rgpd/documents", response_model=revues_api.DocumentsPurgeOut,
+            summary="Lister les documents de salaries purges en attente de suppression (portee globale)",
+            description=("Informatique. Statut, moteur, echeance et empreinte, pagines ; sans la reference de stockage, dont le "
+                         "nom de fichier contient le nom du salarie (elle reste a l'ecran RGPD)."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("rgpd_lecture"))
+def rgpd_documents_v1(limit: LimiteLecture = 200, offset: DecalageLecture = 0, auth: ApiAuth = Depends(api_auth),
+                      session: Session = Depends(get_session)):
+    auth.need("rgpd_lecture")
+    _exiger_portee_globale(auth)
+    vue = rgpd_ui.lister_documents(session)
+    _auditer_lecture(auth, "api_rgpd_documents_lus")
+    page = vue["documents"][offset:offset + limit]
+    return {"aujourdhui": vue["aujourdhui"], "total": len(vue["documents"]),
+            "documents": [revues_regles.document(doc) for doc in page]}
