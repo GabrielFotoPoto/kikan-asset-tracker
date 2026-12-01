@@ -226,7 +226,30 @@ export function formulairePourUsage(form, usage) {
 
 // Bouton "Creer le jeton" : au moins un droit utilisable et, pour un assistant, au moins un role delegant.
 export const creationPossible = (form) => droitsUtilisables(form.droits, form.usage).length > 0
-  && (form.usage !== "assistant" || form.roles.length > 0);
+  && (form.usage !== "assistant" || form.roles.length > 0)
+  && (form.hebergement !== "local" || adressesDepuisTexte(form.ips).length > 0);
+
+// Hebergement d'un jeton (lot 1e) : "externe" par defaut ; "local" = brique d'IA de l'organisation, liee a des adresses.
+// Le serveur reste seul juge (format, taille des reseaux, sens unique de la modification).
+export const HEBERGEMENTS = {
+  local: { titre: "Local", aide: "serveur d'IA de l'organisation : le jeton ne fonctionne que depuis les adresses indiquées" },
+  externe: { titre: "Externe", aide: "outil ou service hors de l'organisation ; adresses facultatives (refusé hors liste si elles sont indiquées)" },
+};
+export const AIDE_ADRESSES = "Adresses IP ou réseaux autorisés, séparés par des virgules ou des espaces (ex. 10.0.0.12, "
+  + "10.0.0.0/28, fd00::12). Obligatoire pour un jeton local. Une fois enregistrés, l'hébergement et les adresses ne peuvent "
+  + "qu'être restreints : pour élargir, créez un nouveau jeton.";
+
+export const adressesDepuisTexte = (texte) => String(texte || "").split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+
+export const libelleReseau = (t) => (t.ips_autorisees?.length
+  ? `${t.hebergement} : ${t.ips_autorisees.join(", ")}` : `${t.hebergement}, toute adresse`);
+
+export const confirmationReseau = (nom) => ({
+  title: `Restreindre l'accès réseau du jeton « ${nom} » ?`,
+  message: "Le jeton sera refusé depuis toute autre adresse, dès maintenant. Ce changement ne se défait pas : pour élargir "
+    + "à nouveau, il faudra créer un nouveau jeton.",
+  confirmLabel: "Restreindre",
+});
 
 export const CONVERSION_SANS_DROIT = "Ce jeton n'aurait plus aucun droit utilisable par un assistant (l'écriture des tickets "
   + "lui est impossible) : créez plutôt un nouveau jeton assistant.";

@@ -72,6 +72,24 @@ def _motif_erreur(exc: Exception) -> str:
     return _GENERIC_STORAGE_ERROR
 
 
+def _cause_systeme(exc: OSError) -> str:
+    """Cause d'une erreur systeme sans chemin de fichier : libelle standard du code errno (os.strerror, jamais le texte
+    porte par l'exception), sinon le seul type d'erreur."""
+    if isinstance(exc.errno, int):
+        return os.strerror(exc.errno)
+    return type(exc).__name__
+
+
+def _motif_audit(exc: Exception) -> str:
+    """Cause d'un echec pour le journal d'audit, sans chemin ni adresse et sans rien journaliser (l'appelant le fait) :
+    message d'une StorageError, type et libelle standard d'une erreur systeme, sinon le seul type."""
+    if isinstance(exc, StorageError):
+        return str(exc)
+    if isinstance(exc, OSError) and isinstance(exc.errno, int):
+        return f"{type(exc).__name__} : {_cause_systeme(exc)}"
+    return type(exc).__name__
+
+
 def safe_key(key: str) -> str:
     """Cle relative sure : pas de '..', pas de chemin absolu, caracteres restreints."""
     if not _KEY_RE.match(key or "") or any(part in (".", "..") for part in key.split("/")):
@@ -103,18 +121,21 @@ class LocalBackend:
 
     def write(self, key: str, data: bytes, meta: dict | None = None) -> str | None:
         path = self._path(key)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{uuid.uuid4().hex}.tmp"
         try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(tmp, "wb") as f:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, path)
         except OSError as exc:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            raise StorageError(f"Écriture locale impossible : {exc.strerror or exc}") from exc
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError as nettoyage:
+                log.warning("stockage local : fichier temporaire non supprime (%s)", type(nettoyage).__name__)
+            raise StorageError(f"Écriture locale impossible : {_cause_systeme(exc)}") from exc
 
     def read(self, key: str) -> bytes:
         try:
@@ -123,7 +144,7 @@ class LocalBackend:
         except FileNotFoundError as exc:
             raise StorageError("Document introuvable") from exc
         except OSError as exc:
-            raise StorageError(f"Lecture locale impossible : {exc.strerror or exc}") from exc
+            raise StorageError(f"Lecture locale impossible : {_cause_systeme(exc)}") from exc
 
     def delete(self, key: str) -> None:
         try:
@@ -131,7 +152,7 @@ class LocalBackend:
         except FileNotFoundError:
             pass
         except OSError as exc:
-            raise StorageError(f"Suppression locale impossible : {exc.strerror or exc}") from exc
+            raise StorageError(f"Suppression locale impossible : {_cause_systeme(exc)}") from exc
 
     def _dossier_sans_lien(self, prefix: str) -> str | None:
         """Chemin du sous-dossier `prefix`, ou None s'il n'existe pas ou s'il passe par un lien symbolique.
@@ -549,7 +570,7 @@ def store_attachment(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         log.error("Depot PJ sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {exc}"[:500])
+        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)
     return make_reference(target, stored)
@@ -652,7 +673,7 @@ def store_document(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         log.error("Depot sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "depot_differe", target=key, detail=f"{target}: {exc}"[:500])
+        audit("systeme", "depot_differe", target=key, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)  # tampon purge uniquement apres depot verifie
     return make_reference(target, stored)
