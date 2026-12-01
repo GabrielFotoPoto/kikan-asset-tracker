@@ -50,6 +50,7 @@ from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
 from .. import exploitation_actions, exploitation_actions_regles as actions_regles
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
+from .. import comptes_entites_actions, comptes_entites_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -61,6 +62,7 @@ from . import audit_log, glpi_admin as glpi_ui, revue_periode as revue_periode_u
 from . import (apropos as apropos_ui, backup_admin as backup_ui, mail_admin as mail_ui, parametres as parametres_ui,
                storage_admin as storage_ui)
 from . import glpi_admin as glpi_ui, import_data as import_ui, ldap_admin as ldap_ui
+from . import auth as comptes_ui, entites as entites_ui, integrations as jetons_ui
 from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -4649,3 +4651,139 @@ def allonger_conservation_v1(request: Request, data: ConservationIn, dry_run: bo
     auth.need("rgpd_action")
     return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.RGPD_CONSERVATION,
                                 data.model_dump(exclude_none=True), dry_run)
+
+
+# --- Comptes, jetons et entites (lot 1e, partie 1) ---
+# Memes fonctions que les ecrans Comptes, Integrations et Entites, puis listes blanches (comptes_entites_regles) : ni
+# identifiant de connexion, nom, e-mail, MFA, hash ni derniere connexion d'un compte ; ni secret, prefixe ni empreinte d'un
+# jeton. Comptes et jetons : portee globale (ecrans de l'informatique, non filtres). Entites : perimetre du jeton. Lectures
+# tracees. Seule ecriture : creer une entite, sous confirmation prouvee. Aucune route ne cree un jeton ni ne change des
+# droits, un role, une portee ou un compte (restent a l'ecran).
+ECRITURE_ENTITES = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+
+
+class CompteOut(BaseModel):
+    id: int = Field(description="Identifiant technique du compte (ni identifiant de connexion, ni nom, ni e-mail)")
+    role: str
+    actif: bool
+    portee_globale: bool
+    entites: list[int] = Field(description="Entites de la portee (identifiants) ; vide pour une portee globale")
+
+
+class JetonOut(BaseModel):
+    id: int
+    nom: str = Field(description="Libelle donne a la creation")
+    usage: Literal["outil", "assistant"]
+    mode_strict: bool
+    droits: list[str]
+    expire_le: date
+    revoque: bool = Field(description="Desactive a l'ecran Integrations (une echeance passee se lit dans expire_le)")
+    cree_le: datetime
+    cree_par_account_id: int | None = Field(description="Identifiant technique du compte createur (null pour un ancien jeton)")
+
+
+class EntiteOut(BaseModel):
+    id: int
+    code: str
+    nom: str
+    code_parent: str | None
+    actif: bool
+
+
+class EntiteCreationIn(BaseModel):
+    """Entite a creer ; les memes controles que l'ecran s'appliquent (code libre, parente existante et sans boucle)."""
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=1, max_length=50)
+    nom: str = Field(min_length=1, max_length=200)
+    code_parent: str | None = Field(default=None, max_length=50)
+    actif: bool = True
+
+
+class EcritureEntiteOut(BaseModel):
+    simulation: bool
+    resultat: str = Field(description="cree : une confirmation est ouverte")
+    operation: str
+    apercu: dict[str, str | bool | None] = Field(description="Contenu de la carte")
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.get("/comptes", response_model=list[CompteOut],
+            summary="Lister les comptes, minimises (portee globale)",
+            description=("Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, "
+                         "e-mail, MFA, mot de passe ni derniere connexion. Creer ou modifier un compte reste a l'ecran."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("comptes_lecture"))
+def comptes_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("comptes_lecture")
+    _exiger_portee_globale(auth)
+    comptes = [comptes_entites_regles.compte(c.model_dump()) for c in comptes_ui.lister_comptes(session)]
+    _auditer_lecture(auth, "api_comptes_lus")
+    return sorted(comptes, key=lambda c: c["id"])
+
+
+@router.get("/jetons", response_model=list[JetonOut],
+            summary="Lister les jetons d'API, metadonnees seulement (portee globale)",
+            description=("Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. "
+                         "Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("jetons_lecture"))
+def jetons_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("jetons_lecture")
+    _exiger_portee_globale(auth)
+    jetons = [comptes_entites_regles.jeton(vue) for vue in jetons_ui.lister_jetons(session)]
+    _auditer_lecture(auth, "api_jetons_lus")
+    return jetons
+
+
+@router.get("/entites", response_model=list[EntiteOut],
+            summary="Lister les entites du perimetre du jeton",
+            description="Informatique. Entites que le perimetre du jeton (et de la personne qui delegue) laisse voir.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("entites_lecture"))
+def entites_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("entites_lecture")
+    entites = comptes_entites_regles.entites_triees(entites_ui.lister_entites(session, auth.scope))
+    _auditer_lecture(auth, "api_entites_lues")
+    return entites
+
+
+@router.get("/entites/{entite_id}", response_model=EntiteOut,
+            summary="Lire une entite du perimetre du jeton",
+            description="Informatique. 404 identique pour une entite inexistante et une entite hors perimetre.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("entites_lecture"))
+def entite_v1(entite_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+              session: Session = Depends(get_session)):
+    auth.need("entites_lecture")
+    try:
+        entite = entites_ui.entite_visible(session, auth.scope, entite_id)
+    except HTTPException as exc:
+        raise HTTPException(404, INTROUVABLE) from exc
+    _auditer_lecture(auth, "api_entite_lue", f"entites/{entite.id}")
+    return comptes_entites_regles.entite(entite)
+
+
+@router.post("/entites", response_model=EcritureEntiteOut, response_model_exclude_unset=True,
+             summary="Creer une entite, apres validation",
+             description=("Jeton assistant delegue par l'informatique de portee globale, ?dry_run=true puis validation "
+                          "humaine. Memes controles que l'ecran. Deplacer ou supprimer une entite reste a l'ecran."),
+             responses=_erreurs({403: ECRITURE_ENTITES, 409: "Code d'entite deja utilise",
+                                 422: "Parente inconnue ou boucle dans la hierarchie", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("entites_action"))
+def creer_entite_v1(request: Request, data: EntiteCreationIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("entites_action")
+    if not auth.assistant:
+        raise HTTPException(403, ECRITURE_ENTITES)
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _exiger_portee_globale(auth)
+    genre = comptes_entites_regles.ENTITE_CREATION
+    item = _normaliser_assistant(session, auth, genre, data.model_dump())
+    try:
+        prep = comptes_entites_actions.preparer(session, item, auth.scope,
+                                                profil=_profil(auth, parametrage_regles.PROFIL_OUTIL))
+    except arrivees.Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
+    session.rollback()   # la simulation n'ecrit rien
+    audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
+          detail=_pour(auth).removeprefix(", ") or None)
+    return {"simulation": True, "resultat": prep["resultat"], "operation": regles.operation_de(genre, prep["resultat"]),
+            "apercu": prep["apercu"],
+            "confirmation": _proposer(session, auth, genre, prep["contenu"], prep["resultat"], prep["id"], prep["etat"])}

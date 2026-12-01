@@ -457,6 +457,11 @@ def _other_admin_exists(session: Session, exclude_id: int) -> bool:
 @router.get("/accounts", response_model=list[AccountOut],
             dependencies=[Depends(require_roles("informatique"))])
 def list_accounts(session: Session = Depends(get_session)):
+    return lister_comptes(session)
+
+
+def lister_comptes(session: Session) -> list[AccountOut]:
+    """Liste des comptes de l'ecran Comptes, reprise par /v1 (qui la minimise)."""
     rows = session.exec(select(Account)).all()
     scopes: dict[int, list[int]] = {}
     for r in session.exec(select(AccountScope)).all():

@@ -185,6 +185,11 @@ REGLES_LLM = (
     "conservation ; droits revues_action et rgpd_action, informatique, portee globale, jeton assistant avec ?dry_run=true "
     "puis validation humaine. Jamais par l'API : purges, quarantaine, GED, cloture scellee, retraits, decisions de revue, "
     "baisse d'une duree de conservation.",
+    "Comptes, jetons et entites (lot 1e) : listes minimisees des comptes (identifiant technique, role, actif, portee) et "
+    "des jetons (metadonnees, jamais le secret, le prefixe ni l'empreinte), portee globale ; entites du perimetre ; "
+    "droits comptes_lecture, jetons_lecture, entites_lecture. Creer une entite : entites_action, informatique, portee "
+    "globale, jeton assistant avec ?dry_run=true puis validation humaine. Jamais par l'API : comptes, roles, portail, "
+    "SSO, deplacement ou suppression d'entite, creation, droits ou revocation de jeton.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

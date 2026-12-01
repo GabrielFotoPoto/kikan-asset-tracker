@@ -76,20 +76,35 @@ def _exiger_parent_dans_portee(session: Session, scope: Scope, parent_code: str 
     require_in_scope(scope, parent.id if parent else None)
 
 
-@router.get("", response_model=list[Entite])
-def list_entites(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def lister_entites(session: Session, scope: Scope) -> list[Entite]:
+    """Entites du perimetre : ecran et /v1."""
     return session.exec(scope.where(select(Entite), Entite.id)).all()
 
 
-@router.post("", response_model=Entite, status_code=201)
-def create_entite(data: EntiteBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+def entite_visible(session: Session, scope: Scope, entite_id: int) -> Entite:
+    """Une entite du perimetre : ecran et /v1 ; 404 identique hors perimetre et inexistante."""
+    return _visible(session, scope, entite_id)
+
+
+def valeurs_creation(session: Session, scope: Scope, data: EntiteBase) -> dict:
+    """Controles de la creation (ecran et /v1) : portee globale, code libre, parente existante et sans boucle."""
     motif_portee = refus_creation_entite(scope)
     if motif_portee:
         raise HTTPException(403, motif_portee)
     values = _clean(data)
     taken(session, Entite, Entite.code, values["code"], None, "Code d'entité", ci=False)
     _check_parent(session, values["code"], values["code_parent"], None)
-    obj = Entite(**values)
+    return values
+
+
+@router.get("", response_model=list[Entite])
+def list_entites(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    return lister_entites(session, scope)
+
+
+@router.post("", response_model=Entite, status_code=201)
+def create_entite(data: EntiteBase, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    obj = Entite(**valeurs_creation(session, scope, data))
     session.add(obj)
     session.commit()
     session.refresh(obj)
@@ -98,7 +113,7 @@ def create_entite(data: EntiteBase, session: Session = Depends(get_session), sco
 
 @router.get("/{entite_id}", response_model=Entite)
 def get_entite(entite_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
-    return _visible(session, scope, entite_id)
+    return entite_visible(session, scope, entite_id)
 
 
 @router.put("/{entite_id}", response_model=Entite)

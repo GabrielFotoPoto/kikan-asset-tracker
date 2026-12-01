@@ -229,6 +229,9 @@ describe("recu", () => {
     assert.equal(texteRecu("rgpd_conservation.allonger", "modifie", "0"), "Durées de conservation allongées.");
     assert.equal(texteRecu("revue_creation.lancer", "cree", "4"), "Revue des accès lancée : référence Kikan 4.");
     assert.deepEqual(lienReference("revue_creation.lancer", "4"), { to: "/revues", texte: "Ouvrir la revue des accès" });
+    assert.equal(libelleBouton("entite_creation.creer"), "Valider et créer l'entité");
+    assert.deepEqual(lienReference("entite_creation.creer", "7"), { to: "/entites", texte: "Ouvrir la page Entités" });
+    assert.equal(texteRecu("entite_creation.creer", "cree", "7"), "Entité créée : référence Kikan 7.");
     assert.deepEqual(lienReference("revue_periode.modifier", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
   });
   it("empreinte complete groupee par 4", () => {
