@@ -163,13 +163,22 @@ Règles :
 - **Refus hors liste** : `401` avec **exactement** la réponse d'un jeton invalide (rien ne dit que le jeton est bon), avant
   tout usage (le compteur d'utilisation ne bouge pas). Chaque refus est tracé (`jeton_api_adresse_refusee`, identifiant du
   jeton, adresse vue, statut `401`), au plus 10 fois par minute et par jeton pour qu'un jeton volé rejoué en boucle ne
-  remplisse pas le journal.
+  remplisse pas le journal ; les refus au-delà sont comptés et cités dans la trace suivante. Le premier refus envoie un
+  e-mail à l'informatique (si les e-mails sont actifs), puis au plus un par 24 h et par jeton : un refus d'adresse avec le
+  bon secret signale un jeton probablement copié.
 - **Adresse du client** : celle que détermine Kikan pour tout le reste (`auth.client_ip`) :
   - l'en-tête `X-Real-IP`, que le nginx de Kikan **écrase à chaque requête** avec l'adresse qu'il voit ;
   - accepté seulement si la connexion vient d'un proxy de confiance (`KIKAN_TRUSTED_PROXIES` ; vide = réseaux privés RFC 1918
     et ULA, `none` = jamais) ;
   - `X-Forwarded-For` et `Forwarded` ne sont **jamais** lus : uvicorn tourne avec `--no-proxy-headers` et nginx ne relaie
     plus le `X-Forwarded-For` du client.
+  - **Recommandation** : le défaut (réseaux privés) fait aussi confiance à tout ce qui joint l'API sans passer par nginx
+    depuis un réseau privé : la machine hôte par le port publié `127.0.0.1:${KIKAN_API_PORT}` (vue depuis la passerelle
+    Docker) et les autres conteneurs de la pile. Ils pourraient choisir l'adresse vue par Kikan (liste d'un jeton, limite
+    des connexions, journal). Il est gardé pour ne casser aucune installation ; pour le durcir, fixez l'adresse du conteneur
+    `web` (sous-réseau fixe dans un `docker-compose.override.yml`) et réglez `KIKAN_TRUSTED_PROXIES` sur cette seule adresse
+    (`/32`). Ne la réglez jamais sur une adresse qui peut changer : si nginx n'est plus reconnu, tous les clients
+    paraissent venir de nginx (limite de connexion partagée, jetons locaux refusés).
 - **Derrière un autre reverse proxy** (équilibreur, proxy d'entreprise), nginx ne voit que l'adresse de ce proxy, sauf
   configuration `set_real_ip_from` (voir `frontend/nginx.conf`). N'inscrivez **jamais** l'adresse d'un proxy ou de la
   passerelle Docker dans la liste d'un jeton : tout client passant par ce proxy serait accepté.
@@ -877,7 +886,7 @@ la délégation.
 | Route | Droit | Portée | Champs renvoyés |
 |---|---|---|---|
 | `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
-| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.27.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
+| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.29.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
 | `GET /v1/entites` | `entites_lecture` | périmètre du jeton | `id`, `code`, `nom`, `code_parent`, `actif` |
 | `GET /v1/entites/{entite_id}` | `entites_lecture` | périmètre du jeton ; `404` identique hors périmètre et inexistante | idem |
 | `POST /v1/entites` | `entites_action` | globale ; jeton assistant, confirmation prouvée | carte : `code`, `nom`, `code_parent`, `actif` |

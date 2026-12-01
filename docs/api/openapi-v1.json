@@ -5851,6 +5851,15 @@
             "title": "Expire Le",
             "type": "string"
           },
+          "hebergement": {
+            "description": "local : serveur d'IA de l'organisation ; externe sinon",
+            "enum": [
+              "local",
+              "externe"
+            ],
+            "title": "Hebergement",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -5863,6 +5872,11 @@
             "description": "Libelle donne a la creation",
             "title": "Nom",
             "type": "string"
+          },
+          "restreint_par_ip": {
+            "description": "Le jeton n'est accepte que depuis certaines adresses (la liste ne sort jamais)",
+            "title": "Restreint Par Ip",
+            "type": "boolean"
           },
           "revoque": {
             "description": "Desactive a l'ecran Integrations (une echeance passee se lit dans expire_le)",
@@ -5887,7 +5901,9 @@
           "expire_le",
           "revoque",
           "cree_le",
-          "cree_par_account_id"
+          "cree_par_account_id",
+          "hebergement",
+          "restreint_par_ip"
         ],
         "title": "JetonOut",
         "type": "object"
@@ -13691,7 +13707,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.28.0"
+    "version": "1.29.0"
   },
   "openapi": "3.1.0",
   "paths": {

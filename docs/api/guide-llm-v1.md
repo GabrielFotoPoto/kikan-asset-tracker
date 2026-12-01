@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.28.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.29.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -187,7 +187,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - GammesEcritesOut : simulation:bool, resultat:str, id:int, nom:str, gammes:[str], confirmation:ConfirmationProposeeOut?
 - HistoriquePeriodeOut : le:date-time, ancienne:int?, nouvelle:int?, reference:str?
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
-- JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?
+- JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut]
 - JournalParcoursOut : quand:str, texte:str
 - LicenceOut : nom:str, spdx:str, texte:str

@@ -61,7 +61,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
     - choix « Hébergement » et saisie des adresses, à la création et dans la liste ;
     - modification par `PUT /integrations/tokens/{token_id}/hebergement`, réservée à l'informatique, confirmée et tracée (`jeton_api_reseau_restreint`) ;
     - **sens unique** : externe vers local, retrait d'une adresse ou réseau resserré ; tout élargissement (repasser en externe, ajouter ou élargir une adresse, vider la liste) donne `422` et exige un nouveau jeton.
-  - **API `/v1`** : aucune route ne modifie l'hébergement ni les adresses d'un jeton (exclusion `acces-machine` dans `docs/api/couverture-v1.yml`). `GET /v1/jetons` renvoie en plus `hebergement` et `restreint_par_ip` (oui ou non), **jamais la liste des adresses** ; contrat `1.27.0` (0 rupture, ajout de deux champs).
+  - **API `/v1`** : aucune route ne modifie l'hébergement ni les adresses d'un jeton (exclusion `acces-machine` dans `docs/api/couverture-v1.yml`). `GET /v1/jetons` renvoie en plus `hebergement` et `restreint_par_ip` (oui ou non), **jamais la liste des adresses** ; contrat `1.29.0` (0 rupture, ajout de deux champs).
   - **`jetons_reseau.jeton_est_local(jeton, ip)`** : préparée pour les futures routes qui produisent un secret (comptes demandeurs, réinitialisation d'un mot de passe), testée, utilisée par aucune route pour l'instant.
   - **RGPD (5 questions)** :
     1. **Quelle donnée** : l'hébergement d'un jeton et les adresses IP de **serveurs** autorisés à l'utiliser. Ce ne sont pas des données personnelles. La trace d'un refus contient l'adresse vue, qui peut être celle du poste d'une personne : donnée personnelle indirecte.
@@ -69,9 +69,15 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
     3. **Qui la voit** : le rôle informatique, à l'écran Intégrations et dans le journal d'audit. L'API `/v1` ne renvoie jamais la liste des adresses.
     4. **Combien de temps** : les adresses vivent avec le jeton (365 jours au plus) ; les traces de refus suivent `retention_audit_mois`.
     5. **Comment l'effacer** : suppression du jeton ou purge du journal d'audit. Un retour arrière de la migration retire les colonnes.
+  - **Corrigé à la relecture** (Codync) :
+    - au-delà du plafond de 10 traces par minute, les refus d'adresse sont comptés et cités dans la trace suivante (« N refus non trace(s) ») : une attaque longue reste visible dans le journal ;
+    - un e-mail prévient l'informatique au premier refus d'adresse d'un jeton, puis au plus une fois par 24 h et par jeton, sans l'adresse (elle est dans le journal). Envoi hors de la requête : un serveur de messagerie lent ne retarde pas le `401` ;
+    - documentation de `KIKAN_TRUSTED_PROXIES` (`docs/API.md`, `.env.example`) : le défaut (réseaux privés) fait aussi confiance à la machine hôte par le port publié de l'API et aux autres conteneurs. Il est gardé pour ne casser aucune installation (nginx posé sur l'hôte devant le port publié) ; recommandation : adresse fixe du conteneur `web` en `/32`.
+  - **Vérifié dans une pile jetable, avec le conteneur nginx** : en-têtes forgés (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`) sans effet via nginx, refus identique à un jeton invalide, adresse réelle dans les traces de refus et d'échec de connexion, cookie `Secure` en https, `X-Forwarded-For` ignoré même depuis `127.0.0.1` (`--no-proxy-headers`). Hors nginx, par le port publié de l'API, un `X-Real-IP` forgé est accepté avec le défaut : c'est la limite documentée ci-dessus.
   - **Non vérifié** :
-    - le passage par le nginx de Kikan n'est pas rejoué : l'API est jointe directement depuis son conteneur. L'écrasement de `X-Real-IP` repose sur `proxy-api.conf` et la confiance sur `auth.client_ip`, testée à part ;
     - un reverse proxy d'entreprise placé devant nginx ;
+    - l'e-mail d'alerte sur un vrai serveur SMTP (testé avec un envoi simulé) ;
+    - le nouveau formulaire de l'écran Intégrations dans un navigateur : aucun test Playwright (PR séparée à venir) ;
     - IPv6 de bout en bout (les adresses IPv6 sont testées au niveau de la fonction).
 - **Durée maximale des jetons d'API : 365 jours (`backend/app/jetons_duree.py`, `backend/app/models.py`, `backend/app/routers/integrations.py`, `backend/migrations/versions/0037_api_token_duree_max.py`, `frontend/src/jetons.js`, `frontend/src/pages/Parametres.jsx`, `docs/API.md`, `docs/GUIDE-UTILISATEUR.md`)** : durée validée par le DPO du projet le 01/12/2026 (registre des traitements, fiche T-06), au lieu de 730 jours.
   - **Création** (écran et `POST /integrations/tokens`, jeton outil comme assistant) : 1 à 365 jours, 90 par défaut. Au-delà, `422` au message fixe (« Durée de validité : 1 à 365 jours »), sans renvoyer la valeur reçue ; aucun jeton n'est enregistré.

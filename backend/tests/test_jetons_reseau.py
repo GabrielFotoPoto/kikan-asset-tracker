@@ -130,11 +130,20 @@ def test_restriction_seulement(avant, apres, attendu):
 
 # --- Refus a l'authentification : 401 neutre et trace ---
 
+class Traces(list):
+    alertes: list
+
+
 @pytest.fixture
 def traces(monkeypatch):
-    lignes = []
+    lignes = Traces()
     monkeypatch.setattr(apitoken, "audit", lambda *a, **k: lignes.append((a, k)))
-    apitoken._traces_reseau.clear()
+    alertes = []
+    monkeypatch.setattr(apitoken, "alerter_refus_reseau", lambda *a: alertes.append(a))
+    monkeypatch.setattr(apitoken.threading, "Thread", lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args)))
+    lignes.alertes = alertes
+    for registre in (apitoken._traces_reseau, apitoken._refus_non_traces, apitoken._alertes_reseau):
+        registre.clear()
     return lignes
 
 
@@ -189,3 +198,36 @@ def test_traces_de_refus_bornees(monkeypatch, traces):
         with pytest.raises(HTTPException):
             apitoken._refuser_hors_reseau(requete("198.51.100.2"), jeton("local", "10.0.0.12/32"))
     assert len(traces) == apitoken.TRACES_RESEAU_PAR_MINUTE
+
+
+def test_refus_non_traces_comptes_dans_la_trace_suivante(monkeypatch, traces):
+    """Au-dela du plafond, les refus sont comptes : la premiere trace de la minute suivante les cite (attaque visible)."""
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    horloge = [1000.0]
+    monkeypatch.setattr(apitoken.time, "monotonic", lambda: horloge[0])
+    for _ in range(apitoken.TRACES_RESEAU_PAR_MINUTE + 7):
+        with pytest.raises(HTTPException):
+            apitoken._refuser_hors_reseau(requete("198.51.100.2"), jeton("local", "10.0.0.12/32"))
+    horloge[0] += 61
+    with pytest.raises(HTTPException):
+        apitoken._refuser_hors_reseau(requete("198.51.100.2"), jeton("local", "10.0.0.12/32"))
+    assert len(traces) == apitoken.TRACES_RESEAU_PAR_MINUTE + 1
+    assert "7 refus non trace(s)" in traces[-1][1]["detail"]
+    assert "non trace" not in traces[0][1]["detail"]
+
+
+def test_alerte_au_premier_refus_puis_une_fois_par_24_heures(monkeypatch, traces):
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    horloge = [5000.0]
+    monkeypatch.setattr(apitoken.time, "monotonic", lambda: horloge[0])
+    for decalage in (0, 61, 3600, apitoken.ALERTE_RESEAU_INTERVALLE_S + 1):
+        horloge[0] = 5000.0 + decalage
+        with pytest.raises(HTTPException):
+            apitoken._refuser_hors_reseau(requete("198.51.100.2"), jeton("local", "10.0.0.12/32", nom="IA locale"))
+    assert traces.alertes == [(1, "IA locale"), (1, "IA locale")]
+
+
+def test_aucune_alerte_ni_trace_pour_un_jeton_accepte(monkeypatch, traces):
+    monkeypatch.setattr(auth, "_TRUSTED_PROXIES", None)
+    apitoken._refuser_hors_reseau(requete("172.18.0.5", {"x-real-ip": "10.0.0.12"}), jeton("local", "10.0.0.12/32"))
+    assert not traces and not traces.alertes
