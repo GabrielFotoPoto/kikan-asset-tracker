@@ -76,28 +76,43 @@ async function chartesAvecUneCharte(page) {
 let assistantDemo = null;
 let demandes = 0;
 
-async function demandeAssistant(page, prenom, complement = {}, numero = null) {
+async function garantirAssistantDemo(page) {
   if (!assistantDemo) {
     const jeton = await apiPost(page.request, "/integrations/tokens", {
       nom: "Assistant RH fictif", source: "assistant-rh", droits: ["users_lecture", "users_ecriture", "referentiels_lecture"],
-      portee_globale: true, mode_strict: true, jours: 1, usage: "assistant", roles_delegants: ["informatique", "rh"],
+      portee_globale: true, mode_strict: true, jours: 90, usage: "assistant", roles_delegants: ["informatique", "rh"],
     });
     const delegation = await apiPost(page.request, "/delegations", { token_id: jeton.id });
     const entite = (await apiGet(page.request, "/entites")).find((e) => e.code.startsWith("DEMO-") && e.code_parent);
     assistantDemo = { jeton: jeton.jeton, delegation: delegation.delegation, entite: entite.code };
   }
-  const n = numero ?? (demandes += 1);
-  const r = await page.request.put(`/api/v1/users/capture-cf-${n}?dry_run=true`, {
-    headers: { Authorization: `Bearer ${assistantDemo.jeton}`, "X-Kikan-Delegation": assistantDemo.delegation },
-    data: { nom: "Fictif", prenom, matricule: `DEMO-CF-${n}`, date_arrivee: "2027-01-04",
-            entite_code: assistantDemo.entite, ...complement },
-  });
-  if (r.status() !== 200) throw new Error(`simulation de l'assistant : ${r.status()}`);
-  return { ...(await r.json()).confirmation, numeroDemo: n };
+  return assistantDemo;
 }
 
-async function carteEnAttente(page) {
-  return `/confirmations/${(await demandeAssistant(page, "Lea")).id}`;
+async function garantirJetonVisible(page) {
+  const existant = (await apiGet(page.request, "/integrations/tokens")).find(
+    (t) => t.nom === "Assistant RH fictif" && !t.revoque_le,
+  );
+  if (!existant) await garantirAssistantDemo(page);
+  return "/parametres?onglet=integrations";
+}
+
+async function demandeAssistant(page, prenom, complement = {}, numero = null) {
+  const demo = await garantirAssistantDemo(page);
+  const n = numero ?? (demandes += 1);
+  const r = await page.request.put(`/api/v1/users/capture-cf-${n}?dry_run=true`, {
+    headers: { Authorization: `Bearer ${demo.jeton}`, "X-Kikan-Delegation": demo.delegation },
+    data: { nom: "Fictif", prenom, matricule: `DEMO-CF-${n}`, date_arrivee: "2027-01-04",
+            entite_code: demo.entite, ...complement },
+  });
+  if (r.status() !== 200) throw new Error(`simulation de l'assistant : ${r.status()}`);
+  const corps = await r.json();
+  if (!corps.confirmation?.id) throw new Error(`confirmation absente : ${JSON.stringify(corps)}`);
+  return { ...corps.confirmation, numeroDemo: n };
+}
+
+async function carteEnAttente(page, prenom = "Lea") {
+  return `/confirmations/${(await demandeAssistant(page, prenom)).id}`;
 }
 
 // Carte de modification : un salarie fictif cree par une premiere validation, puis l'assistant propose de completer sa fiche.
@@ -116,6 +131,22 @@ async function listeAValider(page) {
   await demandeAssistant(page, "Hugo");
   await demandeAssistant(page, "Nina");
   return "/a-valider";
+}
+
+// Journal d'audit filtre sur les ecritures confirmees : garantit au moins une validation et un refus signale (badge Alerte).
+async function journalConfirme(page) {
+  const entetes = { "X-Kikan-Request": "1" };
+  const validee = await demandeAssistant(page, "Paul");
+  const r1 = await page.request.post(`/api/confirmations/${validee.id}/valider`, {
+    headers: entetes, data: { empreinte: validee.empreinte },
+  });
+  if (r1.status() !== 200) throw new Error(`validation journal : ${r1.status()}`);
+  const signalee = await demandeAssistant(page, "Claire");
+  const r2 = await page.request.post(`/api/confirmations/${signalee.id}/refuser`, {
+    headers: entetes, data: { signaler: true },
+  });
+  if (r2.status() !== 200) throw new Error(`signalement journal : ${r2.status()}`);
+  return "/journal?confirmees=1";
 }
 
 async function ouvrirFormulaireTicket(page) {
@@ -335,8 +366,34 @@ export const CAPTURES = [
     },
   },
   { nom: "confirmation-modification", chemin: carteModification, cadre: "contenu" },
+  {
+    nom: "confirmation-refus", chemin: (page) => carteEnAttente(page, "Solene"),
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Refuser" }).click();
+      const fenetre = page.getByRole("alertdialog", { name: "Refuser cette demande ?" });
+      await fenetre.waitFor();
+      await fenetre.getByLabel("Je n'ai pas demandé cette action").check();
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture du dialogue
+    },
+  },
   { nom: "confirmation-a-valider", chemin: listeAValider, cadre: "contenu" },
-  { nom: "confirmation-journal", chemin: "/journal?confirmees=1", cadre: "contenu" },
+  {
+    nom: "confirmation-menu-a-valider",
+    chemin: async (page) => { await listeAValider(page); return "/"; },
+    cadre: "aside.k-laterale",
+    preparer: async (page) => {
+      await page.getByRole("navigation", { name: "Navigation principale" })
+        .getByRole("link", { name: /À valider/ }).locator(".k-nb-menu.alerte").waitFor();
+    },
+  },
+  {
+    nom: "confirmation-journal", chemin: journalConfirme, cadre: "contenu",
+    preparer: async (page) => {
+      const tableau = page.getByRole("table", { name: "Journal d'audit, page affichée" });
+      await tableau.getByText("confirmation_validee").first().waitFor();
+      await tableau.getByText("confirmation_signalee").first().waitFor();
+    },
+  },
   {
     nom: "parametrage-jeton-assistant", chemin: "/parametres?onglet=integrations", hauteur: 1500,
     cadre: ".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))",
@@ -344,6 +401,32 @@ export const CAPTURES = [
       await page.getByLabel("Nom du jeton").fill("Assistant informatique fictif");
       await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
       await page.getByLabel("Rôle informatique").check();
+    },
+  },
+  {
+    nom: "parametrage-jetons-existants",
+    chemin: garantirJetonVisible,
+    largeur: 1760,
+    style: "main.main { max-width: none !important; }",
+    cadre: ".k-groupe:has(h3:text-is(\"Jetons existants\"))",
+    preparer: async (page) => {
+      await page.getByRole("row", { name: /Assistant RH fictif/ }).first().waitFor();
+      if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
+    },
+  },
+  {
+    nom: "parametrage-jeton-revocation",
+    chemin: garantirJetonVisible,
+    largeur: 1760,
+    style: "main.main { max-width: none !important; }",
+    preparer: async (page) => {
+      const ligne = page.getByRole("row", { name: /Assistant RH fictif/ }).first();
+      await ligne.waitFor();
+      if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
+      await ligne.getByRole("button", { name: /Révoquer le jeton Assistant RH fictif/ }).click();
+      await page.getByRole("alertdialog", { name: /Révoquer le jeton/ }).waitFor();
+      await page.locator(".k-defile").evaluate((el) => el.scrollTo(0, 0));
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture du dialogue
     },
   },
   { nom: "comptes-liste-perimetres", chemin: "/comptes", cadre: "contenu" },

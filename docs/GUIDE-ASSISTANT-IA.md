@@ -88,6 +88,10 @@ Dans **Paramétrage > Intégrations**, tableau **Jetons existants**, cliquez sur
 - tout appel `/v1` suivant reçoit `401` ;
 - dans la même transaction, Kikan **met fin à toutes les délégations actives** de ce jeton et **annule toutes ses confirmations en attente** en effaçant immédiatement leur contenu.
 
+![Tableau Jetons existants avec un jeton assistant actif (seul le début du jeton est affiché, jamais le secret)](captures/parametrage-jetons-existants.png)
+
+![Fenêtre de confirmation de révocation d'un jeton](captures/parametrage-jeton-revocation.png)
+
 ---
 
 ## 3. Créer un jeton assistant pas à pas
@@ -119,8 +123,6 @@ L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
 
 ![Création d'un jeton assistant dans Paramétrage > Intégrations](captures/parametrage-jeton-assistant.png)
 
-> *Note sur la capture ci-dessus* : cette capture provient d'une version antérieure de l'écran (elle affiche encore la mention « 730 au plus » au lieu de « 365 au plus » et uniquement les droits antérieurs aux lots 1a à 1h). Le formulaire réel affiche bien « 365 au plus » ; la capture sera régénérée par une PR Playwright séparée (voir la liste en fin de document).
-
 ### Choisir les droits au plus juste : tableau des familles
 
 Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui délègue la conversation. Le tableau ci-dessous regroupe les familles de droits disponibles (61 droits au total sur le contrat `1.26.0`, dont `tickets_ecriture` qui reste réservé aux jetons outil).
@@ -151,6 +153,8 @@ Chaque écriture demandée par un assistant suit un parcours strict en quatre te
    - *À confirmer* : Kikan expose déjà la route serveur de délégation (réservée à la session navigateur) ; le bouton permettant d'ouvrir ou de fermer une délégation depuis l'interface de discussion sera précisé lors de l'intégration de la brique cliente d'assistant (`kikan-assistant`).
 2. **Simulation (`?dry_run=true`)** : l'assistant prépare l'action. Kikan normalise les valeurs, vérifie les droits, le périmètre et les règles métier, refuse les caractères invisibles ou de contrôle, **n'écrit rien en base**, et enregistre une **confirmation en attente** valable **5 minutes** (plafond : **20 confirmations en attente** par personne, et **3 dépôts de charte** en attente).
 3. **Ouverture depuis « À valider »** : dès qu'une carte attend ou qu'une délégation est active, l'entrée **À valider** apparaît dans le menu de gauche de la personne concernée, accompagnée d'un badge rouge indiquant le nombre de cartes en attente. La liste n'affiche aucune donnée de salarié (opération, entité, assistant, heure, compte à rebours et lien **Ouvrir**).
+
+![Menu latéral avec l'entrée À valider et son compteur rouge](captures/confirmation-menu-a-valider.png)
 
 ![Liste À valider](captures/confirmation-a-valider.png)
 
@@ -200,6 +204,8 @@ Si une carte apparaît dans *À valider* alors que la personne n'en est pas à l
 2. Cochez **« Je n'ai pas demandé cette action »**.
 3. Cliquez sur **Refuser la demande**.
 
+![Fenêtre de refus avec la case « Je n'ai pas demandé cette action » cochée](captures/confirmation-refus.png)
+
 Conséquences immédiates côté serveur :
 
 - rien n'est écrit et le contenu de la carte est effacé ;
@@ -221,6 +227,8 @@ Accessible au rôle `informatique` dans **Administration > Journal d'audit**, le
 - **Confirmé par** (`confirme_par`) : l'identifiant du compte humain qui a cliqué dans son navigateur (renseigné uniquement par Kikan depuis la session ; un champ `confirme_par` envoyé par l'API est refusé en `422` ou ignoré : il n'est jamais pris en compte).
 
 Dans le journal d'audit, vous pouvez filtrer par **Confirmé par** et cocher **Seulement les écritures confirmées**. Les lignes en échec (`4xx`/`5xx`) et les demandes signalées (`confirmation_signalee`) portent un badge rouge **Alerte**.
+
+![Journal d'audit filtré sur les écritures confirmées : confirmation_validee et confirmation_signalee avec le badge Alerte](captures/confirmation-journal.png)
 
 Événements enregistrés :
 
@@ -281,13 +289,9 @@ Lorsqu'un appel de l'assistant échoue, le code HTTP indique immédiatement la c
 
 ---
 
-## Captures d'écran à mettre à jour (pour les mainteneurs)
+## Captures d'écran restant à ajouter (pour les mainteneurs)
 
-Ces captures seront produites ou régénérées dans une PR séparée, par la suite Playwright `tests/e2e/captures/catalogue.js` (aucune capture n'est fabriquée à la main) :
+Les captures de ce guide sont produites par la suite Playwright `tests/e2e/captures/catalogue.js` sur des données fictives (aucune capture n'est fabriquée ni retouchée à la main). Restent à ajouter :
 
-- [ ] **Régénérer `docs/captures/parametrage-jeton-assistant.png` et `docs/captures/parametrage-integrations.png`** : les fichiers actuels affichent encore « Durée de validité (jours, 730 au plus) » au lieu de « 365 au plus » et ne montrent pas les droits ajoutés par les lots 1a à 1h et 1e ni la case *Rôle lecture*.
-- [ ] **Corriger et régénérer `docs/captures/confirmation-journal.png`** : la capture actuelle filtre bien sur *Seulement les écritures confirmées* mais le tableau est vide (`0 entrée(s)`). Elle devrait montrer une ligne `confirmation_validee` (`api:...` + `Confirmé par`) et une ligne `confirmation_signalee` avec le badge rouge **Alerte**.
-- [ ] **Ajouter une capture de la fenêtre de refus avec la case « Je n'ai pas demandé cette action »** (scénario déjà testé dans `tests/e2e/parcours/08-confirmation.spec.js`).
-- [ ] **Ajouter une capture du tableau *Jetons existants*** montrant un jeton *assistant* actif (rôles délégants, échéance, bouton *Révoquer…*) et la fenêtre de confirmation de révocation.
-- [ ] **Ajouter une capture du menu latéral montrant l'entrée « À valider » avec son badge compteur** (`confirmation-a-valider.png` est actuellement cadrée sur le contenu principal seul).
-- [ ] *(Optionnel)* **Ajouter une capture d'une carte avec l'encadré « Valeurs proposées non écrites »** (liaison sans écrasement) et d'une carte annulée (`situation_modifiee`) ou expirée.
+- [ ] **Une carte avec l'encadré « Valeurs proposées non écrites »** (liaison sans écrasement d'un champ déjà renseigné).
+- [ ] **Une carte annulée (`situation_modifiee`) ou expirée.**
