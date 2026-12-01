@@ -35,7 +35,7 @@ from sqlalchemy import event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
-from . import (acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
+from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
                confirmation_regles as regles, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
@@ -45,7 +45,7 @@ from .catalogs import nom_actif
 from .docname import acronyme_defaut
 from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
+                     Confirmation, CoutRemplacement, Entite, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
                      TicketNature, User, UserApplication, utcnow)
 from .scope import compute_scope
 
@@ -1086,12 +1086,42 @@ def _verrou_du_clic(genre: str):
     return nullcontext(True)
 
 
+def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[int]:
+    """Salaries dont l'action de ce genre peut desactiver ou supprimer le compte de connexion (lecture SANS verrou : la
+    ligne Confirmation n'est pas encore prise, et chaque action relit et recontrole l'etat une fois les verrous acquis)."""
+    contenu = conf.contenu or {}
+    if genre in regles.GENRES_DEPART:
+        return [conf.objet_id] if conf.objet_id else []
+    if genre == "non_restitutions":
+        remise = session.get(Assignment, conf.objet_id) if conf.objet_id else None
+        return [remise.user_id] if remise is not None else []
+    if genre == "remises":
+        token = session.get(ApiToken, conf.token_id)
+        ext = contenu.get("salarie_id_externe")
+        lien = integration.get_link(session, _systeme(token, conf), "user", ext) if token is not None and ext else None
+        return [lien.kikan_id] if lien is not None else []
+    if genre == regles.suppressions.SALARIE_SUPPRESSION:
+        return [int(contenu.get("user_id") or 0)]
+    if genre == regles.suppressions.SALARIES_SUPPRESSION_LOT:
+        return [int(i) for i in contenu.get("ids") or ()]
+    if genre == regles.connecteurs.IMPORT_ANNULATION:   # les salaries crees par l'import : leurs comptes sont supprimes avec eux
+        from . import import_undo
+        lot = session.get(ImportLot, int(contenu.get("lot_id") or 0))
+        return [int(i) for i in import_undo._ids(lot, "salarie")] if lot is not None else []
+    return []
+
+
 def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirmation, account: Account) -> None:
-    """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine et des comptes (par
-    identifiant croissant) AVANT la ligne Confirmation, dans le meme ordre que l'ecran et _fin_automatique_des_delegations."""
+    """Pour les operations qui touchent aux comptes ou aux jetons, prend les verrous du domaine, du salarie et des comptes (par
+    identifiant croissant) AVANT la ligne Confirmation, dans l'ordre unique de app/ordre_verrous.py : l'ecran et le crochet
+    _fin_automatique_des_delegations prennent le compte, puis les confirmations. Les autres genres ne touchent a aucun compte."""
     if genre in regles.GENRES_COMPTES_ENTITES:
         from . import comptes_entites_actions
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
+        return
+    salaries = _salaries_vises(session, genre, conf)
+    if salaries:   # le delegant et le compte du salarie ensemble, car une desactivation annule les confirmations du delegant
+        ordre_verrous.verrouiller_salaries_et_comptes(session, salaries, comptes_ids=[account.id])
 
 
 def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:

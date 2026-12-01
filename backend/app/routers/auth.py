@@ -334,16 +334,27 @@ def forgot_password(data: ForgotRequest, request: Request, background: Backgroun
         raise HTTPException(429, "Trop de demandes, réessayez plus tard", headers={"Retry-After": str(wait)})
     reset_limiter.fail(ip, ident)  # chaque demande compte, qu'elle aboutisse ou non
     now = datetime.utcnow()
-    for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.expire_le < now)).all():
-        session.delete(old)  # menage des liens expires
     account = session.exec(select(Account).where(func.lower(Account.username) == ident)).first()
     if not account:  # a defaut, l'adresse e-mail, a condition qu'elle soit unique
         found = session.exec(select(Account).where(func.lower(Account.email) == ident)).all()
         account = found[0] if len(found) == 1 else None
+
+    def eligible(compte: Account | None) -> bool:
+        return bool(compte and compte.actif and compte.source_auth == "local" and mailer.valid_address((compte.email or "").strip())
+                    and sso_policy.local_login_allowed(session, compte) and _reset_disponible(session))
+
+    if account and eligible(account):
+        # Ordre de verrous unique (app/ordre_verrous.py) : le compte AVANT ses liens, comme sa desactivation, sa suppression et
+        # la reinitialisation par lien. Sans lui, cette demande (suppression puis recreation des liens) et une desactivation
+        # simultanee du compte pouvaient s'attendre l'une l'autre. L'etat est relu sous le verrou.
+        account = session.exec(select(Account).where(Account.id == account.id).with_for_update()
+                               .execution_options(populate_existing=True)).first()
     address = (account.email or "").strip() if account else ""
-    if (account and account.actif and account.source_auth == "local" and mailer.valid_address(address)
-            and sso_policy.local_login_allowed(session, account) and _reset_disponible(session)):
-        for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == account.id)).all():
+    for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.expire_le < now)).all():
+        session.delete(old)  # menage des liens expires (apres le verrou du compte : jamais un lien avant son compte)
+    if eligible(account):
+        for old in session.exec(select(PasswordResetToken).where(PasswordResetToken.account_id == account.id)
+                                .order_by(PasswordResetToken.id)).all():
             session.delete(old)  # un seul lien valide a la fois
         token = secrets.token_urlsafe(32)
         session.add(PasswordResetToken(account_id=account.id, token_hash=_empreinte(token),
