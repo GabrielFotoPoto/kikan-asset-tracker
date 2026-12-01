@@ -386,34 +386,39 @@ print("== 15. client_ip et KIKAN_TRUSTED_PROXIES ==")
 from types import SimpleNamespace  # noqa: E402
 from app import auth as _auth_mod  # noqa: E402
 
-_prev_tp_env = os.environ.get("KIKAN_TRUSTED_PROXIES")
+from app import proxies_confiance as _pc_mod  # noqa: E402
+import ipaddress as _ipaddr  # noqa: E402
+
 _prev_tp_val = _auth_mod._TRUSTED_PROXIES
+_web = lambda nom: frozenset({_ipaddr.ip_address("172.18.0.5")}) if nom == "web" else frozenset()  # noqa: E731
 try:
-    os.environ.pop("KIKAN_TRUSTED_PROXIES", None)
-    _auth_mod._TRUSTED_PROXIES = _auth_mod._parse_trusted_proxies()
+    _auth_mod._TRUSTED_PROXIES = _pc_mod.analyser("", resolveur=_web)
     req_priv = SimpleNamespace(client=SimpleNamespace(host="172.18.0.5"), headers={"x-real-ip": "203.0.113.10"})
     req_bad = SimpleNamespace(client=SimpleNamespace(host="172.18.0.5"), headers={"x-real-ip": "evil\nlog"})
     req_loop = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"x-real-ip": "1.2.3.4"})
     req_pub = SimpleNamespace(client=SimpleNamespace(host="198.51.100.2"), headers={"x-real-ip": "1.2.3.4"})
-    show("client_ip defaut : pair prive accepte X-Real-IP valide", _auth_mod.client_ip(req_priv) == "203.0.113.10")
+    req_gw = SimpleNamespace(client=SimpleNamespace(host="172.18.0.1"), headers={"x-real-ip": "10.0.0.12"})
+    req_voisin = SimpleNamespace(client=SimpleNamespace(host="172.18.0.9"), headers={"x-real-ip": "10.0.0.12"})
+    show("client_ip defaut : conteneur web accepte X-Real-IP valide", _auth_mod.client_ip(req_priv) == "203.0.113.10")
     show("client_ip defaut : X-Real-IP invalide rejete", _auth_mod.client_ip(req_bad) == "172.18.0.5")
     show("client_ip defaut : loopback ignore X-Real-IP", _auth_mod.client_ip(req_loop) == "127.0.0.1")
     show("client_ip defaut : pair non prive ignore X-Real-IP", _auth_mod.client_ip(req_pub) == "198.51.100.2")
+    show("client_ip defaut : passerelle Docker (hote) ignore X-Real-IP", _auth_mod.client_ip(req_gw) == "172.18.0.1")
+    show("client_ip defaut : autre conteneur ignore X-Real-IP", _auth_mod.client_ip(req_voisin) == "172.18.0.9")
+    _auth_mod._TRUSTED_PROXIES = _pc_mod.analyser("", resolveur=lambda nom: frozenset())
+    show("client_ip defaut : web introuvable = personne de confiance", _auth_mod.client_ip(req_priv) == "172.18.0.5")
 
-    os.environ["KIKAN_TRUSTED_PROXIES"] = "none"
-    _auth_mod._TRUSTED_PROXIES = _auth_mod._parse_trusted_proxies()
+    _auth_mod._TRUSTED_PROXIES = _pc_mod.analyser("none")
     show("client_ip none : pair prive ignore X-Real-IP", _auth_mod.client_ip(req_priv) == "172.18.0.5")
 
-    os.environ["KIKAN_TRUSTED_PROXIES"] = "10.20.0.0/24, 192.168.50.10"
-    _auth_mod._TRUSTED_PROXIES = _auth_mod._parse_trusted_proxies()
+    _auth_mod._TRUSTED_PROXIES = _pc_mod.analyser("10.20.0.0/24, 192.168.50.10")
     req_cidr_ok = SimpleNamespace(client=SimpleNamespace(host="10.20.0.7"), headers={"x-real-ip": "203.0.113.20"})
     show("client_ip CIDR : pair dans la liste accepte X-Real-IP", _auth_mod.client_ip(req_cidr_ok) == "203.0.113.20")
     show("client_ip CIDR : pair hors liste ignore X-Real-IP", _auth_mod.client_ip(req_priv) == "172.18.0.5")
+
+    _auth_mod._TRUSTED_PROXIES = _pc_mod.analyser("reseaux-prives")
+    show("client_ip reseaux-prives : ancien defaut disponible", _auth_mod.client_ip(req_gw) == "10.0.0.12")
 finally:
-    if _prev_tp_env is None:
-        os.environ.pop("KIKAN_TRUSTED_PROXIES", None)
-    else:
-        os.environ["KIKAN_TRUSTED_PROXIES"] = _prev_tp_env
     _auth_mod._TRUSTED_PROXIES = _prev_tp_val
 
 print("== 16. Gardes SSRF SharePoint et DocuWare ==")

@@ -168,17 +168,22 @@ Règles :
   bon secret signale un jeton probablement copié.
 - **Adresse du client** : celle que détermine Kikan pour tout le reste (`auth.client_ip`) :
   - l'en-tête `X-Real-IP`, que le nginx de Kikan **écrase à chaque requête** avec l'adresse qu'il voit ;
-  - accepté seulement si la connexion vient d'un proxy de confiance (`KIKAN_TRUSTED_PROXIES` ; vide = réseaux privés RFC 1918
-    et ULA, `none` = jamais) ;
+  - accepté seulement si la connexion vient d'un proxy de confiance (`KIKAN_TRUSTED_PROXIES`) :
+    - **vide (défaut)** : le seul conteneur `web` de la pile, dont l'adresse est demandée au DNS de Docker par son nom
+      (reprise au plus toutes les 30 secondes : un conteneur `web` recréé avec une autre adresse est retrouvé seul) ;
+    - `none` : jamais ;
+    - une liste d'adresses, de réseaux CIDR ou de noms d'hôte (ex. `web,192.168.1.10`) ;
+    - `reseaux-prives` : l'ancien défaut (RFC 1918 et ULA), à ne garder que le temps d'une migration ;
   - `X-Forwarded-For` et `Forwarded` ne sont **jamais** lus : uvicorn tourne avec `--no-proxy-headers` et nginx ne relaie
     plus le `X-Forwarded-For` du client.
-  - **Recommandation** : le défaut (réseaux privés) fait aussi confiance à tout ce qui joint l'API sans passer par nginx
-    depuis un réseau privé : la machine hôte par le port publié `127.0.0.1:${KIKAN_API_PORT}` (vue depuis la passerelle
-    Docker) et les autres conteneurs de la pile. Ils pourraient choisir l'adresse vue par Kikan (liste d'un jeton, limite
-    des connexions, journal). Il est gardé pour ne casser aucune installation ; pour le durcir, fixez l'adresse du conteneur
-    `web` (sous-réseau fixe dans un `docker-compose.override.yml`) et réglez `KIKAN_TRUSTED_PROXIES` sur cette seule adresse
-    (`/32`). Ne la réglez jamais sur une adresse qui peut changer : si nginx n'est plus reconnu, tous les clients
-    paraissent venir de nginx (limite de connexion partagée, jetons locaux refusés).
+  - **Ce que cela ferme** : auparavant, le défaut faisait confiance à tous les réseaux privés. La machine hôte, par le port publié `127.0.0.1:${KIKAN_API_PORT}` (vue depuis la passerelle Docker), et les autres conteneurs de la
+    pile pouvaient alors choisir l'adresse vue par Kikan (liste d'un jeton, limite des connexions, journal). Désormais, un
+    `X-Real-IP` venu d'ailleurs que de nginx est ignoré : l'adresse retenue est celle de la connexion.
+  - **Avertissement au démarrage** : si un réseau de confiance contient la passerelle Docker, ou est plus large qu'un `/24`
+    (IPv4) ou un `/64` (IPv6), l'API l'écrit dans ses journaux (`KIKAN_TRUSTED_PROXIES trop large`), sans bloquer.
+  - **Un proxy de l'hôte placé devant le port de l'API** (rare : l'interface passe par `web`) : indiquez son adresse telle
+    que l'API la voit, c'est-à-dire la passerelle Docker (`docker network inspect <projet>_default`). C'est un risque
+    accepté et signalé au démarrage : tout processus de l'hôte peut alors choisir son adresse.
 - **Derrière un autre reverse proxy** (équilibreur, proxy d'entreprise), nginx ne voit que l'adresse de ce proxy, sauf
   configuration `set_real_ip_from` (voir `frontend/nginx.conf`). N'inscrivez **jamais** l'adresse d'un proxy ou de la
   passerelle Docker dans la liste d'un jeton : tout client passant par ce proxy serait accepté.
