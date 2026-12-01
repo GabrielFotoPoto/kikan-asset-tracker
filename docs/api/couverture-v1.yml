@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 39
+seuil_a_couvrir: 35
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -562,39 +562,41 @@ routes:
     v1: "GET /v1/rgpd/retention"
     note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee (1f)."
   "PUT /rgpd/retention":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (durées de conservation, qui déclenchent des purges) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "PUT /v1/rgpd/retention"
+    note: "Equivalent partiel : allongement seulement, une baisse se fait a l'ecran (422). Droit rgpd_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 (1f)."
   "GET /rgpd/purge-preview":
     v1: "GET /v1/rgpd/purge-preview"
     note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee ; lecture pure, comptes par categorie sans nom, matricule ni reference (1f)."
   "POST /rgpd/purge":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
   "POST /rgpd/purge-audit":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (purge du journal d'audit) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
   "POST /rgpd/purge-tickets":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
   "POST /rgpd/purge-stats-tickets":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (purge) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
   "GET /rgpd/documents":
     v1: "GET /v1/rgpd/documents"
     note: "Droit rgpd_lecture, informatique, portee globale, pagine, lecture tracee ; sans la reference de stockage, nominative (1f)."
   "POST /rgpd/ged/confirmer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (confirmation d'un effacement) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : attestation humaine que la GED a supprime des documents (irreversible). Decision humaine a l'ecran."
   "POST /rgpd/quarantaine/restaurer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    note: "Ecartee du lot 1f partie 3 (ambigue) : restaurer remet en circulation des documents d'un salarie purge ; decision humaine a l'ecran."
   "POST /rgpd/quarantaine/supprimer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (suppression définitive) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : action irreversible ; une carte ne peut pas rattraper une erreur. Decision humaine a l'ecran."
   "GET /revues":
     v1: "GET /v1/revues"
     note: "Droit revues_lecture, perimetre du jeton ; sans compte createur ni cloturant (1f)."
   "POST /revues":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
+    v1: "POST /v1/revues"
+    note: "Droit revues_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; titre fixe par Kikan (aucun texte de l'assistant), carte en comptes (1f)."
   "GET /revues/{revue_id}":
     v1: "GET /v1/revues/{revue_id}"
     note: "Droit revues_lecture ; 404 identique hors perimetre et inexistante (1f)."
@@ -607,7 +609,7 @@ routes:
       motif: "Décision de revue d'accès (maintenir ou retirer un accès) : c'est une attestation humaine du réviseur (ISO 27001, A.5.18), non délégable à une IA. Tranché par l'utilisateur le 2026-11-28."
   "POST /revues/{revue_id}/cloturer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (clôture d'une revue d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : la cloture scelle le PDF de la revue au nom d'une personne et passe les acces a retirer a non (irreversible). Decision humaine a l'ecran."
   "GET /revues/{revue_id}/rapport":
     v1: "GET /v1/revues/{revue_id}/rapport"
     note: "Equivalent partiel : JSON verifie contre l'empreinte du PDF scelle, lignes du perimetre par matricule, sans commentaire ni compte ; le PDF reste a l'ecran. Droit revues_rapport_lecture, informatique, lecture tracee (1f)."
@@ -626,20 +628,20 @@ routes:
     v1: "GET /v1/parametres/revue-acces"
     note: "Droit revues_periode_lecture, informatique, portee globale ; historique sans compte (1f)."
   "PUT /parametres/revue-acces":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (allonger la période retarde la revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
+    v1: "PUT /v1/parametres/revue-acces"
+    note: "Equivalent partiel : sans reference SMSI (texte libre, a l'ecran). Droit revues_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; allongement signale sur la carte (1f)."
   "GET /parametres/revue-acces/applications/{application_id}":
     v1: "GET /v1/parametres/revue-acces/applications/{application_id}"
     note: "Droit revues_periode_lecture, informatique, portee globale (1f)."
   "PUT /parametres/revue-acces/applications/{application_id}":
-    a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (allonger la période d'une application retarde sa revue des droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c)."
+    v1: "PUT /v1/parametres/revue-acces/applications/{application_id}"
+    note: "Equivalent partiel : sans reference SMSI. Droit revues_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 (1f)."
   "GET /revues/retraits":
     v1: "GET /v1/revues/retraits"
     note: "Droit revues_retraits_lecture, informatique, perimetre du jeton, lecture tracee ; sans commentaire (1f)."
   "POST /revues/retraits/confirmer":
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
-    note: "Risque élevé (retrait de droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    note: "Ecartee du lot 1f partie 3 : attestation humaine que l'acces a ete retire dans l'application concernee. Decision humaine a l'ecran."
   "GET /import/specs":
     v1: "GET /v1/import/specs"
     note: "Droit import_lecture (1g)."

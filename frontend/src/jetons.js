@@ -89,6 +89,10 @@ export const DROITS_API = [
     "Importer"],
   ["connecteurs_action", "Régler, tester et synchroniser GLPI, tester l'annuaire LDAP et Microsoft 365 : informatique, portée globale, jeton assistant seulement (validation humaine)",
     "Agir sur les connecteurs"],
+  ["revues_action", "Lancer une revue des accès et régler sa période : informatique, portée globale, jeton assistant seulement (validation humaine)",
+    "Gérer les revues"],
+  ["rgpd_action", "Allonger les durées de conservation RGPD : informatique, portée globale, jeton assistant seulement (validation humaine)",
+    "Allonger la conservation"],
   ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
@@ -174,7 +178,7 @@ const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecr
   "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture",
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
   "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
-  "exploitation_action", "emails_action", "import_action", "connecteurs_action"];
+  "exploitation_action", "emails_action", "import_action", "connecteurs_action", "revues_action", "rgpd_action"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

@@ -243,11 +243,15 @@ def verifier_refus(ids, outil, globale):
     verifier("recherche invalide sans reflexion du terme", statut == 422 and terme not in json.dumps(corps))
     statut, _ = lire("POST", f"/v1/revues/{ids['revue']}/lignes/recherche", corps={"q": "x", "inconnu": 1})
     verifier("champ inconnu refuse", statut == 422)
-    for methode, chemin in (("POST", "/v1/revues"), ("POST", f"/v1/revues/{ids['revue']}/decisions"),
-                            ("POST", f"/v1/revues/{ids['revue']}/cloturer"), ("PUT", "/v1/parametres/revue-acces"),
+    # Lancer une revue et regler sa periode existent depuis le lot 1f partie 3 (droit revues_action, confirmation prouvee) :
+    # un jeton de lecture est refuse (403 exact, corps valide) ; decisions, cloture et retraits n'existent pas (404 ou 405).
+    for methode, chemin, corps in (("POST", "/v1/revues", {}), ("PUT", "/v1/parametres/revue-acces", {"periode_mois": 6})):
+        statut, _ = lire(methode, chemin, globale, corps=corps)
+        verifier(f"les droits de lecture ne permettent aucune ecriture : {methode} {chemin} -> 403 (recu {statut})", statut == 403)
+    for methode, chemin in (("POST", f"/v1/revues/{ids['revue']}/decisions"), ("POST", f"/v1/revues/{ids['revue']}/cloturer"),
                             ("POST", "/v1/revues/retraits/confirmer")):
         statut, _ = lire(methode, chemin, globale, corps={})
-        verifier(f"aucune ecriture par ce lot : {methode} {chemin} -> {statut}", statut in (404, 405))
+        verifier(f"decisions, cloture et retraits restent a l'ecran : {methode} {chemin} -> {statut}", statut in (404, 405))
 
 
 def verifier_concurrence(globale):

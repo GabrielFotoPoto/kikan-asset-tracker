@@ -115,14 +115,22 @@ def acces(session: Session, scope: Scope, entite_id: int | None = None, applicat
 
 # --- Campagnes ---
 
-def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int]) -> RevueAcces:
-    if revue_ouverte(session):
-        raise HTTPException(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
+def acces_a_revoir(session: Session, entite_ids: list[int], application_ids: list[int]) -> list:
+    """Acces actifs (UserApplication, User, Application) que la revue reprendrait : ecran et /v1."""
     perimetre: Scope = expand_scope(session, set(entite_ids)) if entite_ids else GLOBAL
     stmt = _acces_actifs(session, perimetre)
     if application_ids:
         stmt = stmt.where(UserApplication.application_id.in_(application_ids))
-    rows = session.exec(stmt.order_by(User.nom, User.prenom, Application.nom)).all()
+    return session.exec(stmt.order_by(User.nom, User.prenom, Application.nom)).all()
+
+
+def creer(session: Session, account: Account, titre: str, echeance: date | None, entite_ids: list[int], application_ids: list[int],
+          *, commit: bool = True) -> RevueAcces:
+    """Lance une revue. commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici, l'appelant trace dans
+    le meme point de sauvegarde."""
+    if revue_ouverte(session):
+        raise HTTPException(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
+    rows = acces_a_revoir(session, entite_ids, application_ids)
     if not rows:
         raise HTTPException(400, "Aucun accès actif à revoir pour ce périmètre.")
     revue = RevueAcces(titre=titre, echeance=echeance, cree_par=account.username,
@@ -133,6 +141,9 @@ def creer(session: Session, account: Account, titre: str, echeance: date | None,
     for ua, u, a in rows:
         session.add(RevueLigne(revue_id=revue.id, user_id=u.id, user_application_id=ua.id, entite_id=u.entite_id,
                                matricule=u.matricule, application=a.nom, note=ua.note, anomalie=_anomalie(u, a, today)))
+    if not commit:
+        session.flush()
+        return revue
     session.commit()
     session.refresh(revue)
     audit(account.username, "revue_lancee", target=f"revue/{revue.id}", detail=f"{len(rows)} acces a revoir")

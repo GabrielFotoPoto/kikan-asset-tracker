@@ -1,0 +1,216 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Ecritures /v1 des revues d'acces et du RGPD sous confirmation prouvee (lot 1f, partie 3) : lancer une revue, regler la
+periode de revue (globale ou d'une application), allonger des durees de conservation.
+
+preparer() : simulation sans aucune ecriture, qui decrit la situation et en calcule l'empreinte. executer() : au clic,
+sous verrou, relit la situation et la compare AVANT toute ecriture (409 sinon) ; puis ecrit par les fonctions de l'ecran
+(revue_acces.creer, revue_periode.appliquer_periode*, rgpd.appliquer_retention) et trace dans le MEME point de sauvegarde
+(la trace disparait si la confirmation est annulee). Jamais de nom, d'e-mail ni de texte libre de l'assistant : le titre
+d'une revue est fixe, la reference SMSI d'un changement de periode n'est pas acceptee par l'API.
+"""
+from datetime import date
+
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlmodel import Session, select
+
+from . import arrivees, revue_acces, revue_periode
+from . import revues_rgpd_actions_regles as regles
+from .confirmation_regles import empreinte_etat
+from .models import Account, Application, AuditLog, Entite, Setting
+from .parametrage_regles import refus_admin
+from .resultats import CREE, INCHANGE, MODIFIE
+from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
+
+VERROU = 4_100_821
+
+
+def _verifier(profil: str, scope) -> None:
+    refus = refus_admin(profil, portee_globale=bool(scope.globale))
+    if refus:
+        raise arrivees.RefusDeRole(*refus)
+
+
+def _verrouiller(session: Session, genre: str) -> None:
+    """Verrou des ecritures /v1, puis, pour les durees de conservation, leurs lignes de reglage dans l'ordre ou l'ecran les
+    ecrit (cle croissante, ordre des mises a jour de SQLAlchemy) : un enregistrement simultane a l'ecran attend la fin du
+    clic au lieu d'etre ecrase par les durees relues. La periode de revue verrouille deja sa ligne (appliquer_periode*)."""
+    session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
+    if genre == regles.RGPD_CONSERVATION:
+        session.exec(select(Setting).where(Setting.key.in_(regles.CLES_CONSERVATION))
+                     .order_by(Setting.key).with_for_update()).all()
+
+
+def _refus(exc: HTTPException) -> arrivees.Refus:
+    return arrivees.Refus(409 if exc.status_code in (400, 409) else exc.status_code, str(exc.detail))
+
+
+def _tracer(session: Session, acteur: str, action: str, *, target: str | None, detail: str | None, confirme_par: str) -> None:
+    """Trace ecrite dans la transaction du clic : annulee avec elle si la confirmation est refusee."""
+    session.add(AuditLog(actor=acteur, action=action, target=target, detail=detail, confirme_par=confirme_par))
+
+
+# --- Lancer une revue ---
+
+def _noms(session: Session, modele, ids: list[int]) -> str:
+    lignes = session.exec(select(modele).where(modele.id.in_(ids))).all() if ids else []
+    if len(lignes) != len(set(ids)):
+        raise arrivees.Refus(404, "Entité ou application introuvable")
+    return ", ".join(sorted(getattr(l, "nom") for l in lignes))
+
+
+def _situation_revue(session: Session, item: dict) -> tuple[dict, dict]:
+    if revue_acces.revue_ouverte(session):
+        raise arrivees.Refus(409, "Une revue est déjà en cours : clôturez-la avant d'en lancer une autre.")
+    entites = sorted(set(item.get("entite_ids") or []))
+    applications = sorted(set(item.get("application_ids") or []))
+    lignes = revue_acces.acces_a_revoir(session, entites, applications)
+    if not lignes:
+        raise arrivees.Refus(409, "Aucun accès actif à revoir pour ce périmètre.")
+    today = date.today()
+    anomalies = sum(1 for ua, u, a in lignes if revue_acces._anomalie(u, a, today))
+    contenu = {"titre": regles.titre_revue(today), "echeance": item.get("echeance"),
+               "entites": _noms(session, Entite, entites) or "toutes", "applications": _noms(session, Application, applications)
+               or "toutes", "acces": len(lignes), "anomalies": anomalies, "entite_ids": entites, "application_ids": applications}
+    situation = {"acces": [ua.id for ua, _, _ in lignes], "anomalies": anomalies, "titre": contenu["titre"]}
+    return situation, contenu
+
+
+def _executer_revue(session, contenu, account, acteur, etat_attendu) -> dict:
+    situation, _ = _situation_revue(session, contenu)
+    etat = empreinte_etat(situation)
+    if etat != etat_attendu:
+        raise arrivees.Refus(409, "situation modifiee")
+    echeance = date.fromisoformat(contenu["echeance"]) if contenu.get("echeance") else None
+    try:
+        revue = revue_acces.creer(session, account, contenu["titre"], echeance, contenu["entite_ids"],
+                                  contenu["application_ids"], commit=False)
+    except HTTPException as exc:
+        raise _refus(exc) from exc
+    _tracer(session, acteur, "revue_lancee", target=f"revue/{revue.id}", detail=f"{contenu['acces']} acces a revoir",
+            confirme_par=account.username)
+    return {"resultat": CREE, "id": revue.id, "etat": etat}
+
+
+# --- Periode de la revue ---
+
+def _application(session: Session, application_id) -> Application:
+    app = session.get(Application, int(application_id or 0))
+    if app is None:
+        raise arrivees.Refus(404, "Application introuvable")
+    return app
+
+
+def _situation_periode(session: Session, genre: str, item: dict) -> dict:
+    globale = revue_acces.periode_mois(session)
+    if genre == regles.REVUE_PERIODE:
+        return {"periode_actuelle": globale, "periode_mois": item["periode_mois"],
+                "allongement": item["periode_mois"] > globale}
+    app = _application(session, item.get("application_id"))
+    actuelle = revue_periode.lire_periode_application(app.revue_periode_mois)
+    return {"application_id": app.id, "application": app.nom, "periode_actuelle": actuelle,
+            "periode_mois": item["periode_mois"], "allongement": regles.allongement(actuelle, item["periode_mois"], globale)}
+
+
+def _executer_periode(session, genre, contenu, account, acteur, etat_attendu) -> dict:
+    situation = _situation_periode(session, genre, contenu)
+    if empreinte_etat(situation) != etat_attendu:   # valeur actuelle, periode globale (allongement) ou application
+        raise arrivees.Refus(409, "situation modifiee")
+    try:
+        if genre == regles.REVUE_PERIODE:
+            avant = periode_ui.appliquer_periode(session, account.username, contenu["periode_mois"], contenu["periode_actuelle"])
+            if avant == contenu["periode_mois"]:
+                raise arrivees.Refus(409, "situation modifiee")
+            _tracer(session, acteur, revue_periode.ACTION_AUDIT, target=revue_periode.CIBLE_AUDIT,
+                    detail=revue_periode.detail_audit(avant, contenu["periode_mois"], None), confirme_par=account.username)
+        else:
+            app, avant = periode_ui.appliquer_periode_application(session, account.username, contenu["application_id"],
+                                                                  contenu["periode_mois"], contenu["periode_actuelle"])
+            if avant == contenu["periode_mois"]:
+                raise arrivees.Refus(409, "situation modifiee")
+            _tracer(session, acteur, revue_periode.ACTION_AUDIT_APPLICATION, target=f"applications/{app.id}",
+                    detail=revue_periode.detail_audit_application(avant, contenu["periode_mois"], None),
+                    confirme_par=account.username)
+    except HTTPException as exc:   # valeur changee depuis la simulation : verifiee par l'ecran sous verrou, avant ecriture
+        raise _refus(exc) from exc
+    return {"resultat": MODIFIE, "id": 0, "etat": etat_attendu}
+
+
+# --- Durees de conservation (allongement seulement) ---
+
+def _situation_conservation(session: Session, item: dict) -> tuple[dict, dict, list[str]]:
+    actuelles = rgpd_ui.reglages(session)
+    try:
+        nouvelles, champs = regles.conservation_demandee({c: actuelles[c] for c in regles.CHAMPS_CONSERVATION}, item)
+    except ValueError as exc:
+        raise arrivees.Refus(422, str(exc)) from exc
+    return actuelles, nouvelles, champs
+
+
+def _appliquer_conservation(session: Session, nouvelles: dict) -> tuple[dict, dict]:
+    try:
+        return rgpd_ui.appliquer_retention(session, rgpd_ui.RetentionSetting(**nouvelles))
+    except (HTTPException, ValueError) as exc:
+        raise arrivees.Refus(422, getattr(exc, "detail", None) or "Durée refusée") from exc
+
+
+def _executer_conservation(session, contenu, account, acteur, etat_attendu) -> dict:
+    actuelles, nouvelles, _ = _situation_conservation(session, {c: contenu[c] for c in regles.CHAMPS_CONSERVATION})
+    if empreinte_etat(actuelles) != etat_attendu:
+        raise arrivees.Refus(409, "situation modifiee")
+    avant, apres = _appliquer_conservation(session, nouvelles)
+    _tracer(session, acteur, "rgpd_retention", target=None, detail=rgpd_ui.detail_retention(avant, apres),
+            confirme_par=account.username)
+    return {"resultat": MODIFIE, "id": 0, "etat": etat_attendu}
+
+
+# --- Entrees de la brique ---
+
+def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) -> dict:
+    """Simulation : aucune ecriture. Resultat, contenu de la carte (avec l'empreinte de la situation) et apercu."""
+    _verifier(profil, scope)
+    if genre == regles.REVUE_CREATION:
+        situation, contenu = _situation_revue(session, item)
+        etat, resultat = empreinte_etat(situation), CREE
+    elif genre == regles.RGPD_CONSERVATION:
+        actuelles, nouvelles, champs = _situation_conservation(session, item)
+        if champs:
+            _appliquer_conservation(session, nouvelles)   # controle seulement (memes regles que l'ecran) : la route annule
+        contenu = {"champs_modifies": ", ".join(champs) or None, **nouvelles}
+        etat, resultat = empreinte_etat(actuelles), (MODIFIE if champs else INCHANGE)
+    else:
+        contenu = _situation_periode(session, genre, item)
+        etat = empreinte_etat(contenu)
+        resultat = MODIFIE if contenu["periode_mois"] != contenu["periode_actuelle"] else INCHANGE
+    apercu = {c: v for c, v in contenu.items() if c not in ("entite_ids", "application_ids")}
+    return {"resultat": resultat, "id": None if resultat == CREE else 0, "etat": etat, "apercu": apercu,
+            "contenu": contenu}
+
+
+def executer(session: Session, genre: str, contenu: dict, scope, *, profil: str, account: Account, acteur: str,
+             etat_attendu: str | None) -> dict:
+    """Au clic : verrou, situation relue et comparee avant toute ecriture, ecriture par l'ecran, trace dans la meme
+    transaction."""
+    _verifier(profil, scope)
+    _verrouiller(session, genre)
+    if genre == regles.REVUE_CREATION:
+        return _executer_revue(session, contenu, account, acteur, etat_attendu)
+    if genre == regles.RGPD_CONSERVATION:
+        return _executer_conservation(session, contenu, account, acteur, etat_attendu)
+    return _executer_periode(session, genre, contenu, account, acteur, etat_attendu)

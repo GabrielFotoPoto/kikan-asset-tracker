@@ -49,6 +49,7 @@ from .. import exploitation_api, exploitation_regles
 from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
 from .. import exploitation_actions, exploitation_actions_regles as actions_regles
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
+from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -67,7 +68,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.23.0"
+API_V1_VERSION = "1.24.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4526,3 +4527,122 @@ def tester_sso_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depen
                   session: Session = Depends(get_session)):
     auth.need("connecteurs_action")
     return _preparer_action(request, session, auth, connecteurs_regles_actions.SSO_TEST, {}, dry_run)
+
+
+# --- Revues d'acces et RGPD : ecritures sous confirmation prouvee (lot 1f, partie 3) ---
+# Jeton assistant delegue par l'informatique de portee globale ; ?dry_run=true sans ecriture ; carte ; Kikan ecrit au clic
+# apres avoir relu la situation sous verrou (409 sinon). Restent a l'ecran : purges, quarantaine, GED, cloture scellee,
+# retraits, decisions de revue, baisse d'une duree de conservation. Aucun texte libre de l'assistant n'est enregistre.
+ECRITURE_REVUES_RGPD = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+
+
+class EcritureRevueRgpdOut(BaseModel):
+    simulation: bool
+    resultat: str = Field(description="cree ou modifie : une confirmation est ouverte ; inchange : rien a faire")
+    operation: str
+    apercu: dict[str, int | str | bool | None] = Field(description="Contenu de la carte, sans nom ni texte libre")
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class RevueCreationIn(BaseModel):
+    """Perimetre de la revue (vide = tout). Le titre est fixe par Kikan, jamais fourni par l'API."""
+    model_config = ConfigDict(extra="forbid")
+    echeance: date | None = None
+    entite_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(default_factory=list, max_length=200)
+    application_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(default_factory=list, max_length=200)
+
+
+class PeriodeRevueIn(BaseModel):
+    """Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
+    model_config = ConfigDict(extra="forbid")
+    periode_mois: Literal[1, 3, 6, 12]
+
+
+class PeriodeApplicationRevueIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    periode_mois: Literal[1, 3, 6, 12] | None = Field(description="null : la periode globale s'applique")
+
+
+class ConservationIn(BaseModel):
+    """Durees a ALLONGER (un champ absent reste inchange) ; toute baisse se fait a l'ecran RGPD (422)."""
+    model_config = ConfigDict(extra="forbid")
+    mois: int | None = Field(default=None, ge=0)
+    delai_grace_jours: int | None = Field(default=None, ge=0)
+    retention_tickets_clos_mois: int | None = Field(default=None, ge=0)
+    retention_violations_mois: int | None = Field(default=None, ge=0)
+    retention_stats_tickets_mois: int | None = Field(default=None, ge=0)
+    retention_audit_mois: int | None = Field(default=None, ge=0, description="0 = illimitee (la plus longue)")
+
+
+def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
+    """Apres auth.need dans la route : assistant seulement, simulation sans ecriture, puis confirmation."""
+    if not auth.assistant:
+        raise HTTPException(403, ECRITURE_REVUES_RGPD)
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _exiger_portee_globale(auth)
+    try:
+        prep = revues_rgpd_actions.preparer(session, genre, item, auth.scope,
+                                            profil=_profil(auth, parametrage_regles.PROFIL_OUTIL))
+    except arrivees.Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
+    session.rollback()   # la simulation n'ecrit rien
+    audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
+          detail=_pour(auth).removeprefix(", ") or None)
+    reponse = {"simulation": True, "resultat": prep["resultat"], "operation": regles.operation_de(genre, prep["resultat"]),
+               "apercu": prep["apercu"]}
+    if prep["resultat"] in resultats.ECRITS:
+        reponse["confirmation"] = _proposer(session, auth, genre, prep["contenu"], prep["resultat"], prep["id"], prep["etat"])
+    return reponse
+
+
+@router.post("/revues", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
+             summary="Lancer une revue des droits d'acces, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Titre fixe par Kikan ; la carte montre le "
+                          "perimetre et le nombre d'acces a revoir. Les decisions et la cloture restent a l'ecran."),
+             responses=_erreurs({403: ECRITURE_REVUES_RGPD, 404: "Entite ou application introuvable",
+                                 409: "Revue deja en cours ou aucun acces a revoir", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("revues_action"))
+def lancer_revue_v1(request: Request, data: RevueCreationIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("revues_action")
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_CREATION, data.model_dump(mode="json"),
+                                dry_run)
+
+
+@router.put("/parametres/revue-acces", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
+            summary="Modifier la periode de la revue des acces, apres validation",
+            description="Jeton assistant, ?dry_run=true puis validation humaine. La carte signale un allongement.",
+            responses=_erreurs({403: ECRITURE_REVUES_RGPD, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("revues_action"))
+def periode_revue_v1(request: Request, data: PeriodeRevueIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("revues_action")
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_PERIODE, data.model_dump(), dry_run)
+
+
+@router.put("/parametres/revue-acces/applications/{application_id}", response_model=EcritureRevueRgpdOut,
+            response_model_exclude_unset=True,
+            summary="Modifier la periode de revue propre a une application, apres validation",
+            description="Jeton assistant, ?dry_run=true puis validation humaine. null : la periode globale s'applique.",
+            responses=_erreurs({403: ECRITURE_REVUES_RGPD, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("revues_action"))
+def periode_revue_application_v1(request: Request, data: PeriodeApplicationRevueIn,
+                                 application_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                                 auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("revues_action")
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_PERIODE_APPLICATION,
+                                {"application_id": application_id, "periode_mois": data.periode_mois}, dry_run)
+
+
+@router.put("/rgpd/retention", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
+            summary="Allonger des durees de conservation RGPD, apres validation",
+            description=("Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait "
+                         "des donnees purgeables plus tot et se fait a l'ecran RGPD (422). Aucune purge par l'API."),
+            responses=_erreurs({403: ECRITURE_REVUES_RGPD, 422: "Baisse d'une duree ou valeur hors bornes",
+                                429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("rgpd_action"))
+def allonger_conservation_v1(request: Request, data: ConservationIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                             session: Session = Depends(get_session)):
+    auth.need("rgpd_action")
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.RGPD_CONSERVATION,
+                                data.model_dump(exclude_none=True), dry_run)
