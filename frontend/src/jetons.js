@@ -60,6 +60,16 @@ export const DROITS_API = [
     "Lire les chartes"],
   ["chartes_ecriture", "Déposer ou archiver une charte informatique : informatique, avec un jeton assistant seulement (validation humaine)",
     "Gérer les chartes"],
+  ["fiche_materiel_lecture", "Lire les fiches du matériel (lecture tracée)"],
+  ["retours_stock_lecture", "Lire les retours en stock"],
+  ["renouvellements_lecture", "Lire les échéances de renouvellement (informatique)"],
+  ["pieces_jointes_tickets_lecture", "Télécharger les pièces jointes de tickets (informatique, lecture tracée)"],
+  ["compteurs_tickets_lecture", "Lire les compteurs de tickets (informatique)"],
+  ["stats_parc_lecture", "Lire les statistiques du parc"],
+  ["stats_tickets_lecture", "Lire les statistiques des tickets (informatique)"],
+  ["previsions_lecture", "Lire les prévisions budgétaires agrégées"],
+  ["detentions_lecture", "Lire le rapport de détention (noms des détenteurs, lecture tracée)"],
+  ["recherche_lecture", "Rechercher le matériel et les salariés (tickets avec le droit Lire les tickets)"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -116,7 +126,7 @@ export const USAGES = {
   },
 };
 
-export const ROLES_DELEGANTS = [["rh", "Rôle RH"], ["informatique", "Rôle informatique"]];
+export const ROLES_DELEGANTS = [["rh", "Rôle RH"], ["informatique", "Rôle informatique"], ["lecture", "Rôle lecture (lectures complémentaires)"]];
 
 export const AIDE_ASSISTANT = "L'assistant ne voit et ne propose que ce que le jeton et la personne ont le droit de faire, dans leurs deux "
   + "périmètres. Confirmation valable 5 minutes, délégation 30 minutes au plus (fixés, non réglables). Un jeton ne peut jamais valider.";

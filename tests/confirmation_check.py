@@ -162,7 +162,7 @@ s, r = adm("POST", "/integrations/tokens", {"nom": "ZZCF outil roles", "source":
 show("outil avec roles delegants -> 422", s == 422, (s, r))
 s, r = adm("POST", "/integrations/tokens", {"nom": "ZZCF role lecture", "source": SRC, "droits": DROITS, "portee_globale": True,
                                             "usage": "assistant", "roles_delegants": ["lecture"]})
-show("role delegant hors liste (lecture) -> 422", s == 422, (s, r))
+show("delegation lecture sans droit complementaire -> 422", s == 422, (s, r))
 
 ASSIST, VUE = jeton("ZZCF Assistant RH", usage="assistant", roles_delegants=["rh"])
 TID = VUE["id"] if ASSIST else None

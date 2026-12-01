@@ -28,6 +28,7 @@ from ..confirmation_regles import ROLES_DELEGANTS, roles_de
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
+from ..lectures_regles import DROITS_COMMUNS
 from ..models import Account, ApiToken, ApiTokenScope, Entite
 
 router = APIRouter(prefix="/integrations", tags=["integrations"], dependencies=[Depends(require_roles("informatique"))])
@@ -43,7 +44,7 @@ class TokenIn(BaseModel):
     jours: int = Field(default=90, ge=1, le=730)
     # Usage (lot 0c) : "outil" ecrit directement ; "assistant" agit pour une personne connectee et toute ecriture attend son clic.
     usage: Literal["outil", "assistant"] = "outil"
-    roles_delegants: list[Literal["rh", "informatique"]] = Field(default_factory=list, max_length=len(ROLES_DELEGANTS))
+    roles_delegants: list[Literal["rh", "informatique", "lecture"]] = Field(default_factory=list, max_length=len(ROLES_DELEGANTS))
 
     @field_validator("nom")
     @classmethod
@@ -58,13 +59,13 @@ class UsageIn(BaseModel):
     """Passage outil -> assistant (sens unique) : roles autorises a confier une conversation a ce jeton."""
     model_config = ConfigDict(extra="forbid")
     usage: Literal["assistant"]
-    roles_delegants: list[Literal["rh", "informatique"]] = Field(min_length=1, max_length=len(ROLES_DELEGANTS))
+    roles_delegants: list[Literal["rh", "informatique", "lecture"]] = Field(min_length=1, max_length=len(ROLES_DELEGANTS))
 
 
 SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne crée jamais de valeur de liste"
 
 
-def _verifier_usage(usage: str, roles: list[str], mode_strict: bool) -> str | None:
+def _verifier_usage(usage: str, roles: list[str], mode_strict: bool, droits: list[str]) -> str | None:
     """Roles delegants normalises (texte), ou 422 si l'usage et les roles ou le mode ne vont pas ensemble."""
     if usage == "outil":
         if roles:
@@ -74,6 +75,8 @@ def _verifier_usage(usage: str, roles: list[str], mode_strict: bool) -> str | No
         raise HTTPException(422, "Un assistant exige au moins un rôle autorisé à lui confier une conversation")
     if not mode_strict:
         raise HTTPException(422, SOUPLE_INTERDIT)
+    if "lecture" in roles and not DROITS_COMMUNS.intersection(droits):
+        raise HTTPException(422, "Le rôle lecture exige un droit de lecture complémentaire")
     return ",".join(sorted(set(roles)))
 
 
@@ -119,7 +122,7 @@ def create_token(data: TokenIn, session: Session = Depends(get_session),
         found = {e.id for e in session.exec(select(Entite).where(Entite.id.in_(data.entites))).all()}
         if found != set(data.entites):
             raise HTTPException(400, "Entité inconnue")
-    roles = _verifier_usage(data.usage, data.roles_delegants, data.mode_strict)
+    roles = _verifier_usage(data.usage, data.roles_delegants, data.mode_strict, data.droits)
     raw = new_token()
     token = ApiToken(nom=data.nom, token_hash=digest(raw), prefixe=raw[:8], source=data.source,
                      droits=",".join(sorted(set(data.droits))), portee_globale=data.portee_globale, mode_strict=data.mode_strict,
@@ -184,7 +187,7 @@ def change_token_usage(token_id: int, data: UsageIn, session: Session = Depends(
         raise HTTPException(404, "Jeton introuvable")
     if not token.actif:
         raise HTTPException(409, "Jeton révoqué : son usage ne se modifie plus")
-    roles = ",".join(sorted(set(data.roles_delegants)))
+    roles = _verifier_usage(data.usage, data.roles_delegants, True, token.droits.split(","))
     if token.confirmation_requise:
         if token.roles_delegants == roles:
             return _view(session, token)

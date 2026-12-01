@@ -35,8 +35,9 @@ from sqlmodel import Session, select
 from ..auth import get_current_account
 from ..csv_io import ecrire_csv
 from ..db import get_session
+from ..detentions import conditions_detention
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
-from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, Entite, User
+from ..models import Account, Asset, Assignment, AssignmentAsset, Entite, User
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
 
 router = APIRouter(
@@ -62,29 +63,23 @@ COLUMNS = [
 COLUMNS_LECTURE = [c for c in COLUMNS if c[0] != "service"]
 
 
-def _rows(session: Session, entite_id: int | None, service: str | None, scope: Scope = GLOBAL) -> list[dict]:
-    encours = {a.id: a for a in session.exec(
-        select(Assignment).where(Assignment.statut == "en_cours")).all()}
-    asset_to_assignment = {}
-    for link in session.exec(select(AssignmentAsset)).all():
-        if link.assignment_id in encours:
-            asset_to_assignment[link.asset_id] = encours[link.assignment_id]
-
+def lignes_detention(session: Session, entite_id: int | None, service: str | None, scope: Scope = GLOBAL,
+                     *, scope_materiel: Scope = GLOBAL) -> list[dict]:
+    stmt = (
+        select(Asset, Assignment, User)
+        .join(AssignmentAsset, AssignmentAsset.asset_id == Asset.id)
+        .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
+        .join(User, User.id == Assignment.user_id)
+        .where(*conditions_detention())
+    )
+    stmt = scope_materiel.where(scope.users(stmt), Asset.entite_id)
+    if entite_id is not None:
+        stmt = stmt.where(User.entite_id == entite_id)
+    if service:
+        stmt = stmt.where(User.service == service)
     entites = {e.id: e for e in session.exec(select(Entite)).all()}
     rows = []
-    for asset in session.exec(select(Asset).where(Asset.statut == AssetStatus.affecte)).all():
-        assignment = asset_to_assignment.get(asset.id)
-        if not assignment:
-            continue
-        user = session.get(User, assignment.user_id)
-        if not user:
-            continue
-        if not scope.allows(user.entite_id):
-            continue
-        if entite_id is not None and user.entite_id != entite_id:
-            continue
-        if service and (user.service or "") != service:
-            continue
+    for asset, assignment, user in session.exec(stmt).all():
         rows.append({
             "entite": entites[user.entite_id].nom if user.entite_id in entites else "",
             "service": user.service or "",
@@ -161,7 +156,7 @@ def holdings_report(
         if service is not None:
             raise HTTPException(400, "Paramètre non pris en charge")
         columns = COLUMNS_LECTURE
-    rows = _rows(session, entite_id, service, scope)
+    rows = lignes_detention(session, entite_id, service, scope)
     if columns is COLUMNS_LECTURE:
         rows = [sans_champs(r, "service") for r in rows]
     jour = date.today().isoformat()

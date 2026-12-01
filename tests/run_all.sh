@@ -92,7 +92,8 @@ NORMAL_SUITES=(security_check functional_smoke signature_check policy_check impo
                lecture_routes_check
                confirmation_durcissement_check pool_check arrivees_v1_check verrou_identifiants_check
                besoins_concurrence_check besoins_v1_check depart_v1_check detenus_check remises_v1_check
-               acces_echeance_v1_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check)
+               acces_echeance_v1_check parametrage_v1_check postes_v1_check chartes_apparence_v1_check
+               lectures_v1_check)
 SUMMARY=()
 FAILED=0
 

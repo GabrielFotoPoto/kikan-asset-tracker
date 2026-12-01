@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta
 from . import resultats
 from .accents import replier
 from .docname import jour_local
+from . import lectures_regles
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
@@ -38,7 +39,7 @@ CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et d
 MAX_EN_ATTENTE = 20   # confirmations en attente par compte delegant (donc par delegation) : au-dela, 429
 MAX_CHARTES_EN_ATTENTE = 3   # depots de charte (jusqu'a ~14 Mo chacun) en attente par compte : au-dela, 429
 
-ROLES_DELEGANTS = ("rh", "informatique")
+ROLES_DELEGANTS = ("rh", "informatique", "lecture")
 # Droits d'API derives du role du compte qui delegue (table versionnee, testee) : un assistant ne fait jamais plus que la
 # personne pour qui il agit. Le role informatique a tous les droits ; rh n'ecrit pas le materiel et ne voit pas les tickets.
 ROLE_DROITS = {
@@ -49,7 +50,7 @@ ROLE_DROITS = {
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-    }),
+    }) | lectures_regles.DROITS_LECTURES,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a
@@ -59,7 +60,9 @@ ROLE_DROITS = {
     "rh": frozenset({"assets_lecture", "users_lecture", "users_ecriture", "referentiels_lecture", "postes_demande",
                      "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut",
                      "depart_ecriture", "remises_lecture", "documents_lecture",
-                     "applications_lecture", "applications_ecriture", "chartes_lecture"}),
+                     "applications_lecture", "applications_ecriture", "chartes_lecture"})
+    | lectures_regles.DROITS_COMMUNS,
+    "lecture": lectures_regles.DROITS_COMMUNS,
 }
 
 STATUTS = ("en_attente", "validee", "refusee", "expiree", "annulee")
@@ -111,6 +114,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/chartes/{policy_id}/archiver"): "charte_archivage"}
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
+LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1)}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
                   "corrections": "users_correction", "besoins": "besoins_ecriture", "statuts": "besoins_statut",
                   "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",

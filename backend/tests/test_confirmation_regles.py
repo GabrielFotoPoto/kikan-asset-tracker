@@ -61,7 +61,7 @@ def test_role_non_autorise_a_deleguer_aucun_droit():
     assert r.droits_effectifs(TOUS, "rh", "informatique") == frozenset()
 
 
-@pytest.mark.parametrize("role", ["lecture", "demandeur", None, ""])
+@pytest.mark.parametrize("role", ["demandeur", None, ""])
 def test_roles_hors_liste_aucun_droit_meme_si_declares(role):
     assert r.droits_effectifs(TOUS, role, "rh,informatique,lecture,demandeur") == frozenset()
 

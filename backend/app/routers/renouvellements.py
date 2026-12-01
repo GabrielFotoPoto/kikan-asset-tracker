@@ -51,7 +51,7 @@ def _situation(echeance: date, today: date) -> str:
     return "ce_mois" if echeance <= fin_du_mois else "a_venir"
 
 
-def _fiche(session: Session, a: Asset, today: date, entites: dict, detenteurs: dict, reports: dict) -> dict:
+def _fiche(a: Asset, today: date, entites: dict, detenteurs: dict, reports: dict) -> dict:
     user = detenteurs.get(a.id)
     dernier = reports.get(a.id)
     return {
@@ -73,6 +73,11 @@ def lister(
     scope: Scope = Depends(scope_dep),
 ):
     """Materiel dont l'echeance est depassee ou tombe dans l'horizon, avec son detenteur et le dernier report."""
+    return lire_renouvellements(session, scope, horizon_mois, entite_id)
+
+
+def lire_renouvellements(session: Session, scope: Scope, horizon_mois: int, entite_id: int | None,
+                         *, avec_historique: bool = True) -> dict:
     today = date.today()
     scope, entite = restreindre_entite(session, scope, entite_id)
     limite = ajouter_mois(today, horizon_mois) if horizon_mois else today - timedelta(days=1)
@@ -82,17 +87,17 @@ def lister(
     ids = [a.id for a in actifs]
     entites = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     detenteurs: dict[int, User] = {}
-    if ids:
+    if ids and avec_historique:
         for asset_id, user_id in session.exec(
                 select(AssignmentAsset.asset_id, Assignment.user_id)
                 .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
                 .where(AssignmentAsset.asset_id.in_(ids), Assignment.statut == "en_cours", AssignmentAsset.date_retour.is_(None))):
             detenteurs[asset_id] = session.get(User, user_id)
     reports: dict[int, EcheanceReport] = {}
-    if ids:
+    if ids and avec_historique:
         for r in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id.in_(ids)).order_by(EcheanceReport.id)):
             reports[r.asset_id] = r
-    items = [_fiche(session, a, today, entites, detenteurs, reports) for a in sorted(actifs, key=lambda x: (x.echeance_renouvellement, x.id))]
+    items = [_fiche(a, today, entites, detenteurs, reports) for a in sorted(actifs, key=lambda x: (x.echeance_renouvellement, x.id))]
     totaux = {k: sum(1 for i in items if i["situation"] == k) for k in ("en_retard", "ce_mois", "a_venir")}
     return {"date": today.isoformat(), "horizon_mois": horizon_mois, "filtres": {"entite_id": entite.id if entite else None},
             "totaux": totaux, "items": items}

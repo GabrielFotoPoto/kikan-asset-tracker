@@ -33,7 +33,7 @@ from sqlmodel import Session, select
 from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
-               pdf_template, postes, postes_api, postes_demandes, referentiels, remise_api, remise_regles,
+               pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                remise_service, resultats, tickets as tickets_svc)
 from ..accents import replier, sql_replier
 from ..asset_catalog import AssetCatalog
@@ -43,10 +43,14 @@ from ..audit import audit
 from ..auth import client_ip
 from ..besoins_regles import OUVERTS
 from ..db import get_session
+from .. import lectures_api as lectures, lectures_regles
+from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
                       TicketNature, User)
+from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
+from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
 from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -54,7 +58,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.15.0"
+API_V1_VERSION = "1.16.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -1661,7 +1665,7 @@ def _ticket_v1_dict(
     id_externe: str | None = None,
     comments: list[TicketComment] | None = None,
 ) -> dict:
-    sensible = ticket.niveau_securite in ("signale", "incident")
+    sensible = ticket.niveau_securite in lectures_regles.TICKET_SENSIBLE
     out = {
         "id": ticket.id,
         "reference": ticket.reference,
@@ -1792,6 +1796,14 @@ def list_tickets(
         ).all()
     }
     return [_ticket_v1_dict(t, ents=ents, id_externe=links.get(t.id)) for t in rows]
+
+
+@router.get("/tickets/compteurs", response_model=lectures.CompteursTicketsOut,
+            summary="Compter les tickets du perimetre par etat",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("compteurs_tickets_lecture"))
+def compteurs_tickets_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("compteurs_tickets_lecture")
+    return tickets_ui.compter_tickets(session, auth.scope)
 
 
 @router.get("/tickets/{reference}", response_model=TicketDetailOut, summary="Lire un ticket et ses commentaires",
@@ -2042,6 +2054,25 @@ def list_ticket_attachments_v1(reference: str, auth: ApiAuth = Depends(api_auth)
         {"id": a.id, "nom": a.display_name, "mime_type": a.mime_type, "taille": a.size_bytes, "cree_le": a.cree_le}
         for a in rows
     ]
+
+
+@router.get("/tickets/{reference}/pieces-jointes/{pj_id}", response_class=Response,
+            summary="Telecharger une piece jointe de ticket et tracer la lecture",
+            description="Nom de fichier neutre. Les pieces jointes des tickets sensibles sont introuvables par cette route.",
+            responses={200: {
+                "description": "Piece jointe avec nom de fichier neutre",
+                "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+                "headers": {"Content-Disposition": {"schema": {"type": "string"}},
+                            "X-Content-Type-Options": {"schema": {"type": "string", "const": "nosniff"}}},
+            }, **_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE})},
+            openapi_extra=_droit("pieces_jointes_tickets_lecture"))
+def lire_piece_jointe_v1(reference: str, pj_id: int = Path(ge=1, le=2_147_483_647),
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("pieces_jointes_tickets_lecture")
+    ticket = _ticket_by_ref(session, auth, reference)
+    reponse = tickets_ui.lire_piece_jointe(ticket, pj_id, session, neutre=True)
+    _auditer_lecture(auth, "api_piece_jointe_ticket_lue", f"tickets/{ticket.id}/pieces-jointes/{pj_id}")
+    return reponse
 
 
 @router.post("/tickets/{reference}/pieces-jointes", status_code=201, response_model=PieceJointeOut,
@@ -3457,5 +3488,117 @@ def source_charte_v1(request: Request, policy_id: int = Path(ge=1, le=2_147_483_
     return Response(content=data, media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="charte_{p.id}_{p.version}_origine.{ext}"'})
 
+# Lectures complémentaires du parc et recherche transversale.
+IdEntiteLecture = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
+DateStatistiques = Annotated[date | None, Query(ge=date(2, 1, 1), le=date(9998, 12, 31))]
+CHAMPS_DATES_MATERIEL = {"date_achat", "fin_garantie", "echeance_renouvellement"}
 
 
+def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None) -> None:
+    """Lecture tracee comme les autres lectures /v1 : nom du jeton et, pour un assistant, compte delegant et delegation
+    (la delegation est purgee apres 24 h : sans le compte, la trace ne dirait plus qui a lu)."""
+    audit(auth.actor, action, target=cible, status=200, detail=_pour(auth).removeprefix(", ") or None)
+
+
+@router.get("/materiel/retours-stock", response_model=list[lectures.RetourStockOut], response_model_exclude_unset=True,
+            summary="Lister les materiels en stock apres restitution",
+            description="Date du dernier retour visible pour les assistants informatique et RH.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("retours_stock_lecture"))
+def retours_stock_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("retours_stock_lecture")
+    lignes = assets_ui.retours_stock(session, auth.scope)
+    if not voit_service_et_dates(_profil(auth, "lecture")):
+        return [{"asset_id": ligne["asset_id"]} for ligne in lignes]
+    return lignes
+
+
+@router.get("/materiel/{asset_id}", response_model=lectures.FicheMaterielOut, response_model_exclude_unset=True,
+            summary="Lire une fiche materiel et tracer la lecture",
+            description="Identifiant Kikan du materiel. Dates pour les assistants informatique et RH.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("fiche_materiel_lecture"))
+def fiche_materiel_v1(asset_id: int = Path(ge=1, le=2_147_483_647),
+                     auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("fiche_materiel_lecture")
+    asset = assets_ui.visible_asset(session, auth.scope, asset_id)
+    champs = set(lectures.FicheMaterielOut.model_fields)
+    if not voit_service_et_dates(_profil(auth, "lecture")):
+        champs -= CHAMPS_DATES_MATERIEL
+    _auditer_lecture(auth, "api_fiche_materiel_lue", f"assets/{asset.id}")
+    return asset.model_dump(include=champs)
+
+
+@router.get("/renouvellements", response_model=lectures.RenouvellementsOut,
+            summary="Lister les materiels a renouveler",
+            description="Informatique. Echeances depassees ou dans l'horizon en mois, sans historique de report ni detenteur.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("renouvellements_lecture"))
+def renouvellements_v1(horizon_mois: int = Query(3, ge=0, le=24), entite_id: IdEntiteLecture = None,
+                      auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("renouvellements_lecture")
+    return renouvellements.lire_renouvellements(session, auth.scope, horizon_mois, entite_id, avec_historique=False)
+
+
+@router.get("/stats", response_model=lectures.StatistiquesParcOut, response_model_exclude_unset=True,
+            summary="Lire les statistiques agregees du parc",
+            description="Agregats uniquement. Repartition par service visible pour les assistants informatique et RH.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("stats_parc_lecture"))
+def stats_parc_v1(entite_id: IdEntiteLecture = None, du: DateStatistiques = None,
+                  au: DateStatistiques = None, auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("stats_parc_lecture")
+    role = _profil(auth, "lecture")
+    avec_service = voit_service_et_dates(role)
+    resultat = stats.calculer(session, auth.scope, entite_id, du, au, seuil_service=not avec_service)
+    return lectures_regles.statistiques_parc(resultat, role, avec_service=avec_service)
+
+
+@router.get("/stats/tickets", response_model=lectures.StatistiquesTicketsOut,
+            summary="Lire les statistiques agregees des tickets",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("stats_tickets_lecture"))
+def stats_tickets_v1(entite_id: IdEntiteLecture = None, du: DateStatistiques = None,
+                     au: DateStatistiques = None, nature: str | None = Query(None, max_length=40),
+                     criticite: str | None = Query(None, max_length=40), auth: ApiAuth = Depends(api_auth),
+                     session: Session = Depends(get_session)):
+    auth.need("stats_tickets_lecture")
+    return stats.calculer_tickets(session, auth.scope, entite_id, du, au, nature, criticite)
+
+
+@router.get("/previsions", response_model=lectures.PrevisionsOut,
+            summary="Lire les previsions budgetaires agregees de renouvellement",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("previsions_lecture"))
+def previsions_v1(entite_id: IdEntiteLecture = None, du: DateStatistiques = None,
+                  au: DateStatistiques = None, auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("previsions_lecture")
+    return previsions.calculer(session, auth.scope, entite_id, du, au)
+
+
+@router.get("/rapports/detentions", response_model=lectures.DetentionsOut,
+            summary="Lire le rapport de detention du materiel et tracer la lecture",
+            description="Noms des detenteurs et identification du materiel. Les deux doivent etre dans le perimetre.",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}),
+            openapi_extra=_droit("detentions_lecture"))
+def detentions_v1(entite_id: IdEntiteLecture = None, auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("detentions_lecture")
+    restreindre_entite(session, auth.scope, entite_id)
+    lignes = reports.lignes_detention(session, entite_id, None, auth.scope, scope_materiel=auth.scope)
+    _auditer_lecture(auth, "api_rapport_detentions_lu", f"entites/{entite_id}" if entite_id is not None else None)
+    return {"count": len(lignes), "rows": lignes}
+
+
+@router.post(lectures_regles.RECHERCHE_V1.removeprefix("/v1"),
+             response_model=lectures.RechercheV1Out, response_model_exclude_unset=True,
+             summary="Rechercher dans le materiel, les salaries et les tickets du perimetre",
+             description="Lecture sans confirmation. Le terme q est dans le corps. Tickets non sensibles avec tickets_lecture.",
+             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("recherche_lecture"))
+def rechercher_v1(data: lectures.RechercheV1In, auth: ApiAuth = Depends(api_auth),
+                  session: Session = Depends(get_session)):
+    auth.need("recherche_lecture")
+    role = _profil(auth, "informatique") if auth.has("tickets_lecture") else "lecture"
+    return recherche.rechercher(session, auth.scope, role, recherche.termes_de(data.q), data.limit,
+                                masquer_tickets_sensibles=True)

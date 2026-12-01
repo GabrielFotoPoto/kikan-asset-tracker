@@ -169,8 +169,8 @@ Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide ja
   passage d'un outil existant (`PUT /integrations/tokens/{token_id}/usage`, corps `{"usage": "assistant", "roles_delegants": [...]}`,
   rôle `informatique`, tracé `jeton_api_usage_modifie`). **Sens unique** : un assistant ne redevient jamais outil (`422`), ses rôles
   ne s'élargissent pas (`409`) : créer un nouveau jeton. **Mode souple interdit** (`422`) : le passage impose le mode strict.
-  `roles_delegants` (`rh`, `informatique`) : rôles des personnes qui peuvent confier une conversation à ce jeton (un assistant RH
-  n'est pas utilisable par un compte informatique, et inversement).
+  `roles_delegants` indique quels rôles peuvent confier une conversation au jeton. Les rôles `rh` et `informatique` sont
+  sélectionnables. Le rôle `lecture` est aussi sélectionnable dès qu'un droit de lecture complémentaire est attribué au jeton.
 
 **Délégation de conversation.** La personne connectée confie la conversation au jeton : `POST /delegations` `{"token_id": 12}`
 (route interne, **session du navigateur seulement** : cookie de session et en-tête `X-Kikan-Request: 1` ; un jeton présenté en
@@ -564,6 +564,39 @@ Toutes leurs écritures exigent un jeton **assistant** sous confirmation humaine
   - `GET /v1/chartes` et `GET /v1/chartes/{policy_id}/fichier` (PDF normalisé) : droit `chartes_lecture` (`rh` et `informatique`), filtrées par périmètre (`404` hors périmètre) ; la liste est minimisée (sans le nom du compte déposant) et chaque téléchargement vérifie le SHA-256 et est tracé (`api_charte_lecture`) ;
   - `GET /v1/chartes/{policy_id}/source` (fichier d'origine PDF, Markdown ou DOCX non nettoyé) : réservé au rôle `informatique` via un jeton **assistant** (`403` pour un jeton outil ou le rôle `rh`, qui utilisent `/fichier`) ;
   - `POST /v1/chartes` et `POST /v1/chartes/{policy_id}/archiver` (`chartes_ecriture`, rôle `informatique`, jeton assistant sous confirmation prouvée) : dépôt (PDF, DOCX ou Markdown jusqu'à 10 Mo en base64, normalisé et validé en simulation sans écriture disque ; au plus 3 dépôts en attente simultanés par compte) et archivage ; une charte globale exige la portée globale (`403` en portée limitée), une charte d'entité exige une entité du périmètre (`404` hors périmètre).
+
+### Lectures complémentaires (contrat 1.16.0, lot 1d)
+
+Chaque route exige un droit dédié à sélectionner dans *Paramétrage > Intégrations*. Les jetons outil utilisent leurs
+droits explicites et leur périmètre. Pour un assistant, ces droits et ce périmètre sont intersectés avec ceux de la personne
+qui délègue. Le rôle `lecture` peut déléguer uniquement les lectures du tableau qui le mentionnent.
+
+| Route | Droit du jeton | Rôles délégants | Données |
+|---|---|---|---|
+| `GET /v1/materiel/{asset_id}` | `fiche_materiel_lecture` | informatique, RH, lecture | Fiche par identifiant Kikan, lecture tracée |
+| `GET /v1/materiel/retours-stock` | `retours_stock_lecture` | informatique, RH, lecture | Identifiants des matériels restitués encore en stock |
+| `GET /v1/renouvellements` | `renouvellements_lecture` | informatique | Matériel et échéances, filtre `horizon_mois` de 0 à 24 (3 par défaut) |
+| `GET /v1/tickets/{reference}/pieces-jointes/{pj_id}` | `pieces_jointes_tickets_lecture` | informatique | Téléchargement tracé, nom neutre, `nosniff`. Ticket sensible exclu |
+| `GET /v1/tickets/compteurs` | `compteurs_tickets_lecture` | informatique | Compteurs agrégés du périmètre |
+| `GET /v1/stats` | `stats_parc_lecture` | informatique, RH, lecture | Statistiques agrégées du parc |
+| `GET /v1/stats/tickets` | `stats_tickets_lecture` | informatique | Statistiques agrégées, filtres `nature` et `criticite` |
+| `GET /v1/previsions` | `previsions_lecture` | informatique, RH, lecture | Budget agrégé et volumes de renouvellement |
+| `GET /v1/rapports/detentions` | `detentions_lecture` | informatique, RH, lecture | Matériel détenu et nom du détenteur, lecture tracée |
+| `POST /v1/recherche` | `recherche_lecture` | informatique, RH, lecture | Matériel, salariés et tickets non sensibles, ces derniers avec `tickets_lecture` |
+
+Statistiques et prévisions acceptent `entite_id`, `du` et `au`. Renouvellements et rapport acceptent `entite_id`.
+Un objet ou une entité inconnue ou hors périmètre donne la même réponse `404`. Un droit manquant ou un rôle insuffisant
+donne `403`. Une valeur invalide donne `422`.
+
+La fiche, les retours en stock et les statistiques du parc réservent les dates individuelles et la ventilation par service
+aux assistants informatique et RH. Les notes libres, le poste, le matricule et les dates nominatives sont exclus de ces
+lectures complémentaires. Le renouvellement omet le détenteur et l'historique de report. Le rapport exige que le détenteur
+et le matériel soient tous deux dans le périmètre. Les agrégats sont renvoyés en JSON.
+
+Envoyer `{"q": "exemple fictif", "limit": 5}` dans le corps de la recherche. Le terme contient 2 à 80 caractères.
+`limit` est le maximum par catégorie (de 1 à 10). Il s'agit d'une lecture pour les deux types de jeton. Le terme ne figure
+ni dans l'adresse, ni dans l'audit, ni dans la réponse de validation. Les fichiers sont renvoyés avec
+`Content-Type: application/octet-stream` et `Cache-Control: no-store`.
 
 ### Tickets (`/v1/tickets*`)
 

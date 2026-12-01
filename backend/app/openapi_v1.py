@@ -154,6 +154,11 @@ REGLES_LLM = (
     "Toute ecriture de parametrage (referentiels, gammes, applications, natures/parametres tickets, couts, fusions) : "
     "informatique uniquement, portee globale, jeton assistant sous validation humaine (droits parametrage_ecriture, "
     "parametrage_suppression, parametrage_fusion) ; un jeton outil recoit 403.",
+    "Lectures complementaires : un droit explicite par route. Le role lecture peut deleguer ces lectures selon ses droits ; "
+    "le jeton outil et l'assistant lecture recoivent le parc sans service ni dates individuelles. Renouvellements et "
+    "lectures de tickets : informatique pour les assistants. Statistiques et previsions : agregats seulement. "
+    "Recherche : POST /v1/recherche avec le terme q dans le corps, sans confirmation. "
+    "Tickets non sensibles uniquement avec tickets_lecture. Fiche materiel, detention et telechargement traces.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )
@@ -212,6 +217,8 @@ def _fermeture(noms: set, schemas: dict) -> set:
 def _objet(schemas: dict, nom: str, entree: bool) -> str:
     """Champs d'un schema : nom:type, * = requis (entree seulement), =defaut si utile."""
     schema = schemas[nom]
+    if "enum" in schema:
+        return _type_court(schema)
     requis = set(schema.get("required", ())) if entree else set()
     morceaux = []
     for champ, sous in schema.get("properties", {}).items():
@@ -243,11 +250,11 @@ def _sortie(op: dict) -> str:
     succes = sorted(c for c in op["responses"] if c.startswith("2"))
     if not succes:
         return "-"
-    content = op["responses"][succes[0]].get("content", {})
-    if "application/json" in content:
-        return f"{succes[0]} {_type_court(content['application/json'].get('schema', {}))}"
-    if content:
-        return f"{succes[0]} {' | '.join(sorted(content))}"
+    contenu = op["responses"][succes[0]].get("content", {})
+    if "application/json" in contenu:
+        return f"{succes[0]} {_type_court(contenu['application/json'].get('schema', {}))}"
+    if contenu:
+        return f"{succes[0]} {' | '.join(sorted(contenu))}"
     return succes[0]
 
 
@@ -278,7 +285,7 @@ def guide_llm_v1(doc: dict | None = None) -> str:
         *[f"- {nom} : {_objet(schemas, nom, entree=True)}" for nom in sorted(entrees)
           if nom not in SCHEMAS_TECHNIQUES and not nom.startswith("Body_")],
         "",
-        "Sorties (tous les champs sont presents ; ? = peut etre null) :",
+        "Sorties (? = peut etre null ; certaines routes omettent les champs selon le role ou les filtres) :",
         *[f"- {nom} : {_objet(schemas, nom, entree=False)}" for nom in sorted(sorties) if nom not in SCHEMAS_TECHNIQUES],
         "",
         "## Routes",

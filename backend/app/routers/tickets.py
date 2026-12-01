@@ -32,9 +32,10 @@ from ..audit import audit
 from ..auth import audit_actor, demandeur_dep, require_roles
 from ..db import get_session
 from ..detentions import actifs_detenus_salarie
+from ..lectures_regles import TICKET_SENSIBLE
 from ..models import Account, Asset, Attachment, Entite, Role, Ticket, TicketComment, TicketNature, TicketSecurityDetail, User, utcnow
 from ..noms_fichiers import content_disposition
-from ..scope import Scope, scope_dep, visible_user
+from ..scope import GLOBAL, Scope, scope_dep, visible_user
 
 router = APIRouter(tags=["tickets"])
 
@@ -259,10 +260,14 @@ def update_nature(
 
 @router.get("/tickets/compteurs", dependencies=[Depends(require_roles("informatique"))])
 def ticket_compteurs(session: Session = Depends(get_session)):
+    return compter_tickets(session, GLOBAL)
+
+
+def compter_tickets(session: Session, scope: Scope) -> dict:
     now = utcnow()
     delais = svc.delais_cibles(session)
     rows = session.exec(
-        select(Ticket).where(
+        scope.where(select(Ticket), Ticket.entite_id).where(
             Ticket.anonymise_le == None,  # noqa: E711
             Ticket.statut.notin_(svc.STATUTS_FINAUX),
         )
@@ -744,15 +749,21 @@ def download_ticket_attachment(
     ticket = session.exec(stmt).first()
     if not ticket:
         raise HTTPException(404, "Ticket introuvable")
+    return lire_piece_jointe(ticket, pj_id, session)
+
+
+def lire_piece_jointe(ticket: Ticket, pj_id: int, session: Session, *, neutre: bool = False) -> Response:
+    if neutre and ticket.niveau_securite in TICKET_SENSIBLE:
+        raise HTTPException(404, "Pièce jointe introuvable")
     att = session.get(Attachment, pj_id)
     if not att or att.entity_type != "ticket" or att.entity_id != ticket.id:
         raise HTTPException(404, "Pièce jointe introuvable")
     data = filestore.read_attachment(att.storage_ref)
     return Response(
         content=data,
-        media_type=att.mime_type,
+        media_type="application/octet-stream" if neutre else att.mime_type,
         headers={
-            "Content-Disposition": content_disposition(att.display_name),
+            "Content-Disposition": content_disposition("piece-jointe" if neutre else att.display_name),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
         },
