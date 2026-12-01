@@ -48,21 +48,26 @@ class GlpiConfigIn(BaseModel):
     profil: str = Field(default="", max_length=60)
 
 
-def _view(session: Session) -> dict:
+def vue_config(session: Session, verifier_adresse: bool = True) -> dict:
+    """Reglages GLPI : ecran et /v1. verifier_adresse=False (/v1) : aucune resolution DNS de l'adresse (url_problem
+    interroge le resolveur), donc pret ne dit que si la configuration est complete et probleme_url est absent."""
     cfg = glpi.load_config(session)
-    return {
+    vue = {
         "config": {"actif": cfg.actif, "url": cfg.url, "verifier_cert": cfg.verifier_cert, "types_computer": cfg.types_computer,
                    "types_phone": cfg.types_phone, "entites": cfg.entites, "champs": cfg.champs, "entite_kikan": cfg.entite_kikan, "entite_glpi": cfg.entite_glpi,
                    "profil": cfg.profil},
         "jeton_defini": bool(glpi.user_token()), "jeton_application_defini": bool(glpi.app_token()),
-        "pret": cfg.pret and glpi.url_problem(cfg.url) is None,
-        "probleme_url": glpi.url_problem(cfg.url) if cfg.url else None,
+        "pret": cfg.pret,
     }
+    if verifier_adresse:
+        vue["pret"] = cfg.pret and glpi.url_problem(cfg.url) is None
+        vue["probleme_url"] = glpi.url_problem(cfg.url) if cfg.url else None
+    return vue
 
 
 @router.get("/config")
 def get_config(session: Session = Depends(get_session)):
-    return _view(session)
+    return vue_config(session)
 
 
 @router.put("/config")
@@ -94,7 +99,7 @@ def put_config(data: GlpiConfigIn, session: Session = Depends(get_session), admi
         appsettings.put(session, key, value)
     session.commit()
     audit(admin.username, "glpi_reglages", detail="reglages enregistres")
-    return _view(session)
+    return vue_config(session)
 
 
 def _ready(session: Session) -> glpi.GlpiConfig:

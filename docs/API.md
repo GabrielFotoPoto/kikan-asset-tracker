@@ -689,6 +689,32 @@ contient de secret, d'adresse e-mail, de serveur, de compte, de chemin ni de mes
 - **Hors de cette partie** : toute action ou écriture (test et synchronisation du stockage, migration, réglages et test des
   e-mails, exécution d'un cycle, lancement d'une sauvegarde ou d'une mise à jour), à couvrir sous confirmation prouvée (0c).
   `GET /v1/apropos` est réservé à l'informatique, alors que l'écran À propos est ouvert à tous les comptes.
+### Import et connecteurs en lecture (contrat 1.21.0, lot 1g partie 1)
+
+Lectures seules, rôle délégant `informatique`, droits dédiés jamais cochés par défaut, portée globale exigée (`403` sinon)
+sauf pour la description des imports. Mêmes fonctions que les écrans Import, GLPI, Annuaire LDAP et Connexion Microsoft 365,
+puis minimisation. **Aucune de ces routes ne joint LDAP, GLPI ni Microsoft 365, ni ne résout un nom** : la lecture GLPI ne
+vérifie pas l'adresse du serveur (l'écran la résout dans le DNS).
+
+| Route | Droit du jeton | Données |
+|---|---|---|
+| `GET /v1/import/specs` | `import_lecture` | Fichiers d'import : ordre conseillé, colonnes, aide et exemples fictifs (tient lieu du modèle CSV ou Excel) |
+| `GET /v1/import/lots?limit=30` | `import_lecture` | Derniers imports réels (`limit` de 1 à 200), sans compte importateur ni annulateur, lecture tracée |
+| `GET /v1/import/lots/{lot_id}/annulation` | `import_lecture` | Simulation de l'annulation sans aucune écriture : comptes et motifs de blocage, lecture tracée ; import inconnu `404` |
+| `GET /v1/sso/etat` | `connecteurs_lecture` | Connexion Microsoft 365 : configurée, secret présent, variables manquantes, réglages, actif, dernier test (date, rôle, MFA, récent), comptes de secours, avertissement d'expiration |
+| `GET /v1/glpi/config` | `connecteurs_lecture` | Réglages GLPI sans l'adresse du serveur ; jetons seulement signalés comme définis ; `configure` = réglages complets |
+| `GET /v1/glpi/historique` | `connecteurs_lecture` | 50 dernières synchronisations : sens, dates, comptes par résultat, erreur oui ou non |
+| `GET /v1/ldap/etat` | `connecteurs_lecture` | Annuaire : configuré, variables manquantes, port, TLS, mot de passe présent, autorité de certification définie, délai, réglages (groupe seulement signalé) |
+
+- **Retiré par rapport à l'écran** : identifiants de tenant et de client (même tronqués), adresses publique, de redirection et
+  d'autorité, compte et adresse e-mail du dernier test, blocages propres au compte connecté (SSO) ; adresse du serveur et
+  vérification de l'adresse (GLPI) ; compte qui a lancé et texte de l'erreur (historique GLPI) ; serveurs, base, DN de service,
+  chemin du certificat et DN du groupe (LDAP) ; comptes importateur et annulateur (imports). Aucun secret n'est lu en clair.
+- **Traces** : `api_imports_lus`, `api_import_annulation_simulee` (cible `lot/{id}`), `api_etat_sso_lu`, `api_config_glpi_lue`,
+  `api_historique_glpi_lu`, `api_etat_ldap_lu`, sans détail (pour un assistant : compte délégant et délégation). La
+  description des imports, statique, n'est pas tracée.
+- **Hors de cette partie** : import d'un fichier, annulation d'un import, réglages, tests de connexion, aperçus et
+  synchronisations GLPI, activation de Microsoft 365, à couvrir sous confirmation prouvée (0c).
 
 ### Tickets (`/v1/tickets*`)
 
@@ -870,6 +896,8 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), reste à couvrir : écritures |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1), reste à couvrir : actions et écritures |
+| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1), reste à couvrir : actions et écritures |
+| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 

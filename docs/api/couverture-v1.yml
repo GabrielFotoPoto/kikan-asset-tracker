@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 64
+seuil_a_couvrir: 56
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -500,7 +500,8 @@ routes:
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (identité de connexion d'un compte) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /auth/sso/admin/etat":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/sso/etat"
+    note: "Droit connecteurs_lecture, portee globale, tracee ; sans tenant, client, adresses, compte ni blocages propres au compte connecte ; aucun appel a Microsoft (1g)."
   "PUT /auth/sso/admin/reglages":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
     note: "Risque élevé (réglages de connexion et correspondance des rôles) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
@@ -639,21 +640,26 @@ routes:
     a_couvrir: {lot: "1f-rgpd-audit-et-revues"}
     note: "Risque élevé (retrait de droits d'accès) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /import/specs":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/import/specs"
+    note: "Droit import_lecture (1g)."
   "GET /import/modeles/{kind}":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/import/specs"
+    note: "Equivalent partiel : les colonnes et exemples du modele CSV ou Excel sont dans la description des imports ; le fichier pret a remplir reste a l'ecran (1g)."
   "POST /import/{kind}":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
     note: "Une brique dispose déjà des routes /v1/*/_batch ; couvrir l'import CSV permet au LLM de déposer le fichier d'un humain tel quel."
   "GET /import/lots":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/import/lots"
+    note: "Droit import_lecture, portee globale, tracee ; sans compte importateur ni annulateur (1g)."
   "GET /import/lots/{lot_id}/annulation":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/import/lots/{lot_id}/annulation"
+    note: "Droit import_lecture, portee globale, tracee ; simulation sans ecriture (1g)."
   "POST /import/lots/{lot_id}/annuler":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
     note: "Risque élevé (annulation d'un import, qui supprime les données importées) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /glpi/config":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/glpi/config"
+    note: "Equivalent partiel : sans adresse du serveur ni verification de l'adresse (resolution DNS). Droit connecteurs_lecture, portee globale, tracee (1g)."
   "PUT /glpi/config":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
   "POST /glpi/tester":
@@ -667,9 +673,11 @@ routes:
   "POST /glpi/export/appliquer":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
   "GET /glpi/historique":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/glpi/historique"
+    note: "Droit connecteurs_lecture, portee globale, tracee ; sans compte ni texte d'erreur (1g)."
   "GET /admin/ldap":
-    a_couvrir: {lot: "1g-import-et-connecteurs"}
+    v1: "GET /v1/ldap/etat"
+    note: "Droit connecteurs_lecture, portee globale, tracee ; sans serveurs, base, DN, mot de passe ni chemin (1g)."
   "PUT /admin/ldap":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
   "POST /admin/ldap/test":

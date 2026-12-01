@@ -170,6 +170,9 @@ REGLES_LLM = (
     "que des comptes. Toutes ces lectures sont tracees ; aucune ecriture RGPD par API pour l'instant.",
     "Exploitation (lot 1h) : lectures seules, informatique, portee globale (exploitation_lecture, emails_lecture). "
     "Ni secret, ni adresse e-mail, ni chemin, ni message d'erreur libre. Aucune action (test, envoi, sauvegarde, mise a jour).",
+    "Import et connecteurs (lot 1g) : lectures seules, informatique (import_lecture, connecteurs_lecture), portee globale "
+    "sauf GET /v1/import/specs. Ni secret, ni adresse de serveur, ni identifiant de tenant ou de client, ni DN, ni texte "
+    "d'erreur ; aucun appel a LDAP, GLPI ou Microsoft 365. Aucun import ni synchronisation par API pour l'instant.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

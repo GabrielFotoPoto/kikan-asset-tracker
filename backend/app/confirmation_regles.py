@@ -31,7 +31,7 @@ from datetime import date, datetime, timedelta
 from . import resultats
 from .accents import replier
 from .docname import jour_local
-from . import audit_revues_regles, exploitation_regles, lectures_regles
+from . import audit_revues_regles, connecteurs_regles, exploitation_regles, lectures_regles
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
@@ -51,7 +51,7 @@ ROLE_DROITS = {
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture",
-    }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS,
+    }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS,
     # rh : besoins de son perimetre en lecture (comme a l'ecran), en saisie, et en statut (annuler un besoin en demande
     # seulement, besoins_regles.refus_statut) ; depart declare et cloture, comme a l'ecran Sorties ; remises et documents
     # scelles en lecture, comme a l'ecran Remises (la creation d'une remise et le constat de non-restitution sont reserves a

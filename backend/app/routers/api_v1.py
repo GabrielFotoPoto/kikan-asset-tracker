@@ -46,6 +46,7 @@ from ..db import get_session
 from .. import lectures_api as lectures, lectures_regles
 from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces
 from .. import exploitation_api, exploitation_regles
+from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -56,6 +57,7 @@ from . import assets as assets_ui, previsions, renouvellements, reports, stats, 
 from . import audit_log, revue_periode as revue_periode_ui, revues as revues_ui, rgpd as rgpd_ui
 from . import (apropos as apropos_ui, backup_admin as backup_ui, mail_admin as mail_ui, parametres as parametres_ui,
                storage_admin as storage_ui)
+from . import glpi_admin as glpi_ui, import_data as import_ui, ldap_admin as ldap_ui
 from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -63,7 +65,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.20.0"
+API_V1_VERSION = "1.21.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4092,3 +4094,91 @@ def mise_a_jour_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
     _lecture_exploitation(auth, "api_mise_a_jour_lue")
     return apropos_ui.verifier_mise_a_jour(forcer=False)
+
+
+# --- Import et connecteurs en lecture (lot 1g, partie 1) ---
+# Memes fonctions que les ecrans Import, GLPI, Annuaire LDAP et Connexion Microsoft 365, puis minimisation
+# (connecteurs_regles). Aucune de ces routes ne joint LDAP, GLPI ni Microsoft 365, ni ne resout un nom. Informatique ;
+# portee globale sauf pour la description des fichiers d'import (statique) ; lectures tracees sans detail.
+
+def _lecture_connecteur(auth: ApiAuth, action: str, cible: str | None = None) -> None:
+    """Apres auth.need dans la route : portee globale exigee, puis lecture tracee."""
+    _exiger_portee_globale(auth)
+    _auditer_lecture(auth, action, cible)
+
+
+@router.get("/import/specs", response_model=list[connecteurs_api.SpecImportOut],
+            summary="Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs",
+            description="Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("import_lecture"))
+def import_specs_v1(auth: ApiAuth = Depends(api_auth)):
+    auth.need("import_lecture")
+    return import_ui.import_specs()
+
+
+@router.get("/import/lots", response_model=list[connecteurs_api.LotImportOut],
+            summary="Lister les derniers imports reels (portee globale)",
+            description="Informatique. Sans le compte qui a importe ni celui qui a annule.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("import_lecture"))
+def import_lots_v1(limit: int = Query(30, ge=1, le=200), auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("import_lecture")
+    _lecture_connecteur(auth, "api_imports_lus")
+    return [connecteurs_regles.lot_import(lot) for lot in import_ui.list_lots(limit, session)]
+
+
+@router.get("/import/lots/{lot_id}/annulation", response_model=connecteurs_api.AnnulationImportOut,
+            summary="Simuler l'annulation d'un import, sans rien supprimer (portee globale)",
+            description="Informatique. Comptes de ce qui serait supprime et motifs de blocage, sans aucune ecriture.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE, 404: INTROUVABLE}), openapi_extra=_droit("import_lecture"))
+def import_annulation_v1(lot_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("import_lecture")
+    _exiger_portee_globale(auth)
+    plan = import_ui.simulate_undo(lot_id, session, auth.scope)
+    _auditer_lecture(auth, "api_import_annulation_simulee", f"lot/{lot_id}")
+    return plan
+
+
+@router.get("/sso/etat", response_model=connecteurs_api.EtatSsoOut,
+            summary="Lire l'etat de la connexion Microsoft 365 (portee globale)",
+            description=("Informatique. Sans tenant, client, adresses ni compte qui a fait le dernier test ; secret seulement "
+                         "signale comme present. Aucun appel a Microsoft."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("connecteurs_lecture"))
+def sso_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("connecteurs_lecture")
+    _lecture_connecteur(auth, "api_etat_sso_lu")
+    return connecteurs_regles.etat_sso(sso_svc.config_summary(), sso_policy.read(session), sso_policy.breakglass_count(session),
+                                       sso_policy.secret_expiry_warning(session), sso_policy.TEST_VALIDITY_SEC)
+
+
+@router.get("/glpi/config", response_model=connecteurs_api.ConfigGlpiOut,
+            summary="Lire les reglages du connecteur GLPI (portee globale)",
+            description=("Informatique. Sans l'adresse du serveur ; jetons seulement signales comme definis. Aucune "
+                         "connexion ni resolution DNS : configure dit seulement que les reglages sont complets."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("connecteurs_lecture"))
+def glpi_config_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("connecteurs_lecture")
+    _lecture_connecteur(auth, "api_config_glpi_lue")
+    return connecteurs_regles.config_glpi(glpi_ui.vue_config(session, verifier_adresse=False))
+
+
+@router.get("/glpi/historique", response_model=list[connecteurs_api.PassageGlpiOut],
+            summary="Lister les 50 dernieres synchronisations GLPI (portee globale)",
+            description="Informatique. Comptes par resultat, sans le compte qui a lance ni le texte de l'erreur.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("connecteurs_lecture"))
+def glpi_historique_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("connecteurs_lecture")
+    _lecture_connecteur(auth, "api_historique_glpi_lu")
+    return [connecteurs_regles.passage_glpi(passage) for passage in glpi_ui.history(session)]
+
+
+@router.get("/ldap/etat", response_model=connecteurs_api.EtatLdapOut,
+            summary="Lire l'etat de l'annuaire LDAP (portee globale)",
+            description=("Informatique. Sans serveurs, base, DN de service, mot de passe, chemin du certificat ni DN du "
+                         "groupe. Aucune connexion a l'annuaire."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("connecteurs_lecture"))
+def ldap_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("connecteurs_lecture")
+    _lecture_connecteur(auth, "api_etat_ldap_lu")
+    return connecteurs_regles.etat_ldap(ldap_ui.get_ldap_state(session))
