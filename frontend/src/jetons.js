@@ -105,6 +105,14 @@ export const DROITS_API = [
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
     "Qualifier la sécurité des tickets"],
+  ["salaries_suppression", "Supprimer définitivement des salariés (unitaire ou en lot) : informatique, jeton assistant seulement (validation humaine)",
+    "Supprimer des salariés"],
+  ["materiel_suppression", "Supprimer définitivement du matériel jamais remis (unitaire ou en lot) : informatique, jeton assistant seulement (validation humaine)",
+    "Supprimer du matériel"],
+  ["materiel_reforme", "Passer du matériel au statut réformé en lot : informatique, jeton assistant seulement (validation humaine)",
+    "Réformer du matériel"],
+  ["pieces_jointes_tickets_suppression", "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement (validation humaine)",
+    "Supprimer des pièces jointes"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -187,7 +195,7 @@ const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecr
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
   "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
   "exploitation_action", "emails_action", "import_action", "connecteurs_action", "revues_action", "rgpd_action",
-  "entites_action"];
+  "entites_action", "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

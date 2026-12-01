@@ -190,6 +190,10 @@ REGLES_LLM = (
     "droits comptes_lecture, jetons_lecture, entites_lecture. Creer une entite : entites_action, informatique, portee "
     "globale, jeton assistant avec ?dry_run=true puis validation humaine. Jamais par l'API : comptes, roles, portail, "
     "SSO, deplacement ou suppression d'entite, creation, droits ou revocation de jeton.",
+    "Suppressions et reforme (lot 1b) : salaries, materiel (unitaire et lot <= 500), reforme materiel en lot, piece jointe "
+    "de ticket ; droits salaries_suppression, materiel_suppression, materiel_reforme, pieces_jointes_tickets_suppression, "
+    "informatique dans son perimetre, jeton assistant avec ?dry_run=true puis validation humaine (jeton outil 403). Un seul "
+    "identifiant inconnu ou hors perimetre refuse tout le lot (404). Tickets sensibles : 404. Reponses et cartes minimisees.",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

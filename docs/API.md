@@ -852,6 +852,25 @@ la délégation.
   transaction ; un second clic reçoit `409`. Un jeton outil reçoit `403`, même en simulation.
 - **Restent à l'écran** : création et modification de comptes, rôles, comptes du portail, SSO, déplacement et suppression
   d'entités, révocation de jetons. Aucune route `/v1` ne crée un jeton ni ne change ses droits ou ceux d'un autre jeton.
+### Suppressions et réforme : actions sous confirmation prouvée (contrat 1.27.0, lot 1b)
+
+Six routes de suppression ou de réforme, réservées à un jeton **assistant** délégué par un compte `informatique`, dans son **périmètre effectif** (portée globale ou limitée à des entités), sous confirmation humaine prouvée (0c) : `?dry_run=true` sans effet, carte rendue par Kikan, clic de la personne. Un jeton **outil** reçoit `403`, même en simulation ; les rôles `rh` et `lecture` reçoivent `403` (droits jamais effectifs pour ces rôles). Quatre droits dédiés (`salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`), jamais cochés par défaut.
+
+| Route | Droit | Effet |
+|---|---|---|
+| `DELETE /v1/salaries/{user_id}` | `salaries_suppression` | Supprime définitivement un salarié sans historique (`409` si affectations, accès ou besoins) |
+| `POST /v1/salaries/suppression-lot` | `salaries_suppression` | Supprime définitivement jusqu'à 500 salariés sans historique (les salariés avec historique sont listés dans `refuses`) |
+| `DELETE /v1/materiel/{asset_id}` | `materiel_suppression` | Supprime définitivement un matériel jamais remis (`409` si déjà remis ou non restitué) |
+| `POST /v1/materiel/suppression-lot` | `materiel_suppression` | Supprime définitivement jusqu'à 500 matériels jamais remis |
+| `POST /v1/materiel/reforme-lot` | `materiel_reforme` | Passe jusqu'à 500 matériels au statut `reforme` (refuse affecté, déjà réformé, non restitué) |
+| `DELETE /v1/tickets/{reference}/pieces-jointes/{pj_id}` | `pieces_jointes_tickets_suppression` | Supprime définitivement une pièce jointe d'un ticket ouvert non sensible (`409` si fermé/annulé) |
+
+- **Périmètre et anti-énumération** : un élément inexistant ou hors périmètre renvoie le même `404` uniforme. Pour les trois routes de lot, **un seul identifiant inexistant ou hors périmètre fait refuser tout le lot avec le même `404` uniforme**, sans rien écrire ni créer de confirmation (ne révèle jamais quels identifiants existent ailleurs).
+- **Lots sans effet** : si tous les éléments d'un lot sont refusés pour un motif métier (historique, déjà remis, déjà réformé...), la simulation répond `200` avec `resultat: "inchange"` et la liste `refuses`, sans créer de confirmation.
+- **Tickets sensibles** : `DELETE /v1/tickets/{reference}/pieces-jointes/{pj_id}` renvoie `404` uniforme sur tout ticket `signale` ou `incident`, en cohérence avec la lecture des pièces jointes.
+- **Concurrence et intégrité (TOCTOU)** : au clic, les lignes ciblées sont verrouillées (`SELECT ... FOR UPDATE`, dans l'ordre croissant des identifiants pour les lots) et la situation complète est relue et comparée à l'empreinte d'état de la simulation avant toute écriture (`409 situation_modifiee` si un état ou un historique a changé ; `404 perimetre_retire` si un élément est sorti du périmètre). Rejeu d'une carte déjà traitée : `409`.
+- **Fichiers et traces post-commit** : la simulation ne touche jamais aux fichiers ni aux pièces jointes. La suppression physique d'une pièce jointe de ticket et la mise en quarantaine des pièces jointes des tickets d'un salarié supprimé, ainsi que les traces métier (`suppression`, `modification`, `pj_suppression` avec `confirme_par`), ne s'exécutent qu'**après** le `commit` de la validation (aucune trace ni opération sur fichier après un `409`).
+- **Minimisation RGPD** : les réponses, cartes et traces ne contiennent jamais de nom, prénom, e-mail, matricule ni nom de fichier libre (`display_name`) ; seuls figurent les identifiants techniques, codes d'entité, statuts, compteurs, types MIME, tailles et empreintes SHA-256 (lots plafonnés à 25 lignes sur la carte avec « + N autres »).
 
 ### Tickets (`/v1/tickets*`)
 
@@ -1027,7 +1046,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 |---|---|
 | `0d-1` à `0d-5` | métier : salariés et arrivée, besoins RH, sortie, remise et restitution hors signature, accès applicatifs et report d'échéance ; **tous couverts** (contrats 1.8.0 à 1.12.0), retirés du fichier |
 | `1a-referentiels-et-parametrage` | référentiels et catalogues en écriture, coûts, paramètres des tickets, postes, modèle PDF, habillage, chartes ; **couvert** (contrats 1.13.0 à 1.15.0), retiré du fichier |
-| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **non couvert** (6 entrées à couvrir) |
+| `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **couvert** (contrat 1.27.0), retiré du fichier |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; 10 entrées restent à couvrir (partie 2 ou décision humaine) |
@@ -1037,7 +1056,7 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
-**État au contrat 1.26.0** : 30 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 10, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
+**État au contrat 1.27.0** : 24 entrées `a_couvrir`, égal au seuil : 1e 10, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages

@@ -97,7 +97,8 @@ NORMAL_SUITES=(security_check functional_smoke signature_check policy_check impo
                exploitation_v1_check connecteurs_v1_check
                exploitation_actions_v1_check depot_verrou_check
                revues_rgpd_actions_v1_check perf_v1_listes_check revue_lancement_unique_check
-               comptes_entites_v1_check)
+               comptes_entites_v1_check
+               suppressions_v1_check)
 SUMMARY=()
 FAILED=0
 

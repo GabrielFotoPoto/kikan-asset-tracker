@@ -182,6 +182,20 @@ def _usages_user(session: Session, user_id: int) -> dict[str, int]:
     }
 
 
+def supprimer_salarie_dans_transaction(session: Session, obj: User) -> int:
+    """Supprime un salarie et ses dependances (tickets, compte portail, liens) dans la transaction courante sans commit."""
+    from .. import tickets as tickets_svc
+    from ..auth import supprimer_compte_salarie
+
+    nb_tkt = tickets_svc.purger_tickets_salarie(session, obj.id)
+    supprimer_compte_salarie(session, obj.id)
+    integration.retirer_liens(session, "user", obj.id)
+    session.flush()
+    session.delete(obj)
+    session.flush()
+    return nb_tkt
+
+
 @router.post("/suppression-lot", dependencies=[Depends(require_roles("informatique"))])
 def delete_users_batch(
     data: SuppressionLot, session: Session = Depends(get_session),
@@ -222,15 +236,10 @@ def delete_users_batch(
         for o in supprimables
     ]
     if not data.simulation:
-        from .. import purge as purge_svc, tickets as tickets_svc
-        from ..auth import supprimer_compte_salarie
+        from .. import purge as purge_svc
         nb_tkt = 0
         for obj in supprimables:
-            nb_tkt += tickets_svc.purger_tickets_salarie(session, obj.id)
-            supprimer_compte_salarie(session, obj.id)
-            integration.retirer_liens(session, "user", obj.id)
-            session.flush()
-            session.delete(obj)
+            nb_tkt += supprimer_salarie_dans_transaction(session, obj)
         session.commit()
         if nb_tkt:
             purge_svc.deplacer_en_attente(session, account.username)
@@ -255,13 +264,8 @@ def delete_user(user_id: int, session: Session = Depends(get_session)):
         "Un salarié avec historique se conserve (statut sorti via la page Sorties) ; "
         "son effacement définitif relève de la purge RGPD.",
     )
-    from .. import purge as purge_svc, tickets as tickets_svc
-    from ..auth import supprimer_compte_salarie
-    nb_tkt = tickets_svc.purger_tickets_salarie(session, obj.id)
-    supprimer_compte_salarie(session, obj.id)
-    integration.retirer_liens(session, "user", obj.id)
-    session.flush()
-    session.delete(obj)
+    from .. import purge as purge_svc
+    nb_tkt = supprimer_salarie_dans_transaction(session, obj)
     session.commit()
     if nb_tkt:
         purge_svc.deplacer_en_attente(session, "informatique")
