@@ -301,7 +301,7 @@ class RechercheTicketsIn(BaseModel):
     user_id: int | None = None
     asset_id: int | None = None
     limit: int = Field(default=50, ge=1, le=200)
-    offset: int = Field(default=0, ge=0)
+    offset: int = Field(default=0, ge=0, le=2_147_483_647)
 
 
 # Lectures envoyees en POST pour garder le terme de recherche hors de l'adresse : main.py ne les inscrit pas au journal
@@ -320,7 +320,7 @@ def list_tickets(
     asset_id: int | None = None,
     q: str | None = Query(default=None, include_in_schema=False),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2_147_483_647),
     ctx=Depends(demandeur_dep),
     session: Session = Depends(get_session),
 ):

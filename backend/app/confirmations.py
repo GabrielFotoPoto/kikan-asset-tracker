@@ -24,6 +24,7 @@ de ligne (usage unique). Aucun jeton ne valide jamais. Le contenu est efface des
 Regles pures : confirmation_regles.py.
 """
 import hashlib
+import hmac
 import logging
 import secrets
 from contextlib import nullcontext
@@ -156,8 +157,10 @@ def delegation_valide(session: Session, token: ApiToken, secret: str | None) -> 
     """Delegation presentee par un jeton assistant : elle doit etre la sienne, active, et le compte encore habilite."""
     if not secret or not secret.startswith(PREFIXE_DELEGATION):
         return None
-    d = session.exec(select(ApiDelegation).where(ApiDelegation.secret_hash == _empreinte_secret(secret))).first()
-    if d is None or d.token_id != token.id or not delegation_active(session, d):
+    empreinte = _empreinte_secret(secret)
+    d = session.exec(select(ApiDelegation).where(ApiDelegation.secret_hash == empreinte)).first()
+    if (d is None or not hmac.compare_digest(d.secret_hash, empreinte)
+            or d.token_id != token.id or not delegation_active(session, d)):
         return None
     account = session.get(Account, d.account_id)
     if _role(account) not in regles.roles_de(token.roles_delegants):

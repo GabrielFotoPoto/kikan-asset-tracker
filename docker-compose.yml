@@ -196,6 +196,7 @@ services:
     restart: unless-stopped
     environment:
       KIKAN_HTTPS_PORT: ${KIKAN_HTTPS_PORT:-3443}
+      KIKAN_PUBLIC_URL: ${KIKAN_PUBLIC_URL:-}
       KIKAN_TLS_SAN: ${KIKAN_TLS_SAN:-}
     # Par defaut local uniquement. Pour la tablette de signature sur le reseau local,
     # definir KIKAN_BIND=<adresse IP du serveur> dans .env.

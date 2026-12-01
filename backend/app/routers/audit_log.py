@@ -21,6 +21,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Response
 from sqlmodel import Session, col, select
 
+from ..accents import echapper_like
 from ..auth import require_roles
 from ..db import get_session
 from ..models import AuditLog
@@ -48,7 +49,7 @@ def lire_journal(session: Session, *, actor: str | None, action: str | None, con
     if actor:
         conditions.append(AuditLog.actor == actor)
     if action:
-        conditions.append(col(AuditLog.action).startswith(action))
+        conditions.append(col(AuditLog.action).like(f"{echapper_like(action)}%", escape="!"))
     if confirme_par:
         conditions.append(AuditLog.confirme_par == confirme_par)
     if confirmees:
@@ -72,7 +73,7 @@ def list_audit(
     confirme_par: str | None = Query(default=None, description="compte qui a valide une ecriture proposee par un assistant"),
     confirmees: bool = Query(default=False, description="seulement les lignes confirmees par une personne (lot 0c)"),
     limit: int = Query(default=200, ge=1, le=1000),
-    offset: int = Query(default=0, ge=0, description="nombre de lignes a sauter (pagination)"),
+    offset: int = Query(default=0, ge=0, le=2_147_483_647, description="nombre de lignes a sauter (pagination)"),
     tri: Tri = Query(default="id", description="colonne de tri"),
     sens: Literal["asc", "desc"] = Query(default="desc", description="sens du tri"),
 ):

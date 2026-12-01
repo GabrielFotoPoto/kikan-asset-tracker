@@ -22,6 +22,7 @@ l'API /v1, avec des droits et un perimetre limites et une date d'expiration. Il 
 endpoint ne l'accepte.
 """
 import hashlib
+import hmac
 import logging
 import secrets
 import threading
@@ -223,8 +224,11 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     raw = header[7:].strip() if header.lower().startswith("bearer ") else ""
     if not raw.startswith(PREFIX):
         raise HTTPException(401, "Jeton d'API requis")
-    token = session.exec(select(ApiToken).where(ApiToken.token_hash == digest(raw))).first()
-    if token is None or not token.actif or token.expire_le < date.today():
+    empreinte = digest(raw)
+    token = session.exec(select(ApiToken).where(ApiToken.token_hash == empreinte)).first()
+    # Recherche indexee par empreinte SHA-256 en base, puis verification en temps constant (hygiene).
+    if (token is None or not hmac.compare_digest(token.token_hash, empreinte)
+            or not token.actif or token.expire_le < date.today()):
         raise HTTPException(401, JETON_INVALIDE)
     _refuser_hors_reseau(request, token)
     _throttle(token.id)
