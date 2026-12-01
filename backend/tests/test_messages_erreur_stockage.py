@@ -16,9 +16,11 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Messages d'erreur du stockage : jamais de chemin de fichier renvoye a l'appelant ni ecrit dans l'audit (alertes CodeQL
 py/stack-trace-exposure n. 22 a 26). Stockage local dans un dossier temporaire ; les erreurs systeme sont provoquees
-par des doubles poses sur le module filestore (pas sur builtins)."""
+par des doubles poses sur le seul module filestore : son `os` est remplace par un espace qui delegue au vrai module,
+le reste du processus garde os et open d'origine."""
 import errno
 import os
+import types
 
 import pytest
 
@@ -32,6 +34,19 @@ def _leve(exc):
     def _f(*_a, **_k):
         raise exc
     return _f
+
+
+class _OsDouble(types.SimpleNamespace):
+    """`os` vu par filestore : tout est delegue au vrai module, sauf les fonctions remplacees par le test."""
+    def __getattr__(self, nom):
+        return getattr(os, nom)
+
+
+@pytest.fixture
+def faux_os(monkeypatch):
+    double = _OsDouble()
+    monkeypatch.setattr(filestore, "os", double)
+    return double
 
 
 @pytest.fixture
@@ -60,22 +75,22 @@ def test_cause_sans_errno_donne_le_seul_type(exc):
 
 # --- Ecriture ---
 
-def test_ecriture_dossier_impossible_a_creer(local, monkeypatch):
-    monkeypatch.setattr(filestore.os, "makedirs", _leve(ACCES_REFUSE))
+def test_ecriture_dossier_impossible_a_creer(local, faux_os):
+    setattr(faux_os, "makedirs", _leve(ACCES_REFUSE))
     m = _message(lambda: local.write("zz/test.pdf", b"x"))
     assert m == "\u00c9criture locale impossible : " + os.strerror(errno.EACCES)
 
 
-def test_ecriture_echec_sans_libelle(local, monkeypatch):
-    monkeypatch.setattr(filestore.os, "replace", _leve(OSError("echec sur " + CHEMIN)))
+def test_ecriture_echec_sans_libelle(local, faux_os):
+    setattr(faux_os, "replace", _leve(OSError("echec sur " + CHEMIN)))
     m = _message(lambda: local.write("zz/test.pdf", b"x"))
     assert m == "\u00c9criture locale impossible : OSError"
 
 
-def test_ecriture_nettoyage_du_temporaire_en_echec(local, monkeypatch):
+def test_ecriture_nettoyage_du_temporaire_en_echec(local, faux_os):
     """Le fichier temporaire existe et sa suppression echoue aussi : l'erreur d'origine reste, sans chemin."""
-    monkeypatch.setattr(filestore.os, "replace", _leve(OSError(errno.ENOSPC, "No space left on device", CHEMIN)))
-    monkeypatch.setattr(filestore.os, "remove", _leve(OSError(errno.EBUSY, "Device busy", CHEMIN + ".tmp")))
+    setattr(faux_os, "replace", _leve(OSError(errno.ENOSPC, "No space left on device", CHEMIN)))
+    setattr(faux_os, "remove", _leve(OSError(errno.EBUSY, "Device busy", CHEMIN + ".tmp")))
     m = _message(lambda: local.write("zz/test.pdf", b"x"))
     assert m == "\u00c9criture locale impossible : " + os.strerror(errno.ENOSPC)
 
@@ -93,8 +108,8 @@ def test_lecture_document_absent(local):
     assert _message(lambda: local.read("zz/absent.pdf")) == "Document introuvable"
 
 
-def test_suppression_echec_sans_libelle(local, monkeypatch):
-    monkeypatch.setattr(filestore.os, "remove", _leve(OSError("echec sur " + CHEMIN)))
+def test_suppression_echec_sans_libelle(local, faux_os):
+    setattr(faux_os, "remove", _leve(OSError("echec sur " + CHEMIN)))
     assert _message(lambda: local.delete("zz/test.pdf")) == "Suppression locale impossible : OSError"
 
 
@@ -120,4 +135,16 @@ def test_audit_du_depot_differe_sans_chemin(monkeypatch, tmp_path, fonction, pro
     else:
         monkeypatch.setattr(filestore, "target_for", lambda _k: "smb")
     getattr(filestore, fonction)("zz/test.pdf", b"x", {})
-    assert traces and all("zz-test-secret" not in t for t in traces), traces
+    assert traces == ["smb: FileNotFoundError : " + os.strerror(errno.ENOENT)], traces
+
+
+def test_motif_audit():
+    assert filestore._motif_audit(filestore.StorageError("Partage SMB : lecture impossible (Timeout)")) == \
+        "Partage SMB : lecture impossible (Timeout)"
+    assert filestore._motif_audit(OSError("echec sur " + CHEMIN)) == "OSError"
+    assert filestore._motif_audit(RuntimeError("detail " + CHEMIN)) == "RuntimeError"
+
+
+def test_motif_audit_ne_journalise_rien(caplog):
+    filestore._motif_audit(RuntimeError("detail " + CHEMIN))
+    assert not caplog.records

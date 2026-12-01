@@ -80,6 +80,16 @@ def _cause_systeme(exc: OSError) -> str:
     return type(exc).__name__
 
 
+def _motif_audit(exc: Exception) -> str:
+    """Cause d'un echec pour le journal d'audit, sans chemin ni adresse et sans rien journaliser (l'appelant le fait) :
+    message d'une StorageError, type et libelle standard d'une erreur systeme, sinon le seul type."""
+    if isinstance(exc, StorageError):
+        return str(exc)
+    if isinstance(exc, OSError) and isinstance(exc.errno, int):
+        return f"{type(exc).__name__} : {_cause_systeme(exc)}"
+    return type(exc).__name__
+
+
 def safe_key(key: str) -> str:
     """Cle relative sure : pas de '..', pas de chemin absolu, caracteres restreints."""
     if not _KEY_RE.match(key or "") or any(part in (".", "..") for part in key.split("/")):
@@ -560,7 +570,7 @@ def store_attachment(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         log.error("Depot PJ sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {_motif_erreur(exc)}"[:500])
+        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)
     return make_reference(target, stored)
@@ -663,7 +673,7 @@ def store_document(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         log.error("Depot sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "depot_differe", target=key, detail=f"{target}: {_motif_erreur(exc)}"[:500])
+        audit("systeme", "depot_differe", target=key, detail=f"{target}: {_motif_audit(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)  # tampon purge uniquement apres depot verifie
     return make_reference(target, stored)
