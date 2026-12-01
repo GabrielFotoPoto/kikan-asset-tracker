@@ -13,7 +13,8 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
 - **Jetons** : créés par l'informatique dans *Paramétrage, onglet Intégrations*. Chaque jeton a un **nom**, un **système
   d'origine** (identifiant court, ex. `inventaire`), des **droits** (`assets_lecture`, `assets_ecriture`, `users_lecture`,
   `users_ecriture`, `tickets_lecture`, `tickets_ecriture`, `tickets_interne`, `referentiels_lecture`, `postes_demande`), un **périmètre** (toute l'organisation ou des entités et leurs sous-entités) et une **date d'expiration**
-  (730 jours au plus). Il est affiché **une seule fois** ; Kikan n'en conserve que l'empreinte SHA-256. Il est révocable à tout moment.
+  (**365 jours au plus** après la création, pour un jeton outil comme pour un assistant ; au-delà, refus `422` au message fixe ;
+  l'échéance ne se prolonge pas : créer un nouveau jeton puis révoquer l'ancien). Il est affiché **une seule fois** ; Kikan n'en conserve que l'empreinte SHA-256. Il est révocable à tout moment.
   `tickets_lecture` est un droit sensible (accès aux textes libres des tickets du périmètre) ; sur les routes génériques `/v1/tickets*`, les tickets de sécurité (`signale` ou `incident`) ne renvoient toutefois jamais leur texte libre ni leur dossier `ticket_security_details` (qui relève des droits dédiés `tickets_securite_lecture` et `tickets_securite_ecriture`).
 - **Un jeton n'ouvre que `/api/v1`.** Les pages de l'application, les comptes, les documents signés et les paramètres lui sont
   fermés ; inversement, un jeton de session n'est pas accepté ici.

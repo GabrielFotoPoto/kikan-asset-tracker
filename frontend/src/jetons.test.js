@@ -22,8 +22,11 @@ import assert from "node:assert/strict";
 import {
   AIDE_ASSISTANT, CONVERSION_SANS_DROIT, bilanConversion, confirmationUsage, creationPossible, droitImpossible, droitsUtilisables,
   formulairePourUsage, libelleDroit, libelleRoles,
+  AIDE_DUREE,
   AIDE_MODIFICATION,
   DROITS_API,
+  DUREE_MAX_JOURS,
+  LIBELLE_DUREE,
   DROITS_PAR_DEFAUT,
   MODES,
   cleMode,
@@ -202,5 +205,14 @@ describe("jetons assistant : droits impossibles (relecture 0c-2)", () => {
     assert.match(confirmationUsage("GLPI", false, b.perdus).message, /inopérant.*Écrire les tickets/);
     assert.doesNotMatch(confirmationUsage("GLPI", false).message, /inoperant/);
     assert.match(CONVERSION_SANS_DROIT, /nouveau jeton/);
+  });
+});
+
+describe("duree de validite d'un jeton", () => {
+  it("365 jours au plus, comme le serveur ; prolonger = creer un nouveau jeton", () => {
+    assert.equal(DUREE_MAX_JOURS, 365);
+    assert.match(LIBELLE_DUREE, /365 au plus/);
+    assert.doesNotMatch(LIBELLE_DUREE, /730/);
+    assert.match(AIDE_DUREE, /nouveau jeton/);
   });
 });

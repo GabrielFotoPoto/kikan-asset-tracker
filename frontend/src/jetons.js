@@ -105,6 +105,11 @@ export const MODES = {
 
 export const AIDE_MODIFICATION = "Le mode reste modifiable après la création, depuis la liste des jetons.";
 
+// Duree de vie : 365 jours au plus apres la creation, borne verifiee par le serveur (backend/app/jetons_duree.py).
+export const DUREE_MAX_JOURS = 365;
+export const LIBELLE_DUREE = `Durée de validité (jours, ${DUREE_MAX_JOURS} au plus)`;
+export const AIDE_DUREE = "L'échéance ne se prolonge pas : à son terme, créez un nouveau jeton puis révoquez l'ancien.";
+
 export const cleMode = (strict) => (strict ? "strict" : "souple");
 
 // Libelle court dans la liste quand il existe (troisieme element), sinon celui du formulaire.
