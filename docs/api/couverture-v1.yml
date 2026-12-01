@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 35
+seuil_a_couvrir: 30
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -483,7 +483,8 @@ routes:
       categorie: authentification
       motif: "Échange du code de connexion Microsoft 365 contre une session web."
   "GET /auth/accounts":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    v1: "GET /v1/comptes"
+    note: "Droit comptes_lecture, informatique, portee globale, lecture tracee ; identifiant technique, role, actif et portee seulement : ni identifiant de connexion, nom, e-mail, MFA, hash, derniere connexion ni lien SSO (1e)."
   "POST /auth/accounts":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (création de compte et attribution d'un rôle, qui produit un secret : mot de passe provisoire) : autorisé seulement pour un jeton déclaré « brique locale » (LLM hébergé en local), lié aux adresses IP du serveur d'IA, règle appliquée côté serveur ; un jeton « externe » est refusé et la décision reste humaine dans l'interface. Même en local : droit dédié, confirmation humaine prouvée côté serveur (0c), et le secret n'est remis qu'à l'humain sur la carte de confirmation, jamais dans la réponse API. RGPD : en local, aucune donnée personnelle ne part chez un fournisseur cloud. Tranché par l'utilisateur le 2026-11-28."
@@ -521,11 +522,14 @@ routes:
 
   # ---- Administration (entites, integrations, rgpd, revues, audit, import, connecteurs, stockage, e-mails, sauvegarde) ----
   "GET /entites":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    v1: "GET /v1/entites"
+    note: "Droit entites_lecture, informatique, filtree par le perimetre du jeton, lecture tracee (1e)."
   "POST /entites":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    v1: "POST /v1/entites"
+    note: "Droit entites_action, jeton assistant delegue par l'informatique de portee globale, confirmation prouvee (0c) ; jeton outil 403 meme en simulation ; relecture sous verrou au clic, 409 situation_modifiee (1e)."
   "GET /entites/{entite_id}":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
+    v1: "GET /v1/entites/{entite_id}"
+    note: "Droit entites_lecture, 404 identique hors perimetre et inexistante, lecture tracee (1e)."
   "PUT /entites/{entite_id}":
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (déplacement d'une entité, qui change les périmètres) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
@@ -533,8 +537,8 @@ routes:
     a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
     note: "Risque élevé (suppression) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
   "GET /integrations/tokens":
-    a_couvrir: {lot: "1e-comptes-jetons-et-entites"}
-    note: "Risque élevé (jetons) : exigera un droit dédié ; un jeton ne lira jamais que des métadonnées, jamais un secret."
+    v1: "GET /v1/jetons"
+    note: "Droit jetons_lecture, informatique, portee globale, lecture tracee ; metadonnees seulement (nom, usage, mode, droits, echeance, revoque, creation, createur en identifiant technique), jamais le secret, le prefixe ni l'empreinte (1e)."
   "POST /integrations/tokens":
     exclusion:
       categorie: acces-machine

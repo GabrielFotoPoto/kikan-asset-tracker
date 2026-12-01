@@ -93,6 +93,14 @@ export const DROITS_API = [
     "Gérer les revues"],
   ["rgpd_action", "Allonger les durées de conservation RGPD : informatique, portée globale, jeton assistant seulement (validation humaine)",
     "Allonger la conservation"],
+  ["comptes_lecture", "Lister les comptes, minimisés (identifiant technique, rôle, actif, portée ; ni nom ni e-mail) : informatique, portée globale, lecture tracée",
+    "Lire les comptes"],
+  ["jetons_lecture", "Lister les jetons d'API, métadonnées seulement (jamais le secret ni le préfixe) : informatique, portée globale, lecture tracée",
+    "Lire les jetons"],
+  ["entites_lecture", "Lister et lire les entités du périmètre : informatique, lecture tracée",
+    "Lire les entités"],
+  ["entites_action", "Créer une entité : informatique, portée globale, jeton assistant seulement (validation humaine)",
+    "Créer des entités"],
   ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
     "Lire la sécurité des tickets"],
   ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
@@ -178,7 +186,8 @@ const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecr
   "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture",
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
   "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
-  "exploitation_action", "emails_action", "import_action", "connecteurs_action", "revues_action", "rgpd_action"];
+  "exploitation_action", "emails_action", "import_action", "connecteurs_action", "revues_action", "rgpd_action",
+  "entites_action"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

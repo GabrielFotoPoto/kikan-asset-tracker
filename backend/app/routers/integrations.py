@@ -100,12 +100,18 @@ def _view(session: Session, t: ApiToken) -> dict:
     return {"id": t.id, "nom": t.nom, "prefixe": t.prefixe, "source": t.source, "droits": t.droits.split(","),
             "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": ids, "expire_le": t.expire_le, "actif": t.actif,
             "usage": "assistant" if t.confirmation_requise else "outil", "roles_delegants": sorted(roles_de(t.roles_delegants)),
-            "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_le": t.cree_le,
+            "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_par_account_id": t.cree_par_account_id,
+            "cree_le": t.cree_le,
             "derniere_utilisation": t.derniere_utilisation, "utilisations": t.utilisations}
 
 
 @router.get("/tokens")
 def list_tokens(session: Session = Depends(get_session)):
+    return lister_jetons(session)
+
+
+def lister_jetons(session: Session) -> list[dict]:
+    """Liste de l'ecran Integrations, reprise par /v1 (qui ne garde que des metadonnees, jamais le prefixe)."""
     return [_view(session, t) for t in session.exec(select(ApiToken).order_by(ApiToken.id.desc())).all()]
 
 

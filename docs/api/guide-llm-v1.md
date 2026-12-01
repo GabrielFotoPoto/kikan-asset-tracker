@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.25.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.26.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -33,6 +33,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Actions d'exploitation (lot 1h) : test et depot du stockage, reglages des rappels, e-mail de test, cycle d'envoi ; droits exploitation_action et emails_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis validation humaine (jeton outil 403). L'e-mail de test part a l'adresse du compte qui valide, jamais a une adresse fournie. Serveur, compte, adresses et mot de passe ne se reglent jamais par l'API ; migration du stockage a l'ecran.
 - Import et connecteurs (lot 1g) : import d'un fichier (base64, 2 Mo) et son annulation, reglages, test, import et export GLPI, tests LDAP et Microsoft 365 ; droits import_action et connecteurs_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis validation humaine. Apercus GLPI : POST en lecture, sans confirmation. Jamais par l'API : secrets, adresse GLPI, reglages de l'annuaire LDAP et de Microsoft 365, activation du SSO.
 - Revues et RGPD en ecriture (lot 1f) : lancer une revue (titre fixe), regler sa periode, ALLONGER des durees de conservation ; droits revues_action et rgpd_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis validation humaine. Jamais par l'API : purges, quarantaine, GED, cloture scellee, retraits, decisions de revue, baisse d'une duree de conservation.
+- Comptes, jetons et entites (lot 1e) : listes minimisees des comptes (identifiant technique, role, actif, portee) et des jetons (metadonnees, jamais le secret, le prefixe ni l'empreinte), portee globale ; entites du perimetre ; droits comptes_lecture, jetons_lecture, entites_lecture. Creer une entite : entites_action, informatique, portee globale, jeton assistant avec ?dry_run=true puis validation humaine. Jamais par l'API : comptes, roles, portail, SSO, deplacement ou suppression d'entite, creation, droits ou revocation de jeton.
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
@@ -54,6 +55,7 @@ Entrees (* = requis, =valeur par defaut) :
 - CycleEmailsIn : rappels:bool=true, rapport:bool
 - DemandePosteIn : libelle*:str, motif:str?
 - DepartIn : date_sortie*:date
+- EntiteCreationIn : code*:str, nom*:str, code_parent:str?, actif:bool=true
 - ExportIn : user_ids*:[int]
 - FusionMarquesIn : sources*:[str], cible*:str
 - FusionModelesIn : marque*:str, sources*:[str], cible*:str
@@ -137,6 +139,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ComposantOut : nom:str, role:str, licence:str
+- CompteOut : id:int, role:str, actif:bool, portee_globale:bool, entites:[int]
 - CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, hors_delai:int
 - ConfigEmailsOut : config:ReglagesEmailsOut, mot_de_passe_defini:bool, lien_defini:bool, pret:bool, derniere_execution:str?, dernier_resultat:str?, derniere_erreur:bool
 - ConfigGlpiOut : config:ReglagesGlpiOut, jeton_defini:bool, jeton_application_defini:bool, configure:bool
@@ -158,10 +161,10 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - DocumentsPurgeOut : aujourdhui:date, total:int, documents:[DocumentPurgeOut]
 - DocumentsStockageOut : par_backend:{str:int}, en_attente_de_depot:int, references_illisibles:int
 - EcheanceApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, application_id:int, nom:str, periode_mois:int, acces_actifs:bool, derniere_revue:RevueRefOut?, echeance:date?
+- EcritureEntiteOut : simulation:bool, resultat:str, operation:str, apercu:{str:str|bool?}, confirmation:ConfirmationProposeeOut?
 - EcritureRevueRgpdOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
 - EmployeeStatus : prevu|actif|en_depart|sorti
-- EntiteOut : entite_id:int?, entite:str?
 - EntiteTotalOut : count:int, entite:str
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
@@ -180,6 +183,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - GammesEcritesOut : simulation:bool, resultat:str, id:int, nom:str, gammes:[str], confirmation:ConfirmationProposeeOut?
 - HistoriquePeriodeOut : le:date-time, ancienne:int?, nouvelle:int?, reference:str?
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
+- JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?
 - JournalOut : total:int, entrees:[EntreeJournalOut]
 - JournalParcoursOut : quand:str, texte:str
 - LicenceOut : nom:str, spdx:str, texte:str
@@ -224,7 +228,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - PosteImportOut : simulation:bool, resultat:str, empreinte:str, resume:{str:int}, lignes:[PosteImportLigneOut], encodage:str?, mention_encodage:str?, confirmation:ConfirmationProposeeOut?
 - PosteVueOut : id:int, code:str, libelle:str, alias:[str], actif:bool, salaries:int
 - PostesDemandesListeOut : en_attente:[PosteDemandeValidateurOut], traitees:[PosteDemandeValidateurOut]
-- PrevisionsOut : filtres:EntiteOut, periode:PeriodeOut, devise:EUR, total:BudgetOut, en_retard:BudgetOut, par_mois:[BudgetMoisOut], par_annee:[BudgetAnneeOut], par_type:[BudgetTypeOut], par_entite:[BudgetEntiteOut]
+- PrevisionsOut : filtres:app__lectures_api__EntiteOut, periode:PeriodeOut, devise:EUR, total:BudgetOut, en_retard:BudgetOut, par_mois:[BudgetMoisOut], par_annee:[BudgetAnneeOut], par_type:[BudgetTypeOut], par_entite:[BudgetEntiteOut]
 - ProchaineActionOut : etape:str, qui:rh|informatique|rh_ou_informatique, texte:str
 - RapportAccesOut : date:date, count:int, rows:[AccesRevueOut]
 - RapportRevueOut : id:int, titre:str, cloture_le:date-time?, empreinte:str, integrite:verifiee, total:int, lignes:[LigneRapportOut]
@@ -275,6 +279,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - TotalPeriodeOut : du:date, au:date, count:int
 - UserDetailOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?, code_poste:str?, date_arrivee:date?, date_sortie:date?, acronyme:str?
 - UserOut : id:int, id_externe:str?, matricule:str?, nom:str, prenom:str, email:str?, service:str?, statut:str, entite_code:str?, code_poste:str?
+- app__lectures_api__EntiteOut : entite_id:int?, entite:str?
+- app__routers__api_v1__EntiteOut : id:int, code:str, nom:str, code_parent:str?, actif:bool
 
 ## Routes
 
@@ -304,12 +310,16 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/chartes/{policy_id}/archiver | chartes_ecriture | ?dry_run:bool=false | 200 CharteEcriteOut | 401 403 404 409 422 429 503 : Archiver une charte informatique active. Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c). Un jeton outil recoit 403.
 - GET /v1/chartes/{policy_id}/fichier | chartes_lecture | - | 200 application/pdf | 401 403 404 422 429 500 503 : Telecharger le PDF normalise d'une charte informatique (lecture tracee)
 - GET /v1/chartes/{policy_id}/source | chartes_lecture | - | 200 application/octet-stream | application/pdf | application/vnd.openxmlformats-officedocument.wordprocessingml.document | text/markdown | 401 403 404 422 429 500 503 : Telecharger le fichier d'origine d'une charte informatique (assistant informatique ; lecture tracee). Reserve au role informatique via un jeton assistant (le fichier d'origine PDF, Markdown ou DOCX n'est pas nettoye). Les jetons outil et le role rh recoivent 403 et doivent utiliser GET /v1/chartes/{policy_id}/fichier (PDF normalise).
+- GET /v1/comptes | comptes_lecture | - | 200 [CompteOut] | 401 403 422 429 503 : Lister les comptes, minimises (portee globale). Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Creer ou modifier un compte reste a l'ecran.
 - GET /v1/confirmations/{confirmation_id} | tout jeton | - | 200 ConfirmationStatutOut | 401 404 422 429 503 : Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic). Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture.
 - GET /v1/emails/apercu | emails_lecture | - | 200 ApercuEmailsOut | 401 403 422 429 503 : Compter ce que le prochain cycle de rappels enverrait, sans rien envoyer (portee globale). Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.
 - GET /v1/emails/config | emails_lecture | - | 200 ConfigEmailsOut | 401 403 422 429 503 : Lire les reglages des e-mails et des rappels (portee globale). Informatique. Sans serveur, compte, expediteur ni adresse de liste ; mot de passe et lien publics seulement signales comme definis ; derniere erreur seulement signalee (elle peut citer une adresse).
 - PUT /v1/emails/config | emails_action | ?dry_run:bool=false ReglagesRappelsIn | 200 ActionExploitationOut | 401 403 409 422 429 503 : Modifier les reglages des rappels et du rapport par e-mail, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent. Le serveur, le compte, les adresses et la verification du certificat ne se reglent qu'a l'ecran ; le mot de passe n'est jamais manipule par Kikan.
 - POST /v1/emails/executer | emails_action | ?dry_run:bool=false CycleEmailsIn | 200 ActionExploitationOut | 401 403 409 422 429 503 : Lancer tout de suite un cycle d'envoi des rappels (et du rapport), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La carte montre le nombre de destinataires, jamais les adresses. Le cycle part apres le clic ; son bilan se lit dans les reglages des e-mails.
 - POST /v1/emails/test | emails_action | ?dry_run:bool=false | 200 ActionExploitationOut | 401 403 409 422 429 503 : Envoyer un e-mail de test a l'adresse du compte qui valide, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Aucune adresse n'est fournie par l'API : l'e-mail part a l'adresse du compte de la personne qui valide la carte.
+- GET /v1/entites | entites_lecture | - | 200 [app__routers__api_v1__EntiteOut] | 401 403 422 429 503 : Lister les entites du perimetre du jeton. Informatique. Entites que le perimetre du jeton (et de la personne qui delegue) laisse voir.
+- POST /v1/entites | entites_action | ?dry_run:bool=false EntiteCreationIn | 200 EcritureEntiteOut | 401 403 409 422 429 503 : Creer une entite, apres validation. Jeton assistant delegue par l'informatique de portee globale, ?dry_run=true puis validation humaine. Memes controles que l'ecran. Deplacer ou supprimer une entite reste a l'ecran.
+- GET /v1/entites/{entite_id} | entites_lecture | - | 200 app__routers__api_v1__EntiteOut | 401 403 404 422 429 503 : Lire une entite du perimetre du jeton. Informatique. 404 identique pour une entite inexistante et une entite hors perimetre.
 - GET /v1/glpi/config | connecteurs_lecture | - | 200 ConfigGlpiOut | 401 403 422 429 503 : Lire les reglages du connecteur GLPI (portee globale). Informatique. Sans l'adresse du serveur ; jetons seulement signales comme definis. Aucune connexion ni resolution DNS : configure dit seulement que les reglages sont complets.
 - PUT /v1/glpi/config | connecteurs_action | ?dry_run:bool=false ReglagesGlpiIn | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Modifier les correspondances et l'activation du connecteur GLPI, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent ; l'adresse du serveur et la verification du certificat (422 s'ils sont envoyes) restent a l'ecran.
 - POST /v1/glpi/export/apercu | connecteurs_action | - | 200 ApercuExportGlpiOut | 401 403 409 422 429 502 503 : Lire ce qui serait exporte vers GLPI (lecture, sans confirmation). Jeton assistant. Lit GLPI comme l'ecran : etats et identifiants Kikan, sans nom, e-mail ni matricule.
@@ -323,6 +333,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/import/lots/{lot_id}/annuler | import_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 404 422 429 503 : Annuler un import (supprimer ce qu'il a cree), apres validation. Jeton assistant, ?dry_run=true puis validation humaine. inchange (sans confirmation) si un element est deja utilise ailleurs : les motifs sont dans apercu.bloquants.
 - GET /v1/import/specs | import_lecture | - | 200 [SpecImportOut] | 401 403 422 429 503 : Decrire les fichiers d'import CSV : ordre conseille, colonnes, aide et exemples fictifs. Informatique. Tient lieu du modele CSV ou Excel de l'ecran (memes colonnes et exemples).
 - POST /v1/import/{kind} | import_action | ?dry_run:bool=false ImportFichierIn | 200 ActionConnecteurOut | 401 403 404 409 413 422 429 503 : Importer un fichier CSV ou Excel, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La simulation est celle de l'ecran ; la carte montre les comptes (lues, creees, ignorees, refusees), jamais le contenu. Le clic importe exactement le fichier simule (empreinte SHA-256). Les numeros des lignes refusees sont dans l'apercu.
+- GET /v1/jetons | jetons_lecture | - | 200 [JetonOut] | 401 403 422 429 503 : Lister les jetons d'API, metadonnees seulement (portee globale). Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations.
 - GET /v1/ldap/etat | connecteurs_lecture | - | 200 EtatLdapOut | 401 403 422 429 503 : Lire l'etat de l'annuaire LDAP (portee globale). Informatique. Sans serveurs, base, DN de service, mot de passe, chemin du certificat ni DN du groupe. Aucune connexion a l'annuaire.
 - POST /v1/ldap/test | connecteurs_action | ?dry_run:bool=false | 200 ActionConnecteurOut | 401 403 409 422 429 503 : Tester la connexion de service a l'annuaire LDAP, apres validation. Jeton assistant, ?dry_run=true puis validation humaine. La connexion n'a lieu qu'au clic.
 - GET /v1/materiel/catalogue/marques | assets_lecture | ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Marques distinctes du materiel visible dans le perimetre
@@ -438,7 +449,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - canal (TicketDetailOut, TicketOut) : portail, it, api, email
 - criticite (TicketDetailOut, TicketOut) : faible, moyenne, haute, critique
 - niveau_securite (TicketDetailOut, TicketOut) : aucun, signale, incident, sans_suite
-- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger
+- operation (ConfirmationProposeeOut, ConfirmationStatutOut) : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, icone_modification.modifier, icone_suppression.supprimer, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, stockage_test.tester, stockage_pj_test.tester, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, entite_creation.creer
 - statut (TicketDetailOut, TicketOut) : nouveau, en_cours, en_attente, resolu, ferme, annule
 - statut (ParcoursArriveeOut, ParcoursDepartOut, UserDetailOut, UserOut) : prevu, actif, en_depart, sorti
 - statut (AssetOut) : stock, affecte, rendu, reforme, non_restitue

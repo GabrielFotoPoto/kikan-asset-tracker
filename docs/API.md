@@ -829,6 +829,30 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 - **Allongement de période** : un allongement validé par l'API est signalé aux autres comptes informatique comme à l'écran. Il est enregistré au nom de la personne qui a cliqué, qui est exclue du signalement.
 - **Verrous** : au clic, les lignes des durées de conservation sont verrouillées dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran attend donc au lieu d'être écrasé. La période de revue verrouille déjà sa ligne, avec la même fonction qu'à l'écran.
 
+### Comptes, jetons et entités (contrat 1.26.0, lot 1e partie 1)
+
+Mêmes fonctions que les écrans Comptes, Intégrations et Entités, puis liste blanche de champs. Droits dédiés, rôle
+`informatique` seulement, jamais cochés par défaut. Chaque lecture est tracée ; pour un assistant, avec le compte délégant et
+la délégation.
+
+| Route | Droit | Portée | Champs renvoyés |
+|---|---|---|---|
+| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
+| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id` |
+| `GET /v1/entites` | `entites_lecture` | périmètre du jeton | `id`, `code`, `nom`, `code_parent`, `actif` |
+| `GET /v1/entites/{entite_id}` | `entites_lecture` | périmètre du jeton ; `404` identique hors périmètre et inexistante | idem |
+| `POST /v1/entites` | `entites_action` | globale ; jeton assistant, confirmation prouvée | carte : `code`, `nom`, `code_parent`, `actif` |
+
+- **Jamais par l'API** : pour un compte, l'identifiant de connexion, le nom, l'e-mail, le MFA, le mot de passe, la dernière
+  connexion et le lien SSO ; pour un jeton, le secret, le préfixe et l'empreinte.
+- **Créer une entité** : jeton **assistant** délégué par un compte `informatique` de portée globale, `?dry_run=true` sans
+  effet, carte rendue par Kikan, clic de la personne. Mêmes contrôles que l'écran (code libre `409`, parente inconnue ou
+  boucle `422`). Au clic, Kikan relit la situation sous verrou (code toujours libre, même parente) et la compare **avant**
+  d'écrire (`409 situation_modifiee`, sans trace) ; la trace `entite_creee` est écrite après la comparaison, dans la même
+  transaction ; un second clic reçoit `409`. Un jeton outil reçoit `403`, même en simulation.
+- **Restent à l'écran** : création et modification de comptes, rôles, comptes du portail, SSO, déplacement et suppression
+  d'entités, révocation de jetons. Aucune route `/v1` ne crée un jeton ni ne change ses droits ou ceux d'un autre jeton.
+
 ### Tickets (`/v1/tickets*`)
 
 - **Champs de `PUT /v1/tickets/{id_externe}`** : `nature_code`, `titre` (200 car. max), `description` (5 000 car. max), `criticite` (`faible`, `moyenne`, `haute`, `critique`), `canal` (`api` par défaut ou `email`), `signaler_securite` (booléen), `entite_code`, un identifiant salarié au plus (`demandeur_email`, `demandeur_matricule` ou `demandeur_id_externe`), un identifiant matériel au plus (`asset_id_externe` ou `asset_identifiant`) et `materiel_hors_affectation` (booléen, `false` par défaut).
@@ -1006,14 +1030,14 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1b-suppressions-et-reforme` | suppression de salariés, de matériels et de pièces jointes, réforme en lot ; **non couvert** (6 entrées à couvrir) |
 | `1c-tickets-securite` | dossier et qualification des tickets de sécurité ; **couvert** (contrat 1.17.0), retiré du fichier |
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche ; **couvert** (contrat 1.16.0), retiré du fichier |
-| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; **non couvert** (15 entrées à couvrir) |
+| `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres ; lectures des comptes, des jetons et des entités et création d'une entité **couvertes** (contrat 1.26.0, partie 1) ; 10 entrées restent à couvrir (partie 2 ou décision humaine) |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2) et écritures réversibles **couvertes** (contrat 1.24.0, partie 3) ; restent à l'écran, avec une note (9 entrées) : les quatre purges, la suppression et la restauration de la quarantaine, la confirmation GED, la clôture d'une revue et la confirmation des retraits |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.23.0, partie 2) ; restent à l'écran, avec une note (4 entrées) : réglages de l'annuaire LDAP et de Microsoft 365, activation et désactivation du SSO |
 | `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions **couvertes** sous confirmation prouvée (contrat 1.22.0, partie 2) ; reste à l'écran, avec une note (1 entrée) : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
-**État au contrat 1.24.0** : 35 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 15, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
+**État au contrat 1.26.0** : 30 entrées `a_couvrir`, égal au seuil : 1b 6, 1e 10, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des
 routes, il passe leurs entrées en `v1` et baisse le seuil dans la même demande de fusion. Les routes `/v1` elles-mêmes et les pages

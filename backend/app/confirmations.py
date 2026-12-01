@@ -80,7 +80,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket",
          **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS},
-         **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}}
+         **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **{g: "entite" for g in regles.GENRES_COMPTES_ENTITES}}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
@@ -95,7 +95,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket,
-          **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}}
+          **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES}}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -316,7 +316,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
-          **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}}
+          **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD},
+          **regles.comptes_entites.TEXTES_DU_GENRE}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -633,7 +634,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     if genre not in regles.GENRES_CONTEXTE:
         return None
     if (genre in regles.GENRES_PARAMETRAGE or genre in regles.GENRES_TICKETS_SECURITE or genre in regles.GENRES_ACTIONS
-            or genre in regles.GENRES_REVUES_RGPD):
+            or genre in regles.GENRES_REVUES_RGPD or genre in regles.GENRES_COMPTES_ENTITES):
         return {}
     if genre == "echeances":   # le materiel que la simulation a designe
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
@@ -892,6 +893,10 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     acteur = f"api:{token.nom}"
     if genre in regles.GENRES_TICKETS_SECURITE:
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
+    if genre in regles.GENRES_COMPTES_ENTITES:
+        from . import comptes_entites_actions   # import tardif : la brique s'appuie sur le routeur de l'ecran
+        return comptes_entites_actions.executer(session, contenu, portee, profil=_role(account), account=account,
+                                                acteur=acteur, etat_attendu=etat_attendu)
     if genre in regles.GENRES_REVUES_RGPD:
         from . import revues_rgpd_actions   # import tardif : la brique s'appuie sur les routeurs de l'ecran
         return revues_rgpd_actions.executer(session, genre, contenu, portee, profil=_role(account), account=account,
@@ -992,7 +997,7 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
 def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: dict, court: str) -> tuple[str, str, str]:
     base = (f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, "
             f"empreinte {court}, delegation {conf.delegation_id}")
-    if genre in regles.GENRES_REVUES_RGPD:
+    if genre in regles.GENRES_REVUES_RGPD or genre in regles.GENRES_COMPTES_ENTITES:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
     if genre == "ticket_securite_niveau":
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")

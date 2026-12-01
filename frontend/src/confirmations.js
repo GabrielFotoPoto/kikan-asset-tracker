@@ -90,6 +90,7 @@ const BOUTONS = {
   "revue_periode.modifier": "Valider et modifier la période de revue",
   "revue_periode_application.modifier": "Valider et modifier la période de l'application",
   "rgpd_conservation.allonger": "Valider et allonger les durées de conservation",
+  "entite_creation.creer": "Valider et créer l'entité",
 };
 
 export function libelleBouton(operation) {
@@ -232,6 +233,7 @@ export function lienReference(operation, reference) {
   if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: "Ouvrir la page Import" };
   if (genre === "revue_creation") return { to: "/revues", texte: "Ouvrir la revue des accès" };
   if (genre === "rgpd_conservation") return { to: "/rgpd", texte: "Ouvrir la page RGPD" };
+  if (genre === "entite_creation") return { to: "/entites", texte: "Ouvrir la page Entités" };
   if (genre === "revue_periode" || genre === "revue_periode_application") return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   if (GENRES_PARAMETRAGE.has(genre)) return { to: "/parametres", texte: "Ouvrir la page Paramétrage" };
   return null;
@@ -254,12 +256,12 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   glpi_test: "Connecteur GLPI", glpi_import: "Import GLPI", glpi_export: "Export GLPI", ldap_test: "Annuaire LDAP",
   sso_test: "Microsoft 365",
   revue_creation: "Revue des accès", revue_periode: "Période de revue", revue_periode_application: "Période de revue",
-  rgpd_conservation: "Durées de conservation" };
+  rgpd_conservation: "Durées de conservation", entite_creation: "Entité" };
 const RESULTATS = { cree: "créé", modifie: "modifié", supprime: "supprimé", lie: "lié", inchange: "inchangé" };
 // Accord du participe avec un objet feminin (une arrivee, une fiche, une remise, une application, une nature).
 const FEMININS = new Set(["arrivees", "corrections", "remises", "non_restitutions",
   "application_creation", "application_modification", "application_suppression",
-  "nature_creation", "nature_modification"]);
+  "nature_creation", "nature_modification", "entite_creation"]);
 // Recu dont le participe generique ne convient pas (un constat n'est pas "modifie", un retrait ni un report non plus).
 const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "retraits_acces.retirer": "Accès applicatif retiré",
   "echeances.reporter": "Échéance reportée", "parametres_tickets.modifier": "Paramètres des tickets enregistrés",
