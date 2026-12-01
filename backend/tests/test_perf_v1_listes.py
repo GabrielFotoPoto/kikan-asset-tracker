@@ -222,6 +222,10 @@ def test_storage_status_agregats_sql_equivalents_au_calcul_python(engine_memoire
         "local:accent_e_cible\xe9.pdf",
         "local:retour\n.pdf",
         "autre_moteur:2026/x.pdf",
+        "SMB:2026/majuscules.pdf",
+        "Local:2026/majuscules.pdf",
+        "smb:",
+        f"{local_root.rstrip('/')}/",
     ]
     refs_pj = [
         ("", 100),

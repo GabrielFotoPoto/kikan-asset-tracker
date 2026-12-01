@@ -43,11 +43,12 @@ def _backend_et_cle(col, local_prefix: str):
 
 
 def _cle_valide_sql(key_expr, dialect_name: str):
-    """Condition SQL equivalente a filestore.safe_key(key)."""
+    """Condition SQL equivalente a filestore.safe_key(key). PostgreSQL : "\n?$" reproduit le "$" de re.match, qui accepte
+    un saut de ligne final (cle "x.pdf\n" valide en Python) ; SQLite (tests unitaires seulement) ne couvre pas ce cas."""
     if dialect_name == "postgresql":
         return (
             key_expr.is_not(None)
-            & key_expr.op("~")(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
+            & key_expr.op("~")(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*\n?$")
             & (~key_expr.op("~")(r"(^|/)\.\.?(/|$)"))
         )
     return (

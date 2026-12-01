@@ -145,6 +145,14 @@ def preparer_donnees():
             "local:a//b.pdf",
             "local:accent_\xe9.pdf",
             "inconnu:2026/x.pdf",
+            "local:2026/fin_de_ligne.pdf\n",
+            "local:2026/milieu\nde_ligne.pdf",
+            "SMB:2026/majuscules.pdf",
+            "Local:2026/majuscules.pdf",
+            "smb:",
+            filestore.LOCAL_ROOT.rstrip("/") + "/",
+            "local:a/foo..bar.pdf",
+            "local:dir/",
         ]
         sigs = []
         for i in range(VOL_SIGS):
@@ -204,6 +212,56 @@ def nettoyer(ids):
         ):
             session.execute(req)
         session.commit()
+
+
+def reference_python(session):
+    """Ancien calcul de storage_admin.status, ligne par ligne (filestore.parse_reference, is_pending, ...)."""
+    sigs, pend, illisibles = Counter(), 0, 0
+    for sig in session.exec(select(Signature)).all():
+        if not sig.ged_reference:
+            continue
+        try:
+            sigs[filestore.parse_reference(sig.ged_reference)[0]] += 1
+        except filestore.StorageError:
+            illisibles += 1
+        if filestore.is_pending(sig.ged_reference):
+            pend += 1
+    pj, pj_pend, pj_total = Counter(), 0, 0
+    for att in session.exec(select(Attachment)).all():
+        pj_total += 1
+        try:
+            pj[filestore.parse_reference(att.storage_ref)[0]] += 1
+        except filestore.StorageError:
+            pass
+        if filestore.is_attachment_pending(att.storage_ref):
+            pj_pend += 1
+    return ({"par_backend": dict(sigs), "en_attente_de_depot": pend, "references_illisibles": illisibles},
+            dict(pj), pj_total, pj_pend)
+
+
+def verifier_parite_moteurs_distants():
+    """Parite SQL PostgreSQL / Python avec un moteur actif distant (smb, sharepoint, docuware) et un moteur de pieces
+    jointes distant ou local : seul le processus de ce controle change de reglage, jamais l'API."""
+    ancien_actif, ancien_pj = filestore.ACTIVE, os.environ.get("KIKAN_ATTACHMENTS_BACKEND")
+    try:
+        for actif, pj in (("smb", "inherit"), ("sharepoint", "local"), ("docuware", "webdav")):
+            filestore.ACTIVE = actif
+            os.environ["KIKAN_ATTACHMENTS_BACKEND"] = pj
+            with Session(engine) as session:
+                documents, pj_par, pj_total, pj_pend = reference_python(session)
+                etat = storage_admin.status(session)
+            verifier(f"parite PostgreSQL avec le moteur {actif} (pieces jointes : {pj}) : documents en attente, illisibles, "
+                     f"pieces jointes en attente ({documents['en_attente_de_depot']}, {documents['references_illisibles']}, "
+                     f"{pj_pend})",
+                     etat["documents"] == documents and etat["pieces_jointes"]["par_backend"] == pj_par
+                     and etat["pieces_jointes"]["total"] == pj_total and etat["pieces_jointes"]["en_attente_de_depot"] == pj_pend
+                     and documents["en_attente_de_depot"] > 0)
+    finally:
+        filestore.ACTIVE = ancien_actif
+        if ancien_pj is None:
+            os.environ.pop("KIKAN_ATTACHMENTS_BACKEND", None)
+        else:
+            os.environ["KIKAN_ATTACHMENTS_BACKEND"] = ancien_pj
 
 
 def main():
@@ -313,6 +371,7 @@ def main():
                  and api_stk["pieces_jointes"]["volume_octets"] == py_pj_vol
                  and any("GROUP BY" in q for q in sqls)
                  and not any(q.startswith("SELECT signatures.id") or q.startswith("SELECT attachments.id") for q in sqls))
+        verifier_parite_moteurs_distants()
     finally:
         if ids is not None:
             nettoyer(ids)
