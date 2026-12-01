@@ -186,6 +186,24 @@ suite_sans_planificateur() {
   copier_contrats_v1
 }
 
+wait_api2() {
+  for _ in $(seq 1 60); do
+    docker exec "$PFX-api" python -c "import urllib.request; urllib.request.urlopen('http://api2:8000/health', timeout=2)" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  echo "La seconde instance de l'API (api2) ne repond pas" >&2
+  return 1
+}
+
+suite_multi_instances() {
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --force-recreate api api2 >/dev/null 2>&1 || true
+  wait_api && wait_api2
+  suite multi_instances_check
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
+  up_api -f docker-compose.yml
+  copier_contrats_v1
+}
+
 echo "== Demarrage de la pile =="
 dc up -d --build db converter api >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 # Limiteurs en memoire (connexion, refus journalises, reinitialisation) : un API neuf a chaque passage, sinon les
@@ -197,6 +215,7 @@ copier_contrats_v1
 if [ ${#ONLY[@]} -gt 0 ]; then
   for s in "${ONLY[@]}"; do
     if [ "$s" = pytest_backend ]; then pytest_backend
+    elif [ "$s" = multi_instances_check ]; then suite_multi_instances
     elif [[ " ${SANS_PLANIFICATEUR[*]} " == *" $s "* ]]; then suite_sans_planificateur "$s"
     else suite "$s"; fi
   done
@@ -240,6 +259,12 @@ else
   echo "== Mode production (documentation de l'API masquee) =="
   up_api -f docker-compose.yml -f tests/production.override.yml
   suite openapi_v1_check "openapi_v1_check (production)"
+
+  echo "== Deux instances de l'API sur la meme base =="
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml up -d --force-recreate api api2 >/dev/null 2>&1 || true
+  wait_api && wait_api2
+  suite multi_instances_check
+  dc -f docker-compose.yml -f tests/multi-instances.override.yml rm -sf api2 >/dev/null 2>&1 || true
 
   echo "== Retour a la configuration normale =="
   up_api -f docker-compose.yml
