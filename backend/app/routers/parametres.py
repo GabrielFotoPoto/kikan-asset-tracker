@@ -414,24 +414,36 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
 
 @router.get("/etat")
 def state():
+    """Ecran Parametrage : cree le certificat auto-signe au premier affichage s'il manque (comportement historique)."""
     signing.ensure_self_signed_cert()
-    with open(signing.CERT_PATH, "rb") as f:
-        cert = x509.load_pem_x509_certificate(f.read())
-    now = datetime.utcnow()
+    return etat_scellement()
+
+
+def _certificat(cert: x509.Certificate) -> dict:
+    return {
+        "sujet": cert.subject.rfc4514_string(),
+        "emetteur": cert.issuer.rfc4514_string(),
+        "auto_signe": cert.subject == cert.issuer,
+        "valide_du": cert.not_valid_before_utc.date().isoformat(),
+        "valide_au": cert.not_valid_after_utc.date().isoformat(),
+        "jours_restants": (cert.not_valid_after_utc.replace(tzinfo=None) - datetime.utcnow()).days,
+        "empreinte_sha256": cert.fingerprint(hashes.SHA256()).hex(),
+    }
+
+
+def etat_scellement() -> dict:
+    """Etat du scellement et des limites, en lecture pure (ecran et /v1) : un certificat absent est rapporte None, jamais cree."""
+    try:
+        with open(signing.CERT_PATH, "rb") as f:
+            certificat = _certificat(x509.load_pem_x509_certificate(f.read()))
+    except FileNotFoundError:
+        certificat = None
     chaine = signing.etat_chaine()
     tsa = None
     if signing.TSA_URL:
         tsa = urlparse(signing.TSA_URL).hostname or "configuree"
     return {
-        "certificat": {
-            "sujet": cert.subject.rfc4514_string(),
-            "emetteur": cert.issuer.rfc4514_string(),
-            "auto_signe": cert.subject == cert.issuer,
-            "valide_du": cert.not_valid_before_utc.date().isoformat(),
-            "valide_au": cert.not_valid_after_utc.date().isoformat(),
-            "jours_restants": (cert.not_valid_after_utc.replace(tzinfo=None) - now).days,
-            "empreinte_sha256": cert.fingerprint(hashes.SHA256()).hex(),
-        },
+        "certificat": certificat,
         # Chaine embarquee dans les PDF : absente, valide ou invalide (ignoree, motif dans "message").
         "chaine": {
             "etat": chaine.etat,

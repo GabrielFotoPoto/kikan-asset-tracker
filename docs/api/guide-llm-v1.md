@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.19.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.20.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -28,6 +28,7 @@ Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --g
 - Lectures complementaires : un droit explicite par route. Le role lecture peut deleguer ces lectures selon ses droits ; le jeton outil et l'assistant lecture recoivent le parc sans service ni dates individuelles. Renouvellements et lectures de tickets : informatique pour les assistants. Statistiques et previsions : agregats seulement. Recherche : POST /v1/recherche avec le terme q dans le corps, sans confirmation. Tickets non sensibles uniquement avec tickets_lecture. Fiche materiel, detention et telechargement traces.
 - Journal d'audit et revues d'acces (lot 1f) : lectures seules, un droit dedie chacune. audit_lecture, revues_retraits_lecture, revues_periode_lecture : informatique ; journal et periode en portee globale. Lire le journal est trace ; il ne donne ni IP ni detail. Lignes d'une revue : POST /v1/revues/{revue_id}/lignes/recherche, terme q dans le corps, sans confirmation. Decision de revue : jamais par API (attestation humaine).
 - Rapport de revue et RGPD (lot 1f) : revues_rapport_lecture et rgpd_lecture, informatique ; RGPD en portee globale. Rapport : JSON verifie contre l'empreinte du PDF scelle, lignes par matricule. purge-preview ne purge rien et ne donne que des comptes. Toutes ces lectures sont tracees ; aucune ecriture RGPD par API pour l'instant.
+- Exploitation (lot 1h) : lectures seules, informatique, portee globale (exploitation_lecture, emails_lecture). Ni secret, ni adresse e-mail, ni chemin, ni message d'erreur libre. Aucune action (test, envoi, sauvegarde, mise a jour).
 - Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton (docs/api/couverture-v1.yml, statut exclusion).
 
 ## Objets
@@ -78,12 +79,14 @@ Entrees (* = requis, =valeur par defaut) :
 - UserPut : id_externe:str?, matricule:str?, nom:str?, prenom:str?, email:str?, service:str?, date_arrivee:date?, entite_code:str?, code_poste:str?, homonyme:str?
 
 Sorties (? = peut etre null ; certaines routes omettent les champs selon le role ou les filtres) :
+- AProposOut : application:str, version:str, developpement:bool, date_publication:str?, licence:LicenceOut, auteur:str, copyright:str, ia:str, liens:LiensOut, composants:[ComposantOut]
 - AccesEcritOut : simulation:bool, resultat:cree|modifie|inchange, id:int?, id_externe:str, application_id:int, acces:bool, note:str?, acces_precedent:bool?, confirmation:ConfirmationProposeeOut?
 - AccesOut : id:int, application_id:int, application_nom:str?, application_active:bool, acces:bool, note:str?, date_maj:date-time
 - AccesRevueOut : matricule:str, salarie:str, entite:str, service:str?, statut_salarie:str, application:str, acces:oui|non, date_maj:str, anomalie:str
 - ActiviteTicketsOut : crees:int, resolus:int, fermes:int, annules:int, stock_ouvert:StockTicketsOut, evolution_mensuelle:[EvolutionTicketsOut], par_canal:[CanalTotalOut]
 - AnomalieOut : user_id:int, matricule:str?, salarie:str, entite:str?, application:str, anomalie:str, acces_id:int
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
+- ApercuEmailsOut : rappels_destinataires:int, rappels_elements:{str:int}, rapport_destinataires:int
 - ApercuPeriodeApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?, periode_mois:int
 - ApercuPeriodeOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, echeance:date?
 - ApercuPurgeOut : retention_mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, audit_count:int, audit_date_limite:date?, count:int, tickets_clos_count:int, tickets_stats_count:int
@@ -104,13 +107,17 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - BudgetTypeOut : nombre:int, montant:num, sans_estimation:int, type:str
 - CanalTotalOut : count:int, canal:str
 - CatalogueGroupeOut : nom:str, count:int
+- CertificatOut : auto_signe:bool, valide_du:date, valide_au:date, jours_restants:int, empreinte_sha256:str
+- ChaineOut : etat:str, certificats:int
 - ChampRecapitulatif : champ:str, libelle:str, valeur:str?
 - CharteEcriteOut : id:int?, titre:str, version:str, statut:active|archivee, entite_id:int?, entite_code:str?, portee:str, format_source:str, source_nom:str?, nb_pages:int, sha256:str, depose_le:date-time?, date_version:date?, en_attente_depot:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - CharteOut : id:int?, titre:str, version:str, statut:active|archivee, entite_id:int?, entite_code:str?, portee:str, format_source:str, source_nom:str?, nb_pages:int, sha256:str, depose_le:date-time?, date_version:date?, en_attente_depot:bool
 - ClotureOut : simulation:bool, resultat:modifie, id_externe:str, statut:sorti, statut_precedent:en_depart, date_sortie:date?, confirmation:ConfirmationProposeeOut?
 - CommentaireCreeOut : id:int, interne:bool, cree_le:date-time
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
+- ComposantOut : nom:str, role:str, licence:str
 - CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, hors_delai:int
+- ConfigEmailsOut : config:ReglagesEmailsOut, mot_de_passe_defini:bool, lien_defini:bool, pret:bool, derniere_execution:str?, dernier_resultat:str?, derniere_erreur:bool
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
 - ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?
 - ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int
@@ -126,6 +133,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - DetentionsOut : count:int, rows:[DetentionOut]
 - DocumentPurgeOut : id:int, statut:a_deplacer|quarantaine|ged_a_supprimer, type_doc:str, moteur:str, echeance:date, echu:bool, empreinte:str?
 - DocumentsPurgeOut : aujourdhui:date, total:int, documents:[DocumentPurgeOut]
+- DocumentsStockageOut : par_backend:{str:int}, en_attente_de_depot:int, references_illisibles:int
 - EcheanceApplicationOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, application_id:int, nom:str, periode_mois:int, acces_actifs:bool, derniere_revue:RevueRefOut?, echeance:date?
 - ElementReferentiel : code:str, libelle:str, alias:[str], gammes:[str]
 - EmployeeStatus : prevu|actif|en_depart|sorti
@@ -134,6 +142,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
+- EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
 - EvolutionTicketsOut : mois:str, crees:int, resolus:int
 - FiabiliteParcOut : par_nature:[NatureTotalOut], top_materiels:[ModeleFiabiliteOut]
@@ -147,9 +156,12 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
 - JournalOut : total:int, entrees:[EntreeJournalOut]
 - JournalParcoursOut : quand:str, texte:str
+- LicenceOut : nom:str, spdx:str, texte:str
+- LiensOut : depot:str, problemes:str, journal:str, version:str?
 - LigneRapportOut : matricule:str?, application:str, entite_id:int?, anomalie:str?, decision:a_traiter|maintenu|a_retirer, decide_le:date-time?
 - LigneRevueOut : id:int, matricule:str?, salarie:str?, application:str, anomalie:str?, decision:a_traiter|maintenu|a_retirer, decide_le:date-time?, retrait:a_faire|fait?
 - LignesRevueOut : total:int, lignes:[LigneRevueOut]
+- LimitesOut : import_mo:int, import_lignes:int, charte_mo:int, charte_pages:int
 - ListeElementEcritOut : simulation:bool, resultat:str, id:int?, nom:str, actif:bool, utilise:int, mis_a_jour:int, confirmation:ConfirmationProposeeOut?
 - ListeElementSupprimeOut : simulation:bool, resultat:str, id:int, nom:str, couts_supprimes:int, confirmation:ConfirmationProposeeOut?
 - LotOut : simulation:bool, resume:{str:int}, resultats:[ResultatElement]
@@ -157,6 +169,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - MaterielRechercheOut : id:int, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:AssetStatus
 - MaterielRemiseOut : id:int, id_externe:str?, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, etat:detenu|rendu|non_restitue
 - MeOut : nom:str, source:str, droits:[str], expire_le:date, perimetre:global|[str], api_version:str, usage:outil|assistant
+- MiseAJourOut : verification_active:bool, version_actuelle:str, developpement:bool, derniere_version:str?, disponible:bool, date_publication:str?, url_release:str, erreur:str?
 - ModeleFiabiliteOut : type:str, marque:str, modele:str, incidents:int, parc:int, taux_pourcent:num?
 - ModelePdfEcritOut : organisation:str, mentions:str, pied:str, logo:bool, sha256:str, inclure_acces:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - ModelePdfOut : organisation:str, mentions:str, pied:str, logo:bool, sha256:str, inclure_acces:bool
@@ -174,6 +187,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - PerimetreRevueOut : entites:[int], applications:[int]
 - PeriodeOut : du:date, au:date
 - PieceJointeOut : id:int, nom:str, mime_type:str, taille:int, cree_le:date-time
+- PiecesJointesStockageOut : active:str, par_backend:{str:int}, total:int, en_attente_de_depot:int, volume_octets:int, plafond_octets:int, espace_libre_octets:int
 - PosteCodeOut : simulation:bool, resultat:str, id:int, ancien:str, nouveau:str, salaries:int, poste:PosteVueOut, confirmation:ConfirmationProposeeOut?
 - PosteDemandeTraiteeOut : simulation:bool, resultat:str, demande_id:int, code_poste:str?, demande:PosteDemandeValidateurOut, confirmation:ConfirmationProposeeOut?
 - PosteDemandeValidateurOut : id:int, libelle_propose:str, statut:str, cree_le:date-time?, traite_le:date-time?, code_poste:str?, commentaire:str?, motif:str?, demande_par:str, la_mienne:bool, traite_par:str?
@@ -191,6 +205,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ReferentielOut : type:str, version:str, elements:[ElementReferentiel]
 - ReglageApplicationOut : application_id:int, nom:str, periode_mois:int?, periode_globale:int, periodes:[int], reference_max:int, derniere_revue:RevueRefOut?, apercu:{str:ApercuPeriodeApplicationOut}
 - ReglageRevueOut : periodes:[int], reference_max:int, situation:SituationPeriodiqueOut, apercu:{str:ApercuPeriodeOut}, historique:[HistoriquePeriodeOut]
+- ReglagesEmailsOut : actif:bool, port:int, securite:str, verifier_cert:bool, heure:int, renouv:bool, renouv_jours:int, depart:bool, depart_jours:int, nonrestit:bool, nonrestit_sem:int, purge:bool, purge_sem:int, revue:bool, besoins:bool, besoins_jours:int, rapport:bool, rapport_jour:int, rapport_pj:str
 - RemiseCreeeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, signee:bool, materiel_ids:[int], besoins_soldes:[int], charte_jointe:bool, confirmation:ConfirmationProposeeOut?
 - RemiseOut : id:int, id_externe:str?, salarie_id_externe:str?, entite_code:str?, type:remise|echange, statut:en_cours|restitue, signee:bool, date_remise:date-time, date_signature:date-time?, date_restitution:date-time?, charte_jointe:bool, materiels:[MaterielRemiseOut], besoins_soldes:[int], documents:[remise|restitution|echange]
 - RenouvellementOut : id:int, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:AssetStatus, entite:str?, echeance:date, jours:int, situation:en_retard|ce_mois|a_venir
@@ -206,6 +221,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RevueRefOut : id:int, titre:str, cloture_le:date-time?
 - RevueResumeOut : total:int, a_traiter:int, maintenu:int, a_retirer:int, anomalies:int, id:int, titre:str, statut:en_cours|cloturee, cree_le:date-time, echeance:date?, cloture_le:date-time?, rapport:bool, complete:bool, perimetre_libelle:str
 - SalarieRechercheOut : id:int, nom:str, prenom:str, statut:EmployeeStatus
+- SauvegardeOut : seuil_heures:int, configure:bool, alerte:bool, dernier_succes:str?, age_heures:num?, taille:int|str?, conserves:int?, supprimees:int?, retention:int|str?, duree_s:num?, dernier_echec:str?
 - SecuriteTicketsOut : signales_total:int, par_origine:{str:int}, escalades_incident:int, classes_sans_suite:int, taux_sans_suite_pourcent:num, retrogradations:int, par_sous_categorie:[SousCategorieTotalOut], qualification_moyenne_heures:num?, violations_potentielles:int
 - ServiceTotalOut : count:int, service:str
 - SituationPeriodiqueOut : etat:a_jour|bientot_due|en_retard|aucune|en_cours, jours_restants:int?, periode_mois:int, periode_defaut:int, preavis_jours:int, derniere_complete:RevueRefOut?, echeance:date?, revue_en_cours:RevueEnCoursOut?, date_limite_proposee:date, applications:[EcheanceApplicationOut]
@@ -214,6 +230,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - StatistiquesTicketsOut : filtres:FiltresStatsTicketsOut, activite:ActiviteTicketsOut, reactivite:ReactiviteTicketsOut, fiabilite_parc:FiabiliteParcOut, securite:SecuriteTicketsOut
 - StatutBesoinOut : simulation:bool, resultat:modifie, id:int, statut:demande|en_preparation|satisfait|annule, statut_precedent:demande|en_preparation|satisfait|annule, confirmation:ConfirmationProposeeOut?
 - StockTicketsOut : total:int, par_criticite:{str:int}, par_anciennete:{str:int}
+- StockageOut : active:str, backends:[str], documents_seulement:bool, documents:DocumentsStockageOut, pieces_jointes:PiecesJointesStockageOut
 - SuppressionImageOut : simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - TauxEquipementOut : salaries_actifs:int, equipes:int, pourcentage:int
 - TicketDetailOut : id:int, reference:str, id_externe:str?, entite_code:str?, nature_code:str, criticite:str, statut:str, canal:str, demandeur_verifie:bool, niveau_securite:str, texte_masque:bool, titre:str?, description:str?, cree_le:date-time, resolu_le:date-time?, ferme_le:date-time?, maj_le:date-time, maj_publique_le:date-time?, commentaires:[CommentaireOut]
@@ -237,6 +254,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - DELETE /v1/applications/{application_id} | parametrage_suppression | ?dry_run:bool=false | 200 ApplicationSupprimeeOut | 401 403 404 409 422 429 503 : Supprimer une application du catalogue (seulement si aucun acces n'y est attribue). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - GET /v1/applications/{application_id} | applications_lecture | - | 200 ApplicationOut | 401 403 404 422 429 503 : Lire une application du catalogue
 - PUT /v1/applications/{application_id} | parametrage_ecriture | ?dry_run:bool=false ApplicationModificationIn | 200 ApplicationEcriteOut | 401 403 404 409 422 429 503 : Modifier une application du catalogue (les champs omis sont conserves). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/apropos | exploitation_lecture | - | 200 AProposOut | 401 403 422 429 503 : Lire la version de Kikan, sa licence et ses liens (portee globale). Informatique. Sans version de Python ni des composants.
+- GET /v1/apropos/mise-a-jour | exploitation_lecture | - | 200 MiseAJourOut | 401 403 422 429 503 : Savoir si une nouvelle version de Kikan est publiee (portee globale). Informatique. Reponse en cache comme a l'ecran (6 h, 5 min apres une erreur) ; pas de verification forcee par l'API. Aucune mise a jour n'est lancee.
 - POST /v1/arrivees | arrivees_ecriture | ?dry_run:bool=false ArriveeIn | 200 ArriveeOut | 401 403 409 422 429 503 : Declarer une arrivee : fiche du salarie et besoins de materiel, en une seule operation. Idempotent par id_externe : renvoyer la meme arrivee repond inchange sans rien ecrire. Une personne deja connue n'est jamais liee ici (matricule ou e-mail pris : 409 ; meme nom et prenom dans le perimetre : 409 sauf homonyme = creer). Jeton assistant : ?dry_run=true seulement, puis confirmation.
 - GET /v1/assets | assets_lecture | ?limit:int=100 (1-500) ?offset:int=0 | 200 [AssetOut] | 401 403 422 429 503 : Lister le materiel du perimetre (pagine)
 - POST /v1/assets/_batch | assets_ecriture | ?dry_run:bool=false AssetBatch | 200 LotOut | 401 403 422 429 503 : Creer ou mettre a jour du materiel par lot (100 au plus, idempotent par id_externe). Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).
@@ -254,6 +273,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/chartes/{policy_id}/fichier | chartes_lecture | - | 200 application/pdf | 401 403 404 422 429 500 503 : Telecharger le PDF normalise d'une charte informatique (lecture tracee)
 - GET /v1/chartes/{policy_id}/source | chartes_lecture | - | 200 application/octet-stream | application/pdf | application/vnd.openxmlformats-officedocument.wordprocessingml.document | text/markdown | 401 403 404 422 429 500 503 : Telecharger le fichier d'origine d'une charte informatique (assistant informatique ; lecture tracee). Reserve au role informatique via un jeton assistant (le fichier d'origine PDF, Markdown ou DOCX n'est pas nettoye). Les jetons outil et le role rh recoivent 403 et doivent utiliser GET /v1/chartes/{policy_id}/fichier (PDF normalise).
 - GET /v1/confirmations/{confirmation_id} | tout jeton | - | 200 ConfirmationStatutOut | 401 404 422 429 503 : Statut d'une confirmation proposee par ce jeton assistant dans cette conversation (relire apres le clic). Jeton assistant et meme delegation que la simulation. Ne revele jamais qui a clique ni le contenu ; une reprise apres coupure relit ce statut (meme reference), jamais de seconde ecriture.
+- GET /v1/emails/apercu | emails_lecture | - | 200 ApercuEmailsOut | 401 403 422 429 503 : Compter ce que le prochain cycle de rappels enverrait, sans rien envoyer (portee globale). Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.
+- GET /v1/emails/config | emails_lecture | - | 200 ConfigEmailsOut | 401 403 422 429 503 : Lire les reglages des e-mails et des rappels (portee globale). Informatique. Sans serveur, compte, expediteur ni adresse de liste ; mot de passe et lien publics seulement signales comme definis ; derniere erreur seulement signalee (elle peut citer une adresse).
 - GET /v1/materiel/catalogue/marques | assets_lecture | ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Marques distinctes du materiel visible dans le perimetre
 - GET /v1/materiel/catalogue/modeles | assets_lecture | ?marque:str? ?type:str? ?q:str? ?limit:int=20 (1-50) | 200 [str] | 401 403 422 429 503 : Modeles distincts du materiel visible dans le perimetre (filtre marque facultatif)
 - GET /v1/materiel/retours-stock | retours_stock_lecture | - | 200 [RetourStockOut] | 401 403 422 429 503 : Lister les materiels en stock apres restitution. Date du dernier retour visible pour les assistants informatique et RH.
@@ -266,6 +287,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/parametres/couts | parametrage_lecture | - | 200 [CoutRemplacementOut] | 401 403 422 429 503 : Lister les couts de remplacement estimes (portee globale)
 - PUT /v1/parametres/couts | parametrage_ecriture | ?dry_run:bool=false CoutRemplacementIn | 200 CoutRemplacementEcritOut | 401 403 409 422 429 503 : Creer ou mettre a jour un cout de remplacement estime (par type, ou type + marque + modele). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - DELETE /v1/parametres/couts/{cout_id} | parametrage_suppression | ?dry_run:bool=false | 200 CoutRemplacementSupprimeOut | 401 403 404 422 429 503 : Supprimer un cout de remplacement estime. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
+- GET /v1/parametres/etat | exploitation_lecture | - | 200 EtatParametresOut | 401 403 422 429 503 : Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale). Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; certificat_etat absent (certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps configuree ou non, sans son adresse.
 - DELETE /v1/parametres/icone | parametrage_suppression | ?dry_run:bool=false | 200 SuppressionImageOut | 401 403 422 429 503 : Supprimer l'icone de l'application. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/parametres/icone | parametrage_ecriture | ?dry_run:bool=false ImageParametreIn | 200 ImageParametreOut | 401 403 422 429 503 : Definir ou remplacer l'icone de l'application (PNG ou JPEG nettoye en PNG). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - GET /v1/parametres/marques | parametrage_lecture | - | 200 [CatalogueGroupeOut] | 401 403 422 429 503 : Lister les marques du parc et le nombre de materiels associes (portee globale)
@@ -319,8 +341,10 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/rgpd/etat | rgpd_lecture | - | 200 EtatRgpdOut | 401 403 422 429 503 : Lire l'etat de la purge RGPD : reglages et compteurs (portee globale). Informatique. Comptes seulement, aucune donnee nominative.
 - GET /v1/rgpd/purge-preview | rgpd_lecture | - | 200 ApercuPurgeOut | 401 403 422 429 503 : Previsualiser la purge RGPD sans rien purger : reglages et comptes par categorie (portee globale). Informatique. Lecture pure, sans aucun effet. Comptes de salaries, de tickets clos, de tickets statistiques et d'entrees du journal a purger ; jamais de nom, matricule ni reference.
 - GET /v1/rgpd/retention | rgpd_lecture | - | 200 ConservationOut | 401 403 422 429 503 : Lire les durees de conservation RGPD (portee globale). Informatique. Durees en mois et delai de grace en jours ; 0 pour le journal d'audit = illimitee.
+- GET /v1/sauvegardes/etat | exploitation_lecture | - | 200 SauvegardeOut | 401 403 422 429 503 : Lire l'etat de la derniere sauvegarde (portee globale). Informatique. Dates, taille, conservation et alerte, sans nom de fichier, destination ni message d'erreur.
 - GET /v1/stats | stats_parc_lecture | ?entite_id:int? ?du:date? ?au:date? | 200 StatistiquesParcOut | 401 403 404 422 429 503 : Lire les statistiques agregees du parc. Agregats uniquement. Repartition par service visible pour les assistants informatique et RH.
 - GET /v1/stats/tickets | stats_tickets_lecture | ?entite_id:int? ?du:date? ?au:date? ?nature:str? ?criticite:str? | 200 StatistiquesTicketsOut | 401 403 404 422 429 503 : Lire les statistiques agregees des tickets
+- GET /v1/stockage/etat | exploitation_lecture | - | 200 StockageOut | 401 403 422 429 503 : Lire l'etat du stockage des documents et des pieces jointes (portee globale). Informatique. Moteurs et comptes, sans reglages de connexion (site, partage, chemin).
 - GET /v1/tickets | tickets_lecture | ?statut:str? ?nature:str? ?criticite:str? ?modifie_depuis:date-time? ?limit:int=100 (1-500) ?offset:int=0 | 200 [TicketOut] | 401 403 422 429 503 : Lister les tickets du perimetre (pagine, filtres)
 - GET /v1/tickets/compteurs | compteurs_tickets_lecture | - | 200 CompteursTicketsOut | 401 403 422 429 503 : Compter les tickets du perimetre par etat
 - GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 503 : Natures de ticket actives

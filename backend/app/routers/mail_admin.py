@@ -77,7 +77,8 @@ KEYS = {  # champ de l'API -> cle de reglage
 }
 
 
-def _view(session: Session) -> dict:
+def vue_config(session: Session) -> dict:
+    """Reglages et etat des e-mails : ecran E-mails et /v1 (qui en retire serveur, compte et adresses)."""
     cfg = mailer.load_config(session)
     return {
         "config": {f: getattr(cfg, f) for f in KEYS},
@@ -92,7 +93,7 @@ def _view(session: Session) -> dict:
 
 @router.get("/config")
 def get_config(session: Session = Depends(get_session)):
-    return _view(session)
+    return vue_config(session)
 
 
 @router.put("/config")
@@ -118,7 +119,7 @@ def put_config(data: MailConfigIn, session: Session = Depends(get_session),
         appsettings.put(session, key, ("1" if new else "0") if isinstance(new, bool) else str(new))
     session.commit()
     audit(admin.username, "mail_reglages", detail="champs : " + (", ".join(changed) or "aucun changement"))
-    return _view(session)
+    return vue_config(session)
 
 
 def _fail(exc: MailError) -> HTTPException:
@@ -168,4 +169,4 @@ def run_now(data: RunIn, session: Session = Depends(get_session),
         raise HTTPException(409, "Un autre cycle est en cours")
     audit(admin.username, "mail_execution_manuelle", detail=", ".join(result) or "rien a envoyer")
     session.expire_all()
-    return {"resultat": result, **_view(session)}
+    return {"resultat": result, **vue_config(session)}

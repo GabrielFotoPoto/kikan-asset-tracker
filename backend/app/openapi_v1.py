@@ -168,6 +168,8 @@ REGLES_LLM = (
     "Rapport de revue et RGPD (lot 1f) : revues_rapport_lecture et rgpd_lecture, informatique ; RGPD en portee globale. "
     "Rapport : JSON verifie contre l'empreinte du PDF scelle, lignes par matricule. purge-preview ne purge rien et ne donne "
     "que des comptes. Toutes ces lectures sont tracees ; aucune ecriture RGPD par API pour l'instant.",
+    "Exploitation (lot 1h) : lectures seules, informatique, portee globale (exploitation_lecture, emails_lecture). "
+    "Ni secret, ni adresse e-mail, ni chemin, ni message d'erreur libre. Aucune action (test, envoi, sauvegarde, mise a jour).",
     "Hors API, jamais par machine : authentification humaine, signature du salarie, portail salarie, creation de jeton "
     "(docs/api/couverture-v1.yml, statut exclusion).",
 )

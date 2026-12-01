@@ -30,7 +30,7 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 71
+seuil_a_couvrir: 64
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
@@ -373,7 +373,8 @@ routes:
     v1: "DELETE /v1/parametres/couts/{cout_id}"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/etat":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "GET /v1/parametres/etat"
+    note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse (1h)."
   "PUT /parametres/icone":
     v1: "PUT /v1/parametres/icone"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
@@ -674,7 +675,8 @@ routes:
   "POST /admin/ldap/test":
     a_couvrir: {lot: "1g-import-et-connecteurs"}
   "GET /storage/status":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "GET /v1/stockage/etat"
+    note: "Droit exploitation_lecture, portee globale, tracee ; sans reglages de connexion (1h)."
   "POST /storage/test":
     a_couvrir: {lot: "1h-exploitation"}
   "POST /storage/sync":
@@ -686,17 +688,20 @@ routes:
   "POST /storage/pieces-jointes/sync":
     a_couvrir: {lot: "1h-exploitation"}
   "GET /mail/config":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "GET /v1/emails/config"
+    note: "Equivalent partiel : sans serveur, compte, expediteur, adresse de liste ni texte de la derniere erreur. Droit emails_lecture, portee globale, tracee (1h)."
   "PUT /mail/config":
     a_couvrir: {lot: "1h-exploitation"}
   "GET /mail/apercu":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "GET /v1/emails/apercu"
+    note: "Equivalent partiel : comptes seulement, jamais les adresses. Droit emails_lecture, portee globale, tracee (1h)."
   "POST /mail/test":
     a_couvrir: {lot: "1h-exploitation"}
   "POST /mail/executer":
     a_couvrir: {lot: "1h-exploitation"}
   "GET /backup/status":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "GET /v1/sauvegardes/etat"
+    note: "Droit exploitation_lecture, portee globale, tracee ; sans fichier, destination ni message (1h)."
   "GET /branding":
     v1: "GET /v1/branding"
     note: "Tout jeton authentifie : empreinte courte de l'icone (1a)."
@@ -704,10 +709,11 @@ routes:
     v1: "GET /v1/branding/icone"
     note: "Tout jeton authentifie : image PNG de l'icone (1a)."
   "GET /apropos/mise-a-jour":
-    a_couvrir: {lot: "1h-exploitation"}
+    v1: "GET /v1/apropos/mise-a-jour"
+    note: "Droit exploitation_lecture, portee globale, tracee ; sans verification forcee (cache de l'ecran) (1h)."
   "GET /apropos":
-    a_couvrir: {lot: "1h-exploitation"}
-    note: "Version, licence et liens de la page À propos : couverte pour qu'un LLM puisse lire la version de Kikan (lecture seule, sans donnée personnelle). Tranché par l'utilisateur le 2026-11-28."
+    v1: "GET /v1/apropos"
+    note: "Droit exploitation_lecture (informatique, portee globale), tracee, sans version de Python ni des composants (1h). Version, licence et liens de la page À propos : couverte pour qu'un LLM puisse lire la version de Kikan (lecture seule, sans donnée personnelle). Tranché par l'utilisateur le 2026-11-28."
 
   # ---- Confirmation prouvee (confirmations.py, lot 0c-1) : la decision humaine ne passe jamais par une machine ----
   "GET /confirmations":

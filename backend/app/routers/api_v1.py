@@ -45,6 +45,7 @@ from ..besoins_regles import OUVERTS
 from ..db import get_session
 from .. import lectures_api as lectures, lectures_regles
 from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces
+from .. import exploitation_api, exploitation_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -53,6 +54,8 @@ from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
 from . import audit_log, revue_periode as revue_periode_ui, revues as revues_ui, rgpd as rgpd_ui
+from . import (apropos as apropos_ui, backup_admin as backup_ui, mail_admin as mail_ui, parametres as parametres_ui,
+               storage_admin as storage_ui)
 from .parcours import parcours_depart_salarie
 
 router = APIRouter(prefix="/v1", tags=["api-v1"])
@@ -60,7 +63,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.19.0"
+API_V1_VERSION = "1.20.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4004,3 +4007,88 @@ def rgpd_documents_v1(limit: LimiteLecture = 200, offset: DecalageLecture = 0, a
     page = vue["documents"][offset:offset + limit]
     return {"aujourdhui": vue["aujourdhui"], "total": len(vue["documents"]),
             "documents": [revues_regles.document(doc) for doc in page]}
+
+
+# --- Exploitation en lecture (lot 1h, partie 1) ---
+# Memes fonctions que les ecrans Parametrage, Stockage, E-mails, Sauvegardes et A propos, puis minimisation
+# (exploitation_regles) : ni secret, ni adresse, ni chemin, ni message d'erreur libre. Informatique, portee globale,
+# lectures tracees sans detail. Aucune action (test, envoi, sauvegarde, mise a jour) ni ecriture.
+
+def _lecture_exploitation(auth: ApiAuth, action: str) -> None:
+    """Apres auth.need dans la route : portee globale exigee, puis lecture tracee."""
+    _exiger_portee_globale(auth)
+    _auditer_lecture(auth, action)
+
+
+@router.get("/parametres/etat", response_model=exploitation_api.EtatParametresOut,
+            summary="Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale)",
+            description=("Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; certificat_etat absent "
+                         "(certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps "
+                         "configuree ou non, sans son adresse."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+def etat_parametres_v1(auth: ApiAuth = Depends(api_auth)):
+    auth.need("exploitation_lecture")
+    _lecture_exploitation(auth, "api_etat_certificat_lu")
+    return exploitation_regles.etat_parametres(parametres_ui.etat_scellement())
+
+
+@router.get("/stockage/etat", response_model=exploitation_api.StockageOut,
+            summary="Lire l'etat du stockage des documents et des pieces jointes (portee globale)",
+            description="Informatique. Moteurs et comptes, sans reglages de connexion (site, partage, chemin).",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+def etat_stockage_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("exploitation_lecture")
+    _lecture_exploitation(auth, "api_etat_stockage_lu")
+    return exploitation_regles.stockage(storage_ui.status(session))
+
+
+@router.get("/sauvegardes/etat", response_model=exploitation_api.SauvegardeOut,
+            summary="Lire l'etat de la derniere sauvegarde (portee globale)",
+            description="Informatique. Dates, taille, conservation et alerte, sans nom de fichier, destination ni message d'erreur.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+def etat_sauvegarde_v1(auth: ApiAuth = Depends(api_auth)):
+    auth.need("exploitation_lecture")
+    _lecture_exploitation(auth, "api_etat_sauvegarde_lu")
+    return exploitation_regles.sauvegarde(backup_ui.status())
+
+
+@router.get("/emails/config", response_model=exploitation_api.ConfigEmailsOut,
+            summary="Lire les reglages des e-mails et des rappels (portee globale)",
+            description=("Informatique. Sans serveur, compte, expediteur ni adresse de liste ; mot de passe et lien publics "
+                         "seulement signales comme definis ; derniere erreur seulement signalee (elle peut citer une adresse)."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("emails_lecture"))
+def config_emails_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("emails_lecture")
+    _lecture_exploitation(auth, "api_config_emails_lue")
+    return exploitation_regles.config_emails(mail_ui.vue_config(session))
+
+
+@router.get("/emails/apercu", response_model=exploitation_api.ApercuEmailsOut,
+            summary="Compter ce que le prochain cycle de rappels enverrait, sans rien envoyer (portee globale)",
+            description="Informatique. Nombres de destinataires et d'elements par type de rappel, jamais les adresses.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("emails_lecture"))
+def apercu_emails_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("emails_lecture")
+    _lecture_exploitation(auth, "api_apercu_emails_lu")
+    return exploitation_regles.apercu_emails(mail_ui.preview(session))
+
+
+@router.get("/apropos", response_model=exploitation_api.AProposOut,
+            summary="Lire la version de Kikan, sa licence et ses liens (portee globale)",
+            description="Informatique. Sans version de Python ni des composants.",
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+def apropos_v1(auth: ApiAuth = Depends(api_auth)):
+    auth.need("exploitation_lecture")
+    _lecture_exploitation(auth, "api_apropos_lu")
+    return exploitation_regles.apropos(apropos_ui.a_propos())
+
+
+@router.get("/apropos/mise-a-jour", response_model=exploitation_api.MiseAJourOut,
+            summary="Savoir si une nouvelle version de Kikan est publiee (portee globale)",
+            description=("Informatique. Reponse en cache comme a l'ecran (6 h, 5 min apres une erreur) ; pas de verification "
+                         "forcee par l'API. Aucune mise a jour n'est lancee."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
+def mise_a_jour_v1(auth: ApiAuth = Depends(api_auth)):
+    auth.need("exploitation_lecture")
+    _lecture_exploitation(auth, "api_mise_a_jour_lue")
+    return apropos_ui.verifier_mise_a_jour(forcer=False)
