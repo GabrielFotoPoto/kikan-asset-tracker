@@ -45,6 +45,7 @@ const DROITS_SERVEUR = [
   "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
   "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
   "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
+  "tickets_securite_lecture", "tickets_securite_ecriture",
 ];
 
 describe("jetons", () => {
@@ -60,7 +61,8 @@ describe("jetons", () => {
       "besoins_ecriture", "besoins_statut", "depart_ecriture", "remises_lecture", "remises_ecriture", "documents_lecture",
       "applications_lecture", "applications_ecriture",
       "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-      "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture"]) {
+      "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
+      "tickets_securite_lecture", "tickets_securite_ecriture"]) {
       assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
     }
     for (const d of DROITS_PAR_DEFAUT) assert.ok(DROITS_SERVEUR.includes(d));

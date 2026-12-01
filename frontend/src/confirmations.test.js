@@ -201,6 +201,14 @@ describe("recu", () => {
     assert.deepEqual(lienReference("poste_code.changer", "12"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
     assert.deepEqual(lienReference("postes_import.importer", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
   });
+  it("securite des tickets (lot 1c) : boutons, recus et lien vers le ticket sans donnee personnelle", () => {
+    assert.equal(libelleBouton("ticket_securite_niveau.qualifier"), "Valider et qualifier la sécurité du ticket");
+    assert.equal(libelleBouton("ticket_securite_dossier.modifier"), "Valider et mettre à jour le dossier sécurité");
+    assert.equal(texteRecu("ticket_securite_niveau.qualifier", "modifie", "42"), "Niveau de sécurité du ticket enregistré : référence Kikan 42.");
+    assert.equal(texteRecu("ticket_securite_dossier.modifier", "modifie", "42"), "Dossier de sécurité du ticket modifié : référence Kikan 42.");
+    assert.deepEqual(lienReference("ticket_securite_niveau.qualifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+    assert.deepEqual(lienReference("ticket_securite_dossier.modifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+  });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
   });

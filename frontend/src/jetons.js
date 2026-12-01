@@ -70,6 +70,10 @@ export const DROITS_API = [
   ["previsions_lecture", "Lire les prévisions budgétaires agrégées"],
   ["detentions_lecture", "Lire le rapport de détention (noms des détenteurs, lecture tracée)"],
   ["recherche_lecture", "Rechercher le matériel et les salariés (tickets avec le droit Lire les tickets)"],
+  ["tickets_securite_lecture", "Lire les dossiers d'investigation sécurité des tickets (droit sensible : informatique uniquement, lecture tracée)",
+    "Lire la sécurité des tickets"],
+  ["tickets_securite_ecriture", "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
+    "Qualifier la sécurité des tickets"],
 ];
 
 // Un outil lit les valeurs autorisees avant d'ecrire : le droit de lecture des referentiels est propose d'emblee.
@@ -139,13 +143,13 @@ export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistan
 // Libelle d'un droit selon l'usage : les ecritures de salaries et de materiel, l'arrivee et la correction d'un salarie d'un
 // assistant passent par la validation humaine, comme la declaration et le statut d'un besoin, la declaration et la cloture
 // d'un depart, la creation d'une remise et le constat de non-restitution, l'attribution et le retrait d'un acces applicatif,
-// le report d'une echeance de renouvellement, le parametrage et les chartes (lots 0c, 0d-1 a 0d-5, 1a ; voir CONFIRMABLES et
-// DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est refusee a un assistant par le
-// serveur (apitoken.py).
+// le report d'une echeance de renouvellement, le parametrage, les chartes et la securite des tickets (lots 0c, 0d-1 a 0d-5,
+// 1a, 1c ; voir CONFIRMABLES et DROIT_ECRITURE dans backend/app/confirmation_regles.py). Toute autre ecriture directe est
+// refusee a un assistant par le serveur (apitoken.py).
 const ECRITURES_CONFIRMEES = ["users_ecriture", "assets_ecriture", "arrivees_ecriture", "users_correction", "besoins_ecriture",
   "besoins_statut", "depart_ecriture", "remises_ecriture", "applications_ecriture",
   "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-  "postes_validation", "postes_code_ecriture", "chartes_ecriture"];
+  "postes_validation", "postes_code_ecriture", "chartes_ecriture", "tickets_securite_ecriture"];
 // Droits qu'un assistant ne peut jamais exercer : le serveur refuse ces ecritures (403 confirmation_requise).
 const DROITS_IMPOSSIBLES_ASSISTANT = ["tickets_ecriture"];
 

@@ -30,12 +30,11 @@
 # /openapi.json, /docs/oauth2-redirect), absentes en production.
 
 version: 1
-seuil_a_couvrir: 89
+seuil_a_couvrir: 86
 
 # Lots de couverture : code -> objet du lot (detail dans docs/API.md). Un lot entierement couvert est retire de la liste.
 lots:
   "1b-suppressions-et-reforme": "Suppression de salaries, de materiels et de pieces jointes, reforme en lot."
-  "1c-tickets-securite": "Dossier et qualification des tickets de securite."
   "1e-comptes-jetons-et-entites": "Comptes, roles, comptes du portail, jetons d'API, entites et perimetres."
   "1f-rgpd-audit-et-revues": "Journal d'audit, RGPD (conservation, purges, quarantaine), revues d'acces."
   "1g-import-et-connecteurs": "Import CSV, GLPI, annuaire LDAP, reglages de la connexion Microsoft 365."
@@ -256,14 +255,14 @@ routes:
     v1: "GET /v1/users/{id_externe}/materiel-detenu"
     note: "Même donnée (matériel affecté au salarié), droit assets_lecture, dans le périmètre du jeton."
   "GET /tickets/{ticket_id}/securite":
-    a_couvrir: {lot: "1c-tickets-securite"}
-    note: "Risque élevé (dossier d'un ticket de sécurité) : exigera un droit dédié, distinct de la lecture des tickets."
+    v1: "GET /v1/tickets/{reference}/securite"
+    note: "Droit dedie tickets_securite_lecture (distinct de tickets_lecture, jamais accorde au role rh), lecture tracee, sans identite d'operateur (1c-tickets-securite)."
   "PUT /tickets/{ticket_id}/securite":
-    a_couvrir: {lot: "1c-tickets-securite"}
-    note: "Risque élevé (ticket de sécurité) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "PUT /v1/tickets/{reference}/securite"
+    note: "Droit dedie tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (0c, 1c-tickets-securite)."
   "POST /tickets/{ticket_id}/securite/niveau":
-    a_couvrir: {lot: "1c-tickets-securite"}
-    note: "Risque élevé (qualification d'un ticket de sécurité) : exigera un droit dédié et une confirmation humaine prouvée côté serveur (0c : aucune écriture à effet de bord sans clic humain sur une carte rendue par Kikan)."
+    v1: "POST /v1/tickets/{reference}/securite/niveau"
+    note: "Droit dedie tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (0c, 1c-tickets-securite)."
   "GET /parametres/tickets":
     v1: "GET /v1/parametres/tickets"
     note: "Droit parametrage_lecture, portee globale (1a)."

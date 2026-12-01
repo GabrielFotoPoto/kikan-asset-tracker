@@ -656,11 +656,14 @@ def ajouter_commentaire(
 
 def changer_niveau_securite(
     session: Session,
-    actor_account: Account,
+    actor_account: Account | None,
     ticket_id: int,
     nouveau_niveau: str,
     *,
     sous_categorie: str | None = None,
+    actor_name: str | None = None,
+    commit: bool = True,
+    ecrire_audit: bool = True,
 ) -> tuple[Ticket, TicketSecurityDetail]:
     if nouveau_niveau not in NIVEAUX_SECURITE:
         raise HTTPException(422, "Niveau de sécurité invalide")
@@ -697,14 +700,15 @@ def changer_niveau_securite(
     if ancien == "incident" and nouveau_niveau in ("sans_suite", "signale"):
         sec.nb_retrogradations = (sec.nb_retrogradations or 0) + 1
 
+    actor_id = actor_account.id if actor_account is not None else None
     if nouveau_niveau in ("incident", "sans_suite"):
         sec.qualifie_le = now
-        sec.qualifie_par_account_id = actor_account.id
+        sec.qualifie_par_account_id = actor_id
         if sec.qualification_sec is None and sec.signale_le:
             sec.qualification_sec = max(0, int((now - sec.signale_le).total_seconds()))
     if nouveau_niveau == "incident":
         sec.escalade_le = now
-        sec.escalade_par_account_id = actor_account.id
+        sec.escalade_par_account_id = actor_id
     if sous_categorie is not None:
         sec.sous_categorie = sous_categorie
 
@@ -714,10 +718,14 @@ def changer_niveau_securite(
         ticket.maj_publique_le = now
     session.add(sec)
     session.add(ticket)
-    session.commit()
-    session.refresh(ticket)
-    session.refresh(sec)
-    audit(audit_actor(actor_account), "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
+    if commit:
+        session.commit()
+        session.refresh(ticket)
+        session.refresh(sec)
+    else:
+        session.flush()
+    if ecrire_audit:
+        audit(_actor_label(actor_account, actor_name), "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
     return ticket, sec
 
 
@@ -731,7 +739,7 @@ def _to_utc_naive(dt: datetime | None) -> datetime | None:
 
 def modifier_dossier_securite(
     session: Session,
-    actor_account: Account,
+    actor_account: Account | None,
     ticket_id: int,
     *,
     fields_set: set[str],
@@ -743,6 +751,9 @@ def modifier_dossier_securite(
     confine_le: datetime | None = None,
     cause_racine: str | None = None,
     actions_correctives: str | None = None,
+    actor_name: str | None = None,
+    commit: bool = True,
+    ecrire_audit: bool = True,
 ) -> TicketSecurityDetail:
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
@@ -788,9 +799,13 @@ def modifier_dossier_securite(
     ticket.maj_le = utcnow()
     session.add(sec)
     session.add(ticket)
-    session.commit()
-    session.refresh(sec)
-    audit(audit_actor(actor_account), "ticket_securite_maj", target=ticket.reference, detail=f"violation={sec.violation_donnees_potentielle}")
+    if commit:
+        session.commit()
+        session.refresh(sec)
+    else:
+        session.flush()
+    if ecrire_audit:
+        audit(_actor_label(actor_account, actor_name), "ticket_securite_maj", target=ticket.reference, detail=f"violation={sec.violation_donnees_potentielle}")
     return sec
 
 
@@ -800,6 +815,16 @@ def comptes_it_actifs(session: Session) -> list[str]:
         select(Account).where(Account.role == Role.informatique, Account.actif == True)  # noqa: E712
     ).all()
     return sorted({a.email.strip() for a in rows if a.email and "@" in a.email})
+
+
+def evenement_montee_securite(niveau_avant: str | None, niveau_apres: str) -> str | None:
+    """Libelle de l'alerte securite a la montee du niveau (aucun -> signale ou incident, signale ou sans_suite -> incident) ;
+    None pour une retrogradation ou un niveau inchange : l'ecran et l'API /v1 alertent sur les memes transitions."""
+    if niveau_apres == "incident" and niveau_avant != "incident":
+        return "Incident de sécurité confirmé"
+    if niveau_apres == "signale" and niveau_avant == "aucun":
+        return "Événement de sécurité signalé"
+    return None
 
 
 def destinataires_alerte_securite(session: Session) -> list[str]:

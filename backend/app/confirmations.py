@@ -36,15 +36,16 @@ from sqlmodel import Session, select
 
 from . import (acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
                confirmation_regles as regles, echeance_api, resultats,
-               integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api)
+               integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
+               tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
 from .docname import acronyme_defaut
 from .filestore import delete_document
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, Policy, Poste, PosteDemande, RevokedToken, Service, TicketNature,
-                     User, UserApplication, utcnow)
+                     Confirmation, CoutRemplacement, Entite, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
+                     TicketNature, User, UserApplication, utcnow)
 from .scope import compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -74,7 +75,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "poste_creation": "poste", "poste_modification": "poste", "poste_code": "poste", "postes_import": "poste",
          "icone_modification": "parametre", "icone_suppression": "parametre", "pdf_modele": "parametre",
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
-         "charte_depot": "charte", "charte_archivage": "charte"}
+         "charte_depot": "charte", "charte_archivage": "charte",
+         "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket"}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
@@ -87,7 +89,8 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "poste_creation": Poste, "poste_modification": Poste, "poste_code": Poste, "postes_import": None,
           "icone_modification": None, "icone_suppression": None, "pdf_modele": None,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
-          "charte_depot": Policy, "charte_archivage": Policy}
+          "charte_depot": Policy, "charte_archivage": Policy,
+          "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket}
 TROP_EN_ATTENTE = "Trop de demandes en attente de validation : attendez que la personne les traite ou les refuse"
 # Cle du contenu stocke : empreinte de la situation vue a la simulation (arrivees.etat_arrivee, arrivees.etat_fiche), couverte
 # par l'empreinte de la confirmation, effacee avec le contenu, jamais montree ni transmise a l'ecriture.
@@ -304,7 +307,10 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "pdf_logo_modification": {},
           "pdf_logo_suppression": {},
           "charte_depot": {"titre": 120, "nom_fichier": 200, "entite_code": 40},
-          "charte_archivage": {}}
+          "charte_archivage": {},
+          "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
+          "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
+                                      "cause_racine": 3000, "actions_correctives": 3000}}
 
 
 TEXTES_BESOIN = {"categorie": 100, "gamme": 40, "commentaire": 200}
@@ -620,7 +626,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     genre = regles.genre_de(conf.operation)
     if genre not in regles.GENRES_CONTEXTE:
         return None
-    if genre in regles.GENRES_PARAMETRAGE:
+    if genre in regles.GENRES_PARAMETRAGE or genre in regles.GENRES_TICKETS_SECURITE:
         return {}
     if genre == "echeances":   # le materiel que la simulation a designe
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
@@ -839,6 +845,33 @@ def _ecrire_apparence_chartes(session: Session, genre: str, contenu: dict, porte
                                                  acteur=acteur, ecrire_audit=True)
 
 
+def _ecrire_tickets_securite(session: Session, genre: str, contenu: dict, portee, account: Account, profil: str,
+                             acteur: str) -> dict:
+    from .routers.api_v1 import TicketSecuriteDossierIn, TicketSecuriteNiveauIn
+
+    ref = str(contenu.get("reference") or "")
+    if genre == "ticket_securite_niveau":
+        item = TicketSecuriteNiveauIn.model_validate(
+            {c: contenu.get(c) for c in TicketSecuriteNiveauIn.model_fields}
+        ).model_dump()
+        return tickets_securite_api.qualifier_niveau(
+            session, portee, ref, item, profil=profil, account=account, acteur=acteur, ecrire_audit=True
+        )
+    champs = {c: contenu.get(c) for c in TicketSecuriteDossierIn.model_fields}
+    valide = TicketSecuriteDossierIn.model_validate(champs)
+    return tickets_securite_api.modifier_dossier(
+        session,
+        portee,
+        ref,
+        valide.model_dump(),
+        set(TicketSecuriteDossierIn.model_fields),
+        profil=profil,
+        account=account,
+        acteur=acteur,
+        ecrire_audit=True,
+    )
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -850,6 +883,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     etat_attendu = contenu.pop(ETAT_ATTENDU, None)
     acteur = f"api:{token.nom}"
+    if genre in regles.GENRES_TICKETS_SECURITE:
+        return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
     if genre in regles.GENRES_APPARENCE_CHARTES:
         return _ecrire_apparence_chartes(session, genre, contenu, portee, account, _role(account), acteur,
                                          etat_attendu=etat_attendu)
@@ -936,6 +971,14 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
 def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: dict, court: str) -> tuple[str, str, str]:
     base = (f"{conf.resultat}=1 via {regles.numero(conf.id)}, operation {conf.operation}, "
             f"empreinte {court}, delegation {conf.delegation_id}")
+    if genre == "ticket_securite_niveau":
+        cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
+        return ("api_ticket_securite_niveau", cible,
+                f"{contenu_avant.get('niveau_precedent')}->{contenu_avant.get('niveau_securite')} ; {base}")
+    if genre == "ticket_securite_dossier":
+        cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
+        return ("api_ticket_securite_maj", cible,
+                f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
     if genre == "fusion_catalogue":
         cat = contenu_avant.get("catalogue", "")
         sources = contenu_avant.get("sources") or []
@@ -1007,6 +1050,16 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     session.info.pop("refs_stockees_confirmation", None)
     if taches is not None and resultat.get("demande_mail_id"):
         taches.add_task(postes_demandes.envoyer_mail_traitement, int(resultat["demande_mail_id"]))
+    if taches is not None and resultat.get("alerte_securite"):
+        alerte = resultat["alerte_securite"]
+        taches.add_task(
+            tickets_svc.alerter_securite_en_fond,
+            int(alerte["ticket_id"]),
+            str(alerte["reference"]),
+            str(alerte["criticite"]),
+            str(alerte["evenement"]),
+            list(alerte["destinataires"]),
+        )
     acteur, court = f"api:{token.nom}", conf.empreinte[:8]
     action_audit, cible_audit, detail_audit = _audit_clic(genre, conf, contenu_avant, resultat, court)
     audit(acteur, action_audit, target=cible_audit, ip=clic.ip, confirme_par=account.username, detail=detail_audit)
