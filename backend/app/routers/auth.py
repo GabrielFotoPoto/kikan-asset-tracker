@@ -497,15 +497,7 @@ def list_accounts(session: Session = Depends(get_session)):
 def lister_comptes(session: Session) -> list[AccountOut]:
     """Liste des comptes de l'ecran Comptes (triee par username)."""
     rows = session.exec(select(Account)).all()
-    scopes: dict[int, list[int]] = {}
-    for r in session.exec(select(AccountScope)).all():
-        scopes.setdefault(r.account_id, []).append(r.entite_id)
-    out = []
-    for a in sorted(rows, key=lambda a: a.username):
-        item = AccountOut.from_account(a)
-        item.entites = sorted(scopes.get(a.id, []))
-        out.append(item)
-    return out
+    return _comptes_avec_entites(session, sorted(rows, key=lambda a: a.username), tous=True)
 
 
 def lister_comptes_pagine(session: Session, *, limit: int | None = None,
@@ -522,18 +514,24 @@ def lister_comptes_pagine(session: Session, *, limit: int | None = None,
     if limit is not None:
         stmt = stmt.limit(limit)
     rows = session.exec(stmt).all()
-    if not rows:
-        return total, []
-    ids = [a.id for a in rows]
+    return total, (_comptes_avec_entites(session, rows) if rows else [])
+
+
+def _comptes_avec_entites(session: Session, rows, *, tous: bool = False) -> list[AccountOut]:
+    """Comptes dans l'ordre de rows, avec leurs entites chargees en une seule requete : toutes (ecran) ou celles des
+    comptes de rows (page /v1)."""
+    stmt = select(AccountScope)
+    if not tous:
+        stmt = stmt.where(AccountScope.account_id.in_([a.id for a in rows]))
     scopes: dict[int, list[int]] = {}
-    for r in session.exec(select(AccountScope).where(AccountScope.account_id.in_(ids))).all():
+    for r in session.exec(stmt).all():
         scopes.setdefault(r.account_id, []).append(r.entite_id)
     out = []
     for a in rows:
         item = AccountOut.from_account(a)
         item.entites = sorted(scopes.get(a.id, []))
         out.append(item)
-    return total, out
+    return out
 
 
 @router.post("/accounts", response_model=AccountCreated, status_code=201)

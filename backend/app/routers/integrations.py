@@ -117,10 +117,12 @@ def libelle_mode(strict: bool) -> str:
 
 
 def _view(session: Session, t: ApiToken, entite_ids: list[int] | None = None) -> dict:
-    ids = (sorted(r.entite_id for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id == t.id)).all())
-           if entite_ids is None else entite_ids)
+    """Vue d'un jeton pour l'ecran ; entite_ids evite de relire la portee quand la liste l'a deja chargee."""
+    if entite_ids is None:
+        entite_ids = sorted(r.entite_id for r in session.exec(
+            select(ApiTokenScope).where(ApiTokenScope.token_id == t.id)).all())
     return {"id": t.id, "nom": t.nom, "prefixe": t.prefixe, "source": t.source, "droits": t.droits.split(","),
-            "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": ids, "expire_le": t.expire_le, "actif": t.actif,
+            "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": entite_ids, "expire_le": t.expire_le, "actif": t.actif,
             "usage": "assistant" if t.confirmation_requise else "outil", "roles_delegants": sorted(roles_de(t.roles_delegants)),
             "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_par_account_id": t.cree_par_account_id,
             "cree_le": t.cree_le,
@@ -135,7 +137,7 @@ def list_tokens(session: Session = Depends(get_session)):
 
 def lister_jetons(session: Session) -> list[dict]:
     """Liste de l'ecran Integrations (ordre id decroissant)."""
-    return [_view(session, t) for t in session.exec(select(ApiToken).order_by(ApiToken.id.desc())).all()]
+    return _vues(session, session.exec(select(ApiToken).order_by(ApiToken.id.desc())).all(), tous=True)
 
 
 def lister_jetons_pagine(session: Session, *, limit: int | None = None, offset: int = 0) -> tuple[int, list[dict]]:
@@ -151,13 +153,19 @@ def lister_jetons_pagine(session: Session, *, limit: int | None = None, offset: 
     if limit is not None:
         stmt = stmt.limit(limit)
     tokens = session.exec(stmt).all()
-    if not tokens:
-        return total, []
-    token_ids = [t.id for t in tokens]
+    return total, (_vues(session, tokens) if tokens else [])
+
+
+def _vues(session: Session, tokens, *, tous: bool = False) -> list[dict]:
+    """Vues des jetons dans l'ordre de tokens, portees chargees en une seule requete : toutes (ecran) ou celles des
+    jetons de tokens (page /v1)."""
+    stmt = select(ApiTokenScope)
+    if not tous:
+        stmt = stmt.where(ApiTokenScope.token_id.in_([t.id for t in tokens]))
     scopes: dict[int, list[int]] = {}
-    for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id.in_(token_ids))).all():
+    for r in session.exec(stmt).all():
         scopes.setdefault(r.token_id, []).append(r.entite_id)
-    return total, [_view(session, t, sorted(scopes.get(t.id, []))) for t in tokens]
+    return [_view(session, t, sorted(scopes.get(t.id, []))) for t in tokens]
 
 
 @router.post("/tokens", status_code=201)

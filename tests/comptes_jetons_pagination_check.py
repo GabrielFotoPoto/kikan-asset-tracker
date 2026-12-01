@@ -59,8 +59,10 @@ def verifier(libelle, condition):
     print(("PASS " if condition else "FAIL ") + libelle)
 
 
-def appel(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=None):
+def appel(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=None, origine=None):
     headers = {"Content-Type": "application/json"}
+    if origine:
+        headers["Origin"] = origine
     if cookie:
         headers.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
     if jeton:
@@ -139,6 +141,7 @@ def capturer_sql():
 def preparer_volume(entite_id):
     """Insere un jeu fictif volumineux (> 200 comptes et > 200 jetons) directement en base."""
     echeance = date.today() + timedelta(days=30)
+    echue = date.today() - timedelta(days=1)
     with Session(engine) as session:
         comptes = [
             Account(
@@ -164,7 +167,7 @@ def preparer_volume(entite_id):
                 droits="assets_lecture",
                 portee_globale=(i % 2 == 0),
                 mode_strict=True,
-                expire_le=echeance,
+                expire_le=echue if i % 11 == 0 else echeance,
                 actif=(i % 7 != 0),
                 cree_par="admin",
                 hebergement="externe",
@@ -299,6 +302,9 @@ def main():
         verifier("/v1/jetons : parcours complet sans doublon ni trou, ordre id decroissant",
                  [j["id"] for j in tous_jetons] == attendus_jetons
                  and all(set(j) == set(CHAMPS_JETON) for j in tous_jetons))
+        aujourdhui = date.today().isoformat()
+        verifier("/v1/jetons : jetons revoques et expires toujours listes, comme avant la pagination",
+                 any(j["revoque"] for j in tous_jetons) and any(j["expire_le"] < aujourdhui for j in tous_jetons))
         texte_j = json.dumps(tous_jetons)
         verifier("/v1/jetons : minimisation intacte (ni secret, ni prefixe, ni empreinte, ni liste IP)",
                  jeton_global not in texte_j and "prefixe" not in texte_j and "token_hash" not in texte_j
@@ -316,6 +322,11 @@ def main():
         for q in ("limit=0", "limit=-1", "limit=1001", "offset=-1", "offset=2147483648", "limit=abc"):
             st_err, _, _ = appel("GET", "/v1/jetons?" + q, jeton=jeton_global)
             verifier(f"/v1/jetons?{q} -> 422 (recu {st_err})", st_err == 422)
+
+        # CORS : une origine autorisee peut lire X-Total-Count (en-tete expose).
+        st_o, _, h_o = appel("GET", "/v1/jetons?limit=1", jeton=jeton_global, origine="http://localhost:3000")
+        verifier("CORS : X-Total-Count expose a une origine autorisee",
+                 st_o == 200 and "x-total-count" in h_o.get("access-control-expose-headers", "").lower())
 
         # 3. Preuve SQL PostgreSQL : LIMIT/OFFSET en base et pas de N+1 sur les scopes.
         with Session(engine) as session:
