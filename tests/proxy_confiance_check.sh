@@ -130,6 +130,19 @@ EOF
 )
 show "connexion par nginx : adresse reelle du client dans le journal ($CONNEXION)" "$([ "$CONNEXION" = "$ICI" ] && echo 1 || echo 0)"
 
+echo "== En-tetes de securite servis par nginx : une seule valeur, CSP avec script-src 'self' =="
+en_tetes() { curl -sk -D - -o /dev/null "https://127.0.0.1:${KIKAN_PX_HTTPS_PORT:-3553}$1" | tr -d '\r'; }
+compter() { printf '%s\n' "$1" | grep -ci "^$2:"; }
+ENTETES_API=$(en_tetes /api/health)
+ENTETES_PAGE=$(en_tetes /)
+for nom in X-Content-Type-Options Referrer-Policy Content-Security-Policy X-Frame-Options; do
+  show "/api/health : $nom present une seule fois" "$([ "$(compter "$ENTETES_API" "$nom")" = 1 ] && echo 1 || echo 0)"
+done
+show "/api/health : Cache-Control no-store conserve" \
+  "$(printf '%s\n' "$ENTETES_API" | grep -qi '^cache-control: no-store$' && echo 1 || echo 0)"
+show "page d'accueil : CSP avec script-src 'self'" \
+  "$(printf '%s\n' "$ENTETES_PAGE" | grep -i '^content-security-policy:' | grep -q "script-src 'self'" && echo 1 || echo 0)"
+
 echo "== Ancien defaut (KIKAN_TRUSTED_PROXIES=reseaux-prives) : avertissement, et la faille corrigee reapparait =="
 sed -i 's/^KIKAN_TRUSTED_PROXIES=.*/KIKAN_TRUSTED_PROXIES=reseaux-prives/' "$ENVF"
 export KIKAN_TRUSTED_PROXIES=reseaux-prives

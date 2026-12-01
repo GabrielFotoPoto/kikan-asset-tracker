@@ -364,12 +364,18 @@ def reset_password_with_token(data: ResetRequest, request: Request, session: Ses
     if wait:
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard", headers={"Retry-After": str(wait)})
     now = datetime.utcnow()
+    empreinte = _empreinte(data.token)
+    # Ordre de verrous unique dans tout Kikan : le compte, PUIS ses jetons (comme le depart d'un salarie, la suppression d'un compte
+    # et la connexion SSO ou LDAP). Verrouiller d'abord le jeton ferait s'interbloquer cette route avec un depart simultane.
+    # Le jeton est donc lu sans verrou pour connaitre le compte, puis relu sous verrou une fois le compte verrouille : l'etat
+    # (jeton, compte actif) est celui d'apres tout depart ou reinitialisation concurrent.
+    compte_vise = session.exec(
+        select(PasswordResetToken.account_id).where(PasswordResetToken.token_hash == empreinte)).first()
+    account = (session.get(Account, compte_vise, with_for_update=True, populate_existing=True)
+               if compte_vise is not None else None)
     row = session.exec(
-        select(PasswordResetToken)
-        .where(PasswordResetToken.token_hash == _empreinte(data.token))
-        .with_for_update()
-    ).first()
-    account = session.get(Account, row.account_id) if row else None
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == empreinte).with_for_update()
+    ).first() if account else None
     dem_actif = True
     if account and account.role == Role.demandeur:
         from ..models import EmployeeStatus, User
