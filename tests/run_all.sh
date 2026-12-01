@@ -217,6 +217,7 @@ else
   up_api -f docker-compose.yml -f tests/glpi-test.override.yml
   suite glpi_check
   suite connecteurs_actions_v1_check
+  suite glpi_verrou_check
 
   echo "== Stockage SharePoint et DocuWare (faux services integres) =="
   up_api -f docker-compose.yml -f tests/storage-sharepoint.override.yml
