@@ -201,6 +201,7 @@
     - le **rapport d'une revue clôturée vérifié contre l'empreinte du PDF scellé**, lignes désignées par **matricule** (`GET /v1/revues/{revue_id}/rapport`) ;
     - la conservation et l'état de la purge RGPD, en comptes seulement (`GET /v1/rgpd/*`) ;
     - l'état d'exploitation : certificat, stockage, sauvegardes, e-mails, version (`GET /v1/parametres/etat`, `/v1/stockage/etat`, `/v1/sauvegardes/etat`, `/v1/emails/*`, `/v1/apropos*`).
+  - Faire **agir** l'assistant sur l'exploitation et les connecteurs, toujours après le clic d'une personne : tests et dépôts du stockage, réglages des rappels, e-mail de test, cycle d'envoi, import d'un fichier et son annulation, réglages, tests, import et export GLPI, tests de l'annuaire LDAP et de Microsoft 365 (détail en 3.6.7).
   - Tracer chaque lecture et chaque écriture faite par l'API (imputabilité), et alerter l'informatique si un rapport scellé de revue est trouvé altéré.
 - **Base légale** (validé par le DPO du projet le 01/12/2026) :
   - **Intérêt légitime** (Art. 6.1.f RGPD) : piloter l'application par l'API dans le but d'automatiser des actions (gestion du parc et des habilitations sans ressaisie). Intérêt poursuivi : gagner en performance et en souplesse, pour toute l'équipe et pour l'entreprise qui utilise ces interconnexions. Les garanties qui limitent l'atteinte aux personnes concernées (droits et périmètre de chaque jeton, durée limitée, aucun texte libre sensible, traces) sont décrites en 3.6.3 à 3.6.6.
@@ -235,7 +236,7 @@
 #### 3.6.5 Durées de conservation
 - **Jetons** : jusqu'à expiration (1 à 365 jours après la création) ou révocation par l'informatique.
 - **Délégations** : 30 minutes au plus, supprimées 24 h après expiration.
-- **Confirmations** : contenu effacé dès la décision (5 minutes au plus), ligne supprimée 24 h après création.
+- **Confirmations** : contenu effacé dès la décision (5 minutes au plus), ligne supprimée 24 h après création. Cela vaut aussi pour le **fichier d'import** gardé dans la confirmation (2 Mo au plus).
 - **Traces `/v1` et alertes** : selon le journal d'audit (`retention_audit_mois`, section 4).
 - **E-mails d'alerte** : selon la politique de la messagerie de l'organisation `[À compléter par l'organisation]`.
 
@@ -245,6 +246,33 @@
 - Débit limité par jeton (`429` avec `Retry-After`) ; jetons expirables et révocables ; journal de chaque lecture sensible.
 - Rapport de revue relu et comparé à l'empreinte du PDF scellé à chaque lecture. S'il a été altéré : `409` neutre, trace et alerte e-mail à l'informatique.
 - Contrat versionné (`docs/api/openapi-v1.json`) contrôlé en intégration continue (aucune rupture sans version majeure).
+
+
+#### 3.6.7 Actions sous confirmation prouvée (lots 1h et 1g)
+
+> **Base légale** : la même que pour la fiche, **validée par le DPO du projet le 01/12/2026**. Intérêt légitime (Art. 6.1.f RGPD) : piloter l'application par l'API dans le but d'automatiser des actions. Assistant conversationnel **hébergé localement**, sans transfert hors UE ni sous-traitant. Toutes ces actions passent par la confirmation prouvée :
+> - l'assistant, délégué par un compte `informatique` de portée globale, simule (`?dry_run=true`) ;
+> - la personne valide d'un clic dans Kikan ;
+> - Kikan relit la situation sous verrou avant d'agir.
+>
+> Un jeton d'outil, sans délégation, ne peut pas agir (`403`).
+
+| Action (route `/v1`) | Finalité | Données traitées | Destinataires | Traces |
+|---|---|---|---|---|
+| **Test du stockage** (`POST /v1/stockage/test`, `/v1/stockage/pieces-jointes/test`) | Vérifier que le stockage des documents ou des pièces jointes répond | Aucune donnée personnelle : un fichier de test écrit, relu puis supprimé | Stockage configuré (interne, ou GED de la section 5) | `api_stockage_test_simulation`, `api_stockage_test` au clic, `api_stockage_test_echec` en cas d'échec, sans chemin ni texte d'erreur |
+| **Dépôt des documents en attente** (`POST /v1/stockage/sync`, `/v1/stockage/pieces-jointes/sync`) | Déposer sur le stockage distant les PDF scellés et pièces jointes restés dans le tampon local | Documents existants (PDF scellés nominatifs, pièces jointes), sans nouvelle donnée ; la carte et la réponse ne montrent que le moteur et des comptes | Stockage configuré (section 5) | `api_stockage_sync_termine` en compteurs (`en_attente`, `deposes`, `echecs`) ; un seul dépôt à la fois |
+| **Réglages des rappels par e-mail** (`PUT /v1/emails/config`) | Adapter les rappels et le rapport mensuel (activation, heure, délais, pièce jointe) | Réglages seulement. Serveur, compte, expéditeur, adresses et certificat restent à l'écran (`422`) | Aucun | `mail_reglages` (noms des champs modifiés), écrite après la validation |
+| **E-mail de test** (`POST /v1/emails/test`) | Vérifier l'envoi des e-mails | Adresse e-mail du **compte qui valide** (jamais une adresse fournie par l'assistant) | Ce compte, via le relais SMTP de l'organisation | `api_emails_test`, ou `api_emails_test_echec`, sans adresse |
+| **Cycle d'envoi des e-mails** (`POST /v1/emails/executer`) | Envoyer tout de suite les rappels (et le rapport) au lieu d'attendre l'heure réglée | Celles des rappels existants (fiche T-04) ; la carte ne montre que le nombre de destinataires | Comptes destinataires des rappels, adresse de liste | `api_emails_cycle_termine` en compteurs (`envoyes`, `echecs`) ; un seul cycle à la fois |
+| **Import d'un fichier** (`POST /v1/import/{kind}`) | Charger des entités, du matériel, des salariés, des affectations ou des accès sans ressaisie | Contenu du fichier (2 Mo au plus), qui peut contenir des salariés (nom, prénom, matricule, e-mail). Il est **gardé dans la confirmation** jusqu'à la décision, puis effacé ; la carte et l'assistant ne voient que des comptes, des numéros de ligne et l'empreinte du fichier | Base Kikan, dans le **périmètre de la personne qui valide** (comme à l'écran) | `import_simulation`, `import_reel` après la validation (comptes et début de l'empreinte), `import_refuse` |
+| **Annulation d'un import** (`POST /v1/import/lots/{lot_id}/annuler`) | Défaire un import erroné tant que rien n'en dépend | Identifiants techniques de ce que l'import a créé ; la carte ne montre que des comptes | Base Kikan | `import_annule` (comptes) après la validation ; quarantaine des PDF de tickets purgés comme à l'écran |
+| **Réglages GLPI** (`PUT /v1/glpi/config`) | Ajuster les correspondances (types, entités, champs, profil) et l'activation du connecteur | Réglages seulement. Adresse du serveur, jetons et certificat restent à l'écran (`422`) | Aucun | `glpi_reglages` (noms des champs), écrite après la validation |
+| **Test GLPI, LDAP, Microsoft 365** (`POST /v1/glpi/tester`, `/v1/ldap/test`, `/v1/sso/tester-config`) | Vérifier qu'un connecteur répond | Aucune donnée de salarié ; connexion avec les secrets de l'environnement, jamais renvoyés | Serveur GLPI, annuaire LDAP ou Microsoft Entra ID de l'organisation (section 5) | `api_<test>_reussi` après la validation, ou échec neutre (`502 action_echouee`), sans serveur, DN, tenant ni texte d'erreur |
+| **Aperçus GLPI** (`POST /v1/glpi/import/apercu`, `/v1/glpi/export/apercu`, lectures sans confirmation) | Montrer ce qu'un import ou un export GLPI ferait | Lecture de GLPI ; l'assistant ne reçoit que des états et des identifiants techniques, sans nom, identifiant de connexion, e-mail ni matricule | Serveur GLPI (lecture seule) | `api_glpi_import_apercu`, `api_glpi_export_apercu` ; réponse gardée 30 s pour ne pas charger GLPI |
+| **Import et export GLPI** (`POST /v1/glpi/import/appliquer`, `/v1/glpi/export/appliquer`) | Synchroniser le matériel et les salariés choisis avec GLPI | Import : matériel et salariés venus de GLPI (fiche T-01). Export : identifiant de connexion, nom, prénom, matricule, e-mail et matériel des salariés choisis, comme à l'écran | Serveur GLPI de l'organisation (section 5) | `api_glpi_import_termine`, `api_glpi_export_termine` en compteurs, historique GLPI au nom de la personne qui a validé ; une seule synchronisation à la fois |
+
+- **Restent à l'écran**, décision humaine : migration du stockage, réglages de l'annuaire LDAP et de la connexion Microsoft 365, activation et désactivation du SSO.
+- **Durée** : le contenu d'une confirmation, dont le fichier d'import, est effacé dès la décision (5 minutes au plus). La ligne est supprimée 24 h après sa création. Les traces suivent le journal d'audit.
 
 ---
 
