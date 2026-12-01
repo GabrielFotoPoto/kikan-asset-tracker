@@ -13707,7 +13707,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.29.0"
+    "version": "1.30.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -17089,9 +17089,33 @@
     },
     "/v1/comptes": {
       "get": {
-        "description": "Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Creer ou modifier un compte reste a l'ecran.",
+        "description": "Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par id croissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou modifier un compte reste a l'ecran.",
         "operationId": "comptes_v1_v1_comptes_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
           {
             "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
             "in": "header",
@@ -17124,7 +17148,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Total-Count": {
+                "description": "Nombre total d'elements avant pagination",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -17193,7 +17225,7 @@
             }
           }
         },
-        "summary": "Lister les comptes, minimises (portee globale)",
+        "summary": "Lister les comptes, minimises et pagines (portee globale)",
         "tags": [
           "api-v1"
         ],
@@ -20342,9 +20374,33 @@
     },
     "/v1/jetons": {
       "get": {
-        "description": "Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations.",
+        "description": "Informatique. Jamais le secret, le prefixe ni l'empreinte ; createur en identifiant technique. Pagine en SQL par id decroissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer, revoquer ou changer les droits d'un jeton reste a l'ecran Integrations.",
         "operationId": "jetons_v1_v1_jetons_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
           {
             "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
             "in": "header",
@@ -20377,7 +20433,15 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Total-Count": {
+                "description": "Nombre total d'elements avant pagination",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -20446,7 +20510,7 @@
             }
           }
         },
-        "summary": "Lister les jetons d'API, metadonnees seulement (portee globale)",
+        "summary": "Lister les jetons d'API, metadonnees seulement et pagines (portee globale)",
         "tags": [
           "api-v1"
         ],

@@ -885,8 +885,8 @@ la délégation.
 
 | Route | Droit | Portée | Champs renvoyés |
 |---|---|---|---|
-| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
-| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.29.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
+| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | Paginé en SQL par `id` croissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
+| `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | Paginé en SQL par `id` décroissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.29.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
 | `GET /v1/entites` | `entites_lecture` | périmètre du jeton | `id`, `code`, `nom`, `code_parent`, `actif` |
 | `GET /v1/entites/{entite_id}` | `entites_lecture` | périmètre du jeton ; `404` identique hors périmètre et inexistante | idem |
 | `POST /v1/entites` | `entites_action` | globale ; jeton assistant, confirmation prouvée | carte : `code`, `nom`, `code_parent`, `actif` |

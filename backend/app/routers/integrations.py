@@ -21,7 +21,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from .. import jetons_duree, jetons_reseau
 from ..apitoken import DROITS, digest, new_token
@@ -116,8 +116,9 @@ def libelle_mode(strict: bool) -> str:
     return "strict" if strict else "souple"
 
 
-def _view(session: Session, t: ApiToken) -> dict:
-    ids = sorted(r.entite_id for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id == t.id)).all())
+def _view(session: Session, t: ApiToken, entite_ids: list[int] | None = None) -> dict:
+    ids = (sorted(r.entite_id for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id == t.id)).all())
+           if entite_ids is None else entite_ids)
     return {"id": t.id, "nom": t.nom, "prefixe": t.prefixe, "source": t.source, "droits": t.droits.split(","),
             "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": ids, "expire_le": t.expire_le, "actif": t.actif,
             "usage": "assistant" if t.confirmation_requise else "outil", "roles_delegants": sorted(roles_de(t.roles_delegants)),
@@ -133,8 +134,30 @@ def list_tokens(session: Session = Depends(get_session)):
 
 
 def lister_jetons(session: Session) -> list[dict]:
-    """Liste de l'ecran Integrations, reprise par /v1 (qui ne garde que des metadonnees, jamais le prefixe)."""
+    """Liste de l'ecran Integrations (ordre id decroissant)."""
     return [_view(session, t) for t in session.exec(select(ApiToken).order_by(ApiToken.id.desc())).all()]
+
+
+def lister_jetons_pagine(session: Session, *, limit: int | None = None, offset: int = 0) -> tuple[int, list[dict]]:
+    """Liste paginee en SQL des jetons, triee par id decroissant (deterministe, sans N+1 sur les scopes, pour /v1)."""
+    if offset < 0:
+        raise ValueError("offset doit etre positif ou nul")
+    if limit is not None and limit < 1:
+        raise ValueError("limit doit etre au moins 1")
+    total = int(session.exec(select(func.count(ApiToken.id))).one())
+    stmt = select(ApiToken).order_by(ApiToken.id.desc())
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    tokens = session.exec(stmt).all()
+    if not tokens:
+        return total, []
+    token_ids = [t.id for t in tokens]
+    scopes: dict[int, list[int]] = {}
+    for r in session.exec(select(ApiTokenScope).where(ApiTokenScope.token_id.in_(token_ids))).all():
+        scopes.setdefault(r.token_id, []).append(r.entite_id)
+    return total, [_view(session, t, sorted(scopes.get(t.id, []))) for t in tokens]
 
 
 @router.post("/tokens", status_code=201)

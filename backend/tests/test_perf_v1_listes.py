@@ -26,8 +26,9 @@ from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app import attachments as att_svc, filestore, revue_acces
-from app.models import Application, Attachment, Entite, PurgeDocument, Signature, User, UserApplication
-from app.routers import revues as revues_router, rgpd as rgpd_router, storage_admin
+from app.models import (Account, AccountScope, ApiToken, ApiTokenScope, Application, Attachment, Entite, PurgeDocument,
+                        Role, Signature, User, UserApplication)
+from app.routers import auth as auth_router, integrations as integrations_router, revues as revues_router, rgpd as rgpd_router, storage_admin
 from app.scope import GLOBAL, Scope
 
 
@@ -274,3 +275,111 @@ def test_storage_status_agregats_sql_equivalents_au_calcul_python(engine_memoire
         assert not any(q.startswith("SELECT signatures.id") for q in requetes)
         assert not any(q.startswith("SELECT attachments.id") for q in requetes)
         assert len(requetes) <= 3
+
+
+def test_comptes_pagination_sql_et_compat_ecran(engine_memoire):
+    with Session(engine_memoire) as session:
+        e1 = Entite(code="E1", nom="Entite Une")
+        e2 = Entite(code="E2", nom="Entite Deux")
+        session.add_all([e1, e2])
+        session.flush()
+        # Usernames dans l'ordre inverse des ids pour verifier le tri deterministe par id croissant (sans fuiter username).
+        comptes = [
+            Account(
+                username=f"user_{10 - i:02d}",
+                hashed_password="x",
+                role=Role.rh if i % 2 else Role.lecture,
+                actif=(i % 3 != 0),
+                portee_globale=(i == 0),
+            )
+            for i in range(9)
+        ]
+        session.add_all(comptes)
+        session.flush()
+        session.add(AccountScope(account_id=comptes[1].id, entite_id=e2.id))
+        session.add(AccountScope(account_id=comptes[1].id, entite_id=e1.id))
+        session.add(AccountScope(account_id=comptes[4].id, entite_id=e1.id))
+        session.commit()
+
+        # Ecran : complet et trie par username.
+        ecran = auth_router.lister_comptes(session)
+        assert [c.username for c in ecran] == sorted(c.username for c in comptes)
+
+        # Pagination SQL : COUNT + ORDER BY id ASC LIMIT/OFFSET + 1 seul SELECT IN sur les scopes de la page.
+        cumules = []
+        with capturer_sql(engine_memoire) as requetes:
+            for off in range(0, 9, 4):
+                total, page = auth_router.lister_comptes_pagine(session, limit=4, offset=off)
+                assert total == 9
+                cumules.extend(page)
+        assert [c.id for c in cumules] == sorted(c.id for c in comptes)
+        assert cumules[1].entites == sorted([e1.id, e2.id])
+        assert cumules[4].entites == [e1.id]
+        assert len(requetes) == 9  # 3 pages x (COUNT + SELECT LIMIT/OFFSET + SELECT scopes IN)
+        assert any("LIMIT" in q for q in requetes)
+        assert any("OFFSET" in q for q in requetes)
+
+        # Page vide au-dela de la fin : pas de requete AccountScope.
+        with capturer_sql(engine_memoire) as req_vide:
+            total_v, page_v = auth_router.lister_comptes_pagine(session, limit=4, offset=50)
+        assert total_v == 9 and page_v == []
+        assert len(req_vide) == 2
+
+        with pytest.raises(ValueError):
+            auth_router.lister_comptes_pagine(session, limit=0)
+        with pytest.raises(ValueError):
+            auth_router.lister_comptes_pagine(session, offset=-1)
+
+
+def test_jetons_pagination_sql_et_compat_ecran(engine_memoire):
+    with Session(engine_memoire) as session:
+        e1 = Entite(code="E1", nom="Entite Une")
+        e2 = Entite(code="E2", nom="Entite Deux")
+        session.add_all([e1, e2])
+        session.flush()
+        jetons = [
+            ApiToken(
+                nom=f"Jeton {i:02d}",
+                token_hash=f"{i:064x}",
+                prefixe=f"tk{i:06d}",
+                source="api",
+                droits="assets_lecture",
+                portee_globale=(i % 2 == 0),
+                mode_strict=True,
+                expire_le=date(2027, 1, 1),
+                actif=(i % 4 != 0),
+                cree_par="admin",
+                hebergement="externe",
+            )
+            for i in range(9)
+        ]
+        session.add_all(jetons)
+        session.flush()
+        session.add(ApiTokenScope(token_id=jetons[1].id, entite_id=e2.id))
+        session.add(ApiTokenScope(token_id=jetons[1].id, entite_id=e1.id))
+        session.add(ApiTokenScope(token_id=jetons[5].id, entite_id=e1.id))
+        session.commit()
+
+        complet = integrations_router.lister_jetons(session)
+        assert [j["id"] for j in complet] == sorted((t.id for t in jetons), reverse=True)
+
+        cumules = []
+        with capturer_sql(engine_memoire) as requetes:
+            for off in range(0, 9, 4):
+                total, page = integrations_router.lister_jetons_pagine(session, limit=4, offset=off)
+                assert total == 9
+                cumules.extend(page)
+        assert cumules == complet
+        assert len(requetes) == 9  # 3 pages x 3 requetes (pas de N+1)
+        assert any("LIMIT" in q for q in requetes)
+        assert any("OFFSET" in q for q in requetes)
+
+        with capturer_sql(engine_memoire) as req_vide:
+            total_v, page_v = integrations_router.lister_jetons_pagine(session, limit=4, offset=50)
+        assert total_v == 9 and page_v == []
+        assert len(req_vide) == 2
+
+        with pytest.raises(ValueError):
+            integrations_router.lister_jetons_pagine(session, limit=0)
+        with pytest.raises(ValueError):
+            integrations_router.lister_jetons_pagine(session, offset=-1)
