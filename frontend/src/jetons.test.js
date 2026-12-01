@@ -153,6 +153,18 @@ describe("usage des jetons (lot 0c)", () => {
       "Changer le code d'un poste (sous validation humaine)");
     assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
   });
+  it("aucun droit n'affiche deux fois ou de facon incoherente la mention de validation humaine", () => {
+    for (const [cle, libelle, court] of DROITS_API) {
+      assert.doesNotMatch(libelle, /validation humaine/i, `${cle} (formulaire)`);
+      if (court) assert.doesNotMatch(court, /validation humaine/i, `${cle} (liste)`);
+      for (const usage of ["outil", "assistant"]) {
+        const rendu = libelleDroit(cle, libelle, usage);
+        assert.doesNotMatch(rendu, /\(validation humaine\)/i, `${cle} (${usage})`);
+        const nb = (rendu.match(/validation humaine/gi) || []).length;
+        assert.ok(nb <= 1, `${cle} (${usage}) : ${rendu}`);
+      }
+    }
+  });
   it("roles delegants lisibles", () => {
     assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
     assert.equal(libelleRoles([]), "");
