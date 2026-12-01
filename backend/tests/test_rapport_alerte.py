@@ -36,10 +36,10 @@ def test_anti_rafale_une_alerte_par_periode():
 def test_message_numero_date_locale_et_lien_seulement(monkeypatch):
     monkeypatch.setenv("KIKAN_TIMEZONE", "Europe/Paris")
     sujet, corps = alerte.message(42, MAINTENANT, "https://kikan.exemple.test")
-    assert "revue n° 42" in sujet and "Revue : n° 42" in corps
+    assert "revue n\u00b0 42" in sujet and "Revue : n\u00b0 42" in corps
     assert "14/07/2026 12:30" in corps
     assert "https://kikan.exemple.test/revues" in corps
-    assert "aucune donnée de salarié" in corps
+    assert "aucune donn\u00e9e de salari\u00e9" in corps
     assert "@" not in corps and "matricule" not in corps.lower()
 
 
@@ -86,7 +86,7 @@ def test_alerte_preparee_quand_les_e_mails_sont_prets(espions, monkeypatch):
     assert alerte.signaler(None, 9, "admin") is True
     assert reserves == [9] and len(fils) == 1
     _cfg, destinataires, sujet, corps, revue_id = fils[0]
-    assert destinataires == ["it@exemple.test"] and revue_id == 9 and "revue n° 9" in sujet and "n° 9" in corps
+    assert destinataires == ["it@exemple.test"] and revue_id == 9 and "revue n\u00b0 9" in sujet and "n\u00b0 9" in corps
 
 
 def test_anti_rafale_refuse_aucun_e_mail(espions, monkeypatch):

@@ -49,8 +49,8 @@ PORT = 2526
 PDF = b"%PDF-1.4 rapport fictif " + MARQUEUR.encode()
 REGLAGES = {"mail_actif": "1", "mail_hote": "127.0.0.1", "mail_port": str(PORT), "mail_securite": "aucune",
             "mail_utilisateur": "", "mail_expediteur": "kikan@exemple.test"}
-NEUTRE = {"detail": "Le rapport stocké ne correspond plus à son empreinte : document altéré"}
-SUJET_REVUE = "revue n° {}"
+NEUTRE = {"detail": "Le rapport stock\u00e9 ne correspond plus \u00e0 son empreinte : document alt\u00e9r\u00e9"}
+SUJET_REVUE = "revue n\u00b0 {}"
 INBOX = []
 echecs = 0
 
@@ -231,7 +231,7 @@ def verifier_relecture_en_boucle(revue_id, jeton, adresses):
     corps = " ".join(texte(msg) for _, msg in recues)
     verifier("e-mail : numero de revue, date et lien, ni donnee de salarie ni titre libre",
              bool(recues) and SUJET_REVUE.format(revue_id) in corps and "/revues" in corps
-             and "Détecté le" in corps and MARQUEUR not in corps)
+             and "D\u00e9tect\u00e9 le" in corps and MARQUEUR not in corps)
     detections = traces(revue_id, rapport_alerte.ACTION_DETECTION)
     verifier("chaque detection tracee (5) : jeton outil, statut 409, sans detail",
              len(detections) == 5 and all(t.actor == f"api:{MARQUEUR} outil" and t.status == 409 and not t.detail
