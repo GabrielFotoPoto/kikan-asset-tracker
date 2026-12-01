@@ -325,11 +325,11 @@ def verifier_confirmations_du_jeton_revoque(cibles, cookies, profil_it, profil_s
     _, simulation = appel("POST", f"/v1/jetons/{cibles['second']}/revoquer?dry_run=true", **profil_it)
     statut, _, _ = valider(cookies["informatique"], simulation["confirmation"]["id"])
     conf_id = attente["confirmation"]["id"]
-    statut_carte, carte = appel("GET", "/confirmations/" + conf_id, cookie=cookies["cible"])
+    statut_carte, carte = appel("GET", "/confirmations/" + conf_id, cookie=cookies["second"])
     verifier("jeton revoque : sa confirmation en attente est annulee (delegation terminee)", statut == 200
              and statut_carte == 200 and carte.get("statut") == "annulee" and carte.get("motif") == "delegation_terminee")
     statut_clic, _ = appel("POST", f"/confirmations/{conf_id}/valider", {"empreinte": carte.get("empreinte") or "0" * 64},
-                           cookie=cookies["cible"])
+                           cookie=cookies["second"])
     verifier(f"jeton revoque : sa confirmation annulee n'est plus validable (recu {statut_clic})", statut_clic != 200
              and entite(cibles["b"]).nom != MARQUEUR + " B attente")
 
@@ -460,7 +460,8 @@ def main():
         cookies = {role: compte(admin, role, ids["a"]) for role in ("informatique", "rh", "lecture")}
         cookies["cible"] = compte(admin, "informatique", ids["a"], "_cible")
         id_second, second = identifiants(admin, ids["a"], "second", DROITS, roles=("informatique",))
-        profil_second = {"jeton": second, "delegation": deleguer(cookies["cible"], id_second)}
+        cookies["second"] = compte(admin, "informatique", ids["a"], "_second")
+        profil_second = {"jeton": second, "delegation": deleguer(cookies["second"], id_second)}
         for suffixe in ("_course", "_course_api"):
             compte(admin, "informatique", ids["a"], suffixe)
         profils = {"outil": {"jeton": outil}}
