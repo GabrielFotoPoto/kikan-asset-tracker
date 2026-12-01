@@ -73,8 +73,11 @@ def _motif_erreur(exc: Exception) -> str:
 
 
 def _cause_systeme(exc: OSError) -> str:
-    """Cause d'une erreur systeme sans chemin de fichier : libelle du systeme (strerror), sinon le seul type d'erreur."""
-    return exc.strerror or type(exc).__name__
+    """Cause d'une erreur systeme sans chemin de fichier : libelle standard du code errno (os.strerror, jamais le texte
+    porte par l'exception), sinon le seul type d'erreur."""
+    if isinstance(exc.errno, int):
+        return os.strerror(exc.errno)
+    return type(exc).__name__
 
 
 def safe_key(key: str) -> str:
@@ -108,17 +111,20 @@ class LocalBackend:
 
     def write(self, key: str, data: bytes, meta: dict | None = None) -> str | None:
         path = self._path(key)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{uuid.uuid4().hex}.tmp"
         try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(tmp, "wb") as f:
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, path)
         except OSError as exc:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError as nettoyage:
+                log.warning("stockage local : fichier temporaire non supprime (%s)", type(nettoyage).__name__)
             raise StorageError(f"Écriture locale impossible : {_cause_systeme(exc)}") from exc
 
     def read(self, key: str) -> bytes:
@@ -554,7 +560,7 @@ def store_attachment(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         log.error("Depot PJ sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {exc}"[:500])
+        audit("systeme", "pj_depot_differe", target=key, detail=f"{target}: {_motif_erreur(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)
     return make_reference(target, stored)
@@ -657,7 +663,7 @@ def store_document(key: str, data: bytes, meta: dict | None = None) -> str:
     except Exception as exc:  # noqa: BLE001
         from .audit import audit
         log.error("Depot sur %s differe pour %s : %s", target, key, exc)
-        audit("systeme", "depot_differe", target=key, detail=f"{target}: {exc}"[:500])
+        audit("systeme", "depot_differe", target=key, detail=f"{target}: {_motif_erreur(exc)}"[:500])
         return make_reference("local", key)
     local.delete(key)  # tampon purge uniquement apres depot verifie
     return make_reference(target, stored)

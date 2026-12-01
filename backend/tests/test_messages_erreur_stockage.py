@@ -14,9 +14,9 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Messages d'erreur du stockage local : jamais de chemin de fichier renvoye a l'appelant (alertes CodeQL
-py/stack-trace-exposure). Les appels systeme sont remplaces par des doubles : aucune ecriture sur disque."""
-import builtins
+"""Messages d'erreur du stockage : jamais de chemin de fichier renvoye a l'appelant ni ecrit dans l'audit (alertes CodeQL
+py/stack-trace-exposure n. 22 a 26). Stockage local dans un dossier temporaire ; les erreurs systeme sont provoquees
+par des doubles poses sur le module filestore (pas sur builtins)."""
 import errno
 import os
 
@@ -25,11 +25,7 @@ import pytest
 from app import filestore
 
 CHEMIN = "/zz-test-secret/dossier-interne/fichier.pdf"
-OPERATIONS = {
-    "ecriture": (lambda b: b.write("zz/test.pdf", b"x"), "Écriture locale impossible"),
-    "lecture": (lambda b: b.read("zz/test.pdf"), "Lecture locale impossible"),
-    "suppression": (lambda b: b.delete("zz/test.pdf"), "Suppression locale impossible"),
-}
+ACCES_REFUSE = PermissionError(errno.EACCES, "Permission denied", CHEMIN)
 
 
 def _leve(exc):
@@ -39,54 +35,89 @@ def _leve(exc):
 
 
 @pytest.fixture
-def systeme_en_echec(monkeypatch):
-    """Fait lever `exc` par open, os.replace et os.remove ; renvoie le message de la StorageError obtenue."""
-    def message(appel, exc):
-        for cible, nom in ((builtins, "open"), (os, "replace"), (os, "remove")):
-            monkeypatch.setattr(cible, nom, _leve(exc))
-        monkeypatch.setattr(os, "makedirs", lambda *_a, **_k: None)
-        monkeypatch.setattr(os.path, "exists", lambda *_a, **_k: False)
-        try:
-            appel(filestore.LocalBackend(root="/zz-test-secret"))
-        except filestore.StorageError as e:
-            return str(e)
-        finally:
-            monkeypatch.undo()
-        return None
-    return message
+def local(tmp_path):
+    return filestore.LocalBackend(root=str(tmp_path))
 
 
-@pytest.mark.parametrize("operation", OPERATIONS)
-def test_erreur_sans_libelle_ne_renvoie_que_le_type(systeme_en_echec, operation):
-    appel, prefixe = OPERATIONS[operation]
-    m = systeme_en_echec(appel, OSError("echec interne sur " + CHEMIN))
-    assert m == prefixe + " : OSError"
+def _message(appel):
+    with pytest.raises(filestore.StorageError) as e:
+        appel()
+    return str(e.value)
+
+
+# --- Libelle de la cause ---
+
+def test_cause_libelle_standard_sans_chemin():
+    assert filestore._cause_systeme(ACCES_REFUSE) == os.strerror(errno.EACCES)
+
+
+@pytest.mark.parametrize("exc", [OSError("echec sur " + CHEMIN), OSError(None, CHEMIN), BlockingIOError()])
+def test_cause_sans_errno_donne_le_seul_type(exc):
+    m = filestore._cause_systeme(exc)
+    assert m == type(exc).__name__
     assert "zz-test-secret" not in m
 
 
-@pytest.mark.parametrize("operation", OPERATIONS)
-def test_erreur_classique_renvoie_le_libelle_sans_le_chemin(systeme_en_echec, operation):
-    appel, prefixe = OPERATIONS[operation]
-    m = systeme_en_echec(appel, PermissionError(errno.EACCES, "Permission denied", CHEMIN))
-    assert m == prefixe + " : Permission denied"
+# --- Ecriture ---
+
+def test_ecriture_dossier_impossible_a_creer(local, monkeypatch):
+    monkeypatch.setattr(filestore.os, "makedirs", _leve(ACCES_REFUSE))
+    m = _message(lambda: local.write("zz/test.pdf", b"x"))
+    assert m == "\u00c9criture locale impossible : " + os.strerror(errno.EACCES)
 
 
-def test_lecture_document_absent_message_fixe(systeme_en_echec):
-    m = systeme_en_echec(OPERATIONS["lecture"][0], FileNotFoundError(errno.ENOENT, "No such file or directory", CHEMIN))
-    assert m == "Document introuvable"
+def test_ecriture_echec_sans_libelle(local, monkeypatch):
+    monkeypatch.setattr(filestore.os, "replace", _leve(OSError("echec sur " + CHEMIN)))
+    m = _message(lambda: local.write("zz/test.pdf", b"x"))
+    assert m == "\u00c9criture locale impossible : OSError"
 
 
-def test_suppression_document_deja_absent_sans_erreur(systeme_en_echec):
-    assert systeme_en_echec(OPERATIONS["suppression"][0],
-                            FileNotFoundError(errno.ENOENT, "No such file or directory", CHEMIN)) is None
+def test_ecriture_nettoyage_du_temporaire_en_echec(local, monkeypatch):
+    """Le fichier temporaire existe et sa suppression echoue aussi : l'erreur d'origine reste, sans chemin."""
+    monkeypatch.setattr(filestore.os, "replace", _leve(OSError(errno.ENOSPC, "No space left on device", CHEMIN)))
+    monkeypatch.setattr(filestore.os, "remove", _leve(OSError(errno.EBUSY, "Device busy", CHEMIN + ".tmp")))
+    m = _message(lambda: local.write("zz/test.pdf", b"x"))
+    assert m == "\u00c9criture locale impossible : " + os.strerror(errno.ENOSPC)
 
 
-def test_cause_systeme():
-    assert filestore._cause_systeme(OSError("x " + CHEMIN)) == "OSError"
-    assert filestore._cause_systeme(PermissionError(errno.EACCES, "Permission denied", CHEMIN)) == "Permission denied"
+# --- Lecture et suppression ---
 
+def test_lecture_acces_refuse(local, tmp_path, monkeypatch):
+    (tmp_path / "zz").mkdir()
+    (tmp_path / "zz" / "test.pdf").write_bytes(b"x")
+    monkeypatch.setattr(filestore, "open", _leve(ACCES_REFUSE), raising=False)
+    assert _message(lambda: local.read("zz/test.pdf")) == "Lecture locale impossible : " + os.strerror(errno.EACCES)
+
+
+def test_lecture_document_absent(local):
+    assert _message(lambda: local.read("zz/absent.pdf")) == "Document introuvable"
+
+
+def test_suppression_echec_sans_libelle(local, monkeypatch):
+    monkeypatch.setattr(filestore.os, "remove", _leve(OSError("echec sur " + CHEMIN)))
+    assert _message(lambda: local.delete("zz/test.pdf")) == "Suppression locale impossible : OSError"
+
+
+def test_suppression_document_deja_absent(local):
+    local.delete("zz/absent.pdf")
+
+
+# --- Filtre commun et audit du depot differe ---
 
 def test_filtre_commun_generique_pour_une_erreur_inattendue():
-    m = filestore._motif_erreur(RuntimeError("detail interne " + CHEMIN))
+    m = filestore._motif_erreur(FileNotFoundError(errno.ENOENT, "No such file", r"\\serveur\partage\zz-test-secret"))
     assert m == filestore._GENERIC_STORAGE_ERROR
-    assert "zz-test-secret" not in m
+
+
+@pytest.mark.parametrize("fonction,profil", [("store_document", None), ("store_attachment", "attachments")])
+def test_audit_du_depot_differe_sans_chemin(monkeypatch, tmp_path, fonction, profil):
+    traces = []
+    monkeypatch.setattr("app.audit.audit", lambda *a, **k: traces.append(k.get("detail", "")))
+    monkeypatch.setattr(filestore, "_push_verified", _leve(FileNotFoundError(errno.ENOENT, "No such file", CHEMIN)))
+    monkeypatch.setattr(filestore, "get_backend", lambda *_a, **_k: filestore.LocalBackend(root=str(tmp_path)))
+    if profil:
+        monkeypatch.setattr(filestore, "attachments_active_name", lambda: "smb")
+    else:
+        monkeypatch.setattr(filestore, "target_for", lambda _k: "smb")
+    getattr(filestore, fonction)("zz/test.pdf", b"x", {})
+    assert traces and all("zz-test-secret" not in t for t in traces), traces
