@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from . import journal_securise
 from .accents import translitterer
 from .csv_io import EncodageIllisible, decoder_csv
 from .models import Poste, User, utcnow
@@ -74,7 +75,7 @@ def motif_affichable(exc: Exception) -> str:
     serveur, jamais dans la reponse)."""
     if isinstance(exc, RefusPrevu):
         return exc.motif
-    log.error("postes : erreur inattendue (%s)", type(exc).__name__, exc_info=exc)
+    journal_securise.erreur(log, "postes : erreur inattendue (%s)", type(exc).__name__, exc=exc)
     return MOTIF_INATTENDU
 
 
