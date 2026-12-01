@@ -197,7 +197,17 @@ def compteurs(session: Session, revue_id: int, scope: Scope) -> dict:
     return c
 
 
+def _verrouiller_revue(session: Session, revue: RevueAcces) -> None:
+    """Verrouille la ligne de la revue et en relit l'etat : decisions et cloture s'executent l'une apres l'autre, jamais ensemble.
+
+    Sans ce verrou, une decision arrivant pendant la cloture etait enregistree apres la lecture des lignes : le rapport scelle
+    ne la contenait pas et le retrait decide n'etait jamais marque a faire. Deux clotures simultanees scellaient deux rapports."""
+    session.exec(select(RevueAcces).where(RevueAcces.id == revue.id).with_for_update()
+                 .execution_options(populate_existing=True)).one()
+
+
 def decider(session: Session, account: Account, scope: Scope, revue: RevueAcces, ids: list[int], decision: str, commentaire: str | None) -> int:
+    _verrouiller_revue(session, revue)
     if revue.statut != "en_cours":
         raise HTTPException(409, "Cette revue est clôturée : les décisions ne se modifient plus.")
     if decision not in DECISIONS:
@@ -262,6 +272,7 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
 
 
 def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:
+    _verrouiller_revue(session, revue)
     if revue.statut != "en_cours":
         raise HTTPException(409, "Cette revue est déjà clôturée.")
     lignes = session.exec(select(RevueLigne).where(RevueLigne.revue_id == revue.id).order_by(RevueLigne.id)).all()
