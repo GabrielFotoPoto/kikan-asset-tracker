@@ -93,4 +93,5 @@ Messages d'erreur courants : *authentification refusée* (identifiant, secret ou
 *Stockage, Copier vers le stockage actif* copie les documents rangés sur un autre emplacement distant (SMB, WebDAV...) vers
 SharePoint : simulation d'abord, puis copie ; chaque copie est relue et comparée à l'empreinte enregistrée avant que la référence
 change, et **rien n'est supprimé de l'ancien emplacement**. Les anciens emplacements doivent rester configurés pendant la copie.
-Les documents encore dans le tampon local sont repris par *Reprendre les dépôts en attente*.
+Les documents encore dans le tampon local sont repris par *Reprendre les dépôts en attente*. Un seul dépôt a lieu à la fois
+(écran, démarrage ou API) : si un dépôt est déjà en cours, le second ne part pas et l'écran l'indique.

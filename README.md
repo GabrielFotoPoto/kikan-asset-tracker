@@ -594,6 +594,8 @@ Fonctionnement, pensé pour ne jamais perdre une preuve :
   Le tampon local n'est purgé qu'après ce dépôt vérifié.
 - Si le partage est **indisponible**, la signature réussit quand même : le document reste en local et sera déposé
   plus tard, automatiquement au démarrage de l'API ou depuis la page **Stockage** (« Reprendre les dépôts en attente »).
+  **Un seul dépôt à la fois** (écran, démarrage ou action `/v1` validée, documents et pièces jointes) : un second dépôt
+  lancé pendant le premier ne part pas (message « un dépôt est déjà en cours » à l'écran, tour passé au démarrage).
 - À chaque lecture, l'empreinte est comparée à celle enregistrée à la signature : un fichier **altéré sur le partage
   est détecté** (lecture refusée et alerte dans le journal d'audit).
 - La page **Stockage** (rôle informatique) affiche l'emplacement actif et ses réglages non secrets, le nombre de documents par

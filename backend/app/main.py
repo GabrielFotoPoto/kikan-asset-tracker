@@ -35,6 +35,7 @@ from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
 from . import reminders, signing
+from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .connecteurs_actions_regles import APERCUS_GLPI_V1
@@ -88,10 +89,15 @@ LECTURES_PAR_POST = (revues.LECTURES_PAR_POST | tickets_router.LECTURES_PAR_POST
 
 
 def _sync_storage_in_background() -> None:
-    """Au demarrage : depose les PDF restes dans le tampon local (partage indisponible auparavant)."""
+    """Au demarrage : depose les PDF restes dans le tampon local (partage indisponible auparavant). Si un depot est deja en
+    cours (ecran, API /v1 ou autre processus), passe son tour : le depot en cours les reprendra."""
     try:
-        with Session(engine) as session:
-            result = sync_pending(session)
+        with depot_unique() as seul:
+            if not seul:
+                log.info("Depot deja en cours : reprise des depots en attente laissee au depot en cours")
+                return
+            with Session(engine) as session:
+                result = sync_pending(session)
         if result["pending"]:
             log.warning("Depots en attente : %d, deposes : %d, echecs : %d",
                         result["pending"], result["synced"], result["failed"])
