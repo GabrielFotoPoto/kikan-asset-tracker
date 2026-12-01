@@ -162,13 +162,18 @@ j("POST", f"/tickets/{t1['id']}/statut", {"statut": "ferme"}, tok_it)
 
 # Ajuster horodatages t1 pour tester MTTA = 2h, MTTR net = 6h (brut 10h - attente 4h)
 now = datetime.utcnow()
+# Chronologie de t1 (12 h) dans un seul mois de l'organisation, quelle que soit l'heure du test : moins de 12 h apres le
+# debut du mois (fuseau de l'organisation), elle s'acheve juste avant ce debut et le rapport mensuel est calcule a cet
+# instant ; sinon elle s'acheve maintenant. Sans cela, le 1er du mois vers minuit, t1 tombait dans le mois precedent.
+debut_mois = reminders.debut_mois_local(now)
+fin_t1 = now if now - timedelta(hours=12) >= debut_mois else debut_mois - timedelta(minutes=1)
 with Session(engine) as db:
     db_t1 = db.get(Ticket, t1["id"])
-    db_t1.cree_le = now - timedelta(hours=12)
-    db_t1.premiere_reponse_le = now - timedelta(hours=10)
-    db_t1.resolu_le = now - timedelta(hours=2)
+    db_t1.cree_le = fin_t1 - timedelta(hours=12)
+    db_t1.premiere_reponse_le = fin_t1 - timedelta(hours=10)
+    db_t1.resolu_le = fin_t1 - timedelta(hours=2)
     db_t1.duree_attente_sec = 4 * 3600
-    db_t1.ferme_le = now - timedelta(hours=1)
+    db_t1.ferme_le = fin_t1 - timedelta(hours=1)
     db.add(db_t1)
     db.commit()
 
@@ -276,7 +281,7 @@ show("export XLSX 200 (signature PK) et zero PII",
 print("== 4. Rapport mensuel IT (3 chiffres globaux tickets, sans KPI securite ni PII) ==")
 with Session(engine) as db:
     cfg = mailer.load_config(db)
-    subj, body, _ = reminders.build_report(db, cfg, now)
+    subj, body, _ = reminders.build_report(db, cfg, fin_t1)
 show("rapport mensuel contient les 3 chiffres tickets",
      "Tickets ce mois :" in body and "d\u00e9lai m\u00e9dian de r\u00e9solution : 6.0 h" in body, body)
 show("rapport mensuel ne contient ni KPI securite ni PII",
