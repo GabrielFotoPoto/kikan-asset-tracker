@@ -21,8 +21,10 @@ periode de revue (globale ou d'une application), allonger des durees de conserva
 preparer() : simulation sans aucune ecriture, qui decrit la situation et en calcule l'empreinte. executer() : au clic,
 sous verrou, relit la situation et la compare AVANT toute ecriture (409 sinon) ; puis ecrit par les fonctions de l'ecran
 (revue_acces.creer, revue_periode.appliquer_periode*, rgpd.appliquer_retention) et trace dans le MEME point de sauvegarde
-(la trace disparait si la confirmation est annulee). Jamais de nom, d'e-mail ni de texte libre de l'assistant : le titre
-d'une revue est fixe, la reference SMSI d'un changement de periode n'est pas acceptee par l'API.
+(la trace disparait si la confirmation est annulee). Pour le lancement de revue, confirmations.valider tient le verrou
+non bloquant partage avec l'ecran (depot_verrou.revue_lancement_unique) jusqu'apres le commit de la transaction.
+Jamais de nom, d'e-mail ni de texte libre de l'assistant : le titre d'une revue est fixe, la reference SMSI d'un
+changement de periode n'est pas acceptee par l'API.
 """
 from datetime import date
 

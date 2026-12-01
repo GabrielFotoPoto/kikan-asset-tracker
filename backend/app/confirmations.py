@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, echeance_api, resultats,
+               confirmation_regles as regles, depot_verrou, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api)
 from .asset_catalog import AssetCatalog
@@ -1039,6 +1039,24 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     return (regles.action_clic(genre), f"{OBJET[genre]}s/{conf.reference}", base)
 
 
+def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account) -> dict:
+    """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base."""
+    resultat = _executer(session, conf, token, account)
+    if resultat.get("id") is None:
+        _nettoyer_refs_stockees(session)
+        _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
+    conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
+    _effacer(conf)
+    session.add(conf)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        _nettoyer_refs_stockees(session)
+        raise
+    return resultat
+
+
 def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     """Clic = ecriture par Kikan, sous verrou de ligne : un second clic simultane attend puis recoit 409 (usage unique)."""
     account = clic.account
@@ -1058,19 +1076,15 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     if verdict.code != 200:
         _refuser(session, conf, verdict)
     contenu_avant = dict(conf.contenu or {})
-    resultat = _executer(session, conf, token, account)
-    if resultat.get("id") is None:
-        _nettoyer_refs_stockees(session)
-        _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
-    conf.statut, conf.resultat, conf.reference = "validee", resultat["resultat"], str(resultat["id"])
-    _effacer(conf)
-    session.add(conf)
-    try:
-        session.commit()
-    except Exception:
-        session.rollback()
-        _nettoyer_refs_stockees(session)
-        raise
+    if genre == regles.revues_rgpd.REVUE_CREATION:
+        # Meme verrou non bloquant que l'ecran, tenu jusqu'apres le commit de la transaction : un lancement simultane
+        # n'attend pas et ne peut pas lire la table avant la validation en base (409 situation_modifiee, aucune trace).
+        with depot_verrou.revue_lancement_unique() as seul:
+            if not seul:
+                _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
+            resultat = _executer_et_valider(session, conf, token, account)
+    else:
+        resultat = _executer_et_valider(session, conf, token, account)
     session.info.pop("refs_stockees_confirmation", None)
     if taches is not None and resultat.get("demande_mail_id"):
         taches.add_task(postes_demandes.envoyer_mail_traitement, int(resultat["demande_mail_id"]))
