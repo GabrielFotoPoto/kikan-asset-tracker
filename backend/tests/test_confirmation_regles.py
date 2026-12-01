@@ -163,6 +163,10 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("PUT", "/v1/parametres/postes/{poste_id}"),
                                    ("PUT", "/v1/parametres/postes/{poste_id}/code"),
                                    ("POST", "/v1/parametres/postes/import"),
+                                   ("POST", "/v1/stockage/test"), ("POST", "/v1/stockage/pieces-jointes/test"),
+                                   ("POST", "/v1/stockage/sync"), ("POST", "/v1/stockage/pieces-jointes/sync"),
+                                   ("PUT", "/v1/emails/config"), ("POST", "/v1/emails/test"),
+                                   ("POST", "/v1/emails/executer"),
                                    ("PUT", "/v1/parametres/icone"),
                                    ("DELETE", "/v1/parametres/icone"),
                                    ("PUT", "/v1/parametres/pdf"),
@@ -232,7 +236,10 @@ def test_chaque_operation_a_un_libelle():
                                  "pdf_modele.modifier", "pdf_logo_modification.modifier",
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
-                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier"}
+                                 "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
+                                 "stockage_test.tester", "stockage_pj_test.tester", "stockage_sync.lancer",
+                                 "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
+                                 "emails_cycle.lancer"}
     assert r.genre_de("assets.modifier") == "assets"
 
 

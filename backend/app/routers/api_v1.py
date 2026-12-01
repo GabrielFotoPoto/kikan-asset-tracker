@@ -47,6 +47,7 @@ from .. import lectures_api as lectures, lectures_regles
 from .. import audit_revues_api as revues_api, audit_revues_regles as revues_regles, revue_acces
 from .. import exploitation_api, exploitation_regles
 from .. import connecteurs_api, connecteurs_regles, sso as sso_svc, sso_policy
+from .. import exploitation_actions, exploitation_actions_regles as actions_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
@@ -65,7 +66,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.21.0"
+API_V1_VERSION = "1.22.0"
 
 
 # --- Modeles de sortie : ils decrivent les reponses existantes, sans en changer les champs ---
@@ -4182,3 +4183,151 @@ def ldap_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(g
     auth.need("connecteurs_lecture")
     _lecture_connecteur(auth, "api_etat_ldap_lu")
     return connecteurs_regles.etat_ldap(ldap_ui.get_ldap_state(session))
+
+
+# --- Actions d'exploitation sous confirmation prouvee (lot 1h, partie 2) ---
+# Jeton assistant seulement, delegue par un compte informatique de portee globale : ?dry_run=true decrit l'action sans
+# aucun effet et ouvre une confirmation ; Kikan agit au clic, apres avoir relu la situation sous verrou (409 sinon).
+# Un jeton outil recoit 403, meme en simulation. Jamais de serveur, de chemin, d'adresse ni de texte d'erreur.
+ACTION_EXPLOITATION = (ECRITURE_REFUSEE + " ; ou jeton outil, role autre qu'informatique, ou portee limitee")
+ACTION_REFUSEE_409 = ("Rien a faire ou action impossible en l'etat (e-mails non configures, compte sans adresse e-mail, "
+                      "reglage refuse)")
+
+
+class ActionExploitationOut(BaseModel):
+    simulation: bool
+    resultat: str = Field(description="modifie : une confirmation est ouverte ; inchange : rien a faire, aucune confirmation")
+    operation: str
+    apercu: dict[str, int | str | bool | None] = Field(
+        description="Contenu de la carte, minimise : moteur et comptes en attente, reglages des rappels, options et nombre de destinataires du cycle")
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+class ReglagesRappelsIn(BaseModel):
+    """Reglages des rappels et du rapport ; un champ absent reste inchange. Serveur, compte, adresses et verification du
+    certificat restent a l'ecran."""
+    model_config = ConfigDict(extra="forbid")
+    actif: bool | None = None
+    heure: int | None = Field(default=None, ge=0, le=23)
+    renouv: bool | None = None
+    renouv_jours: int | None = Field(default=None, ge=1, le=730)
+    depart: bool | None = None
+    depart_jours: int | None = Field(default=None, ge=1, le=90)
+    nonrestit: bool | None = None
+    nonrestit_sem: int | None = Field(default=None, ge=1, le=12)
+    purge: bool | None = None
+    purge_sem: int | None = Field(default=None, ge=1, le=12)
+    revue: bool | None = None
+    besoins: bool | None = None
+    besoins_jours: int | None = Field(default=None, ge=1, le=90)
+    rapport: bool | None = None
+    rapport_jour: int | None = Field(default=None, ge=1, le=28)
+    rapport_pj: Literal["aucune", "xlsx", "pdf"] | None = None
+
+
+class CycleEmailsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rappels: bool = True
+    rapport: bool = False
+
+
+def _preparer_action(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
+    """Apres auth.need dans la route : assistant seulement, simulation, puis confirmation a valider dans Kikan."""
+    if not auth.assistant:
+        raise HTTPException(403, ACTION_EXPLOITATION)
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _exiger_portee_globale(auth)
+    try:
+        prep = exploitation_actions.preparer(session, genre, item, auth.scope, profil=_profil(auth, parametrage_regles.PROFIL_OUTIL),
+                                             account=auth.account)
+    except arrivees.Refus as exc:
+        session.rollback()
+        raise HTTPException(exc.code, exc.message) from exc
+    session.rollback()   # la simulation n'ecrit rien
+    audit(auth.actor, f"api_{genre}_simulation", target=f"exploitation/{genre}", ip=client_ip(request),
+          detail=_pour(auth).removeprefix(", ") or None)
+    reponse = {"simulation": True, "resultat": prep["resultat"], "operation": actions_regles.OPERATION_DU_GENRE[genre],
+               "apercu": prep["contenu"]}
+    if prep["resultat"] in resultats.ECRITS:
+        reponse["confirmation"] = _proposer(session, auth, genre, prep["contenu"], prep["resultat"], prep["id"], prep["etat"])
+    return reponse
+
+
+@router.post("/stockage/test", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Tester le stockage des documents (ecrire, relire et supprimer un fichier de test), apres validation",
+             description="Jeton assistant, ?dry_run=true puis validation humaine. Aucun effet avant le clic.",
+             responses=_erreurs({403: ACTION_EXPLOITATION, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("exploitation_action"))
+def tester_stockage_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("exploitation_action")
+    return _preparer_action(request, session, auth, actions_regles.STOCKAGE_TEST, {}, dry_run)
+
+
+@router.post("/stockage/pieces-jointes/test", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Tester le stockage des pieces jointes, apres validation",
+             description="Jeton assistant, ?dry_run=true puis validation humaine. Aucun effet avant le clic.",
+             responses=_erreurs({403: ACTION_EXPLOITATION, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("exploitation_action"))
+def tester_stockage_pj_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                          session: Session = Depends(get_session)):
+    auth.need("exploitation_action")
+    return _preparer_action(request, session, auth, actions_regles.STOCKAGE_PJ_TEST, {}, dry_run)
+
+
+@router.post("/stockage/sync", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Deposer sur le stockage les documents et pieces jointes en attente, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Le depot part apres le clic ; son bilan se "
+                          "lit ensuite dans l'etat du stockage. inchange (sans confirmation) s'il n'y a rien a deposer."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("exploitation_action"))
+def deposer_stockage_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("exploitation_action")
+    return _preparer_action(request, session, auth, actions_regles.STOCKAGE_SYNC, {}, dry_run)
+
+
+@router.post("/stockage/pieces-jointes/sync", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Deposer sur le stockage les pieces jointes en attente, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Le depot part apres le clic. inchange (sans "
+                          "confirmation) s'il n'y a rien a deposer."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("exploitation_action"))
+def deposer_stockage_pj_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                           session: Session = Depends(get_session)):
+    auth.need("exploitation_action")
+    return _preparer_action(request, session, auth, actions_regles.STOCKAGE_PJ_SYNC, {}, dry_run)
+
+
+@router.put("/emails/config", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+            summary="Modifier les reglages des rappels et du rapport par e-mail, apres validation",
+            description=("Jeton assistant, ?dry_run=true puis validation humaine. Seuls les champs envoyes changent. Le serveur, "
+                         "le compte, les adresses et la verification du certificat ne se reglent qu'a l'ecran ; le mot de passe "
+                         "n'est jamais manipule par Kikan."),
+            responses=_erreurs({403: ACTION_EXPLOITATION, 409: ACTION_REFUSEE_409, 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("emails_action"))
+def reglages_emails_v1(request: Request, data: ReglagesRappelsIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("emails_action")
+    return _preparer_action(request, session, auth, actions_regles.EMAILS_REGLAGES,
+                            data.model_dump(exclude_none=True), dry_run)
+
+
+@router.post("/emails/test", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Envoyer un e-mail de test a l'adresse du compte qui valide, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Aucune adresse n'est fournie par l'API : "
+                          "l'e-mail part a l'adresse du compte de la personne qui valide la carte."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: ACTION_REFUSEE_409, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("emails_action"))
+def test_emails_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                   session: Session = Depends(get_session)):
+    auth.need("emails_action")
+    return _preparer_action(request, session, auth, actions_regles.EMAILS_TEST, {}, dry_run)
+
+
+@router.post("/emails/executer", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Lancer tout de suite un cycle d'envoi des rappels (et du rapport), apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. La carte montre le nombre de destinataires, "
+                          "jamais les adresses. Le cycle part apres le clic ; son bilan se lit dans les reglages des e-mails."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: ACTION_REFUSEE_409, 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("emails_action"))
+def cycle_emails_v1(request: Request, data: CycleEmailsIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                    session: Session = Depends(get_session)):
+    auth.need("emails_action")
+    return _preparer_action(request, session, auth, actions_regles.EMAILS_CYCLE, data.model_dump(), dry_run)

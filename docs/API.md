@@ -716,6 +716,39 @@ vérifie pas l'adresse du serveur (l'écran la résout dans le DNS).
   description des imports, statique, n'est pas tracée.
 - **Hors de cette partie** : import d'un fichier, annulation d'un import, réglages, tests de connexion, aperçus et
   synchronisations GLPI, activation de Microsoft 365, à couvrir sous confirmation prouvée (0c).
+### Actions d'exploitation sous confirmation prouvée (contrat 1.22.0, lot 1h partie 2)
+
+Chaque action passe par la confirmation prouvée (0c) : un jeton **assistant**, délégué par un compte `informatique` de
+portée globale, simule avec `?dry_run=true` ; la simulation n'a aucun effet (ni écriture, ni connexion au stockage ou au
+serveur d'e-mails) et ouvre une carte ; Kikan agit **au clic** de la personne, après avoir relu la situation sous verrou
+(`409 situation_modifiee` si elle a changé, sans aucun effet) ; un second clic reçoit `409`. Un jeton **outil** reçoit `403`,
+même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi. Droits dédiés jamais cochés par défaut.
+
+| Route | Droit du jeton | Action au clic |
+|---|---|---|
+| `POST /v1/stockage/test` | `exploitation_action` | Écrit, relit et supprime un fichier de test sur le stockage des documents |
+| `POST /v1/stockage/pieces-jointes/test` | `exploitation_action` | Idem sur le stockage des pièces jointes |
+| `POST /v1/stockage/sync` | `exploitation_action` | Dépose les documents et pièces jointes en attente (lancé après le clic) |
+| `POST /v1/stockage/pieces-jointes/sync` | `exploitation_action` | Dépose les pièces jointes en attente (lancé après le clic) |
+| `PUT /v1/emails/config` | `emails_action` | Modifie les réglages des rappels et du rapport (champs envoyés seulement) |
+| `POST /v1/emails/test` | `emails_action` | Envoie un e-mail de test **à l'adresse du compte qui valide** |
+| `POST /v1/emails/executer` | `emails_action` | Lance un cycle d'envoi des rappels et, au choix, du rapport (lancé après le clic) |
+
+- **Réponse de la simulation** : `resultat` (`modifie` : confirmation ouverte ; `inchange` : rien à faire, par exemple aucun
+  dépôt en attente ou un stockage local, sans confirmation), `operation`, `apercu` (contenu de la carte : moteur et comptes en
+  attente, réglages des rappels, options et nombre de destinataires du cycle) et `confirmation`.
+- **Jamais manipulés par l'API** : serveur, port, sécurité, compte, expéditeur, adresse de liste et vérification du
+  certificat des e-mails (`422` si envoyés) ; le mot de passe SMTP n'est jamais lu ni écrit par Kikan (il vient de
+  l'environnement). Aucune adresse de test n'est acceptée : l'e-mail part à l'adresse du compte de la personne qui clique
+  (`409` à la simulation si ce compte n'a pas d'adresse).
+- **Échec au clic** (stockage ou serveur d'e-mails injoignable) : `502`, confirmation `annulee` avec le motif
+  `action_echouee`, sans texte d'erreur ni serveur ; trace `api_<action>_echec`.
+- **Dépôts et cycle d'e-mails** : ils ouvrent leurs propres transactions, comme à l'écran ; ils partent en tâche de fond
+  juste après le clic. Leur bilan est tracé (`api_stockage_sync_termine`, `api_emails_cycle_termine`, compteurs seulement)
+  et se lit ensuite dans l'état du stockage ou la dernière exécution des e-mails.
+- **Traces** : `api_<action>_simulation`, puis au clic `api_<action>` avec `confirme_par`, et `confirmation_validee`.
+- **Écartée** : `POST /storage/migrer` (copie de tous les documents vers un autre moteur et réécriture de leurs références,
+  sans retour arrière simple, dans une requête longue) reste à l'écran.
 
 ### Tickets (`/v1/tickets*`)
 
@@ -895,10 +928,8 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 | `1d-lectures-statistiques-et-recherche` | lectures complémentaires (fiche matériel, retours en stock, renouvellements, pièce jointe), statistiques, prévisions, rapports, recherche |
 | `1e-comptes-jetons-et-entites` | comptes, rôles, comptes du portail, jetons d'API, entités et périmètres |
 | `1f-rgpd-audit-et-revues` | journal d'audit, RGPD (conservation, purges, quarantaine), revues d'accès ; lectures du journal, des revues, du rapport et du RGPD **couvertes** (contrats 1.18.0 et 1.19.0, parties 1 et 2), reste à couvrir : écritures |
-| `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 |
-| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1), reste à couvrir : actions et écritures |
 | `1g-import-et-connecteurs` | import CSV, GLPI, annuaire LDAP, réglages de la connexion Microsoft 365 ; lectures **couvertes** (contrat 1.21.0, partie 1), reste à couvrir : actions et écritures |
-| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour |
+| `1h-exploitation` | stockage des documents, e-mails, sauvegardes, état du certificat, mise à jour ; lectures **couvertes** (contrat 1.20.0, partie 1) et actions sous confirmation prouvée (contrat 1.22.0, partie 2), reste à couvrir : migration du stockage |
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 

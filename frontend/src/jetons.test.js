@@ -42,6 +42,7 @@ const DROITS_LECTURES = [
   "revues_rapport_lecture", "rgpd_lecture",
   "exploitation_lecture", "emails_lecture",
   "import_lecture", "connecteurs_lecture",
+  "exploitation_action", "emails_action",
 ];
 
 const DROITS_SERVEUR = [

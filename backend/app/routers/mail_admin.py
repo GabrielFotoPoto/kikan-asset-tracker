@@ -96,12 +96,12 @@ def get_config(session: Session = Depends(get_session)):
     return vue_config(session)
 
 
-@router.put("/config")
-def put_config(data: MailConfigIn, session: Session = Depends(get_session),
-               admin: Account = Depends(require_roles("informatique"))):
+def appliquer_config(session: Session, data: MailConfigIn, *, verifier_hote: bool = True) -> list[str]:
+    """Controle et enregistre les reglages (sans commit) : ecran E-mails et /v1. Retourne les champs modifies.
+    verifier_hote=False (/v1, qui ne change jamais le serveur) : pas de resolution DNS du serveur deja enregistre."""
     if data.hote and not mailer.HOST_RE.match(data.hote):
         raise HTTPException(400, "Nom de serveur invalide")
-    refus = netguard.probleme_hote(data.hote)
+    refus = netguard.probleme_hote(data.hote) if verifier_hote else None
     if refus:
         raise HTTPException(400, refus)
     if data.expediteur and not mailer.valid_address(data.expediteur):
@@ -117,6 +117,13 @@ def put_config(data: MailConfigIn, session: Session = Depends(get_session),
         if getattr(before, field) != new:
             changed.append(field)
         appsettings.put(session, key, ("1" if new else "0") if isinstance(new, bool) else str(new))
+    return changed
+
+
+@router.put("/config")
+def put_config(data: MailConfigIn, session: Session = Depends(get_session),
+               admin: Account = Depends(require_roles("informatique"))):
+    changed = appliquer_config(session, data)
     session.commit()
     audit(admin.username, "mail_reglages", detail="champs : " + (", ".join(changed) or "aucun changement"))
     return vue_config(session)
@@ -124,6 +131,12 @@ def put_config(data: MailConfigIn, session: Session = Depends(get_session),
 
 def _fail(exc: MailError) -> HTTPException:
     return HTTPException(502, str(exc))
+
+
+def envoyer_test(cfg, destinataire: str) -> None:
+    """Message de test (ecran E-mails et /v1). MailError si l'envoi echoue."""
+    mailer.send(cfg, [destinataire], "[Kikan] Message de test",
+                "Bonjour,\n\nCe message confirme que Kikan peut envoyer des e-mails via %s:%d.\n" % (cfg.hote, cfg.port))
 
 
 @router.post("/test")
@@ -134,8 +147,7 @@ def send_test(session: Session = Depends(get_session), admin: Account = Depends(
     if not mailer.valid_address(to):
         raise HTTPException(400, "Renseignez l'e-mail de votre compte (page Comptes) ou l'adresse de liste")
     try:
-        mailer.send(cfg, [to], "[Kikan] Message de test",
-                    "Bonjour,\n\nCe message confirme que Kikan peut envoyer des e-mails via %s:%d.\n" % (cfg.hote, cfg.port))
+        envoyer_test(cfg, to)
     except MailError as exc:
         audit(admin.username, "mail_test", status=502, detail="echec")
         raise _fail(exc) from exc

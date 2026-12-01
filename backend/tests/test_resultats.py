@@ -33,7 +33,8 @@ RACINE = Path(app.__file__).resolve().parent
 # confirmation, routes).
 PRODUCTEURS = ("resultats.py", "arrivees.py", "besoins_api.py", "depart_api.py", "depart_service.py", "remise_api.py",
                "acces_regles.py", "acces_api.py", "echeance_api.py", "parametrage_api.py", "postes_api.py",
-               "apparence_chartes_api.py", "tickets_securite_api.py", "integration.py", "confirmations.py", "routers/api_v1.py")
+               "apparence_chartes_api.py", "tickets_securite_api.py", "exploitation_actions.py", "integration.py", "confirmations.py",
+               "routers/api_v1.py")
 # Rapports propres, hors du contrat d'ecriture /v1 : synchronisation GLPI (ignore, erreur), import des postes (a_creer) et
 # essai d'envoi d'un e-mail (ecran Parametrage).
 HORS_CONTRAT = ("glpi.py", "postes.py", "routers/mail_admin.py")
@@ -110,7 +111,7 @@ def test_chaque_confirmation_proposee_est_un_resultat_du_contrat():
                 dynamiques.append(ast.unparse(noeud.args[4]))
     assert resultats.SUPPRIME in constants   # retrait d'un acces : la relecture repondait 500 avant le correctif
     assert constants <= set(resultats.ECRITS)
-    assert dynamiques == ["resultat['resultat']", "resultat['resultat']"]
+    assert dynamiques == ["resultat['resultat']", "resultat['resultat']", "prep['resultat']"]
 
 
 def _annotation(champ_nom):
