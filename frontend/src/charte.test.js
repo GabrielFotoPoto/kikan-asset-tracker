@@ -229,6 +229,6 @@ test("cartes de chiffre et d'attention : le libelle precede le nombre dans le DO
     const iLibelle = source.indexOf(`className="${classeLibelle}"`);
     const iNombre = source.indexOf(`className="${classeNombre}"`);
     assert.ok(iLibelle > 0 && iNombre > iLibelle, `${fichier} : le libelle doit preceder le nombre dans le DOM`);
-    assert.match(css, new RegExp(`\.${classeNombre} \{ order: -1;`), `${classeNombre} doit s'afficher en premier (order: -1)`);
+    assert.ok(css.includes(`.${classeNombre} { order: -1;`), `${classeNombre} doit s'afficher en premier (order: -1)`);
   }
 });
