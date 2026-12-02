@@ -61,9 +61,36 @@ def test_titre_de_revue_fixe():
 
 
 def test_allongement_accepte_et_champs_modifies():
-    nouvelles, champs = regles.conservation_demandee(ACTUELLES, {"mois": 72, "retention_audit_mois": 0})
+    nouvelles, champs = regles.conservation_demandee(ACTUELLES, {"mois": 72, "retention_audit_mois": 24})
     assert champs == ["mois", "retention_audit_mois"] and nouvelles["delai_grace_jours"] == 30
     assert regles.conservation_demandee(ACTUELLES, {"mois": 60})[1] == []
+
+
+@pytest.mark.parametrize("actuel", [12, 0])
+def test_journal_audit_illimite_refuse_par_api(actuel):
+    etat = {**ACTUELLES, "retention_audit_mois": actuel}
+    with pytest.raises(ValueError, match="illimit"):
+        regles.conservation_demandee(etat, {"retention_audit_mois": 0})
+    with pytest.raises(ValueError, match="illimit"):
+        regles.conservation_demandee(etat, {"mois": 72, "retention_audit_mois": 0})
+
+
+def test_autre_duree_allongee_sans_toucher_audit_illimite():
+    etat = {**ACTUELLES, "retention_audit_mois": 0}
+    nouvelles, champs = regles.conservation_demandee(etat, {"mois": 72})
+    assert champs == ["mois"] and nouvelles["mois"] == 72 and nouvelles["retention_audit_mois"] == 0
+
+
+@pytest.mark.parametrize("valeur", [-1, 1, 5, 121])
+def test_journal_audit_hors_bornes_refuse_par_api(valeur):
+    with pytest.raises(ValueError):
+        regles.conservation_demandee(ACTUELLES, {"retention_audit_mois": valeur})
+
+
+def test_ecran_rgpd_conserve_retention_audit_illimitee():
+    from app.routers import rgpd as rgpd_ui
+    reglage = rgpd_ui.RetentionSetting(mois=36, retention_audit_mois=0)
+    assert reglage.retention_audit_mois == 0
 
 
 @pytest.mark.parametrize("demande", [{"mois": 59}, {"delai_grace_jours": 1}, {"retention_audit_mois": 6},

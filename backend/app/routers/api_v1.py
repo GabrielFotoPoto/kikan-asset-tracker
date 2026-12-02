@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.31.0"
+API_V1_VERSION = "1.32.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4121,14 +4121,15 @@ def apropos_v1(auth: ApiAuth = Depends(api_auth)):
 
 
 @router.get("/apropos/mise-a-jour", response_model=exploitation_api.MiseAJourOut,
-            summary="Savoir si une nouvelle version de Kikan est publiee (portee globale)",
-            description=("Informatique. Reponse en cache comme a l'ecran (6 h, 5 min apres une erreur) ; pas de verification "
-                         "forcee par l'API. Aucune mise a jour n'est lancee."),
+            summary="Lire l'etat en cache de la verification de mise a jour (portee globale)",
+            description=("Informatique. Lecture du cache seul : aucune requete sortante n'est declenchee par l'API. "
+                         "Si le cache est vide ou perime, renvoie etat='inconnu' sans appel reseau ; si la verification "
+                         "est desactivee, renvoie etat='desactive'. Aucune mise a jour n'est lancee."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
 def mise_a_jour_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
     _lecture_exploitation(auth, "api_mise_a_jour_lue")
-    return apropos_ui.verifier_mise_a_jour(forcer=False)
+    return apropos_ui.lire_mise_a_jour_cache()
 
 
 # --- Import et connecteurs en lecture (lot 1g, partie 1) ---
@@ -4603,7 +4604,10 @@ class ConservationIn(BaseModel):
     retention_tickets_clos_mois: int | None = Field(default=None, ge=0)
     retention_violations_mois: int | None = Field(default=None, ge=0)
     retention_stats_tickets_mois: int | None = Field(default=None, ge=0)
-    retention_audit_mois: int | None = Field(default=None, ge=0, description="0 = illimitee (la plus longue)")
+    retention_audit_mois: int | None = Field(
+        default=None, ge=0,
+        description="Duree bornee en mois (6 a 120) ; 0 (illimitee) est toujours refuse par l'API (422)",
+    )
 
 
 def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genre: str, item: dict, dry_run: bool) -> dict:
@@ -4669,8 +4673,11 @@ def periode_revue_application_v1(request: Request, data: PeriodeApplicationRevue
 @router.put("/rgpd/retention", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
             summary="Allonger des durees de conservation RGPD, apres validation",
             description=("Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait "
-                         "des donnees purgeables plus tot et se fait a l'ecran RGPD (422). Aucune purge par l'API."),
-            responses=_erreurs({403: ECRITURE_REVUES_RGPD, 422: "Baisse d'une duree ou valeur hors bornes",
+                         "des donnees purgeables plus tot et se fait a l'ecran RGPD (422). La retention du journal d'audit "
+                         "(retention_audit_mois) ne peut jamais etre reglee sur 0 (illimitee) par l'API (422) : seules des "
+                         "durees bornees (6 a 120 mois) sont acceptees. Aucune purge par l'API."),
+            responses=_erreurs({403: ECRITURE_REVUES_RGPD,
+                                422: "Baisse d'une duree, journal d'audit illimite (0) ou valeur hors bornes",
                                 429: TROP_EN_ATTENTE}),
             openapi_extra=_droit("rgpd_action"))
 def allonger_conservation_v1(request: Request, data: ConservationIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
@@ -4737,10 +4744,12 @@ class EcritureEntiteOut(BaseModel):
 
 
 @router.get("/comptes", response_model=list[CompteOut],
-            summary="Lister les comptes, minimises et pagines (portee globale)",
-            description=("Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, "
-                         "e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par id croissant (limit 1 a 1000, "
-                         "defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou modifier un compte reste a l'ecran."),
+            summary="Lister les comptes hors portail demandeur, minimises et pagines (portee globale)",
+            description=("Informatique. Comptes informatique, rh et lecture uniquement : les comptes du portail demandeur "
+                         "sont exclus de la liste et de X-Total-Count. Identifiant technique, role, actif et portee ; ni "
+                         "identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par "
+                         "id croissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou "
+                         "modifier un compte reste a l'ecran."),
             responses={200: {"headers": TOTAL_HEADER}, **_erreurs({403: LECTURE_PARAMETRAGE})},
             openapi_extra=_droit("comptes_lecture"))
 def comptes_v1(response: Response, limit: LimiteLecture = 200, offset: DecalageLecture = 0,
@@ -5107,11 +5116,11 @@ def revoquer_jeton_v1(request: Request, token_id: int = Path(ge=1, le=2_147_483_
 @router.post("/comptes/{account_id}/desactiver", response_model=ActionCompteEntiteOut, response_model_exclude_unset=True,
              summary="Desactiver un compte Kikan, apres validation",
              description=("Jeton assistant, ?dry_run=true puis validation humaine. Jamais son propre compte, jamais le dernier "
-                          "compte informatique actif ni le dernier compte de secours (409), pas un compte du portail (422). "
+                          "compte informatique actif ni le dernier compte de secours (409), pas un compte du portail (404 neutre). "
                           "Sessions revoquees et delegations terminees. La reactivation reste a l'ecran Comptes."),
              responses=_erreurs({403: ECRITURE_COMPTES_ENTITES, 404: INTROUVABLE,
                                  409: "Compte deja desactive, son propre compte ou dernier compte informatique",
-                                 422: "Compte du portail", 429: TROP_EN_ATTENTE}),
+                                 422: "Parametre invalide", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("comptes_action"))
 def desactiver_compte_v1(request: Request, account_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
                          auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):

@@ -154,3 +154,28 @@ def test_droits_partie2_jamais_hors_informatique():
     assert nouveaux <= regles.DROITS
     for role in ("rh", "lecture", "demandeur"):
         assert conf.droits_effectifs(nouveaux, role, role) == frozenset()
+
+
+@pytest.mark.parametrize("role", [Role.demandeur, "demandeur"])
+def test_compte_portail_jamais_expose_en_v1(role):
+    with pytest.raises(ValueError):
+        regles.compte({**VUE_COMPTE, "role": role})
+
+
+def test_compte_portail_desactivation_404_neutre():
+    from app import arrivees, comptes_entites_actions as actions
+
+    class _SessionFictive:
+        def __init__(self, cible):
+            self._cible = cible
+
+        def get(self, _modele, _identifiant):
+            return self._cible
+
+    portail = SimpleNamespace(id=99, role=Role.demandeur, actif=True)
+    with pytest.raises(arrivees.Refus) as exc_portail:
+        actions._compte_vise(_SessionFictive(portail), {"account_id": 99}, None, verrou=False)
+    with pytest.raises(arrivees.Refus) as exc_inconnu:
+        actions._compte_vise(_SessionFictive(None), {"account_id": 999999}, None, verrou=False)
+    assert exc_portail.value.code == 404 and exc_inconnu.value.code == 404
+    assert exc_portail.value.message == exc_inconnu.value.message

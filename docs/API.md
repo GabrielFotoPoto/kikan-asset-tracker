@@ -736,7 +736,7 @@ contient de secret, d'adresse e-mail, de serveur, de compte, de chemin ni de mes
 | `GET /v1/emails/config` | `emails_lecture` | Réglages des e-mails et des rappels sans serveur, compte, expéditeur ni adresse de liste ; mot de passe et lien seulement signalés comme définis ; dernière erreur seulement signalée |
 | `GET /v1/emails/apercu` | `emails_lecture` | Nombre de destinataires et d'éléments par type de rappel, nombre de destinataires du rapport, sans rien envoyer |
 | `GET /v1/apropos` | `exploitation_lecture` | Version, licence et liens, sans version de Python ni des composants |
-| `GET /v1/apropos/mise-a-jour` | `exploitation_lecture` | Nouvelle version publiée ou non, depuis le cache de l'écran ; pas de vérification forcée, mais un cache vide ou périmé (6 h, 5 min après une erreur) déclenche la même requête vers GitHub que l'écran, si `KIKAN_UPDATE_CHECK` l'autorise |
+| `GET /v1/apropos/mise-a-jour` | `exploitation_lecture` | État en cache seul (`etat` : `inconnu`, `a_jour`, `disponible`, `erreur` ou `desactive`, contrat 1.32.0) ; aucune requête sortante n'est déclenchée par l'API (si le cache est vide ou périmé, renvoie `etat="inconnu"` sans appel vers GitHub) |
 
 - **Retiré par rapport à l'écran** : sujet et émetteurs du certificat, adresse de l'autorité de temps, message de la chaîne ;
   réglages de connexion du stockage (site, partage, chemin) ; nom du fichier, destination et message de la sauvegarde ;
@@ -873,12 +873,13 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 | `POST /v1/revues` | `revues_action` | Lance une revue des accès (`echeance`, `entite_ids`, `application_ids`) ; titre fixé par Kikan, au nom de la personne qui clique |
 | `PUT /v1/parametres/revue-acces` | `revues_action` | Change la période de la revue (1, 3, 6 ou 12 mois) ; un allongement est signalé sur la carte et aux comptes informatique, comme à l'écran |
 | `PUT /v1/parametres/revue-acces/applications/{application_id}` | `revues_action` | Change la période propre d'une application (`null` : période globale) |
-| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` 0 = illimitée) |
+| `PUT /v1/rgpd/retention` | `rgpd_action` | **Allonge** des durées de conservation (champs envoyés seulement ; `retention_audit_mois` borné de 6 à 120 mois, `0`/illimitée refusé en `422` par `/v1`, contrat 1.32.0) |
 
 - **Aucun texte libre de l'assistant** : le titre d'une revue est fixé par Kikan (« Revue des accès du JJ/MM/AAAA ») ; la
   référence SMSI d'un changement de période n'est pas acceptée par l'API (`422`), elle se saisit à l'écran.
-- **Allongement seulement** : une baisse de durée de conservation rendrait des données purgeables plus tôt ; elle se fait à
-  l'écran RGPD (`422` par l'API).
+- **Allongement seulement et journal d'audit borné** : une baisse de durée de conservation rendrait des données purgeables plus
+  tôt ; elle se fait à l'écran RGPD (`422` par l'API). De même, `PUT /v1/rgpd/retention` refuse toujours `retention_audit_mois = 0`
+  (illimitée) ou hors bornes `6..120` mois (`422`) ; la conservation illimitée du journal d'audit reste réservée à l'écran RGPD.
 - **Restent à l'écran** (non exposées) : les purges (`/rgpd/purge*`), la suppression et la restauration de la quarantaine,
   la confirmation de suppression dans la GED, la clôture d'une revue (PDF scellé au nom d'une personne, accès retirés), la
   confirmation des retraits et les décisions de revue (attestations humaines).
@@ -895,14 +896,15 @@ la délégation.
 
 | Route | Droit | Portée | Champs renvoyés |
 |---|---|---|---|
-| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | Paginé en SQL par `id` croissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants) |
+| `GET /v1/comptes` | `comptes_lecture` | globale (sinon `403`) | Paginé en SQL par `id` croissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `role`, `actif`, `portee_globale`, `entites` (identifiants). Les comptes du portail (`demandeur`) sont exclus de la liste et de `X-Total-Count` (contrat 1.32.0) |
 | `GET /v1/jetons` | `jetons_lecture` | globale (sinon `403`) | Paginé en SQL par `id` décroissant (`limit` de 1 à 1000, défaut 200 ; `offset` ; total dans l'en-tête `X-Total-Count`, contrat 1.30.0) : `id`, `nom`, `usage` (`outil` ou `assistant`), `mode_strict`, `droits`, `expire_le`, `revoque`, `cree_le`, `cree_par_account_id`, `hebergement` (`local` ou `externe`, contrat 1.29.0), `restreint_par_ip` (oui ou non ; jamais la liste) |
 | `GET /v1/entites` | `entites_lecture` | périmètre du jeton | `id`, `code`, `nom`, `code_parent`, `actif` |
 | `GET /v1/entites/{entite_id}` | `entites_lecture` | périmètre du jeton ; `404` identique hors périmètre et inexistante | idem |
 | `POST /v1/entites` | `entites_action` | globale ; jeton assistant, confirmation prouvée | carte : `code`, `nom`, `code_parent`, `actif` |
 
-- **Jamais par l'API** : pour un compte, l'identifiant de connexion, le nom, l'e-mail, le MFA, le mot de passe, la dernière
-  connexion et le lien SSO ; pour un jeton, le secret, le préfixe et l'empreinte.
+- **Jamais par l'API** : aucun compte du portail (`demandeur`) n'est exposé par `/v1/comptes` ni ciblable par `/v1` (`404` neutre) ;
+  pour un compte d'administration ou de lecture, jamais l'identifiant de connexion, le nom, l'e-mail, le MFA, le mot de passe, la dernière
+  connexion ni le lien SSO ; pour un jeton, jamais le secret, le préfixe ni l'empreinte.
 - **Créer une entité** : jeton **assistant** délégué par un compte `informatique` de portée globale, `?dry_run=true` sans
   effet, carte rendue par Kikan, clic de la personne. Mêmes contrôles que l'écran (code libre `409`, parente inconnue ou
   boucle `422`). Au clic, Kikan relit la situation sous verrou (code toujours libre, même parente) et la compare **avant**
@@ -929,7 +931,8 @@ situation_modifiee`, sans trace) ; la trace est écrite après la comparaison, d
   confirmation, qui serait annulée au moment même où la personne la valide. Pour couper ce jeton, utilisez l'écran
   Intégrations ou terminez la délégation.
 - **Désactivation** : jamais son propre compte (`409`), jamais le dernier compte `informatique` actif ni le dernier compte de
-  secours quand le SSO est actif (`409`, même contrôle qu'à l'écran), jamais un compte du portail (`422`). Un compte déjà
+  secours quand le SSO est actif (`409`, même contrôle qu'à l'écran), jamais un compte du portail (`404` neutre, identique à un
+  identifiant inexistant, contrat 1.32.0). Un compte déjà
   désactivé reçoit `409` : **aucune réactivation par l'API**.
 - **Entité** : ni code ni parente (`422`), car ils changent le périmètre de comptes existants. L'état d'une entité n'entre
   pas dans le calcul des périmètres : la désactiver ne retire ni n'élargit la visibilité de personne ; elle n'est plus

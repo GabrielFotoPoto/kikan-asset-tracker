@@ -535,13 +535,14 @@ def lister_comptes(session: Session) -> list[AccountOut]:
 
 def lister_comptes_pagine(session: Session, *, limit: int | None = None,
                           offset: int = 0) -> tuple[int, list[AccountOut]]:
-    """Liste paginee en SQL des comptes, triee par id croissant (deterministe, sans ordre des usernames, pour /v1)."""
+    """Liste paginee en SQL des comptes hors portail demandeur, triee par id croissant (deterministe, pour /v1)."""
     if offset < 0:
         raise ValueError("offset doit etre positif ou nul")
     if limit is not None and limit < 1:
         raise ValueError("limit doit etre au moins 1")
-    total = int(session.exec(select(func.count(Account.id))).one())
-    stmt = select(Account).order_by(Account.id.asc())
+    filtre = Account.role != Role.demandeur
+    total = int(session.exec(select(func.count(Account.id)).where(filtre)).one())
+    stmt = select(Account).where(filtre).order_by(Account.id.asc())
     if offset:
         stmt = stmt.offset(offset)
     if limit is not None:

@@ -181,10 +181,8 @@ def _compte_vise(session: Session, item: dict, delegant: Account | None, *, verr
     acteur_id = delegant.id if delegant else None
     # Au clic, meme verrou et meme ordre que l'ecran Comptes : le controle du dernier compte informatique tient.
     cible = comptes_ui.compte_verrouille(session, account_id, acteur_id=acteur_id) if verrou else session.get(Account, account_id)
-    if cible is None:
+    if cible is None or getattr(cible.role, "value", cible.role) not in regles.ROLES_DESACTIVABLES:
         raise arrivees.Refus(404, "Compte introuvable")
-    if getattr(cible.role, "value", cible.role) not in regles.ROLES_DESACTIVABLES:
-        raise arrivees.Refus(422, regles.COMPTE_PORTAIL)
     if not cible.actif:
         raise arrivees.Refus(409, regles.DEJA_INACTIF)
     refus = comptes_ui.refus_desactivation(session, cible, delegant.id if delegant else None)

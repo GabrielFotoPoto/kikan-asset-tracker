@@ -281,8 +281,11 @@ def verifier_desactivation(cibles, cookies, profil_it, admin):
     verifier("autodesactivation refusee (409)", statut == 409 and compte_actif(cibles["informatique"]))
     statut, _ = appel("POST", f"/v1/comptes/{cibles['rh']}/desactiver?dry_run=true", **profil_it)
     verifier("compte deja desactive -> 409 (aucune reactivation par l'API)", statut == 409)
-    statut, _ = appel("POST", f"/v1/comptes/{2_147_483_647}/desactiver?dry_run=true", **profil_it)
-    verifier("compte inconnu -> 404", statut == 404)
+    statut_inc, corps_inc = appel("POST", f"/v1/comptes/{2_147_483_647}/desactiver?dry_run=true", **profil_it)
+    verifier("compte inconnu -> 404", statut_inc == 404)
+    statut_dem, corps_dem = appel("POST", f"/v1/comptes/{cibles['demandeur']}/desactiver?dry_run=true", **profil_it)
+    verifier("compte demandeur -> 404 neutre identique a un identifiant inconnu",
+             statut_dem == 404 and corps_dem == corps_inc and compte_actif(cibles["demandeur"]))
     verifier_dernier_informatique(cibles)
 
 
@@ -464,6 +467,12 @@ def main():
         profil_second = {"jeton": second, "delegation": deleguer(cookies["second"], id_second)}
         for suffixe in ("_course", "_course_api"):
             compte(admin, "informatique", ids["a"], suffixe)
+        with Session(engine) as session:
+            dem = Account(username=nom_compte("demandeur"), hashed_password="x", role=Role.demandeur, actif=True,
+                          email=f"demandeur@{DOMAINE}", portee_globale=False)
+            session.add(dem)
+            session.commit()
+            demandeur_id = dem.id
         profils = {"outil": {"jeton": outil}}
         for role in ("informatique", "rh", "lecture"):
             profils[role] = {"jeton": assistant, "delegation": deleguer(cookies[role], id_assistant)}
@@ -474,6 +483,7 @@ def main():
                   "cible": id_compte(nom_compte("informatique", "_cible")), "second": id_second,
                   "course": id_compte(nom_compte("informatique", "_course")),
                   "course_api": id_compte(nom_compte("informatique", "_course_api")),
+                  "demandeur": demandeur_id,
                   **{nom: v[0] for nom, v in victimes.items()}}
         verifier_matrice(cibles, profils, limites)
         verifier_revocation(cibles, {nom: v[1] for nom, v in victimes.items()}, cookies["informatique"],
