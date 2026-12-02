@@ -32,7 +32,11 @@ le bas, jamais en sens inverse :
      le compte, comme tout le reste ;
   7. lignes metier (Asset, Besoin, Ticket, Revue, Application, Setting...), chacune par identifiant croissant quand il y en a
      plusieurs. Les chemins qui prennent des actifs avant le compte d'un salarie (restitution, constat de non-restitution) tiennent
-     d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie.
+     d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
+  8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
+     stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
+     `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal). Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
+     appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut
 desactiver ou supprimer un compte, ou revoquer un jeton : comptes et entites (comptes_entites_actions.verrouiller_avant_clic),
@@ -42,8 +46,9 @@ premiere et la seule verrouillee.
 
 La revue des droits d'acces (RevueAcces, rang 7) vient apres les comptes. Les etapes de lecture sans verrou (appartenance,
 perimetre, 404 neutres) precedent toujours les verrous : elles ne retiennent rien.
-Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), tests/multi_instances_check.py et
-tests/verrous_departs_check.py (concurrence reelle). Documentation : SECURITY.md, section « Ordre des verrous ».
+Test : backend/tests/test_ordre_verrous_confirmations.py (ordre des requetes), backend/tests/test_audit_chaine_siem.py,
+tests/multi_instances_check.py, tests/verrous_departs_check.py et tests/audit_chaine_check.py (concurrence reelle).
+Documentation : SECURITY.md, section « Ordre des verrous ».
 """
 from collections.abc import Iterable
 

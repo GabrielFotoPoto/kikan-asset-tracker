@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.30.0"
+API_V1_VERSION = "1.31.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -3838,6 +3838,20 @@ def journal_audit_v1(action: str | None = Query(None, max_length=80, description
                                            limit=limit, offset=offset, tri=tri, sens=sens)
     _auditer_lecture(auth, "api_journal_audit_lu")
     return {"total": total, "entrees": [revues_regles.entree_journal(ligne) for ligne in lignes]}
+
+
+@router.get("/audit/integrite", response_model=revues_api.IntegriteAuditOut,
+            summary="Verifier l'integrite de la chaine du journal d'audit (portee globale)",
+            description=("Informatique. Controle la chaine HMAC-SHA-256 et les ancres de purge RGPD sans exposer "
+                         "aucune donnee personnelle (compteurs, etat global, identifiant de la premiere rupture et "
+                         "compteurs de l'export SIEM). Chaque verification est tracee."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
+def journal_audit_integrite_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("audit_lecture")
+    _exiger_portee_globale(auth)
+    rapport = audit_log.integrite_audit(session)
+    _auditer_lecture(auth, "api_journal_audit_integrite_lue")
+    return rapport
 
 
 @router.get("/revues", response_model=list[revues_api.RevueResumeOut],

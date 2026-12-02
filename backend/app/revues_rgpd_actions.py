@@ -37,7 +37,8 @@ from sqlmodel import Session, select
 from . import arrivees, depot_verrou, revue_acces, revue_periode
 from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
-from .models import Account, Application, AuditLog, Entite, Setting
+from .audit import ecrire_dans_session
+from .models import Account, Application, Entite, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -66,8 +67,8 @@ def _refus(exc: HTTPException) -> arrivees.Refus:
 
 
 def _tracer(session: Session, acteur: str, action: str, *, target: str | None, detail: str | None, confirme_par: str) -> None:
-    """Trace ecrite dans la transaction du clic : annulee avec elle si la confirmation est refusee."""
-    session.add(AuditLog(actor=acteur, action=action, target=target, detail=detail, confirme_par=confirme_par))
+    """Trace chainee ecrite dans la transaction du clic : annulee avec elle si la confirmation est refusee."""
+    ecrire_dans_session(session, acteur, action, target=target, detail=detail, confirme_par=confirme_par)
 
 
 # --- Lancer une revue ---

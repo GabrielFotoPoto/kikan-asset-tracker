@@ -117,6 +117,8 @@ def _differer(session: Session, *args, **kw) -> None:
 
 @event.listens_for(SessionOrm, "after_commit")
 def _ecrire_audits_differes(session) -> None:
+    if session.in_nested_transaction():
+        return
     for args, kw in session.info.pop(AUDITS_DIFFERES, []):
         audit(*args, **kw)
 

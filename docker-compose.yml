@@ -62,6 +62,17 @@ services:
       # Mot de passe SMTP, seulement si le serveur en exige un (jamais stocke en base).
       KIKAN_SMTP_PASSWORD: ${KIKAN_SMTP_PASSWORD:-}
       KIKAN_CONNECTEURS_RESEAU_PRIVE: ${KIKAN_CONNECTEURS_RESEAU_PRIVE:-autoriser}
+      # Chainage du journal d'audit et export SIEM syslog RFC 5424 (issue #164, desactive par defaut).
+      KIKAN_AUDIT_HMAC_KEY: ${KIKAN_AUDIT_HMAC_KEY:-}
+      KIKAN_SIEM_ACTIF: ${KIKAN_SIEM_ACTIF:-false}
+      KIKAN_SIEM_HOTE: ${KIKAN_SIEM_HOTE:-}
+      KIKAN_SIEM_PORT: ${KIKAN_SIEM_PORT:-}
+      KIKAN_SIEM_PROTOCOLE: ${KIKAN_SIEM_PROTOCOLE:-tls}
+      KIKAN_SIEM_CA_BUNDLE: ${KIKAN_SIEM_CA_BUNDLE:-}
+      KIKAN_SIEM_TIMEOUT_SEC: ${KIKAN_SIEM_TIMEOUT_SEC:-3}
+      KIKAN_SIEM_QUEUE_MAX: ${KIKAN_SIEM_QUEUE_MAX:-1000}
+      KIKAN_SIEM_APP_NAME: ${KIKAN_SIEM_APP_NAME:-kikan}
+      KIKAN_SIEM_HOSTNAME: ${KIKAN_SIEM_HOSTNAME:-}
       KIKAN_BACKUP_STATUS_DIR: /backupstatus
       KIKAN_BACKUP_ALERT_HOURS: ${KIKAN_BACKUP_ALERT_HOURS:-36}
       # Connecteur GLPI (facultatif) : adresse et reglages dans Parametrage > Integrations ; seuls les jetons se mettent ici.

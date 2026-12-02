@@ -20,7 +20,7 @@ from enum import Enum
 from typing import Optional
 
 from pydantic import NaiveDatetime, field_validator
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import JSON, Column, Field, SQLModel
 
@@ -649,6 +649,25 @@ class AuditLog(SQLModel, table=True):
     detail: Optional[str] = None
     # Ecriture confirmee (lot 0c) : compte qui a clique, rempli uniquement par Kikan depuis la session ; actor = api:<jeton>.
     confirme_par: Optional[str] = Field(default=None, index=True)
+    # Chainage HMAC-SHA-256 (issue #164, migration 0040) : nullables pour les lignes anterieures a la mise a jour.
+    chaine_seq: Optional[int] = Field(default=None, sa_column=Column(BigInteger, nullable=True, index=True))
+    chaine_precedent: Optional[str] = Field(default=None, max_length=64)
+    chaine_empreinte: Optional[str] = Field(default=None, max_length=64)
+
+
+class AuditAncre(SQLModel, table=True):
+    """Point d'ancrage signe d'une purge RGPD du journal d'audit (issue #164, aucune donnee personnelle)."""
+    __tablename__ = "audit_ancres"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ts: NaiveDatetime = Field(default_factory=utcnow)
+    motif: str = Field(max_length=40)
+    date_limite: Optional[str] = Field(default=None, max_length=10)
+    nb_supprimees: int
+    dernier_seq_purge: int = Field(sa_column=Column(BigInteger, nullable=False))
+    dernier_empreinte_purgee: str = Field(max_length=64)
+    prochain_seq: int = Field(sa_column=Column(BigInteger, nullable=False))
+    ancre_precedente: str = Field(max_length=64)
+    ancre_empreinte: str = Field(max_length=64)
 
 
 # --- Gestion de tickets native (lot G1) ---

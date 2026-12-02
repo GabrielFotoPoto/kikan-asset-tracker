@@ -40,10 +40,10 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 from sqlmodel import Session, func, select
 
 from . import appsettings, depot_verrou, revue_periode
-from .audit import audit
+from .audit import audit, ecrire_dans_session
 from .filestore import meta_for, sha256_hex, store_document
 from .models import (
-    Account, Application, AuditLog, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
+    Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
 )
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from .scope import GLOBAL, Scope, expand_scope
@@ -180,9 +180,9 @@ def creer(session: Session, account: Account, titre: str, echeance: date | None,
         if not seul:
             raise HTTPException(409, depot_verrou.REVUE_LANCEMENT_EN_COURS)
         revue, nb_lignes = _creer_dans_session(session, account, titre, echeance, entite_ids, application_ids)
-        # Trace dans la transaction de creation, sous le verrou : jamais de revue sans sa trace, ni de trace sans revue.
-        session.add(AuditLog(actor=account.username, action="revue_lancee", target=f"revue/{revue.id}",
-                             detail=f"{nb_lignes} acces a revoir"))
+        # Trace chainee dans la transaction de creation, sous le verrou : jamais de revue sans sa trace, ni de trace sans revue.
+        ecrire_dans_session(session, account.username, "revue_lancee", target=f"revue/{revue.id}",
+                            detail=f"{nb_lignes} acces a revoir")
         session.commit()
     session.refresh(revue)
     return revue

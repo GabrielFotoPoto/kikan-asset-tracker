@@ -31,8 +31,9 @@ from sqlmodel import Session, select
 
 from . import arrivees
 from . import comptes_entites_regles as regles
+from .audit import ecrire_dans_session
 from .confirmation_regles import empreinte_etat
-from .models import Account, AccountScope, ApiDelegation, ApiToken, AuditLog, Entite, EntiteBase
+from .models import Account, AccountScope, ApiDelegation, ApiToken, Entite, EntiteBase
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import auth as comptes_ui, entites as entites_ui, integrations as jetons_ui
@@ -101,8 +102,8 @@ def _creer(session: Session, contenu: dict, scope, *, account: Account, acteur: 
     obj = Entite(**valeurs)
     session.add(obj)
     session.flush()
-    session.add(AuditLog(actor=acteur, action=regles.ACTION_METIER, target=f"entites/{obj.id}",
-                         detail=f"code {obj.code}", confirme_par=account.username))
+    ecrire_dans_session(session, acteur, regles.ACTION_METIER, target=f"entites/{obj.id}",
+                        detail=f"code {obj.code}", confirme_par=account.username)
     return {"resultat": CREE, "id": obj.id, "etat": etat}
 
 
@@ -168,8 +169,8 @@ def _revoquer(session, contenu, account, token, acteur, etat_attendu) -> dict:
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     jetons_ui.revoquer_jeton(session, cible)
-    session.add(AuditLog(actor=acteur, action=regles.ACTION_METIER_DU_GENRE[regles.JETON_REVOCATION],
-                         target=str(cible.id), detail=cible.nom, confirme_par=account.username))
+    ecrire_dans_session(session, acteur, regles.ACTION_METIER_DU_GENRE[regles.JETON_REVOCATION],
+                        target=str(cible.id), detail=cible.nom, confirme_par=account.username)
     return {"resultat": MODIFIE, "id": cible.id, "etat": etat}
 
 
@@ -211,8 +212,8 @@ def _desactiver(session, contenu, account, acteur, etat_attendu) -> dict:
         raise arrivees.Refus(409, "situation modifiee")
     comptes_ui.desactiver_compte(cible)
     session.add(cible)
-    session.add(AuditLog(actor=acteur, action=regles.ACTION_METIER_DU_GENRE[regles.COMPTE_DESACTIVATION],
-                         target=f"comptes/{cible.id}", detail="actif", confirme_par=account.username))
+    ecrire_dans_session(session, acteur, regles.ACTION_METIER_DU_GENRE[regles.COMPTE_DESACTIVATION],
+                        target=f"comptes/{cible.id}", detail="actif", confirme_par=account.username)
     return {"resultat": MODIFIE, "id": cible.id, "etat": etat}
 
 
@@ -242,8 +243,8 @@ def _modifier(session, scope, contenu, account, acteur, etat_attendu) -> dict:
         champs = entites_ui.modifier_entite(session, scope, obj, donnees)
     except HTTPException as exc:
         raise arrivees.Refus(409, "situation modifiee") from exc
-    session.add(AuditLog(actor=acteur, action=regles.ACTION_METIER_DU_GENRE[regles.ENTITE_MODIFICATION],
-                         target=f"entites/{obj.id}", detail="champs : " + ", ".join(champs), confirme_par=account.username))
+    ecrire_dans_session(session, acteur, regles.ACTION_METIER_DU_GENRE[regles.ENTITE_MODIFICATION],
+                        target=f"entites/{obj.id}", detail="champs : " + ", ".join(champs), confirme_par=account.username)
     return {"resultat": MODIFIE, "id": obj.id, "etat": etat}
 
 

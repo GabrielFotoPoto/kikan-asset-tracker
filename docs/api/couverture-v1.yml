@@ -563,6 +563,9 @@ routes:
   "GET /audit":
     v1: "GET /v1/audit"
     note: "Droit audit_lecture, portee globale, lecture tracee ; sans IP ni detail, sans filtre par compte dans l'adresse (1f)."
+  "GET /audit/integrite":
+    v1: "GET /v1/audit/integrite"
+    note: "Droit audit_lecture, portee globale, lecture tracee ; etat de la chaine HMAC-SHA-256, ancres de purge et compteurs SIEM sans donnee personnelle (#164)."
   "GET /rgpd/etat":
     v1: "GET /v1/rgpd/etat"
     note: "Droit rgpd_lecture, informatique, portee globale, lecture tracee ; comptes seulement (1f)."

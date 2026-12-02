@@ -107,6 +107,7 @@ def resoudre_cible(
     port: int,
     *,
     reseau_prive: bool | None = None,
+    socktype: int = socket.SOCK_STREAM,
 ) -> list[tuple[int, int, int, tuple]]:
     """Resout un nom une seule fois, controle toutes ses adresses et renvoie les cibles socket epinglees.
 
@@ -115,24 +116,25 @@ def resoudre_cible(
     propre = _nettoyer_hote(hote)
     if not propre:
         raise AdresseInterditeError("Adresse de serveur non autorisée")
+    proto_defaut = socket.IPPROTO_UDP if socktype == socket.SOCK_DGRAM else socket.IPPROTO_TCP
     ip = _parser_ip(propre)
     if ip is not None:
         if adresse_interdite(ip, reseau_prive=reseau_prive):
             raise AdresseInterditeError("Adresse de serveur non autorisée")
         if ip.version == 6:
-            return [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, (propre, port, 0, 0))]
-        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (str(ip), port))]
+            return [(socket.AF_INET6, socktype, proto_defaut, (propre, port, 0, 0))]
+        return [(socket.AF_INET, socktype, proto_defaut, (str(ip), port))]
 
-    infos = socket.getaddrinfo(propre, port, type=socket.SOCK_STREAM)
+    infos = socket.getaddrinfo(propre, port, type=socktype)
     cibles: list[tuple[int, int, int, tuple]] = []
-    for family, socktype, proto, _, sockaddr in infos:
+    for family, stype, proto, _, sockaddr in infos:
         ip_res = _parser_ip(sockaddr[0])
         if ip_res is None:
             continue
         if adresse_interdite(ip_res, reseau_prive=reseau_prive):
             raise AdresseInterditeError("Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)")
         cible_addr = (sockaddr[0], port, *sockaddr[2:]) if len(sockaddr) > 2 else (sockaddr[0], port)
-        cibles.append((family, socktype, proto, cible_addr))
+        cibles.append((family, stype, proto, cible_addr))
     if not cibles:
         raise socket.gaierror("Aucune adresse exploitable")
     return cibles
@@ -151,6 +153,29 @@ def connecter_epingle(cibles: list[tuple[int, int, int, tuple]], timeout: float 
         except OSError as exc:
             sock.close()
             derniere_erreur = exc
+    if derniere_erreur is not None:
+        raise derniere_erreur
+    raise OSError("Aucune adresse cible disponible")
+
+
+def envoyer_udp_epingle(
+    cibles: list[tuple[int, int, int, tuple]],
+    donnees: bytes,
+    timeout: float | None = None,
+) -> None:
+    """Envoie un datagramme UDP directement vers l'une des adresses deja resolues et validees (sans re-resolution DNS)."""
+    derniere_erreur: OSError | None = None
+    for family, socktype, proto, sockaddr in cibles:
+        sock = socket.socket(family, socktype, proto)
+        try:
+            if timeout is not None:
+                sock.settimeout(timeout)
+            sock.sendto(donnees, sockaddr)
+            return
+        except OSError as exc:
+            derniere_erreur = exc
+        finally:
+            sock.close()
     if derniere_erreur is not None:
         raise derniere_erreur
     raise OSError("Aucune adresse cible disponible")

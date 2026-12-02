@@ -5044,6 +5044,50 @@
         "title": "EtatRgpdOut",
         "type": "object"
       },
+      "EtatSiemOut": {
+        "properties": {
+          "abandonnes": {
+            "title": "Abandonnes",
+            "type": "integer"
+          },
+          "actif": {
+            "title": "Actif",
+            "type": "boolean"
+          },
+          "echecs": {
+            "title": "Echecs",
+            "type": "integer"
+          },
+          "envoyes": {
+            "title": "Envoyes",
+            "type": "integer"
+          },
+          "protocole": {
+            "anyOf": [
+              {
+                "enum": [
+                  "udp",
+                  "tcp",
+                  "tls"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocole"
+          }
+        },
+        "required": [
+          "actif",
+          "envoyes",
+          "abandonnes",
+          "echecs"
+        ],
+        "title": "EtatSiemOut",
+        "type": "object"
+      },
       "EtatSsoOut": {
         "properties": {
           "actif": {
@@ -5818,6 +5862,103 @@
           }
         },
         "title": "ImportIn",
+        "type": "object"
+      },
+      "IntegriteAuditOut": {
+        "properties": {
+          "ancres_purge": {
+            "title": "Ancres Purge",
+            "type": "integer"
+          },
+          "chainees": {
+            "title": "Chainees",
+            "type": "integer"
+          },
+          "dernier_id_chaine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Id Chaine"
+          },
+          "dernier_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Seq"
+          },
+          "motif_rupture": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif Rupture"
+          },
+          "non_chainees_avant": {
+            "title": "Non Chainees Avant",
+            "type": "integer"
+          },
+          "premier_id_chaine": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premier Id Chaine"
+          },
+          "premiere_rupture_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Premiere Rupture Id"
+          },
+          "siem": {
+            "$ref": "#/components/schemas/EtatSiemOut"
+          },
+          "statut": {
+            "enum": [
+              "ok",
+              "rupture",
+              "non_chaine"
+            ],
+            "title": "Statut",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "statut",
+          "total",
+          "chainees",
+          "non_chainees_avant",
+          "ancres_purge",
+          "siem"
+        ],
+        "title": "IntegriteAuditOut",
         "type": "object"
       },
       "JetonOut": {
@@ -13707,7 +13848,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.30.0"
+    "version": "1.31.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -15684,6 +15825,115 @@
           }
         },
         "summary": "Lire le journal d'audit et tracer la lecture (portee globale)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "audit_lecture"
+      }
+    },
+    "/v1/audit/integrite": {
+      "get": {
+        "description": "Informatique. Controle la chaine HMAC-SHA-256 et les ancres de purge RGPD sans exposer aucune donnee personnelle (compteurs, etat global, identifiant de la premiere rupture et compteurs de l'export SIEM). Chaque verification est tracee.",
+        "operationId": "journal_audit_integrite_v1_v1_audit_integrite_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegriteAuditOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; ou jeton a portee limitee (portee globale requise)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verifier l'integrite de la chaine du journal d'audit (portee globale)",
         "tags": [
           "api-v1"
         ],
