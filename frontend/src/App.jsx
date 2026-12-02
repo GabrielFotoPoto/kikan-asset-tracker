@@ -79,7 +79,9 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [portee, setPortee] = useState(null);
+  const [deconnexion, setDeconnexion] = useState(false);
   const porteeChargee = useRef(null);
+  const deconnexionEnCours = useRef(false);
   const icone = useBranding();
   const { pathname } = useLocation();
   const [menuOuvert, setMenuOuvert] = useState(false);
@@ -88,7 +90,10 @@ export default function App() {
   const enSignature = pathname.startsWith("/signer");
 
   useEffect(() => {
-    const onUnauth = () => setUser(null);
+    const onUnauth = () => {
+      if (deconnexionEnCours.current) return;
+      setUser(null);
+    };
     window.addEventListener("kikan-unauth", onUnauth);
     if (hasSession()) {
       api.get("/auth/me")
@@ -109,7 +114,9 @@ export default function App() {
   useEffect(() => {
     if (!user) { setPortee(null); porteeChargee.current = null; return; }
     if (porteeChargee.current === user.username) return;
-    api.get("/auth/me").then((a) => setPortee(a.portee)).catch(() => {});
+    let annule = false;
+    api.get("/auth/me").then((a) => { if (!annule) setPortee(a.portee); }).catch(() => {});
+    return () => { annule = true; };
   }, [user?.username]);
 
   // Ctrl Entree valide le formulaire qui a le focus, partout (meme effet que son bouton d'envoi).
@@ -127,7 +134,21 @@ export default function App() {
     document.title = titreEcran(pathname, user);
   }, [pathname, user]);
 
-  const logout = () => { endSession(); setUser(null); };
+  // Attend la reponse de POST /auth/logout (revocation du jeton et suppression du cookie) avant de basculer sur
+  // l'ecran de connexion, pour que l'ecran de connexion ne precede pas la revocation. Si le serveur est injoignable ou ne
+  // repond pas (endSession borne l'attente), la session locale est quand meme quittee : jamais de bouton bloque.
+  const logout = async () => {
+    if (deconnexionEnCours.current) return;
+    deconnexionEnCours.current = true;
+    setDeconnexion(true);
+    try {
+      await endSession();
+    } finally {
+      deconnexionEnCours.current = false;
+      setDeconnexion(false);
+      setUser(null);
+    }
+  };
 
   if (checking) return null;
   if (!user) {
@@ -136,7 +157,7 @@ export default function App() {
     return <Login onLogin={setUser} icone={icone} />;
   }
   if (user.mustChange) {
-    return <ForcePassword user={user} onDone={() => setUser({ ...user, mustChange: false })} onLogout={logout} />;
+    return <ForcePassword user={user} onDone={() => setUser({ ...user, mustChange: false })} onLogout={logout} deconnexion={deconnexion} />;
   }
 
   if (user.role === "demandeur") {
@@ -154,7 +175,7 @@ export default function App() {
             </nav>
             <div className="k-compte">
               <div className="qui">{user.username}</div>
-              <button type="button" className="k-btn k-btn-secondaire" onClick={logout}>Se déconnecter</button>
+              <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
               <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
             </div>
           </BarreLaterale>
@@ -202,7 +223,7 @@ export default function App() {
               {LIBELLE_ROLE[user.role] || user.role}
               {user.role !== "informatique" && portee && !portee.vide && (portee.globale ? ", toute l'organisation" : ", périmètre limité")}
             </div>
-            <button type="button" className="k-btn k-btn-secondaire" onClick={logout}>Se déconnecter</button>
+            <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
             <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
           </div>
         </BarreLaterale>
