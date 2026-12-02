@@ -35,7 +35,7 @@ le bas, jamais en sens inverse :
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
-     `audit_chaine.ecrire_entree` et par `purge.purger_audit`. Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
+     `audit_chaine.ecrire_entree` et par `purge.purger_audit` (apres la suppression des lignes, pour ne pas bloquer le journal). Aucun verrou de rang 1 a 7 n'est jamais pris apres lui, et aucun
      appel `audit()` sur `engine_annexe` n'a lieu avant le `commit` d'une transaction qui le tient.
 
 Les verrous de rang 1 a 4 sont pris AVANT la ligne Confirmation (confirmations.valider) pour tout genre dont l'action peut

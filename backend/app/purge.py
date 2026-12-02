@@ -96,17 +96,17 @@ def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> 
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
     """Supprime definitivement les entrees du journal d'audit anterieures a la date limite UTC.
 
-    La date limite est recalculee cote serveur au moment de la purge ; sous verrou de chaine (rang 8),
-    un point d'ancrage signe est consigne si des lignes chainees en tete sont supprimees, puis la
-    suppression et la journalisation de `audit_purge` (sans donnee personnelle) s'executent dans la
-    meme transaction.
+    La date limite est recalculee cote serveur au moment de la purge. La suppression (la partie longue) se fait
+    AVANT la prise du verrou de chaine (rang 8) : elle ne touche que des lignes que personne d'autre n'ecrit, et
+    garder le verrou pendant tout son deroulement bloquerait chaque ecriture d'audit de l'application. Sous le
+    verrou, un point d'ancrage signe est consigne si un prefixe de lignes chainees a ete supprime, puis
+    `audit_purge` (sans donnee personnelle) est journalise ; le tout dans la meme transaction.
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
         raise HTTPException(409, "La conservation du journal d'audit est illimitée (0) : aucune purge possible")
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
-    audit_chaine.verrouiller_chaine(session)
     dernier_chaine_purge = session.exec(
         select(AuditLog.id, AuditLog.chaine_seq, AuditLog.chaine_empreinte)
         .where(AuditLog.ts < cutoff, col(AuditLog.chaine_empreinte).is_not(None))
@@ -115,8 +115,9 @@ def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) 
     ).first()
     res = session.exec(delete(AuditLog).where(AuditLog.ts < cutoff))
     supprimees = int(res.rowcount or 0)
+    audit_chaine.verrouiller_chaine(session)
     ancre_id: int | None = None
-    if dernier_chaine_purge is not None:
+    if dernier_chaine_purge is not None and supprimees > 0:
         max_id_purge, dernier_seq, derniere_emp = dernier_chaine_purge
         precedente_conservee = session.exec(
             select(AuditLog.id)

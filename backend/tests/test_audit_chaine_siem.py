@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 import pytest
-from sqlalchemy import update
+from sqlalchemy import event, update
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
@@ -261,6 +261,38 @@ def test_purge_partielle_totale_consecutive_et_alteration_ancre():
         r_ancre = audit_chaine.verifier_chaine(s)
         assert r_ancre["statut"] == "rupture"
         assert r_ancre["motif_rupture"] == "ancre_alteree"
+
+
+def test_purge_prend_le_verrou_de_chaine_apres_la_suppression(monkeypatch):
+    """La suppression (partie longue) ne tient pas le verrou global du journal : il n'est pris qu'apres le DELETE."""
+    moteur = _moteur_memoire()
+    maintenant = datetime(2026, 12, 2, 12, 0, 0)
+    with Session(moteur) as s:
+        appsettings.put(s, purge.AUDIT_RETENTION_KEY, "6")
+        audit_chaine.ecrire_entree(s, "admin", "vieux_1", ts=maintenant - timedelta(days=300))
+        audit_chaine.ecrire_entree(s, "admin", "recent_2", ts=maintenant - timedelta(days=10))
+        s.commit()
+
+        ordre: list[str] = []
+        original = audit_chaine.verrouiller_chaine
+        monkeypatch.setattr(audit_chaine, "verrouiller_chaine", lambda session: (ordre.append("verrou"), original(session)))
+
+        @event.listens_for(moteur, "before_cursor_execute")
+        def _espion(_conn, _curseur, statement, *_args):
+            if statement.lstrip().upper().startswith("DELETE FROM AUDIT_LOG"):
+                ordre.append("delete")
+
+        res = purge.purger_audit(s, "admin", now_utc=maintenant)
+        event.remove(moteur, "before_cursor_execute", _espion)
+        assert res["supprimees"] == 1
+        assert ordre[0] == "delete" and set(ordre[1:]) == {"verrou"}  # puis ecrire_entree reprend le meme verrou
+        assert audit_chaine.verifier_chaine(s)["statut"] == "ok"
+
+        # Rien a supprimer : aucune ancre supplementaire (une purge concurrente a pu passer avant).
+        avant = audit_chaine.verifier_chaine(s)["ancres_purge"]
+        res_vide = purge.purger_audit(s, "admin", now_utc=maintenant)
+        assert res_vide["supprimees"] == 0
+        assert audit_chaine.verifier_chaine(s)["ancres_purge"] == avant
 
 
 # --- 3. Ordre des verrous (rang 8) et non-emission SIEM en cas de rollback ---
