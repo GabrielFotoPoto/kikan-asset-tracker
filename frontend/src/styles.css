@@ -18,19 +18,69 @@
  */
 
 /*
- * Charte « Clarte » (direction D, lot 4 de la refonte) : jetons uniques de typographie, d'espacement, de rayons, d'ombres,
+ * Charte « Clarte » et theme sombre « Nuit » : jetons uniques de typographie, d'espacement, de rayons, d'ombres,
  * de couleurs et de mouvement. Documentation : .claude/skills/kikan-charte/SKILL.md ; contrastes verifies par
- * src/contrastes.test.js (WCAG 2.2 AA, clair et sombre).
+ * src/contrastes.test.js (WCAG 2.2 AA, clair et Nuit).
  *
  * Theme : chaque couleur est definie une seule fois avec light-dark(clair, sombre). Sans choix, color-scheme suit le
- * reglage du systeme ; le choix de l'utilisateur (Mon compte, menu lateral) pose data-theme="light" ou "dark" sur <html>.
- * Les anciens noms (--sidebar, --err-*, --ok-toast-*...) restent definis pour les ecrans pas encore migres (lot 5).
+ * reglage du systeme ; le choix de l'utilisateur (Mon compte) pose data-theme="light" ou "dark" sur <html>.
+ * Les anciens noms (--sidebar, --err-*, --ok-toast-*...) restent definis pour compatibilite.
  */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("/polices/space-grotesk-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("/polices/space-grotesk-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("/polices/space-grotesk-latin-ext-600-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("/polices/space-grotesk-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("/polices/space-grotesk-latin-ext-700-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("/polices/space-grotesk-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   color-scheme: light dark;
 
-  /* Typographie : police du systeme (aucune police embarquee), chasse fixe pour les identifiants. */
+  /* Typographie : Space Grotesk auto-hebergee pour titres et chiffres cles ; corps et chasse fixe en polices systeme. */
   --police: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Cantarell, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --affiche: "Space Grotesk", var(--police);
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --fs-1: 12px; --fs-2: 14px; --fs-3: 16px; --fs-4: 20px; --fs-5: 34px; --fs-6: 48px;
   --lh: 1.47; --lh-titre: 1.12;
@@ -38,45 +88,49 @@
   /* Espacements, rayons, gabarits */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
   --r-1: 8px; --r-2: 12px; --r-3: 20px; --r-pilule: 999px;
-  --btn-h: 36px; --ligne-tableau: 40px; --menu-larg: 236px; --cible-min: 24px;
+  --btn-h: 36px; --ligne-tableau: 40px; --menu-larg: 260px; --cible-min: 24px;
 
   /* Mouvement : seulement transform et opacity, en reponse a une action ; supprime par prefers-reduced-motion. */
   --duree: 220ms; --duree-courte: 120ms; --courbe: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* Surfaces et texte */
-  --bg: light-dark(#f2f2f5, #0c0c0e);
-  --card: light-dark(#ffffff, #1c1c1f);
-  --surface-2: light-dark(#f6f6f8, #2a2a2e);
-  --ink: light-dark(#1c1c1e, #f4f4f6);
-  --ink-2: light-dark(#3a3a3e, #d0d0d6);
-  --muted: light-dark(#636369, #a2a2aa);
-  --line: light-dark(#e0e0e6, #38383d);
-  --field: light-dark(#86868d, #7c7c85); /* bordure des champs : au moins 3:1 sur les surfaces (WCAG 1.4.11) */
-  --input-bg: light-dark(#ffffff, #141416);
-  --bord-carte: light-dark(transparent, #38383d); /* clair : la carte se detache par l'ombre ; sombre : par un filet */
-  --skeleton: light-dark(#e7e7ec, #2a2a2e);
-  --page-bg: light-dark(#ebebf0, #08080a);
+  /* Surfaces et texte (clair inchange ; sombre « Nuit » en bleu nuit a filets opaques) */
+  --bg: light-dark(#f2f2f5, #0c1222);
+  --card: light-dark(#ffffff, #111a2e);
+  --surface-2: light-dark(#f6f6f8, #182338);
+  --ink: light-dark(#1c1c1e, #e2e8f0);
+  --ink-2: light-dark(#3a3a3e, #c3cede);
+  --muted: light-dark(#636369, #9aa8bd);
+  --line: light-dark(#e0e0e6, #263145);
+  --field: light-dark(#86868d, #7588a3); /* bordure des champs : au moins 3:1 sur toutes les surfaces et barres (WCAG 1.4.11) */
+  --input-bg: light-dark(#ffffff, #0a1020);
+  --bord-carte: light-dark(transparent, #263145); /* clair : la carte se detache par l'ombre ; Nuit : par un filet opaque */
+  --skeleton: light-dark(#e7e7ec, #182338);
+  --page-bg: light-dark(#ebebf0, #080d1a);
+  --disabled-bg: light-dark(#ececf1, #151f33);
+  --disabled-ink: light-dark(#5c5c62, #9aa8bd);
 
-  /* Action, lien, focus : bleu d'action #0a58cc */
-  --brand: light-dark(#0a58cc, #1f66d6);
-  --brand-survol: light-dark(#0848a8, #1a57b8);
-  --on-brand: #ffffff;
-  --link: light-dark(#0a58cc, #6aa8ff);
-  --focus: light-dark(#0a58cc, #6aa8ff);
-  --accent: light-dark(#d86018, #f0894a); /* orange du logo : repere graphique seulement (aujourd'hui, etape courante) */
-  --soft: light-dark(#e6eefc, #1b2b47);
-  --soft-2: light-dark(#d5e3fa, #243a5e);
-  --soft-ink: light-dark(#0b3f94, #bcd5ff);
-  --info-bg: light-dark(#eef4fd, #142035);
-  --info-line: light-dark(#c9d8f2, #2a3f66);
+  /* Action, lien, focus : bleu #0a58cc en clair, cyan #06b6d4 a texte navy #0c1222 (7,7:1) en Nuit */
+  --brand: light-dark(#0a58cc, #06b6d4);
+  --brand-survol: light-dark(#0848a8, #0891b2);
+  --on-brand: light-dark(#ffffff, #0c1222);
+  --link: light-dark(#0a58cc, #06b6d4);
+  --focus: light-dark(#0a58cc, #06b6d4);
+  --accent: light-dark(#d86018, #e8613a); /* orange du logo : repere graphique (texte blanc 3,39:1 refuse : --on-accent navy) */
+  --on-accent: #0c1222;
+  --soft: light-dark(#e6eefc, #0e2a33);
+  --soft-2: light-dark(#d5e3fa, #143844);
+  --soft-ink: light-dark(#0b3f94, #7ddcea);
+  --info-bg: light-dark(#eef4fd, #0e2a33);
+  --info-line: light-dark(#c9d8f2, #1d4a56);
 
   /* Etats */
-  --ok: light-dark(#1a7f45, #1f7a48); /* fond sous texte blanc */
-  --on-ok: #ffffff;
-  --ok-ink: light-dark(#12602f, #74e2a5);
-  --ok-bg: light-dark(#e3f4e9, #10291b);
-  --ok-line: light-dark(#b5dcc3, #1f4a33);
-  --warn: light-dark(#854600, #f7c46c);
+  --ok: light-dark(#1a7f45, #35d39d);
+  --on-ok: light-dark(#ffffff, #0c1222);
+  --ok-ink: light-dark(#12602f, #35d39d);
+  --ok-bg: light-dark(#e3f4e9, #0d2b22);
+  --ok-line: light-dark(#b5dcc3, #1d4a3a);
+  --warn: light-dark(#854600, #ffd166);
+  --on-warn: light-dark(#ffffff, #0c1222);
   --warn-bg: light-dark(#fff3d9, #2e230d);
   --warn-line: light-dark(#efd391, #5e4a1c);
   --danger: light-dark(#b3261e, #ff938b);
@@ -87,30 +141,34 @@
   --on-danger: #ffffff;
 
   /* Barre laterale, controle segmente, barres translucides (repli opaque : --menu-bg et --card) */
-  --menu-bg: light-dark(#e9e9ee, #18181b);
-  --menu-ink: light-dark(#1c1c1e, #f4f4f6);
-  --menu-ink-2: light-dark(#5c5c62, #a8a8b0);
-  --menu-survol: light-dark(#dcdce3, #2a2a2f);
-  --menu-actif-bg: light-dark(#0a58cc, #1f66d6);
-  --menu-actif-ink: #ffffff;
-  --menu-focus: light-dark(#0a58cc, #6aa8ff);
-  --menu-badge-bg: light-dark(#d2d2d9, #3a3a40);
-  --menu-badge-ink: light-dark(#1c1c1e, #f4f4f6);
-  --seg-fond: light-dark(#e4e4ea, #2a2a2e);
-  --seg-actif: light-dark(#ffffff, #5a5a60);
+  --menu-bg: light-dark(#e9e9ee, #0a1020);
+  --menu-ink: light-dark(#1c1c1e, #e2e8f0);
+  --menu-ink-2: light-dark(#5c5c62, #9aa8bd);
+  --menu-survol: light-dark(#dcdce3, #16203a);
+  --menu-actif-bg: light-dark(#0a58cc, #06b6d4);
+  --menu-actif-ink: light-dark(#ffffff, #0c1222);
+  --menu-focus: light-dark(#0a58cc, #06b6d4);
+  --menu-badge-bg: light-dark(#d2d2d9, #22304a);
+  --menu-badge-ink: light-dark(#1c1c1e, #e2e8f0);
+  --seg-fond: light-dark(#e4e4ea, #182338);
+  --seg-actif: light-dark(#ffffff, #263650);
   /* Opacite choisie pour le pire cas : le texte le plus contraste de la page (--ink) qui defile sous la barre
-     (contrastes.test.js compose chaque barre sur --ink). A 0,8, un bouton bleu sous la barre faisait tomber le fil
-     d'Ariane a 4,37:1 (audit axe). */
-  --barre-translucide: light-dark(rgba(255, 255, 255, 0.92), rgba(28, 28, 31, 0.92));
-  --barre-laterale-translucide: light-dark(rgba(233, 233, 238, 0.92), rgba(24, 24, 27, 0.92));
+     (contrastes.test.js compose chaque barre sur --ink). */
+  --barre-translucide: light-dark(rgba(255, 255, 255, 0.92), rgba(17, 26, 46, 0.92));
+  --barre-laterale-translucide: light-dark(rgba(233, 233, 238, 0.92), rgba(10, 16, 32, 0.92));
   --voile: light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.6));
+
+  /* Halos en degrade radial, limites a la page de connexion et a l'en-tete du tableau de bord (invisibles en clair). */
+  --halo-cyan: light-dark(rgba(6, 182, 212, 0), rgba(6, 182, 212, 0.14));
+  --halo-orange: light-dark(rgba(232, 97, 58, 0), rgba(232, 97, 58, 0.16));
+  --halo: radial-gradient(900px 420px at 12% 0%, var(--halo-cyan), transparent 60%), radial-gradient(800px 380px at 88% 0%, var(--halo-orange), transparent 55%);
 
   /* Ombres */
   --ombre-1: 0 1px 2px light-dark(rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.5));
   --ombre-2: 0 8px 24px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5));
   --ombre-3: 0 24px 64px light-dark(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.7));
 
-  /* Anciens noms (compatibilite jusqu'au lot 5) */
+  /* Anciens noms (compatibilite) */
   --sidebar: var(--menu-bg);
   --danger-fill-hover: var(--danger-fill-survol);
   --ok-toast-bg: var(--ok-bg);
@@ -131,6 +189,7 @@ body {
   color: var(--ink);
   -webkit-text-size-adjust: 100%;
 }
+h1, h2 { font-family: var(--affiche); }
 a { color: var(--link); text-decoration: none; }
 /* Lien place dans une phrase : souligne, il ne se distingue pas par la seule couleur (WCAG 1.4.1). */
 .main p a, a.lien-texte { text-decoration: underline; text-underline-offset: 2px; }
@@ -161,6 +220,11 @@ input, select, textarea {
   background: var(--input-bg);
   color: var(--ink);
 }
+input:disabled, select:disabled, textarea:disabled, .k-saisie:disabled {
+  background: var(--disabled-bg);
+  color: var(--disabled-ink);
+  cursor: not-allowed;
+}
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .skip-link {
   position: absolute; left: -9999px; top: 8px; z-index: 100;
@@ -174,7 +238,7 @@ input, select, textarea {
 }
 button {
   background: var(--brand);
-  color: #fff;
+  color: var(--on-brand);
   border: none;
   padding: 9px 16px;
   border-radius: var(--r-1);
@@ -189,12 +253,12 @@ button:hover { opacity: 0.92; }
 .muted { color: var(--muted); font-size: 13px; }
 
 
-.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--halo), var(--bg); }
 .login { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 12px; }
 .login a { text-decoration: underline; text-underline-offset: 2px; min-height: 24px; display: inline-flex; align-items: center; align-self: flex-start; }
 .login button.lien { align-self: flex-start; }
 .login-icone { width: 64px; height: 64px; object-fit: contain; align-self: flex-start; }
-.login-titre { color: var(--link); margin: 0 0 4px; } /* --brand sombre sur la carte sombre : 2,7:1 */
+.login-titre { color: var(--link); margin: 0 0 4px; }
 .login-sso { width: 100%; margin-bottom: 10px; }
 .login-form { display: flex; flex-direction: column; gap: 12px; }
 .login-note { margin: 4px 0; }
@@ -244,7 +308,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .badge.info { background: var(--info-bg); color: var(--soft-ink); border: 1px solid var(--info-line); }
 .note-info { background: var(--info-bg); border: 1px solid var(--info-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--soft-ink); }
 .note-err { background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--err-ink); }
-.danger { background: var(--danger-fill); color: #fff; }
+.danger { background: var(--danger-fill); color: var(--on-danger); }
 .danger:hover { background: var(--danger-fill-hover); }
 .ac-wrap { position: relative; display: flex; flex-direction: column; gap: 2px; }
 .ac-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin: 2px 0 0; padding: 4px 0; list-style: none; background: var(--card); border: 1px solid var(--field); border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); max-height: 260px; overflow-y: auto; }
@@ -259,9 +323,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--ok-line); background: var(--ok-toast-bg); color: var(--ok-toast-ink); font-size: 14px; line-height: 1.4; box-shadow: 0 6px 18px rgba(10, 16, 28, 0.14); }
 .toast.info { border-color: var(--info-line); background: var(--info-bg); color: var(--soft-ink); }
 .toast.err { border-color: var(--err-line); background: var(--err-bg); color: var(--err-ink); }
-.toast-ico { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--ok); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
-.toast.info .toast-ico { background: var(--brand); }
-.toast.err .toast-ico { background: var(--danger-fill); }
+.toast-ico { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--ok); color: var(--on-ok); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+.toast.info .toast-ico { background: var(--brand); color: var(--on-brand); }
+.toast.err .toast-ico { background: var(--danger-fill); color: var(--on-danger); }
 .toast-text { flex: 1; overflow-wrap: anywhere; }
 .toast-close { background: transparent; color: inherit; padding: 0; min-width: 28px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; }
 .toast-close:hover { background: rgba(0, 0, 0, 0.08); opacity: 1; }
@@ -310,6 +374,8 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 @media (max-width: 720px) {
   .main { padding: var(--sp-4); max-width: none; }
   .main h1 { font-size: 28px; }
+  /* .main devant : la regle de base .k-entete-accueil est ecrite plus bas et gagnerait a specificite egale (debordement de 16 px a 390 px). */
+  .main .k-entete-accueil { margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) var(--sp-4); padding: var(--sp-4) var(--sp-4) var(--sp-3); }
   .main table:not(:where(.k-defile > table:not(.k-empilable))) { display: block; overflow-x: auto; max-width: 100%; }
   .pagination { flex-direction: column; align-items: stretch; }
   .pagination nav ul { justify-content: center; }
@@ -333,7 +399,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
    d'assistant est toujours du texte brut : il ne peut ni dessiner ce cadre ni un bouton. */
 .carte-kikan { border: 2px solid var(--brand); border-radius: 10px; overflow: hidden; background: var(--card); max-width: 860px; }
 .carte-kikan-bandeau { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px;
-  background: var(--brand); color: #fff; font-weight: 600; font-size: 14px; }
+  background: var(--brand); color: var(--on-brand); font-weight: 600; font-size: 14px; }
 .carte-kikan-corps { padding: 14px; }
 .carte-kikan.terminee { border-color: var(--line); }
 .carte-kikan.terminee .carte-kikan-bandeau { background: var(--surface-2); color: var(--ink-2); }
@@ -341,11 +407,10 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 .carte-kikan.validee .carte-kikan-bandeau { background: var(--ok-bg); color: var(--ok-ink); }
 /* Etat dans le bandeau : pastille sur fond de carte, bordure de la couleur du texte. Les badges generiques prenaient la
    couleur du bandeau (info sur bleu : 2,6:1 en sombre ; refusee et termine : meme fond que le bandeau). Contrastes verifies
-   en clair et en sombre : texte >= 6,4:1 sur la pastille, bordure >= 5,7:1 sur le bandeau (en attente : bordure blanche,
-   >= 6,4:1 sur le bleu). */
-.carte-kikan-bandeau .etat-carte { display: inline-block; white-space: nowrap; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+   en clair et en Nuit : texte >= 6,4:1 sur la pastille, bordure >= 5,7:1 sur le bandeau. */
+.carte-kikan-bandeau .etat-carte { display: inline-block; white-space: nowrap; padding: 2px 8px; border-radius: var(--r-pilule); font-size: 12px;
   line-height: 1.4; background: var(--card); color: var(--ink-2); border: 1px solid currentColor; }
-.carte-kikan-bandeau .etat-carte.en-attente { color: var(--link); border-color: #fff; }
+.carte-kikan-bandeau .etat-carte.en-attente { color: var(--link); border-color: var(--on-brand); }
 .carte-kikan-bandeau .etat-carte.validee { color: var(--ok-ink); }
 .carte-kikan-bandeau .etat-carte.refusee { color: var(--ink-2); }
 .carte-kikan-bandeau .etat-carte.expiree { color: var(--warn); }
@@ -367,7 +432,7 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 .compte-rebours.alerte { color: var(--danger); }
 .carte-kikan-pied { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin-top: 12px; }
 .page-introuvable { text-align: center; padding: 48px 16px; }
-.page-introuvable .code { font-size: 48px; font-weight: 700; color: var(--muted); margin: 0; }
+.page-introuvable .code { font-family: var(--affiche); font-size: 48px; font-weight: 700; color: var(--muted); margin: 0; }
 .apropos-titre { display: flex; align-items: center; gap: 12px; }
 .apropos-icone { border-radius: 8px; }
 .apropos-maj { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -392,25 +457,27 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
   border-right: 1px solid var(--line); padding: var(--sp-4) var(--sp-3); font-size: var(--fs-2); }
 .k-laterale-tete { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
 .k-marque { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.k-marque-nom { display: block; font-size: var(--fs-4); font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
+.k-marque-nom { display: block; font-family: var(--affiche); font-size: var(--fs-4); font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; }
 .k-marque-sous { display: block; font-size: var(--fs-1); color: var(--menu-ink-2); }
 .k-laterale-corps { display: flex; flex-direction: column; gap: 2px; margin-top: var(--sp-4); }
 .k-laterale :focus-visible { outline-color: var(--menu-focus); }
 .k-laterale nav { display: flex; flex-direction: column; gap: 2px; }
-.k-laterale nav a { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); min-height: 34px;
-  padding: 0 var(--sp-3); border-radius: var(--r-1); color: var(--menu-ink); text-decoration: none; }
+.k-laterale nav a { display: flex; justify-content: flex-start; align-items: center; gap: var(--sp-2); min-height: 34px;
+  padding: var(--sp-1) var(--sp-3); border-radius: var(--r-1); color: var(--menu-ink); text-decoration: none; }
 .k-laterale nav a:hover { background: var(--menu-survol); }
 .k-laterale nav a.active { background: var(--menu-actif-bg); color: var(--menu-actif-ink); font-weight: 600; }
+.k-ico-menu { flex: none; width: 17px; height: 17px; }
+.k-libelle-menu { flex: 1; min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
 .k-section { margin-top: var(--sp-3); display: flex; flex-direction: column; gap: 2px; }
 .k-section-titre { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 0 var(--sp-3);
   background: none; border: 0; border-radius: var(--r-1); color: var(--menu-ink-2); font: inherit; font-size: var(--fs-1); font-weight: 600; cursor: pointer; }
 .k-section-titre:hover { background: var(--menu-survol); opacity: 1; }
 .k-chevron { display: inline-block; transition: transform var(--duree-courte) var(--courbe); }
 .k-section-titre[aria-expanded="false"] .k-chevron { transform: rotate(-90deg); }
-.k-nb-menu { min-width: 22px; padding: 0 6px; border-radius: var(--r-pilule); background: var(--menu-badge-bg); color: var(--menu-badge-ink);
+.k-nb-menu { flex: none; margin-left: auto; min-width: 24px; padding: 0 var(--sp-2); border-radius: var(--r-pilule); background: var(--menu-badge-bg); color: var(--menu-badge-ink);
   font-size: var(--fs-1); font-weight: 700; text-align: center; line-height: 20px; font-variant-numeric: tabular-nums; }
 .k-nb-menu.alerte { background: var(--danger-fill); color: var(--on-danger); }
-.k-laterale nav a.active .k-nb-menu { background: var(--on-brand); color: var(--brand); }
+.k-laterale nav a.active .k-nb-menu { background: var(--menu-actif-ink); color: var(--menu-actif-bg); }
 .k-compte { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--menu-survol); display: flex; flex-direction: column; gap: var(--sp-2); }
 .k-compte .qui { font-weight: 700; overflow-wrap: anywhere; }
 .k-compte .role { font-size: var(--fs-1); color: var(--menu-ink-2); }
@@ -588,7 +655,7 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-piste::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform var(--duree) var(--courbe); }
 .k-interrupteur[aria-checked="true"] .k-piste { background: var(--ok); }
-.k-interrupteur[aria-checked="true"] .k-piste::after { transform: translateX(18px); }
+.k-interrupteur[aria-checked="true"] .k-piste::after { transform: translateX(18px); background: var(--on-ok); }
 .k-etat-int { color: var(--muted); font-size: var(--fs-1); }
 .k-interrupteur[aria-checked="true"] .k-etat-int { color: var(--ok-ink); }
 
@@ -601,16 +668,57 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-badge.attention { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 .k-badge.danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line); }
 
-/* ---- Carte de chiffre clé ---- */
+/* ---- Accueil : en-tete a halo radial (limite a l'en-tete, jamais sur les surfaces de lecture) et cartes d'attention ---- */
+.k-entete-accueil { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-2) var(--sp-4);
+  margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-6)) var(--sp-4); padding: var(--sp-5) var(--sp-6) var(--sp-4); background: var(--halo); }
+.k-entete-accueil h1 { margin: 0; }
+.k-date-accueil { color: var(--muted); font-size: var(--fs-2); }
+.k-attention { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-4); padding: 0; list-style: none; }
+.k-carte-attention { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; padding: var(--sp-4) var(--sp-5);
+  background: var(--card); color: var(--ink); border: 1px solid var(--bord-carte); border-radius: var(--r-2); box-shadow: var(--ombre-1); }
+.k-attention-n { order: -1; font-family: var(--affiche); font-size: var(--fs-5); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.k-attention-l { font-size: var(--fs-3); font-weight: 700; color: var(--ink); }
+.k-attention-aide { font-size: var(--fs-2); color: var(--muted); margin-bottom: var(--sp-2); }
+.k-attention-action { margin-top: auto; }
+.k-carte-attention.info { background: var(--info-bg); border-color: var(--info-line); }
+.k-carte-attention.info .k-attention-n, .k-carte-attention.info .k-attention-l { color: var(--soft-ink); }
+.k-carte-attention.attention { background: var(--warn-bg); border-color: var(--warn-line); }
+.k-carte-attention.attention .k-attention-n, .k-carte-attention.attention .k-attention-l { color: var(--warn); }
+.k-carte-attention.danger { background: var(--danger-bg); border-color: var(--danger-line); }
+.k-carte-attention.danger .k-attention-n, .k-carte-attention.danger .k-attention-l { color: var(--danger); }
+.k-carte-attention.ok { background: var(--ok-bg); border-color: var(--ok-line); }
+.k-carte-attention.ok .k-attention-n, .k-carte-attention.ok .k-attention-l { color: var(--ok-ink); }
+
+/* ---- Carte de chiffre clé et anneau SVG de ratio (sans style inline : classes .k-arc-0..100) ---- */
 .k-chiffres { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-5); padding: 0; list-style: none; }
+.k-chiffres-accueil { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
 .k-chiffre { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; height: 100%; padding: var(--sp-4) var(--sp-5); background: var(--card); color: var(--ink);
   border: 1px solid var(--bord-carte); border-radius: var(--r-2); box-shadow: var(--ombre-1); text-decoration: none;
   transition: transform var(--duree) var(--courbe), box-shadow var(--duree) var(--courbe); }
+.k-chiffre.avec-anneau { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.k-chiffre-corps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 a.k-chiffre:hover { transform: translateY(-2px); box-shadow: var(--ombre-2); }
-.k-chiffre-n { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.k-chiffre-n { order: -1; font-family: var(--affiche); font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .k-chiffre-l { font-size: var(--fs-2); font-weight: 600; color: var(--ink-2); }
 .k-chiffre-aide { font-size: var(--fs-1); color: var(--muted); }
 .k-chiffre.alerte .k-chiffre-n, .k-chiffre.alerte .k-chiffre-aide { color: var(--danger); }
+.k-anneau { flex: none; width: 64px; height: 64px; }
+.k-anneau-piste { fill: none; stroke: var(--surface-2); stroke-width: 6; }
+.k-anneau-arc { fill: none; stroke-width: 6; stroke-linecap: round; }
+.k-anneau-arc.brand { stroke: var(--brand); }
+.k-anneau-arc.accent { stroke: var(--accent); }
+.k-anneau-pct { font-family: var(--affiche); font-size: var(--fs-1); font-weight: 700; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.k-arc-0 { stroke-dasharray: 0 100; stroke-linecap: butt; }
+.k-arc-1 { stroke-dasharray: 1 100; } .k-arc-2 { stroke-dasharray: 2 100; } .k-arc-3 { stroke-dasharray: 3 100; } .k-arc-4 { stroke-dasharray: 4 100; } .k-arc-5 { stroke-dasharray: 5 100; } .k-arc-6 { stroke-dasharray: 6 100; } .k-arc-7 { stroke-dasharray: 7 100; } .k-arc-8 { stroke-dasharray: 8 100; } .k-arc-9 { stroke-dasharray: 9 100; } .k-arc-10 { stroke-dasharray: 10 100; }
+.k-arc-11 { stroke-dasharray: 11 100; } .k-arc-12 { stroke-dasharray: 12 100; } .k-arc-13 { stroke-dasharray: 13 100; } .k-arc-14 { stroke-dasharray: 14 100; } .k-arc-15 { stroke-dasharray: 15 100; } .k-arc-16 { stroke-dasharray: 16 100; } .k-arc-17 { stroke-dasharray: 17 100; } .k-arc-18 { stroke-dasharray: 18 100; } .k-arc-19 { stroke-dasharray: 19 100; } .k-arc-20 { stroke-dasharray: 20 100; }
+.k-arc-21 { stroke-dasharray: 21 100; } .k-arc-22 { stroke-dasharray: 22 100; } .k-arc-23 { stroke-dasharray: 23 100; } .k-arc-24 { stroke-dasharray: 24 100; } .k-arc-25 { stroke-dasharray: 25 100; } .k-arc-26 { stroke-dasharray: 26 100; } .k-arc-27 { stroke-dasharray: 27 100; } .k-arc-28 { stroke-dasharray: 28 100; } .k-arc-29 { stroke-dasharray: 29 100; } .k-arc-30 { stroke-dasharray: 30 100; }
+.k-arc-31 { stroke-dasharray: 31 100; } .k-arc-32 { stroke-dasharray: 32 100; } .k-arc-33 { stroke-dasharray: 33 100; } .k-arc-34 { stroke-dasharray: 34 100; } .k-arc-35 { stroke-dasharray: 35 100; } .k-arc-36 { stroke-dasharray: 36 100; } .k-arc-37 { stroke-dasharray: 37 100; } .k-arc-38 { stroke-dasharray: 38 100; } .k-arc-39 { stroke-dasharray: 39 100; } .k-arc-40 { stroke-dasharray: 40 100; }
+.k-arc-41 { stroke-dasharray: 41 100; } .k-arc-42 { stroke-dasharray: 42 100; } .k-arc-43 { stroke-dasharray: 43 100; } .k-arc-44 { stroke-dasharray: 44 100; } .k-arc-45 { stroke-dasharray: 45 100; } .k-arc-46 { stroke-dasharray: 46 100; } .k-arc-47 { stroke-dasharray: 47 100; } .k-arc-48 { stroke-dasharray: 48 100; } .k-arc-49 { stroke-dasharray: 49 100; } .k-arc-50 { stroke-dasharray: 50 100; }
+.k-arc-51 { stroke-dasharray: 51 100; } .k-arc-52 { stroke-dasharray: 52 100; } .k-arc-53 { stroke-dasharray: 53 100; } .k-arc-54 { stroke-dasharray: 54 100; } .k-arc-55 { stroke-dasharray: 55 100; } .k-arc-56 { stroke-dasharray: 56 100; } .k-arc-57 { stroke-dasharray: 57 100; } .k-arc-58 { stroke-dasharray: 58 100; } .k-arc-59 { stroke-dasharray: 59 100; } .k-arc-60 { stroke-dasharray: 60 100; }
+.k-arc-61 { stroke-dasharray: 61 100; } .k-arc-62 { stroke-dasharray: 62 100; } .k-arc-63 { stroke-dasharray: 63 100; } .k-arc-64 { stroke-dasharray: 64 100; } .k-arc-65 { stroke-dasharray: 65 100; } .k-arc-66 { stroke-dasharray: 66 100; } .k-arc-67 { stroke-dasharray: 67 100; } .k-arc-68 { stroke-dasharray: 68 100; } .k-arc-69 { stroke-dasharray: 69 100; } .k-arc-70 { stroke-dasharray: 70 100; }
+.k-arc-71 { stroke-dasharray: 71 100; } .k-arc-72 { stroke-dasharray: 72 100; } .k-arc-73 { stroke-dasharray: 73 100; } .k-arc-74 { stroke-dasharray: 74 100; } .k-arc-75 { stroke-dasharray: 75 100; } .k-arc-76 { stroke-dasharray: 76 100; } .k-arc-77 { stroke-dasharray: 77 100; } .k-arc-78 { stroke-dasharray: 78 100; } .k-arc-79 { stroke-dasharray: 79 100; } .k-arc-80 { stroke-dasharray: 80 100; }
+.k-arc-81 { stroke-dasharray: 81 100; } .k-arc-82 { stroke-dasharray: 82 100; } .k-arc-83 { stroke-dasharray: 83 100; } .k-arc-84 { stroke-dasharray: 84 100; } .k-arc-85 { stroke-dasharray: 85 100; } .k-arc-86 { stroke-dasharray: 86 100; } .k-arc-87 { stroke-dasharray: 87 100; } .k-arc-88 { stroke-dasharray: 88 100; } .k-arc-89 { stroke-dasharray: 89 100; } .k-arc-90 { stroke-dasharray: 90 100; }
+.k-arc-91 { stroke-dasharray: 91 100; } .k-arc-92 { stroke-dasharray: 92 100; } .k-arc-93 { stroke-dasharray: 93 100; } .k-arc-94 { stroke-dasharray: 94 100; } .k-arc-95 { stroke-dasharray: 95 100; } .k-arc-96 { stroke-dasharray: 96 100; } .k-arc-97 { stroke-dasharray: 97 100; } .k-arc-98 { stroke-dasharray: 98 100; } .k-arc-99 { stroke-dasharray: 99 100; } .k-arc-100 { stroke-dasharray: 100 0; }
 
 /* ---- Feuille (fenêtre modale qui monte) et dialogue de suppression ---- */
 dialog.k-feuille, dialog.confirm { border: 1px solid var(--line); border-radius: var(--r-3); padding: 0; background: var(--card); color: var(--ink);

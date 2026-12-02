@@ -173,6 +173,9 @@ def test_nginx_csp_contient_script_src_self():
     csp = m.group(1)
     assert "default-src 'self'" in csp
     assert "script-src 'self'" in csp
+    assert "font-src 'self'" in csp
+    font_dir = next((d.strip() for d in csp.split(";") if d.strip().startswith("font-src")), "")
+    assert font_dir == "font-src 'self'"
     script_dir = next((d.strip() for d in csp.split(";") if d.strip().startswith("script-src")), "")
     assert "unsafe-inline" not in script_dir
     assert "unsafe-eval" not in script_dir

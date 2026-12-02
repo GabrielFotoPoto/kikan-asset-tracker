@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Logique de la charte : raccourcis clavier, theme, statuts et mise en forme de la palette (fonctions pures).
+// Logique de la charte : raccourcis clavier, theme, statuts, icones de menu, anneau SVG et mise en forme de la palette (fonctions pures).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -27,6 +27,9 @@ import {
 import { appliquerTheme, attributTheme, CHOIX_THEME, lireTheme } from "./theme.js";
 import { statut, TONS } from "./statuts.js";
 import { annonceResultats, groupesPalette, optionSuivante } from "./palette.js";
+import { ICONES_MENU, formesIconeMenu, pourcentageAnneau } from "./iconesMenu.js";
+import { ACCUEIL, A_VALIDER, SECTIONS } from "./nav.js";
+import { readFileSync } from "node:fs";
 
 const stockage = (init = {}) => {
   const d = { ...init };
@@ -116,13 +119,14 @@ test("libelle des touches : Cmd sur Mac, Ctrl ailleurs", () => {
   assert.equal(libelleTouche("Ctrl Entrée", "Win32"), "Ctrl Entrée");
 });
 
-test("theme : le systeme par defaut, choix valides seulement", () => {
-  assert.equal(CHOIX_THEME[0][0], "systeme");
+test("theme : le systeme par defaut, le theme sombre s'intitule Nuit, choix valides seulement", () => {
+  assert.deepEqual(CHOIX_THEME, [["systeme", "Système"], ["clair", "Clair"], ["sombre", "Nuit"]]);
   assert.equal(lireTheme(stockage()), "systeme");
   assert.equal(lireTheme(stockage({ kikan_theme: "sombre" })), "sombre");
   assert.equal(lireTheme(stockage({ kikan_theme: "<script>" })), "systeme");
   assert.equal(lireTheme(casse), "systeme");
   assert.equal(attributTheme("clair"), "light");
+  assert.equal(attributTheme("sombre"), "dark");
   assert.equal(attributTheme("systeme"), null);
 });
 
@@ -187,4 +191,44 @@ test("palette : annonce des resultats et parcours en boucle", () => {
   assert.equal(optionSuivante(2, 3, 1), 0);
   assert.equal(optionSuivante(0, 3, -1), 2);
   assert.equal(optionSuivante(0, 0, 1), 0);
+});
+
+test("icones de menu : chaque entree de nav.js et du portail salarie possede un trace SVG valide", () => {
+  const cheminsNav = [ACCUEIL.to, ...SECTIONS.flatMap((s) => s.items.map((i) => i.to))];
+  assert.equal(cheminsNav.length, 22);
+  for (const chemin of [...cheminsNav, A_VALIDER.to, "/compte", "/mes-tickets", "/mon-materiel"]) {
+    const formes = formesIconeMenu(chemin);
+    assert.ok(Array.isArray(formes) && formes.length > 0, `icone manquante pour ${chemin}`);
+    for (const [balise, attrs] of formes) {
+      assert.ok(["path", "rect", "circle"].includes(balise), `${chemin} : balise SVG inattendue ${balise}`);
+      assert.equal(typeof attrs, "object");
+    }
+  }
+  assert.equal(formesIconeMenu("/route-inconnue"), null);
+  assert.ok(Object.keys(ICONES_MENU).length >= 26);
+});
+
+test("anneau SVG de ratio : pourcentage entier borne entre 0 et 100 pour les classes CSS .k-arc-N", () => {
+  assert.equal(pourcentageAnneau(0), 0);
+  assert.equal(pourcentageAnneau(-12), 0);
+  assert.equal(pourcentageAnneau((61 * 100) / 77), 79);
+  assert.equal(pourcentageAnneau((10 * 100) / 77), 13);
+  assert.equal(pourcentageAnneau(100), 100);
+  assert.equal(pourcentageAnneau(145), 100);
+  assert.equal(pourcentageAnneau(NaN), 0);
+  assert.equal(pourcentageAnneau("abc"), 0);
+});
+
+test("cartes de chiffre et d'attention : le libelle precede le nombre dans le DOM (ordre de lecture), le nombre est place en premier par CSS", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  for (const [fichier, classeNombre, classeLibelle] of [
+    ["./components/charte/CarteChiffre.jsx", "k-chiffre-n", "k-chiffre-l"],
+    ["./components/charte/CarteAttention.jsx", "k-attention-n", "k-attention-l"],
+  ]) {
+    const source = readFileSync(new URL(fichier, import.meta.url), "utf8");
+    const iLibelle = source.indexOf(`className="${classeLibelle}"`);
+    const iNombre = source.indexOf(`className="${classeNombre}"`);
+    assert.ok(iLibelle > 0 && iNombre > iLibelle, `${fichier} : le libelle doit preceder le nombre dans le DOM`);
+    assert.ok(css.includes(`.${classeNombre} { order: -1;`), `${classeNombre} doit s'afficher en premier (order: -1)`);
+  }
 });

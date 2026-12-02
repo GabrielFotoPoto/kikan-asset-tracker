@@ -20,27 +20,26 @@ le retrait de `'unsafe-inline'` de la CSP (PR séparée, fin du lot 5) en dépen
 
 | Famille | Jetons | Usage |
 |---|---|---|
-| Police | `--police` (police du système), `--mono` | `--mono` (classe `k-id` ou `mono`) pour **identifiants** : n° de série, matricule, référence de ticket, identifiant de compte, empreinte |
+| Police | `--affiche` (Space Grotesk auto-hébergée, `font-src 'self'`), `--police` (police du système), `--mono` | `--affiche` pour `h1`, `h2`, chiffres clés et marque ; `--mono` (`k-id` ou `mono`) pour **identifiants** : n° de série, matricule, référence de ticket, identifiant de compte, empreinte |
 | Tailles | `--fs-1` 12, `--fs-2` 14, `--fs-3` 16 (corps), `--fs-4` 20 (h2 de panneau), `--fs-5` 34 (h1), `--fs-6` 48 | h1 de page = `--fs-5` (28 px sous 720 px) ; chiffres clés 40 px |
 | Interlignes | `--lh` 1,47, `--lh-titre` 1,12 | |
-| Espacements | `--sp-1` 4 → `--sp-6` 32 (4, 8, 12, 16, 24, 32) | aucune autre valeur |
+| Espacements | `--sp-1` 4 -> `--sp-6` 32 (4, 8, 12, 16, 24, 32) | aucune autre valeur |
 | Rayons | `--r-1` 8 (bouton, champ), `--r-2` 12 (carte, panneau), `--r-3` 20 (feuille), `--r-pilule` | |
-| Ombres | `--ombre-1` (carte), `--ombre-2` (survol), `--ombre-3` (feuille, palette) | en sombre, la carte se détache par un filet (`--bord-carte`) |
-| Gabarits | `--btn-h` 36, `--ligne-tableau` 40 (44 au toucher), `--menu-larg` 236, `--cible-min` 24 | une seule densité ; cible tactile 44 px (`pointer: coarse`) |
+| Ombres | `--ombre-1` (carte), `--ombre-2` (survol), `--ombre-3` (feuille, palette) | en Nuit, la carte se détache par un filet opaque (`--bord-carte` `#263145`) |
+| Gabarits | `--btn-h` 36, `--ligne-tableau` 40 (44 au toucher), `--menu-larg` 260, `--cible-min` 24 | une seule densité ; cible tactile 44 px (`pointer: coarse`) |
 | Mouvement | `--duree` 220 ms, `--duree-courte` 120 ms, `--courbe` | seulement `transform` et `opacity`, en réponse à une action ; tout s'annule avec `prefers-reduced-motion` |
 
-**Couleurs** : chacune est définie une fois avec `light-dark(clair, sombre)` ; sans choix, `color-scheme: light dark` suit
-le système, `data-theme` sur `<html>` impose un thème (Mon compte).
+**Couleurs** : chacune est définie une fois avec `light-dark(clair, sombre)` ; le thème sombre s'intitule **Nuit** (bleu nuit `#0c1222`, surface `#111a2e`, filets opaques `#263145`). Sans choix, `color-scheme: light dark` suit le système ; `data-theme` sur `<html>` impose un thème (Mon compte : *Système*, *Clair*, *Nuit*).
 
 | Rôle | Jetons |
 |---|---|
-| Surfaces | `--bg` (fond), `--card`, `--surface-2`, `--input-bg`, `--line` (filet), `--field` (bordure de champ, 3:1) |
-| Texte | `--ink`, `--ink-2`, `--muted` (tous ≥ 4,5:1 sur les trois surfaces) |
-| Action | `--brand` **#0a58cc** (bleu d'action), `--brand-survol`, `--on-brand`, `--link`, `--focus` |
-| Repère | `--accent` (orange du logo) : **graphique seulement** (« aujourd'hui », étape courante), jamais du texte |
+| Surfaces | `--bg` (fond : `#f2f2f5` / `#0c1222`), `--card` (`#ffffff` / `#111a2e`), `--surface-2`, `--input-bg`, `--disabled-bg`, `--line` et `--bord-carte` (filets opaques `#263145` en Nuit), `--field` (bordure de champ >= 3:1) |
+| Texte | `--ink` (`#e2e8f0` en Nuit), `--ink-2`, `--muted` (`#9aa8bd` en Nuit), `--disabled-ink` (tous >= 4,5:1) |
+| Action | `--brand` (`#0a58cc` en clair / cyan `#06b6d4` en Nuit), `--brand-survol`, `--on-brand` (`#ffffff` en clair / navy `#0c1222` en Nuit, 7,7:1), `--link`, `--focus` |
+| Repère | `--accent` (orange du logo `#d86018` / `#e8613a`) : repère graphique et arc d'anneau (jamais seul porteur d'information ; texte blanc 3,39:1 refusé, `--on-accent` impose le navy `#0c1222`) |
 | Doux | `--soft`, `--soft-2`, `--soft-ink`, `--info-bg`, `--info-line` |
-| États | `--ok*`, `--warn*`, `--danger*`, `--danger-fill` (bouton de suppression) |
-| Barres | `--menu-*`, `--seg-fond`, `--seg-actif`, `--barre-translucide`, `--barre-laterale-translucide` (opacité 0,92) |
+| États | `--ok*` (`#35d39d` en Nuit), `--warn*` (`#ffd166` en Nuit), `--danger*`, `--danger-fill` (bouton de suppression) |
+| Barres et halos | `--menu-*` (entrée active en pastille cyan à texte navy en Nuit), `--seg-fond`, `--seg-actif`, `--barre-translucide`, `--barre-laterale-translucide` (opacité 0,92), `--halo` (dégradé radial limité à `.login-wrap` et `.k-entete-accueil`, jamais sur les surfaces de lecture) |
 
 Les anciens noms (`--sidebar`, `--err-*`, `--ok-toast-*`, `--danger-fill-hover`) sont des alias : à ne plus utiliser,
 ils disparaîtront à la fin du lot 5.
@@ -64,9 +63,10 @@ Classes préfixées `k-` : elles ne se mélangent pas aux classes d'avant, que l
 | `BadgeStatut` | statut d'un objet | **toujours un libellé** (`domaine` + `code` via `statuts.js`, ou texte libre) ; tons `neutre`, `info`, `ok`, `attention`, `danger` |
 | `Feuille` | tâche courte qui suspend l'écran (confirmation attendue, saisie rapide) | `<dialog>` modal : focus piégé, Échap, focus rendu ; contenu en `<form>` (Ctrl Entrée valide) ; une fenêtre ouverte dans la feuille ne la ferme pas en se fermant ; `echapFerme={false}` pour un contenu montré une seule fois (mots de passe provisoires) |
 | `PanneauDetail` | détail d'une ligne à côté de la liste, ouvert à la demande | non modal, dans `.k-avec-panneau` ; focus sur son titre, Échap ou × referme et rend le focus |
-| `BarreLaterale` | coque seulement | sections repliables (`NavPrincipale`), compteurs `k-nb-menu`, devient une barre du haut sous 760 px |
+| `BarreLaterale` / `IconeMenu` | coque seulement | sections repliables (`NavPrincipale`), icônes SVG au trait maison (`iconesMenu.js`, 1,7 px, `currentColor`, `aria-hidden`), compteurs `k-nb-menu`, libellés `.k-libelle-menu` sans troncature, devient une barre du haut sous 760 px |
 | `BarreOutils` | coque seulement | fil d'Ariane + bouton « Rechercher ou aller à… » (Ctrl K) |
-| `CarteChiffre` | chiffre clé du tableau de bord | dans `<ul className="k-chiffres">` ; `alerte` = rouge **et** texte qui le dit |
+| `CarteAttention` | point d'attention de l'accueil avec action directe | dans `<ul className="k-attention">` ; tons `info`, `attention`, `danger`, `ok`, `neutre` ; le libellé et l'aide disent toujours l'état en mots |
+| `CarteChiffre` | chiffre clé du tableau de bord | dans `<ul className="k-chiffres">` ; `alerte` = rouge **et** texte qui le dit ; `anneau={{ pct, ton }}` dessine un anneau SVG piloté par classes `.k-arc-0`..`.k-arc-100` (aucun `style` en ligne) |
 | `useDialogueSuppression` | toute suppression définitive | « Supprimer … ? », focus de départ sur Annuler, liste des éléments, mot à taper pour une suppression de masse ; **Ctrl Entrée ne confirme pas** |
 
 **Assistant** (lots suivants) : en **feuille** quand une confirmation attend la personne, en **panneau** ouvert à la

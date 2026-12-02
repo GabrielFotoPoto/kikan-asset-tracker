@@ -24,12 +24,13 @@ import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import CarteAttention from "../components/charte/CarteAttention.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { separerDeparts } from "../departs.js";
-import { formaterDate } from "../format.js";
+import { formaterDate, formaterDateLongue } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 
 export default function Dashboard() {
@@ -60,6 +61,10 @@ export default function Dashboard() {
   }, []);
 
   const byStatus = (s) => assets.filter((a) => a.statut === s).length;
+  const nbAffectes = byStatus("affecte");
+  const nbStock = byStatus("stock");
+  const nbActifs = assets.length;
+  const nbEnDepart = users.filter((u) => u.statut === "en_depart").length;
   // Le role lecture ne recoit pas la date de sortie (GET /users) : ni colonne ni ligne de detail, tri par nom.
   const avecDate = voitServiceEtDates(user.role);
   const { enDepart, sortisRecents } = separerDeparts(users, { parDate: avecDate });
@@ -70,16 +75,43 @@ export default function Dashboard() {
     : afficheSortis
       ? "Salariés sortis depuis 90 jours au plus, du plus récent au plus ancien"
       : "Salariés en départ, du plus proche au plus lointain";
-  // Chaque carte mene a la liste deja filtree ; une alerte non nulle passe en rouge et le dit en mots.
-  const cartes = [
-    { cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs", aide: "Ouvre Utilisateurs" },
-    { cle: "actifs", label: "Actifs", n: assets.length, vers: "/materiel", aide: "Ouvre Matériel" },
-    { cle: "affectes", label: "Affectés", n: byStatus("affecte"), vers: "/materiel?statut=affecte", aide: "Matériel, statut affecté" },
-    { cle: "stock", label: "En stock", n: byStatus("stock"), vers: "/materiel?statut=stock", aide: "Matériel, statut stock" },
-    user.role !== "rh" && { cle: "besoins", label: "Besoins à traiter", n: besoins, vers: "/besoins", aide: "Ouvre Besoins" },
-    { cle: "anomalies", label: "Anomalies d'accès", n: anomalies, vers: "/revues", aide: anomalies ? "À traiter : ouvre Revue des accès" : "Ouvre Revue des accès", alerte: anomalies > 0 },
-    user.role === "informatique" && { cle: "retard", label: "Échéances de renouvellement dépassées", n: retard, vers: "/renouvellements", aide: retard ? "En retard : ouvre Renouvellements" : "Ouvre Renouvellements", alerte: retard > 0 },
+  const attentions = [
+    user.role !== "rh" && {
+      cle: "besoins", n: besoins, label: "Besoins à préparer",
+      aide: besoins > 0 ? "Souhaits RH en attente de matériel" : "Aucun souhait RH en attente",
+      action: "Préparer", vers: "/besoins", ton: besoins > 0 ? "info" : "neutre",
+    },
+    {
+      cle: "anomalies", n: anomalies, label: "Anomalies d'accès",
+      aide: anomalies > 0 ? "À traiter dans la revue des accès" : "Aucune anomalie à traiter",
+      action: "Ouvrir la revue", vers: "/revues", ton: anomalies > 0 ? "danger" : "neutre",
+    },
+    user.role === "informatique" && {
+      cle: "retard", n: retard, label: "Renouvellements en retard",
+      aide: retard > 0 ? "Échéances dépassées, à arbitrer" : "Aucune échéance dépassée",
+      action: "Voir les échéances", vers: "/renouvellements", ton: retard > 0 ? "attention" : "neutre",
+    },
   ].filter(Boolean);
+  const cartes = [
+    {
+      cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs",
+      aide: nbEnDepart > 0 ? `dont ${nbEnDepart} en départ` : "Aucun départ en cours",
+    },
+    {
+      cle: "actifs", label: "Actifs", n: nbActifs, vers: "/materiel",
+      aide: `${nbStock} en stock`,
+    },
+    {
+      cle: "affectes", label: "Affectés", n: nbAffectes, vers: "/materiel?statut=affecte",
+      aide: nbActifs > 0 ? `${nbAffectes} / ${nbActifs} actifs` : "Aucun actif",
+      anneau: nbActifs > 0 ? { pct: (nbAffectes * 100) / nbActifs, ton: "brand" } : null,
+    },
+    {
+      cle: "stock", label: "En stock", n: nbStock, vers: "/materiel?statut=stock",
+      aide: nbActifs > 0 ? `${nbStock} / ${nbActifs} actifs` : "Aucun actif",
+      anneau: nbActifs > 0 ? { pct: (nbStock * 100) / nbActifs, ton: "accent" } : null,
+    },
+  ];
   const colonnesDeparts = [
     { cle: "salarie", titre: "Salarié", rendu: (u) => `${u.prenom || ""} ${u.nom || ""}`.trim() },
     { cle: "statut", titre: "Statut", rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
@@ -88,7 +120,10 @@ export default function Dashboard() {
 
   return (
     <div>
-      <h1>Tableau de bord</h1>
+      <div className="k-entete-accueil">
+        <h1>Tableau de bord</h1>
+        <span className="k-date-accueil">{formaterDateLongue()}</span>
+      </div>
       <Feedback err={err} />
       {backup?.alerte && (
         <div className="card" role="alert">
@@ -104,8 +139,13 @@ export default function Dashboard() {
           <Link to="/a-propos">Voir les instructions de mise à jour</Link>
         </div>
       )}
-      <ul className="k-chiffres" aria-label="Chiffres clés">
-        {cartes.map((c) => <CarteChiffre key={c.cle} valeur={c.n} libelle={c.label} aide={c.aide} vers={c.vers} alerte={c.alerte} />)}
+      <ul className="k-attention" aria-label="À traiter">
+        {attentions.map((a) => (
+          <CarteAttention key={a.cle} valeur={a.n} libelle={a.label} aide={a.aide} action={a.action} vers={a.vers} ton={a.ton} />
+        ))}
+      </ul>
+      <ul className="k-chiffres k-chiffres-accueil" aria-label="Chiffres clés">
+        {cartes.map((c) => <CarteChiffre key={c.cle} valeur={c.n} libelle={c.label} aide={c.aide} vers={c.vers} anneau={c.anneau} />)}
       </ul>
 
       <div className={detail ? "k-avec-panneau" : undefined}>

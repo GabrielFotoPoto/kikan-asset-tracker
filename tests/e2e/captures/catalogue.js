@@ -569,7 +569,7 @@ export const CAPTURES = [
       await page.waitForTimeout(400);
     },
   },
-  { nom: "besoins-tableau-de-bord", chemin: "/", cadre: "ul.k-chiffres" },
+  { nom: "besoins-tableau-de-bord", chemin: "/", cadre: "ul.k-attention" },
   { nom: "compte-sans-perimetre", simuler: simulerSansPerimetre, chemin: "/utilisateurs", hauteur: 900 },
   {
     nom: "comptes-perimetre-creation",

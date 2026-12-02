@@ -87,7 +87,7 @@ test("palette d'un compte RH : aucune action ni page réservée à l'informatiqu
   }
 });
 
-test("thème : suit le système par défaut, choix mémorisé dans Mon compte", async ({ browser }) => {
+test("thème : suit le système par défaut, choix Nuit et Clair mémorisés dans Mon compte", async ({ browser }) => {
   const { baseURL, storageState } = test.info().project.use;
   const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState, colorScheme: "dark" });
   try {
@@ -96,7 +96,7 @@ test("thème : suit le système par défaut, choix mémorisé dans Mon compte", 
     await expect(page.getByRole("heading", { name: "Mon compte" })).toBeVisible();
     const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBeNull();
-    expect(await fond()).toBe("rgb(12, 12, 14)");
+    expect(await fond()).toBe("rgb(12, 18, 34)");
     const theme = page.getByRole("group", { name: "Thème de l'interface" });
     await expect(theme.getByRole("button", { name: "Système" })).toHaveAttribute("aria-pressed", "true");
     await theme.getByRole("button", { name: "Clair" }).click();
@@ -104,8 +104,12 @@ test("thème : suit le système par défaut, choix mémorisé dans Mon compte", 
     expect(await fond()).toBe("rgb(242, 242, 245)");
     await page.reload();
     expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("light");
+    await page.getByRole("group", { name: "Thème de l'interface" }).getByRole("button", { name: "Nuit" }).click();
+    await expect(page.getByRole("group", { name: "Thème de l'interface" }).getByRole("button", { name: "Nuit" })).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe("dark");
+    expect(await fond()).toBe("rgb(12, 18, 34)");
     await page.getByRole("group", { name: "Thème de l'interface" }).getByRole("button", { name: "Système" }).click();
-    expect(await fond()).toBe("rgb(12, 12, 14)");
+    expect(await fond()).toBe("rgb(12, 18, 34)");
   } finally {
     await contexte.close();
   }
@@ -144,13 +148,19 @@ test("raccourcis d'une lettre : désactivables, et sans effet hors d'une liste q
   await expect(page).toHaveURL(/\/compte$/);
 });
 
-test("tableau de bord : cartes de chiffres clés, barre d'outils et liste navigable au clavier", async ({ page }) => {
+test("tableau de bord : cartes d'attention et de chiffres clés, libellés du menu entiers à 1440 px et liste au clavier", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   // Un depart fictif garantit au moins une ligne dans « Départs à suivre ».
   const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Charte${PASSAGE}`, matricule: `CHARTE-${PASSAGE}`,
     email: `charte.${PASSAGE.toLowerCase()}@exemple.test` });
   await apiPost(page.request, `/lifecycle/depart/${fiche.id}`, { date_sortie: "2099-12-31" });
   await page.goto("/");
+  await expect(page.getByRole("list", { name: "À traiter" }).getByRole("link").first()).toBeVisible();
   await expect(page.getByRole("list", { name: "Chiffres clés" }).getByRole("link").first()).toBeVisible();
+  const libelleRenouvellements = page.locator('.k-laterale nav a[href="/renouvellements"] .k-libelle-menu');
+  await expect(libelleRenouvellements).toBeVisible();
+  const deborde = await libelleRenouvellements.evaluate((el) => el.scrollWidth > el.clientWidth);
+  expect(deborde).toBe(false);
   await expect(page.getByRole("banner").getByRole("button", { name: "Rechercher ou aller à…" })).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Rechercher ou aller à…" }).click();
   await expect(page.getByRole("combobox", { name: /Rechercher une page/ })).toBeFocused();
@@ -182,4 +192,18 @@ test("tableau de bord : cartes de chiffres clés, barre d'outils et liste naviga
   await page.keyboard.press("Escape");
   await expect(panneau).toHaveCount(0);
   await expect(ligne).toBeFocused();
+});
+
+test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à halo compris) et le libellé précède le chiffre", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  const depasse = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(depasse, "défilement horizontal de la page").toBe(false);
+  // Ordre de lecture : le libellé vient avant le nombre dans le DOM (le nombre est placé en premier par CSS seulement).
+  const ordre = await page.locator(".k-carte-attention").first().evaluate((li) => {
+    const l = li.querySelector(".k-attention-l"), n = li.querySelector(".k-attention-n");
+    return Boolean(l.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(ordre).toBe(true);
 });

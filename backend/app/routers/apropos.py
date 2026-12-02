@@ -75,6 +75,7 @@ COMPOSANTS = [
     ("React", "Interface utilisateur", "MIT", None),
     ("React Router", "Navigation de l'interface", "MIT", None),
     ("Vite", "Compilation de l'interface", "MIT", None),
+    ("Space Grotesk", "Police des titres et chiffres clés", "SIL OFL 1.1", None),
 ]
 
 

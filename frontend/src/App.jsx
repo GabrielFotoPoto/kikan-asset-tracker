@@ -30,6 +30,7 @@ import { CompteursProvider } from "./compteurs.jsx";
 import Breadcrumb from "./components/Breadcrumb.jsx";
 import BarreLaterale from "./components/charte/BarreLaterale.jsx";
 import BarreOutils from "./components/charte/BarreOutils.jsx";
+import IconeMenu from "./components/charte/IconeMenu.jsx";
 import { validationClavier } from "./raccourcis.js";
 import Login from "./pages/Login.jsx";
 import ForcePassword from "./pages/ForcePassword.jsx";
@@ -147,9 +148,9 @@ export default function App() {
           <a className="skip-link" href="#contenu">Aller au contenu</a>
           <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
             <nav aria-label="Navigation principale">
-              <NavLink to="/mes-tickets">Mes tickets</NavLink>
-              <NavLink to="/mon-materiel">Mon matériel</NavLink>
-              <NavLink to="/compte">Mon compte</NavLink>
+              <NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink>
+              <NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">Mon matériel</span></NavLink>
+              <NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">Mon compte</span></NavLink>
             </nav>
             <div className="k-compte">
               <div className="qui">{user.username}</div>
