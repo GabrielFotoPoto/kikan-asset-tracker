@@ -19,7 +19,11 @@
 // voir tests/e2e/README.md.
 import { departEnCours, remiseNonSignee, ticketIncident } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
-import { simulerGlpi, simulerRetraits, simulerRevueEnCours } from "./simulations.js";
+import {
+  ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerCarteConfirmation, simulerDemandePoste,
+  simulerGlpi, simulerMotDePasseProvisoire, simulerNotification, simulerOubliMotDePasse, simulerRetraits,
+  simulerRevueEnCours, simulerSsoActif,
+} from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
 const SECTIONS_PARAMETRAGE = [
@@ -187,6 +191,33 @@ async function ticketDuPortail(page) {
   return `/mes-tickets/${items[0].id}`;
 }
 
+// Etats d'authentification, confirmations prouvees, demande de poste et notification (cloture #166).
+async function oubliMotDePasse(page) {
+  await page.getByRole("button", { name: "Mot de passe oublié ?" }).click();
+  await page.getByRole("button", { name: "Envoyer le lien" }).waitFor();
+}
+
+async function fenetreDemandePoste(page) {
+  await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+  await page.getByRole("button", { name: "Demander un nouveau poste" }).click();
+  await page.getByRole("dialog", { name: "Demander un nouveau poste" }).waitFor();
+  await page.getByRole("button", { name: /^Annuler ma demande :/ }).waitFor();
+}
+
+async function deplierDetailsConfirmation(page) {
+  await page.locator("section.carte-kikan").waitFor();
+  await page.locator("details").filter({ hasText: /^Champs inchangés/ }).locator("summary").click();
+  await page.locator("details").filter({ hasText: "Détails techniques" }).locator("summary").click();
+}
+
+async function carteConfirmationVisible(page) {
+  await page.locator("section.carte-kikan").waitFor();
+}
+
+async function notificationVisible(page) {
+  await page.locator(".toast").first().waitFor();
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -288,4 +319,35 @@ export const ECRANS = [
   { nom: "support-portail-ticket-320px", chemin: ticketDuPortail, session: "demandeur", largeur: 320 },
   { nom: "support-portail-mes-tickets-320px", chemin: "/mes-tickets", session: "demandeur", largeur: 320 },
   { nom: "support-portail-mon-materiel-320px", chemin: "/mon-materiel", session: "demandeur", largeur: 320 },
+  // Cloture de l'audit #166 : authentification, confirmations prouvees, demande de poste, A propos et vues mobiles (320 px)
+  { nom: "auth-connexion-320px", chemin: "/", sansSession: true, largeur: 320 },
+  { nom: "auth-connexion-oubli", chemin: "/", sansSession: true, simuler: simulerOubliMotDePasse, preparer: oubliMotDePasse },
+  { nom: "auth-connexion-sso-erreur", chemin: "/?sso_erreur=mfa", sansSession: true, simuler: simulerSsoActif },
+  { nom: "auth-reinitialisation-sans-jeton", chemin: "/reinitialisation", sansSession: true },
+  { nom: "auth-reinitialisation-formulaire", chemin: "/reinitialisation?token=jetonfictif00000000000000000000", sansSession: true },
+  { nom: "auth-reinitialisation-320px", chemin: "/reinitialisation?token=jetonfictif00000000000000000000", sansSession: true, largeur: 320 },
+  { nom: "auth-sso-retour-erreur", chemin: "/sso", sansSession: true },
+  { nom: "auth-mot-de-passe-provisoire", chemin: "/", simuler: simulerMotDePasseProvisoire },
+  { nom: "auth-mot-de-passe-provisoire-320px", chemin: "/", largeur: 320, simuler: simulerMotDePasseProvisoire },
+  { nom: "confirmations-a-valider-rempli", chemin: "/a-valider", simuler: simulerAValider },
+  { nom: "confirmations-a-valider-320px", chemin: "/a-valider", largeur: 320, simuler: simulerAValider },
+  { nom: "confirmations-carte", chemin: `/confirmations/${ID_CONFIRMATION_SIMULEE}`, simuler: simulerCarteConfirmation, preparer: deplierDetailsConfirmation },
+  { nom: "confirmations-carte-320px", chemin: `/confirmations/${ID_CONFIRMATION_SIMULEE}`, largeur: 320, simuler: simulerCarteConfirmation, preparer: carteConfirmationVisible },
+  { nom: "confirmations-introuvable", chemin: "/confirmations/00000000000000000000000000000000" },
+  { nom: "personnes-demande-poste", chemin: "/utilisateurs", simuler: simulerDemandePoste, preparer: fenetreDemandePoste },
+  { nom: "personnes-demande-poste-320px", chemin: "/utilisateurs", largeur: 320, simuler: simulerDemandePoste, preparer: fenetreDemandePoste },
+  { nom: "a-propos-maj", chemin: "/a-propos", simuler: simulerAProposMaj },
+  { nom: "a-propos-320px", chemin: "/a-propos", largeur: 320, simuler: simulerAProposMaj },
+  { nom: "charte-notification", chemin: "/", simuler: simulerNotification, preparer: notificationVisible },
+  { nom: "tableau-de-bord-320px", chemin: "/", largeur: 320 },
+  { nom: "personnes-entites-320px", chemin: "/entites", largeur: 320 },
+  { nom: "parc-renouvellements-320px", chemin: "/renouvellements", largeur: 320 },
+  { nom: "parc-renouveler-320px", chemin: "/renouveler", largeur: 320 },
+  { nom: "cycle-chartes-320px", chemin: "/chartes", largeur: 320 },
+  { nom: "pilotage-rgpd-320px", chemin: "/rgpd", largeur: 320 },
+  { nom: "pilotage-import-320px", chemin: "/import", largeur: 320 },
+  { nom: "pilotage-parametrage-integrations-320px", chemin: "/parametres?onglet=integrations", largeur: 320 },
+  { nom: "pilotage-parametrage-postes-320px", chemin: "/parametres?onglet=postes", largeur: 320 },
+  { nom: "pilotage-stockage-320px", chemin: "/stockage", largeur: 320 },
+  { nom: "pilotage-sauvegarde-320px", chemin: "/sauvegarde", largeur: 320 },
 ];

@@ -82,3 +82,110 @@ export async function simulerRetraits(page) {
   await page.route(/\/api\/revues\/retraits$/, (route) =>
     (route.request().method() === "GET" ? json(route, RETRAITS) : route.continue()));
 }
+
+// Ecran de connexion : oubli de mot de passe disponible, ou bouton Microsoft 365 actif avec compte local de secours.
+export async function simulerOubliMotDePasse(page) {
+  await page.route(/\/api\/auth\/reset\/config$/, (route) => json(route, { disponible: true }));
+}
+
+export async function simulerSsoActif(page) {
+  await page.route(/\/api\/auth\/sso\/config$/, (route) => json(route, { actif: true, mode_local: "autorise" }));
+}
+
+// Changement de mot de passe impose au premier acces (sans modifier le compte admin de la pile).
+export async function simulerMotDePasseProvisoire(page) {
+  await page.route(/\/api\/auth\/me$/, (route) => json(route, {
+    username: "compte.provisoire",
+    role: "informatique",
+    must_change_password: true,
+    portee: { globale: true, vide: false },
+  }));
+}
+
+export const ID_CONFIRMATION_SIMULEE = "f1c70000000000000000000000000001";
+
+// Liste "A valider" remplie : une demande ordinaire et une demande proche de l'expiration (<= 60 s), plus l'entree du menu.
+export async function simulerAValider(page) {
+  await page.route(/\/api\/confirmations\/compteur$/, (route) =>
+    json(route, { en_attente: 2, delegations_actives: 1 }));
+  await page.route(/\/api\/confirmations$/, (route) => {
+    const maintenant = Date.now();
+    return json(route, [
+      {
+        id: ID_CONFIRMATION_SIMULEE,
+        numero: "CF-0001",
+        operation: "users.creer",
+        libelle: "Création d'un salarié",
+        entite: "Filiale fictive",
+        propose_par: "Assistant fictif",
+        cree_le: new Date(maintenant - 60_000).toISOString(),
+        expire_le: new Date(maintenant + 240_000).toISOString(),
+      },
+      {
+        id: "f1c70000000000000000000000000002",
+        numero: "CF-0002",
+        operation: "users.completer",
+        libelle: "Compléter une fiche salarié",
+        entite: "Siège fictif",
+        propose_par: "Assistant fictif",
+        cree_le: new Date(maintenant - 260_000).toISOString(),
+        expire_le: new Date(maintenant + 45_000).toISOString(),
+      },
+    ]);
+  });
+}
+
+// Carte de confirmation en attente (modification avec champ change, valeur ignoree et champ inchange replie).
+export async function simulerCarteConfirmation(page) {
+  await page.route(/\/api\/confirmations\/compteur$/, (route) =>
+    json(route, { en_attente: 1, delegations_actives: 1 }));
+  await page.route(new RegExp(`/api/confirmations/${ID_CONFIRMATION_SIMULEE}$`), (route) => {
+    const maintenant = Date.now();
+    return json(route, {
+      id: ID_CONFIRMATION_SIMULEE,
+      numero: "CF-0001",
+      operation: "users.lier",
+      libelle: "Lier une fiche salarié existante et compléter les champs vides",
+      statut: "en_attente",
+      entite: "Filiale fictive",
+      propose_par: "Assistant fictif",
+      cree_le: new Date(maintenant - 45_000).toISOString(),
+      expire_le: new Date(maintenant + 255_000).toISOString(),
+      empreinte: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      empreinte_courte: "0123-4567",
+      recapitulatif: [
+        { champ: "id_externe", libelle: "Identifiant externe", avant: null, valeur: "ext-fictif-01" },
+        { champ: "service", libelle: "Service", avant: null, valeur: "Exploitation" },
+        { champ: "email", libelle: "E-mail", avant: "camille.fictif@exemple.test", valeur: "camille.fictif@exemple.test", ignoree: true, propose: "autre.fictif@exemple.test" },
+        { champ: "nom", libelle: "Nom", avant: "Fictif", valeur: "Fictif" },
+      ],
+    });
+  });
+}
+
+// Fenetre "Demander un nouveau poste" avec demandes existantes (en attente et acceptee).
+export async function simulerDemandePoste(page) {
+  await page.route(/\/api\/postes\/demandes\/miennes$/, (route) => json(route, [
+    { id: 901, libelle_propose: "Opérateur fictif", statut: "en_attente", cree_le: "2026-11-28T09:00:00", commentaire: null, a_signaler: false },
+    { id: 902, libelle_propose: "Magasinier fictif", statut: "acceptee", code_poste: "MAGASINIER-FICTIF", traite_le: "2026-11-29T10:00:00", commentaire: "Ajouté au référentiel", a_signaler: false },
+  ]));
+}
+
+// Page A propos avec verification des mises a jour active (bandeau de mise a jour disponible).
+export async function simulerAProposMaj(page) {
+  await page.route(/\/api\/apropos\/mise-a-jour/, (route) => json(route, {
+    verification_active: true,
+    disponible: true,
+    derniere_version: "0.99.0",
+    date_publication: "2026-12-01",
+    url_release: "https://exemple.invalid/v0.99.0",
+  }));
+}
+
+// Notification visible (bandeau d'avis de demande de poste traitee) pour auditer le composant Notifications.
+export async function simulerNotification(page) {
+  await page.route(/\/api\/postes\/demandes\/miennes$/, (route) => json(route, [
+    { id: 903, libelle_propose: "Technicien fictif", statut: "acceptee", a_signaler: true, message: "Votre demande de poste « Technicien fictif » a été acceptée." },
+  ]));
+  await page.route(/\/api\/postes\/demandes\/vues$/, (route) => json(route, { ok: true }));
+}

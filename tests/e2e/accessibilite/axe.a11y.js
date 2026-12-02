@@ -13,8 +13,8 @@
 // Audit d'accessibilite automatique (axe-core, regles WCAG 2.2 niveaux A et AA) des ecrans principaux, en theme clair
 // puis sombre. Lancer par : tests/e2e/run_e2e.sh --accessibilite
 //
-// Le test echoue seulement sur les impacts listes dans KIKAN_A11Y_BLOQUANT (ex. "critical" ou "critical,serious") ; par
-// defaut "aucun" : l'audit rapporte sans bloquer tant que des violations critiques restent a corriger (voir README).
+// Le test echoue sur les impacts listes dans KIKAN_A11Y_BLOQUANT : par defaut "critical,serious" (#166). Passer
+// KIKAN_A11Y_BLOQUANT=aucun pour obtenir le rapport sans bloquer lors d'une exploration locale.
 // Garde-fou : axe-core s'execute dans la page et ne doit rien envoyer hors de la pile de test (ni telemetrie ni CDN).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -28,9 +28,10 @@ const dossier = dossierRapport(process.env.KIKAN_E2E_SORTIE || "sortie");
 const bloquants = impactsBloquants(process.env.KIKAN_A11Y_BLOQUANT);
 const avecCaptures = process.env.KIKAN_A11Y_CAPTURES === "1";
 
-function impactsBloquants(valeur = "aucun") {
-  if (["", "aucun"].includes(valeur.trim())) return [];
-  const liste = valeur.split(",").map((v) => v.trim()).filter(Boolean);
+function impactsBloquants(valeur) {
+  const brut = (valeur ?? "").trim() || "critical,serious";
+  if (brut === "aucun") return [];
+  const liste = brut.split(",").map((v) => v.trim()).filter(Boolean);
   const inconnus = liste.filter((v) => !IMPACTS.includes(v));
   if (inconnus.length) throw new Error(`KIKAN_A11Y_BLOQUANT : impact inconnu ${inconnus.join(", ")} (attendu : ${IMPACTS.join(", ")} ou aucun)`);
   return liste;

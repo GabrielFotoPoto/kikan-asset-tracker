@@ -86,39 +86,39 @@ export default function Login({ onLogin, icone }) {
   };
 
   return (
-    <div className="login-wrap">
+    <main className="login-wrap" id="contenu">
       <div className="card login">
-        <img src={icone} alt="" style={{ width: 64, height: 64, objectFit: "contain", alignSelf: "flex-start" }} />
+        <img className="login-icone" src={icone} alt="" />
         <h1 className="login-titre">Kikan</h1>
-        <p className="muted" style={{ marginTop: 0 }}>Suivi des actifs - connexion</p>
+        <p className="muted sans-marge-haut">Suivi des actifs - connexion</p>
         <MessageErreur>{err}</MessageErreur>
 
         {sso.actif && (
-          <button type="button" onClick={() => { window.location.href = "/api/auth/sso/login"; }} style={{ width: "100%", marginBottom: 10 }}>
+          <button type="button" className="login-sso" onClick={() => { window.location.href = "/api/auth/sso/login"; }}>
             Se connecter avec Microsoft 365
           </button>
         )}
 
         {oubli ? (
-          <form onSubmit={demander} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <p className="muted" style={{ margin: "4px 0" }}>Saisissez votre identifiant ou votre adresse e-mail : un lien de réinitialisation vous sera envoyé.</p>
-            {info && <p className="ok-msg">{info}</p>}
+          <form className="login-form" onSubmit={demander}>
+            <p className="muted login-note">Saisissez votre identifiant ou votre adresse e-mail : un lien de réinitialisation vous sera envoyé.</p>
+            {info && <p className="ok-msg" role="status">{info}</p>}
             <label>Identifiant ou e-mail
-              <input value={ident} onChange={(e) => setIdent(e.target.value)} autoFocus required />
+              <input value={ident} autoComplete="username" onChange={(e) => setIdent(e.target.value)} autoFocus required />
             </label>
             <button type="submit" disabled={busy || !!info}>{busy ? "Envoi..." : "Envoyer le lien"}</button>
             <button type="button" className="lien" onClick={() => { setOubli(false); setErr(null); setInfo(null); }}>Retour à la connexion</button>
           </form>
         ) : showLocal ? (
-          <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {sso.actif && <p className="muted" style={{ margin: "4px 0" }}>Compte de secours (mot de passe)</p>}
+          <form className="login-form" onSubmit={submit}>
+            {sso.actif && <p className="muted login-note">Compte de secours (mot de passe)</p>}
             <label>Identifiant
               <input value={username} autoComplete="username" onChange={(e) => setUsername(e.target.value)} autoFocus={!sso.actif} required />
             </label>
             <label>Mot de passe
               <input ref={champMotDePasse} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </label>
-            <button type="submit" disabled={busy} className={sso.actif ? "ghost" : ""} style={{ marginTop: 6 }}>
+            <button type="submit" disabled={busy} className={sso.actif ? "ghost login-envoi" : "login-envoi"}>
               {busy ? "Connexion..." : "Se connecter"}
             </button>
             {resetDispo && (
@@ -126,11 +126,11 @@ export default function Login({ onLogin, icone }) {
             )}
           </form>
         ) : (
-          <p className="muted" style={{ textAlign: "center" }}>
+          <p className="muted login-secours">
             <button type="button" className="lien" onClick={() => setShowLocal(true)}>Connexion de secours (mot de passe)</button>
           </p>
         )}
       </div>
-    </div>
+    </main>
   );
 }

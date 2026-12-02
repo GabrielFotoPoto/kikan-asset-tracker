@@ -70,7 +70,7 @@ export default function NavPrincipale({ role }) {
         const id = "nav-" + s.id;
         return (
           <div key={s.id} className="k-section">
-            <button type="button" className="k-section-titre" aria-expanded={ouverte(s)} aria-controls={id} onClick={() => basculer(s)}>
+            <button type="button" className="k-section-titre" aria-expanded={ouverte(s)} aria-controls={ouverte(s) ? id : undefined} onClick={() => basculer(s)}>
               <span>{s.label}</span>
               <span aria-hidden="true" className="k-chevron">{"▾"}</span>
             </button>

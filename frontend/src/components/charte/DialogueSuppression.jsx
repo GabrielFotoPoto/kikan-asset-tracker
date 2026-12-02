@@ -30,7 +30,7 @@ export function useDialogueSuppression() {
     title: `Supprimer ${quoi} ?`,
     message: consequence,
     details: elements.length ? (
-      <ul className="confirm-list" aria-label="Éléments supprimés">
+      <ul className="confirm-list" tabIndex={0} aria-label="Éléments supprimés">
         {elements.map((el) => <li key={el.cle}><span>{el.libelle}</span>{el.detail && <span className="k-id">{el.detail}</span>}</li>)}
       </ul>
     ) : null,

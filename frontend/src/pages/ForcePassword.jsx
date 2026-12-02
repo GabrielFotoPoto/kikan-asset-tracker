@@ -46,27 +46,27 @@ export default function ForcePassword({ user, onDone, onLogout }) {
   };
 
   return (
-    <div className="login-wrap">
+    <main className="login-wrap" id="contenu">
       <form className="card login" onSubmit={submit}>
         <h1 className="login-titre">Kikan</h1>
-        <p style={{ marginTop: 0 }}>
+        <p className="sans-marge-haut">
           Bonjour <b>{user.username}</b>. Votre mot de passe est provisoire : choisissez-en un nouveau pour continuer.
         </p>
         <MessageErreur>{err}</MessageErreur>
         <label>Mot de passe provisoire
-          <input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoFocus required />
+          <input type="password" value={oldPw} autoComplete="current-password" onChange={(e) => setOldPw(e.target.value)} autoFocus required />
         </label>
         <label>Nouveau mot de passe (12 caractères minimum)
-          <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required />
+          <input type="password" value={newPw} autoComplete="new-password" onChange={(e) => setNewPw(e.target.value)} minLength={12} required />
         </label>
         <label>Confirmation
-          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={12} required />
+          <input type="password" value={confirm} autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} minLength={12} required />
         </label>
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row login-actions">
           <button type="submit" disabled={busy}>{busy ? "Enregistrement..." : "Enregistrer et continuer"}</button>
           <button type="button" className="ghost" onClick={onLogout}>Se déconnecter</button>
         </div>
       </form>
-    </div>
+    </main>
   );
 }

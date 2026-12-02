@@ -116,7 +116,7 @@ export default function Rgpd() {
         </>
       ),
       details: (
-        <ul className="confirm-list" aria-label="Salariés purgés">
+        <ul className="confirm-list" tabIndex={0} aria-label="Salariés purgés">
           {preview.candidats.map((c) => (
             <li key={c.id}><strong>{c.prenom} {c.nom}</strong><span className="muted">Sorti le {c.date_sortie}</span></li>
           ))}

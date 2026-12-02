@@ -44,7 +44,15 @@ contexte de chaque test en échec).
 | `07-droits.spec.js` | compte RH : pas de Paramétrage dans l'interface, `403` sur les postes, les jetons et les comptes, création de jeton refusée |
 | `08-confirmation.spec.js` | confirmation prouvée (lot 0c-2) : un assistant fictif prépare une création de salarié ; validation sur la carte (double clic = une écriture, reçu, contenu effacé), refus signalé, expiration (horloge avancée, état annoncé en `role="status"`), carte de modification (avant / après, champs inchangés repliés), clic refusé par le serveur (`409`, message `role="alert"`), valeurs isolées (`<bdi>`, `unicode-bidi: isolate`), liste « A valider » sans donnée du salarié et lien *Ouvrir* au nom contextuel, autre compte -> même page 404, jeton assistant dans Paramétrage (souple impossible, *Ecrire les tickets* décochée et grisée, création impossible sans droit utilisable, outil -> assistant), journal *Confirme par* |
 | `09-besoins-rh.spec.js` | compte RH limite a une entite : depuis la fiche d'arrivee, ajout de deux besoins, correction de la quantite, annulation en deux temps ; besoin pris en charge par l'informatique non corrigeable ; besoin d'une autre entite invisible et `404` en ecriture, changement de suivi `403`, reponses sans les champs de l'informatique |
+| `10-charte.spec.js` | socle de la charte « Clarté » : palette `Ctrl+K` (`combobox` / `listbox`, flèches, `Entrée`, `Échap`, filtrée selon le rôle), sélecteur de thème, feuille de mot de passe (`Échap` rend le focus, `Ctrl+Entrée` valide), raccourcis d'une lettre désactivables, navigation clavier dans une liste et panneau de détail |
 | `11-modification-salarie-rh.spec.js` | compte RH limite a une entite : liste sans e-mail ni acronyme, feuille de modification remplie depuis la fiche complete, enregistrement qui conserve e-mail et acronyme ; pendant la lecture de la fiche, etat de chargement annonce et aucun envoi possible ; lecture abandonnee puis remplacee : la reponse perimee est ignoree ; un echec de lecture referme la feuille |
+| `11-personnes.spec.js` | domaine Personnes : ajout/modification de salarié, inspecteur clavier, minimisation rôle `lecture`, sous-modale *Demander un nouveau poste*, suppression en lot, vue cartes à `320 px`, entités, accès applicatifs et revue des accès |
+| `12-cycle-de-vie.spec.js` | domaine Cycle de vie : remises, sorties, constat de non-restitution, parcours d'arrivée, dépôt de charte, absence de style en ligne et de défilement horizontal à `320 px` |
+| `13-lecture-accueil-sorties.spec.js` | rôle `lecture` : tableau de bord et sorties minimisés sans date de sortie |
+| `14-lecture-routes.spec.js` | rôle `lecture` : besoins, rapports, revue des accès, statistiques et parcours de départ minimisés |
+| `15-support.spec.js` | domaine Support et portail : création et fiche ticket, confirmation d'annulation, note interne, pièce jointe, portail salarié, cloisonnement des rôles, absence de style en ligne et vue `320 px` |
+| `16-pilotage.spec.js` | domaine Pilotage et administration : comptes, statistiques Parc/Tickets, journal d'audit, cloisonnement des rôles, absence de style en ligne et vue `320 px` |
+| `17-accessibilite-clavier.spec.js` | accessibilité transversale (#166) : lien d'évitement *Aller au contenu*, titres d'onglets distincts et repères `<main>` sur les écrans connectés et hors session, menu mobile (`390 px`, fermeture par `Échap` et retour du focus), sous-modale imbriquée `DemandePoste` (`Échap` et retour du focus), régions défilables accessibles au clavier à `320 px` |
 
 Une seule connexion par l'interface (`lib/session.setup.js`) ; son cookie sert aux autres parcours. Les tests de connexion et
 de droits ouvrent un navigateur vierge. Les données créées portent un suffixe propre au passage, des adresses en `@exemple.test`
@@ -53,16 +61,17 @@ et disparaissent avec la pile.
 ## Audit d'accessibilité (axe-core)
 
 ```bash
-bash tests/e2e/run_e2e.sh --accessibilite                          # 49 écrans x 2 thèmes, rapport seul
+bash tests/e2e/run_e2e.sh --accessibilite                          # 128 écrans x 2 thèmes = 256 audits (bloquant sur critical et serious)
 KIKAN_A11Y_CAPTURES=1 bash tests/e2e/run_e2e.sh --accessibilite    # avec une capture pleine page par écran et par thème
-KIKAN_A11Y_BLOQUANT=critical bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets   # échoue sur les violations critiques
+KIKAN_A11Y_BLOQUANT=aucun bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets  # rapport seul sans échec sur violation
 ```
 
 Le script charge le **jeu de démonstration fictif** puis `accessibilite/axe.a11y.js` ouvre chaque écran de
-`accessibilite/ecrans.js` (connexion, tableau de bord, listes, fiche d'un ticket, les 14 onglets du Paramétrage, comptes,
-journal...) en thème **clair** puis **sombre** (thème du système, sans choix enregistré) et lance
-[axe-core](https://github.com/dequelabs/axe-core) avec les règles **WCAG 2.2 niveaux A et AA** (`wcag2a`, `wcag2aa`,
-`wcag21a`, `wcag21aa`, `wcag22aa`).
+`accessibilite/ecrans.js` (connexion, réinitialisation, retour SSO, mot de passe provisoire, tableau de bord, listes,
+inspecteurs, feuilles `<dialog>`, fiche d'un ticket, portail salarié, les 14 onglets du Paramétrage, comptes, confirmations
+prouvées, `À propos`, vues mobiles `390 px` et `320 px`) en thème **clair** puis **sombre** (thème du système, sans choix
+enregistré) et lance [axe-core](https://github.com/dequelabs/axe-core) avec les règles **WCAG 2.2 niveaux A et AA**
+(`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`).
 
 Résultats dans `tests/e2e/sortie/accessibilite/` (jamais versionné, effacé au passage suivant) :
 
@@ -73,38 +82,41 @@ Résultats dans `tests/e2e/sortie/accessibilite/` (jamais versionné, effacé au
 | `ecrans/<écran>-<thème>.json` | détail : règle, critères WCAG, cinq éléments en exemple (sélecteur, extrait HTML tronqué, correction attendue) |
 | `captures/` | avec `KIKAN_A11Y_CAPTURES=1` seulement |
 
-Écrans à état particulier également audités : **portail salarié** (`/mes-tickets`, `/mon-materiel`, avec une session de
-salarié créée sur le jeu fictif par `lib/session-demandeur.setup.js`, mot de passe aléatoire jetable), **Renouveler**, **A valider**,
-**parcours d'arrivée**, **fenêtre de confirmation** ouverte (aperçu d'une suppression en lot, jamais confirmée), **390 px**
-avec le menu mobile ouvert (application et portail), **320 px** (Matériel) et **thème choisi** dans le menu, contraire à
-celui du système (`themeChoisi`). Champs d'un écran : voir l'en-tête de `accessibilite/ecrans.js`.
+Écrans à état particulier également audités : **authentification hors coque** (oubli de mot de passe, erreur SSO,
+réinitialisation avec et sans jeton, retour `/sso`, changement de mot de passe provisoire), **portail salarié**
+(`/mes-tickets`, `/mes-tickets/{id}`, `/mon-materiel`, avec une session de salarié créée sur le jeu fictif par
+`lib/session-demandeur.setup.js`, mot de passe aléatoire jetable), **Renouveler**, **À valider** (vide et rempli),
+**carte de confirmation** (changements, valeurs ignorées et détails dépliés), **parcours d'arrivée et de départ**,
+**signature d'une remise**, **fenêtre de confirmation** ouverte (aperçu d'une suppression en lot, jamais confirmée),
+**sous-modale Demander un nouveau poste**, **notification toast**, **390 px** avec le menu mobile ouvert (application et
+portail), **320 px** sur l'ensemble des domaines et **thème choisi** dans le menu, contraire à celui du système
+(`themeChoisi`). Inventaire complet et déclaration d'accessibilité : [docs/ACCESSIBILITE.md](../../docs/ACCESSIBILITE.md).
 
 Tableaux à champs par ligne, remplis pour que chaque champ soit audité (#268) : **accès d'un salarié**, **comptes en
 modification** (avec la liaison Microsoft 365 ouverte), **revue des accès en cours**, **retraits à confirmer** et
-**aperçus d'import et d'export GLPI**. Les trois derniers n'existent pas dans le jeu de démonstration : leurs lectures
-sont remplacées par des réponses simulées fictives (`accessibilite/simulations.js`, champ `simuler` d'un écran, posé
-avant le chargement de la page) ; rien n'est écrit en base. En complément, `frontend/src/champsNommes.test.js` vérifie
-dans le code que tout champ de saisie a un nom accessible, lignes de tableaux vides comprises.
+**aperçus d'import et d'export GLPI**. Les états absents du jeu de démonstration reçoivent des réponses simulées fictives
+(`accessibilite/simulations.js`, champ `simuler` d'un écran, posé avant le chargement de la page) ; rien n'est écrit en
+base. En complément, `frontend/src/champsNommes.test.js` et `frontend/src/accessibiliteStatique.test.js` vérifient dans le
+code que tout champ de saisie a un nom accessible, qu'aucun `<th>` n'est vide, qu'aucun style en ligne `style=` n'existe et
+que toute zone défilable en lecture seule est accessible au clavier.
 
 Le rapport consolidé est écrit par le projet de clôture `accessibilite-rapport` (`accessibilite/consolider.teardown.js`),
 une fois tous les écrans audités, quel que soit le nombre de workers.
 
-**Bloquant ou non** : `KIKAN_A11Y_BLOQUANT` liste les impacts qui font échouer le test (`critical`, `serious`, `moderate`,
-`minor`, séparés par des virgules) ; défaut `aucun` en local. Dans la CI, l'audit tourne après les parcours avec
-`KIKAN_A11Y_BLOQUANT=critical` : les violations critiques (`label`, `select-name`) ont été ramenées à zéro par les gains
-rapides de #166 et ne doivent pas revenir. Les violations graves (`target-size` notamment) restent rapportées sans bloquer
-pour l'instant ; passer à `critical,serious` quand elles seront corrigées. L'étape échoue aussi si l'audit ne peut pas
-tourner. Le résumé s'affiche dans la
-page du job et le dossier est joint en artefact (`rapport-accessibilite`, 14 jours ; données fictives uniquement).
+**Bloquant par défaut** : `KIKAN_A11Y_BLOQUANT` liste les impacts qui font échouer le test (`critical`, `serious`,
+`moderate`, `minor`, séparés par des virgules, ou `aucun` pour un rapport seul) ; il vaut **`critical,serious` par défaut**
+en local comme dans la CI (`.github/workflows/ci.yml`), afin d'interdire toute régression critique ou grave (#166). L'étape
+échoue aussi si l'audit ne peut pas tourner. Le résumé s'affiche dans la page du job et le dossier est joint en artefact
+(`rapport-accessibilite`, 14 jours ; données fictives uniquement).
 
 **Aucun appel extérieur** : axe-core est injecté dans la page et analyse le DOM sur place ; son seul accès réseau possible
 est la relecture des feuilles de style déjà chargées par la page (même origine). Le test le vérifie : il échoue si une
 requête part vers une autre origine que la pile de test. Pas de télémétrie, pas de compte ni de service en ligne.
 
-**Ce qu'un audit automatique ne voit pas** (environ un tiers des critères seulement est testable ainsi) : navigation au
-clavier et ordre du focus, pertinence des libellés et des messages d'erreur, sens des titres, fenêtres de confirmation,
-écrans à état particulier non audités (signature en cours, parcours de départ). Ils se vérifient à la main ;
-la grille de relecture du code est dans le skill de projet `.claude/skills/grille-interface-web/`.
+**Ce qu'un audit automatique ne voit pas** (environ un tiers des critères seulement est testable ainsi) : essais réels avec
+lecteurs d'écran (NVDA, JAWS, VoiceOver, Orca), pertinence métier fine des libellés et messages d'erreur, audit humain des
+106 critères RGAA 4.1.2 et accessibilité des documents PDF/XLSX exportés. Voir le détail dans
+[docs/ACCESSIBILITE.md](../../docs/ACCESSIBILITE.md) et la grille dans `.claude/skills/grille-interface-web/`.
 
 ## Mettre à jour Playwright
 

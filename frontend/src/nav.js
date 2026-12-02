@@ -109,3 +109,13 @@ export function titreDocument(pathname) {
   const libelle = special ? special[1] : fil(pathname).at(-1)?.label;
   return libelle ? `${libelle} - Kikan` : "Kikan";
 }
+
+export function titreEcran(pathname, user) {
+  if (!user) {
+    if (pathname === "/sso") return "Connexion Microsoft 365 - Kikan";
+    if (pathname === "/reinitialisation") return "Réinitialisation du mot de passe - Kikan";
+    return "Connexion - Kikan";
+  }
+  if (user.mustChange) return "Changement de mot de passe - Kikan";
+  return titreDocument(pathname);
+}
