@@ -57,7 +57,7 @@ CHAMPS = {
                         ("retention_tickets_clos_mois", "Tickets clos (mois)"),
                         ("retention_violations_mois", "Violations de données (mois)"),
                         ("retention_stats_tickets_mois", "Statistiques des tickets (mois)"),
-                        ("retention_audit_mois", "Journal d'audit (mois, 0 = illimitée)")),
+                        ("retention_audit_mois", "Journal d'audit (mois)")),
 }
 ACTION_CLIC = {g: f"api_{g}" for g in GENRES}
 CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois", "retention_violations_mois",
@@ -66,8 +66,18 @@ CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois
 # durees des tickets et purge.AUDIT_RETENTION_KEY, verrouillees au clic dans cet ordre (test_revues_rgpd_actions_taches).
 CLES_CONSERVATION = tuple(sorted(("retention_apres_sortie_mois", "purge_delai_grace_jours", "retention_tickets_clos_mois",
                                   "retention_violations_mois", "retention_stats_tickets_mois", "retention_audit_mois")))
+AUDIT_RETENTION_MIN = 6
+AUDIT_RETENTION_MAX = 120
 BAISSE_A_L_ECRAN = ("Une baisse de durée de conservation se fait à l'écran RGPD (elle rend des données purgeables plus tôt) : "
                     "l'API ne fait qu'allonger")
+AUDIT_ILLIMITE_A_L_ECRAN = (
+    "L'API ne peut jamais régler la rétention du journal d'audit sur illimitée (0) : "
+    f"indiquez une durée bornée entre {AUDIT_RETENTION_MIN} et {AUDIT_RETENTION_MAX} mois, ou utilisez l'écran RGPD"
+)
+AUDIT_BORNES_API = (
+    f"La rétention du journal d'audit par l'API doit être comprise entre {AUDIT_RETENTION_MIN} "
+    f"et {AUDIT_RETENTION_MAX} mois (jamais illimitée)"
+)
 
 
 def titre_revue(jour: date) -> str:
@@ -76,15 +86,21 @@ def titre_revue(jour: date) -> str:
 
 
 def _duree(champ: str, valeur: int) -> float:
-    """Duree comparable : pour le journal d'audit, 0 veut dire illimitee (la plus longue)."""
+    """Duree comparable : pour le journal d'audit deja regle a 0 a l'ecran, 0 vaut illimitee (ne redescend pas par /v1)."""
     return float("inf") if champ == "retention_audit_mois" and valeur == 0 else valeur
 
 
 def conservation_demandee(actuelles: dict, demandees: dict) -> tuple[dict, list[str]]:
-    """Durees apres la demande et champs qui changent ; ValueError si une duree baisserait (a l'ecran seulement)."""
+    """Durees apres la demande et champs qui changent ; ValueError si audit=0/hors bornes ou si une duree baisserait."""
     inconnus = set(demandees) - set(CHAMPS_CONSERVATION)
     if inconnus:
         raise ValueError("Champ inconnu : " + ", ".join(sorted(inconnus)))
+    if "retention_audit_mois" in demandees:
+        val_audit = demandees["retention_audit_mois"]
+        if val_audit == 0:
+            raise ValueError(AUDIT_ILLIMITE_A_L_ECRAN)
+        if val_audit < AUDIT_RETENTION_MIN or val_audit > AUDIT_RETENTION_MAX:
+            raise ValueError(AUDIT_BORNES_API)
     nouvelles = {**actuelles, **demandees}
     if any(_duree(c, nouvelles[c]) < _duree(c, actuelles[c]) for c in CHAMPS_CONSERVATION):
         raise ValueError(BAISSE_A_L_ECRAN)

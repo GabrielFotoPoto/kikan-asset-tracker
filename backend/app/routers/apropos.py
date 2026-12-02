@@ -162,8 +162,7 @@ def reset_update_cache() -> None:
         _maj_cache.update(ts=0.0, version_locale=None, data=None)
 
 
-@router.get("/mise-a-jour", dependencies=[Depends(require_roles("informatique"))])
-def verifier_mise_a_jour(forcer: bool = Query(False)):
+def _base_mise_a_jour() -> tuple[str, bool, dict]:
     ver = os.environ.get("KIKAN_VERSION", "dev").lstrip("v") or "dev"
     dev = ver == "dev"
     active = os.environ.get("KIKAN_UPDATE_CHECK", "true").strip().lower() not in ("0", "false", "no", "off")
@@ -177,6 +176,38 @@ def verifier_mise_a_jour(forcer: bool = Query(False)):
         "url_release": f"{DEPOT}/releases",
         "erreur": None,
     }
+    return ver, active, base
+
+
+def lire_mise_a_jour_cache() -> dict:
+    """Lecture du cache seul pour /v1 : aucun appel reseau sortant. Si le cache est vide ou perime, etat='inconnu'."""
+    ver, active, base = _base_mise_a_jour()
+    if not active:
+        return {**base, "etat": "desactive"}
+
+    now = time.time()
+    with _maj_lock:
+        cached = _maj_cache["data"]
+        age = now - _maj_cache["ts"]
+        same_ver = _maj_cache["version_locale"] == ver
+        if cached is not None and same_ver:
+            ttl = ERROR_TTL_SEC if cached.get("erreur") else CACHE_TTL_SEC
+            if age < ttl:
+                if cached.get("erreur"):
+                    etat = "erreur"
+                elif cached.get("disponible"):
+                    etat = "disponible"
+                elif cached.get("developpement"):
+                    etat = "inconnu"
+                else:
+                    etat = "a_jour"
+                return {**cached, "etat": etat}
+    return {**base, "etat": "inconnu"}
+
+
+@router.get("/mise-a-jour", dependencies=[Depends(require_roles("informatique"))])
+def verifier_mise_a_jour(forcer: bool = Query(False)):
+    ver, active, base = _base_mise_a_jour()
     if not active:
         return base
 

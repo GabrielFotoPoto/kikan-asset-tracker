@@ -154,7 +154,18 @@ def preparer_volume(entite_id):
             )
             for i in range(VOL_COMPTES)
         ]
-        session.add_all(comptes)
+        demandeurs = [
+            Account(
+                username=f"test_{MARQUEUR.lower()}_dem_{i:02d}",
+                hashed_password="x",
+                role=Role.demandeur,
+                actif=True,
+                portee_globale=False,
+                email=f"dem{i:02d}@{DOMAINE}",
+            )
+            for i in range(5)
+        ]
+        session.add_all(comptes + demandeurs)
         session.flush()
         session.add_all([AccountScope(account_id=c.id, entite_id=entite_id) for c in comptes[::2]])
 
@@ -227,7 +238,10 @@ def main():
         preparer_volume(entite_id)
 
         with Session(engine) as session:
-            attendus_comptes = session.exec(select(Account.id).order_by(Account.id.asc())).all()
+            attendus_comptes = session.exec(
+                select(Account.id).where(Account.role != Role.demandeur).order_by(Account.id.asc())
+            ).all()
+            nb_comptes_ui = int(session.exec(select(func.count(Account.id))).one())
             attendus_jetons = session.exec(select(ApiToken.id).order_by(ApiToken.id.desc())).all()
             nb_comptes = len(attendus_comptes)
             nb_jetons = len(attendus_jetons)
@@ -341,11 +355,12 @@ def main():
                  tot_j == nb_jetons and len(page_j) == 25 and len(sql_j) <= 3
                  and any("LIMIT" in q and "OFFSET" in q for q in sql_j))
 
-        # 4. Compatibilite des ecrans (listes completes par defaut).
+        # 4. Compatibilite des ecrans (listes completes par defaut, y compris les comptes demandeurs).
         st_ui_c, ui_c, _ = appel("GET", "/auth/accounts", cookie=admin)
         st_ui_j, ui_j, _ = appel("GET", "/integrations/tokens", cookie=admin)
-        verifier("ecran /auth/accounts : liste complete conservee",
-                 st_ui_c == 200 and len(ui_c) == nb_comptes)
+        verifier("ecran /auth/accounts : liste complete conservee (demandeurs inclus, exclus de /v1)",
+                 st_ui_c == 200 and len(ui_c) == nb_comptes_ui and nb_comptes_ui >= nb_comptes + 5
+                 and all(c["role"] != "demandeur" for c in tous_comptes))
         verifier("ecran /integrations/tokens : liste complete conservee",
                  st_ui_j == 200 and len(ui_j) == nb_jetons)
 

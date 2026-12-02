@@ -89,9 +89,12 @@ CHAMPS_ENTITE = ("id", "code", "nom", "code_parent", "actif")
 
 
 def compte(vue: dict) -> dict:
-    """Compte minimise : de quoi savoir qui a quel role et quelle portee, sans designer la personne."""
+    """Compte minimise hors portail demandeur : de quoi savoir qui a quel role et quelle portee, sans designer la personne."""
+    role = getattr(vue["role"], "value", vue["role"])
+    if role not in ROLES_DESACTIVABLES:
+        raise ValueError("Compte du portail demandeur jamais expose par /v1")
     sortie = {c: vue[c] for c in CHAMPS_COMPTE}
-    sortie["role"] = getattr(sortie["role"], "value", sortie["role"])
+    sortie["role"] = role
     return sortie
 
 

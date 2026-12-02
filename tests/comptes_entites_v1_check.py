@@ -34,7 +34,7 @@ from sqlmodel import Session, select
 
 from app.comptes_entites_regles import CHAMPS_COMPTE, CHAMPS_ENTITE, CHAMPS_JETON, DROITS
 from app.db import engine
-from app.models import Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog, Entite
+from app.models import Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog, Entite, Role, User
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 MARQUEUR = "ZZ1E" + secrets.token_hex(3).upper()
@@ -53,7 +53,7 @@ def verifier(libelle, condition):
     print(("PASS " if condition else "FAIL ") + libelle)
 
 
-def appel(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=None):
+def appel_detail(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=None):
     headers = {"Content-Type": "application/json"}
     if cookie:
         headers.update({"Cookie": "kikan_session=" + cookie, "X-Kikan-Request": "1"})
@@ -69,9 +69,15 @@ def appel(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=No
         reponse = erreur
     with reponse:
         contenu = reponse.read()
+        entetes = {k.lower(): v for k, v in reponse.headers.items()}
         if reponse.headers.get_content_type() == "application/json":
             contenu = json.loads(contenu)
-        return reponse.status, contenu
+        return reponse.status, contenu, entetes
+
+
+def appel(methode, chemin, corps=None, *, cookie=None, jeton=None, delegation=None):
+    statut, contenu, _ = appel_detail(methode, chemin, corps, cookie=cookie, jeton=jeton, delegation=delegation)
+    return statut, contenu
 
 
 def connexion(nom, mot_de_passe):
@@ -136,8 +142,17 @@ def donnees():
         entite_a = Entite(code=MARQUEUR + "A", nom=MARQUEUR + " A")
         entite_b = Entite(code=MARQUEUR + "B", nom=MARQUEUR + " B")
         session.add_all([entite_a, entite_b])
+        session.flush()
+        salarie = User(nom=MARQUEUR + "Dem", prenom="PrenomDem", matricule=MARQUEUR + "DM", entite_id=entite_a.id,
+                       email="dem." + MARQUEUR.lower() + "@" + DOMAINE)
+        session.add(salarie)
+        session.flush()
+        dem = Account(username="test_" + MARQUEUR.lower() + "_demandeur", hashed_password="x", role=Role.demandeur,
+                      actif=True, nom_affiche="PrenomDem " + MARQUEUR + "Dem",
+                      email="dem." + MARQUEUR.lower() + "@" + DOMAINE, portee_globale=False, user_id=salarie.id)
+        session.add(dem)
         session.commit()
-        return {"a": entite_a.id, "b": entite_b.id}
+        return {"a": entite_a.id, "b": entite_b.id, "demandeur": dem.id}
 
 
 def nettoyage():
@@ -150,6 +165,7 @@ def nettoyage():
             delete(ApiToken).where(ApiToken.id.in_(tokens)),
             delete(AccountScope).where(AccountScope.account_id.in_(comptes)),
             delete(Account).where(Account.id.in_(comptes)),
+            delete(User).where(User.matricule == MARQUEUR + "DM"),
         ):
             session.execute(requete)
         session.commit()
@@ -315,6 +331,26 @@ def verifier_ecran_jetons(cookies):
         verifier(f"ecran Integrations, role {role} : liste des jetons refusee (recu {statut})", statut == 403)
 
 
+def verifier_exclusion_demandeurs(ids, admin, profil):
+    """Decision DPO (#339) : aucun compte demandeur dans GET /v1/comptes ni dans X-Total-Count ; ecran Comptes inchange."""
+    with Session(engine) as session:
+        nb_hors_dem = int(session.exec(select(func.count(Account.id)).where(Account.role != Role.demandeur)).one())
+    statut, comptes, entetes = appel_detail("GET", "/v1/comptes?limit=1000", **profil)
+    texte = json.dumps(comptes)
+    verifier("comptes /v1 : aucun compte demandeur dans la liste ni dans X-Total-Count",
+             statut == 200 and entetes.get("x-total-count") == str(nb_hors_dem)
+             and all(c["id"] != ids["demandeur"] and c["role"] != "demandeur" for c in comptes)
+             and "PrenomDem" not in texte and "dem." + MARQUEUR.lower() not in texte)
+    for filtre in (f"?q={MARQUEUR}Dem", "?role=demandeur", f"?q=test_{MARQUEUR.lower()}_demandeur"):
+        st_f, liste_f, ent_f = appel_detail("GET", "/v1/comptes" + filtre, **profil)
+        verifier(f"comptes /v1{filtre} : demandeur toujours absent et total inchange",
+                 st_f == 200 and ent_f.get("x-total-count") == str(nb_hors_dem)
+                 and all(c["id"] != ids["demandeur"] and c["role"] != "demandeur" for c in liste_f))
+    statut_ui, comptes_ui = appel("GET", "/auth/accounts", cookie=admin)
+    verifier("ecran Comptes non affecte : compte demandeur toujours visible",
+             statut_ui == 200 and any(c["id"] == ids["demandeur"] and c["role"] == "demandeur" for c in comptes_ui))
+
+
 def main():
     try:
         debut = dernier_audit()
@@ -338,6 +374,7 @@ def main():
         verifier_matrice(ids, profils)
         verifier_portee_limitee(ids, profils_limites)
         verifier_minimisation(profils["informatique"], [outil, sans_droit, assistant, outil_limite, limite])
+        verifier_exclusion_demandeurs(ids, admin, profils["informatique"])
         verifier_creation(ids, cookies["informatique"], profils["informatique"])
         verifier_concurrence(cookies["informatique"], profils["informatique"])
         verifier_refus(profils["informatique"])

@@ -44,7 +44,7 @@ SECRET_TEST = secrets.token_urlsafe(24)
 PRENOM = "Prenomfictif"
 DOMAINE = MARQUEUR.lower() + ".exemple.test"
 REGLAGES = (revue_periode.CLE_REGLAGE, revue_periode.CLE_ALLONGEMENT, revue_periode.CLE_ALLONGEMENT_APPLICATION,
-            purge.RETENTION_KEY)
+            purge.RETENTION_KEY, purge.AUDIT_RETENTION_KEY)
 EXCLUES = [("POST", "/v1/rgpd/purge"), ("POST", "/v1/rgpd/purge-audit"), ("POST", "/v1/rgpd/purge-tickets"),
            ("POST", "/v1/rgpd/purge-stats-tickets"), ("POST", "/v1/rgpd/quarantaine/supprimer"),
            ("POST", "/v1/rgpd/quarantaine/restaurer"), ("POST", "/v1/rgpd/ged/confirmer"),
@@ -336,6 +336,35 @@ def verifier_audit(debut):
              and MARQUEUR + "M" not in texte and "note libre" not in texte)
 
 
+def verifier_retention_audit_bornee(admin, cookie_it, profil_it):
+    """Decision DPO (#331) : /v1 refuse toujours 0/illimite (422) et accepte les durees bornees ; l'ecran reste inchange."""
+    statut_ui, _ = appel("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0}, cookie=admin)
+    verifier("ecran RGPD : retention_audit_mois=0 toujours acceptee (200)",
+             statut_ui == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "0")
+    statut_0a, rep_0a = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": 0}, **profil_it)
+    verifier("API /v1 : retention_audit_mois=0 refusee (422) meme quand actuelle=0",
+             statut_0a == 422 and "illimit" in json.dumps(rep_0a, ensure_ascii=False))
+    statut_ui12, _ = appel("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12}, cookie=admin)
+    verifier("ecran RGPD : retention_audit_mois=12 enregistree (200)",
+             statut_ui12 == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "12")
+    statut_0b, rep_0b = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": 0}, **profil_it)
+    verifier("API /v1 : retention_audit_mois=0 refusee (422) quand actuelle=12",
+             statut_0b == 422 and "illimit" in json.dumps(rep_0b, ensure_ascii=False)
+             and reglage(purge.AUDIT_RETENTION_KEY) == "12")
+    for invalide in (5, 121):
+        statut_inv, _ = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": invalide}, **profil_it)
+        verifier(f"API /v1 : retention_audit_mois={invalide} hors bornes refusee (422)", statut_inv == 422)
+    statut_sim, sim = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": 24}, **profil_it)
+    verifier("API /v1 : duree bornee valide (12 -> 24) acceptee en simulation",
+             statut_sim == 200 and sim.get("confirmation", {}).get("statut") == "en_attente")
+    statut_clic, _, _ = valider(cookie_it, sim["confirmation"]["id"])
+    verifier("API /v1 : duree bornee valide (24) ecrite au clic",
+             statut_clic == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "24")
+    statut_ui0, _ = appel("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0}, cookie=admin)
+    verifier("ecran RGPD non affecte : retour a 0 (illimitee) accepte (200)",
+             statut_ui0 == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "0")
+
+
 def main():
     anciens = {}
     try:
@@ -359,6 +388,7 @@ def main():
             verifier_clics(ids, cookies["informatique"], profils["informatique"], simulations, debut, periode)
             verifier_concurrence_revue(ids, cookies["informatique"], profils["informatique"])
         verifier_refus(ids, admin, profils["informatique"])
+        verifier_retention_audit_bornee(admin, cookies["informatique"], profils["informatique"])
         verifier_audit(debut)
     finally:
         nettoyage(anciens)

@@ -3349,7 +3349,7 @@
                 "type": "null"
               }
             ],
-            "description": "0 = illimitee (la plus longue)",
+            "description": "Duree bornee en mois (6 a 120) ; 0 (illimitee) est toujours refuse par l'API (422)",
             "title": "Retention Audit Mois"
           },
           "retention_stats_tickets_mois": {
@@ -6987,6 +6987,17 @@
             ],
             "title": "Erreur"
           },
+          "etat": {
+            "enum": [
+              "inconnu",
+              "a_jour",
+              "disponible",
+              "erreur",
+              "desactive"
+            ],
+            "title": "Etat",
+            "type": "string"
+          },
           "url_release": {
             "title": "Url Release",
             "type": "string"
@@ -7001,6 +7012,7 @@
           }
         },
         "required": [
+          "etat",
           "verification_active",
           "version_actuelle",
           "developpement",
@@ -13848,7 +13860,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.31.0"
+    "version": "1.32.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -14829,7 +14841,7 @@
     },
     "/v1/apropos/mise-a-jour": {
       "get": {
-        "description": "Informatique. Reponse en cache comme a l'ecran (6 h, 5 min apres une erreur) ; pas de verification forcee par l'API. Aucune mise a jour n'est lancee.",
+        "description": "Informatique. Lecture du cache seul : aucune requete sortante n'est declenchee par l'API. Si le cache est vide ou perime, renvoie etat='inconnu' sans appel reseau ; si la verification est desactivee, renvoie etat='desactive'. Aucune mise a jour n'est lancee.",
         "operationId": "mise_a_jour_v1_v1_apropos_mise_a_jour_get",
         "parameters": [
           {
@@ -14929,7 +14941,7 @@
             }
           }
         },
-        "summary": "Savoir si une nouvelle version de Kikan est publiee (portee globale)",
+        "summary": "Lire l'etat en cache de la verification de mise a jour (portee globale)",
         "tags": [
           "api-v1"
         ],
@@ -17339,7 +17351,7 @@
     },
     "/v1/comptes": {
       "get": {
-        "description": "Informatique. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par id croissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou modifier un compte reste a l'ecran.",
+        "description": "Informatique. Comptes informatique, rh et lecture uniquement : les comptes du portail demandeur sont exclus de la liste et de X-Total-Count. Identifiant technique, role, actif et portee ; ni identifiant de connexion, nom, e-mail, MFA, mot de passe ni derniere connexion. Pagine en SQL par id croissant (limit 1 a 1000, defaut 200 ; offset ; total dans l'en-tete X-Total-Count). Creer ou modifier un compte reste a l'ecran.",
         "operationId": "comptes_v1_v1_comptes_get",
         "parameters": [
           {
@@ -17475,7 +17487,7 @@
             }
           }
         },
-        "summary": "Lister les comptes, minimises et pagines (portee globale)",
+        "summary": "Lister les comptes hors portail demandeur, minimises et pagines (portee globale)",
         "tags": [
           "api-v1"
         ],
@@ -17484,7 +17496,7 @@
     },
     "/v1/comptes/{account_id}/desactiver": {
       "post": {
-        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Jamais son propre compte, jamais le dernier compte informatique actif ni le dernier compte de secours (409), pas un compte du portail (422). Sessions revoquees et delegations terminees. La reactivation reste a l'ecran Comptes.",
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Jamais son propre compte, jamais le dernier compte informatique actif ni le dernier compte de secours (409), pas un compte du portail (404 neutre). Sessions revoquees et delegations terminees. La reactivation reste a l'ecran Comptes.",
         "operationId": "desactiver_compte_v1_v1_comptes__account_id__desactiver_post",
         "parameters": [
           {
@@ -17586,7 +17598,7 @@
                 }
               }
             },
-            "description": "Compte du portail"
+            "description": "Parametre invalide"
           },
           "429": {
             "content": {
@@ -30888,7 +30900,7 @@
         "x-kikan-droit": "rgpd_lecture"
       },
       "put": {
-        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait des donnees purgeables plus tot et se fait a l'ecran RGPD (422). Aucune purge par l'API.",
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait des donnees purgeables plus tot et se fait a l'ecran RGPD (422). La retention du journal d'audit (retention_audit_mois) ne peut jamais etre reglee sur 0 (illimitee) par l'API (422) : seules des durees bornees (6 a 120 mois) sont acceptees. Aucune purge par l'API.",
         "operationId": "allonger_conservation_v1_v1_rgpd_retention_put",
         "parameters": [
           {
@@ -30969,7 +30981,7 @@
                 }
               }
             },
-            "description": "Baisse d'une duree ou valeur hors bornes"
+            "description": "Baisse d'une duree, journal d'audit illimite (0) ou valeur hors bornes"
           },
           "429": {
             "content": {

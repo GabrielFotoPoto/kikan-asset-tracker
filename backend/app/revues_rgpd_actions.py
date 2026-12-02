@@ -176,10 +176,11 @@ def _appliquer_conservation(session: Session, nouvelles: dict) -> tuple[dict, di
 
 
 def _executer_conservation(session, contenu, account, acteur, etat_attendu) -> dict:
-    actuelles, nouvelles, _ = _situation_conservation(session, {c: contenu[c] for c in regles.CHAMPS_CONSERVATION})
+    modifies = [c for c in (contenu.get("champs_modifies") or "").split(", ") if c]
+    actuelles, nouvelles, _ = _situation_conservation(session, {c: contenu[c] for c in modifies})
     if empreinte_etat(actuelles) != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
-    avant, apres = _appliquer_conservation(session, nouvelles)
+    avant, apres = _appliquer_conservation(session, {"mois": nouvelles["mois"], **{c: nouvelles[c] for c in modifies}})
     _tracer(session, acteur, "rgpd_retention", target=None, detail=rgpd_ui.detail_retention(avant, apres),
             confirme_par=account.username)
     return {"resultat": MODIFIE, "id": 0, "etat": etat_attendu}
@@ -196,7 +197,7 @@ def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) ->
     elif genre == regles.RGPD_CONSERVATION:
         actuelles, nouvelles, champs = _situation_conservation(session, item)
         if champs:
-            _appliquer_conservation(session, nouvelles)   # controle seulement (memes regles que l'ecran) : la route annule
+            _appliquer_conservation(session, {"mois": nouvelles["mois"], **{c: nouvelles[c] for c in champs}})
         contenu = {"champs_modifies": ", ".join(champs) or None, **nouvelles}
         etat, resultat = empreinte_etat(actuelles), (MODIFIE if champs else INCHANGE)
     else:
