@@ -202,8 +202,8 @@ button:hover { opacity: 0.92; }
 .login-actions { margin-top: 10px; }
 .login-secours { text-align: center; }
 .lien-petit { font-size: 0.9em; }
-.sans-marge-haut { margin-top: 0; }
-.sans-marge-bas { margin-bottom: 0; }
+.main .sans-marge-haut, .sans-marge-haut { margin-top: 0; }
+.main .sans-marge-bas, .sans-marge-bas { margin-bottom: 0; } /* .main h3 { margin } l'emporte sinon sur la classe seule */
 .note-petite { font-size: 12px; }
 
 
