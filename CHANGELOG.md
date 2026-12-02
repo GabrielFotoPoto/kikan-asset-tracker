@@ -5,6 +5,36 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.10.0] - 2026-12-02
+
+**Version 0.10.0 « API d'intégration `/v1`, durcissement et journal d'audit chaîné » : première version finale depuis la `0.9.4`.** Elle est **identique, octet pour octet côté application, à la `0.10.0-rc.4`** (étiquette `v0.10.0-rc.4`, commit `af42a05`) : seul ce `CHANGELOG.md` change. L'utilisateur a validé la `0.10.0-rc.4` sur sa propre installation (« tout fonctionne »). Les sections `0.10.0-rc.1` à `0.10.0-rc.4` ci-dessous restent le détail de chaque étape.
+
+### Ce que la 0.10.0 apporte depuis la 0.9.4
+- **API d'intégration `/v1` complète (contrat `1.33.0`)** : lectures, actions avec confirmation prouvée, jetons de deux natures (local ou externe) liés à des adresses IP, durée de vie de 365 jours au plus, pagination, contrat OpenAPI contrôlé (`oasdiff`) et guide pour assistant LLM (`docs/api/guide-llm-v1.md`).
+- **Durcissements** : proxy de confiance explicite (`KIKAN_TRUSTED_PROXIES`), ordre canonique des verrous (8 rangs, `SECURITY.md`), limiteur de connexion partagé entre processus, plafonds de taille de corps de requête et garde contre les archives ZIP piégées, protection SSRF facultative des connecteurs, CORS fermé en production, erreurs de stockage neutres.
+- **Journal d'audit chaîné (HMAC-SHA-256) et export SIEM facultatif** (désactivé par défaut).
+- **Accessibilité** : déclaration RGAA honnête (« non conforme » tant qu'un audit manuel complet n'a pas eu lieu), 256 audits axe-core à 0 violation, captures d'écran de la documentation automatisées.
+- **Méthode et conformité** : méthode de développement outillée (`AGENTS.md`, `docs/METHODE-DEV.md`, passe mécanique de revue), registre RGPD des traitements (T-06).
+
+### À savoir avant la mise à jour depuis la 0.9.x
+- **Sauvegarde obligatoire** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)) : un retour à la `0.9.x` passe par la restauration de cette sauvegarde.
+- **Migrations `0031` à `0040`**, automatiques au démarrage de l'API, toutes réversibles. La migration `0037` **raccourcit à 365 jours** l'échéance des jetons d'API plus longs.
+- **`KIKAN_PUBLIC_URL`** : à renseigner (liens des e-mails, SSO, redirection HTTP vers HTTPS). **`KIKAN_TRUSTED_PROXIES`** : seulement si un autre reverse proxy se trouve devant Kikan.
+- **Variables facultatives nouvelles** (valeurs par défaut sûres, voir `.env.example`) : `KIKAN_MAX_BODY_MB`, `KIKAN_LOGIN_*`, `KIKAN_CONNECTEURS_RESEAU_PRIVE`, `KIKAN_SIEM_*`, `KIKAN_AUDIT_HMAC_KEY`.
+- **`KIKAN_ENV`** : certaines installations tournent encore en `development` (par exemple après une copie de l'ancien `.env`) ; la passer à `production`.
+- Les images publiées avec l'étiquette `latest` pointent désormais sur la `0.10.0` (comportement par défaut de `KIKAN_VERSION`).
+
+**Procédure de mise à jour** : sauvegarde, `KIKAN_VERSION=0.10.0` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build` (ou `scripts/update.sh 0.10.0` sous Linux). Pour une installation construite depuis les sources : `docker compose up -d --build`. Vérifier ensuite `/health` (version `0.10.0`) et le journal de l'API (migrations jusqu'à `0040` sans erreur).
+
+**Vérifié** : suite complète sur pile jetable pour chacune des PR de la série (dernier relevé de la `0.10.0-rc.4` : `7281` PASS, `0` FAIL), intégration continue de `main` verte au moment de l'étiquette de la `0.10.0-rc.4`, validation de la `0.10.0-rc.4` par l'utilisateur sur sa propre installation. Cette PR de publication ne change que `CHANGELOG.md` : aucune suite locale relancée pour elle.
+
+**Non vérifié en conditions réelles** : un vrai assistant (LLM) branché sur l'API ; l'export SIEM contre un vrai serveur ; les connecteurs réels (GLPI, SMTP, SharePoint, DocuWare, SMB) ; les lecteurs d'écran réels et l'audit manuel RGAA complet (accessibilité **non conforme** tant qu'il n'a pas eu lieu) ; la charge réelle de production ; Firefox et Safari ; le comportement derrière un reverse proxy tiers.
+
+**Limites connues** :
+- `GET /v1/apropos/mise-a-jour` lit le cache seul : état `inconnu` tant que l'écran *À propos* n'a pas alimenté le cache.
+- Sur `GET /v1/audit`, une valeur de la forme `xxx:dem-<id>` ne serait pas masquée (aucun code n'écrit ce format aujourd'hui).
+- Accessibilité non conforme au RGAA complet ; export SIEM jamais essayé contre un vrai serveur.
+
 ## [0.10.0-rc.4] - 2026-12-02
 
 **Pré-version 0.10.0-rc.4 « pseudonymes demandeurs masqués sur `/v1/audit` » : à essayer en préproduction avant la 0.10.0 (version finale non publiée).** Elle suit la `0.10.0-rc.3` (validée en préproduction par l'utilisateur) et ne contient qu'une PR fusionnée depuis son étiquette (`git log v0.10.0-rc.3..main`) :
