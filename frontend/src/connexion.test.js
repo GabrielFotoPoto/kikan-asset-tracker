@@ -70,12 +70,27 @@ test("endSession attend la fin de POST /api/auth/logout avec en-tete anti-CSRF e
   }
 });
 
-test("endSession ne leve pas d'erreur si le reseau echoue", async () => {
+test("endSession efface l'indicateur local et ne leve pas d'erreur si le reseau echoue", async () => {
+  const store = new Map();
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const prevFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  });
   globalThis.fetch = () => Promise.reject(new Error("reseau indisponible"));
   try {
+    setSession(true);
     await assert.doesNotReject(() => endSession());
+    assert.equal(hasSession(), false);
   } finally {
+    if (prevStorageDesc) Object.defineProperty(globalThis, "localStorage", prevStorageDesc);
+    else delete globalThis.localStorage;
     globalThis.fetch = prevFetch;
   }
 });

@@ -156,7 +156,7 @@ export default function App() {
     return <Login onLogin={setUser} icone={icone} />;
   }
   if (user.mustChange) {
-    return <ForcePassword user={user} onDone={() => setUser({ ...user, mustChange: false })} onLogout={logout} />;
+    return <ForcePassword user={user} onDone={() => setUser({ ...user, mustChange: false })} onLogout={logout} deconnexion={deconnexion} />;
   }
 
   if (user.role === "demandeur") {
@@ -174,7 +174,7 @@ export default function App() {
             </nav>
             <div className="k-compte">
               <div className="qui">{user.username}</div>
-              <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion}>Se déconnecter</button>
+              <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
               <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
             </div>
           </BarreLaterale>
@@ -222,7 +222,7 @@ export default function App() {
               {LIBELLE_ROLE[user.role] || user.role}
               {user.role !== "informatique" && portee && !portee.vide && (portee.globale ? ", toute l'organisation" : ", périmètre limité")}
             </div>
-            <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion}>Se déconnecter</button>
+            <button type="button" className="k-btn k-btn-secondaire" onClick={logout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
             <NavLink className="k-compte-lien" to="/a-propos">À propos</NavLink>
           </div>
         </BarreLaterale>

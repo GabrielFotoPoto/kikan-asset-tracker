@@ -22,7 +22,7 @@ import { api, errorText, setSession } from "../api.js";
 import { MessageErreur } from "../components/State.jsx";
 
 // Ecran affiche seul tant que le mot de passe est provisoire : rien d'autre n'est accessible avant.
-export default function ForcePassword({ user, onDone, onLogout }) {
+export default function ForcePassword({ user, onDone, onLogout, deconnexion = false }) {
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -31,6 +31,7 @@ export default function ForcePassword({ user, onDone, onLogout }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (deconnexion) return;
     setErr(null);
     if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont différents."); return; }
     setBusy(true);
@@ -63,8 +64,8 @@ export default function ForcePassword({ user, onDone, onLogout }) {
           <input type="password" value={confirm} autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} minLength={12} required />
         </label>
         <div className="row login-actions">
-          <button type="submit" disabled={busy}>{busy ? "Enregistrement..." : "Enregistrer et continuer"}</button>
-          <button type="button" className="ghost" onClick={onLogout}>Se déconnecter</button>
+          <button type="submit" disabled={busy || deconnexion}>{busy ? "Enregistrement..." : "Enregistrer et continuer"}</button>
+          <button type="button" className="ghost" onClick={onLogout} disabled={deconnexion} aria-busy={deconnexion || undefined}>Se déconnecter</button>
         </div>
       </form>
     </main>
