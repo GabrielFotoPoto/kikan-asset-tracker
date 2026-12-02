@@ -353,27 +353,27 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 .carte-kikan .champ-change td { background: var(--warn-bg); }
 .carte-kikan .valeur-recap { unicode-bidi: isolate; white-space: normal; overflow-wrap: anywhere; }
 .carte-kikan .non-renseigne { color: var(--muted); font-style: italic; }
-.carte-kikan-titre-ignorees { margin-top: 10px; margin-bottom: 4px; font-weight: 600; }
-.carte-kikan-details { margin-top: 10px; }
+.carte-kikan-titre-ignorees { margin: 12px 0 4px; }
+.carte-kikan-details { margin-top: 8px; }
 .carte-kikan-technique { margin-top: 6px; font-size: 12px; }
-.carte-kikan-technique-texte { margin: 4px 0 0; }
+.carte-kikan-technique-texte { margin: 6px 0; }
 .code-coupe { word-break: break-all; }
-.carte-kikan-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0; }
+.carte-kikan-dl { display: grid; grid-template-columns: minmax(120px, 160px) 1fr; gap: 4px 12px; font-size: 13px; margin: 0; }
 .carte-kikan-dl dd { margin: 0; }
-.carte-kikan-case { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-.carte-kikan-case input { width: auto; margin-top: 3px; }
-.carte-kikan-actions { margin-top: 14px; align-items: center; }
+.carte-kikan-case { display: flex; flex-direction: row; gap: 6px; align-items: flex-start; margin-top: 8px; }
+.carte-kikan-case input { width: auto; }
+.carte-kikan-actions { margin-top: 12px; align-items: center; }
 .compte-rebours { font-variant-numeric: tabular-nums; font-weight: 600; }
 .compte-rebours.alerte { color: var(--danger); }
 .carte-kikan-pied { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); margin-top: 12px; }
 .page-introuvable { text-align: center; padding: 48px 16px; }
 .page-introuvable .code { font-size: 48px; font-weight: 700; color: var(--muted); margin: 0; }
-.apropos-titre { display: flex; align-items: center; gap: 10px; }
+.apropos-titre { display: flex; align-items: center; gap: 12px; }
 .apropos-icone { border-radius: 8px; }
 .apropos-maj { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.apropos-maj-aide { font-size: 13px; margin: 4px 0; }
+.apropos-maj-aide { margin-bottom: 6px; }
 .apropos-action { margin-left: 8px; }
-.apropos-python { font-size: 13px; margin-bottom: 0; }
+.apropos-python { margin-top: 10px; }
 
 /* ============================================================================================================
    Charte « Clarté » : coque et composants partagés (src/components/charte/). Préfixe k- : ces classes ne se

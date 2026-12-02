@@ -241,7 +241,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 ![Inspecteur d'un compte](docs/captures/pilotage-comptes-inspecteur.png)
 ![Statistiques en thème sombre](docs/captures/pilotage-statistiques-sombre.png)
 
-- **Accessibilité** (audit automatisé axe-core WCAG 2.2 AA sur 129 écrans et états en thèmes clair et sombre, `0` violation ; déclaration RGAA honnête et limites non vérifiées dans [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md)) : lien d'évitement, titre d'onglet propre à chaque écran, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés, repères `<main>` partout, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`), régions défilables accessibles au clavier et fenêtres natives `<dialog>` sans aucun style en ligne. Aucune dépendance ajoutée pour l'interface.
+- **Accessibilité** (audit automatisé axe-core WCAG 2.2 AA sur 128 écrans et états en thèmes clair et sombre, `0` violation ; déclaration RGAA honnête et limites non vérifiées dans [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md)) : lien d'évitement, titre d'onglet propre à chaque écran, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés, repères `<main>` partout, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`), régions défilables accessibles au clavier et fenêtres natives `<dialog>` sans aucun style en ligne. Aucune dépendance ajoutée pour l'interface.
 
 ## Rôles
 
