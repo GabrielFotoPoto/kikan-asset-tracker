@@ -745,7 +745,7 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
 - **Sécurité et exploitation, en continu** : révocation des sessions (E4, **fait**), intégration continue, Dependabot et images
   publiées (E5, **fait**), sauvegarde et restauration (E7, **fait**), intégrité des données (E9, **fait**), durcissement du journal et de la
   purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2 ; la chaîne de certification embarquée et la procédure de remplacement sont **faites**), journal d'audit chaîné (E3),
-  tests unitaires et d'interface (E6 ; les suites d'intégration dans une pile séparée sont **faites**, les premiers tests unitaires du backend avec pytest aussi, ainsi que le socle des tests navigateur Playwright et une première tranche de captures générées), accessibilité (E8 ; le thème sombre est **fait**).
+  tests unitaires et d'interface (E6 ; les suites d'intégration dans une pile séparée sont **faites**, les premiers tests unitaires du backend avec pytest aussi, ainsi que les tests navigateur Playwright et la génération automatisée des captures, 108 sur 110), accessibilité (E8 ; le thème sombre est **fait**).
 - **Parcours guidés** (SPEC §6.3bis) : parcours de départ guidé (lot 1, **fait**), matériel non restitué et clôture de départ sans matériel (lot 1bis, **fait**).
 - **v0.9 - gestion de tickets native et portail salarié** (milestone `v0.9 - Tickets`, détail dans [docs/TICKETS.md](docs/TICKETS.md)) : socle tickets natif IT (G1, `#175`, **fait**), événements et escalade en incident de sécurité (G2, `#176`, **fait**), gestion transversale des pièces jointes et stockage dédié (G3, `#177`, **fait**), portail salarié `demandeur` et comptes locaux (G4a, `#178`, **fait**), extension SSO Entra ID pour les salariés (G4b, `#181`, **fait**), statistiques et KPI (G6, `#180`, **fait**), API d'intégration tickets et passerelle e-mail documentée (G7, `#182`, **fait**), connecteur Active Directory local LDAPS (G5, `#179`, **fait**). Chaque lot livre sa propre purge RGPD.
 
@@ -763,7 +763,7 @@ examine puis reprend ou écarte (par exemple l'issue n° 70).
   (`requirements-dev.txt` n'entre jamais dans l'image de production) ; `tests/run_all.sh` les rejoue dans un conteneur jetable tiré de l'image de
   l'API de test (`bash tests/run_all.sh pytest_backend` pour eux seuls). Les **tests navigateur** (Playwright, parcours principaux : connexion, parc,
   salariés et Postes, tickets, jetons d'intégration, scellement, droits) tournent sur une pile jetable à part : `bash tests/e2e/run_e2e.sh` ;
-  `bash tests/e2e/run_e2e.sh --captures` régénère à la demande une partie des captures de `docs/captures` sur le jeu de démonstration fictif,
+  `bash tests/e2e/run_e2e.sh --captures` régénère à la demande 108 des 110 captures de `docs/captures` sur le jeu de démonstration fictif (seules 2 vues externes restent manuelles),
   à relire avant toute copie (mode d'emploi : [tests/e2e/README.md](tests/e2e/README.md)). **GitHub Actions** les rejoue à chaque envoi et à chaque demande de fusion, avec l'audit des dépendances, la
   sauvegarde de bout en bout, la construction des images, **CodeQL**, la revue des dépendances et l'analyse de sécurité des workflows ; **Dependabot** propose les mises à jour chaque semaine.
 - **Versions et images Docker prêtes à l'emploi** : une étiquette `vX.Y.Z` publie quatre images sur le GitHub Container Registry

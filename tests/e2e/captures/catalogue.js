@@ -20,10 +20,15 @@
 //   sansSession  page vue avant connexion
 //   preparer async (page) => {...} : action avant la capture (ouvrir une fenetre, saisir une recherche...)
 //   session  "demandeur" : portail salarie (session creee par lib/session-demandeur.setup.js)
-// Les captures non listees ici (signature en cours, echange, GLPI, SharePoint, DocuWare, e-mails recus,
-// alerte de sauvegarde...) demandent un etat particulier : elles restent manuelles pour l'instant (voir tests/e2e/README.md).
+// Les deux seules captures qui restent manuelles sont produites hors de l'interface web : le rendu PNG du PDF d'echange
+// (echange-document) et l'interface Mailpit (emails-recapitulatif-recu) ; voir tests/e2e/README.md.
 import { simulerRevueEnCours } from "../accessibilite/simulations.js";
 import { apiGet, apiPost } from "../lib/session.js";
+import {
+  cheminEtSimulationBesoinsRh, simulerBackupAlerte, simulerEtatScellement, simulerGlpiCapture, simulerMailApercu,
+  simulerNotificationDemandePoste, simulerPostesDemandes, simulerPostesVides, simulerRevueAccesParametres,
+  simulerRevueEcheancesApps, simulerRhGlobal, simulerRhLimite, simulerSansPerimetre, simulerStockage,
+} from "./simulations.js";
 
 export async function ticketIncident(page) {
   const { items } = await apiGet(page.request, "/tickets?niveau_securite=incident");
@@ -184,6 +189,55 @@ async function ticketDuPortail(page) {
 async function compteOuvert(page) {
   await page.getByRole("table", { name: "Comptes" }).getByRole("row").nth(1).click();
   await page.getByRole("button", { name: "Modifier…", exact: true }).waitFor();
+}
+
+// Renouvellement / echange : premier salarie actif detenant du materiel.
+async function echangeSalarie(page) {
+  const actifs = (await apiGet(page.request, "/users")).filter((u) => u.statut === "actif");
+  for (const u of actifs) {
+    if ((await apiGet(page.request, `/lifecycle/holdings/${u.id}`)).length > 0) return `/renouveler?user=${u.id}`;
+  }
+  throw new Error("aucun salarie actif avec du materiel dans le jeu de demonstration");
+}
+
+async function preparerEchange(page) {
+  const recuperer = page.locator('section[aria-labelledby="titre-a-recuperer"] input[type="checkbox"]').first();
+  await recuperer.waitFor();
+  await recuperer.check();
+  await page.locator('select[aria-label^="Devenir :"]').first().selectOption("stock");
+  await page.locator('section[aria-labelledby="titre-a-remettre"] input[type="checkbox"]').first().check();
+  await page.getByLabel("Motif du renouvellement (facultatif)").fill("fin de garantie");
+}
+
+async function signerALaSouris(page) {
+  const zone = page.getByLabel("Zone de signature");
+  const cadre = await zone.boundingBox();
+  const x0 = cadre.x + cadre.width * 0.15;
+  const y0 = cadre.y + cadre.height * 0.6;
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  for (let i = 1; i <= 24; i += 1) {
+    await page.mouse.move(x0 + i * cadre.width * 0.028, y0 - Math.sin(i / 3) * cadre.height * 0.25);
+  }
+  await page.mouse.up();
+}
+
+// Simulation d'import CSV de postes : rien n'est ecrit en base (mode simulation uniquement).
+const CSV_POSTES_FICTIFS = "code;libelle;alias\n"
+  + "SOUDEUR;Soudeur;Soudeur TIG\n"
+  + "COMPTABLE;Comptable;Comptable general\n"
+  + "AGENT-DE-SILO;Agent de silo;Operateur silo\n"
+  + "chef equipe;Chef d'équipe;\n";
+
+async function importPostesSimule(page) {
+  const groupe = page.locator('.k-groupe:has(h3:text-is("Importer une liste de postes (CSV)"))');
+  await groupe.locator('input[type="file"]').setInputFiles({
+    name: "postes-fictifs.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(CSV_POSTES_FICTIFS, "utf8"),
+  });
+  await groupe.getByRole("button", { name: "Simuler" }).click();
+  await groupe.getByRole("table", { name: "Résultat ligne par ligne" }).waitFor();
 }
 
 export const CAPTURES = [
@@ -455,4 +509,294 @@ export const CAPTURES = [
   { nom: "pilotage-comptes-inspecteur", chemin: "/comptes", cadre: "contenu", preparer: compteOuvert },
   { nom: "pilotage-statistiques-sombre", chemin: "/statistiques", theme: "dark", hauteur: 1400 },
   { nom: "pilotage-journal-mobile", chemin: "/journal", largeur: 390, hauteur: 1100 },
+
+  // Issue #165 : automatisation des 29 captures restantes de la documentation
+  {
+    nom: "api-jetons",
+    chemin: "/parametres?onglet=integrations",
+    hauteur: 1600,
+    cadre: ".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))",
+    preparer: async (page) => {
+      const bloc = page.locator(".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))");
+      await bloc.getByLabel("Nom du jeton").fill("Inventaire GLPI");
+      await bloc.getByLabel("Exemple Nord").check();
+      await bloc.getByLabel("Exemple Ouest").check();
+    },
+  },
+  {
+    nom: "besoins-gammes",
+    chemin: "/parametres?onglet=categories-besoin",
+    cadre: ".k-groupe:has(h3:text-is(\"Gammes proposées aux RH\"))",
+    preparer: async (page) => {
+      const champs = page.locator('input[aria-label^="Gammes pour "]');
+      await champs.first().waitFor();
+      const nb = await champs.count();
+      for (let i = 0; i < nb; i += 1) {
+        const ch = champs.nth(i);
+        if (await ch.inputValue()) continue;
+        const label = await ch.getAttribute("aria-label");
+        if (/PC portable/i.test(label || "")) await ch.fill("Standard, Haut de gamme");
+        else if (/Apple/i.test(label || "")) await ch.fill("Normal, Pro, XL");
+      }
+    },
+  },
+  { nom: "besoins-rh", chemin: cheminEtSimulationBesoinsRh, cadre: "contenu", hauteur: 1100 },
+  {
+    nom: "besoins-saisie-rh",
+    simuler: simulerRhGlobal,
+    chemin: "/utilisateurs",
+    hauteur: 1200,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+      const feuille = page.getByRole("dialog", { name: "Ajouter un salarié" });
+      await feuille.waitFor();
+      await feuille.getByLabel("Nom", { exact: true }).fill("Martin");
+      await feuille.getByLabel("Prénom", { exact: true }).fill("Julie");
+      const besoins = feuille.locator("fieldset.k-groupe-cases");
+      const cases = besoins.locator('input[type="checkbox"]');
+      const n = await cases.count();
+      if (n >= 1) {
+        await cases.nth(0).check();
+        const s0 = besoins.locator("select").first();
+        if (await s0.count()) await s0.selectOption({ index: 1 });
+      }
+      if (n >= 4) {
+        await cases.nth(n - 1).check();
+        const s1 = besoins.locator("select").last();
+        if (await s1.count()) await s1.selectOption({ index: 1 });
+      }
+      await besoins.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+    },
+  },
+  { nom: "besoins-tableau-de-bord", chemin: "/", cadre: "ul.k-chiffres" },
+  { nom: "compte-sans-perimetre", simuler: simulerSansPerimetre, chemin: "/utilisateurs", hauteur: 900 },
+  {
+    nom: "comptes-perimetre-creation",
+    chemin: "/comptes",
+    hauteur: 1100,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Nouveau compte…" }).click();
+      const feuille = page.getByRole("dialog", { name: "Nouveau compte" });
+      await feuille.waitFor();
+      await feuille.getByLabel("Identifiant").fill("claire.bernard");
+      await feuille.getByLabel("Nom de la personne").fill("Claire Bernard");
+      await feuille.getByLabel("E-mail").fill("claire.bernard@exemple.test");
+      await feuille.getByLabel("Exemple Ouest").check();
+      await feuille.getByLabel("Exemple Services").check();
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    nom: "demande-poste",
+    simuler: simulerRhGlobal,
+    chemin: "/utilisateurs",
+    hauteur: 900,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+      const feuille = page.getByRole("dialog", { name: "Ajouter un salarié" });
+      await feuille.waitFor();
+      await feuille.getByRole("button", { name: "Demander un nouveau poste" }).click();
+      const fenetre = page.locator("dialog.confirm[open]");
+      await fenetre.waitFor();
+      await fenetre.getByLabel("Libellé proposé").fill("Chauffeur poids lourd");
+      await fenetre.getByLabel(/Motif/).fill("Nouveau site de stockage, recrutements prévus");
+      await page.waitForTimeout(300);
+    },
+  },
+  { nom: "echange-preparation", chemin: echangeSalarie, cadre: "contenu", hauteur: 1200, preparer: preparerEchange },
+  {
+    nom: "echange-signature",
+    chemin: echangeSalarie,
+    cadre: "contenu",
+    hauteur: 1150,
+    preparer: async (page) => {
+      await preparerEchange(page);
+      await page.getByRole("button", { name: "Continuer vers la signature" }).click();
+      await page.getByLabel("Zone de signature").waitFor();
+      await page.getByRole("checkbox", { name: /Je reconnais avoir reçu le matériel remis/ }).check();
+      await signerALaSouris(page);
+    },
+  },
+  {
+    nom: "emails-apercu",
+    simuler: simulerMailApercu,
+    chemin: "/parametres?onglet=mail",
+    hauteur: 1500,
+    cadre: ".k-groupe:has(h3:text-is(\"Aperçu des envois\"))",
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Voir ce qui serait envoyé" }).click();
+      await page.getByRole("heading", { name: "Aperçu des envois" }).waitFor();
+    },
+  },
+  {
+    nom: "glpi-reglages",
+    simuler: simulerGlpiCapture,
+    chemin: "/parametres?onglet=integrations",
+    hauteur: 1500,
+    cadre: ".k-groupe:has(h3:text-is(\"GLPI\"))",
+  },
+  {
+    nom: "glpi-import",
+    simuler: simulerGlpiCapture,
+    chemin: "/parametres?onglet=integrations",
+    largeur: 1760,
+    hauteur: 1900,
+    style: "main.main { max-width: none !important; }",
+    cadre: ".k-groupe:has(h3:text-is(\"Importer depuis GLPI\"))",
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Lire GLPI" }).click();
+      await page.getByRole("table", { name: "Matériel GLPI proposé à l'import" }).waitFor();
+    },
+  },
+  {
+    nom: "glpi-export",
+    simuler: simulerGlpiCapture,
+    chemin: "/parametres?onglet=integrations",
+    hauteur: 1400,
+    cadre: ".k-groupe:has(h3:text-is(\"Exporter vers GLPI\"))",
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Préparer l'export" }).click();
+      await page.getByRole("table", { name: "Salariés proposés à l'export vers GLPI" }).waitFor();
+    },
+  },
+  {
+    nom: "interface-confirmation",
+    chemin: "/utilisateurs",
+    hauteur: 900,
+    cadre: "dialog.confirm[open]",
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
+      const feuille = page.getByRole("dialog", { name: "Ajouter un salarié" });
+      await feuille.waitFor();
+      await feuille.getByLabel("Nom", { exact: true }).fill("Martin");
+      await feuille.getByLabel("Prénom", { exact: true }).fill("Camille");
+      await feuille.getByRole("button", { name: "Ajouter", exact: true }).click();
+      await page.getByRole("dialog", { name: "Un salarié du même nom existe déjà" }).waitFor();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    nom: "interface-notification-erreur",
+    chemin: "/materiel?asset=999999",
+    cadre: ".toast.err",
+    preparer: async (page) => {
+      await page.locator(".toast.err").waitFor();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    nom: "notification-demande-poste",
+    simuler: simulerNotificationDemandePoste,
+    chemin: "/",
+    hauteur: 900,
+    preparer: async (page) => {
+      await page.locator(".toast.info").waitFor();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    nom: "parametrage-etat-scellement",
+    simuler: simulerEtatScellement,
+    chemin: "/parametres?onglet=etat",
+    cadre: "contenu",
+    hauteur: 1100,
+  },
+  {
+    nom: "parametrage-postes-changement-code",
+    chemin: "/parametres?onglet=postes",
+    hauteur: 900,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: /^Changer le code du poste / }).first().click();
+      const feuille = page.getByRole("dialog", { name: /^Changer le code du poste / });
+      await feuille.waitFor();
+      await feuille.getByLabel("Nouveau code").fill("SILO");
+      await feuille.getByRole("button", { name: "Changer le code…" }).click();
+      await page.getByRole("alertdialog", { name: /^Changer le code du poste / }).waitFor();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    nom: "parametrage-postes-demandes",
+    simuler: simulerPostesDemandes,
+    chemin: "/parametres?onglet=postes",
+    largeur: 1760,
+    hauteur: 1000,
+    style: "main.main { max-width: none !important; }",
+    preparer: async (page) => {
+      await page.getByRole("table", { name: "Demandes d'ajout en attente" }).waitFor();
+      await page.getByRole("heading", { name: /^Demandes d'ajout/ }).scrollIntoViewIfNeeded();
+      await page.getByRole("button", { name: "Accepter la demande Chauffeur poids lourd" }).click();
+      const feuille = page.getByRole("dialog", { name: /Accepter la demande/ });
+      await feuille.waitFor();
+      await feuille.getByLabel("Alias (séparés par des virgules)").fill("Conducteur PL");
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    nom: "parametrage-postes-import",
+    chemin: "/parametres?onglet=postes",
+    hauteur: 1300,
+    cadre: ".k-groupe:has(h3:text-is(\"Importer une liste de postes (CSV)\"))",
+    preparer: importPostesSimule,
+  },
+  {
+    nom: "parametrage-postes-vide",
+    simuler: simulerPostesVides,
+    chemin: "/parametres?onglet=postes",
+    cadre: ".k-groupe:has(h3:text-is(\"Référentiel des postes\"))",
+  },
+  {
+    nom: "parametrage-revue-acces",
+    simuler: simulerRevueAccesParametres,
+    chemin: "/parametres?onglet=revue-acces",
+    cadre: "contenu",
+    hauteur: 1100,
+  },
+  {
+    nom: "parametrage-revue-acces-confirmation",
+    simuler: simulerRevueAccesParametres,
+    chemin: "/parametres?onglet=revue-acces",
+    hauteur: 1000,
+    preparer: async (page) => {
+      await page.getByRole("radio", { name: /^3 mois/ }).check();
+      await page.getByRole("button", { name: "Enregistrer…" }).click();
+      const fenetre = page.getByRole("dialog", { name: /Raccourcir la période de revue/ });
+      await fenetre.waitFor();
+      await fenetre.getByLabel(/Référence de la décision SMSI/).fill("PSSI v4, section 5.18");
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    nom: "revue-echeances-applications",
+    simuler: simulerRevueEcheancesApps,
+    chemin: "/revues",
+    onglet: "Revues",
+    cadre: "contenu",
+    hauteur: 1200,
+  },
+  { nom: "rh-perimetre-limite", simuler: simulerRhLimite, chemin: "/utilisateurs", hauteur: 1000 },
+  { nom: "sauvegarde-alerte", simuler: simulerBackupAlerte, chemin: "/", cadre: "contenu", hauteur: 1100 },
+  {
+    nom: "stockage-docuware",
+    simuler: simulerStockage("docuware"),
+    chemin: "/stockage",
+    cadre: "contenu",
+    hauteur: 1200,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Tester la connexion", exact: true }).click();
+      await page.locator('[role="status"]').first().waitFor();
+    },
+  },
+  {
+    nom: "stockage-sharepoint",
+    simuler: simulerStockage("sharepoint"),
+    chemin: "/stockage",
+    cadre: "contenu",
+    hauteur: 1200,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: "Tester la connexion", exact: true }).click();
+      await page.locator('[role="status"]').first().waitFor();
+    },
+  },
 ];

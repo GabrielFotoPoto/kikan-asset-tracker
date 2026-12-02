@@ -121,7 +121,7 @@ ajoutées ou durcies (elles peuvent faire apparaître de nouvelles violations sa
 ## Régénérer les captures de `docs/captures`
 
 ```bash
-bash tests/e2e/run_e2e.sh --captures                       # tout le catalogue (environ 1 min 10)
+bash tests/e2e/run_e2e.sh --captures                       # tout le catalogue (environ 2 min 15)
 bash tests/e2e/run_e2e.sh --captures -- --grep parametrage # une partie seulement
 ```
 
@@ -130,22 +130,21 @@ Le script charge le **jeu de démonstration fictif** (`scripts/demo.sh charger` 
 `docs/captures` automatiquement** : relire chaque image (aucune donnée réelle, rendu correct), puis copier à la main celles qui
 remplacent une capture existante, et vérifier le texte qui l'accompagne.
 
-Le catalogue est dans `captures/catalogue.js` (une entrée = un fichier ; page, onglet, cadrage, taille, thème). Pourquoi pas
-dans la CI : la génération prend environ 1 min de plus, ses images changent avec les dates du jour et ne servent qu'après
-relecture humaine ; la CI rejoue en revanche les parcours à chaque demande de fusion.
+Le catalogue est dans `captures/catalogue.js` (une entrée = un fichier ; page, onglet, cadrage, taille, thème), complété par
+`captures/simulations.js` pour les écrans qui supposent un connecteur ou un contexte externe (réponses API simulées localement
+dans le navigateur uniquement pour les captures : GLPI, SharePoint/DocuWare, aperçu e-mail, alerte de sauvegarde, scellement AC,
+périmètres limités). Pourquoi pas dans la CI : la génération prend environ 2 min de plus, ses images changent avec les dates du
+jour et ne servent qu'après relecture humaine ; la CI rejoue en revanche les parcours à chaque demande de fusion.
 
 ### Limites connues (non masquées)
 
-- **Première tranche** : 38 vues sur 81 (guide utilisateur et pages simples du README). Restent manuelles, car elles demandent
-  un état particulier : portail salarié (`tickets-portail-*`), échange (`echange-*`), création de ticket avec matériel, besoins vus par une RH (`besoins-saisie-rh`, `rh-perimetre-limite`,
-  `compte-sans-perimetre`, `comptes-perimetre-creation`), GLPI, SharePoint, DocuWare, e-mails reçus, alerte de sauvegarde,
-  notification d'erreur, fenêtre de confirmation, `api-jetons`, `besoins-gammes`,
-  `besoins-tableau-de-bord`, `revue-campagne`, `parametrage-etat-scellement` (chaîne de certification fictive), les autres vues
-  des Postes (`parametrage-postes-vide`, `-changement-code`, `-demandes`, `-import`, `fiche-salarie-poste`, `demande-poste`,
-  `notification-demande-poste`).
+- **Couverture : 108 vues sur 110** (issue `#165`). Seules **2** captures restent manuelles, car elles représentent un rendu hors
+  de l'interface web de Kikan :
+  - `echange-document.png` : rendu visuel du PDF scellé d'échange produit par ReportLab ;
+  - `emails-recapitulatif-recu.png` : capture de l'interface web externe de Mailpit.
 - **Pas d'image identique à l'octet d'un passage à l'autre** : le jeu de démonstration est daté par rapport au jour du
   chargement (dates, échéances) ; aucune date n'est figée côté serveur.
-- **Différences avec les captures actuelles**, faites à la main sous Windows : police Liberation Sans (au lieu de Segoe UI),
+- **Différences avec les captures faites à la main sous Windows** : police Liberation Sans (au lieu de Segoe UI),
   champs date au format `dd/mm/yyyy` (au lieu de `jj/mm/aaaa`), textes propres au navigateur en anglais (« Choose File »,
   « No file chosen »), bandeau « Sauvegarde à vérifier » sur le tableau de bord (la
   pile de test n'a pas de sauvegarde), images en pleine résolution et sur toute la hauteur de la page.
