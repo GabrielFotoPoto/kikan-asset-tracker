@@ -670,6 +670,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
 | `GET /v1/audit` | `audit_lecture` | informatique | Journal paginé (`action` = début de l'action, `confirmees`, `limit` de 1 à 1000, `offset`, `tri`, `sens`), portée globale, **lecture toujours tracée** |
+| `GET /v1/audit/integrite` | `audit_lecture` | informatique | Vérification de l'intégrité de la chaîne HMAC-SHA-256 (`ok` / `rupture` / `non_chaine`), compteurs, identifiant technique de première rupture éventuelle et état synthétique de l'export SIEM (sans hôte, port, secret ni donnée personnelle), portée globale, **lecture toujours tracée** (contrat `1.31.0`) |
 | `GET /v1/revues` | `revues_lecture` | informatique, RH, lecture | Revues visibles et compteurs du périmètre |
 | `GET /v1/revues/{revue_id}` | `revues_lecture` | informatique, RH, lecture | Une revue et ses compteurs du périmètre |
 | `POST /v1/revues/{revue_id}/lignes/recherche` | `revues_lecture` | informatique, RH, lecture | Lignes filtrées (`q`, `decision`, `anomalies`, `limit`, `offset` dans le corps), lecture tracée |
@@ -684,11 +685,12 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
   entité ou application inconnue ou hors périmètre : la même réponse `404` (une revue sans ligne dans le périmètre est
   introuvable) ; valeur invalide `422`.
 - **Minimisation** : le journal ne renvoie ni l'adresse IP ni le détail (texte libre, compte délégant), et ne se filtre pas
-  par compte (un nom de compte n'a rien à faire dans l'adresse) ; les revues ne donnent pas le compte qui les a lancées ou
+  par compte (un nom de compte n'a rien à faire dans l'adresse) ; `GET /v1/audit/integrite` ne renvoie aucune donnée
+  personnelle ni détail d'infrastructure SIEM (ni hôte, ni port, ni clé) ; les revues ne donnent pas le compte qui les a lancées ou
   clôturées ; les lignes ne donnent ni précision, ni commentaire, ni compte du réviseur ; le rapport des accès ne donne ni
   précision ni compte qui a attribué l'accès, et le service du salarié n'est visible que des assistants informatique et RH ;
   les retraits ne donnent pas le commentaire ; l'historique de la période ne donne pas le compte qui l'a changée.
-- **Traces** : `api_journal_audit_lu`, `api_revue_lignes_lues` (cible `revues/{id}`), `api_revue_acces_lu`,
+- **Traces** : `api_journal_audit_lu`, `api_journal_audit_integrite_lue`, `api_revue_lignes_lues` (cible `revues/{id}`), `api_revue_acces_lu`,
   `api_revue_anomalies_lues`, `api_revue_retraits_lus`. Identifiants techniques seulement ; pour un assistant, le compte
   délégant et la délégation, comme les autres lectures `/v1`. Le terme de recherche des lignes ne figure ni dans l'adresse,
   ni dans l'audit, ni dans la réponse de validation (`422` neutre).

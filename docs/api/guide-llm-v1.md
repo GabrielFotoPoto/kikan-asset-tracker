@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.30.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.31.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -176,6 +176,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
+- EtatSiemOut : actif:bool, protocole:udp|tcp|tls?, envoyes:int, abandonnes:int, echecs:int
 - EtatSsoOut : configure:bool, secret_present:bool, manque:[str], reglages:ReglagesSsoOut, actif:bool, dernier_test:DernierTestSsoOut?, comptes_secours:int, avertissement:str?
 - EvolutionTicketsOut : mois:str, crees:int, resolus:int
 - FiabiliteParcOut : par_nature:[NatureTotalOut], top_materiels:[ModeleFiabiliteOut]
@@ -187,6 +188,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - GammesEcritesOut : simulation:bool, resultat:str, id:int, nom:str, gammes:[str], confirmation:ConfirmationProposeeOut?
 - HistoriquePeriodeOut : le:date-time, ancienne:int?, nouvelle:int?, reference:str?
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
+- IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, siem:EtatSiemOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
 - JournalOut : total:int, entrees:[EntreeJournalOut]
 - JournalParcoursOut : quand:str, texte:str
@@ -311,6 +313,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - PUT /v1/assets/{id_externe} | assets_ecriture | ?dry_run:bool=false AssetPut | 200 ResultatElement | 401 403 422 429 503 : Creer ou mettre a jour un materiel (idempotent par id_externe). Materiel existant : l'echeance de renouvellement n'est jamais ecrite (champs_ignores, voir report-echeance) ; un materiel rendu, reforme ou non restitue n'est plus modifie (refuse ; inchange si rien ne change). Creation : une echeance passee ou au-dela de 5 ans est refusee (PUT : 422 ; lot : element refuse, le reste du lot passe).
 - POST /v1/assets/{id_externe}/report-echeance | assets_ecriture | ?dry_run:bool=false ReportEcheanceIn | 200 ReportEcheanceOut | 401 403 404 409 422 429 503 : Reporter (ou avancer) l'echeance de renouvellement d'un materiel. Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.
 - GET /v1/audit | audit_lecture | ?action:str? ?confirmees:bool=false ?limit:int=200 (1-1000) ?offset:int=0 (0-2147483647) ?tri:id|ts|actor|action|status="id" ?sens:asc|desc="desc" | 200 JournalOut | 401 403 422 429 503 : Lire le journal d'audit et tracer la lecture (portee globale). Informatique. Sans adresse IP ni detail (texte libre), qui restent a l'ecran Journal ; pas de filtre par compte dans l'adresse. action filtre sur le debut de l'action. Chaque lecture est tracee.
+- GET /v1/audit/integrite | audit_lecture | - | 200 IntegriteAuditOut | 401 403 422 429 503 : Verifier l'integrite de la chaine du journal d'audit (portee globale). Informatique. Controle la chaine HMAC-SHA-256 et les ancres de purge RGPD sans exposer aucune donnee personnelle (compteurs, etat global, identifiant de la premiere rupture et compteurs de l'export SIEM). Chaque verification est tracee.
 - GET /v1/besoins | besoins_lecture | ?limit:int=100 (1-500) ?offset:int=0 ?statut:demande|en_preparation|satisfait|annule|ouverts? ?salarie_id_externe:str? | 200 [BesoinOut] | 401 403 404 422 429 503 : Lister les besoins de materiel du perimetre (pagine, filtres). statut : demande, en_preparation, satisfait, annule, ou ouverts (demande et en_preparation). salarie_id_externe : besoins d'un seul salarie (404 s'il est inconnu ou hors perimetre). Ordre : identifiant croissant.
 - POST /v1/besoins | besoins_ecriture | ?dry_run:bool=false BesoinCreationIn | 200 BesoinCreeOut | 401 403 404 409 422 429 503 : Declarer un besoin de materiel pour un salarie du perimetre. Idempotent par id_externe du besoin : le renvoyer repond inchange sans rien ecrire. Le besoin est cree en demande ; une arrivee avec ses besoins passe par POST /v1/arrivees. Jeton assistant : ?dry_run=true seulement, puis confirmation.
 - POST /v1/besoins/{besoin_id}/statut | besoins_statut | ?dry_run:bool=false StatutBesoinIn | 200 StatutBesoinOut | 401 403 404 409 422 429 503 : Changer le statut d'un besoin de materiel. Jeton outil : demande <-> en_preparation, ou annule. Jeton assistant : regles du role de la personne (rh : annuler un besoin encore en demande seulement). satisfait ne resulte que d'une remise (409). Jeton assistant : ?dry_run=true seulement, puis confirmation.

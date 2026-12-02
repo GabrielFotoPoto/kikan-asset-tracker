@@ -39,6 +39,28 @@ class JournalOut(BaseModel):
     entrees: list[EntreeJournalOut]
 
 
+class EtatSiemOut(BaseModel):
+    actif: bool
+    protocole: Literal["udp", "tcp", "tls"] | None = None
+    envoyes: int
+    abandonnes: int
+    echecs: int
+
+
+class IntegriteAuditOut(BaseModel):
+    statut: Literal["ok", "rupture", "non_chaine"]
+    total: int
+    chainees: int
+    non_chainees_avant: int
+    premier_id_chaine: int | None = None
+    dernier_id_chaine: int | None = None
+    dernier_seq: int | None = None
+    ancres_purge: int
+    premiere_rupture_id: int | None = None
+    motif_rupture: str | None = None
+    siem: EtatSiemOut
+
+
 class CompteursRevueOut(BaseModel):
     total: int
     a_traiter: int

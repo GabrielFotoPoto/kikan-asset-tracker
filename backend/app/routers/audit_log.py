@@ -21,7 +21,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Response
 from sqlmodel import Session, col, select
 
+from .. import audit_chaine
 from ..accents import echapper_like
+from ..audit_revues_api import IntegriteAuditOut
 from ..auth import require_roles
 from ..db import get_session
 from ..models import AuditLog
@@ -83,3 +85,9 @@ def list_audit(
                                  limit=limit, offset=offset, tri=tri, sens=sens)
     response.headers["X-Total-Count"] = str(total)
     return lignes
+
+
+@router.get("/integrite", response_model=IntegriteAuditOut)
+def integrite_audit(session: Session = Depends(get_session)):
+    """Controle la chaine HMAC-SHA-256 du journal d'audit et des ancres de purge (aucune donnee personnelle)."""
+    return audit_chaine.verifier_chaine(session)

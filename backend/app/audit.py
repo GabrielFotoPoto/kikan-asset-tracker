@@ -15,16 +15,48 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Journal d'audit : ecritures dans une session dediee (conservees meme si la requete echoue), sur le pool annexe (db.py)."""
+"""Journal d'audit : point d'ecriture unique chaine (HMAC-SHA-256) et exporte au SIEM apres commit.
+
+- `audit(...)` ecrit dans une session dediee (pool annexe, db.py) pour survivre a l'annulation de la requete.
+- `ecrire_dans_session(session, ...)` ecrit dans une transaction metier existante (atomicite avec l'action),
+  en respectant le rang 8 de `ordre_verrous.py`.
+"""
+from datetime import datetime
 import logging
 
 from sqlmodel import Session
 
-from . import journal_securise
+from . import audit_chaine, journal_securise
 from .db import engine_annexe
 from .models import AuditLog
 
 log = logging.getLogger("kikan.audit")
+
+
+def ecrire_dans_session(
+    session: Session,
+    actor: str,
+    action: str,
+    *,
+    target: str | None = None,
+    status: int | None = None,
+    ip: str | None = None,
+    detail: str | None = None,
+    confirme_par: str | None = None,
+    ts: datetime | None = None,
+) -> AuditLog:
+    """Insere une entree chainee dans une transaction metier existante (rang 8 dans ordre_verrous.py)."""
+    return audit_chaine.ecrire_entree(
+        session,
+        actor,
+        action,
+        target=target,
+        status=status,
+        ip=ip,
+        detail=detail,
+        confirme_par=confirme_par,
+        ts=ts,
+    )
 
 
 def audit(actor: str, action: str, *, target: str | None = None, status: int | None = None,
@@ -32,8 +64,16 @@ def audit(actor: str, action: str, *, target: str | None = None, status: int | N
     """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant."""
     try:
         with Session(engine_annexe) as session:
-            session.add(AuditLog(actor=actor, action=action, target=target,
-                                 status=status, ip=ip, detail=detail, confirme_par=confirme_par))
+            audit_chaine.ecrire_entree(
+                session,
+                actor,
+                action,
+                target=target,
+                status=status,
+                ip=ip,
+                detail=detail,
+                confirme_par=confirme_par,
+            )
             session.commit()
     except Exception as exc:  # noqa: BLE001  (ne jamais faire echouer la requete a cause du journal)
         journal_securise.erreur(log, "Echec d'ecriture du journal d'audit (action=%s, erreur=%s)", action, type(exc).__name__, exc=exc)

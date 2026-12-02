@@ -1,0 +1,498 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini, Google).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Chainage cryptographique du journal d'audit (HMAC-SHA-256) et verification d'integrite (issue #164).
+
+Conception :
+- Chaque entree ecrite apres la migration 0040 porte un numero de sequence contigu (`chaine_seq`),
+  l'empreinte de l'entree precedente (`chaine_precedent`, ou 64 zeros pour la premiere entree) et
+  un code d'authentification HMAC-SHA-256 (`chaine_empreinte`) calcule sur la representation JSON
+  canonique de tous les champs metier de la ligne.
+- La cle HMAC est derivee par separation de domaine depuis KIKAN_AUDIT_HMAC_KEY (facultative) ou
+  depuis KIKAN_SECRET_KEY (auth.SECRET), jamais stockee dans PostgreSQL : un acces en ecriture a la
+  base seule ne permet pas de forger une empreinte ni de recalculer la suite de la chaine.
+- Serialisation sans interblocage : verrou consultatif transactionnel `pg_advisory_xact_lock(4_100_841)`,
+  place au rang 8 (feuille stricte) de `ordre_verrous.py`. Les ecritures metier en attente sont
+  poussees (`session.flush()`) AVANT la prise de ce verrou afin que les crochets de rang 1 a 7
+  s'executent toujours avant lui ; aucun verrou de rang 1 a 7 n'est jamais pris apres lui.
+- Purge RGPD (`POST /rgpd/purge-audit`) : sous le meme verrou `4_100_841`, la purge consigne un point
+  d'ancrage signe dans `audit_ancres` (dernier rang et derniere empreinte purges), ce qui permet au
+  verificateur de reprendre la verification sur la premiere ligne restante sans faux positif tout en
+  detectant toute suppression non autorisee en tete de journal.
+- Export SIEM : les entrees validees ne sont deposees dans `siem.enfiler` qu'au `after_commit` de la
+  session SQLAlchemy (jamais pour une transaction annulee).
+
+Commande autonome (administration / supervision) :
+  docker exec kikan-api python -m app.audit_chaine
+  (code 0 si integre ou non chaine, code 2 si rupture detectee)
+"""
+from datetime import datetime
+import hashlib
+import hmac
+import json
+import os
+import sys
+
+from sqlalchemy import event, inspect as sa_inspect, text
+from sqlalchemy.orm import Session as SASession
+from sqlmodel import Session, col, select
+
+from . import siem
+from .models import AuditAncre, AuditLog, utcnow
+
+VERROU_CHAINE = 4_100_841  # Rang 8 (feuille stricte) dans ordre_verrous.py et SECURITY.md
+GENESIS_HASH = "0" * 64
+VERSION_CHAINE = 1
+_DOMAINE_ENTREE = b"kikan-audit-chaine-v1"
+_DOMAINE_ANCRE = b"kikan-audit-ancre-v1"
+_TAILLE_LOT_VERIF = 2000
+
+
+def _secret_base() -> bytes:
+    """Cle racine du chainage : KIKAN_AUDIT_HMAC_KEY si definie, sinon auth.SECRET (KIKAN_SECRET_KEY)."""
+    dediee = (os.environ.get("KIKAN_AUDIT_HMAC_KEY") or "").strip()
+    if dediee:
+        from . import auth
+        if auth.IS_PROD and len(dediee) < 32:
+            raise RuntimeError("KIKAN_AUDIT_HMAC_KEY doit contenir au moins 32 caracteres en production.")
+        return dediee.encode("utf-8")
+    from . import auth
+    return auth.SECRET.encode("utf-8")
+
+
+def _cle_hmac(domaine: bytes) -> bytes:
+    return hmac.new(_secret_base(), domaine, hashlib.sha256).digest()
+
+
+def _horodatage_canonique(ts: datetime) -> str:
+    return ts.replace(tzinfo=None).isoformat(timespec="microseconds")
+
+
+def calculer_empreinte(
+    *,
+    chaine_seq: int,
+    chaine_precedent: str,
+    ts: datetime,
+    actor: str,
+    action: str,
+    target: str | None,
+    status: int | None,
+    ip: str | None,
+    detail: str | None,
+    confirme_par: str | None,
+) -> str:
+    """HMAC-SHA-256 (64 hex minuscules) du contenu canonique d'une ligne d'audit."""
+    charge = json.dumps(
+        {
+            "v": VERSION_CHAINE,
+            "seq": chaine_seq,
+            "prev": chaine_precedent,
+            "ts": _horodatage_canonique(ts),
+            "actor": actor,
+            "action": action,
+            "target": target,
+            "status": status,
+            "ip": ip,
+            "detail": detail,
+            "confirme_par": confirme_par,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hmac.new(_cle_hmac(_DOMAINE_ENTREE), charge, hashlib.sha256).hexdigest()
+
+
+def calculer_empreinte_ancre(
+    *,
+    ts: datetime,
+    motif: str,
+    date_limite: str | None,
+    nb_supprimees: int,
+    dernier_seq_purge: int,
+    dernier_empreinte_purgee: str,
+    prochain_seq: int,
+    ancre_precedente: str,
+) -> str:
+    """HMAC-SHA-256 (64 hex minuscules) d'un point d'ancrage de purge RGPD."""
+    charge = json.dumps(
+        {
+            "v": VERSION_CHAINE,
+            "ts": _horodatage_canonique(ts),
+            "motif": motif,
+            "date_limite": date_limite,
+            "nb_supprimees": nb_supprimees,
+            "dernier_seq_purge": dernier_seq_purge,
+            "dernier_empreinte_purgee": dernier_empreinte_purgee,
+            "prochain_seq": prochain_seq,
+            "ancre_precedente": ancre_precedente,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return hmac.new(_cle_hmac(_DOMAINE_ANCRE), charge, hashlib.sha256).hexdigest()
+
+
+def _est_postgresql(session: Session) -> bool:
+    if not hasattr(session, "get_bind"):
+        return hasattr(session, "execute")
+    try:
+        bind = session.get_bind()
+    except Exception:  # noqa: BLE001
+        return False
+    return bind is not None and bind.dialect.name == "postgresql"
+
+
+def _table_ancres_presente(session: Session) -> bool:
+    if _est_postgresql(session):
+        return True
+    if not hasattr(session, "connection"):
+        return False
+    try:
+        return sa_inspect(session.connection()).has_table("audit_ancres")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def verrouiller_chaine(session: Session) -> None:
+    """Rang 8 (feuille stricte) : serialise les ecritures et purges du journal d'audit sur PostgreSQL."""
+    if _est_postgresql(session):
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_CHAINE})
+
+
+def _derniere_ancre(session: Session) -> AuditAncre | None:
+    if not hasattr(session, "exec") or not _table_ancres_presente(session):
+        return None
+    return session.exec(select(AuditAncre).order_by(col(AuditAncre.id).desc()).limit(1)).first()
+
+
+def _tete_chaine(session: Session) -> tuple[int, str]:
+    """Retourne (prochain_seq, empreinte_precedente) sous verrou VERROU_CHAINE."""
+    if not hasattr(session, "exec"):
+        return 1, GENESIS_HASH
+    dernier = session.exec(
+        select(AuditLog.chaine_seq, AuditLog.chaine_empreinte)
+        .where(col(AuditLog.chaine_empreinte).is_not(None))
+        .order_by(col(AuditLog.id).desc())
+        .limit(1)
+    ).first()
+    if dernier is not None:
+        seq, empreinte = dernier
+        return int(seq) + 1, str(empreinte)
+    ancre = _derniere_ancre(session)
+    if ancre is not None:
+        return int(ancre.prochain_seq), str(ancre.dernier_empreinte_purgee)
+    return 1, GENESIS_HASH
+
+
+def _enregistrer_pour_siem(session: Session, row: AuditLog) -> None:
+    if not hasattr(session, "info"):
+        return
+    session.info.setdefault("_siem_en_attente", []).append(
+        siem.EntreeSiem(
+            id=row.id,
+            ts=row.ts,
+            actor=row.actor,
+            action=row.action,
+            target=row.target,
+            status=row.status,
+            ip=row.ip,
+            confirme_par=row.confirme_par,
+            chaine_seq=row.chaine_seq,
+            chaine_empreinte=row.chaine_empreinte,
+        )
+    )
+
+
+@event.listens_for(SASession, "after_commit")
+def _apres_commit_siem(session) -> None:
+    if session.in_nested_transaction():
+        return
+    en_attente = session.info.pop("_siem_en_attente", None)
+    if en_attente:
+        for entree in en_attente:
+            siem.enfiler(entree)
+
+
+@event.listens_for(SASession, "after_rollback")
+def _apres_rollback_siem(session) -> None:
+    session.info.pop("_siem_en_attente", None)
+
+
+@event.listens_for(SASession, "after_soft_rollback")
+def _apres_soft_rollback_siem(session, _previous_transaction) -> None:
+    # Une annulation de point de sauvegarde (savepoint) ne doit pas emettre au SIEM une entree annulee.
+    session.info.pop("_siem_en_attente", None)
+
+
+def ecrire_entree(
+    session: Session,
+    actor: str,
+    action: str,
+    *,
+    target: str | None = None,
+    status: int | None = None,
+    ip: str | None = None,
+    detail: str | None = None,
+    confirme_par: str | None = None,
+    ts: datetime | None = None,
+) -> AuditLog:
+    """Point d'ecriture unique d'une entree chainee dans une session SQLModel.
+
+    1. Pousse les modifications metier en attente (`flush`) AVANT de prendre le verrou de rang 8, afin que
+       tous les crochets metier (rangs 1 a 7) s'executent avant `VERROU_CHAINE`.
+    2. Prend `pg_advisory_xact_lock(4_100_841)` (rang 8), lit la tete de chaine, calcule le HMAC-SHA-256
+       et insere la ligne.
+    3. Place un instantane minimise dans `session.info` pour envoi SIEM uniquement apres `commit`.
+    """
+    if hasattr(session, "flush"):
+        session.flush()
+    verrouiller_chaine(session)
+    prochain_seq, precedent = _tete_chaine(session)
+    horodatage = (ts or utcnow()).replace(tzinfo=None)
+    empreinte = calculer_empreinte(
+        chaine_seq=prochain_seq,
+        chaine_precedent=precedent,
+        ts=horodatage,
+        actor=actor,
+        action=action,
+        target=target,
+        status=status,
+        ip=ip,
+        detail=detail,
+        confirme_par=confirme_par,
+    )
+    row = AuditLog(
+        ts=horodatage,
+        actor=actor,
+        action=action,
+        target=target,
+        status=status,
+        ip=ip,
+        detail=detail,
+        confirme_par=confirme_par,
+        chaine_seq=prochain_seq,
+        chaine_precedent=precedent,
+        chaine_empreinte=empreinte,
+    )
+    session.add(row)
+    if hasattr(session, "flush"):
+        session.flush()
+    _enregistrer_pour_siem(session, row)
+    return row
+
+
+def enregistrer_ancre_purge(
+    session: Session,
+    *,
+    date_limite: str,
+    nb_supprimees: int,
+    dernier_seq_purge: int,
+    dernier_empreinte_purgee: str,
+    ts: datetime | None = None,
+) -> AuditAncre:
+    """Consigne un point d'ancrage signe dans `audit_ancres` (a appeler sous VERROU_CHAINE)."""
+    precedente = _derniere_ancre(session)
+    ancre_prec = precedente.ancre_empreinte if precedente is not None else GENESIS_HASH
+    horodatage = (ts or utcnow()).replace(tzinfo=None)
+    prochain_seq = int(dernier_seq_purge) + 1
+    empreinte = calculer_empreinte_ancre(
+        ts=horodatage,
+        motif="purge_rgpd",
+        date_limite=date_limite,
+        nb_supprimees=nb_supprimees,
+        dernier_seq_purge=dernier_seq_purge,
+        dernier_empreinte_purgee=dernier_empreinte_purgee,
+        prochain_seq=prochain_seq,
+        ancre_precedente=ancre_prec,
+    )
+    ancre = AuditAncre(
+        ts=horodatage,
+        motif="purge_rgpd",
+        date_limite=date_limite,
+        nb_supprimees=nb_supprimees,
+        dernier_seq_purge=dernier_seq_purge,
+        dernier_empreinte_purgee=dernier_empreinte_purgee,
+        prochain_seq=prochain_seq,
+        ancre_precedente=ancre_prec,
+        ancre_empreinte=empreinte,
+    )
+    session.add(ancre)
+    if hasattr(session, "flush"):
+        session.flush()
+    return ancre
+
+
+def verifier_chaine(session: Session) -> dict:
+    """Controle l'integrite des ancres de purge et de toute la chaine `audit_log` (par lots).
+
+    Ne renvoie aucune donnee personnelle (aucun nom de compte, detail, cible ou IP) : seulement
+    l'etat global, les compteurs, et le cas echeant l'identifiant technique de la premiere rupture.
+    """
+    ancres: list[AuditAncre] = []
+    if _table_ancres_presente(session):
+        ancres = list(session.exec(select(AuditAncre).order_by(col(AuditAncre.id).asc())).all())
+
+    ancre_prec = GENESIS_HASH
+    derniere_ancre: AuditAncre | None = None
+    for ancre in ancres:
+        attendu_ancre = calculer_empreinte_ancre(
+            ts=ancre.ts,
+            motif=ancre.motif,
+            date_limite=ancre.date_limite,
+            nb_supprimees=ancre.nb_supprimees,
+            dernier_seq_purge=ancre.dernier_seq_purge,
+            dernier_empreinte_purgee=ancre.dernier_empreinte_purgee,
+            prochain_seq=ancre.prochain_seq,
+            ancre_precedente=ancre.ancre_precedente,
+        )
+        if not hmac.compare_digest(ancre.ancre_precedente or "", ancre_prec) or not hmac.compare_digest(
+            ancre.ancre_empreinte or "", attendu_ancre
+        ):
+            return {
+                "statut": "rupture",
+                "total": 0,
+                "chainees": 0,
+                "non_chainees_avant": 0,
+                "premier_id_chaine": None,
+                "dernier_id_chaine": None,
+                "dernier_seq": None,
+                "ancres_purge": len(ancres),
+                "premiere_rupture_id": None,
+                "motif_rupture": "ancre_alteree",
+                "siem": siem.etat(),
+            }
+        ancre_prec = ancre.ancre_empreinte
+        derniere_ancre = ancre
+
+    total = 0
+    non_chainees_avant = 0
+    chainees = 0
+    premier_id_chaine: int | None = None
+    dernier_id_chaine: int | None = None
+    dernier_seq: int | None = None
+    chaine_demarree = derniere_ancre is not None
+    attendu_seq = int(derniere_ancre.prochain_seq) if derniere_ancre is not None else 1
+    attendu_prev = str(derniere_ancre.dernier_empreinte_purgee) if derniere_ancre is not None else GENESIS_HASH
+    premiere_rupture_id: int | None = None
+    motif_rupture: str | None = None
+
+    dernier_id_lu = 0
+    while True:
+        lot = session.exec(
+            select(AuditLog)
+            .where(col(AuditLog.id) > dernier_id_lu)
+            .order_by(col(AuditLog.id).asc())
+            .limit(_TAILLE_LOT_VERIF)
+        ).all()
+        if not lot:
+            break
+        for row in lot:
+            dernier_id_lu = int(row.id)
+            total += 1
+            if premiere_rupture_id is not None:
+                continue
+
+            vide = row.chaine_seq is None and row.chaine_precedent is None and row.chaine_empreinte is None
+            if vide:
+                if not chaine_demarree:
+                    non_chainees_avant += 1
+                else:
+                    premiere_rupture_id = int(row.id)
+                    motif_rupture = "ligne_non_chainee"
+                continue
+
+            if row.chaine_seq is None or not row.chaine_precedent or not row.chaine_empreinte:
+                premiere_rupture_id = int(row.id)
+                motif_rupture = "colonnes_incompletes"
+                continue
+
+            chaine_demarree = True
+            if premier_id_chaine is None:
+                premier_id_chaine = int(row.id)
+
+            if int(row.chaine_seq) != attendu_seq:
+                premiere_rupture_id = int(row.id)
+                motif_rupture = "sequence_rompue"
+                continue
+
+            if not hmac.compare_digest(row.chaine_precedent, attendu_prev):
+                premiere_rupture_id = int(row.id)
+                motif_rupture = "lien_rompu"
+                continue
+
+            empreinte_calculee = calculer_empreinte(
+                chaine_seq=int(row.chaine_seq),
+                chaine_precedent=row.chaine_precedent,
+                ts=row.ts,
+                actor=row.actor,
+                action=row.action,
+                target=row.target,
+                status=row.status,
+                ip=row.ip,
+                detail=row.detail,
+                confirme_par=row.confirme_par,
+            )
+            if not hmac.compare_digest(row.chaine_empreinte, empreinte_calculee):
+                premiere_rupture_id = int(row.id)
+                motif_rupture = "empreinte_invalide"
+                continue
+
+            chainees += 1
+            dernier_id_chaine = int(row.id)
+            dernier_seq = int(row.chaine_seq)
+            attendu_seq = dernier_seq + 1
+            attendu_prev = row.chaine_empreinte
+
+    if premiere_rupture_id is not None:
+        statut = "rupture"
+    elif chainees == 0:
+        if derniere_ancre is not None:
+            statut = "rupture"
+            motif_rupture = "journal_vide_apres_ancre"
+        else:
+            statut = "non_chaine"
+    else:
+        statut = "ok"
+
+    return {
+        "statut": statut,
+        "total": total,
+        "chainees": chainees,
+        "non_chainees_avant": non_chainees_avant,
+        "premier_id_chaine": premier_id_chaine,
+        "dernier_id_chaine": dernier_id_chaine,
+        "dernier_seq": dernier_seq,
+        "ancres_purge": len(ancres),
+        "premiere_rupture_id": premiere_rupture_id,
+        "motif_rupture": motif_rupture,
+        "siem": siem.etat(),
+    }
+
+
+def main() -> int:
+    """Verification en ligne de commande (code 0 si integre ou non chaine, 2 si rupture)."""
+    from .db import engine
+    with Session(engine) as session:
+        rapport = verifier_chaine(session)
+    print(json.dumps(rapport, ensure_ascii=False, indent=2))
+    return 2 if rapport["statut"] == "rupture" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -30,7 +30,7 @@ from sqlalchemy import text
 from sqlmodel import Session, func, select
 
 from . import journal_securise, mailer, tickets
-from .audit import audit
+from .audit import audit, ecrire_dans_session
 from .docname import heure_locale
 from .models import AuditLog, utcnow
 
@@ -85,8 +85,8 @@ def _reserver_alerte(session: Session, revue_id: int, nb_destinataires: int, mai
     if not alerte_due(_derniere_alerte(session, revue_id), maintenant):
         session.rollback()
         return False
-    session.add(AuditLog(ts=maintenant, actor="systeme", action=ACTION_ALERTE, target=cible(revue_id),
-                         detail=f"{nb_destinataires} destinataire(s)"))
+    ecrire_dans_session(session, "systeme", ACTION_ALERTE, target=cible(revue_id),
+                        detail=f"{nb_destinataires} destinataire(s)", ts=maintenant)
     session.commit()
     return True
 

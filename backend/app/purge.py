@@ -31,10 +31,10 @@ from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
-from . import appsettings, ordre_verrous, tickets as tickets_svc
-from .audit import audit
+from . import appsettings, audit_chaine, ordre_verrous, tickets as tickets_svc
+from .audit import audit, ecrire_dans_session
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
@@ -96,21 +96,46 @@ def candidats_audit_count(session: Session, now_utc: datetime | None = None) -> 
 def purger_audit(session: Session, actor: str, now_utc: datetime | None = None) -> dict:
     """Supprime definitivement les entrees du journal d'audit anterieures a la date limite UTC.
 
-    La date limite est recalculee cote serveur au moment de la purge ; suppression et journalisation
-    de `audit_purge` (sans donnee personnelle) s'executent dans la meme transaction.
+    La date limite est recalculee cote serveur au moment de la purge ; sous verrou de chaine (rang 8),
+    un point d'ancrage signe est consigne si des lignes chainees en tete sont supprimees, puis la
+    suppression et la journalisation de `audit_purge` (sans donnee personnelle) s'executent dans la
+    meme transaction.
     """
     mois = retention_audit_mois(session)
     if mois <= 0:
         raise HTTPException(409, "La conservation du journal d'audit est illimitée (0) : aucune purge possible")
     cutoff = audit_date_limite(session, now_utc)
     limite_iso = cutoff.date().isoformat()
+    audit_chaine.verrouiller_chaine(session)
+    dernier_chaine_purge = session.exec(
+        select(AuditLog.id, AuditLog.chaine_seq, AuditLog.chaine_empreinte)
+        .where(AuditLog.ts < cutoff, col(AuditLog.chaine_empreinte).is_not(None))
+        .order_by(col(AuditLog.id).desc())
+        .limit(1)
+    ).first()
     res = session.exec(delete(AuditLog).where(AuditLog.ts < cutoff))
     supprimees = int(res.rowcount or 0)
-    session.add(AuditLog(
-        actor=actor,
-        action="audit_purge",
-        detail=f"{supprimees} entree(s) anterieure(s) au {limite_iso} (conservation {mois} mois)",
-    ))
+    ancre_id: int | None = None
+    if dernier_chaine_purge is not None:
+        max_id_purge, dernier_seq, derniere_emp = dernier_chaine_purge
+        precedente_conservee = session.exec(
+            select(AuditLog.id)
+            .where(col(AuditLog.id) < max_id_purge, col(AuditLog.chaine_empreinte).is_not(None))
+            .limit(1)
+        ).first()
+        if precedente_conservee is None:
+            ancre = audit_chaine.enregistrer_ancre_purge(
+                session,
+                date_limite=limite_iso,
+                nb_supprimees=supprimees,
+                dernier_seq_purge=int(dernier_seq),
+                dernier_empreinte_purgee=str(derniere_emp),
+            )
+            ancre_id = ancre.id
+    detail = f"{supprimees} entree(s) anterieure(s) au {limite_iso} (conservation {mois} mois)"
+    if ancre_id is not None:
+        detail += f" ; ancre #{ancre_id}"
+    ecrire_dans_session(session, actor, "audit_purge", detail=detail)
     session.commit()
     return {"supprimees": supprimees, "date_limite": limite_iso, "retention_audit_mois": mois}
 

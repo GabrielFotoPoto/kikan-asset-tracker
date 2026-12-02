@@ -273,10 +273,11 @@ Commandes de diagnostic :
 docker compose ps                    # état des conteneurs
 docker compose logs --tail 100 api   # journaux de l'API
 docker compose logs --tail 50 web    # journaux du serveur web
-docker compose exec api alembic current   # version du schéma de la base
+docker compose exec api alembic current         # version du schéma de la base
+docker compose exec api python -m app.audit_chaine   # vérification de l'intégrité du journal chaîné (0 = intègre, 1 = rupture)
 ```
 
-Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les connexions, les écritures et les refus d'accès, sans mot de passe ni donnée personnelle superflue.
+Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les connexions, les écritures et les refus d'accès, sans mot de passe ni donnée personnelle superflue. Chaque nouvelle entrée est chaînée par HMAC-SHA-256 (clé dérivée de `KIKAN_SECRET_KEY`, ou clé dédiée `KIKAN_AUDIT_HMAC_KEY` dans `.env` ; attention à ne pas la modifier sans archiver le journal antérieur). L'état d'intégrité est visible en haut de la page *Journal d'audit* (`GET /audit/integrite`) et par la commande CLI ci-dessus. Pour transmettre en temps réel les métadonnées minimisées (sans `detail` ni secret) vers un SIEM syslog RFC 5424, renseigner `KIKAN_SIEM_ACTIF=true`, `KIKAN_SIEM_HOTE`, `KIKAN_SIEM_PROTOCOLE` (`tls` recommandé, `tcp` ou `udp`), `KIKAN_SIEM_PORT` et `KIKAN_SIEM_CA_BUNDLE` (si autorité interne) dans `.env` (voir `.env.example`). Les adresses sortantes suivent la règle `KIKAN_CONNECTEURS_RESEAU_PRIVE` avec épinglage DNS.
 
 ## 12. Aller plus loin
 

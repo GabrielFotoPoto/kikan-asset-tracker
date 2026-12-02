@@ -74,7 +74,7 @@ La dernière version publiée figure dans les [versions GitHub](https://github.c
 - **Reporting** « qui détient quoi » à l'instant T, export **CSV, Excel et PDF** ; **statistiques** de parc (modèles, répartition, renouvellements à venir, mouvements), filtrables par entité et par période, exportables en CSV, Excel et PDF ; **prévisions de renouvellement** avec **budget estimé** (par mois, année, type et entité), à partir d'un coût de remplacement par type saisi dans le Paramétrage.
 - **Rappels et rapport mensuel par e-mail** (renouvellements, départs, matériel non restitué, besoins, purge, revue des accès), selon le périmètre de chacun.
 - **Rétention RGPD** : durée de conservation et délai de grace **réglables**, purge par l'informatique, quarantaine des PDF du partage avant suppression et liste pour la GED : voir [docs/RGPD.md](docs/RGPD.md).
-- **Journal d'audit** de toutes les écritures et des refus d'accès, paginé et triable, sans donnée personnelle superflue (une saisie de compte inconnu n'est pas conservée).
+- **Journal d'audit chaîné (HMAC-SHA-256)** de toutes les écritures et des refus d'accès, paginé et triable, vérifiable depuis l'interface, l'API `/v1` ou en ligne de commande (compatible avec la purge RGPD par points d'ancrage signés), avec **export SIEM syslog RFC 5424** facultatif (UDP, TCP, TLS), sans donnée personnelle superflue (une saisie de compte inconnu n'est pas conservée).
 - **Sauvegarde chiffrée** nocturne (base, PDF scellés, clés, certificat) et restauration testée : voir [docs/SAUVEGARDE.md](docs/SAUVEGARDE.md).
 
 **Pour démarrer et évaluer**
