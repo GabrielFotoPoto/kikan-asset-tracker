@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SECTIONS, titreDocument } from "./nav.js";
+import { SECTIONS, titreDocument, titreEcran } from "./nav.js";
 
 test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/"), "Tableau de bord - Kikan");
@@ -40,4 +40,13 @@ test("chaque entree du menu a un titre distinct", () => {
 
 test("chemin inconnu : Kikan seul", () => {
   assert.equal(titreDocument("/inconnu"), "Kikan");
+});
+
+test("ecrans d'authentification et mot de passe provisoire : titres distincts", () => {
+  assert.equal(titreEcran("/", null), "Connexion - Kikan");
+  assert.equal(titreEcran("/materiel", null), "Connexion - Kikan");
+  assert.equal(titreEcran("/reinitialisation", null), "Réinitialisation du mot de passe - Kikan");
+  assert.equal(titreEcran("/sso", null), "Connexion Microsoft 365 - Kikan");
+  assert.equal(titreEcran("/", { username: "a", role: "informatique", mustChange: true }), "Changement de mot de passe - Kikan");
+  assert.equal(titreEcran("/materiel", { username: "a", role: "informatique", mustChange: false }), "Matériel - Kikan");
 });

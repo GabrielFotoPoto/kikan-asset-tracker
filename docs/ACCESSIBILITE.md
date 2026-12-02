@@ -1,0 +1,146 @@
+# Accessibilité numérique (RGAA / WCAG)
+
+Ce document présente l'état d'accessibilité de l'interface web de **Kikan**, le modèle de **déclaration d'accessibilité** inspiré du RGAA 4.1.2 (à compléter par chaque organisme qui déploie l'application), le détail des vérifications automatisées et manuelles, l'inventaire complet des écrans audités et les limites connues.
+
+---
+
+## Déclaration d'accessibilité (modèle RGAA 4.1.2)
+
+> **Note aux administrateurs déployant Kikan** : la déclaration réglementaire engage l'organisme qui publie et exploite le service auprès de ses agents ou salariés. Adaptez les champs entre crochets (`[Nom de l'organisme]`, `[URL de l'instance]`, `[Contact accessibilité]`) lors de la mise en service.
+
+`[Nom de l'organisme]` s'engage à rendre son service de suivi du parc informatique et des remises signées (**Kikan**, accessible à l'adresse `[URL de l'instance]`) accessible conformément à l'article 47 de la loi n° 2005-102 du 11 février 2005.
+
+### État de conformité
+
+L'application **Kikan** est **non conforme** avec le référentiel général d'amélioration de l'accessibilité (**RGAA**, version 4.1.2), en l'absence d'un audit manuel complet portant sur l'ensemble des 106 critères du référentiel.
+
+Un audit automatisé ne peut vérifier qu'environ un tiers des critères du RGAA / WCAG : même avec **zéro violation** détectée par les outils automatiques sur l'ensemble des écrans testés, aucune conformité partielle chiffrée ni conformité totale au RGAA n'est revendiquée tant qu'un audit humain complet avec technologies d'assistance n'a pas été réalisé.
+
+### Résultats des tests techniques réalisés sur le logiciel
+
+Les contrôles suivants sont intégrés au dépôt et exécutés automatiquement dans un navigateur réel (Chromium via Playwright) ainsi que par des tests unitaires :
+
+1. **Audit automatisé axe-core (WCAG 2.0, 2.1 et 2.2 niveaux A et AA)** :
+   - Jeux de règles actifs : `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` (`tests/e2e/accessibilite/rapport.js`).
+   - Périmètre : **128 écrans, fenêtres modales, panneaux et largeurs d'écran** (`1440 px`, `390 px`, `320 px`), testés chacun en **thème clair** et en **thème sombre** (**256 audits** au total) sur le jeu de démonstration fictif et des réponses d'API simulées fictives (`bash tests/e2e/run_e2e.sh --accessibilite`).
+   - Résultat sur la version courante : **0 violation critique, 0 violation grave (`serious`), 0 violation modérée et 0 violation mineure** sur les 256 audits.
+   - Seuil bloquant : `KIKAN_A11Y_BLOQUANT=critical,serious` par défaut en local et dans l'intégration continue (`.github/workflows/ci.yml`). Aucune règle axe-core n'est désactivée.
+2. **Vérification mathématique des contrastes (`frontend/src/contrastes.test.js`)** :
+   - Calcul du ratio de contraste WCAG 1.4.3 et 1.4.11 sur les jetons CSS des thèmes clair et sombre : texte courant et secondaire (`>= 4,5:1`), bordures de champs et composants d'interface (`>= 3:1`), pastilles d'état, bannières de notification et barres de répartition translucides (`color-mix`, mesurées dans le pire cas sur `--ink`).
+3. **Garde-fous statiques sur l'ensemble des composants JSX (`frontend/src/champsNommes.test.js`, `frontend/src/accessibiliteStatique.test.js`, `frontend/src/nav.test.js`)** :
+   - Chaque champ de formulaire (`input`, `select`, `textarea`) possède un nom accessible (`<label>`, `htmlFor`, `aria-label` ou `aria-labelledby`), y compris dans les lignes de tableaux non peuplées lors d'un passage donné.
+   - Aucun attribut `style=` en ligne dans tout `frontend/src/` (séparation stricte structure / présentation, aucun style ni script inline dans l'interface, ouvrant la voie au retrait de `'unsafe-inline'` de `style-src`).
+   - Aucun en-tête de colonne `<th>` vide dans les tableaux.
+   - Tous les écrans autonomes hors coque (`Login`, `ForcePassword`, `ResetPassword`, `SsoReturn`) exposent un repère principal `<main id="contenu">`.
+   - Toutes les régions défilables en lecture seule (`.k-exemple`, `.confirm-list`, `.k-visionneuse`, `.k-texte-charte`, `.apercu-lot` et conteneurs `.k-defile` de tableaux non interactifs) sont atteignables et défilables au clavier (`tabIndex={0}` et `aria-label`).
+   - Chaque route possède un titre de document (`document.title`) distinct et explicite (`<Écran> - Kikan`).
+4. **Tests navigateur de navigation au clavier et de gestion du focus (`tests/e2e/parcours/10-charte.spec.js`, `tests/e2e/parcours/17-accessibilite-clavier.spec.js` et parcours métier)** :
+   - Lien d'évitement *Aller au contenu* en premier arrêt `Tab`, visible à la prise de focus et déplaçant le focus sur `<main id="contenu">`.
+   - Palette de commande `Ctrl+K` (`role="combobox"`, `role="listbox"`, `aria-activedescendant`, annonce du nombre de résultats via `role="status"`).
+   - Raccourcis clavier d'une seule lettre dans les listes (`j`, `k`, `e`, `r`) limités aux listes ayant le focus et désactivables dans *Mon compte* (conformité WCAG 2.1.4).
+   - Fenêtres modales natives `<dialog>` (`Feuille`, `ConfirmDialog`, `DialogueSuppression`, `DemandePoste`), inspecteur latéral (`PanneauDetail`) et menu mobile (`390 px`) : fermeture par `Échap` (y compris pour une sous-modale imbriquée sans fermer la feuille parente) et restitution du focus au bouton déclencheur.
+   - Refusion responsive jusqu'à `320 px` de large (WCAG 1.4.10) sans défilement horizontal de la page : bascule des tableaux principaux en cartes empilées (`.k-empilable`, en-têtes de tri retirés lorsqu'ils ne sont pas affichés).
+
+---
+
+## Contenus non accessibles, limites connues et ce qui n'est pas vérifié
+
+Par transparence, voici la liste précise de ce qui **n'est pas vérifié** à ce stade et des limites connues :
+
+### 1. Ce qui n'a pas été vérifié
+
+- **Tests manuels avec lecteurs d'écran (non réalisés)** : l'application **n'a pas été testée manuellement** avec NVDA, JAWS, VoiceOver, Orca ou TalkBack. Le comportement réel de lecture vocale et braille (restitution des tableaux empilés sur mobile, enchaînement des annonces `role="status"` / `role="alert"`, lecture des cartes de confirmation) reste à valider avec ces outils.
+- **Audit manuel complet des 106 critères RGAA 4.1.2 (non réalisé)** : la pertinence contextuelle de chaque intitulé, l'ordre de lecture complet dans tous les scénarios métier complexes, le zoom texte à 200 % avec espacements personnalisés (WCAG 1.4.12) sur chaque état transitoire et les tests utilisateurs en situation de handicap n'ont pas fait l'objet d'une campagne formelle.
+- **Documents PDF et classeurs Excel générés (non audités)** : les bons de remise et de restitution PDF générés par ReportLab et scellés par pyHanko (PAdES), ainsi que les exports `.xlsx`, n'ont pas été audités selon PDF/UA ou les critères bureautiques du RGAA. Les informations correspondantes (matériel remis, salarié, dates, accès, statistiques) restent consultables directement dans les écrans HTML de Kikan.
+- **Fournisseurs d'identité externes (hors périmètre applicatif)** : lorsque l'authentification unique Microsoft 365 / Entra ID est activée, les pages de connexion hébergées par Microsoft relèvent de l'éditeur tiers et du paramétrage du tenant de l'organisation.
+
+### 2. Limite fonctionnelle connue et alternative intégrée
+
+- **Signature manuscrite sur canevas (`frontend/src/components/SignaturePad.jsx`, écran `/signer/{token}`)** :
+  - *Limite* : le tracé d'une signature manuscrite dans l'élément `<canvas>` nécessite un pointeur (souris, pavé tactile, stylet ou écran tactile) et n'est pas réalisable au seul clavier (WCAG 2.1.1).
+  - *Alternative intégrée* : l'administrateur peut définir `KIKAN_SIGNATURE_MANUSCRITE_OBLIGATOIRE=false` dans la configuration du serveur (`.env`). Dans ce mode, la validation de la remise s'effectue entièrement au clavier par la case d'engagement nominative et le bouton de validation, tout en produisant un PDF scellé cryptographiquement (PAdES) et horodaté dans le journal d'audit. En présence physique au guichet informatique, l'agent peut également assister le salarié ou recueillir une signature papier archivée selon la procédure interne.
+
+### 3. Éléments signalés « à vérifier » (`incomplete`) par axe-core (aucune dérogation de règle)
+
+Aucune règle d'axe-core n'est désactivée ni ignorée. Deux vérifications que l'outil ne peut pas trancher seul apparaissent dans la rubrique `incomplete` du rapport brut et ont été contrôlées séparément :
+
+| Règle axe-core | Écrans concernés | Raison du statut `incomplete` et vérification effectuée |
+|---|---|---|
+| `color-contrast` | Fonds translucides `color-mix(in srgb, ...)` (lien actif du menu latéral, pastilles d'état, barres `.k-barre-fond` / `.k-barre`, encarts teintés) | Axe-core ne résout pas la couleur effective issue de `color-mix` superposée au fond parent ; les ratios minimaux sont vérifiés mathématiquement par `frontend/src/contrastes.test.js` (`>= 4,5:1` pour le texte et dans le pire cas sur `--ink`, `>= 3:1` pour les bordures, en clair comme en sombre). |
+| `color-contrast` | *Signature d'une remise* (`cycle-signature`, `.sigpad-hint`) | Le filigrane centré sur le canevas vierge est purement décoratif (`aria-hidden="true"`, non lu par les technologies d'assistance) et répète l'étiquette visible ainsi que l'état textuel situés immédiatement au-dessus du cadre. |
+
+---
+
+## Fonctionnalités d'accessibilité disponibles dans l'interface
+
+- **Lien d'évitement** : *Aller au contenu* en tête de document sur les coques informatique/RH/lecture et portail salarié, conduisant directement à `<main id="contenu">`.
+- **Thèmes clair, sombre et système** : respect automatique de `prefers-color-scheme`, avec sélecteur explicite (*Système*, *Clair*, *Sombre*) dans *Mon compte*.
+- **Réduction des animations** : respect de `@media (prefers-reduced-motion: reduce)` dans `frontend/src/styles.css` (animations et transitions désactivées).
+- **Raccourcis clavier maîtrisables** : palette `Ctrl+K` (`Cmd+K` sur macOS), validation de formulaire par `Ctrl+Entrée`, fermeture par `Échap`, et interrupteur dans *Mon compte* permettant de désactiver les raccourcis d'une seule lettre dans les listes.
+- **Non-dépendance à la couleur seule** : liens autonomes soulignés, états des badges, des notes internes IT, des refus d'audit (**Alerte**) et des comptes à rebours imminents (`(imminent)` sous 60 secondes) systématiquement accompagnés d'un libellé textuel explicite.
+- **Tailles de cibles** : hauteur minimale de `40 px` à la souris et `44 px` sur écran tactile (`@media (pointer: coarse)`), mode tablette dédié sur l'écran de signature (`56 px`).
+
+---
+
+## Inventaire complet des écrans et domaines
+
+### 1. Écrans et états couverts par l'audit automatisé (`tests/e2e/accessibilite/ecrans.js`)
+
+Chaque entrée ci-dessous est auditée dans les **deux thèmes** (`clair` et `sombre`), soit **128 entrées x 2 thèmes = 256 audits**.
+
+| Domaine | Nb d'entrées | Écrans, modales, panneaux et résolutions audités (`nom` dans `ecrans.js`) |
+|---|---:|---|
+| **Authentification et session** | 10 | `connexion` (`/`), `auth-connexion-320px`, `auth-connexion-oubli` (formulaire mot de passe oublié), `auth-connexion-sso-erreur` (erreur SSO affichée), `auth-reinitialisation-sans-jeton` (`/reinitialisation` sans jeton), `auth-reinitialisation-formulaire` (`/reinitialisation?token=...`), `auth-reinitialisation-320px`, `auth-sso-retour-erreur` (`/sso`), `auth-mot-de-passe-provisoire` (`ForcePassword`), `auth-mot-de-passe-provisoire-320px` |
+| **Accueil, coque et socle « Clarté »** | 10 | `tableau-de-bord` (`/`), `tableau-de-bord-320px`, `tableau-de-bord-390px-menu` (menu mobile ouvert), `tableau-de-bord-theme-choisi` (thème forcé contraire au système), `charte-palette-ouverte` (`Ctrl+K` avec résultats), `charte-panneau-detail` (inspecteur de départ), `charte-notification` (toast visible), `mon-compte` (`/compte`), `charte-feuille-mot-de-passe`, `charte-mon-compte-320px` |
+| **Parc matériel, besoins et renouvellements** | 14 | `materiel` (`/materiel`), `materiel-320px`, `parc-materiel-inspecteur`, `parc-materiel-feuille-ajout`, `dialogue-suppression-lot` (`alertdialog` de suppression multiple), `besoins` (`/besoins`), `parc-besoins-320px`, `previsions` (`/previsions`), `parc-previsions-320px`, `renouvellements` (`/renouvellements`), `parc-renouvellements-feuille-report`, `parc-renouvellements-320px`, `renouveler` (`/renouveler`), `parc-renouveler-320px` |
+| **Personnes, entités, postes, accès et revues** | 16 | `utilisateurs` (`/utilisateurs`), `personnes-utilisateurs-inspecteur`, `personnes-utilisateurs-feuille-ajout`, `personnes-utilisateurs-320px`, `personnes-demande-poste` (sous-modale `<dialog>` *Demander un nouveau poste*), `personnes-demande-poste-320px`, `entites` (`/entites`), `personnes-entites-feuille-ajout`, `personnes-entites-320px`, `acces` (`/acces`), `acces-salarie` (tableau par salarié rempli), `personnes-acces-salarie-320px`, `revues` (`/revues`), `revue-en-cours`, `personnes-revue-en-cours-320px`, `revue-retraits` |
+| **Cycle de vie (arrivées, remises, signatures, chartes, départs)** | 16 | `arrivee` (`/arrivee/{id}`), `cycle-arrivee-320px`, `remises` (`/remises`), `cycle-remises-feuille`, `cycle-remises-320px`, `cycle-signature` (`/signer/{token}`), `cycle-signature-320px`, `chartes` (`/chartes`), `cycle-chartes-feuille`, `cycle-chartes-320px`, `sorties` (`/sorties`), `cycle-sorties-feuille`, `cycle-sorties-320px`, `cycle-depart` (`/depart/{id}`), `cycle-depart-constat`, `cycle-depart-320px` |
+| **Support (tickets IT) et portail salarié (`demandeur`)** | 13 | `tickets` (`/tickets`), `support-tickets-feuille`, `support-tickets-320px`, `ticket-detail` (`/tickets/{id}`), `support-ticket-detail-320px`, `portail-mes-tickets` (`/mes-tickets`), `support-portail-mes-tickets-320px`, `support-portail-feuille` (*Ouvrir un ticket*), `support-portail-ticket` (`/mes-tickets/{id}`), `support-portail-ticket-320px`, `portail-mon-materiel` (`/mon-materiel`), `support-portail-mon-materiel-320px`, `portail-390px-menu` (menu mobile portail ouvert) |
+| **Confirmations prouvées (assistant IA)** | 6 | `a-valider` (`/a-valider` vide), `confirmations-a-valider-rempli` (liste avec échéance normale et échéance imminente), `confirmations-a-valider-320px`, `confirmations-carte` (`/confirmations/{id}` avec avant/après, valeurs ignorées et détails techniques dépliés), `confirmations-carte-320px`, `confirmations-introuvable` (`PageIntrouvable` 404) |
+| **Pilotage, administration, paramétrage et À propos** | 43 | `rapports` (`/rapports`), `pilotage-rapports-320px`, `statistiques` (`/statistiques` vue Parc), `pilotage-statistiques-tickets` (vue Tickets), `pilotage-statistiques-320px`, `rgpd` (`/rgpd`), `pilotage-rgpd-apercu`, `pilotage-rgpd-320px`, `import` (`/import`), `pilotage-import-320px`, 14 onglets de `/parametres` (`types`, `categories-besoin`, `services`, `postes`, `couts`, `marques`, `tickets`, `revue-acces`, `mail`, `integrations`, `apparence`, `pdf`, `auth`, `etat`), `parametrage-glpi-apercus`, `pilotage-parametrage-feuille-poste`, `pilotage-parametrage-320px`, `pilotage-parametrage-integrations-320px`, `pilotage-parametrage-postes-320px`, `comptes` (`/comptes`), `pilotage-comptes-inspecteur`, `pilotage-comptes-nouveau`, `comptes-modification`, `pilotage-comptes-390px`, `stockage` (`/stockage`), `pilotage-stockage-320px`, `sauvegarde` (`/sauvegarde`), `pilotage-sauvegarde-320px`, `journal` (`/journal`), `pilotage-journal-320px`, `a-propos` (`/a-propos`), `a-propos-maj` (mise à jour disponible simulée), `a-propos-320px` |
+
+*(Total : 10 + 10 + 14 + 16 + 16 + 13 + 6 + 43 = **128 entrées**, soit **256 audits axe-core**.)*
+
+### 2. États secondaires restant hors catalogue axe-core automatisé
+
+Toutes les routes de l'application (`frontend/src/App.jsx`) sont couvertes par le catalogue ci-dessus. Les seuls sous-états interactifs qui ne font pas l'objet d'une entrée dédiée dans `ecrans.js` (mais partagent les mêmes composants `Feuille`, `ConfirmDialog`, `Tableau` et jetons CSS, ou sont couverts par les parcours fonctionnels Playwright `parcours/*.spec.js`) sont :
+
+- l'état « reçu après validation » et la boîte de confirmation de refus signalé sur `CarteConfirmation` (testés fonctionnellement dans `08-confirmation.spec.js`) ;
+- la boîte modale *Restreindre l'accès réseau du jeton* et l'encart d'affichage unique d'un secret de jeton ou de mot de passe provisoire (testés dans `05-jetons.spec.js` et `16-pilotage.spec.js`) ;
+- la visionneuse d'aperçu d'une charte DOCX convertie en images (`PolicyViewer`, vérifiée statiquement par `accessibiliteStatique.test.js` et fonctionnellement dans les suites de chartes) ;
+- le tracé effectif d'une signature sur `<canvas>` et l'écran de confirmation post-signature sur `/signer/{token}` (testés dans `06-scellement.spec.js`) ;
+- le formulaire d'échange étape par étape après sélection d'un salarié et d'un matériel sur `/renouveler`.
+
+---
+
+## Rejouer les contrôles d'accessibilité
+
+```bash
+# 1. Tests unitaires frontend (contrastes, noms accessibles des champs, garde-fous statiques JSX, titres)
+cd frontend && npm test
+
+# 2. Parcours navigateur (clavier, focus, modales, responsive 320 px)
+bash tests/e2e/run_e2e.sh
+
+# 3. Audit axe-core complet (128 ecrans x 2 themes = 256 audits, bloquant sur critical et serious)
+bash tests/e2e/run_e2e.sh --accessibilite
+```
+
+Le rapport consolidé est généré dans `tests/e2e/sortie/accessibilite/resume.md` et `rapport.json` (non versionnés).
+
+---
+
+## Retour d'information et contact (modèle à compléter par l'organisme)
+
+Si vous n'arrivez pas à accéder à un contenu ou à une fonctionnalité de Kikan, vous pouvez contacter le responsable de l'instance pour être orienté vers une alternative accessible ou obtenir le contenu sous une autre forme :
+
+- **Contact accessibilité / support interne** : `[adresse e-mail ou canal de contact de l'organisme]`
+- **Signalement d'un défaut logiciel sur le projet open source Kikan** : [Issues GitHub du projet](https://github.com/GabrielFotoPoto/kikan-asset-tracker/issues) (ne jamais y inclure de données personnelles ni d'informations internes à votre organisation).
+
+### Voie de recours (France)
+
+Si vous constatez un défaut d'accessibilité vous empêchant d'accéder à un contenu ou une fonctionnalité du service déployé par un organisme soumis à l'obligation légale, que vous le signalez à cet organisme et que vous ne parvenez pas à obtenir de réponse satisfaisante, vous êtes en droit de saisir le **Défenseur des droits** :
+
+- Écrire un message au Défenseur des droits : https://formulaire.defenseurdesdroits.fr/
+- Contacter le délégué du Défenseur des droits dans votre région : https://www.defenseurdesdroits.fr/carte-des-delegues
+- Envoyer un courrier gratuit (sans affranchissement) : *Défenseur des droits - Libre réponse 71120 - 75342 Paris CEDEX 07*.

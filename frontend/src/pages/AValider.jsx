@@ -70,23 +70,35 @@ export default function AValider() {
             <Empty title="Rien à valider" hint="Quand un assistant prépare une action pour vous, elle apparaît ici et dans la conversation." />
           ) : (
             <>
-              <table>
-                <thead><tr><th>Opération</th><th>Entité</th><th>Proposé par</th><th>Préparée à</th><th>Expire dans</th><th></th></tr></thead>
-                <tbody>{visibles.map((l) => {
-                  const restantes = secondesRestantes(l.expire_le, maintenant);
-                  return (
-                    <tr key={l.id}>
-                      <td>{l.libelle}<div className="muted">{l.numero}</div></td>
-                      <td>{l.entite || "-"}</td>
-                      <td>{l.propose_par || "-"}</td>
-                      <td>{heure(l.cree_le)}</td>
-                      <td><span className={restantes <= ALERTE_SECONDES ? "compte-rebours alerte" : "compte-rebours"}>{compteARebours(restantes)}</span></td>
-                      <td><Link to={`/confirmations/${l.id}`} aria-label={libelleOuvrir(l)}>Ouvrir</Link></td>
+              <div className="k-defile" tabIndex={0} role="region" aria-label="Demandes à valider">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Opération</th>
+                      <th scope="col">Entité</th>
+                      <th scope="col">Proposé par</th>
+                      <th scope="col">Préparée à</th>
+                      <th scope="col">Expire dans</th>
+                      <th scope="col"><span className="visually-hidden">Action</span></th>
                     </tr>
-                  );
-                })}</tbody>
-              </table>
-              <p className="muted" style={{ fontSize: 12 }}>Pas de nom de salarié dans cette liste : le détail complet ne s'affiche qu'en ouvrant la demande.</p>
+                  </thead>
+                  <tbody>{visibles.map((l) => {
+                    const restantes = secondesRestantes(l.expire_le, maintenant);
+                    const imminent = restantes <= ALERTE_SECONDES;
+                    return (
+                      <tr key={l.id}>
+                        <td>{l.libelle}<div className="muted">{l.numero}</div></td>
+                        <td>{l.entite || "-"}</td>
+                        <td>{l.propose_par || "-"}</td>
+                        <td>{heure(l.cree_le)}</td>
+                        <td><span className={imminent ? "compte-rebours alerte" : "compte-rebours"}>{compteARebours(restantes)}{imminent ? " (imminent)" : ""}</span></td>
+                        <td><Link className="lien-texte" to={`/confirmations/${l.id}`} aria-label={libelleOuvrir(l)}>Ouvrir</Link></td>
+                      </tr>
+                    );
+                  })}</tbody>
+                </table>
+              </div>
+              <p className="muted note-petite">Pas de nom de salarié dans cette liste : le détail complet ne s'affiche qu'en ouvrant la demande.</p>
             </>
           )}
       </div>

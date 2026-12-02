@@ -40,7 +40,9 @@ export default function PanneauDetail({ titre, onFermer, children }) {
            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onFermer(); } }}>
       <div className="k-panneau-tete">
         <h2 id={idTitre} ref={titreRef} tabIndex={-1}>{titre}</h2>
-        <button type="button" className="k-fermer" aria-label="Fermer le panneau" onClick={onFermer}>{"×"}</button>
+        <button type="button" className="k-fermer" aria-label="Fermer le panneau" onClick={onFermer}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+        </button>
       </div>
       {children}
     </aside>

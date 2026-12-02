@@ -43,15 +43,18 @@ function Valeur({ v }) {
 }
 
 function TableauChamps({ lignes, modification, surligner }) {
+  const legende = modification ? (surligner ? "Champs modifiés" : "Champs inchangés") : "Récapitulatif des champs";
   return (
-    <table>
-      <thead><tr><th>Champ</th>{modification && <th>Avant</th>}<th>{modification ? "Après" : "Valeur"}</th></tr></thead>
-      <tbody>{lignes.map((l) => (
-        <tr key={l.champ} className={surligner ? "champ-change" : undefined}>
-          <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={l.valeur} /></td>
-        </tr>
-      ))}</tbody>
-    </table>
+    <div className="k-defile" tabIndex={0} role="region" aria-label={legende}>
+      <table>
+        <thead><tr><th scope="col">Champ</th>{modification && <th scope="col">Avant</th>}<th scope="col">{modification ? "Après" : "Valeur"}</th></tr></thead>
+        <tbody>{lignes.map((l) => (
+          <tr key={l.champ} className={surligner ? "champ-change" : undefined}>
+            <td>{l.libelle}</td>{modification && <td><Valeur v={l.avant} /></td>}<td><Valeur v={l.valeur} /></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -61,16 +64,18 @@ function TableauIgnorees({ lignes, operation }) {
   const avecMotif = lignes.some((l) => l.motif);
   return (
     <>
-      <p className="muted" style={{ margin: "12px 0 4px" }}>{titreIgnorees(operation, lignes)}</p>
-      <table>
-        <thead><tr><th>Champ</th><th>Valeur conservée</th><th>Proposée, non écrite</th>{avecMotif && <th>Motif</th>}</tr></thead>
-        <tbody>{lignes.map((l) => (
-          <tr key={l.champ}>
-            <td>{l.libelle}</td><td><Valeur v={l.valeur} /></td><td><Valeur v={l.propose} /></td>
-            {avecMotif && <td>{motifIgnoree(l)}</td>}
-          </tr>
-        ))}</tbody>
-      </table>
+      <p className="muted carte-kikan-titre-ignorees">{titreIgnorees(operation, lignes)}</p>
+      <div className="k-defile" tabIndex={0} role="region" aria-label="Valeurs proposées non écrites">
+        <table>
+          <thead><tr><th scope="col">Champ</th><th scope="col">Valeur conservée</th><th scope="col">Proposée, non écrite</th>{avecMotif && <th scope="col">Motif</th>}</tr></thead>
+          <tbody>{lignes.map((l) => (
+            <tr key={l.champ}>
+              <td>{l.libelle}</td><td><Valeur v={l.valeur} /></td><td><Valeur v={l.propose} /></td>
+              {avecMotif && <td>{motifIgnoree(l)}</td>}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
     </>
   );
 }
@@ -83,7 +88,7 @@ function Recapitulatif({ recapitulatif, operation }) {
       {changes.length ? <TableauChamps lignes={changes} modification surligner /> : <p className="muted">Aucun champ ne change.</p>}
       {ignorees.length > 0 && <TableauIgnorees lignes={ignorees} operation={operation} />}
       {inchanges.length > 0 && (
-        <details style={{ marginTop: 8 }}>
+        <details className="carte-kikan-details">
           <summary>Champs inchangés ({inchanges.length})</summary>
           <TableauChamps lignes={inchanges} modification />
         </details>
@@ -99,10 +104,10 @@ function Pied({ carte }) {
         <span>Demande {carte.numero} - usage unique</span>
         <span>Empreinte <code>{carte.empreinte_courte}</code></span>
       </div>
-      <details style={{ marginTop: 6, fontSize: 12 }}>
+      <details className="carte-kikan-technique">
         <summary>Détails techniques</summary>
-        <p className="muted" style={{ margin: "6px 0" }}>
-          Empreinte complète (SHA-256 du contenu préparé, envoyée avec votre clic) : <code style={{ wordBreak: "break-all" }}>{empreinteLisible(carte.empreinte)}</code>
+        <p className="muted carte-kikan-technique-texte">
+          Empreinte complète (SHA-256 du contenu préparé, envoyée avec votre clic) : <code className="code-coupe">{empreinteLisible(carte.empreinte)}</code>
         </p>
       </details>
     </>
@@ -115,11 +120,11 @@ function Recu({ carte, recu, moi }) {
   return (
     <>
       <p><strong>{texteRecu(carte.operation, recu?.resultat || carte.resultat, reference)}</strong>{lien && <> <Link to={lien.to}>{lien.texte}</Link></>}</p>
-      <dl className="carte-kikan-dl" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 160px) 1fr", gap: "4px 12px", fontSize: 13, margin: 0 }}>
-        <dt className="muted">Validé par</dt><dd style={{ margin: 0 }}>vous ({recu?.valide_par || moi}), le {formaterDateHeure(recu?.valide_le || carte.termine_le)}</dd>
-        <dt className="muted">Proposé par</dt><dd style={{ margin: 0 }}>{carte.propose_par || "-"}</dd>
+      <dl className="carte-kikan-dl">
+        <dt className="muted">Validé par</dt><dd>vous ({recu?.valide_par || moi}), le {formaterDateHeure(recu?.valide_le || carte.termine_le)}</dd>
+        <dt className="muted">Proposé par</dt><dd>{carte.propose_par || "-"}</dd>
       </dl>
-      <p className="muted" style={{ fontSize: 12 }}>Écrit par Kikan au moment du clic. L'assistant reçoit seulement le statut et la référence, pas votre identité.</p>
+      <p className="muted note-petite">Écrit par Kikan au moment du clic. L'assistant reçoit seulement le statut et la référence, pas votre identité.</p>
     </>
   );
 }
@@ -177,9 +182,9 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
       title: "Refuser cette demande ?",
       message: "Rien ne sera écrit. Vous n'avez pas à donner de motif.",
       details: (
-        <label style={{ display: "flex", flexDirection: "row", alignItems: "flex-start", gap: 6, marginTop: 8 }}>
-          <input type="checkbox" style={{ width: "auto" }} onChange={(e) => { choix.signaler = e.target.checked; }} />
-          <span>Je n'ai pas demandé cette action<br /><span className="muted" style={{ fontSize: 12 }}>{AIDE_SIGNALER}</span></span>
+        <label className="carte-kikan-case">
+          <input type="checkbox" onChange={(e) => { choix.signaler = e.target.checked; }} />
+          <span>Je n'ai pas demandé cette action<br /><span className="muted note-petite">{AIDE_SIGNALER}</span></span>
         </label>
       ),
       confirmLabel: "Refuser la demande",
@@ -201,6 +206,7 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
 
   const etat = etatCarte(statut, carte.motif);
   const restantes = secondesRestantes(carte.expire_le, maintenant);
+  const imminent = restantes <= ALERTE_SECONDES;
   const classe = statut === "en_attente" ? "carte-kikan" : statut === "validee" ? "carte-kikan validee" : "carte-kikan terminee";
   return (
     <section className={classe} aria-labelledby={`carte-${carte.id}`} data-statut={statut}>
@@ -210,21 +216,21 @@ export default function CarteConfirmation({ carte: initiale, onIntrouvable }) {
       </div>
       <div className="carte-kikan-corps">
         {message && <p className="note-err" role="alert">{message}</p>}
-        <p className="muted" style={{ marginTop: 0 }}>
+        <p className="muted sans-marge-haut">
           Proposé par <strong><bdi>{carte.propose_par || "un assistant"}</bdi></strong>, qui agit pour vous ({user.username})
           {carte.entite ? <>, entité <strong><bdi>{carte.entite}</bdi></strong></> : null}, préparé à {heure(carte.cree_le)}.
         </p>
         {statut === "en_attente" && (
           <>
             <Recapitulatif recapitulatif={carte.recapitulatif} operation={carte.operation} />
-            <div className="row" style={{ marginTop: 12, alignItems: "center" }}>
+            <div className="row carte-kikan-actions">
               <button type="button" onClick={valider} disabled={enCours}>{enCours ? "Validation en cours" : libelleBouton(carte.operation)}</button>
               <button type="button" className="ghost" onClick={refuser} disabled={enCours}>Refuser</button>
-              <span className={restantes <= ALERTE_SECONDES ? "compte-rebours alerte" : "compte-rebours"} aria-live="off">
-                Expire dans {compteARebours(restantes)}
+              <span className={imminent ? "compte-rebours alerte" : "compte-rebours"} aria-live="off">
+                Expire dans {compteARebours(restantes)}{imminent ? " (imminent)" : ""}
               </span>
             </div>
-            <p className="muted" style={{ fontSize: 12 }}>Kikan écrit exactement ce récapitulatif au moment de votre clic, et rien d'autre.</p>
+            <p className="muted note-petite">Kikan écrit exactement ce récapitulatif au moment de votre clic, et rien d'autre.</p>
           </>
         )}
         {statut === "validee" && <Recu carte={carte} recu={recu} moi={user.username} />}

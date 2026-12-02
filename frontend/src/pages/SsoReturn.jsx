@@ -42,7 +42,7 @@ export default function SsoReturn({ onLogin }) {
   }, []);
 
   return (
-    <div className="login-wrap">
+    <main className="login-wrap" id="contenu">
       <div className="card login">
         <h1 className="login-titre">Kikan</h1>
         {err ? (
@@ -50,8 +50,8 @@ export default function SsoReturn({ onLogin }) {
             <MessageErreur>{err}</MessageErreur>
             <a href="/">Retour à la connexion</a>
           </>
-        ) : <p className="muted">Connexion en cours...</p>}
+        ) : <p className="muted" role="status">Connexion en cours...</p>}
       </div>
-    </div>
+    </main>
   );
 }

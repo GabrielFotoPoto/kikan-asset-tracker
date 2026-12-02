@@ -55,7 +55,7 @@ import Confirmation from "./pages/Confirmation.jsx";
 import Stats from "./pages/Stats.jsx";
 import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
-import { titreDocument } from "./nav.js";
+import { titreEcran } from "./nav.js";
 import Previsions from "./pages/Previsions.jsx";
 import Renouveler from "./pages/Renouveler.jsx";
 import Renouvellements from "./pages/Renouvellements.jsx";
@@ -123,7 +123,7 @@ export default function App() {
 
   // Titre de l'onglet propre a chaque ecran (historique, onglets multiples, lecteurs d'ecran).
   useEffect(() => {
-    document.title = user && !user.mustChange ? titreDocument(pathname) : "Connexion - Kikan";
+    document.title = titreEcran(pathname, user);
   }, [pathname, user]);
 
   const logout = () => { endSession(); setUser(null); };
@@ -145,7 +145,7 @@ export default function App() {
         <ConfirmProvider>
         <div className="k-app">
           <a className="skip-link" href="#contenu">Aller au contenu</a>
-          <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)}>
+          <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
             <nav aria-label="Navigation principale">
               <NavLink to="/mes-tickets">Mes tickets</NavLink>
               <NavLink to="/mon-materiel">Mon matériel</NavLink>
@@ -193,7 +193,7 @@ export default function App() {
             <Link to={pathname.startsWith("/signer/restitution") ? "/sorties" : "/remises"}>Quitter</Link>
           </header>
         )}
-        <BarreLaterale icone={icone} sousTitre="Suivi des actifs" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)}>
+        <BarreLaterale icone={icone} sousTitre="Suivi des actifs" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
           <NavPrincipale role={user.role} />
           <div className="k-compte">
             <div className="qui">{user.username}</div>

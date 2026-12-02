@@ -74,8 +74,14 @@ export default function DemandePoste({ postes, onClose }) {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
+  const fermer = () => {
+    ref.current?.close();
+    onClose();
+  };
+
   return (
-    <dialog ref={ref} className="confirm" aria-labelledby="demande-poste-titre" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog ref={ref} className="confirm" aria-labelledby="demande-poste-titre"
+            onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); fermer(); }}>
       <form onSubmit={envoyer}>
         <h2 id="demande-poste-titre">Demander un nouveau poste</h2>
         {envoyee && (
@@ -99,28 +105,30 @@ export default function DemandePoste({ postes, onClose }) {
         {err && <p className="err" role="alert">{err}</p>}
         <div className="row">
           <button type="submit" disabled={!libelle.trim() || !!blocage}>Envoyer la demande</button>
-          <button type="button" className="ghost" onClick={onClose}>Fermer</button>
+          <button type="button" className="ghost" onClick={fermer}>Fermer</button>
         </div>
-        <h3 style={{ marginBottom: 0 }}>Vos demandes</h3>
+        <h3 className="sans-marge-bas">Vos demandes</h3>
         {miennes.length === 0 ? <p className="muted">Aucune demande.</p> : (
-          <table>
-            <thead><tr><th>Libellé</th><th>Statut</th><th>Le</th><th>Commentaire</th><th><span className="visually-hidden">Action</span></th></tr></thead>
-            <tbody>
-              {miennes.map((d) => (
-                <tr key={d.id}>
-                  <td>{d.libelle_propose}</td>
-                  <td><span className="badge">{STATUTS_DEMANDE[d.statut] || d.statut}</span></td>
-                  <td>{formaterDate(d.traite_le || d.cree_le)}</td>
-                  <td>{d.statut === "acceptee" ? `Poste ${d.code_poste}${d.commentaire ? ` - ${d.commentaire}` : ""}` : d.commentaire || "-"}</td>
-                  <td>{annulable(d) && (
-                    <button type="button" className="ghost" aria-label={`Annuler ma demande : ${d.libelle_propose}`} onClick={() => annuler(d)}>
-                      Annuler ma demande
-                    </button>
-                  )}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="k-defile" tabIndex={0} role="region" aria-label="Vos demandes de poste">
+            <table>
+              <thead><tr><th scope="col">Libellé</th><th scope="col">Statut</th><th scope="col">Le</th><th scope="col">Commentaire</th><th scope="col"><span className="visually-hidden">Action</span></th></tr></thead>
+              <tbody>
+                {miennes.map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.libelle_propose}</td>
+                    <td><span className="badge">{STATUTS_DEMANDE[d.statut] || d.statut}</span></td>
+                    <td>{formaterDate(d.traite_le || d.cree_le)}</td>
+                    <td>{d.statut === "acceptee" ? `Poste ${d.code_poste}${d.commentaire ? ` - ${d.commentaire}` : ""}` : d.commentaire || "-"}</td>
+                    <td>{annulable(d) && (
+                      <button type="button" className="ghost" aria-label={`Annuler ma demande : ${d.libelle_propose}`} onClick={() => annuler(d)}>
+                        Annuler ma demande
+                      </button>
+                    )}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </form>
     </dialog>

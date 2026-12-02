@@ -134,7 +134,9 @@ export default function Policies() {
     {
       cle: "actions", titre: "Actions", classe: "k-actions", rendu: (p) => (
         <div className="k-rangee">
-          <Bouton petit aria-pressed={preview === p.id} aria-label={`Aperçu de la charte ${p.version} (${p.portee})`} onClick={() => basculerApercu(p)}>
+          <Bouton petit aria-pressed={preview === p.id}
+                  aria-label={`${preview === p.id ? "Masquer l'aperçu" : "Aperçu"} de la charte ${p.version} (${p.portee})`}
+                  onClick={() => basculerApercu(p)}>
             {preview === p.id ? "Masquer" : "Aperçu"}
           </Bouton>
           <Bouton petit aria-label={`PDF de la charte ${p.version} (${p.portee})`}

@@ -67,7 +67,7 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
         Alias séparés par des virgules ; un code vide est proposé depuis le libellé. Une ligne dont le code existe déjà est ignorée :
         l'import ne modifie ni ne désactive jamais un poste existant. Le fichier ne contient aucune donnée personnelle.
       </>}>
-      <pre className="k-exemple">{EXEMPLE_CSV}</pre>
+      <pre className="k-exemple" tabIndex={0} role="region" aria-label="Exemple de fichier CSV">{EXEMPLE_CSV}</pre>
       <div className="k-rangee">
         <label className="k-btn k-btn-secondaire k-depot">
           <input type="file" className="visually-hidden" accept=".csv,text/csv" onChange={choisir} />

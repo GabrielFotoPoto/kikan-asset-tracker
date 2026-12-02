@@ -124,7 +124,7 @@ const SignaturePad = forwardRef(function SignaturePad({ onChange }, ref) {
         onContextMenu={(e) => e.preventDefault()}
         aria-label="Zone de signature"
       />
-      {empty && <div className="sigpad-hint">Signez ici</div>}
+      {empty && <div className="sigpad-hint" aria-hidden="true">Signez ici</div>}
     </div>
   );
 });

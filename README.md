@@ -88,6 +88,7 @@ La dernière version publiée figure dans les [versions GitHub](https://github.c
 | **utiliser** Kikan (RH, informatique, lecture, demandeur) : arrivées, remises signées, départs, tickets, portail salarié, revue des accès, purge | [Guide d'utilisation](docs/GUIDE-UTILISATEUR.md) |
 | **brancher un assistant IA local** : jeton assistant, droits au plus juste, confirmation humaine, traçabilité, RGPD | [Guide administrateur assistant IA](docs/GUIDE-ASSISTANT-IA.md) |
 | comprendre la sécurité, le RGPD et la mise en production | [SECURITY.md](SECURITY.md), [RGPD](docs/RGPD.md), [modèle de registre des traitements](docs/modeles/registre-traitements-rgpd.md) |
+| connaître l'état d'accessibilité (RGAA / WCAG), l'inventaire audité et le modèle de déclaration | [Accessibilité](docs/ACCESSIBILITE.md) |
 | brancher Microsoft 365, Active Directory, GLPI, SharePoint, DocuWare, l'API, les tickets | [SSO](docs/SSO.md), [AD / LDAP](docs/AD-LDAP.md), [GLPI](docs/GLPI.md), [SharePoint](docs/SHAREPOINT.md), [DocuWare](docs/DOCUWARE.md), [API](docs/API.md), [Tickets](docs/TICKETS.md), [Passerelle e-mail](docs/TICKETS-EMAIL.md) |
 | sauvegarder et restaurer | [Sauvegarde](docs/SAUVEGARDE.md) |
 
@@ -240,9 +241,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 ![Inspecteur d'un compte](docs/captures/pilotage-comptes-inspecteur.png)
 ![Statistiques en thème sombre](docs/captures/pilotage-statistiques-sombre.png)
 
-- **Accessibilité** (objectif WCAG 2.2 AA) : lien d'évitement, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés
-  (bordures de champs et couleur d'avertissement corrigées), repères de page, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`) et
-  fenêtres natives `<dialog>`. Aucune dépendance ajoutée pour l'interface.
+- **Accessibilité** (audit automatisé axe-core WCAG 2.2 AA sur 129 écrans et états en thèmes clair et sombre, `0` violation ; déclaration RGAA honnête et limites non vérifiées dans [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md)) : lien d'évitement, titre d'onglet propre à chaque écran, anneau de focus visible partout, zones tactiles de 44 px minimum sur écran tactile, contrastes mesurés, repères `<main>` partout, `aria-current`, `aria-expanded`, zones annoncées (`role="status"`, `role="alert"`), régions défilables accessibles au clavier et fenêtres natives `<dialog>` sans aucun style en ligne. Aucune dépendance ajoutée pour l'interface.
 
 ## Rôles
 
@@ -745,7 +744,7 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
 - **Sécurité et exploitation, en continu** : révocation des sessions (E4, **fait**), intégration continue, Dependabot et images
   publiées (E5, **fait**), sauvegarde et restauration (E7, **fait**), intégrité des données (E9, **fait**), durcissement du journal et de la
   purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2 ; la chaîne de certification embarquée et la procédure de remplacement sont **faites**), journal d'audit chaîné (E3),
-  tests unitaires et d'interface (E6 ; les suites d'intégration dans une pile séparée sont **faites**, les premiers tests unitaires du backend avec pytest aussi, ainsi que les tests navigateur Playwright et la génération automatisée des captures, 108 sur 110), accessibilité (E8 ; le thème sombre est **fait**).
+  tests unitaires et d'interface (E6 ; les suites d'intégration dans une pile séparée sont **faites**, les premiers tests unitaires du backend avec pytest aussi, ainsi que les tests navigateur Playwright et la génération automatisée des captures, 108 sur 110), accessibilité (E8 ; thèmes clair et sombre, audit automatisé axe-core WCAG 2.2 AA bloquant sur 128 écrans et états et déclaration d'accessibilité sont **faits**, voir [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md) ; l'audit manuel complet RGAA 4.1 et les essais avec lecteur d'écran restent à mener).
 - **Parcours guidés** (SPEC §6.3bis) : parcours de départ guidé (lot 1, **fait**), matériel non restitué et clôture de départ sans matériel (lot 1bis, **fait**).
 - **v0.9 - gestion de tickets native et portail salarié** (milestone `v0.9 - Tickets`, détail dans [docs/TICKETS.md](docs/TICKETS.md)) : socle tickets natif IT (G1, `#175`, **fait**), événements et escalade en incident de sécurité (G2, `#176`, **fait**), gestion transversale des pièces jointes et stockage dédié (G3, `#177`, **fait**), portail salarié `demandeur` et comptes locaux (G4a, `#178`, **fait**), extension SSO Entra ID pour les salariés (G4b, `#181`, **fait**), statistiques et KPI (G6, `#180`, **fait**), API d'intégration tickets et passerelle e-mail documentée (G7, `#182`, **fait**), connecteur Active Directory local LDAPS (G5, `#179`, **fait**). Chaque lot livre sa propre purge RGPD.
 
@@ -762,7 +761,8 @@ examine puis reprend ou écarte (par exemple l'issue n° 70).
   `backend/tests/` et se lancent avec pytest : `cd backend && pip install -r requirements.txt -r requirements-dev.txt && python -m pytest`
   (`requirements-dev.txt` n'entre jamais dans l'image de production) ; `tests/run_all.sh` les rejoue dans un conteneur jetable tiré de l'image de
   l'API de test (`bash tests/run_all.sh pytest_backend` pour eux seuls). Les **tests navigateur** (Playwright, parcours principaux : connexion, parc,
-  salariés et Postes, tickets, jetons d'intégration, scellement, droits) tournent sur une pile jetable à part : `bash tests/e2e/run_e2e.sh` ;
+  salariés et Postes, tickets, jetons d'intégration, scellement, droits, clavier et accessibilité) tournent sur une pile jetable à part : `bash tests/e2e/run_e2e.sh`
+  (et `bash tests/e2e/run_e2e.sh --accessibilite` pour l'audit axe-core WCAG 2.2 AA en clair et sombre) ;
   `bash tests/e2e/run_e2e.sh --captures` régénère à la demande 108 des 110 captures de `docs/captures` sur le jeu de démonstration fictif (seules 2 vues externes restent manuelles),
   à relire avant toute copie (mode d'emploi : [tests/e2e/README.md](tests/e2e/README.md)). **GitHub Actions** les rejoue à chaque envoi et à chaque demande de fusion, avec l'audit des dépendances, la
   sauvegarde de bout en bout, la construction des images, **CodeQL**, la revue des dépendances et l'analyse de sécurité des workflows ; **Dependabot** propose les mises à jour chaque semaine.

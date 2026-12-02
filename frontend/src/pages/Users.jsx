@@ -313,7 +313,7 @@ export default function Users() {
                   </Champ>
                   {tri && (
                     <Bouton onClick={inverserSens} aria-label={sens === "asc" ? "Tri croissant, cliquer pour inverser" : "Tri décroissant, cliquer pour inverser"}>
-                      {sens === "asc" ? "▲ Croissant" : "▼ Décroissant"}
+                      <span aria-hidden="true">{sens === "asc" ? "▲ " : "▼ "}</span>{sens === "asc" ? "Croissant" : "Décroissant"}
                     </Bouton>
                   )}
                 </div>

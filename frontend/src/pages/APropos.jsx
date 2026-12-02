@@ -44,12 +44,12 @@ export default function APropos() {
   };
 
   if (err) return <div><h1>À propos</h1><MessageErreur>{err}</MessageErreur></div>;
-  if (!d) return <div><h1>À propos</h1><p className="muted">Chargement...</p></div>;
+  if (!d) return <div><h1>À propos</h1><p className="muted" role="status">Chargement...</p></div>;
 
   return (
     <div>
-      <h1 style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <img src="/icon-192.png" alt="" width={40} height={40} style={{ borderRadius: 8 }} />À propos de {d.application}
+      <h1 className="apropos-titre">
+        <img className="apropos-icone" src="/icon-192.png" alt="" width={40} height={40} />À propos de {d.application}
       </h1>
 
       <div className="card">
@@ -65,7 +65,7 @@ export default function APropos() {
           <a href={d.liens.journal} target="_blank" rel="noopener noreferrer">Historique des changements</a>
         </p>
         {it && maj && maj.verification_active && (
-          <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+          <div className="apropos-maj">
             {maj.disponible ? (
               <div>
                 <p>
@@ -75,17 +75,17 @@ export default function APropos() {
                   {" - "}
                   <a href={maj.url_release} target="_blank" rel="noopener noreferrer">Voir les notes de version</a>
                 </p>
-                <p className="muted" style={{ marginBottom: 6 }}>
+                <p className="muted apropos-maj-aide">
                   Après avoir lu le journal des changements, lancez sur le serveur (sauvegarde préalable puis bascule des conteneurs) :
                 </p>
-                <pre style={{ margin: "6px 0", padding: "8px 12px", background: "var(--bg)", borderRadius: 6, overflowX: "auto", fontSize: 13 }}>
+                <pre className="k-exemple" tabIndex={0} role="region" aria-label="Commande de mise à jour">
                   <code>{`./scripts/update.sh ${maj.derniere_version}`}</code>
                 </pre>
               </div>
             ) : maj.erreur ? (
-              <p className="muted">
+              <p className="muted" role="status">
                 Vérification des mises à jour : {maj.erreur}{" "}
-                <button type="button" className="ghost" style={{ marginLeft: 8 }} disabled={verif} onClick={verifierMaintenant}>
+                <button type="button" className="ghost apropos-action" disabled={verif} onClick={verifierMaintenant}>
                   {verif ? "Vérification..." : "Réessayer"}
                 </button>
               </p>
@@ -93,14 +93,14 @@ export default function APropos() {
               <p>
                 <span className="badge ok">À jour</span>{" "}
                 {maj.derniere_version && <span className="muted">Dernière version publiée sur GitHub : v{maj.derniere_version}</span>}
-                <button type="button" className="ghost" style={{ marginLeft: 10 }} disabled={verif} onClick={verifierMaintenant}>
+                <button type="button" className="ghost apropos-action" disabled={verif} onClick={verifierMaintenant}>
                   {verif ? "Vérification..." : "Vérifier maintenant"}
                 </button>
               </p>
             )}
           </div>
         )}
-        <p className="muted" style={{ marginTop: 10 }}>Python {d.python}</p>
+        <p className="muted apropos-python">Python {d.python}</p>
       </div>
 
       <div className="card">
@@ -119,14 +119,16 @@ export default function APropos() {
 
       <div className="card">
         <h2>Composants et licences tierces</h2>
-        <table>
-          <thead><tr><th>Composant</th><th>Rôle</th><th>Version</th><th>Licence</th></tr></thead>
-          <tbody>
-            {d.composants.map((c) => (
-              <tr key={c.nom}><td>{c.nom}</td><td>{c.role}</td><td>{c.version || "-"}</td><td>{c.licence}</td></tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="k-defile" tabIndex={0} role="region" aria-label="Composants et licences tierces">
+          <table>
+            <thead><tr><th scope="col">Composant</th><th scope="col">Rôle</th><th scope="col">Version</th><th scope="col">Licence</th></tr></thead>
+            <tbody>
+              {d.composants.map((c) => (
+                <tr key={c.nom}><td>{c.nom}</td><td>{c.role}</td><td>{c.version || "-"}</td><td>{c.licence}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
