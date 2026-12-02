@@ -191,7 +191,7 @@
 
 ### Fiche T-06 : Accès par l'API `/v1`, jetons d'outil et d'assistant, lectures de contrôle (journal, revues, RGPD, exploitation)
 
-> **Ajoutée pour l'API `/v1` (contrat `1.20.0`, version non publiée après 0.10.0-rc.2).** Les choix de cette fiche ont été **validés par le DPO du projet le 01/12/2026** pour la conception de Kikan. L'organisation qui déploie Kikan reste responsable de traitement : elle reprend la fiche avec son DPO et la modifie si son usage diffère (autre hébergement de l'assistant, autres jetons, autre durée).
+> **Ajoutée pour l'API `/v1` (contrat `1.20.0`, publiée avec la 0.10.0-rc.3).** Les choix de cette fiche ont été **validés par le DPO du projet le 01/12/2026** pour la conception de Kikan. L'organisation qui déploie Kikan reste responsable de traitement : elle reprend la fiche avec son DPO et la modifie si son usage diffère (autre hébergement de l'assistant, autres jetons, autre durée).
 
 #### 3.6.1 Finalités et base légale
 - **Finalités** :
