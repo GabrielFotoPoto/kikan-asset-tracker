@@ -135,7 +135,8 @@ export default function App() {
   }, [pathname, user]);
 
   // Attend la reponse de POST /auth/logout (revocation du jeton et suppression du cookie) avant de basculer sur
-  // l'ecran de connexion : l'interface n'annonce jamais une session fermee tant qu'elle reste ouverte cote serveur.
+  // l'ecran de connexion, pour que l'ecran de connexion ne precede pas la revocation. Si le serveur est injoignable ou ne
+  // repond pas (endSession borne l'attente), la session locale est quand meme quittee : jamais de bouton bloque.
   const logout = async () => {
     if (deconnexionEnCours.current) return;
     deconnexionEnCours.current = true;

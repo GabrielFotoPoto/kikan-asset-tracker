@@ -95,3 +95,27 @@ test("endSession efface l'indicateur local et ne leve pas d'erreur si le reseau 
   }
 });
 
+test("endSession rend la main apres le delai maximal si le serveur ne repond pas", async () => {
+  const store = new Map();
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const prevFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  });
+  globalThis.fetch = () => new Promise(() => {});
+  try {
+    setSession(true);
+    await endSession(20);
+    assert.equal(hasSession(), false);
+  } finally {
+    if (prevStorageDesc) Object.defineProperty(globalThis, "localStorage", prevStorageDesc);
+    else delete globalThis.localStorage;
+    globalThis.fetch = prevFetch;
+  }
+});

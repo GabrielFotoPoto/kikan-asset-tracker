@@ -40,9 +40,15 @@ const CSRF = { "X-Kikan-Request": "1" };
 
 // Ferme la session : le serveur efface le cookie et revoque le jeton avant de rendre la main.
 // keepalive : laisse la requete aboutir meme si l'onglet se ferme pendant la deconnexion.
-export async function endSession() {
+// Si le serveur ne repond pas (reseau coupe, serveur fige), on rend la main apres delaiMaxMs : l'indicateur local est deja
+// efface et l'appelant ne reste pas bloque ; la requete keepalive continue seule.
+export const ATTENTE_MAX_DECONNEXION_MS = 5000;
+export async function endSession(delaiMaxMs = ATTENTE_MAX_DECONNEXION_MS) {
   setSession(false);
-  try { await fetch(BASE + "/auth/logout", { method: "POST", headers: CSRF, keepalive: true }); } catch { /* ignore */ }
+  const requete = fetch(BASE + "/auth/logout", { method: "POST", headers: CSRF, keepalive: true }).catch(() => {});
+  let minuteur;
+  const delai = new Promise((resolve) => { minuteur = setTimeout(resolve, delaiMaxMs); });
+  try { await Promise.race([requete, delai]); } finally { clearTimeout(minuteur); }
 }
 
 // Erreur de l'API : garde le code HTTP pour que l'appelant choisisse son message (ex. connexion refusee).
