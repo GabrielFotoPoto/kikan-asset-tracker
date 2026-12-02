@@ -525,7 +525,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 **Importer une liste de postes (CSV)** : pour la première installation (30 à 80 postes fournis par les RH). Fichier CSV tel qu'Excel l'enregistre (**UTF-8**, avec ou sans BOM, ou **Windows-1252**, alors signalé dans le rapport : les accents sont conservés dans les deux cas), séparateur **point-virgule**, une ligne d'en-tête `code;libelle;alias`, alias séparés par des virgules ; un code vide est proposé depuis le libellé. Choisissez le fichier, puis **Simuler** : chaque ligne est annoncée « a creer », « déjà présent, ignoré » (code déjà connu, même désactivé) ou « refuse » avec le motif (code invalide, libellé ou alias déjà pris, y compris par une ligne précédente du fichier). **Importer N poste(s)** crée seulement les lignes « a creer » : l'import **ne modifie ni ne désactive jamais** un poste existant, et il est refusé si le fichier a changé depuis la simulation. Le fichier ne contient aucune donnée personnelle ; l'import est tracé dans le journal (nombres seulement).
 
-![Import CSV : simulation sur une installation neuve](captures/parametrage-postes-import.png)
+![Import CSV : simulation avant import (à créer, déjà présent, refusé)](captures/parametrage-postes-import.png)
 
 ## 8. Je veux...
 
