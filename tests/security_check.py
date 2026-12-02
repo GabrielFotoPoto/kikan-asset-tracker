@@ -697,6 +697,36 @@ if _v1_raw:
         if _v1_id is not None:
             call("POST", f"/integrations/tokens/{_v1_id}/revoquer", token=adm)
 
+print("== 19. Plafond de taille de corps cote backend (F5) et option reseau prive (F9) ==")
+_req_f5 = urllib.request.Request(
+    B + "/parametres/pdf/logo",
+    data=b"A" * (1200 * 1024),
+    method="POST",
+    headers={"Content-Type": "application/json", "Authorization": "Bearer " + adm},
+)
+try:
+    with urllib.request.urlopen(_req_f5, timeout=30) as _r5:  # nosec B310
+        _s5, _b5 = _r5.status, _r5.read()
+except urllib.error.HTTPError as _e5:
+    _s5, _b5 = _e5.code, _e5.read()
+_j5 = json.loads(_b5) if _b5 else {}
+show("F5 POST /parametres/pdf/logo au-dessus du plafond backend -> 413 neutre",
+     _s5 == 413 and _j5.get("detail") == "Fichier trop volumineux", f"HTTP {_s5} {_j5}")
+
+_prev_rp = os.environ.get("KIKAN_CONNECTEURS_RESEAU_PRIVE")
+try:
+    os.environ["KIKAN_CONNECTEURS_RESEAU_PRIVE"] = "refuser"
+    for _ip_priv in ("127.0.0.1", "10.0.0.5", "192.168.1.20", "172.16.3.4", "::1", "169.254.169.254"):
+        show(f"F9 KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser rejette {_ip_priv}",
+             netguard.probleme_hote(_ip_priv) is not None)
+    show("F9 KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser autorise une IP publique",
+         netguard.probleme_hote("93.184.216.34") is None)
+finally:
+    if _prev_rp is None:
+        os.environ.pop("KIKAN_CONNECTEURS_RESEAU_PRIVE", None)
+    else:
+        os.environ["KIKAN_CONNECTEURS_RESEAU_PRIVE"] = _prev_rp
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)

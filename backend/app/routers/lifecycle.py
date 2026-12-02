@@ -204,8 +204,8 @@ def restituer(
             link.date_retour = now
             session.add(link)
 
-    # Cloture les affectations entierement restituees.
-    for aid in assignment_ids:
+    # Cloture les affectations entierement restituees (ordre deterministe des identifiants).
+    for aid in sorted(assignment_ids):
         links = session.exec(
             select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)
         ).all()

@@ -18,47 +18,139 @@
 
 """Garde des adresses de serveurs sortants (GLPI, SMTP) configurees par un administrateur.
 
-Refuse les destinations sans usage legitime et dangereuses si le reglage est detourne : adresses link-local (dont les
-metadonnees des fournisseurs cloud, 169.254.169.254), multicast, non specifiee, et quelques adresses de metadonnees
-connues hors link-local. Les reseaux prives et le bouclage restent permis : un GLPI ou un serveur de messagerie
-interne est le cas normal.
+Refuse toujours les destinations dangereuses : adresses link-local (dont les metadonnees cloud 169.254.169.254),
+multicast, non specifiee, et quelques adresses de metadonnees connues hors link-local.
+Par defaut (KIKAN_CONNECTEURS_RESEAU_PRIVE=autoriser), les reseaux prives et le bouclage restent permis pour
+ne rien casser sur les installations internes (GLPI, relais SMTP local). Avec KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser,
+les adresses de bouclage, privees (RFC 1918 / ULA), CGNAT (100.64.0.0/10) et reservees sont egalement rejetees.
 
-Un NOM de serveur est resolu et chacune de ses adresses est controlee, sinon un nom DNS pointant vers une adresse
-refusee contournerait le filtre. Limite connue : le DNS est resolu a nouveau a la connexion (un attaquant qui maitrise
-le DNS pourrait changer de reponse entre les deux) ; le filtre reste a jour a chaque envoi ou chaque synchronisation.
+Un NOM de serveur est resolu une seule fois et l'adresse validee est epinglee pour la connexion reelle
+(resoudre_cible + connecter_epingle), ce qui supprime le risque de DNS rebinding entre le controle et la connexion.
 """
 import ipaddress
+import logging
+import os
 import socket
+
+log = logging.getLogger("kikan.netguard")
 
 # Metadonnees hors link-local : Alibaba Cloud, Azure (service d'hote), AWS en IPv6.
 _EXPLICITES = {ipaddress.ip_address(a) for a in ("100.100.100.200", "168.63.129.16", "fd00:ec2::254")}
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 
-def adresse_interdite(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+class AdresseInterditeError(ValueError):
+    """Destination refusee par la politique de securite reseau."""
+
+
+def reseau_prive_autorise() -> bool:
+    """KIKAN_CONNECTEURS_RESEAU_PRIVE=autoriser|refuser (defaut : autoriser ; valeur inconnue : refuser)."""
+    brut = (os.environ.get("KIKAN_CONNECTEURS_RESEAU_PRIVE") or "").strip().lower()
+    if not brut or brut == "autoriser":
+        return True
+    if brut == "refuser":
+        return False
+    log.warning("KIKAN_CONNECTEURS_RESEAU_PRIVE invalide (%r) : reseau prive refuse par precaution", brut)
+    return False
+
+
+def adresse_interdite(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    reseau_prive: bool | None = None,
+) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _EXPLICITES
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip in _EXPLICITES:
+        return True
+    autoriser = reseau_prive_autorise() if reseau_prive is None else reseau_prive
+    if not autoriser:
+        if ip.is_loopback or ip.is_private or ip.is_reserved:
+            return True
+        if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT:
+            return True
+    return False
 
 
-def probleme_hote(hote: str) -> str | None:
-    """Motif de refus d'un nom de serveur ou d'une adresse IP (None si acceptable ou non resolvable ici)."""
-    hote = (hote or "").strip().strip("[]")
-    if not hote:
-        return None
+def _nettoyer_hote(hote: str) -> str:
+    return (hote or "").strip().strip("[]")
+
+
+def _parser_ip(hote: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     try:
-        ip = ipaddress.ip_address(hote)
+        return ipaddress.ip_address(hote.split("%")[0])
     except ValueError:
-        ip = None
+        return None
+
+
+def probleme_hote(hote: str, *, reseau_prive: bool | None = None) -> str | None:
+    """Motif de refus d'un nom de serveur ou d'une adresse IP (None si acceptable ou non resolvable ici)."""
+    propre = _nettoyer_hote(hote)
+    if not propre:
+        return None
+    ip = _parser_ip(propre)
     if ip is not None:
-        return "Adresse de serveur non autorisée" if adresse_interdite(ip) else None
+        return "Adresse de serveur non autorisée" if adresse_interdite(ip, reseau_prive=reseau_prive) else None
     try:
-        infos = socket.getaddrinfo(hote, None, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(propre, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError, OSError):
         return None  # injoignable : l'erreur de connexion le dira ; ce n'est pas une question de politique
     for info in infos:
-        try:
-            if adresse_interdite(ipaddress.ip_address(info[4][0].split("%")[0])):
-                return "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)"
-        except ValueError:
-            continue
+        ip_res = _parser_ip(info[4][0])
+        if ip_res is not None and adresse_interdite(ip_res, reseau_prive=reseau_prive):
+            return "Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)"
     return None
+
+
+def resoudre_cible(
+    hote: str,
+    port: int,
+    *,
+    reseau_prive: bool | None = None,
+) -> list[tuple[int, int, int, tuple]]:
+    """Resout un nom une seule fois, controle toutes ses adresses et renvoie les cibles socket epinglees.
+
+    Leve AdresseInterditeError si la politique refuse l'adresse, ou socket.gaierror / OSError si la resolution echoue.
+    """
+    propre = _nettoyer_hote(hote)
+    if not propre:
+        raise AdresseInterditeError("Adresse de serveur non autorisée")
+    ip = _parser_ip(propre)
+    if ip is not None:
+        if adresse_interdite(ip, reseau_prive=reseau_prive):
+            raise AdresseInterditeError("Adresse de serveur non autorisée")
+        if ip.version == 6:
+            return [(socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, (propre, port, 0, 0))]
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (str(ip), port))]
+
+    infos = socket.getaddrinfo(propre, port, type=socket.SOCK_STREAM)
+    cibles: list[tuple[int, int, int, tuple]] = []
+    for family, socktype, proto, _, sockaddr in infos:
+        ip_res = _parser_ip(sockaddr[0])
+        if ip_res is None:
+            continue
+        if adresse_interdite(ip_res, reseau_prive=reseau_prive):
+            raise AdresseInterditeError("Adresse de serveur non autorisée (le nom pointe vers une adresse réservée)")
+        cible_addr = (sockaddr[0], port, *sockaddr[2:]) if len(sockaddr) > 2 else (sockaddr[0], port)
+        cibles.append((family, socktype, proto, cible_addr))
+    if not cibles:
+        raise socket.gaierror("Aucune adresse exploitable")
+    return cibles
+
+
+def connecter_epingle(cibles: list[tuple[int, int, int, tuple]], timeout: float | None = None) -> socket.socket:
+    """Ouvre une socket TCP directement vers l'une des adresses deja resolues et validees (sans re-resolution DNS)."""
+    derniere_erreur: OSError | None = None
+    for family, socktype, proto, sockaddr in cibles:
+        sock = socket.socket(family, socktype, proto)
+        try:
+            if timeout is not None:
+                sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as exc:
+            sock.close()
+            derniere_erreur = exc
+    if derniere_erreur is not None:
+        raise derniere_erreur
+    raise OSError("Aucune adresse cible disponible")

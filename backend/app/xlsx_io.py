@@ -32,13 +32,14 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from . import zip_garde
 from .theme import BLEU_MARQUE
 
 if not openpyxl.DEFUSEDXML:  # sans defusedxml, openpyxl ne se protege pas des bombes XML
     raise RuntimeError("defusedxml est requis pour lire des classeurs Excel en securite")
 
-MAX_ENTRIES = 2000
-MAX_UNCOMPRESSED = 150 * 1024 * 1024
+MAX_ENTRIES = zip_garde.MAX_ENTRIES
+MAX_UNCOMPRESSED = zip_garde.DEFAUT_XLSX_MO * 1024 * 1024
 MAX_COLUMNS = 60
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
@@ -61,11 +62,11 @@ def check_archive(raw: bytes) -> None:
         raise XlsxError("Format Excel ancien (.xls) ou classeur protégé par mot de passe : enregistrez-le en .xlsx "
                         "sans mot de passe, ou en CSV.")
     try:
-        infos = zipfile.ZipFile(io.BytesIO(raw)).infolist()
+        infos = zip_garde.verifier_archive_zip(raw, max_decompresse=zip_garde.plafond_xlsx_decompresse())
+    except zip_garde.ArchiveTropVolumineuseError as exc:
+        raise XlsxError("Classeur refusé (archive anormalement volumineuse).") from exc
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
         raise XlsxError("Classeur Excel illisible ou corrompu.") from exc
-    if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED:
-        raise XlsxError("Classeur refusé (archive anormalement volumineuse).")
     names = {i.filename for i in infos}
     if "[Content_Types].xml" not in names or "xl/workbook.xml" not in names:
         raise XlsxError("Ce fichier n'est pas un classeur Excel (.xlsx).")

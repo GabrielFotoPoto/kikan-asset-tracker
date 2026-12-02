@@ -30,12 +30,12 @@ import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func
+from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
 from . import jeton_session, proxies_confiance
-from .db import engine, engine_annexe, get_session
-from .models import Account, RevokedToken, Role, Setting
+from .db import engine, engine_annexe, entier_env, get_session
+from .models import Account, LoginAttempt, RevokedToken, Role, Setting
 
 log = logging.getLogger("kikan.security")
 
@@ -106,54 +106,172 @@ def verify_password(password: str, hashed: str) -> bool:
 
 # --- Limitation des tentatives de connexion ---
 
-class LoginLimiter:
-    """Verrouille temporairement apres trop d'echecs (en memoire, mono-processus).
+def _dt_utc_naive(ts: float) -> datetime.datetime:
+    return datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc).replace(tzinfo=None)
 
-    Cle compte+IP : un attaquant distant ne peut pas verrouiller l'administrateur
-    depuis une autre adresse. Une limite globale par IP freine aussi l'enumeration.
+
+def purger_tentatives_connexion(now: datetime.datetime | None = None, *, db_engine=None) -> int:
+    """Supprime les lignes expirees de login_attempts. Appele par le planificateur (reminders.tick)."""
+    instant = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    eng = db_engine or engine_annexe
+    with Session(eng) as ses:
+        res = ses.exec(delete(LoginAttempt).where(LoginAttempt.expire_le <= instant))
+        ses.commit()
+        return int(res.rowcount or 0)
+
+
+class LoginLimiter:
+    """Verrouille temporairement apres trop d'echecs (en base si partage=True, sinon en memoire).
+
+    Trois plafonds complementaires (fenetre glissante) :
+    - compte + IP (`max_per_account`, 5 par defaut) : freine un attaquant sur une adresse sans verrouiller l'administrateur
+      depuis une autre adresse ;
+    - IP globale (`max_per_ip`, 30 par defaut) : freine l'enumeration ;
+    - compte global (`max_global_account`, 20 par defaut sur `global_window` = 300 s) : freine une attaque distribuee sur
+      plusieurs IP sans permettre un blocage permanent (un seul attaquant est coupe a 5 par compte+IP, les 429 ne prolongent
+      jamais le verrouillage, et la fenetre globale reste courte et temporaire).
+    Aucune donnee personnelle en clair en base : les cles sont des condensats HMAC-SHA256.
     """
 
-    def __init__(self, max_per_account: int = 5, max_per_ip: int = 30, window: int = 900):
+    def __init__(
+        self,
+        max_per_account: int = 5,
+        max_per_ip: int = 30,
+        window: int = 900,
+        *,
+        max_global_account: int | None = None,
+        global_window: int | None = None,
+        partage: bool = False,
+        portee: str = "login",
+        db_engine=None,
+    ):
         self.max_per_account = max_per_account
         self.max_per_ip = max_per_ip
         self.window = window
+        self.max_global_account = max_global_account
+        self.global_window = window if global_window is None else global_window
+        self.partage = partage
+        self.portee = portee
+        self._engine = db_engine
         self._fails: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
-    def _recent(self, key: str, now: float) -> list[float]:
-        recent = [t for t in self._fails.get(key, []) if now - t < self.window]
+    def _cle_hmac(self, kind: str, valeur: str) -> str:
+        return hmac.new(SECRET.encode(), f"{self.portee}|{kind}|{valeur}".encode(), hashlib.sha256).hexdigest()
+
+    def _spec_cles(self, ip: str, username: str, compter_global: bool) -> list[tuple[str, int, int]]:
+        user_norm = (username or "").strip().lower()
+        specs = [
+            (f"a|{ip}|{user_norm}", self.max_per_account, self.window),
+            (f"i|{ip}", self.max_per_ip, self.window),
+        ]
+        if compter_global and self.max_global_account and user_norm:
+            specs.append((f"g|{user_norm}", self.max_global_account, self.global_window))
+        return specs
+
+    def _recent(self, key: str, now: float, win: int) -> list[float]:
+        recent = [t for t in self._fails.get(key, []) if now - t < win]
         if recent:
             self._fails[key] = recent
         else:
             self._fails.pop(key, None)
         return recent
 
-    def retry_after(self, ip: str, username: str) -> int:
-        """Secondes a attendre (0 = autorise)."""
-        now = time.time()
+    def _retry_after_mem(self, specs: list[tuple[str, int, int]], now: float) -> int:
         with self._lock:
             waits = []
-            for key, limit in ((f"a|{ip}|{username.lower()}", self.max_per_account),
-                               (f"i|{ip}", self.max_per_ip)):
-                recent = self._recent(key, now)
+            for key, limit, win in specs:
+                recent = self._recent(key, now, win)
                 if len(recent) >= limit:
-                    waits.append(int(self.window - (now - recent[0])) + 1)
+                    waits.append(int(win - (now - recent[-limit])) + 1)
             return max(waits) if waits else 0
 
-    def fail(self, ip: str, username: str) -> None:
-        now = time.time()
-        with self._lock:
-            for key in (f"a|{ip}|{username.lower()}", f"i|{ip}"):
-                self._fails.setdefault(key, []).append(now)
+    def retry_after(self, ip: str, username: str, *, now: float | None = None, compter_global: bool = True) -> int:
+        """Secondes a attendre (0 = autorise)."""
+        instant = time.time() if now is None else now
+        specs = self._spec_cles(ip, username, compter_global)
+        if not self.partage:
+            return self._retry_after_mem(specs, instant)
+        hashed = [(self._cle_hmac(k.split("|", 1)[0], k.split("|", 1)[1]), limit, win) for k, limit, win in specs]
+        max_win = max(win for _, _, win in hashed)
+        seuil_global = _dt_utc_naive(instant - max_win)
+        try:
+            eng = self._engine or engine_annexe
+            with Session(eng) as ses:
+                lignes = ses.exec(
+                    select(LoginAttempt.cle, LoginAttempt.horodatage)
+                    .where(LoginAttempt.cle.in_([c for c, _, _ in hashed]), LoginAttempt.horodatage > seuil_global)
+                    .order_by(LoginAttempt.horodatage)
+                ).all()
+        except Exception as exc:  # noqa: BLE001  (repli memoire si base momentanement indisponible)
+            log.warning("Limiteur de connexion : lecture base impossible (%s), repli memoire", type(exc).__name__)
+            return self._retry_after_mem(specs, instant)
+        par_cle: dict[str, list[float]] = {}
+        for cle, horodatage in lignes:
+            ts = horodatage.replace(tzinfo=datetime.timezone.utc).timestamp()
+            par_cle.setdefault(cle, []).append(ts)
+        waits = []
+        for cle, limit, win in hashed:
+            recent = [t for t in par_cle.get(cle, ()) if instant - t < win]
+            if len(recent) >= limit:
+                waits.append(int(win - (instant - recent[-limit])) + 1)
+        return max(waits) if waits else 0
 
-    def success(self, ip: str, username: str) -> None:
+    def fail(self, ip: str, username: str, *, now: float | None = None, compter_global: bool = True) -> None:
+        instant = time.time() if now is None else now
+        specs = self._spec_cles(ip, username, compter_global)
+        if not self.partage:
+            with self._lock:
+                for key, _, _ in specs:
+                    self._fails.setdefault(key, []).append(instant)
+            return
+        horo = _dt_utc_naive(instant)
+        try:
+            eng = self._engine or engine_annexe
+            with Session(eng) as ses:
+                for key, _, win in specs:
+                    kind, val = key.split("|", 1)
+                    ses.add(LoginAttempt(
+                        cle=self._cle_hmac(kind, val),
+                        horodatage=horo,
+                        expire_le=_dt_utc_naive(instant + win),
+                    ))
+                ses.commit()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Limiteur de connexion : ecriture base impossible (%s), repli memoire", type(exc).__name__)
+            with self._lock:
+                for key, _, _ in specs:
+                    self._fails.setdefault(key, []).append(instant)
+
+    def success(self, ip: str, username: str, *, compter_global: bool = True) -> None:
+        user_norm = (username or "").strip().lower()
+        cles_mem = [f"a|{ip}|{user_norm}"]
+        cles_db = [self._cle_hmac("a", f"{ip}|{user_norm}")]
+        if compter_global and self.max_global_account and user_norm:
+            cles_mem.append(f"g|{user_norm}")
+            cles_db.append(self._cle_hmac("g", user_norm))
         with self._lock:
-            self._fails.pop(f"a|{ip}|{username.lower()}", None)
+            for k in cles_mem:
+                self._fails.pop(k, None)
+        if not self.partage:
+            return
+        try:
+            eng = self._engine or engine_annexe
+            with Session(eng) as ses:
+                ses.exec(delete(LoginAttempt).where(LoginAttempt.cle.in_(cles_db)))
+                ses.commit()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Limiteur de connexion : reinitialisation base impossible (%s)", type(exc).__name__)
 
 
 login_limiter = LoginLimiter(
-    max_per_account=int(os.environ.get("KIKAN_LOGIN_MAX_FAILS", "5")),
-    window=int(os.environ.get("KIKAN_LOGIN_WINDOW_SEC", "900")),
+    max_per_account=entier_env("KIKAN_LOGIN_MAX_FAILS", 5, 1, 100),
+    max_per_ip=entier_env("KIKAN_LOGIN_MAX_FAILS_IP", 30, 5, 1000),
+    max_global_account=entier_env("KIKAN_LOGIN_MAX_FAILS_COMPTE", 20, 5, 1000),
+    window=entier_env("KIKAN_LOGIN_WINDOW_SEC", 900, 30, 86400),
+    global_window=entier_env("KIKAN_LOGIN_COMPTE_WINDOW_SEC", 300, 30, 86400),
+    partage=True,
+    portee="login",
 )
 
 

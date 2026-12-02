@@ -398,5 +398,97 @@ try:
 finally:
     call("PUT", f"/auth/accounts/{_acc_f8_id}", {"actif": False}, T)
 
+print("== Concurrence signature de remise vs restitution (F7 : ordre des verrous et recontrole) ==")
+from sqlalchemy import text as _sql_text  # noqa: E402
+from app.models import Asset as _Asset, AssetStatus as _AssetStatus, Assignment as _Assignment  # noqa: E402
+from app.models import AssignmentAsset as _AssignmentAsset, Signature as _Signature  # noqa: E402
+
+
+def _nb_deadlocks():
+    with Session(engine) as _s:
+        return int(_s.exec(_sql_text("SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")).one()[0])
+
+
+# 1. Test deterministe : un verrou sur User bloque POST /assignments/{id}/sign ; pendant l'attente,
+#    la remise est restituee en base ; au deblocage, la signature doit recontroler l'etat et renvoyer 409.
+_dl0 = _nb_deadlocks()
+_, _uf7 = j("POST", "/users", {"nom": "ZZVL", "prenom": "Sept", "matricule": "ZZVL7A", "statut": "actif"})
+_, _af7_1 = j("POST", "/assets", {"type": "PC", "marque": "ZZVL-HP", "numero_serie": "ZZVL-F7-1", "statut": "stock"})
+_, _af7_2 = j("POST", "/assets", {"type": "PC", "marque": "ZZVL-HP", "numero_serie": "ZZVL-F7-2", "statut": "stock"})
+_s_asg7, _asg7 = j("POST", "/assignments", {"user_id": _uf7["id"], "asset_ids": [_af7_1["id"], _af7_2["id"]]})
+show("F7 remise initiale creee (2 actifs)", _s_asg7 == 201, f"HTTP {_s_asg7}")
+
+if _s_asg7 == 201:
+    _asg7_id = _asg7["id"]
+    _res_f7 = [None]
+
+    def _signer_f7():
+        _res_f7[0] = call("POST", f"/assignments/{_asg7_id}/sign", SIGN, T)[0]
+
+    with Session(engine) as _s_lock:
+        _s_lock.exec(_sql_text("SELECT id FROM users WHERE id = :uid FOR UPDATE").bindparams(uid=_uf7["id"])).first()
+        _th_f7 = threading.Thread(target=_signer_f7, daemon=True)
+        _th_f7.start()
+        _attendu = False
+        _fin = time.monotonic() + 5.0
+        while time.monotonic() < _fin:
+            with Session(engine) as _s_obs:
+                _w = _s_obs.exec(_sql_text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND wait_event_type = 'Lock' "
+                    "AND state = 'active' AND query ILIKE '%users%'"
+                )).one()[0]
+            if _w >= 1:
+                _attendu = True
+                break
+            time.sleep(0.05)
+        show("F7 signature bloquee en attente sur le verrou User (rang 3)", _attendu)
+        _now7 = datetime.datetime.utcnow()
+        _asg_db = _s_lock.get(_Assignment, _asg7_id)
+        _asg_db.statut = "restitue"
+        _s_lock.add(_asg_db)
+        for _ln in _s_lock.exec(select(_AssignmentAsset).where(_AssignmentAsset.assignment_id == _asg7_id)).all():
+            _ln.date_retour = _now7
+            _s_lock.add(_ln)
+        for _aid in (_af7_1["id"], _af7_2["id"]):
+            _a = _s_lock.get(_Asset, _aid)
+            _a.statut = _AssetStatus.rendu
+            _s_lock.add(_a)
+        _s_lock.commit()
+    _th_f7.join(timeout=30)
+    with Session(engine) as _s_chk:
+        _nb_sig7 = len(_s_chk.exec(select(_Signature).where(_Signature.assignment_id == _asg7_id)).all())
+    show("F7 signature refusee (409) apres restitution concurrente sans PDF/signature",
+         _res_f7[0] == 409 and _nb_sig7 == 0, f"HTTP {_res_f7[0]}, sigs={_nb_sig7}")
+
+# 2. Concurrence reelle : POST /assignments/{id}/sign et POST /lifecycle/restituer en parallele (zero interblocage).
+_, _uf7b = j("POST", "/users", {"nom": "ZZVL", "prenom": "SeptB", "matricule": "ZZVL7B", "statut": "actif"})
+_, _af7_3 = j("POST", "/assets", {"type": "PC", "marque": "ZZVL-HP", "numero_serie": "ZZVL-F7-3", "statut": "stock"})
+_, _af7_4 = j("POST", "/assets", {"type": "PC", "marque": "ZZVL-HP", "numero_serie": "ZZVL-F7-4", "statut": "stock"})
+_s_asg7b, _asg7b = j("POST", "/assignments", {"user_id": _uf7b["id"], "asset_ids": [_af7_3["id"], _af7_4["id"]]})
+j("POST", f"/lifecycle/depart/{_uf7b['id']}", {"date_sortie": "2019-01-01"})
+
+if _s_asg7b == 201:
+    _b_f7 = threading.Barrier(2)
+    _res_par = {}
+
+    def _go_sign():
+        _b_f7.wait()
+        _res_par["sign"] = call("POST", f"/assignments/{_asg7b['id']}/sign", SIGN, T)[0]
+
+    def _go_restit():
+        _b_f7.wait()
+        _res_par["restit"] = call("POST", "/lifecycle/restituer", {"user_id": _uf7b["id"], **SIGN}, T)[0]
+
+    _ths7 = [threading.Thread(target=_go_sign), threading.Thread(target=_go_restit)]
+    for _t in _ths7:
+        _t.start()
+    for _t in _ths7:
+        _t.join(timeout=60)
+    _dl1 = _nb_deadlocks()
+    show("F7 sign vs restituer simultanes : aucune erreur 500 et statut coherent",
+         _res_par.get("restit") == 201 and _res_par.get("sign") in (201, 409), _res_par)
+    show("F7 zero interblocage SQL (deadlocks_delta == 0)", _dl1 == _dl0, f"delta={_dl1 - _dl0}")
+
 print(f"\n{'ECHEC' if fails else 'OK'} : {fails} test(s) en echec")
 sys.exit(1 if fails else 0)

@@ -32,8 +32,15 @@ services:
       KIKAN_TIMEZONE: ${KIKAN_TIMEZONE:-Europe/Paris}
       KIKAN_SIGNATURE_MANUSCRITE_OBLIGATOIRE: ${KIKAN_SIGNATURE_MANUSCRITE_OBLIGATOIRE:-true}
       KIKAN_MAX_CHARTE_MB: ${KIKAN_MAX_CHARTE_MB:-10}
+      KIKAN_MAX_BODY_MB: ${KIKAN_MAX_BODY_MB:-12}
+      KIKAN_MAX_XLSX_DECOMPRESSE_MO: ${KIKAN_MAX_XLSX_DECOMPRESSE_MO:-40}
+      KIKAN_MAX_DOCX_DECOMPRESSE_MO: ${KIKAN_MAX_DOCX_DECOMPRESSE_MO:-50}
+      KIKAN_MAX_ZIP_RATIO: ${KIKAN_MAX_ZIP_RATIO:-100}
       KIKAN_LOGIN_MAX_FAILS: ${KIKAN_LOGIN_MAX_FAILS:-5}
+      KIKAN_LOGIN_MAX_FAILS_IP: ${KIKAN_LOGIN_MAX_FAILS_IP:-30}
+      KIKAN_LOGIN_MAX_FAILS_COMPTE: ${KIKAN_LOGIN_MAX_FAILS_COMPTE:-20}
       KIKAN_LOGIN_WINDOW_SEC: ${KIKAN_LOGIN_WINDOW_SEC:-900}
+      KIKAN_LOGIN_COMPTE_WINDOW_SEC: ${KIKAN_LOGIN_COMPTE_WINDOW_SEC:-300}
       # Proxys dont l'API accepte X-Real-IP. Vide = le seul conteneur web de cette pile (nginx), retrouve par son nom.
       KIKAN_TRUSTED_PROXIES: ${KIKAN_TRUSTED_PROXIES:-}
       KIKAN_MAX_IMPORT_MB: ${KIKAN_MAX_IMPORT_MB:-5}
@@ -54,6 +61,7 @@ services:
       # E-mails (rappels, rapport mensuel) : le serveur SMTP se regle dans Parametrage, onglet E-mails.
       # Mot de passe SMTP, seulement si le serveur en exige un (jamais stocke en base).
       KIKAN_SMTP_PASSWORD: ${KIKAN_SMTP_PASSWORD:-}
+      KIKAN_CONNECTEURS_RESEAU_PRIVE: ${KIKAN_CONNECTEURS_RESEAU_PRIVE:-autoriser}
       KIKAN_BACKUP_STATUS_DIR: /backupstatus
       KIKAN_BACKUP_ALERT_HOURS: ${KIKAN_BACKUP_ALERT_HOURS:-36}
       # Connecteur GLPI (facultatif) : adresse et reglages dans Parametrage > Integrations ; seuls les jetons se mettent ici.
@@ -64,7 +72,7 @@ services:
       KIKAN_GLPI_ALLOW_HTTP: ${KIKAN_GLPI_ALLOW_HTTP:-}
       # Conversion des chartes Word en PDF (service isole, sans acces Internet). Vide = desactivee.
       KIKAN_WORD_CONVERTER_URL: ${KIKAN_WORD_CONVERTER_URL:-http://converter:8090}
-      KIKAN_CORS_ORIGINS: ${KIKAN_CORS_ORIGINS:-http://localhost:3000,https://localhost:3443}
+      KIKAN_CORS_ORIGINS: ${KIKAN_CORS_ORIGINS:-}
       KIKAN_CERT_DIR: /certs
       KIKAN_ARCHIVE_DIR: /archive
       # Stockage des PDF scelles : local (volume), smb (lecteur reseau) ou webdav (partage web).

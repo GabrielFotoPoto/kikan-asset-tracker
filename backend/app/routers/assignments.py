@@ -432,19 +432,48 @@ def sign_assignment(
     scope: Scope = Depends(scope_dep),
 ):
     assignment = visible_assignment(session, scope, assignment_id)
-    # Verrou sur l'affectation : une seconde validation simultanee attend la fin de la premiere, puis recoit 409.
-    session.exec(select(Assignment).where(Assignment.id == assignment_id).with_for_update()).first()
+    # Ordre canonique des verrous (ordre_verrous.py) : salarie (rang 3), puis actifs, lignes d'affectation et affectation
+    # (rang 7, par identifiant croissant). Evite tout interblocage avec une restitution, un echange ou un constat simultane
+    # (qui verrouillent User puis les actifs/affectations) et garantit que le recu ne liste jamais du materiel deja rendu.
+    user = session.exec(
+        select(User).where(User.id == assignment.user_id).with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if user is None:
+        raise HTTPException(404, "Affectation introuvable")
+    asset_ids = sorted(set(session.exec(
+        select(AssignmentAsset.asset_id).where(AssignmentAsset.assignment_id == assignment_id)
+    ).all()))
+    assets = list(session.exec(
+        select(Asset).where(Asset.id.in_(asset_ids)).order_by(Asset.id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).all()) if asset_ids else []
+    liens = list(session.exec(
+        select(AssignmentAsset).where(AssignmentAsset.assignment_id == assignment_id)
+        .order_by(AssignmentAsset.asset_id).with_for_update().execution_options(populate_existing=True)
+    ).all())
+    assignment = session.exec(
+        select(Assignment).where(Assignment.id == assignment_id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if assignment is None:
+        raise HTTPException(404, "Affectation introuvable")
     if remise_service.deja_signee(session, assignment_id):
         raise HTTPException(409, "Cette remise est déjà signée")
+    if (
+        assignment.statut != "en_cours"
+        or not liens
+        or len(assets) != len(liens)
+        or any(l.date_retour is not None or l.non_restitue_le is not None for l in liens)
+        or any(a.statut != AssetStatus.affecte for a in assets)
+    ):
+        raise HTTPException(409, "Cette remise ne peut plus être signée : tout ou partie du matériel a déjà été restitué ou modifié")
     try:
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
         raise HTTPException(400, str(exc)) from exc
 
-    user = session.get(User, assignment.user_id)
     signataire = f"{user.prenom} {user.nom}".strip()  # deduit de la fiche, jamais saisi librement
-    entite = session.get(Entite, user.entite_id) if user and user.entite_id else None
-    assets = _assets_of(session, assignment_id)
+    entite = session.get(Entite, user.entite_id) if user.entite_id else None
     policy = session.get(Policy, assignment.policy_id) if assignment.policy_id else None
 
     user_d = {

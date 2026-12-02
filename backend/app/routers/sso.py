@@ -263,7 +263,7 @@ def _resolve_demandeur_account(session: Session, claims: dict) -> Account:
 def callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None,
              session: Session = Depends(get_session)):
     ip = client_ip(request)
-    if login_limiter.retry_after(ip, "sso"):
+    if login_limiter.retry_after(ip, "sso", compter_global=False):
         audit("anonyme", "sso_refuse", ip=ip, detail="trop de tentatives")
         return _front("/login?sso_erreur=trop_de_tentatives")
     cookie = request.cookies.get(sso.COOKIE, "")
@@ -310,7 +310,7 @@ def callback(request: Request, code: str | None = None, state: str | None = None
             account = _resolve_account(session, claims, role, cfg)
     except sso.SsoError as exc:
         return refuse(exc.code, exc.detail, (flow["test_by"] or "anonyme") if test else "anonyme")
-    login_limiter.success(ip, "sso")
+    login_limiter.success(ip, "sso", compter_global=False)
     if account.role == Role.demandeur:
         audit(audit_actor(account), "sso_login_ok", ip=ip, status=200, detail="demandeur")
     else:
@@ -326,16 +326,16 @@ class Ticket(BaseModel):
 def exchange(data: Ticket, request: Request, response: Response, session: Session = Depends(get_session)):
     """Echange le ticket a usage unique (60 s) contre la session Kikan."""
     ip = client_ip(request)
-    if login_limiter.retry_after(ip, "sso-ticket"):
+    if login_limiter.retry_after(ip, "sso-ticket", compter_global=False):
         raise HTTPException(429, "Trop de tentatives, réessayez plus tard")
     username = sso.pop_ticket(data.ticket)
     if not sso_policy.is_active(session):
         raise HTTPException(401, "Ticket invalide ou expiré")
     account = session.exec(select(Account).where(func.lower(Account.username) == username.lower())).first() if username else None
     if not account or not account.actif:
-        login_limiter.fail(ip, "sso-ticket")
+        login_limiter.fail(ip, "sso-ticket", compter_global=False)
         raise HTTPException(401, "Ticket invalide ou expiré")
-    login_limiter.success(ip, "sso-ticket")
+    login_limiter.success(ip, "sso-ticket", compter_global=False)
     from ..auth import audit_actor
     token = create_access_token(account.username, account.role.value, account.token_epoch, act=audit_actor(account))
     set_session_cookie(request, response, token)
