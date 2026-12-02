@@ -46,7 +46,54 @@ test("connexion puis deconnexion : la session est fermee cote serveur", async ({
   await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(200);
 
+  const reponseLogout = page.waitForResponse((r) =>
+    new URL(r.url()).pathname === "/api/auth/logout" && r.request().method() === "POST"
+  );
   await page.getByRole("button", { name: "Se déconnecter" }).first().click();
   await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  expect((await reponseLogout).status()).toBe(204);
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
 });
+
+test("deconnexion : l'ecran de connexion n'apparait qu'apres la fermeture de session cote serveur", async ({ page }) => {
+  await seConnecter(page, identifiantsAdmin());
+  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  const cookiesAvant = await page.context().cookies();
+  const cookieSession = cookiesAvant.find((c) => c.name === "kikan_session");
+  expect(cookieSession?.value).toBeTruthy();
+
+  // Retient volontairement POST /api/auth/logout : l'interface ne doit pas afficher l'ecran de connexion
+  // tant que le serveur n'a pas revoque le jeton et efface le cookie de session.
+  let debloquerLogout;
+  let logoutRecu;
+  const attenteLogoutRecu = new Promise((resolve) => { logoutRecu = resolve; });
+  const attenteDeblocage = new Promise((resolve) => { debloquerLogout = resolve; });
+  await page.route("**/api/auth/logout", async (route) => {
+    logoutRecu();
+    await attenteDeblocage;
+    await route.continue();
+  });
+
+  const reponseLogout = page.waitForResponse((r) =>
+    new URL(r.url()).pathname === "/api/auth/logout" && r.request().method() === "POST"
+  );
+  const boutonDeconnexion = page.getByRole("button", { name: "Se déconnecter" }).first();
+  await boutonDeconnexion.click();
+  await attenteLogoutRecu;
+
+  try {
+    await expect(boutonDeconnexion).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Se connecter" })).toHaveCount(0);
+  } finally {
+    debloquerLogout();
+  }
+  expect((await reponseLogout).status()).toBe(204);
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+  // Un jeton copie avant la deconnexion reste refuse cote serveur (revocation persistee en base).
+  const rejeu = await page.request.get("/api/auth/me", {
+    headers: { Cookie: `kikan_session=${cookieSession.value}` },
+  });
+  expect(rejeu.status()).toBe(401);
+});
+

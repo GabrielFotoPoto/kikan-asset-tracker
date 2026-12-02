@@ -35,7 +35,7 @@ contexte de chaque test en échec).
 
 | Fichier | Ce qui est vérifié |
 |---|---|
-| `01-connexion.spec.js` | page protégée sans session, mauvais mot de passe refusé sans session, connexion puis déconnexion (session fermée côté serveur) |
+| `01-connexion.spec.js` | page protégée sans session, mauvais mot de passe refusé sans session, connexion puis déconnexion (attente de `POST /api/auth/logout`, absence d'écran de connexion avant révocation serveur, rejeu du cookie refusé en `401`) |
 | `02-postes-salaries.spec.js` | Paramétrage > Postes : ajout d'un poste ; fiche salarié avec ce poste, recherche, contrôle par l'API |
 | `03-parc.spec.js` | ajout d'un matériel (champs à suggestions), recherche conservée dans l'adresse, contrôle par l'API |
 | `04-tickets.spec.js` | ticket saisi par l'informatique, fiche du ticket, recherche par référence |

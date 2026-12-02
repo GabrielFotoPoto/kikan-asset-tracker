@@ -38,10 +38,11 @@ export function setSession(on) {
 // ne peut pas l'ajouter sans autorisation CORS, que l'API n'accorde pas).
 const CSRF = { "X-Kikan-Request": "1" };
 
-// Ferme la session : le serveur efface le cookie.
+// Ferme la session : le serveur efface le cookie et revoque le jeton avant de rendre la main.
+// keepalive : laisse la requete aboutir meme si l'onglet se ferme pendant la deconnexion.
 export async function endSession() {
   setSession(false);
-  try { await fetch(BASE + "/auth/logout", { method: "POST", headers: CSRF }); } catch { /* ignore */ }
+  try { await fetch(BASE + "/auth/logout", { method: "POST", headers: CSRF, keepalive: true }); } catch { /* ignore */ }
 }
 
 // Erreur de l'API : garde le code HTTP pour que l'appelant choisisse son message (ex. connexion refusee).

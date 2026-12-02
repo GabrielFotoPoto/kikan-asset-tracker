@@ -39,6 +39,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - ordre de lecture : dans les cartes d'attention et de chiffres clés, le libellé précède le nombre dans le DOM (le nombre reste affiché en premier par la propriété CSS `order`) ; à 390 px, l'en-tête de l'accueil ne déborde plus (règle mobile à spécificité relevée), vérifié par un test e2e ;
   - RGPD : les cinq questions de *privacy by design* sont sans objet (changement purement visuel, aucun champ ni traitement de donnée personnelle ajouté ou modifié).
 
+### Corrigé
+- **Déconnexion déterministe avant retour à l'écran de connexion (#363)** : `App.jsx` attend désormais la fin de `POST /api/auth/logout` (révocation du jeton en base et effacement du cookie `HttpOnly`) avant d'afficher l'écran de connexion, désactive le bouton *Se déconnecter* pendant l'appel et ignore les événements `kikan-unauth` concurrents ; `endSession()` envoie `keepalive: true` pour laisser la révocation aboutir même en cas de fermeture immédiate d'onglet. Test E2E `01-connexion.spec.js` complété par un test déterministe de cette course (y compris rejeu du cookie copié avant déconnexion).
+
 ## [0.10.0] - 2026-12-02
 
 **Version 0.10.0 « API d'intégration `/v1`, durcissement et journal d'audit chaîné » : première version finale depuis la `0.9.4`.** Elle est **identique, octet pour octet côté application, à la `0.10.0-rc.4`** (étiquette `v0.10.0-rc.4`, commit `af42a05`) : seul ce `CHANGELOG.md` change. L'utilisateur a validé la `0.10.0-rc.4` sur sa propre installation (« tout fonctionne »). Les sections `0.10.0-rc.1` à `0.10.0-rc.4` ci-dessous restent le détail de chaque étape.
