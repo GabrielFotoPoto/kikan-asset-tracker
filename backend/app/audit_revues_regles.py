@@ -19,8 +19,10 @@
 
 Fonctions pures, testees sans base (backend/tests/test_audit_revues_regles.py) : les routes /v1 appellent les memes
 fonctions que l'ecran, puis retirent ici ce qu'une machine n'a pas besoin de lire (texte libre, comptes des operateurs,
-adresse IP).
+adresse IP, pseudonymes stables dem-<id> des comptes demandeurs).
 """
+import re
+
 # Lisibles par un assistant de tout role qui voit les revues a l'ecran (rh, informatique, lecture), dans son perimetre.
 DROITS_COMMUNS = frozenset({"revues_lecture", "revues_acces_lecture"})
 # Reserves au role informatique, comme a l'ecran : journal d'audit, retraits a faire, reglage de la periode, rapport scelle
@@ -30,6 +32,12 @@ DROITS_INFORMATIQUE = frozenset({"audit_lecture", "revues_retraits_lecture", "re
 DROITS = DROITS_COMMUNS | DROITS_INFORMATIQUE
 
 RECHERCHE_LIGNES_V1 = "/v1/revues/{revue_id}/lignes/recherche"
+
+# Pseudonymes des comptes du portail demandeur (dem-<id>, dem-<oid>) : remplaces par une valeur fixe non correlable
+# sur /v1 (decision DPO) afin de ne reveler ni l'existence ni l'activite individuelle d'un demandeur ni son identifiant.
+PREFIXE_PSEUDONYME_DEMANDEUR = "dem-"
+PSEUDONYME_DEMANDEUR_MASQUE = "demandeur"
+_RE_PSEUDONYME_DEMANDEUR = re.compile(r"(?<![A-Za-z0-9_:])dem-[A-Za-z0-9_-]+", re.IGNORECASE)
 
 # Journal : ni detail (texte libre, compte delegant) ni adresse IP, qui restent a l'ecran Journal.
 CHAMPS_JOURNAL = ("id", "ts", "actor", "action", "target", "status", "confirme_par")
@@ -41,8 +49,18 @@ CHAMPS_LIGNE = ("id", "matricule", "salarie", "application", "anomalie", "decisi
 CHAMPS_RETIRES_ACCES = ("note", "attribue_par")
 
 
+def masquer_pseudonyme_demandeur(valeur: str | None) -> str | None:
+    """Remplace tout pseudonyme dem-* par la valeur fixe non correlable 'demandeur'."""
+    if not valeur:
+        return valeur
+    return _RE_PSEUDONYME_DEMANDEUR.sub(PSEUDONYME_DEMANDEUR_MASQUE, valeur)
+
+
 def entree_journal(ligne) -> dict:
-    return {champ: getattr(ligne, champ) for champ in CHAMPS_JOURNAL}
+    sortie = {champ: getattr(ligne, champ) for champ in CHAMPS_JOURNAL}
+    for champ in ("actor", "target", "confirme_par"):
+        sortie[champ] = masquer_pseudonyme_demandeur(sortie[champ])
+    return sortie
 
 
 def revue(donnees: dict) -> dict:

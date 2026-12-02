@@ -338,6 +338,7 @@ def verifier_audit(debut):
 
 def verifier_retention_audit_bornee(admin, cookie_it, profil_it):
     """Decision DPO (#331) : /v1 refuse toujours 0/illimite (422) et accepte les durees bornees ; l'ecran reste inchange."""
+    avant_refus = session_max()
     statut_ui, _ = appel("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 0}, cookie=admin)
     verifier("ecran RGPD : retention_audit_mois=0 toujours acceptee (200)",
              statut_ui == 200 and reglage(purge.AUDIT_RETENTION_KEY) == "0")
@@ -354,6 +355,19 @@ def verifier_retention_audit_bornee(admin, cookie_it, profil_it):
     for invalide in (5, 121):
         statut_inv, _ = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": invalide}, **profil_it)
         verifier(f"API /v1 : retention_audit_mois={invalide} hors bornes refusee (422)", statut_inv == 422)
+    statut_baisse, _ = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"mois": 1}, **profil_it)
+    verifier("API /v1 : baisse de retention refusee (422)", statut_baisse == 422)
+    refus_traces = traces(avant_refus, "api_rgpd_conservation_refusee")
+    details_refus = [ligne.detail or "" for ligne in refus_traces]
+    verifier("API /v1 : tentatives refusees 422 tracees en audit avec acteur, cible et statut",
+             len(refus_traces) >= 5
+             and all(l.status == 422 and l.target == "revues_rgpd/rgpd_conservation"
+                     and l.actor == f"api:{MARQUEUR} assistant" for l in refus_traces))
+    verifier("API /v1 : motifs techniques des refus 422 traces sans donnee personnelle",
+             any(d.startswith("audit_illimite") for d in details_refus)
+             and any(d.startswith("audit_hors_bornes") for d in details_refus)
+             and any(d.startswith("baisse_interdite") for d in details_refus)
+             and all(PRENOM not in d and DOMAINE not in d and MARQUEUR + "M" not in d for d in details_refus))
     statut_sim, sim = appel("PUT", "/v1/rgpd/retention?dry_run=true", {"retention_audit_mois": 24}, **profil_it)
     verifier("API /v1 : duree bornee valide (12 -> 24) acceptee en simulation",
              statut_sim == 200 and sim.get("confirmation", {}).get("statut") == "en_attente")

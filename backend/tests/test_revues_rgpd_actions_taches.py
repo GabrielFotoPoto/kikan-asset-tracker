@@ -41,6 +41,8 @@ def test_cles_de_conservation_identiques_a_l_ecran():
              tickets.RETENTION_STATS_TICKETS_KEY, purge.AUDIT_RETENTION_KEY}
     assert set(regles.CLES_CONSERVATION) == ecran
     assert list(regles.CLES_CONSERVATION) == sorted(regles.CLES_CONSERVATION)
+    assert regles.AUDIT_RETENTION_BORNES == (6, 120)
+    assert purge.AUDIT_RETENTION_BORNES is regles.AUDIT_RETENTION_BORNES
     assert regles.AUDIT_RETENTION_MIN == purge.AUDIT_RETENTION_MIN
     assert regles.AUDIT_RETENTION_MAX == purge.AUDIT_RETENTION_MAX
 

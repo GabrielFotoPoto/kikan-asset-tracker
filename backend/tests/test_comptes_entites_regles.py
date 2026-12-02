@@ -179,3 +179,8 @@ def test_compte_portail_desactivation_404_neutre():
         actions._compte_vise(_SessionFictive(None), {"account_id": 999999}, None, verrou=False)
     assert exc_portail.value.code == 404 and exc_inconnu.value.code == 404
     assert exc_portail.value.message == exc_inconnu.value.message
+
+
+def test_constante_compte_portail_supprimee():
+    assert not hasattr(regles, "COMPTE_PORTAIL")
+

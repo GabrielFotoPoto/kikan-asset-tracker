@@ -19,7 +19,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Etat = Literal["a_jour", "bientot_due", "en_retard", "aucune", "en_cours"]
 
@@ -27,9 +27,9 @@ Etat = Literal["a_jour", "bientot_due", "en_retard", "aucune", "en_cours"]
 class EntreeJournalOut(BaseModel):
     id: int
     ts: datetime
-    actor: str
+    actor: str = Field(description="Acteur de l'entree ; tout pseudonyme dem-<id> de compte demandeur est masque en 'demandeur'")
     action: str
-    target: str | None
+    target: str | None = Field(description="Cible technique ; tout pseudonyme dem-<id> de compte demandeur est masque en 'demandeur'")
     status: int | None
     confirme_par: str | None
 

@@ -113,3 +113,15 @@ def test_champ_inconnu_refuse():
 def test_allongement_de_periode():
     assert regles.allongement(3, 6, 12) and not regles.allongement(6, 3, 12)
     assert regles.allongement(None, None, 12) is False and regles.allongement(6, None, 12)
+
+
+@pytest.mark.parametrize(("message", "attendu"), [
+    (regles.AUDIT_ILLIMITE_A_L_ECRAN, "audit_illimite"),
+    (regles.AUDIT_BORNES_API, "audit_hors_bornes"),
+    (regles.BAISSE_A_L_ECRAN, "baisse_interdite"),
+    ("Champ inconnu : test@exemple.test", "duree_invalide"),
+])
+def test_motif_refus_conservation_sans_donnee_personnelle(message, attendu):
+    motif = regles.motif_refus_conservation(message)
+    assert motif == attendu and "@" not in motif
+
