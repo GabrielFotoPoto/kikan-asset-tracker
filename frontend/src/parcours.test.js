@@ -157,6 +157,6 @@ test("surtitre du départ : date et service seulement s'ils sont reçus", () => 
 test("étape en retard : jours de retard (rh, informatique) ou drapeau seul (lecture)", () => {
   assert.equal(etapeEnRetard({ retard_jours: 3 }), true);
   assert.equal(etapeEnRetard({ en_retard: true }), true);
-  assert.equal(etapeEnRetard({ detail: "2 matériel(s) restant(s)" }), false);
+  assert.equal(etapeEnRetard({ detail: "2 matériels restants" }), false);
   assert.equal(etapeEnRetard(), false);
 });

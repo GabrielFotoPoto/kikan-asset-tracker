@@ -20,6 +20,7 @@
 // Logique d'affichage du domaine Pilotage et administration (Rapports, Statistiques, RGPD, Import, Comptes, Stockage,
 // Sauvegarde, Journal d'audit) : fonctions pures, testees par pilotage.test.js. Les regles metier et les droits restent au
 // serveur ; ici, des libelles, des mises en forme et la forme des donnees envoyees (inchangee).
+import { compter, pluriel } from "./format.js";
 import { largeurBarre } from "./parc.js";
 
 // Horodatage du serveur (UTC, "AAAA-MM-JJTHH:MM:SS") tronque a la minute, comme avant la charte.
@@ -139,7 +140,7 @@ export const actionLigneImport = (action, termine) => (action === "creer" ? (ter
 
 export function formatFichierImport(r) {
   if (r.feuille) {
-    const autres = r.feuilles_ignorees ? ` (${r.feuilles_ignorees} autre(s) feuille(s) ignorée(s))` : "";
+    const autres = r.feuilles_ignorees ? ` (${compter(r.feuilles_ignorees, "autre")} ${pluriel(r.feuilles_ignorees, "feuille")} ${pluriel(r.feuilles_ignorees, "ignorée")})` : "";
     return `Classeur Excel, feuille « ${r.feuille} »${autres}.`;
   }
   return `Encodage ${r.encodage}, séparateur ${r.separateur === ";" ? "point-virgule" : "virgule"}.`;
@@ -151,13 +152,13 @@ export function formatFichierImport(r) {
 export function aTraiterRgpd(etat, echus = 0) {
   if (!etat) return [];
   return [
-    etat.candidats > 0 && `${etat.candidats} salarié(s) à purger.`,
-    etat.tickets_clos > 0 && `${etat.tickets_clos} ticket(s) clos à anonymiser.`,
-    etat.tickets_stats > 0 && `${etat.tickets_stats} ticket(s) anonymisé(s) échu(s) à supprimer.`,
-    etat.audit > 0 && `${etat.audit} entrée(s) du journal d'audit à purger.`,
-    echus > 0 && `${echus} document(s) en quarantaine dont le délai de grâce est écoulé.`,
-    etat.ged_echus > 0 && `${etat.ged_echus} document(s) à faire supprimer par l'équipe de la GED.`,
-    etat.a_deplacer > 0 && `${etat.a_deplacer} document(s) pas encore rangés en quarantaine (partage indisponible).`,
+    etat.candidats > 0 && `${compter(etat.candidats, "salarié")} à purger.`,
+    etat.tickets_clos > 0 && `${compter(etat.tickets_clos, "ticket")} clos à anonymiser.`,
+    etat.tickets_stats > 0 && `${compter(etat.tickets_stats, "ticket")} ${pluriel(etat.tickets_stats, "anonymisé")} ${pluriel(etat.tickets_stats, "échu", "échus")} à supprimer.`,
+    etat.audit > 0 && `${compter(etat.audit, "entrée")} du journal d'audit à purger.`,
+    echus > 0 && `${compter(echus, "document")} en quarantaine dont le délai de grâce est écoulé.`,
+    etat.ged_echus > 0 && `${compter(etat.ged_echus, "document")} à faire supprimer par l'équipe de la GED.`,
+    etat.a_deplacer > 0 && `${compter(etat.a_deplacer, "document")} pas encore ${pluriel(etat.a_deplacer, "rangé")} en quarantaine (partage indisponible).`,
   ].filter(Boolean);
 }
 

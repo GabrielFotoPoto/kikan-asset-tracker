@@ -17,9 +17,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  compter,
   formaterDate,
   formaterDateHeure,
   libelleCanalTicket,
@@ -27,7 +31,18 @@ import {
   libelleSecuriteTicket,
   libelleStatutSalarie,
   libelleStatutTicket,
+  pluriel,
 } from "./format.js";
+
+function listerJsxJs(dir) {
+  const res = [];
+  for (const nom of readdirSync(dir)) {
+    const p = join(dir, nom);
+    if (statSync(p).isDirectory()) res.push(...listerJsxJs(p));
+    else if (/\.(js|jsx)$/.test(nom)) res.push(p);
+  }
+  return res;
+}
 
 describe("format", () => {
   it("formaterDate : convertit AAAA-MM-JJ en JJ/MM/AAAA", () => {
@@ -65,5 +80,32 @@ describe("format", () => {
     assert.equal(libelleStatutSalarie("sorti"), "Sorti");
     assert.equal(libelleStatutSalarie("actif"), "Actif");
     assert.equal(libelleStatutSalarie("prevu"), "Prévu");
+  });
+
+  it("pluriel et compter : accord francais (0 et 1 au singulier, >= 2 au pluriel)", () => {
+    assert.equal(pluriel(0, "salarié"), "salarié");
+    assert.equal(pluriel(1, "salarié"), "salarié");
+    assert.equal(pluriel(2, "salarié"), "salariés");
+    assert.equal(pluriel(-1, "jour"), "jour");
+    assert.equal(pluriel(-2, "jour"), "jours");
+    assert.equal(pluriel(null, "semaine"), "semaine");
+    assert.equal(pluriel(2, "cheval", "chevaux"), "chevaux");
+
+    assert.equal(compter(0, "résultat"), "0 résultat");
+    assert.equal(compter(1, "résultat"), "1 résultat");
+    assert.equal(compter(77, "résultat"), "77 résultats");
+    assert.equal(compter(1, "cheval", "chevaux"), "1 cheval");
+    assert.equal(compter(3, "cheval", "chevaux"), "3 chevaux");
+  });
+
+  it("aucun (s) residuel dans les ecrans et helpers frontend/src", () => {
+    const srcDir = dirname(fileURLToPath(import.meta.url));
+    const fautifs = [];
+    for (const fichier of listerJsxJs(srcDir)) {
+      if (fichier.endsWith(".test.js") || fichier.endsWith(".test.jsx")) continue;
+      const contenu = readFileSync(fichier, "utf8").replace(/\b(?:exec|test|ouverte|basculer|[a-z]+[A-Z][A-Za-z]*)\(s\)/g, "");
+      if (/[A-Za-zÀ-ÿ]{2,}\(s\)/.test(contenu)) fautifs.push(fichier);
+    }
+    assert.deepEqual(fautifs, []);
   });
 });

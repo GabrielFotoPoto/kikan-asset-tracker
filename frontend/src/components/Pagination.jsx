@@ -17,17 +17,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { compter } from "../format.js";
 import { TAILLES, pagesAffichees } from "../tableau.js";
 import Bouton from "./charte/Bouton.jsx";
 
 // Barre de pagination d'une liste : plage affichee, nombre de lignes par page, precedent / numeros / suivant.
 // `pag` vient de paginer() (tableau.js) ; la page courante et la taille sont gardees par la page, dans l'adresse.
-export default function Pagination({ pag, taille, onPage, onTaille, objet = "résultat(s)" }) {
+export default function Pagination({ pag, taille, onPage, onTaille, objet = "résultat", objetPluriel }) {
   if (pag.total === 0) return null;
   return (
     <div className="pagination">
       <p className="muted" role="status">
-        <strong>{pag.de}-{pag.a}</strong> sur {pag.total} {objet}
+        <strong>{pag.de}-{pag.a}</strong> sur {compter(pag.total, objet, objetPluriel)}
       </p>
       <label className="pagination-taille">Lignes par page
         <select className="k-saisie" value={taille} onChange={(e) => onTaille(Number(e.target.value))}>

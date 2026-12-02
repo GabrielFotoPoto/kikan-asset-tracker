@@ -86,7 +86,7 @@ export function CartePiecesJointes({ ticket, vignettes, envoi, onDeposer, onTele
               <div className="k-rangee">
                 <Bouton petit onClick={() => onTelecharger(pj)} aria-label={`Télécharger ${pj.display_name}`}>Télécharger</Bouton>
                 {onSupprimer && (
-                  <Bouton petit variante="danger" onClick={() => onSupprimer(pj)} aria-label={`Supprimer ${pj.display_name}…`}>Supprimer…</Bouton>
+                  <Bouton petit variante="danger-discret" onClick={() => onSupprimer(pj)} aria-label={`Supprimer ${pj.display_name}…`}>Supprimer…</Bouton>
                 )}
               </div>
             </li>

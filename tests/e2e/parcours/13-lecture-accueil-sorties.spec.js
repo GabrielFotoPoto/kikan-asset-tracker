@@ -48,8 +48,10 @@ test("role lecture : tableau de bord et Sorties sans date de sortie, departs tri
     await seConnecter(vue, lecteur);
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
 
-    // Tableau de bord : "Departs a suivre" par nom, sans colonne ni detail de date
+    // Tableau de bord : "Departs a suivre" par nom, sans colonne ni detail de date ni segmente Sortis recents
     const departs = vue.locator("section").filter({ has: vue.getByRole("heading", { name: "Départs à suivre" }) });
+    await expect(departs.getByRole("button", { name: /Sortis récents/ })).toHaveCount(0);
+    await expect(departs.getByRole("link", { name: "Voir toutes les sorties" })).toBeVisible();
     const lignes = departs.getByRole("row").filter({ hasText: /AaaLect[AB]/ });
     await expect(lignes).toHaveCount(2);
     await expect(lignes.nth(0)).toContainText(PREMIER.nom);

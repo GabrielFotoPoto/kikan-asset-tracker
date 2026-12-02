@@ -5,6 +5,11 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Amélioré
+- **Tableau de bord « Départs à suivre » (E1)** : filtrage par défaut sur les salariés *en départ* (tri chronologique croissant), ajout du sélecteur segmenté *En départ (n)* / *Sortis récents (n)* (sorties des 90 derniers jours par ordre décroissant, masqué pour le rôle *lecture* par minimisation RGPD) et lien direct *Voir toutes les sorties* vers `/sorties`.
+- **Micro-copie sans parenthèses `(s)` et compteurs clarifiés (E4)** : accord grammatical français dynamique (`pluriel`, `compter`) sur l'ensemble de l'interface web, affichage du total `sur N` uniquement lorsqu'un filtre est actif dans *Utilisateurs* et *Matériel*, et libellés concis *Tout cocher (N)* / *Tout décocher (N)*.
+- **Actions destructrices visuellement hiérarchisées (E8)** : séparation entre déclencheurs non modaux discrets (variante `danger-discret`, fond transparent, texte et bordure rouge conformes WCAG 2.2 AA en thèmes clair et sombre) et confirmation définitive en rouge plein uniquement dans `ConfirmDialog` ; bouton *Supprimer…* isolé dans un pied de panneau bordé pour les inspecteurs *Utilisateurs* et *Matériel*.
+
 ## [0.10.0] - 2026-12-02
 
 **Version 0.10.0 « API d'intégration `/v1`, durcissement et journal d'audit chaîné » : première version finale depuis la `0.9.4`.** Elle est **identique, octet pour octet côté application, à la `0.10.0-rc.4`** (étiquette `v0.10.0-rc.4`, commit `af42a05`) : seul ce `CHANGELOG.md` change. L'utilisateur a validé la `0.10.0-rc.4` sur sa propre installation (« tout fonctionne »). Les sections `0.10.0-rc.1` à `0.10.0-rc.4` ci-dessous restent le détail de chaque étape.

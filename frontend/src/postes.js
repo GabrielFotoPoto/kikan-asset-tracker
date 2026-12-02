@@ -125,5 +125,5 @@ export function resultatImport(ligne) {
   return `refusé : ${ligne.message || "ligne invalide"}`;
 }
 
-// Nombre de postes que l'import reel creerait (bouton « Importer N poste(s) »).
+// Nombre de postes que l'import reel creerait (bouton « Importer N postes »).
 export const aCreer = (rapport) => (rapport && rapport.simulation ? rapport.resume.a_creer || 0 : 0);

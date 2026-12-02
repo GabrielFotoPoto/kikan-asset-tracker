@@ -20,7 +20,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate, pluriel } from "../format.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
@@ -60,7 +60,7 @@ export default function Rgpd() {
   const doPurgeAudit = async () => {
     if (!preview || !preview.retention_audit_mois || !preview.audit_count) return;
     const ok = await confirm({
-      title: `Purger ${preview.audit_count} entrée(s) du journal d'audit ?`,
+      title: `Purger ${compter(preview.audit_count, "entrée")} du journal d'audit ?`,
       message: (
         <>
           Les entrées antérieures au {formaterDate(preview.audit_date_limite)} seront supprimées définitivement (la date limite est recalculée au moment de la purge).{" "}
@@ -74,12 +74,12 @@ export default function Rgpd() {
       const r = await api.post("/rgpd/purge-audit", {});
       setPreview(null);
       return r;
-    }, (r) => `${r.supprimees} entrée(s) du journal d'audit supprimée(s) (antérieures au ${formaterDate(r.date_limite)}).`);
+    }, (r) => `${compter(r.supprimees, "entrée")} du journal d'audit ${pluriel(r.supprimees, "supprimée")} (antérieures au ${formaterDate(r.date_limite)}).`);
   };
   const doPurgeTickets = async () => {
     if (!preview || !preview.tickets_clos_count) return;
     const ok = await confirm({
-      title: `Anonymiser ${preview.tickets_clos_count} ticket(s) clos ?`,
+      title: `Anonymiser ${compter(preview.tickets_clos_count, "ticket")} clos ?`,
       message: <>Les textes libres et commentaires seront effacés et les liens salariés/actifs coupés. <strong>Action irréversible.</strong></>,
       confirmLabel: "Anonymiser les tickets", danger: true,
     });
@@ -88,12 +88,12 @@ export default function Rgpd() {
       const r = await api.post("/rgpd/purge-tickets", { ids: preview.tickets_clos.map((t) => t.id) });
       setPreview(null);
       return r;
-    }, (r) => `${r.anonymises} ticket(s) clos anonymisé(s).`);
+    }, (r) => `${compter(r.anonymises, "ticket")} clos ${pluriel(r.anonymises, "anonymisé")}.`);
   };
   const doPurgeStatsTickets = async () => {
     if (!preview || !preview.tickets_stats_count) return;
     const ok = await confirm({
-      title: `Supprimer ${preview.tickets_stats_count} ticket(s) anonymisé(s) échu(s) ?`,
+      title: `Supprimer ${compter(preview.tickets_stats_count, "ticket")} ${pluriel(preview.tickets_stats_count, "anonymisé")} ${pluriel(preview.tickets_stats_count, "échu", "échus")} ?`,
       message: <>Les lignes statistiques anonymes arrivées à échéance seront supprimées définitivement. <strong>Action irréversible.</strong></>,
       confirmLabel: "Supprimer définitivement", danger: true,
     });
@@ -102,17 +102,17 @@ export default function Rgpd() {
       const r = await api.post("/rgpd/purge-stats-tickets", { ids: preview.tickets_stats.map((t) => t.id) });
       setPreview(null);
       return r;
-    }, (r) => `${r.supprimes} ticket(s) anonymisé(s) supprimé(s).`);
+    }, (r) => `${compter(r.supprimes, "ticket")} ${pluriel(r.supprimes, "anonymisé")} ${pluriel(r.supprimes, "supprimé")}.`);
   };
   const doPreview = () => run(async () => { setPreview(await api.get("/rgpd/purge-preview")); });
   const doPurge = async () => {
     if (!preview || preview.count === 0) return;
     const ok = await confirm({
-      title: `Purger ${preview.count} salarié(s) sorti(s) ?`,
+      title: `Purger ${compter(preview.count, "salarié")} ${pluriel(preview.count, "sorti")} ?`,
       message: (
         <>
           Leurs données seront supprimées de Kikan. <strong>Cette action est irréversible.</strong>{" "}
-          Les PDF du partage passent en quarantaine {reg.delai_grace_jours} jour(s) ; ceux de la GED sont à faire supprimer par l'équipe de la GED.
+          Les PDF du partage passent en quarantaine {compter(reg.delai_grace_jours, "jour")} ; ceux de la GED sont à faire supprimer par l'équipe de la GED.
         </>
       ),
       details: (
@@ -126,9 +126,9 @@ export default function Rgpd() {
     });
     if (!ok) return;
     run(async () => { const r = await api.post("/rgpd/purge", { ids: preview.candidats.map((c) => c.id) }); setPreview(null); return r; },
-      (r) => `${r.count} salarié(s) purge(s), ${r.documents} document(s) suivi(s)` + (r.en_attente ? `, ${r.en_attente} à réessayer (partage indisponible).` : "."));
+      (r) => `${compter(r.count, "salarié")} ${pluriel(r.count, "purgé")}, ${compter(r.documents, "document")} ${pluriel(r.documents, "suivi")}` + (r.en_attente ? `, ${r.en_attente} à réessayer (partage indisponible).` : "."));
   };
-  const retry = () => run(() => api.post("/rgpd/purge", { ids: [] }), (r) => `${r.deplaces} document(s) rangé(s) en quarantaine, ${r.en_attente} encore en attente.`);
+  const retry = () => run(() => api.post("/rgpd/purge", { ids: [] }), (r) => `${compter(r.deplaces, "document")} ${pluriel(r.deplaces, "rangé")} en quarantaine, ${r.en_attente} encore en attente.`);
   const suppr = async () => {
     const ok = await confirm({
       title: "Supprimer définitivement les PDF en quarantaine ?",
@@ -136,18 +136,18 @@ export default function Rgpd() {
       confirmLabel: "Supprimer définitivement", danger: true,
     });
     if (!ok) return;
-    run(() => api.post("/rgpd/quarantaine/supprimer", {}), (r) => `${r.supprimes} document(s) supprimé(s)` + (r.echecs ? `, ${r.echecs} échec(s)` : "") + ".");
+    run(() => api.post("/rgpd/quarantaine/supprimer", {}), (r) => `${compter(r.supprimes, "document")} ${pluriel(r.supprimes, "supprimé")}` + (r.echecs ? `, ${compter(r.echecs, "échec")}` : "") + ".");
   };
   const restore = (d) => run(() => api.post("/rgpd/quarantaine/restaurer", { ids: [d.id] }), () => "Document remis à son emplacement d'origine.");
   const confirmGed = async () => {
     const ids = ged.map((d) => d.id);
     const ok = await confirm({
-      title: `Confirmer la suppression de ${ids.length} document(s) de la GED ?`,
+      title: `Confirmer la suppression de ${compter(ids.length, "document")} de la GED ?`,
       message: "Confirmez seulement si l'équipe de la GED a bien supprimé ces documents de son côté.",
       confirmLabel: "Oui, ils sont supprimés",
     });
     if (!ok) return;
-    run(() => api.post("/rgpd/ged/confirmer", { ids }), (r) => `${r.confirmes} document(s) confirmé(s).`);
+    run(() => api.post("/rgpd/ged/confirmer", { ids }), (r) => `${compter(r.confirmes, "document")} ${pluriel(r.confirmes, "confirmé")}.`);
   };
   const copy = () => navigator.clipboard?.writeText(ged.map((d) => `${d.moteur}\t${d.reference}\t${d.echeance}`).join("\n")).then(() => setMsg("Liste copiée."));
 
@@ -206,10 +206,10 @@ export default function Rgpd() {
         <h2 id="titre-rgpd-purge">1. Salariés à purger</h2>
         <div className="k-rangee k-marge-bas">
           <Bouton variante="principal" onClick={doPreview}>Prévisualiser</Bouton>
-          {preview && preview.count > 0 && <Bouton variante="danger" onClick={doPurge}>Purger ({preview.count})…</Bouton>}
-          {preview && preview.tickets_clos_count > 0 && <Bouton variante="danger" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})…</Bouton>}
-          {preview && preview.tickets_stats_count > 0 && <Bouton variante="danger" onClick={doPurgeStatsTickets}>Supprimer stats tickets échues ({preview.tickets_stats_count})…</Bouton>}
-          {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <Bouton variante="danger" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})…</Bouton>}
+          {preview && preview.count > 0 && <Bouton variante="danger-discret" onClick={doPurge}>Purger ({preview.count})…</Bouton>}
+          {preview && preview.tickets_clos_count > 0 && <Bouton variante="danger-discret" onClick={doPurgeTickets}>Anonymiser tickets clos ({preview.tickets_clos_count})…</Bouton>}
+          {preview && preview.tickets_stats_count > 0 && <Bouton variante="danger-discret" onClick={doPurgeStatsTickets}>Supprimer stats tickets échues ({preview.tickets_stats_count})…</Bouton>}
+          {preview && preview.retention_audit_mois > 0 && preview.audit_count > 0 && <Bouton variante="danger-discret" onClick={doPurgeAudit}>Purger le journal d'audit ({preview.audit_count})…</Bouton>}
           {attente.length > 0 && <Bouton onClick={retry}>Réessayer le rangement ({attente.length})</Bouton>}
         </div>
         {preview && (
@@ -252,7 +252,7 @@ export default function Rgpd() {
               <p className="muted">Aucune entrée antérieure au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).</p>
             ) : (
               <p className="muted">
-                {preview.audit_count} entrée(s) antérieure(s) au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).
+                {compter(preview.audit_count, "entrée")} {pluriel(preview.audit_count, "antérieure")} au {formaterDate(preview.audit_date_limite)} (conservation : {preview.retention_audit_mois} mois).
               </p>
             )}
           </div>
@@ -264,7 +264,7 @@ export default function Rgpd() {
         {quarantaine.length === 0 ? <p className="muted">Aucun document en quarantaine.</p> : (
           <>
             <div className="k-rangee k-marge-bas">
-              <Bouton variante="danger" disabled={echus === 0} onClick={suppr}>Supprimer définitivement les documents échus ({echus})…</Bouton>
+              <Bouton variante="danger-discret" disabled={echus === 0} onClick={suppr}>Supprimer définitivement les documents échus ({echus})…</Bouton>
             </div>
             <Tableau legende="Documents en quarantaine" legendeMasquee lignes={quarantaine} empilable colonnes={[
               { cle: "type_doc", titre: "Type", rendu: typeDocumentRgpd },

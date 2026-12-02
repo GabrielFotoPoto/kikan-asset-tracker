@@ -18,6 +18,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { compter } from "../format.js";
 import { fold } from "../tableau.js";
 import Bouton from "./charte/Bouton.jsx";
 
@@ -72,7 +73,12 @@ export default function SelectionMateriel({ items, choisis, onBasculer, onVider 
       {montres.map(ligne)}
       {trouves.length > 0 && (
         <div className="k-rangee">
-          <span className="muted" role="status">{montres.length} sur {trouves.length} matériel(s) en stock{termes.length ? " (recherche)" : ""}</span>
+          <span className="muted" role="status">
+            {montres.length < trouves.length
+              ? `${montres.length} sur ${compter(trouves.length, "matériel")}`
+              : compter(trouves.length, "matériel")}{" "}
+            en stock{termes.length ? " (recherche)" : ""}
+          </span>
           {trouves.length > montres.length && (
             <Bouton petit onClick={() => setLimite((n) => n + PAS)}>
               Afficher {Math.min(PAS, trouves.length - montres.length)} de plus

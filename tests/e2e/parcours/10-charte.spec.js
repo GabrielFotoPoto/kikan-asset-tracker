@@ -156,6 +156,10 @@ test("tableau de bord : cartes de chiffres clés, barre d'outils et liste naviga
   await expect(page.getByRole("combobox", { name: /Rechercher une page/ })).toBeFocused();
   await page.keyboard.press("Escape");
 
+  await expect(page.getByRole("button", { name: /^En départ \(/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /^Sortis récents \(/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Voir toutes les sorties" })).toHaveAttribute("href", "/sorties");
+
   const lignes = page.getByRole("table", { name: /Salariés en départ/ }).locator("tbody tr");
   const ligne = lignes.filter({ hasText: `Charte${PASSAGE}` });
   await expect(ligne).toHaveCount(1);

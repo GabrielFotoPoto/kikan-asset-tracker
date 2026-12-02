@@ -29,6 +29,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { descriptionMateriel, recapConstat } from "../cycle.js";
+import { compter, pluriel } from "../format.js";
 import { MOTIFS_NON_RESTITUTION, formaterQuand, libelleMotif, surtitreDepart } from "../parcours.js";
 
 // Parcours de depart d'un salarie (SPEC.md 6.3bis) : parcours calcule par GET /parcours/depart/{id}.
@@ -186,7 +187,7 @@ export default function DepartParcours() {
             <p className="muted">
               {data.acces_restants > 0 ? (
                 <>
-                  <strong>{data.acces_restants} accès applicatif(s) actif(s)</strong> à retirer (étape informative) -{" "}
+                  <strong>{compter(data.acces_restants, "accès applicatif")} {pluriel(data.acces_restants, "actif")}</strong> à retirer (étape informative) -{" "}
                   <Link to="/acces">ouvrir Accès applicatifs</Link>.
                 </>
               ) : (
@@ -243,11 +244,11 @@ export default function DepartParcours() {
               {MOTIFS_NON_RESTITUTION.map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}
             </Champ>
             <p className="k-encadre attention">
-              <span><strong>Récapitulatif :</strong> {selAssets.size} matériel(s) sélectionné(s). {recapConstat(selAssets.size, mats.length)}</span>
+              <span><strong>Récapitulatif :</strong> {compter(selAssets.size, "matériel")} {pluriel(selAssets.size, "sélectionné")}. {recapConstat(selAssets.size, mats.length)}</span>
             </p>
             <label className="k-case">
               <input type="checkbox" checked={confirmeConstat} onChange={(e) => setConfirmeConstat(e.target.checked)} />
-              <span>Je confirme le constat d'impossibilité de restitution pour ce(s) matériel(s). Cette action est irréversible et consignée au journal d'audit.</span>
+              <span>Je confirme le constat d'impossibilité de restitution pour {pluriel(selAssets.size, "ce matériel", "ces matériels")}. Cette action est irréversible et consignée au journal d'audit.</span>
             </label>
             {errConstat && <p className="k-msg-erreur" role="alert">{`! ${errConstat}`}</p>}
             <div className="k-rangee fin">

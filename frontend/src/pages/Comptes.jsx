@@ -29,6 +29,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Interrupteur from "../components/charte/Interrupteur.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { compter } from "../format.js";
 import {
   actionsCompte, corpsCreationCompte, corpsModificationCompte, editionCompte, horodatage, libellePerimetre, libelleRole, origineCompte,
   ROLES_COMPTE,
@@ -190,7 +191,7 @@ export default function Comptes() {
         <section className="card" aria-labelledby="titre-liste-comptes">
           <div className="k-entete-liste">
             <h2 id="titre-liste-comptes">Liste des comptes</h2>
-            <p className="muted">{items.length} compte(s)</p>
+            <p className="muted">{compter(items.length, "compte")}</p>
           </div>
           <p className="muted">Entrée ou un clic ouvre le détail d'un compte.</p>
           <Tableau legende="Comptes" legendeMasquee colonnes={colonnes} lignes={items} empilable vide="Aucun compte."

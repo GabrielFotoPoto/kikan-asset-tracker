@@ -224,7 +224,7 @@ export default function Acces() {
       cle: "actions", titre: "Actions", classe: "k-actions", rendu: (a) => (
         <div className="k-rangee">
           <Bouton petit aria-label={`Modifier l'application ${a.nom}`} onClick={() => ouvrirModification(a)}>Modifier…</Bouton>
-          <Bouton petit variante="danger" aria-label={`Supprimer l'application ${a.nom}`} onClick={() => supprimerApp(a)}>Supprimer…</Bouton>
+          <Bouton petit variante="danger-discret" aria-label={`Supprimer l'application ${a.nom}`} onClick={() => supprimerApp(a)}>Supprimer…</Bouton>
         </div>
       ),
     },

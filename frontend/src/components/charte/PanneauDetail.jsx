@@ -22,7 +22,7 @@ import { useEffect, useId, useRef } from "react";
 // Panneau de detail (inspecteur) : a droite de la liste, non modal, ouvert a la demande. A l'ouverture, le focus va sur
 // son titre ; Echap (focus dans le panneau) ou le bouton Fermer le referment et rendent le focus a l'element d'origine.
 // A placer dans un conteneur .k-avec-panneau ; sous 960 px, il passe sous la liste.
-export default function PanneauDetail({ titre, onFermer, children }) {
+export default function PanneauDetail({ titre, onFermer, pied, children }) {
   const idTitre = useId();
   const titreRef = useRef(null);
   const origine = useRef(null);
@@ -45,6 +45,7 @@ export default function PanneauDetail({ titre, onFermer, children }) {
         </button>
       </div>
       {children}
+      {pied && <div className="k-panneau-pied">{pied}</div>}
     </aside>
   );
 }

@@ -31,7 +31,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { champsCharte, documentRemise, libelleBesoin, libelleCharte, peutSigner, salariePreselectionne } from "../cycle.js";
-import { formaterDateHeure } from "../format.js";
+import { compter, formaterDateHeure, pluriel } from "../format.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -128,7 +128,7 @@ export default function Assignments() {
       await api.post("/assignments", {
         user_id: Number(userId), asset_ids: picked, cree_par: "informatique", besoin_ids: besoinIds, ...champsCharte(charte),
       });
-      setMsg(besoinIds.length ? `Affectation créée ; ${besoinIds.length} besoin(s) soldé(s).` : "Affectation créée.");
+      setMsg(besoinIds.length ? `Affectation créée ; ${compter(besoinIds.length, "besoin")} ${pluriel(besoinIds.length, "soldé")}.` : "Affectation créée.");
       fermer();
       await load();
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
@@ -184,7 +184,7 @@ export default function Assignments() {
       <section className="card" aria-labelledby="titre-affectations">
         <div className="k-entete-liste">
           <h2 id="titre-affectations" ref={titreListe} tabIndex={-1}>Affectations</h2>
-          {items && <p className="muted">{items.length} affectation(s)</p>}
+          {items && <p className="muted">{compter(items.length, "affectation")}</p>}
         </div>
         {items === null ? <Loading label="Chargement des remises" /> : (
           <>
@@ -204,7 +204,7 @@ export default function Assignments() {
             )}
             <Tableau legende="Affectations, page affichée" legendeMasquee colonnes={colonnes} lignes={pag.tranche} empilable
                      tri={{ tri, sens, onTri: changerTri }} vide="Aucune remise pour l'instant." />
-            {lignes.length > 0 && <Pagination pag={pag} taille={taille} objet="affectation(s)" onTaille={changerTaille} onPage={changerPage} />}
+            {lignes.length > 0 && <Pagination pag={pag} taille={taille} objet="affectation" onTaille={changerTaille} onPage={changerPage} />}
           </>
         )}
       </section>

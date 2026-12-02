@@ -20,9 +20,10 @@
 import { forwardRef } from "react";
 import { libelleTouche } from "../../raccourcis.js";
 
-// Bouton de la charte. variante : principal (une seule action principale par zone), secondaire, danger (suppression),
-// discret (action de faible poids, presentee comme un lien). raccourci : texte affiche ("Ctrl Entrée") et annonce par
-// aria-keyshortcuts ; le raccourci lui-meme est gere ailleurs (App, Palette, Tableau).
+// Bouton de la charte. variante : principal (une seule action principale par zone), secondaire, danger (confirmation finale
+// de suppression), danger-discret (declencheur de suppression ouvrant confirmation), discret (action de faible poids,
+// presentee comme un lien). raccourci : texte affiche ("Ctrl Entrée") et annonce par aria-keyshortcuts ; le raccourci
+// lui-meme est gere ailleurs (App, Palette, Tableau).
 const CLAVIER = { Ctrl: "Control", "Entrée": "Enter", "Échap": "Escape" };
 const versAria = (raccourci) => raccourci.split(" ").map((t) => CLAVIER[t] || t).join("+");
 

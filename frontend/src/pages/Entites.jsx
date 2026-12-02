@@ -28,6 +28,7 @@ import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { compter } from "../format.js";
 import { libelleEntite } from "../personnes.js";
 
 const VIDE = { code: "", nom: "", code_parent: "", actif: true };
@@ -98,7 +99,7 @@ export default function Entites() {
       cle: "actions", titre: "Actions", classe: "k-actions", rendu: (x) => (
         <div className="k-rangee">
           <Bouton petit aria-label={`Modifier l'entité ${x.code}`} onClick={() => ouvrirModification(x)}>Modifier…</Bouton>
-          <Bouton petit variante="danger" aria-label={`Supprimer l'entité ${x.code}`} onClick={() => supprimer(x)}>Supprimer…</Bouton>
+          <Bouton petit variante="danger-discret" aria-label={`Supprimer l'entité ${x.code}`} onClick={() => supprimer(x)}>Supprimer…</Bouton>
         </div>
       ),
     }] : []),
@@ -114,7 +115,7 @@ export default function Entites() {
       <section className="card" aria-labelledby="titre-liste-entites">
         <div className="k-entete-liste">
           <h2 id="titre-liste-entites" ref={titreListe} tabIndex={-1}>Liste des entités</h2>
-          {items && <p className="muted">{items.length} entité(s)</p>}
+          {items && <p className="muted">{compter(items.length, "entité")}</p>}
         </div>
         {items === null ? <Loading label="Chargement des entités" />
           : items.length === 0 ? <Empty title="Aucune entité" hint={writable ? "Ajoutez la première entité." : "Les entités sont saisies par l'informatique."} />

@@ -26,6 +26,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { BOM_UTF8 } from "../fichiers.js";
+import { compter, pluriel } from "../format.js";
 import { actionLigneImport, etatLotImport, formatFichierImport, horodatage, lignesNumerotees } from "../pilotage.js";
 
 // Enregistre un texte (CSV) sur le poste, avec BOM pour une ouverture directe dans Excel.
@@ -220,14 +221,14 @@ function ImportsRecents({ refresh }) {
   const undo = async (lot) => {
     const ok = await confirmer({
       title: `Annuler l'import « ${lot.titre} » ?`,
-      message: `Les ${lot.nb_creees} ligne(s) créée(s) par cet import seront supprimées. L'annulation est tout ou rien.`,
+      message: `Les ${compter(lot.nb_creees, "ligne")} ${pluriel(lot.nb_creees, "créée")} par cet import ${pluriel(lot.nb_creees, "sera supprimée", "seront supprimées")}. L'annulation est tout ou rien.`,
       confirmLabel: "Confirmer l'annulation",
     });
     if (!ok) return;
     setErr(null); setMsg(null);
     try {
       const r = await api.post(`/import/lots/${lot.id}/annuler`, {});
-      setMsg(`Import annulé : ${r.supprimes} ligne(s) supprimée(s).`);
+      setMsg(`Import annulé : ${compter(r.supprimes, "ligne")} ${pluriel(r.supprimes, "supprimée")}.`);
     } catch (e) { setErr(errorText(e)); }
     load();
   };

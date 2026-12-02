@@ -89,7 +89,7 @@ test("Tickets : une action principale, feuille ouverte par ?nouveau=1, liste par
   await page.getByRole("searchbox", { name: "Rechercher" }).fill(nom);
   const ligne = page.getByRole("row").filter({ hasText: t.titre });
   await expect(ligne).toHaveCount(1);
-  await expect(page.getByRole("status").filter({ hasText: "ticket(s)" })).toHaveText("1 ticket(s)");
+  await expect(page.getByRole("status").filter({ hasText: /ticket/ })).toHaveText("1 ticket");
   // RGPD : le nom cherche part dans le corps de POST /tickets/recherche, jamais dans une adresse (journaux d'acces).
   expect(recherches.some((c) => c.q === nom), "recherche envoyée dans le corps").toBe(true);
   expect(adresses.filter((a) => /\/api\/tickets\?([^#]*&)?q=/.test(a) || decodeURIComponent(a).includes(nom)),

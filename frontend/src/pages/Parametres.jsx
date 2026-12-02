@@ -32,7 +32,7 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Feuille from "../components/charte/Feuille.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate, formaterDateHeure } from "../format.js";
+import { compter, formaterDate, formaterDateHeure, pluriel } from "../format.js";
 import { MOTIF_SOURCE_JETON } from "../motifs.js";
 import {
   SECTIONS_PARAMETRAGE, adresseSection, etatJeton, libelleSection, sectionDeAdresse, tonMode, tonUsage,
@@ -74,7 +74,7 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
     setErr(null); setMsg(null);
     try {
       const r = await api.put(`/parametres/${kind}/${item.id}`, { nom: item.nom, actif: item.actif, ...patch });
-      if (r.mis_a_jour) setMsg(`Renommé : ${r.mis_a_jour} fiche(s) mise(s) à jour.`);
+      if (r.mis_a_jour) setMsg(`Renommé : ${compter(r.mis_a_jour, "fiche")} ${pluriel(r.mis_a_jour, "mise")} à jour.`);
       load();
       return null;
     } catch (ex) { return errorText(ex); }
@@ -106,7 +106,7 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
     { cle: "actions", titre: "Actions", classe: "k-actions", rendu: (it) => (
       <div className="k-rangee">
         <Bouton petit aria-label={`Renommer ${it.nom}`} onClick={() => { setErrFeuille(null); setRenomme({ item: it, nom: it.nom }); }}>Renommer…</Bouton>
-        <Bouton petit variante="danger" aria-label={`Supprimer ${it.nom}`} onClick={() => remove(it)}>Supprimer…</Bouton>
+        <Bouton petit variante="danger-discret" aria-label={`Supprimer ${it.nom}`} onClick={() => remove(it)}>Supprimer…</Bouton>
       </div>
     ) },
   ];
@@ -223,7 +223,7 @@ function Apparence({ setErr, setMsg }) {
           <input type="file" className="visually-hidden" accept="image/png,image/jpeg" onChange={pick} />
           Déposer une icône (PNG ou JPEG)…
         </label>
-        {url && <Bouton variante="danger" onClick={remove}>Supprimer l'icône…</Bouton>}
+        {url && <Bouton variante="danger-discret" onClick={remove}>Supprimer l'icône…</Bouton>}
       </div>
       <div className="k-apercus">
         <figure className="k-apercu">
@@ -281,7 +281,7 @@ function Couts({ setErr, setMsg }) {
     { cle: "montant", titre: "Montant", classe: "k-nombre", rendu: (c) => eur.format(c.montant) },
     { cle: "utilise", titre: "Matériels concernés", classe: "k-nombre" },
     { cle: "actions", titre: "Action", classe: "k-actions", rendu: (c) => (
-      <Bouton petit variante="danger" aria-label={`Supprimer le coût ${libelleCout(c)}`} onClick={() => remove(c)}>Supprimer…</Bouton>
+      <Bouton petit variante="danger-discret" aria-label={`Supprimer le coût ${libelleCout(c)}`} onClick={() => remove(c)}>Supprimer…</Bouton>
     ) },
   ];
 
@@ -350,16 +350,16 @@ function MergeTool({ setErr, setMsg }) {
     try {
       const r = await api.post(`/parametres/${mode}/fusion`, body(dry));
       if (dry) { setApercu(r); return; }
-      setMsg(`Fusion terminée : ${r.materiels} matériel(s) rattaché(s) à ${r.cible}.`);
+      setMsg(`Fusion terminée : ${compter(r.materiels, "matériel")} ${pluriel(r.materiels, "rattaché")} à ${r.cible}.`);
       setPicked([]); setCible(""); setApercu(null);
       if (mode === "marques") loadMarques(); else loadRows();
     } catch (ex) { setErr(errorText(ex)); }
   };
   const fusionner = async () => {
     const ok = await confirm({
-      title: `Fusionner ${picked.length} valeur(s) sous « ${apercu.cible} » ?`,
-      message: `${apercu.materiels} matériel(s) seront mis à jour, en une seule opération.`,
-      confirmLabel: `Fusionner ${apercu.materiels} matériel(s)`,
+      title: `Fusionner ${compter(picked.length, "valeur")} sous « ${apercu.cible} » ?`,
+      message: `${compter(apercu.materiels, "matériel")} ${pluriel(apercu.materiels, "sera mis", "seront mis")} à jour, en une seule opération.`,
+      confirmLabel: `Fusionner ${compter(apercu.materiels, "matériel")}`,
     });
     if (ok) run(false);
   };
@@ -414,7 +414,7 @@ function MergeTool({ setErr, setMsg }) {
             {apercu && <Bouton variante="principal" onClick={fusionner}>Fusionner…</Bouton>}
           </div>
           {apercu && (
-            <p className="muted">{picked.length} valeur(s) deviendront <b>{apercu.cible}</b> ; {apercu.materiels} matériel(s) concerné(s).</p>
+            <p className="muted">{compter(picked.length, "valeur")} {pluriel(picked.length, "deviendra", "deviendront")} <b>{apercu.cible}</b> ; {compter(apercu.materiels, "matériel")} {pluriel(apercu.materiels, "concerné")}.</p>
           )}
         </div>
       )}
@@ -491,7 +491,7 @@ function PdfTemplate({ setErr, setMsg }) {
             <input type="file" className="visually-hidden" accept="image/png,image/jpeg" onChange={upload} />
             Déposer un logo (PNG ou JPEG)…
           </label>
-          {logo && <Bouton variante="danger" onClick={removeLogo}>Supprimer le logo…</Bouton>}
+          {logo && <Bouton variante="danger-discret" onClick={removeLogo}>Supprimer le logo…</Bouton>}
         </div>
       </GroupeReglages>
 
@@ -641,7 +641,7 @@ function AuthSso({ setErr, setMsg }) {
 
       <GroupeReglages titre="Tests et activation">
         <div className="k-rangee">
-          <Bouton disabled={!c.configure} onClick={() => run(() => api.post("/auth/sso/admin/tester-config", {}), (r) => `Configuration valide : ${r.cles} clé(s) de signature trouvée(s).`)}>
+          <Bouton disabled={!c.configure} onClick={() => run(() => api.post("/auth/sso/admin/tester-config", {}), (r) => `Configuration valide : ${compter(r.cles, "clé")} de signature ${pluriel(r.cles, "trouvée")}.`)}>
             Tester la configuration
           </Bouton>
           <Bouton disabled={!c.configure} onClick={async () => {
@@ -788,7 +788,7 @@ function Courriel({ setErr, setMsg }) {
   const save = () => run(async () => { const d = await api.put("/mail/config", f); setData(d); setF(d.config); return d; }, "Réglages enregistrés.");
   const summary = (r) => {
     const x = r.resultat || {};
-    const parts = Object.entries(x).map(([k, v]) => `${k === "rapport" ? "rapport" : "rappels"} : ${v.envoyes} message(s)${v.erreurs.length ? `, ${v.erreurs.length} erreur(s)` : ""}`);
+    const parts = Object.entries(x).map(([k, v]) => `${k === "rapport" ? "rapport" : "rappels"} : ${compter(v.envoyes, "message")}${v.erreurs.length ? `, ${compter(v.erreurs.length, "erreur")}` : ""}`);
     return parts.length ? "Exécution terminée - " + parts.join(" ; ") : "Rien à envoyer pour le moment.";
   };
   const envoyer = async (rappels) => {
@@ -846,14 +846,14 @@ function Courriel({ setErr, setMsg }) {
             encore détenu (relance chaque semaine)
           </Rappel>
           <Rappel coche={f.nonrestit} onCoche={set("nonrestit")}>
-            Matériel non restitué après la date de sortie, relance toutes les <NombreCourt libelle="Matériel non restitué : relance en semaines" min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} /> semaine(s)
+            Matériel non restitué après la date de sortie, relance toutes les <NombreCourt libelle="Matériel non restitué : relance en semaines" min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} /> {pluriel(f.nonrestit_sem, "semaine")}
           </Rappel>
           <Rappel coche={f.besoins} onCoche={set("besoins")}>
             Besoins de matériel non traités pour des arrivées dans les <NombreCourt libelle="Besoins non traités : délai en jours" min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} /> jours
             (informatique, relance chaque semaine)
           </Rappel>
           <Rappel coche={f.purge} onCoche={set("purge")}>
-            Purge RGPD en retard ou non terminée (informatique), relance toutes les <NombreCourt libelle="Purge RGPD : relance en semaines" min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} /> semaine(s)
+            Purge RGPD en retard ou non terminée (informatique), relance toutes les <NombreCourt libelle="Purge RGPD : relance en semaines" min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} /> {pluriel(f.purge_sem, "semaine")}
           </Rappel>
           <Rappel coche={f.revue} onCoche={set("revue")}>
             Revue des droits d'accès : revue périodique à lancer (7 jours avant l'échéance, puis en retard), échéance de la revue en cours, retraits à confirmer,
@@ -1073,7 +1073,7 @@ function JetonsApi({ setErr, setMsg }) {
     { cle: "utilisation", titre: "Dernière utilisation", rendu: (t) => `${fmtDate(t.derniere_utilisation)}${t.utilisations ? ` (${t.utilisations})` : ""}` },
     { cle: "etat", titre: "État", rendu: (t) => { const e = etatJeton(t); return <BadgeStatut ton={e.ton}>{e.libelle}</BadgeStatut>; } },
     { cle: "actions", titre: "Action", classe: "k-actions", rendu: (t) => (
-      t.actif ? <Bouton petit variante="danger" aria-label={`Révoquer le jeton ${t.nom}`} onClick={() => revoke(t)}>Révoquer…</Bouton> : null
+      t.actif ? <Bouton petit variante="danger-discret" aria-label={`Révoquer le jeton ${t.nom}`} onClick={() => revoke(t)}>Révoquer…</Bouton> : null
     ) },
   ];
 

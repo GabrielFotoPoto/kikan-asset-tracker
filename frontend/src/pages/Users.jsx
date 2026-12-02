@@ -37,7 +37,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { chargeurDeFiche, formulaireSalarie } from "../ficheSalarie.js";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate, pluriel } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
   actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille,
@@ -174,7 +174,7 @@ export default function Users() {
         }
         const ok = souhaits.length - echecs.length;
         fermerFeuille();
-        setMsg(`${form.prenom} ${form.nom} ajouté${ok ? `, ${ok} souhait(s) de matériel enregistré(s)` : ""}.`);
+        setMsg(`${form.prenom} ${form.nom} ajouté${ok ? `, ${compter(ok, "souhait")} de matériel ${pluriel(ok, "enregistré")}` : ""}.`);
         if (echecs.length) setErr(`Souhait non enregistré (${echecs.join(", ")}) : signalez-le à l'informatique.`);
       }
       load();
@@ -221,7 +221,7 @@ export default function Users() {
     try {
       const r = await api.post("/users/comptes-demandeurs-lot", { ids: [...sel], mode: "mot_de_passe" });
       setPortailRes(r);
-      setMsg(`${r.crees.length} compte(s) portail créé(s)${r.ignores.length ? `, ${r.ignores.length} ignoré(s)` : ""}.`);
+      setMsg(`${compter(r.crees.length, "compte")} portail ${pluriel(r.crees.length, "créé")}${r.ignores.length ? `, ${compter(r.ignores.length, "ignoré")}` : ""}.`);
       setSel(new Set());
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
@@ -233,17 +233,18 @@ export default function Users() {
         setErr(`Aucun salarié à supprimer : ${apercu.refuses.map((x) => `n° ${x.id} (${x.raison})`).slice(0, 5).join(" ; ")}`);
         return;
       }
+      const nSup = apercu.supprimes.length;
       const valide = await confirm({
-        title: `Supprimer ${apercu.supprimes.length} salarié(s) ?`,
+        title: `Supprimer ${compter(nSup, "salarié")} ?`,
         message: "Cette suppression est définitive. Un salarié avec historique se conserve (statut Sorti, page Sorties) ; son effacement relève de la purge RGPD.",
         details: <ApercuSuppression apercu={apercu} />,
-        confirmLabel: `Confirmer : supprimer ${apercu.supprimes.length} salarié(s)`,
+        confirmLabel: `Confirmer : supprimer ${compter(nSup, "salarié")}`,
         danger: true,
         requireText: "SUPPRIMER",  // suppression de masse : mot a taper (charte)
       });
       if (!valide) return;
       const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: false });
-      setMsg(`${r.supprimes.length} salarié(s) supprimé(s)${r.refuses.length ? `, ${r.refuses.length} refusé(s)` : ""}.`);
+      setMsg(`${compter(r.supprimes.length, "salarié")} ${pluriel(r.supprimes.length, "supprimé")}${r.refuses.length ? `, ${compter(r.refuses.length, "refusé")}` : ""}.`);
       if (detailId && r.supprimes.includes(detailId)) setDetailId(null);
       setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
@@ -280,15 +281,20 @@ export default function Users() {
         <section className="card" aria-labelledby="titre-liste-salaries">
           <div className="k-entete-liste">
             <h2 id="titre-liste-salaries" ref={titreListe} tabIndex={-1}>Liste des salariés</h2>
-            {items && <p className="muted" role="status"><strong>{visibles.length} résultat(s)</strong> sur {items.length} salarié(s)</p>}
+            {items && (
+              <p className="muted" role="status">
+                <strong>{compter(visibles.length, "résultat")}</strong>
+                {saisie.trim() !== "" && ` sur ${compter(items.length, "salarié")}`}
+              </p>
+            )}
           </div>
           {informatique && items && visibles.length > 0 && (
             <div className="k-rangee k-barre-selection">
               <Bouton petit onClick={() => cocher(triees, !filtreToute)}>
-                {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} résultat(s)
+                {filtreToute ? `Tout décocher (${triees.length})` : `Tout cocher (${triees.length})`}
               </Bouton>
               {selNb > 0 && <>
-                <strong>{selNb} sélectionné(s)</strong>
+                <strong>{compter(selNb, "sélectionné")}</strong>
                 <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
                 <Bouton petit onClick={creerComptesPortailLot} disabled={lotBusy || selNb > LOT_PORTAIL_MAX}>Créer les comptes portail</Bouton>
                 <Bouton petit onClick={supprimerLot} disabled={lotBusy || selNb > LOT_SUPPRESSION_MAX}>Supprimer la sélection…</Bouton>
@@ -322,7 +328,7 @@ export default function Users() {
                          onModifier={writable ? ouvrirModification : undefined} onActualiser={load}
                          ligneActive={detailId ?? undefined} idLigne={(u) => `salarie-${u.id}`}
                          selection={informatique ? { choisis: sel, basculer, cocherTout: (v) => cocher(pag.tranche, v), libelle: nomSalarie } : undefined} />
-                <Pagination pag={pag} taille={taille} objet="salarié(s)" onTaille={changerTaille} onPage={changerPage} />
+                <Pagination pag={pag} taille={taille} objet="salarié" onTaille={changerTaille} onPage={changerPage} />
               </>
             )}
         </section>
@@ -363,7 +369,8 @@ export default function Users() {
 function Inspecteur({ u, ecrit, detaille, informatique, onFermer, onModifier, onSupprimer, onComptePortail }) {
   const actions = actionsSalarie(u, { ecrit, informatique });
   return (
-    <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer}>
+    <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer}
+                   pied={actions.supprimer ? <Bouton variante="danger-discret" onClick={() => onSupprimer(u)}>Supprimer…</Bouton> : null}>
       <div className="k-badges"><BadgeStatut domaine="salarie" code={u.statut} /></div>
       <dl className="k-liste-def">
         {ficheSalarie(u, { ecrit, detaille, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
@@ -378,7 +385,6 @@ function Inspecteur({ u, ecrit, detaille, informatique, onFermer, onModifier, on
           {actions.besoins && <Link to={`/besoins?user=${u.id}`} className="k-btn k-btn-secondaire">Besoins</Link>}
           {actions.renouveler && <Link to={`/renouveler?user=${u.id}`} className="k-btn k-btn-secondaire">Renouveler</Link>}
           {actions.comptePortail && <Bouton onClick={() => onComptePortail(u)}>Créer le compte portail</Bouton>}
-          {actions.supprimer && <Bouton variante="danger" onClick={() => onSupprimer(u)}>Supprimer…</Bouton>}
         </div>
       )}
     </PanneauDetail>
@@ -487,7 +493,7 @@ function ComptesPortailCrees({ resultat, onFermer }) {
         </div>
       )}
       {resultat.ignores?.length > 0 && (
-        <p className="muted">{resultat.ignores.length} salarié(s) ignoré(s) : compte déjà existant ou salarié non actif.</p>
+        <p className="muted">{compter(resultat.ignores.length, "salarié")} {pluriel(resultat.ignores.length, "ignoré")} : compte déjà existant ou salarié non actif.</p>
       )}
       <div className="k-rangee fin">
         <Bouton variante="principal" type="submit">J'ai noté les mots de passe</Bouton>
@@ -502,7 +508,7 @@ function ApercuSuppression({ apercu }) {
     <>
       {apercu.refuses.length > 0 && (
         <div>
-          <strong>{apercu.refuses.length} refusé(s) :</strong>
+          <strong>{compter(apercu.refuses.length, "refusé")} :</strong>
           <ul>{apercu.refuses.map((r) => <li key={r.id}>n° {r.id} : {r.raison}</li>)}</ul>
         </div>
       )}

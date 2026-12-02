@@ -35,9 +35,9 @@ test("resumeIntegrite : chaine integre avec historique et ancres", () => {
   assert.equal(vue.ton, "ok");
   assert.equal(vue.libelle, "Chaîne intègre");
   assert.equal(vue.alerte, false);
-  assert.match(vue.detail, /30 entrée\(s\) vérifiée\(s\)/);
-  assert.match(vue.detail, /12 antérieure\(s\) au démarrage/);
-  assert.match(vue.detail, /2 ancre\(s\) de purge/);
+  assert.match(vue.detail, /30 entrées vérifiées/);
+  assert.match(vue.detail, /12 antérieures au démarrage/);
+  assert.match(vue.detail, /2 ancres de purge/);
   assert.equal(vue.siemTexte, "Export SIEM actif (TLS)");
 });
 
@@ -57,8 +57,8 @@ test("resumeIntegrite : rupture detectee avec identifiant de ligne", () => {
   assert.equal(vue.alerte, true);
   assert.match(vue.detail, /#17/);
   assert.match(vue.detail, /empreinte non conforme/);
-  assert.match(vue.siemTexte, /1 échec\(s\)/);
-  assert.match(vue.siemTexte, /2 abandon\(s\)/);
+  assert.match(vue.siemTexte, /1 échec,/);
+  assert.match(vue.siemTexte, /2 abandons/);
 });
 
 test("resumeIntegrite : non chaine avant demarrage", () => {
@@ -75,7 +75,7 @@ test("resumeIntegrite : non chaine avant demarrage", () => {
   assert.equal(vue.ton, "neutre");
   assert.equal(vue.libelle, "Non chaîné");
   assert.equal(vue.alerte, false);
-  assert.match(vue.detail, /5 entrée\(s\) antérieure\(s\)/);
+  assert.match(vue.detail, /5 entrées antérieures/);
   assert.equal(vue.siemTexte, "");
 });
 

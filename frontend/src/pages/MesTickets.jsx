@@ -27,7 +27,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { CRITICITE_TICKET_LABELS, formaterDateHeure } from "../format.js";
+import { CRITICITE_TICKET_LABELS, compter, formaterDateHeure } from "../format.js";
 import { identifiantMateriel, materielPreselectionne, nomMateriel } from "../support.js";
 
 const FORMULAIRE_VIDE = { nature_code: "panne_materiel", criticite: "moyenne", asset_id: "", titre: "", description: "", signaler_securite: false };
@@ -139,7 +139,7 @@ export default function MesTickets() {
       <section className="card" aria-labelledby="titre-mes-tickets">
         <div className="k-entete-liste">
           <h2 id="titre-mes-tickets">Vos demandes</h2>
-          {items && items.length > 0 && <p className="muted">{items.length} ticket(s)</p>}
+          {items && items.length > 0 && <p className="muted">{compter(items.length, "ticket")}</p>}
         </div>
         {items === null ? <Loading label="Chargement de vos tickets" />
           : items.length === 0 ? <Empty title="Vous n'avez aucun ticket pour le moment" hint="Ouvrez un ticket pour signaler un problème ou faire une demande à l'informatique." />
