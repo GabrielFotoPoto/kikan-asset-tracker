@@ -628,7 +628,7 @@ def controler_migrations_alembic(fichiers: list[FichierDiff], racine: Path | Non
 
 def _domaine_email_fictif(domaine: str) -> bool:
     d = domaine.lower().rstrip(".")
-    return d == "exemple.test" or d.endswith((".exemple.test", ".test", ".invalid")) or d.endswith("users.noreply.github.com")
+    return d in ("exemple.test", "users.noreply.github.com") or d.endswith((".test", ".invalid"))
 
 
 def controler_emails_tests_captures(fichiers: list[FichierDiff]) -> list[Constat]:

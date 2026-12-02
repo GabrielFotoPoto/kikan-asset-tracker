@@ -312,11 +312,18 @@ class TestControleEmailsTestsCaptures(unittest.TestCase):
     """Controle (h) : adresses e-mail reelles dans tests/captures."""
 
     def test_vrai_positif_email_domaine_reel(self) -> None:
-        diff = _diff_fichier("tests/demo_check.py", ['EMAIL = "prenom.nom@entreprise.fr"'])
+        diff = _diff_fichier(
+            "tests/demo_check.py",
+            [
+                'EMAIL = "prenom.nom@entreprise.fr"',
+                'SPOOF = "bob@evil-users.noreply.github.com"',
+            ],
+        )
         rap = rm.analyser_pr(diff)
         constats = [c for c in rap.a_relire if c.controle == "(h) emails-fictifs"]
-        self.assertEqual(len(constats), 1)
+        self.assertEqual(len(constats), 2)
         self.assertIn("prenom.nom@entreprise.fr", constats[0].message)
+        self.assertIn("bob@evil-users.noreply.github.com", constats[1].message)
 
     def test_faux_positif_evite_exemple_test_et_invalid(self) -> None:
         diff = (
