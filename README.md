@@ -754,6 +754,7 @@ Ce projet a été développé avec l'assistance d'**intelligences artificielles*
 **Claude** (Anthropic) pour le développement, et **Gemini** (Google) pour des relectures de code et des pistes d'amélioration, que l'auteur
 examine puis reprend ou écarte (par exemple l'issue n° 70).
 
+- **Méthode et revue des PR** : consignes du projet dans [AGENTS.md](AGENTS.md) (importées par [CLAUDE.md](CLAUDE.md)), niveaux de risque `T0`/`T1`/`T2` et répartition des rôles dans [docs/METHODE-DEV.md](docs/METHODE-DEV.md), modèle de PR dans [.github/pull_request_template.md](.github/pull_request_template.md) et première passe mécanique locale ou CI par `python3 scripts/revue_mecanique.py --base origin/main` (testée par `python3 tests/revue_mecanique_check.py`).
 - **Tests** : `bash tests/run_all.sh` rejoue toutes les suites dans une **pile de test séparée** (projet `kiktest`, jamais votre instance) ; `python tests/hygiene_check.py` vérifie les
   règles du dépôt. Toute route ajoutée à l'application doit être déclarée dans [docs/api/couverture-v1.yml](docs/api/couverture-v1.yml)
   (équivalent `/v1`, exclusion justifiée ou lot de couverture), sinon `tests/api_couverture_check.py` échoue : voir

@@ -1,0 +1,48 @@
+# Kikan - consignes du projet (source unique)
+
+Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les tickets et le portail salarie. Il traite des donnees personnelles de salaries : securite et vie privee priment sur la commodite. Langue : francais.
+
+## Pile technique
+- Backend : Python 3.12, FastAPI, SQLModel/SQLAlchemy, Alembic (`backend/app`, `backend/migrations/versions`), tests unitaires pytest (`backend/tests`).
+- Frontend : React 19, React Router 7, Vite (`frontend`), servi par nginx avec CSP stricte (`frontend/nginx.conf`, `frontend/proxy-api.conf`).
+- Base : PostgreSQL 16, Docker Compose (`docker-compose.yml`). API d'integration `/v1` (exposee `/api/v1` via nginx), contrat OpenAPI `docs/api/openapi-v1.json` controle par `scripts/contrat_api_v1.py` (`oasdiff`).
+
+## Commandes de test reelles
+- Suite complete (pile de test separee `kiktest`, jamais `kikan` ni prod) : `bash tests/run_all.sh` (code `2` sans `.env` ni `KIKAN_TEST_PREFIX`). Suites ciblees : `bash tests/run_all.sh pytest_backend security_check crud_check`. Options : `--avec-sauvegarde`, `--avec-navigateur`.
+- Navigateur / E2E / accessibilite / captures (pile jetable `kike2e`) : `bash tests/e2e/run_e2e.sh` (`--accessibilite`, `--captures`).
+- Hygiene du depot (apres `git add`) : `python tests/hygiene_check.py` (sous Windows, dans `python:3.12-slim`).
+- Premiere passe mecanique sur une PR : `python3 scripts/revue_mecanique.py --base origin/main` et ses tests `python3 tests/revue_mecanique_check.py`.
+- Scan securite local (Docker) : `bash scripts/securite_scan.sh`.
+
+## Git et demandes de fusion (PR)
+- Une branche et une PR par sujet (`feat(...)`, `fix(...)`, `test(...)`, `docs(...)`, `chore(...)`), fusion en squash sur `main` protegee, pas de milestone sur les PR.
+- Auteur des commits : `Gabriel Chollet <9866280+GabrielFotoPoto@users.noreply.github.com>`.
+- PR empilees (`delete_branch_on_merge=false`) : recibler la PR enfant (`gh pr edit N --base main`) AVANT de fusionner la parente avec `--delete-branch`, sinon GitHub ferme la PR enfant.
+- Niveaux de risque T0 / T1 / T2, briefs et roles : voir [docs/METHODE-DEV.md](docs/METHODE-DEV.md).
+
+## Securite et RGPD (details : [SECURITY.md](SECURITY.md), [docs/RGPD.md](docs/RGPD.md))
+- Ordre des verrous (8 rangs, feuille `audit_chaine` rang 8) : source unique [backend/app/ordre_verrous.py](backend/app/ordre_verrous.py) et `SECURITY.md` (*Ordre des verrous*). Ne jamais inverser un ordre existant ; transactions courtes ; aucun appel externe sous verrou.
+- Autorisations : roles `informatique`, `rh`, `lecture`, `demandeur`. Toute route porte une garde serveur (`require_roles`, `require_roles_or_404`, `writer_guard`, `demandeur_dep`, `api_auth`). Cloisonnement par entite dans `backend/app/scope.py` ; hors perimetre = `404` neutre, jamais `403`.
+- Couverture et tests obligatoires : toute nouvelle route est declaree dans `docs/api/couverture-v1.yml` (sinon `tests/api_couverture_check.py` echoue) et testee dans `tests/security_check.py` (401/403) et `tests/scope_check.py` si applicable.
+- Aucun secret ni donnee personnelle dans les journaux, `audit(...)`, URL, messages d'erreur ou captures (donnees fictives `@exemple.test` uniquement).
+- Migrations Alembic additives avec `downgrade()` effectif ; ne jamais modifier une migration deja appliquee.
+- Nouveau champ ou traitement : repondre aux 5 questions RGPD (donnee, finalite, qui la voit, conservation, effacement) dans la PR et `CHANGELOG.md`.
+
+## Typographie et hygiene
+- Trait d'union `-` (U+002D) partout : aucun tiret cadratin ni demi-cadratin dans aucun fichier, commit ou PR.
+- En-tete GPLv3 obligatoire dans `backend/app`, `backend/migrations`, `backend/tests`, `frontend/src`, `tests`, `backup`, `scripts` (`.py`, `.js`, `.jsx`, `.sh`, `.ps1`).
+- Fichiers `tests/*.py` et `backend/tests/*.py` en ASCII strict. Actions GitHub epinglees par SHA (40 hex) avec `persist-credentials: false`.
+
+## Interdits
+- Ne jamais pousser sur `main`, fusionner, tagger ni publier sans demande explicite.
+- Ne jamais toucher aux piles Docker `kikan` ni `kiktest` en parallele (utiliser une pile jetable a nom unique, detruite par `docker compose down -v`), ni travailler dans une copie partagee hors de son espace de travail.
+- Ne jamais versionner de secret, `.env`, cle ou donnee reelle de salarie, ni desactiver un controle de securite pour faire passer un scan.
+
+## Definition de fini
+- Tests qui echouent avant le changement et passent apres (fonctionnels, securite/droits, verrous si concurrence).
+- `CHANGELOG.md` mis a jour, documentation et captures a jour si l'interface change, `tests/hygiene_check.py` et CI verts.
+- Compte rendu honnete : nombres de tests reellement executes et liste explicite de ce qui n'est pas verifie.
+
+## References utiles (a lire a la demande)
+- [SECURITY.md](SECURITY.md) | [docs/RGPD.md](docs/RGPD.md) | [docs/METHODE-DEV.md](docs/METHODE-DEV.md) | [SPEC.md](SPEC.md) | [docs/API.md](docs/API.md)
+- Relecture securite / UI / base : `.claude/skills/kikan-securite/SKILL.md`, `.claude/skills/kikan-charte/SKILL.md`, `.claude/skills/grille-interface-web/SKILL.md`, `.claude/agents/database-reviewer.md`.
