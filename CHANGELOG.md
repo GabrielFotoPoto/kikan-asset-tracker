@@ -5,6 +5,28 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.11.0-rc.1] - 2026-12-02
+
+**Pré-version 0.11.0-rc.1 « charte Nuit » : à essayer en préproduction, ce n'est pas la version finale.** Elle précède la future `0.11.0` (la refonte de l'accueil et de la navigation par espaces métier, puis la fiche 360°, viendront ensuite) et ne contient que deux PR fusionnées depuis la `0.10.0` (`git log v0.10.0..main`) : `#368` (gains rapides UX E1, E4 et E8) et `#370` (charte Nuit).
+
+### Ce que change cette pré-version
+- **Thème Nuit** : *Mon compte > Apparence* propose *Système*, *Clair* et *Nuit* (bleu nuit). Les personnes qui avaient choisi *Sombre* passent en *Nuit* sans rien faire ; *Clair* est inchangé.
+- **Nouvelle police de titres, hébergée localement** (Space Grotesk, licence SIL OFL 1.1) : aucune ressource externe n'est chargée.
+- **Icônes dans le menu** et **accueil refondu** : cartes d'attention avec bouton d'action direct, chiffres clés avec anneaux de ratio.
+- **Départs à suivre** bornés aux salariés en départ, avec un segment *Sortis récents* (90 derniers jours).
+- **Microcopie sans « (s) »** et compteurs clarifiés ; **suppression discrète** (bouton *Supprimer…* à part, confirmation en rouge plein).
+
+### À savoir avant la mise à jour
+- **Depuis la `0.10.0`** : aucune migration de base (elles restent jusqu'à `0040`) et aucune variable d'environnement nouvelle ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.11.0-rc.1` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre la version précédente et `docker compose up -d` (aucune migration à défaire). Vérifier ensuite `/health` (version `0.11.0-rc.1`).
+- Les images `latest` ne bougent pas : elles restent sur la `0.10.0`.
+
+**Vérifié** : intégration continue et CodeQL de `main` verts sur les deux PR ; audits axe-core WCAG 2.2 AA à 0 violation et tests e2e des PR `#368` et `#370`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium (Firefox et Safari non essayés) ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
+
+**Limite connue** : à 1024 px avec un panneau latéral ouvert, les noms sont tronqués dans la liste des utilisateurs.
+
 ### Amélioré
 - **Tableau de bord « Départs à suivre » (E1)** : filtrage par défaut sur les salariés *en départ* (tri chronologique croissant), ajout du sélecteur segmenté *En départ (n)* / *Sortis récents (n)* (sorties des 90 derniers jours par ordre décroissant, masqué pour le rôle *lecture* par minimisation RGPD) et lien direct *Voir toutes les sorties* vers `/sorties`.
 - **Micro-copie sans parenthèses `(s)` et compteurs clarifiés (E4)** : accord grammatical français dynamique (`pluriel`, `compter`) sur l'ensemble de l'interface web, affichage du total `sur N` uniquement lorsqu'un filtre est actif dans *Utilisateurs* et *Matériel*, et libellés concis *Tout cocher (N)* / *Tout décocher (N)*.
