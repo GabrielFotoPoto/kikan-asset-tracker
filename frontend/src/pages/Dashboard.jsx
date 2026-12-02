@@ -26,8 +26,9 @@ import { Feedback } from "../components/Notifications.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
+import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { trierDeparts } from "../departs.js";
+import { separerDeparts } from "../departs.js";
 import { formaterDate } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 
@@ -45,6 +46,7 @@ export default function Dashboard() {
   const retard = valeurs.retard ?? 0;
   const [err, setErr] = useState(null);
   const [detail, setDetail] = useState(null);  // salarie en depart ouvert dans le panneau de detail
+  const [vueDeparts, setVueDeparts] = useState("en_depart");
 
   useEffect(() => {
     Promise.all([api.get("/users"), api.get("/assets")])
@@ -60,7 +62,14 @@ export default function Dashboard() {
   const byStatus = (s) => assets.filter((a) => a.statut === s).length;
   // Le role lecture ne recoit pas la date de sortie (GET /users) : ni colonne ni ligne de detail, tri par nom.
   const avecDate = voitServiceEtDates(user.role);
-  const sortants = trierDeparts(users, { parDate: avecDate });
+  const { enDepart, sortisRecents } = separerDeparts(users, { parDate: avecDate });
+  const afficheSortis = avecDate && vueDeparts === "sortis";
+  const sortants = afficheSortis ? sortisRecents : enDepart;
+  const legendeDeparts = !avecDate
+    ? "Salariés en départ, par nom"
+    : afficheSortis
+      ? "Salariés sortis depuis 90 jours au plus, du plus récent au plus ancien"
+      : "Salariés en départ, du plus proche au plus lointain";
   // Chaque carte mene a la liste deja filtree ; une alerte non nulle passe en rouge et le dit en mots.
   const cartes = [
     { cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs", aide: "Ouvre Utilisateurs" },
@@ -101,10 +110,27 @@ export default function Dashboard() {
 
       <div className={detail ? "k-avec-panneau" : undefined}>
         <section className="card" aria-labelledby="titre-departs">
-          <h2 id="titre-departs">Départs à suivre</h2>
+          <div className="k-entete-liste">
+            <h2 id="titre-departs">Départs à suivre</h2>
+            <div className="k-rangee">
+              {avecDate && (
+                <Segmente
+                  libelle="Vue des départs"
+                  options={[
+                    ["en_depart", `En départ (${enDepart.length})`],
+                    ["sortis", `Sortis récents (${sortisRecents.length})`],
+                  ]}
+                  valeur={vueDeparts}
+                  onChange={setVueDeparts}
+                />
+              )}
+              <Link className="lien-texte" to="/sorties">Voir toutes les sorties</Link>
+            </div>
+          </div>
           <p className="muted">Entrée ou un clic ouvre le détail d'une ligne.</p>
-          <Tableau legende={avecDate ? "Salariés en départ, du plus proche au plus lointain" : "Salariés en départ, par nom"} colonnes={colonnesDeparts} lignes={sortants}
-                   vide="Aucun départ en cours." onOuvrir={setDetail} />
+          <Tableau legende={legendeDeparts} colonnes={colonnesDeparts} lignes={sortants}
+                   vide={afficheSortis ? "Aucun salarié sorti au cours des 90 derniers jours." : "Aucun départ en cours."}
+                   onOuvrir={setDetail} />
         </section>
         {detail && (
           <PanneauDetail key={detail.id} titre={`${detail.prenom || ""} ${detail.nom || ""}`.trim()} onFermer={() => setDetail(null)}>

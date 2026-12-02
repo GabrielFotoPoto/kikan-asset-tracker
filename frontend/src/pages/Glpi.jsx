@@ -26,6 +26,7 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { compter, pluriel } from "../format.js";
 import { ETATS_IMPORT_U, FILTRES_U_VIDES, cocherSalaries, entitesSalaries, filtrerSalaries, sansAccent, toutDecocherSalaries } from "../glpiSelection.js";
 import { ETATS_EXPORT_GLPI, ETATS_IMPORT_GLPI, etatGlpi, texteResume } from "../parametrage.js";
 
@@ -110,7 +111,7 @@ export default function Glpi({ setErr, setMsg }) {
   };
   const save = () => run(async () => { const d = await api.put("/glpi/config", { ...f, entite_kikan: f.entite_kikan || null, entite_glpi: Number(f.entite_glpi) || 0 }); setData(d); setF(d.config); }, "Réglages GLPI enregistrés.");
   const test = async () => {
-    const r = await run(() => api.post("/glpi/tester", {}), (x) => `Connexion réussie : ${x.ordinateurs} ordinateur(s), ${x.telephones} téléphone(s), ${x.utilisateurs} utilisateur(s).${x.profil_trouve ? "" : " Attention : le profil indiqué n'existe pas dans GLPI."}`);
+    const r = await run(() => api.post("/glpi/tester", {}), (x) => `Connexion réussie : ${compter(x.ordinateurs, "ordinateur")}, ${compter(x.telephones, "téléphone")}, ${compter(x.utilisateurs, "utilisateur")}.${x.profil_trouve ? "" : " Attention : le profil indiqué n'existe pas dans GLPI."}`);
     if (r) setGlpiEntites(r.entites);
   };
   // Les tableaux de correspondance s'enregistrent des le changement : seule la correspondance part, les autres champs
@@ -143,8 +144,8 @@ export default function Glpi({ setErr, setMsg }) {
   const applyImport = async () => {
     const ok = await confirm({
       title: "Importer la sélection depuis GLPI ?",
-      message: `${nA} matériel(s) et ${nU} salarié(s) seront créés ou liés dans Kikan. Rien n'est supprimé ; une fiche existante n'est jamais écrasée.`,
-      confirmLabel: `Confirmer l'import (${nA} matériel, ${nU} salarié(s))`,
+      message: `${compter(nA, "matériel")} et ${compter(nU, "salarié")} ${pluriel(nA + nU, "sera créé ou lié", "seront créés ou liés")} dans Kikan. Rien n'est supprimé ; une fiche existante n'est jamais écrasée.`,
+      confirmLabel: `Confirmer l'import (${compter(nA, "matériel")}, ${compter(nU, "salarié")})`,
     });
     if (!ok) return;
     const actifs = Object.keys(pickA).filter((k) => pickA[k]).map((externe_id) => ({ externe_id, entite_id: impEntite ? Number(impEntite) : null }));
@@ -163,8 +164,8 @@ export default function Glpi({ setErr, setMsg }) {
   const applyExport = async () => {
     const ok = await confirm({
       title: "Exporter la sélection vers GLPI ?",
-      message: `${nX} salarié(s) et leur matériel affecté seront créés ou liés dans GLPI. Un élément déjà présent est lié, jamais modifié ni dupliqué.`,
-      confirmLabel: `Confirmer l'export (${nX} salarié(s))`,
+      message: `${compter(nX, "salarié")} et ${pluriel(nX, "son matériel affecté sera créé ou lié", "leur matériel affecté seront créés ou liés")} dans GLPI. Un élément déjà présent est lié, jamais modifié ni dupliqué.`,
+      confirmLabel: `Confirmer l'export (${compter(nX, "salarié")})`,
     });
     if (!ok) return;
     const ids = Object.keys(pickX).filter((k) => pickX[k]).map(Number);
@@ -335,7 +336,7 @@ export default function Glpi({ setErr, setMsg }) {
                 <option value="">Selon les réglages (correspondance ou entité par défaut)</option>
                 {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
               </Champ>
-              <h4>Matériel ({filtresActifs ? `${actifsVisibles.length} affichés sur ` : ""}{imp.actifs.length}, {nA} sélectionné(s))</h4>
+              <h4>Matériel ({filtresActifs ? `${actifsVisibles.length} ${pluriel(actifsVisibles.length, "affiché")} sur ` : ""}{imp.actifs.length}, {nA} {pluriel(nA, "sélectionné")})</h4>
               {imp.actifs.length > 0 && (
                 <>
                   <div className="k-filtres">
@@ -366,7 +367,7 @@ export default function Glpi({ setErr, setMsg }) {
                 <Tableau legende="Matériel GLPI proposé à l'import" legendeMasquee colonnes={colonnesActifs} lignes={actifsVisibles} cleLigne={(a) => a.externe_id}
                          empilable vide="Aucun matériel ne correspond aux filtres." />
               )}
-              <h4>Salariés ({filtresSalariesActifs ? `${salariesVisibles.length} affichés sur ` : ""}{imp.salaries.length}, {nU} sélectionné(s))</h4>
+              <h4>Salariés ({filtresSalariesActifs ? `${salariesVisibles.length} ${pluriel(salariesVisibles.length, "affiché")} sur ` : ""}{imp.salaries.length}, {nU} {pluriel(nU, "sélectionné")})</h4>
               <p className="muted">Une fiche Kikan existante n'est jamais écrasée : seuls ses champs vides sont complétés.</p>
               {imp.salaries.length > 0 && (
                 <>

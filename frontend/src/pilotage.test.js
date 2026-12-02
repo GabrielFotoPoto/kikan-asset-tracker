@@ -98,7 +98,8 @@ test("comptes : corps envoyés inchangés, sans périmètre pour un compte infor
 });
 
 test("import : format du fichier, état d'un lot et action d'une ligne", () => {
-  assert.equal(formatFichierImport({ feuille: "Salariés", feuilles_ignorees: 2 }), "Classeur Excel, feuille « Salariés » (2 autre(s) feuille(s) ignorée(s)).");
+  assert.equal(formatFichierImport({ feuille: "Salariés", feuilles_ignorees: 2 }), "Classeur Excel, feuille « Salariés » (2 autres feuilles ignorées).");
+  assert.equal(formatFichierImport({ feuille: "Salariés", feuilles_ignorees: 1 }), "Classeur Excel, feuille « Salariés » (1 autre feuille ignorée).");
   assert.equal(formatFichierImport({ encodage: "utf-8", separateur: ";" }), "Encodage utf-8, séparateur point-virgule.");
   assert.deepEqual(etatLotImport({ statut: "actif" }), { libelle: "Actif", ton: "ok" });
   assert.deepEqual(etatLotImport({ statut: "annule", annule_le: "2026-11-29T10:05:00" }), { libelle: "Annulé le 2026-11-29 10:05", ton: "neutre" });
@@ -110,7 +111,7 @@ test("import : format du fichier, état d'un lot et action d'une ligne", () => {
 test("RGPD : files à traiter dans l'ordre, réglages envoyés comme avant", () => {
   assert.deepEqual(aTraiterRgpd(null), []);
   assert.deepEqual(aTraiterRgpd({ candidats: 2, tickets_clos: 0, audit: 3 }, 1),
-    ["2 salarié(s) à purger.", "3 entrée(s) du journal d'audit à purger.", "1 document(s) en quarantaine dont le délai de grâce est écoulé."]);
+    ["2 salariés à purger.", "3 entrées du journal d'audit à purger.", "1 document en quarantaine dont le délai de grâce est écoulé."]);
   assert.deepEqual(corpsRetention({ mois: "12", delai_grace_jours: "30" }), {
     mois: 12, delai_grace_jours: 30, retention_tickets_clos_mois: 24, retention_violations_mois: 60, retention_stats_tickets_mois: 60, retention_audit_mois: 0,
   });

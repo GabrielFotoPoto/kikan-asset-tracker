@@ -24,6 +24,7 @@ import { Feedback } from "../components/Notifications.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { compter } from "../format.js";
 import { colonnesPourRole } from "../lectureMinimisee.js";
 import { lignesNumerotees } from "../pilotage.js";
 
@@ -70,7 +71,7 @@ export default function Reports() {
       <section className="card" aria-labelledby="titre-detentions">
         <div className="k-entete-liste">
           <h2 id="titre-detentions">Détentions</h2>
-          <p className="muted" role="status">{data.count} ligne(s) - édité le {data.date}</p>
+          <p className="muted" role="status">{compter(data.count, "ligne")} - édité le {data.date}</p>
         </div>
         <div className="k-filtres k-espace-haut">
           <Champ libelle="Filiale / entité" element="select" value={entiteId} onChange={(e) => setEntiteId(e.target.value)}>

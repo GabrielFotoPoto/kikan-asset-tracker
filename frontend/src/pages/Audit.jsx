@@ -30,6 +30,7 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { compter } from "../format.js";
 import { horodatageAudit } from "../pilotage.js";
 import { pagination } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
@@ -183,7 +184,7 @@ export default function Audit() {
       <section className="card" aria-labelledby="titre-entrees-audit">
         <div className="k-entete-liste">
           <h2 id="titre-entrees-audit">Entrées</h2>
-          {rows && <p className="muted" role="status">{total} entrée(s)</p>}
+          {rows && <p className="muted" role="status">{compter(total, "entrée")}</p>}
         </div>
         {rows === null ? <Loading label="Chargement du journal" />
           : rows.length === 0 ? <Empty title="Aucune entrée ne correspond" hint="Vérifiez le compte ou le début de l'action." />
@@ -203,7 +204,7 @@ export default function Audit() {
             </div>
             <Tableau legende="Journal d'audit, page affichée" legendeMasquee colonnes={colonnesTableau} lignes={rows} empilable
                      tri={{ tri, sens, onTri: changerTri }} />
-            <Pagination pag={pag} taille={taille} objet="entrée(s)" onTaille={changerTaille} onPage={changerPage} />
+            <Pagination pag={pag} taille={taille} objet="entrée" onTaille={changerTaille} onPage={changerPage} />
           </>
           )}
       </section>

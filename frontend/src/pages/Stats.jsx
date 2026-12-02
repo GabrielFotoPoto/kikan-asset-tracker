@@ -28,7 +28,7 @@ import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { libelleCanalTicket } from "../format.js";
+import { compter, libelleCanalTicket, pluriel } from "../format.js";
 import { barres, heures, requeteStats } from "../pilotage.js";
 
 const CRITICITES = [
@@ -219,7 +219,7 @@ function StatsTickets({ entites }) {
           <CarteChiffre valeur={heures(r.mtta_heures.mediane)} libelle="MTTA médiane" aide={`Moyenne : ${heures(r.mtta_heures.moyenne)}`} />
           <CarteChiffre valeur={heures(r.mttr_heures.mediane)} libelle="MTTR net médian" aide={`Moyenne : ${heures(r.mttr_heures.moyenne)}`} />
           <CarteChiffre valeur={`${r.reouvertures.taux_pourcent}%`} libelle="Réouvertures"
-                        aide={`${r.reouvertures.tickets_reouverts} sur ${r.reouvertures.tickets_resolus} ticket(s) résolu(s)`} />
+                        aide={`${r.reouvertures.tickets_reouverts} sur ${compter(r.reouvertures.tickets_resolus, "ticket")} ${pluriel(r.reouvertures.tickets_resolus, "résolu")}`} />
         </ul>
       </section>
 
@@ -247,7 +247,7 @@ function StatsTickets({ entites }) {
         <ul className="k-chiffres k-chiffres-carte" aria-label="Pilotage sécurité">
           <CarteChiffre valeur={sec.signales_total} libelle="Signalés" aide={`Demandeurs : ${sec.par_origine.demandeur} - informatique : ${sec.par_origine.informatique}`} />
           <CarteChiffre valeur={sec.escalades_incident} libelle="Escalades en incident" />
-          <CarteChiffre valeur={`${sec.taux_sans_suite_pourcent}%`} libelle="Classés sans suite" aide={`${sec.classes_sans_suite} signalement(s)`} />
+          <CarteChiffre valeur={`${sec.taux_sans_suite_pourcent}%`} libelle="Classés sans suite" aide={compter(sec.classes_sans_suite, "signalement")} />
           <CarteChiffre valeur={sec.violations_potentielles} libelle="Violations potentielles" />
         </ul>
         <p className="muted">
@@ -355,7 +355,7 @@ export default function Stats() {
       {mv && (
         <section className="card" aria-labelledby="titre-stats-mouvements">
           <h2 id="titre-stats-mouvements">Mouvements de la période</h2>
-          <p>{mv.remis} matériel(s) remis - {mv.restitues} restitué(s) - {mv.achetes} acheté(s)</p>
+          <p>{compter(mv.remis, "matériel")} remis - {mv.restitues} {pluriel(mv.restitues, "restitué")} - {mv.achetes} {pluriel(mv.achetes, "acheté")}</p>
           {mv.par_mois.length > 0 && (
             <Tableau legende="Mouvements par mois" legendeMasquee lignes={mv.par_mois} cleLigne={(m) => m.mois} empilable colonnes={[
               { cle: "mois", titre: "Mois" },

@@ -30,7 +30,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { libelleCharte } from "../cycle.js";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate } from "../format.js";
 
 const FORMATS = { pdf: "PDF", markdown: "Markdown", docx: "Word" };
 
@@ -92,7 +92,7 @@ export default function Policies() {
       if (entiteId) form.append("entite_id", entiteId);
       form.append("file", file);
       const p = await postForm("/policies", form);
-      setMsg(`Charte déposée : ${p.titre}, version ${p.version} (${p.portee}), ${p.nb_pages} page(s). Elle est maintenant jointe aux nouvelles remises.`);
+      setMsg(`Charte déposée : ${p.titre}, version ${p.version} (${p.portee}), ${compter(p.nb_pages, "page")}. Elle est maintenant jointe aux nouvelles remises.`);
       setFeuilleOuverte(false);
       setPreview(p.id);
       await load();
@@ -176,7 +176,7 @@ export default function Policies() {
       <section className="card" aria-labelledby="titre-chartes">
         <div className="k-entete-liste">
           <h2 id="titre-chartes">Chartes déposées</h2>
-          {items && <p className="muted">{items.length} charte(s)</p>}
+          {items && <p className="muted">{compter(items.length, "charte")}</p>}
         </div>
         {items === null ? <Loading label="Chargement des chartes" />
           : <Tableau legende="Chartes déposées" legendeMasquee colonnes={colonnes} lignes={items} empilable
@@ -186,7 +186,7 @@ export default function Policies() {
       {previewed && (
         <section className="card" aria-labelledby="titre-apercu">
           <h2 id="titre-apercu" ref={apercuRef} tabIndex={-1}>
-            Aperçu : {previewed.titre} ({previewed.version}, {previewed.nb_pages} page(s))
+            Aperçu : {previewed.titre} ({previewed.version}, {compter(previewed.nb_pages, "page")})
           </h2>
           <p className="muted">Empreinte SHA-256 : <span className="k-id k-coupe">{previewed.sha256}</span></p>
           <PolicyViewer policyId={previewed.id} nbPages={previewed.nb_pages} />

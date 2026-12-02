@@ -28,7 +28,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { descriptionMateriel } from "../cycle.js";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 
 // Sorties et restitutions : declaration d'un depart dans une feuille (RH ou informatique), puis liste des departs en cours
@@ -120,7 +120,7 @@ export default function Departures() {
       <section className="card" aria-labelledby="titre-departs">
         <div className="k-entete-liste">
           <h2 id="titre-departs">Départs en cours - matériel à récupérer</h2>
-          {users && <p className="muted">{partants.length} départ(s)</p>}
+          {users && <p className="muted">{compter(partants.length, "départ")}</p>}
         </div>
         {users === null ? <Loading label="Chargement des départs" />
           : partants.length === 0 ? <Empty title="Aucun départ en cours" hint="Les départs déclarés apparaîtront ici avec le matériel à récupérer." />

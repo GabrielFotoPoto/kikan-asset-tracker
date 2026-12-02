@@ -26,6 +26,7 @@ import { Loading, MessageErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { declarationSignature } from "../cycle.js";
+import { compter } from "../format.js";
 
 const COLONNES_MATERIEL = [
   { cle: "type", titre: "Type", rendu: (a) => a.type || "-" },
@@ -174,7 +175,7 @@ export default function Sign() {
       {!isRestitution && recap.charte && (
         <section className="card" aria-labelledby="titre-charte-remise">
           <h2 id="titre-charte-remise">{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}
-            {recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h2>
+            {recap.charte.nb_pages ? `, ${compter(recap.charte.nb_pages, "page")}` : ""})</h2>
           <p className="muted">Faites défiler pour lire la charte avant de signer. Elle sera jointe au document signé.</p>
           {recap.charte.nb_pages
             ? <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />

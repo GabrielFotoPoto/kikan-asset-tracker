@@ -23,6 +23,7 @@ import { GroupeReglages } from "../components/Reglages.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { octetsEnBase64 } from "../fichiers.js";
+import { compter, pluriel } from "../format.js";
 import { EXEMPLE_CSV, aCreer, resultatImport } from "../postes.js";
 
 const COLONNES = [
@@ -53,7 +54,10 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
       const r = await api.post("/parametres/postes/import", { fichier: contenu, simulation, empreinte: simulation ? null : rapport.empreinte });
       setRapport(r);
       if (!simulation) {
-        setMsg(`Import terminé : ${r.resume.cree || 0} poste(s) créé(s), ${r.resume.ignore || 0} ignoré(s), ${r.resume.refuse || 0} refusé(s).`);
+        const crees = r.resume.cree || 0;
+        const ignores = r.resume.ignore || 0;
+        const refuses = r.resume.refuse || 0;
+        setMsg(`Import terminé : ${compter(crees, "poste")} ${pluriel(crees, "créé")}, ${ignores} ${pluriel(ignores, "ignoré")}, ${refuses} ${pluriel(refuses, "refusé")}.`);
         onImporte();
       }
     } catch (ex) { setErr(errorText(ex)); }
@@ -75,7 +79,7 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
         </label>
         {nom && <span className="k-id k-coupe">{nom}</span>}
         <Bouton disabled={!contenu} onClick={() => envoyer(true)}>Simuler</Bouton>
-        <Bouton variante="principal" disabled={n === 0} onClick={() => envoyer(false)}>Importer {n} poste(s)</Bouton>
+        <Bouton variante="principal" disabled={n === 0} onClick={() => envoyer(false)}>Importer {compter(n, "poste")}</Bouton>
       </div>
       {rapport && (
         <div className="k-pile k-espace-haut">

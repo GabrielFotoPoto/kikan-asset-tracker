@@ -17,6 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { compter, pluriel } from "./format.js";
+
 const MOTIFS_RUPTURE = {
   empreinte_invalide: "empreinte non conforme (ligne modifiée)",
   lien_rompu: "lien rompu avec l'entrée précédente",
@@ -38,8 +40,8 @@ export function resumeIntegrite(rapport) {
   if (siem && siem.actif) {
     const proto = (siem.protocole || "").toUpperCase();
     const incidents = [];
-    if (siem.echecs > 0) incidents.push(`${siem.echecs} échec(s)`);
-    if (siem.abandonnes > 0) incidents.push(`${siem.abandonnes} abandon(s)`);
+    if (siem.echecs > 0) incidents.push(compter(siem.echecs, "échec"));
+    if (siem.abandonnes > 0) incidents.push(compter(siem.abandonnes, "abandon"));
     siemTexte = incidents.length > 0
       ? `Export SIEM actif (${proto}, ${incidents.join(", ")})`
       : `Export SIEM actif (${proto})`;
@@ -55,17 +57,17 @@ export function resumeIntegrite(rapport) {
 
   if (rapport.statut === "non_chaine") {
     const detail = rapport.total > 0
-      ? `${rapport.total} entrée(s) antérieure(s) au démarrage du chaînage.`
+      ? `${compter(rapport.total, "entrée")} ${pluriel(rapport.total, "antérieure")} au démarrage du chaînage.`
       : "Aucune entrée chaînée pour le moment.";
     return { ton: "neutre", libelle: "Non chaîné", detail, alerte: false, siemTexte };
   }
 
-  const parties = [`${rapport.chainees} entrée(s) vérifiée(s)`];
+  const parties = [`${compter(rapport.chainees, "entrée")} ${pluriel(rapport.chainees, "vérifiée")}`];
   if (rapport.non_chainees_avant > 0) {
-    parties.push(`${rapport.non_chainees_avant} antérieure(s) au démarrage du chaînage`);
+    parties.push(`${rapport.non_chainees_avant} ${pluriel(rapport.non_chainees_avant, "antérieure")} au démarrage du chaînage`);
   }
   if (rapport.ancres_purge > 0) {
-    parties.push(`${rapport.ancres_purge} ancre(s) de purge`);
+    parties.push(`${compter(rapport.ancres_purge, "ancre")} de purge`);
   }
   return { ton: "ok", libelle: "Chaîne intègre", detail: `${parties.join(", ")}.`, alerte: false, siemTexte };
 }

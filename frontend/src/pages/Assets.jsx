@@ -33,7 +33,7 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Feuille from "../components/charte/Feuille.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate, pluriel } from "../format.js";
 import { messageMateriel } from "../materiel.js";
 import { choixStatutMateriel, identifiantMateriel, mentionRetour, nomMateriel, statutFige } from "../parc.js";
 import { codesStatut, statut } from "../statuts.js";
@@ -167,19 +167,19 @@ export default function Assets() {
         return;
       }
       const valide = await confirm({
-        title: `${action === "reforme" ? "Réformer" : "Supprimer"} ${ok.length} matériel(s) ?`,
+        title: `${action === "reforme" ? "Réformer" : "Supprimer"} ${compter(ok.length, "matériel")} ?`,
         message: action === "reforme"
           ? "Le matériel passe au statut Réformé et sort des prévisions et des rappels ; son historique de remise est conservé. Un matériel actuellement remis est refusé."
           : "Cette suppression est définitive. Un matériel déjà remis n'est jamais supprimé : passez-le au statut Réformé.",
         details: <ApercuLot apercu={apercu} />,
-        confirmLabel: `Confirmer : ${verbe} ${ok.length} matériel(s)`,
+        confirmLabel: `Confirmer : ${verbe} ${compter(ok.length, "matériel")}`,
         danger: true,
         requireText: action === "suppression" ? "SUPPRIMER" : undefined,  // suppression de masse : mot a taper (charte)
       });
       if (!valide) return;
       const r = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: false });
       const n = (action === "reforme" ? r.reformes : r.supprimes).length;
-      setMsg(`${n} matériel(s) ${action === "reforme" ? "réformé(s)" : "supprimé(s)"}${r.refuses.length ? `, ${r.refuses.length} refusé(s)` : ""}.`);
+      setMsg(`${compter(n, "matériel")} ${pluriel(n, action === "reforme" ? "réformé" : "supprimé")}${r.refuses.length ? `, ${compter(r.refuses.length, "refusé")}` : ""}.`);
       setSel(new Set()); load();
     } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
   };
@@ -338,15 +338,20 @@ export default function Assets() {
         <section className="card" aria-labelledby="titre-liste-materiel">
           <div className="k-entete-liste">
             <h2 id="titre-liste-materiel" ref={titreListe} tabIndex={-1}>Liste du matériel</h2>
-            {items && <p className="muted" role="status"><strong>{visibles.length} résultat(s)</strong> sur {items.length} matériel(s)</p>}
+            {items && (
+              <p className="muted" role="status">
+                <strong>{compter(visibles.length, "résultat")}</strong>
+                {chips.length > 0 && ` sur ${compter(items.length, "matériel")}`}
+              </p>
+            )}
           </div>
           {writable && items && items.length > 0 && visibles.length > 0 && (
             <div className="k-rangee k-barre-selection">
               <Bouton petit onClick={() => cocher(triees, !filtreToute)}>
-                {filtreToute ? "Décocher les" : "Cocher les"} {triees.length} résultat(s)
+                {filtreToute ? `Tout décocher (${triees.length})` : `Tout cocher (${triees.length})`}
               </Bouton>
               {selNb > 0 && <>
-                <strong>{selNb} sélectionné(s)</strong>
+                <strong>{compter(selNb, "sélectionné")}</strong>
                 <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
                 <Bouton petit onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > LOT_MAX}>Réformer la sélection…</Bouton>
                 <Bouton petit onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > LOT_MAX}>Supprimer la sélection…</Bouton>
@@ -380,7 +385,7 @@ export default function Assets() {
                          onModifier={writable ? ouvrirModification : undefined} onActualiser={load}
                          ligneActive={detailId ?? undefined} idLigne={(a) => `actif-${a.id}`}
                          selection={writable ? { choisis: sel, basculer, cocherTout: (v) => cocher(pag.tranche, v), libelle: identifiantMateriel } : undefined} />
-                <Pagination pag={pag} taille={taille} objet="matériel(s)" onTaille={changerTaille} onPage={changerPage} />
+                <Pagination pag={pag} taille={taille} objet="matériel" onTaille={changerTaille} onPage={changerPage} />
               </>
             )}
         </section>
@@ -404,7 +409,8 @@ export default function Assets() {
 // Inspecteur d'un materiel : toutes ses informations et ses actions, a cote de la liste.
 function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onSupprimer }) {
   return (
-    <PanneauDetail titre={nomMateriel(a)} onFermer={onFermer}>
+    <PanneauDetail titre={nomMateriel(a)} onFermer={onFermer}
+                   pied={writable && a.statut !== "non_restitue" ? <Bouton variante="danger-discret" onClick={() => onSupprimer(a)}>Supprimer…</Bouton> : null}>
       <div className="k-badges">
         <BadgeStatut domaine="materiel" code={a.statut} />
         {retour && <BadgeStatut>{mentionRetour(retour)}</BadgeStatut>}
@@ -432,7 +438,6 @@ function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onSuppr
         <div className="k-rangee">
           <Bouton onClick={() => onModifier(a)}>Modifier…</Bouton>
           {a.statut === "affecte" && <Link to={`/renouveler?asset=${a.id}`} className="k-btn k-btn-secondaire">Renouveler</Link>}
-          {a.statut !== "non_restitue" && <Bouton variante="danger" onClick={() => onSupprimer(a)}>Supprimer…</Bouton>}
         </div>
       )}
     </PanneauDetail>
@@ -493,7 +498,7 @@ function ApercuLot({ apercu }) {
     <>
       {apercu.refuses.length > 0 && (
         <div>
-          <strong>{apercu.refuses.length} refusé(s) :</strong>
+          <strong>{compter(apercu.refuses.length, "refusé")} :</strong>
           <ul>{apercu.refuses.map((r) => <li key={r.id}>{r.identifiant ? <><span className="k-id">{r.identifiant}</span> (n° {r.id})</> : `n° ${r.id}`} : {r.raison}</li>)}</ul>
         </div>
       )}

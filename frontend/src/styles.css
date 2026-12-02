@@ -458,6 +458,8 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 .k-btn-secondaire:hover { background: var(--soft); }
 .k-btn-danger { background: var(--danger-fill); color: var(--on-danger); }
 .k-btn-danger:hover { background: var(--danger-fill-survol); }
+.k-btn-danger-discret { background: transparent; color: var(--danger); border-color: var(--danger); }
+.k-btn-danger-discret:hover { background: var(--danger-bg); }
 .k-btn-discret { background: none; border: 0; padding: 0 var(--sp-1); min-height: var(--cible-min); color: var(--link); font-weight: 400;
   text-decoration: underline; text-underline-offset: 2px; }
 .k-btn-petit { min-height: 28px; padding: 0 var(--sp-3); }
@@ -633,6 +635,7 @@ dialog.k-feuille::backdrop, dialog.confirm::backdrop { background: var(--voile);
 .k-liste-def dt { color: var(--muted); }
 .k-liste-def dd { margin: 0; overflow-wrap: anywhere; }
 .k-liste-def > div { display: contents; }
+.k-panneau-pied { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding-top: var(--sp-3); border-top: 1px solid var(--line); }
 @keyframes k-glisse { from { opacity: 0; transform: translateX(16px); } }
 @media (max-width: 960px) {
   .k-avec-panneau { grid-template-columns: minmax(0, 1fr); }

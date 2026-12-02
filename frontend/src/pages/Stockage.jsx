@@ -24,6 +24,7 @@ import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import { compter, pluriel } from "../format.js";
 import { descriptionEmplacement, EMPLACEMENTS, libelleEmplacement, mio, resultatTest } from "../pilotage.js";
 
 // Emplacement d'un stockage (site, bibliotheque, dossier...) : paires libelle / valeur.
@@ -113,7 +114,7 @@ export default function Stockage() {
           ]} lignes={lignesEmplacements} />
           {pending > 0 && (
             <p className="k-encadre attention k-espace-haut">
-              {pending} document(s) en attente de dépôt sur le partage (conservés en local).
+              {compter(pending, "document")} en attente de dépôt sur le partage ({pluriel(pending, "conservé")} en local).
             </p>
           )}
         </section>
@@ -128,7 +129,7 @@ export default function Stockage() {
         <ResultatTest test={test} />
         {sync && (
           <p className="k-aide k-espace-haut" role="status">
-            Reprise : {sync.synced} déposé(s), {sync.failed} échec(s) sur {sync.pending} en attente.
+            Reprise : {sync.synced} {pluriel(sync.synced, "déposé")}, {compter(sync.failed, "échec")} sur {sync.pending} en attente.
             {sync.errors?.map((e, i) => <span key={i} className="k-msg-erreur"> [{e.signature_id || e.attachment_id}: {e.detail}]</span>)}
           </p>
         )}
@@ -145,7 +146,7 @@ export default function Stockage() {
             </div>
             {copy && (
               <p className={copy.echecs ? "k-encadre danger" : "k-aide"} role="status">
-                {copy.simulation ? `Simulation : ${copy.a_copier} document(s) à copier.` : `Copie : ${copy.copies} document(s) copié(s), ${copy.echecs} échec(s) sur ${copy.a_copier}.`}
+                {copy.simulation ? `Simulation : ${compter(copy.a_copier, "document")} à copier.` : `Copie : ${compter(copy.copies, "document")} ${pluriel(copy.copies, "copié")}, ${compter(copy.echecs, "échec")} sur ${copy.a_copier}.`}
                 {copy.erreurs?.map((e, i) => <span key={i}> [{e.signature_id ? `signature ${e.signature_id} : ` : ""}{e.detail}]</span>)}
               </p>
             )}
@@ -158,11 +159,11 @@ export default function Stockage() {
           <h2 id="titre-stockage-pj">Stockage des pièces jointes : {libelleEmplacement(pj.active)}</h2>
           <p className="k-aide">
             Configuré indépendamment par <code>KIKAN_ATTACHMENTS_BACKEND</code> et <code>KIKAN_ATTACHMENTS_*</code> dans le fichier .env
-            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilisé : <strong>{mio(pj.volume_octets)}</strong> / <strong>{mio(pj.plafond_octets)}</strong> ({pj.total} fichier(s)).
+            (local, SMB, WebDAV, SharePoint ou DocuWare). Volume utilisé : <strong>{mio(pj.volume_octets)}</strong> / <strong>{mio(pj.plafond_octets)}</strong> ({compter(pj.total, "fichier")}).
           </p>
           <Description description={pj.description} />
           {pjPending > 0 && (
-            <p className="k-encadre attention k-espace-haut">{pjPending} pièce(s) jointe(s) en attente de dépôt sur le partage (conservées dans le tampon local).</p>
+            <p className="k-encadre attention k-espace-haut">{compter(pjPending, "pièce")} {pluriel(pjPending, "jointe")} en attente de dépôt sur le partage ({pluriel(pjPending, "conservée")} dans le tampon local).</p>
           )}
           <div className="k-rangee k-espace-haut">
             <Bouton onClick={doPjTest} disabled={busy}>Tester la connexion PJ</Bouton>
@@ -171,7 +172,7 @@ export default function Stockage() {
           <ResultatTest test={pjTest} />
           {pjSync && (
             <p className="k-aide k-espace-haut" role="status">
-              Reprise PJ : {pjSync.synced} déposé(s), {pjSync.failed} échec(s) sur {pjSync.pending} en attente.
+              Reprise PJ : {pjSync.synced} {pluriel(pjSync.synced, "déposé")}, {compter(pjSync.failed, "échec")} sur {pjSync.pending} en attente.
             </p>
           )}
         </section>

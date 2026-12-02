@@ -105,3 +105,19 @@ export function formaterDateHeure(val, vide = "-") {
   if (Number.isNaN(d.getTime())) return s;
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
+
+/**
+ * Accorde un libelle en francais : singulier pour 0 et 1 (ou -1), pluriel a partir de 2.
+ */
+export function pluriel(n, singulier, plurielMot = `${singulier}s`) {
+  return Math.abs(Number(n) || 0) >= 2 ? plurielMot : singulier;
+}
+
+/**
+ * Formate un compteur suivi du nom accorde (ex. "0 resultat", "1 resultat", "77 resultats").
+ */
+export function compter(n, singulier, plurielMot = `${singulier}s`) {
+  const nb = Number(n) || 0;
+  return `${nb} ${pluriel(nb, singulier, plurielMot)}`;
+}
+

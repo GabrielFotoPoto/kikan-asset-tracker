@@ -29,7 +29,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
-import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, libelleCanalTicket } from "../format.js";
+import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, compter, libelleCanalTicket } from "../format.js";
 import { corpsRechercheTickets, identifiantMateriel, nomMateriel } from "../support.js";
 import { conserverAssetPourSalarie, listeMaterielProposee } from "../ticketsMateriel.js";
 
@@ -249,7 +249,7 @@ export default function Tickets() {
       <section className="card" aria-labelledby="titre-liste-tickets">
         <div className="k-entete-liste">
           <h2 id="titre-liste-tickets">Liste des tickets</h2>
-          {items && <p className="muted" role="status"><strong>{total} ticket(s)</strong></p>}
+          {items && <p className="muted" role="status"><strong>{compter(total, "ticket")}</strong></p>}
         </div>
         {items === null ? <Loading label="Chargement des tickets" />
           : items.length === 0 ? (

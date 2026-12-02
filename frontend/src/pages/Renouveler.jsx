@@ -27,7 +27,7 @@ import { Feedback } from "../components/Notifications.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate } from "../format.js";
 import { identifiantMateriel } from "../parc.js";
 
 const DEVENIRS = { rendu: "Rendu (à traiter ensuite)", stock: "Retour en stock", reforme: "À réformer" };
@@ -246,7 +246,7 @@ export default function Renouveler() {
           )}
           {charte && recap.charte && (
             <section className="card" aria-labelledby="titre-charte-jointe">
-              <h2 id="titre-charte-jointe">{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}{recap.charte.nb_pages ? `, ${recap.charte.nb_pages} page(s)` : ""})</h2>
+              <h2 id="titre-charte-jointe">{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}{recap.charte.nb_pages ? `, ${compter(recap.charte.nb_pages, "page")}` : ""})</h2>
               <p className="muted">Faites défiler pour lire la charte avant de signer. Elle sera jointe au document signé.</p>
               {recap.charte.nb_pages && <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />}
             </section>

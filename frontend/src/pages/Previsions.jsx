@@ -26,7 +26,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate } from "../format.js";
+import { compter, formaterDate, pluriel } from "../format.js";
 import { largeurBarre } from "../parc.js";
 
 const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
@@ -150,7 +150,7 @@ export default function Previsions() {
       </ul>
       {(t.sans_estimation > 0 || p.couts_renseignes === 0) && (
         <div className="card" role="status">
-          {p.couts_renseignes === 0 ? "Aucun coût de remplacement n'est renseigné : le budget est à zéro. " : `${t.sans_estimation} matériel(s) n'ont pas de coût et ne sont pas dans le budget. `}
+          {p.couts_renseignes === 0 ? "Aucun coût de remplacement n'est renseigné : le budget est à zéro. " : `${compter(t.sans_estimation, "matériel")} ${pluriel(t.sans_estimation, "n'a pas de coût et n'est pas", "n'ont pas de coût et ne sont pas")} dans le budget. `}
           {user.role === "informatique" ? "Renseignez-les dans Paramétrage, onglet Coûts de remplacement." : "L'informatique peut les renseigner dans le Paramétrage."}
         </div>
       )}

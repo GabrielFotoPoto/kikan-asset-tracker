@@ -28,6 +28,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import DemandesPostes from "./DemandesPostes.jsx";
 import ImportPostes from "./ImportPostes.jsx";
+import { compter } from "../format.js";
 import {
   MAX_ALIAS, MAX_CODE, MAX_LIBELLE, codeValide, ecrireAlias, filtrerPostes, lireAlias, messageChangementCode, proposerCode,
 } from "../postes.js";
@@ -107,7 +108,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       if (!ok) return;
       const r = await api.put(`/parametres/postes/${p.id}/code`, { code: saisi, salaries: apercu.salaries });
       setNouveauCode(null);
-      setMsg(`Code changé : ${r.ancien} -> ${r.nouveau} ; ${r.salaries} salarié(s) mis à jour, ancien code gardé en alias.`);
+      setMsg(`Code changé : ${r.ancien} -> ${r.nouveau} ; ${compter(r.salaries, "salarié")} mis à jour, ancien code gardé en alias.`);
       charger();
     } catch (ex) { setErrFeuille(errorText(ex)); }
   };

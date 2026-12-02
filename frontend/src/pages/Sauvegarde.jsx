@@ -22,6 +22,7 @@ import { api, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import { pluriel } from "../format.js";
 import { etatSauvegarde, horodatageUtc, tailleSauvegarde } from "../pilotage.js";
 
 // Etat de la sauvegarde (lecture seule) : l'outil de sauvegarde ecrit son etat, Kikan l'affiche et alerte si elle est ancienne.
@@ -52,7 +53,7 @@ export default function Sauvegarde() {
               <dd>{horodatageUtc(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</dd>
               <dt>Fichier</dt><dd><span className="k-id k-coupe">{s.fichier || "-"}</span> ({tailleSauvegarde(s.taille)})</dd>
               <dt>Destination</dt><dd>{s.destination || "-"}</dd>
-              <dt>Rétention</dt><dd>{s.retention || "-"} ; {s.conserves ?? "-"} sauvegarde(s) conservée(s)</dd>
+              <dt>Rétention</dt><dd>{s.retention || "-"} ; {s.conserves ?? "-"} {pluriel(s.conserves, "sauvegarde")} {pluriel(s.conserves, "conservée")}</dd>
               <dt>Durée</dt><dd>{s.duree_s != null ? `${s.duree_s} s` : "-"}</dd>
               {s.dernier_echec && (
                 <><dt>Dernier échec</dt><dd><BadgeStatut ton="danger">Échec</BadgeStatut> {horodatageUtc(s.dernier_echec)} : {s.message}</dd></>

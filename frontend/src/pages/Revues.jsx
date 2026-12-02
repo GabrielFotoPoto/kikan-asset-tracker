@@ -29,7 +29,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { formaterDate, formaterDateHeure } from "../format.js";
+import { compter, formaterDate, formaterDateHeure, pluriel } from "../format.js";
 import { tonDeClasse } from "../personnes.js";
 import {
   applicationsDues, badgeEtat, badgeEtatApplication, libellePeriode, messageEncadre, texteEcheance,
@@ -327,7 +327,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
   const titrePose = useRef(false);
   useEffect(() => { if (rev && !titrePose.current) { titrePose.current = true; titre.current?.focus(); } }, [rev]);
   const run = async (fn, ok) => { setErr(null); setMsg(null); try { const r = await fn(); if (ok) setMsg(ok(r)); await load(); } catch (e) { setErr(errorText(e)); } };
-  const decide = (decision) => run(() => api.post(`/revues/${id}/decisions`, { ids: [...picked], decision, commentaire: comment || null }), (r) => `${r.mises_a_jour} ligne(s) mise(s) à jour.`);
+  const decide = (decision) => run(() => api.post(`/revues/${id}/decisions`, { ids: [...picked], decision, commentaire: comment || null }), (r) => `${compter(r.mises_a_jour, "ligne")} ${pluriel(r.mises_a_jour, "mise")} à jour.`);
   const cloturer = async () => {
     const ok = await confirm({
       title: "Clôturer la revue ?",
@@ -335,7 +335,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
       confirmLabel: "Clôturer la revue",
       danger: true,  // irreversible : Ctrl Entree ne confirme pas, le focus part sur Annuler
     });
-    if (ok) run(() => api.post(`/revues/${id}/cloturer`, {}), (r) => `Revue clôturée : ${r.acces_retires} accès passé(s) à non, rapport scellé enregistré.`);
+    if (ok) run(() => api.post(`/revues/${id}/cloturer`, {}), (r) => `Revue clôturée : ${r.acces_retires} accès ${pluriel(r.acces_retires, "passé")} à non, rapport scellé enregistré.`);
   };
   const basculer = (l) => setPicked((cur) => { const n = new Set(cur); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; });
   const cocherTout = (valeur) => setPicked(valeur ? new Set(data.lignes.map((l) => l.id)) : new Set());
@@ -364,7 +364,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
           Lancée le {formaterDateHeure(rev.cree_le)} par {rev.cree_par}{rev.echeance ? `, à terminer avant le ${formaterDate(rev.echeance)}` : ""}
           {rev.cloture_le ? `. Clôturée le ${formaterDateHeure(rev.cloture_le)} par ${rev.cloture_par}` : ""}.
         </p>
-        <p>{rev.total} accès dans votre périmètre : <strong>{rev.a_traiter}</strong> à traiter, {rev.maintenu} maintenu(s), {rev.a_retirer} à retirer, {rev.anomalies} anomalie(s).</p>
+        <p>{rev.total} accès dans votre périmètre : <strong>{rev.a_traiter}</strong> à traiter, {rev.maintenu} {pluriel(rev.maintenu, "maintenu")}, {rev.a_retirer} à retirer, {compter(rev.anomalies, "anomalie")}.</p>
         {it && (open || rev.rapport) && (
           <div className="k-rangee">
             {open && <Bouton onClick={cloturer}>Clôturer la revue…</Bouton>}
@@ -389,9 +389,9 @@ function Detail({ id, it, back, setErr, setMsg }) {
           <div className="k-pile">
             <Champ libelle="Commentaire de la décision (facultatif)" className="k-champ-moyen" maxLength={200} value={comment} onChange={(e) => setComment(e.target.value)} />
             <div className="k-rangee">
-              <strong role="status">{nb} sélectionné(s)</strong>
+              <strong role="status">{nb} {pluriel(nb, "sélectionné")}</strong>
               <Bouton variante="principal" disabled={!nb} onClick={() => decide("maintenu")}>Maintenir ({nb})</Bouton>
-              <Bouton variante="danger" disabled={!nb} onClick={() => decide("a_retirer")}>À retirer ({nb})</Bouton>
+              <Bouton variante="danger-discret" disabled={!nb} onClick={() => decide("a_retirer")}>À retirer ({nb})</Bouton>
               <Bouton disabled={!nb} onClick={() => decide("a_traiter")}>Remettre à traiter</Bouton>
               {/* Sous 760 px, la case d'en-tete du tableau disparait avec les en-tetes : ce bouton la remplace. */}
               {data.lignes.length > 0 && (
@@ -422,7 +422,7 @@ function Retraits({ setErr, setMsg }) {
   const cocherTout = (valeur) => setPicked(valeur ? new Set((rows || []).map((r) => r.id)) : new Set());
   const confirmer = async () => {
     setErr(null); setMsg(null);
-    try { const r = await api.post("/revues/retraits/confirmer", { ids: [...picked] }); setMsg(`${r.confirmes} retrait(s) confirmé(s).`); load(); } catch (e) { setErr(errorText(e)); }
+    try { const r = await api.post("/revues/retraits/confirmer", { ids: [...picked] }); setMsg(`${compter(r.confirmes, "retrait")} ${pluriel(r.confirmes, "confirmé")}.`); load(); } catch (e) { setErr(errorText(e)); }
   };
   const colonnes = [
     colMatricule, colSalarie,
@@ -442,7 +442,7 @@ function Retraits({ setErr, setMsg }) {
       {rows.length === 0 ? <p className="muted">Aucun retrait en attente.</p> : (
         <>
           <div className="k-rangee">
-            <strong role="status">{picked.size} sélectionné(s)</strong>
+            <strong role="status">{picked.size} {pluriel(picked.size, "sélectionné")}</strong>
             <Bouton variante="principal" disabled={!picked.size} onClick={confirmer}>Retiré dans le système ({picked.size})</Bouton>
             <Bouton variante="discret" onClick={() => cocherTout(picked.size !== rows.length)}>
               {picked.size === rows.length ? "Tout décocher" : "Tout cocher"}

@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from "react";
+import { compter } from "../format.js";
 
 // Meme cle de comparaison que le serveur : sans accents, sans casse, espaces uniques.
 export const fold = (s) =>
@@ -122,7 +123,7 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
               onMouseEnter={() => setActive(i)}
             >
               <span>{s.nom}</span>
-              {s.count != null && <span className="muted">{s.count} matériel(s)</span>}
+              {s.count != null && <span className="muted">{compter(s.count, "matériel")}</span>}
             </li>
           ))}
         </ul>

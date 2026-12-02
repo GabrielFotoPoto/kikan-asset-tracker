@@ -50,6 +50,8 @@ const PAIRES = [
   ["--on-danger", "--danger-fill", TEXTE, "bouton de suppression"],
   ["--on-danger", "--danger-fill-survol", TEXTE, "bouton de suppression survole"],
   ["--danger-fill", "--card", GRAPHIQUE, "limite du bouton de suppression"],
+  ["--danger", "--danger-bg", GRAPHIQUE, "bordure du bouton danger discret survole"],
+  ["--focus", "--danger-bg", GRAPHIQUE, "anneau de focus sur bouton danger discret survole"],
   ["--soft-ink", "--soft", TEXTE, "option active de la palette, ligne choisie"],
   ["--soft-ink", "--soft-2", TEXTE, "pastille de filtre survolee"],
   ["--soft-ink", "--info-bg", TEXTE, "badge et note d'information"],
