@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.32.0"
+API_V1_VERSION = "1.33.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -3825,7 +3825,9 @@ DecalageLecture = Annotated[int, Query(ge=0, le=2_147_483_647)]
 @router.get("/audit", response_model=revues_api.JournalOut,
             summary="Lire le journal d'audit et tracer la lecture (portee globale)",
             description=("Informatique. Sans adresse IP ni detail (texte libre), qui restent a l'ecran Journal ; pas de filtre "
-                         "par compte dans l'adresse. action filtre sur le debut de l'action. Chaque lecture est tracee."),
+                         "par compte dans l'adresse. Tout pseudonyme de compte demandeur (dem-<id>) est masque en valeur fixe "
+                         "non correlable 'demandeur' dans actor, target et lors du tri tri=actor (sans reveler d'ordre "
+                         "relatif). action filtre sur le debut de l'action. Chaque lecture est tracee."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("audit_lecture"))
 def journal_audit_v1(action: str | None = Query(None, max_length=80, description="Debut de l'action, par exemple api_"),
                      confirmees: bool = Query(False, description="Seulement les ecritures validees par une personne (0c)"),
@@ -3835,7 +3837,7 @@ def journal_audit_v1(action: str | None = Query(None, max_length=80, description
     auth.need("audit_lecture")
     _exiger_portee_globale(auth)
     total, lignes = audit_log.lire_journal(session, actor=None, action=action, confirme_par=None, confirmees=confirmees,
-                                           limit=limit, offset=offset, tri=tri, sens=sens)
+                                           limit=limit, offset=offset, tri=tri, sens=sens, masquer_demandeurs=True)
     _auditer_lecture(auth, "api_journal_audit_lu")
     return {"total": total, "entrees": [revues_regles.entree_journal(ligne) for ligne in lignes]}
 
@@ -4606,7 +4608,10 @@ class ConservationIn(BaseModel):
     retention_stats_tickets_mois: int | None = Field(default=None, ge=0)
     retention_audit_mois: int | None = Field(
         default=None, ge=0,
-        description="Duree bornee en mois (6 a 120) ; 0 (illimitee) est toujours refuse par l'API (422)",
+        description=(
+            f"Duree bornee en mois ({revues_rgpd_regles.AUDIT_RETENTION_MIN} a "
+            f"{revues_rgpd_regles.AUDIT_RETENTION_MAX}) ; 0 (illimitee) est toujours refuse par l'API (422)"
+        ),
     )
 
 
@@ -4621,6 +4626,10 @@ def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genr
                                             profil=_profil(auth, parametrage_regles.PROFIL_OUTIL))
     except arrivees.Refus as exc:
         session.rollback()
+        if genre == revues_rgpd_regles.RGPD_CONSERVATION and exc.code == 422:
+            motif = revues_rgpd_regles.motif_refus_conservation(exc.message)
+            audit(auth.actor, revues_rgpd_regles.ACTION_REFUS_CONSERVATION, target=regles.cible_de(genre, {}),
+                  status=422, ip=client_ip(request), detail=motif + _pour(auth))
         raise HTTPException(exc.code, exc.message) from exc
     session.rollback()   # la simulation n'ecrit rien
     audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
@@ -4675,7 +4684,9 @@ def periode_revue_application_v1(request: Request, data: PeriodeApplicationRevue
             description=("Jeton assistant, ?dry_run=true puis validation humaine. Allongement seulement : une baisse rendrait "
                          "des donnees purgeables plus tot et se fait a l'ecran RGPD (422). La retention du journal d'audit "
                          "(retention_audit_mois) ne peut jamais etre reglee sur 0 (illimitee) par l'API (422) : seules des "
-                         "durees bornees (6 a 120 mois) sont acceptees. Aucune purge par l'API."),
+                         f"durees bornees ({revues_rgpd_regles.AUDIT_RETENTION_MIN} a {revues_rgpd_regles.AUDIT_RETENTION_MAX} "
+                         "mois) sont acceptees. Toute tentative refusee (422) est tracee dans le journal d'audit sans donnee "
+                         "personnelle. Aucune purge par l'API."),
             responses=_erreurs({403: ECRITURE_REVUES_RGPD,
                                 422: "Baisse d'une duree, journal d'audit illimite (0) ou valeur hors bornes",
                                 429: TROP_EN_ATTENTE}),

@@ -75,7 +75,6 @@ ROLES_DESACTIVABLES = ("informatique", "rh", "lecture")
 AUTO_REVOCATION = ("Un jeton ne se révoque pas lui-même par l'API : la révocation terminerait la délégation qui porte la "
                    "confirmation. Révoquez-le à l'écran Intégrations, ou terminez la délégation.")
 AUTO_DESACTIVATION = "Vous ne pouvez pas désactiver votre propre compte"
-COMPTE_PORTAIL = "Compte du portail : sa désactivation se fait à l'écran Comptes"
 DEJA_REVOQUE = "Jeton déjà révoqué"
 DEJA_INACTIF = "Compte déjà désactivé"
 

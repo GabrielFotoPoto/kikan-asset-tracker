@@ -19,11 +19,13 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import case
 from sqlmodel import Session, col, select
 
 from .. import audit_chaine
 from ..accents import echapper_like
 from ..audit_revues_api import IntegriteAuditOut
+from ..audit_revues_regles import PREFIXE_PSEUDONYME_DEMANDEUR, PSEUDONYME_DEMANDEUR_MASQUE
 from ..auth import require_roles
 from ..db import get_session
 from ..models import AuditLog
@@ -44,12 +46,26 @@ TRIS = {
 Tri = Literal["id", "ts", "actor", "action", "status", "ip"]
 
 
+def _acteur_masque_sql():
+    """Cle SQL d'acteur pour /v1 : regroupe tous les dem-* sous 'demandeur' pour ne pas reveler d'ordre relatif."""
+    return case(
+        (col(AuditLog.actor).ilike(f"{PREFIXE_PSEUDONYME_DEMANDEUR}%"), PSEUDONYME_DEMANDEUR_MASQUE),
+        else_=col(AuditLog.actor),
+    )
+
+
 def lire_journal(session: Session, *, actor: str | None, action: str | None, confirme_par: str | None, confirmees: bool,
-                 limit: int, offset: int, tri: str, sens: str) -> tuple[int, list[AuditLog]]:
+                 limit: int, offset: int, tri: str, sens: str,
+                 masquer_demandeurs: bool = False) -> tuple[int, list[AuditLog]]:
     """Entrees filtrees et paginees du journal, et leur nombre total : ecran Journal et /v1."""
     conditions = []
     if actor:
-        conditions.append(AuditLog.actor == actor)
+        if masquer_demandeurs:
+            if actor.lower().startswith(PREFIXE_PSEUDONYME_DEMANDEUR):
+                return 0, []
+            conditions.append(_acteur_masque_sql() == actor)
+        else:
+            conditions.append(AuditLog.actor == actor)
     if action:
         conditions.append(col(AuditLog.action).like(f"{echapper_like(action)}%", escape="!"))
     if confirme_par:
@@ -57,7 +73,7 @@ def lire_journal(session: Session, *, actor: str | None, action: str | None, con
     if confirmees:
         conditions.append(col(AuditLog.confirme_par).is_not(None))
     total = count(session, AuditLog, *conditions)
-    colonne = TRIS[tri]
+    colonne = _acteur_masque_sql() if (masquer_demandeurs and tri == "actor") else TRIS[tri]
     ordre = colonne.asc() if sens == "asc" else colonne.desc()
     # Valeurs vides (statut, IP) toujours en fin ; a valeur egale, l'ordre d'insertion departage dans le meme sens.
     stmt = (select(AuditLog).where(*conditions)

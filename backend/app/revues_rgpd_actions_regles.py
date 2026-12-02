@@ -66,8 +66,9 @@ CHAMPS_CONSERVATION = ("mois", "delai_grace_jours", "retention_tickets_clos_mois
 # durees des tickets et purge.AUDIT_RETENTION_KEY, verrouillees au clic dans cet ordre (test_revues_rgpd_actions_taches).
 CLES_CONSERVATION = tuple(sorted(("retention_apres_sortie_mois", "purge_delai_grace_jours", "retention_tickets_clos_mois",
                                   "retention_violations_mois", "retention_stats_tickets_mois", "retention_audit_mois")))
-AUDIT_RETENTION_MIN = 6
-AUDIT_RETENTION_MAX = 120
+AUDIT_RETENTION_BORNES = (6, 120)
+AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
+ACTION_REFUS_CONSERVATION = "api_rgpd_conservation_refusee"
 BAISSE_A_L_ECRAN = ("Une baisse de durée de conservation se fait à l'écran RGPD (elle rend des données purgeables plus tôt) : "
                     "l'API ne fait qu'allonger")
 AUDIT_ILLIMITE_A_L_ECRAN = (
@@ -78,6 +79,17 @@ AUDIT_BORNES_API = (
     f"La rétention du journal d'audit par l'API doit être comprise entre {AUDIT_RETENTION_MIN} "
     f"et {AUDIT_RETENTION_MAX} mois (jamais illimitée)"
 )
+
+
+def motif_refus_conservation(message: str) -> str:
+    """Code technique fixe pour tracer un refus 422 sur PUT /v1/rgpd/retention sans jamais refleter d'entree ni de PII."""
+    if message == AUDIT_ILLIMITE_A_L_ECRAN:
+        return "audit_illimite"
+    if message == AUDIT_BORNES_API:
+        return "audit_hors_bornes"
+    if message == BAISSE_A_L_ECRAN:
+        return "baisse_interdite"
+    return "duree_invalide"
 
 
 def titre_revue(jour: date) -> str:

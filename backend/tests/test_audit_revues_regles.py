@@ -59,6 +59,80 @@ def test_entree_du_journal_sans_ip_ni_detail():
     assert "ip" not in sortie and "detail" not in sortie
 
 
+@pytest.mark.parametrize(("brut", "attendu"), [
+    ("dem-1", "demandeur"),
+    ("dem-42", "demandeur"),
+    ("dem-a1b2c3d4e5f6", "demandeur"),
+    ("DEM-99", "demandeur"),
+    ("comptes/dem-42", "comptes/demandeur"),
+    ("admin", "admin"),
+    ("api:outil", "api:outil"),
+    ("api:dem-outil", "api:dem-outil"),
+    ("modem-12", "modem-12"),
+    ("poste_dem-1", "poste_dem-1"),
+    ("inconnu:abcd1234", "inconnu:abcd1234"),
+    (None, None),
+    ("", ""),
+])
+def test_masquer_pseudonyme_demandeur(brut, attendu):
+    assert regles.masquer_pseudonyme_demandeur(brut) == attendu
+
+
+def test_entree_du_journal_masque_pseudonymes_demandeurs_non_correlables():
+    l1 = SimpleNamespace(id=10, ts=datetime(2026, 1, 1), actor="dem-202", action="sso_login_ok", target="dem-202",
+                         status=200, ip="10.0.0.1", detail="demandeur", confirme_par=None)
+    l2 = SimpleNamespace(id=11, ts=datetime(2026, 1, 1), actor="admin", action="portail_compte_cree", target="dem-101",
+                         status=200, ip="10.0.0.1", detail=None, confirme_par="dem-101")
+    s1 = regles.entree_journal(l1)
+    s2 = regles.entree_journal(l2)
+    assert s1["actor"] == "demandeur" and s1["target"] == "demandeur"
+    assert s2["actor"] == "admin" and s2["target"] == "demandeur" and s2["confirme_par"] == "demandeur"
+    assert "dem-" not in repr((s1, s2))
+
+
+def test_lire_journal_masque_filtre_et_tri_actor():
+    from app.routers import audit_log
+
+    class _SessionCapture:
+        def __init__(self):
+            self.requetes = []
+
+        def exec(self, stmt):
+            sql = str(stmt.compile(compile_kwargs={"literal_binds": True}))
+            self.requetes.append(sql)
+
+            class _Res:
+                def one(self):
+                    return 0
+
+                def all(self):
+                    return []
+
+            return _Res()
+
+    # Filtre sur un pseudonyme individuel dem-* : refuse en silence (0 resultat), aucune requete SQL revelatrice.
+    sess_filtre = _SessionCapture()
+    total, lignes = audit_log.lire_journal(sess_filtre, actor="dem-42", action=None, confirme_par=None,
+                                           confirmees=False, limit=10, offset=0, tri="id", sens="desc",
+                                           masquer_demandeurs=True)
+    assert (total, lignes) == (0, []) and sess_filtre.requetes == []
+
+    # Tri par actor en /v1 : utilise une expression CASE remplacant dem-% par 'demandeur'.
+    sess_v1 = _SessionCapture()
+    audit_log.lire_journal(sess_v1, actor=None, action=None, confirme_par=None, confirmees=False,
+                           limit=10, offset=0, tri="actor", sens="asc", masquer_demandeurs=True)
+    sql_v1 = sess_v1.requetes[-1]
+    assert "CASE" in sql_v1 and "'dem-%'" in sql_v1.lower() and "'demandeur'" in sql_v1
+
+    # Ecran interne (masquer_demandeurs=False) : inchange, aucun CASE dans ORDER BY.
+    sess_ui = _SessionCapture()
+    audit_log.lire_journal(sess_ui, actor=None, action=None, confirme_par=None, confirmees=False,
+                           limit=10, offset=0, tri="actor", sens="asc")
+    sql_ui = sess_ui.requetes[-1]
+    assert "CASE" not in sql_ui
+
+
+
 def test_revue_sans_comptes_operateurs():
     sortie = regles.revue({"id": 1, "titre": "T", "cree_par": "fictif", "cloture_par": "fictif2", "total": 3})
     assert sortie == {"id": 1, "titre": "T", "total": 3}

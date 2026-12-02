@@ -42,6 +42,7 @@ from .filestore import (
 from .models import (
     Assignment, AssignmentAsset, AuditLog, Besoin, EchangeRetour, EmployeeStatus, ExternalLink, Policy, PurgeDocument, RevueLigne, Signature, User, UserApplication, utcnow,
 )
+from .revues_rgpd_actions_regles import AUDIT_RETENTION_BORNES
 
 log = logging.getLogger("kikan.purge")
 
@@ -53,8 +54,7 @@ GRACE_DEFAUT = 30
 AUDIT_RETENTION_DEFAUT = 0  # 0 = illimitee par defaut (ne change rien aux installations existantes)
 RETENTION_MAX = 240
 GRACE_MAX = 365
-AUDIT_RETENTION_MIN = 6
-AUDIT_RETENTION_MAX = 120
+AUDIT_RETENTION_MIN, AUDIT_RETENTION_MAX = AUDIT_RETENTION_BORNES
 
 
 def _int(session: Session, key: str, default: int) -> int:

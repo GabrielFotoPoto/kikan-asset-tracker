@@ -669,7 +669,7 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 
 | Route | Droit du jeton | Rôles délégants | Données |
 |---|---|---|---|
-| `GET /v1/audit` | `audit_lecture` | informatique | Journal paginé (`action` = début de l'action, `confirmees`, `limit` de 1 à 1000, `offset`, `tri`, `sens`), portée globale, **lecture toujours tracée** |
+| `GET /v1/audit` | `audit_lecture` | informatique | Journal paginé (`action` = début de l'action, `confirmees`, `limit` de 1 à 1000, `offset`, `tri`, `sens`), portée globale, pseudonymes `dem-<id>` des demandeurs masqués en `demandeur` (`actor`, `target` et tri `tri=actor`, contrat `1.33.0`), **lecture toujours tracée** |
 | `GET /v1/audit/integrite` | `audit_lecture` | informatique | Vérification de l'intégrité de la chaîne HMAC-SHA-256 (`ok` / `rupture` / `non_chaine`), compteurs, identifiant technique de première rupture éventuelle et état synthétique de l'export SIEM (sans hôte, port, secret ni donnée personnelle), portée globale, **lecture toujours tracée** (contrat `1.31.0`) |
 | `GET /v1/revues` | `revues_lecture` | informatique, RH, lecture | Revues visibles et compteurs du périmètre |
 | `GET /v1/revues/{revue_id}` | `revues_lecture` | informatique, RH, lecture | Une revue et ses compteurs du périmètre |
@@ -684,8 +684,10 @@ pas besoin. Pour un assistant, droits et périmètre sont intersectés avec ceux
 - **Refus** : droit absent ou rôle délégant non autorisé `403` ; journal et période en portée limitée `403` ; revue,
   entité ou application inconnue ou hors périmètre : la même réponse `404` (une revue sans ligne dans le périmètre est
   introuvable) ; valeur invalide `422`.
-- **Minimisation** : le journal ne renvoie ni l'adresse IP ni le détail (texte libre, compte délégant), et ne se filtre pas
-  par compte (un nom de compte n'a rien à faire dans l'adresse) ; `GET /v1/audit/integrite` ne renvoie aucune donnée
+- **Minimisation** : le journal ne renvoie ni l'adresse IP ni le détail (texte libre, compte délégant), ne se filtre pas
+  par compte (un nom de compte n'a rien à faire dans l'adresse) et remplace tout pseudonyme stable `dem-<id>` d'un compte
+  demandeur par la valeur fixe non corrélable `demandeur` dans `actor`, `target` et la clé de tri `tri=actor` (contrat
+  `1.33.0`, l'écran interne *Journal* restant inchangé) ; `GET /v1/audit/integrite` ne renvoie aucune donnée
   personnelle ni détail d'infrastructure SIEM (ni hôte, ni port, ni clé) ; les revues ne donnent pas le compte qui les a lancées ou
   clôturées ; les lignes ne donnent ni précision, ni commentaire, ni compte du réviseur ; le rapport des accès ne donne ni
   précision ni compte qui a attribué l'accès, et le service du salarié n'est visible que des assistants informatique et RH ;
@@ -880,10 +882,11 @@ Droits `revues_action` et `rgpd_action`, jamais cochés par défaut.
 - **Allongement seulement et journal d'audit borné** : une baisse de durée de conservation rendrait des données purgeables plus
   tôt ; elle se fait à l'écran RGPD (`422` par l'API). De même, `PUT /v1/rgpd/retention` refuse toujours `retention_audit_mois = 0`
   (illimitée) ou hors bornes `6..120` mois (`422`) ; la conservation illimitée du journal d'audit reste réservée à l'écran RGPD.
+  Toute tentative refusée (`422`) est tracée dans le journal d'audit (`api_rgpd_conservation_refusee`, motif technique fixe, sans donnée personnelle, contrat `1.33.0`).
 - **Restent à l'écran** (non exposées) : les purges (`/rgpd/purge*`), la suppression et la restauration de la quarantaine,
   la confirmation de suppression dans la GED, la clôture d'une revue (PDF scellé au nom d'une personne, accès retirés), la
   confirmation des retraits et les décisions de revue (attestations humaines).
-- **Traces** : `api_<genre>_simulation`, puis au clic `revue_lancee`, `revue_periode_modifiee` (historique de l'écran),
+- **Traces** : `api_<genre>_simulation`, `api_rgpd_conservation_refusee` (en cas de refus `422` sur `/v1/rgpd/retention`), puis au clic `revue_lancee`, `revue_periode_modifiee` (historique de l'écran),
   `rgpd_retention` avec `confirme_par`, et `api_<genre>`.
 - **Allongement de période** : un allongement validé par l'API est signalé aux autres comptes informatique comme à l'écran. Il est enregistré au nom de la personne qui a cliqué, qui est exclue du signalement.
 - **Verrous** : au clic, les lignes des durées de conservation sont verrouillées dans l'ordre où l'écran les écrit. Un enregistrement simultané à l'écran attend donc au lieu d'être écrasé. La période de revue verrouille déjà sa ligne, avec la même fonction qu'à l'écran.

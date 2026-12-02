@@ -32,6 +32,7 @@ from datetime import datetime
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
+from app.audit import audit as ecrire_audit
 from app.audit_revues_regles import DROITS, DROITS_COMMUNS
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Application, AuditLog, EmployeeStatus,
@@ -327,6 +328,71 @@ def verifier_audit(ids, debut):
              all(ligne.status in (401, 403) for ligne in recherches))
 
 
+def verifier_masquage_demandeurs(admin, profil_global):
+    """Decision DPO : aucun pseudonyme dem-* sur /v1/audit (actor, target, tri=actor, filtre, pagination) ; ecran inchange."""
+    st_int_av, integrite_av = appel("GET", "/v1/audit/integrite", **profil_global)
+    prefixe = "zzdem_" + MARQUEUR.lower() + "_"
+    ecrire_audit("dem-909", prefixe + "login", target="dem-909", status=200, detail="demandeur")
+    ecrire_audit("admin", prefixe + "cree", target="dem-101", status=200)
+    ecrire_audit("dem-101", prefixe + "ticket", target="TKT-2026-0001", status=200)
+    ecrire_audit("dem-a1b2c3d4e5f6", prefixe + "sso", target="dem-a1b2c3d4e5f6", status=200)
+    ecrire_audit("zzzz_operateur", prefixe + "op", target="comptes/dem-55", status=200)
+
+    statut, corps = appel("GET", f"/v1/audit?action={prefixe}&limit=50", **profil_global)
+    blob = json.dumps(corps, ensure_ascii=False).lower()
+    par_action = {e["action"].removeprefix(prefixe): e for e in corps.get("entrees", [])}
+    verifier("GET /v1/audit : aucun pseudonyme dem-* dans actor ni target",
+             statut == 200 and corps.get("total") == 5 and "dem-" not in blob
+             and par_action["login"]["actor"] == "demandeur" and par_action["login"]["target"] == "demandeur"
+             and par_action["cree"]["actor"] == "admin" and par_action["cree"]["target"] == "demandeur"
+             and par_action["ticket"]["actor"] == "demandeur" and par_action["ticket"]["target"] == "TKT-2026-0001"
+             and par_action["sso"]["actor"] == "demandeur" and par_action["sso"]["target"] == "demandeur"
+             and par_action["op"]["actor"] == "zzzz_operateur" and par_action["op"]["target"] == "comptes/demandeur")
+
+    # Tri tri=actor asc : toutes les lignes demandeur partagent la cle 'demandeur', departagees uniquement par id
+    # (dem-909 insere avant dem-101 et dem-a1b2... : l'ordre ne revele pas 'dem-101' < 'dem-909').
+    st_asc, asc = appel("GET", f"/v1/audit?action={prefixe}&tri=actor&sens=asc&limit=50", **profil_global)
+    entrees_asc = asc.get("entrees", [])
+    acteurs_asc = [e["actor"] for e in entrees_asc]
+    dem_asc = [e["action"].removeprefix(prefixe) for e in entrees_asc if e["actor"] == "demandeur"]
+    verifier("GET /v1/audit tri=actor asc : meme cle demandeur, ordre relatif des ids non revele",
+             st_asc == 200 and "dem-" not in json.dumps(asc).lower()
+             and acteurs_asc == ["admin", "demandeur", "demandeur", "demandeur", "zzzz_operateur"]
+             and dem_asc == ["login", "ticket", "sso"])
+
+    st_desc, desc = appel("GET", f"/v1/audit?action={prefixe}&tri=actor&sens=desc&limit=50", **profil_global)
+    entrees_desc = desc.get("entrees", [])
+    acteurs_desc = [e["actor"] for e in entrees_desc]
+    dem_desc = [e["action"].removeprefix(prefixe) for e in entrees_desc if e["actor"] == "demandeur"]
+    verifier("GET /v1/audit tri=actor desc : meme cle demandeur, ordre relatif des ids non revele",
+             st_desc == 200 and "dem-" not in json.dumps(desc).lower()
+             and acteurs_desc == ["zzzz_operateur", "demandeur", "demandeur", "demandeur", "admin"]
+             and dem_desc == ["sso", "ticket", "login"])
+
+    # Pagination et tentative de filtre par actor=dem-909 (parametre non expose sur /v1/audit).
+    st_page, page = appel("GET", f"/v1/audit?action={prefixe}&tri=actor&sens=asc&limit=2&offset=1", **profil_global)
+    verifier("GET /v1/audit pagination : total coherent et zero pseudonyme dem-*",
+             st_page == 200 and page.get("total") == 5 and len(page.get("entrees", [])) == 2
+             and "dem-" not in json.dumps(page).lower())
+    st_filtre, filtre = appel("GET", f"/v1/audit?action={prefixe}&actor=dem-909&limit=50", **profil_global)
+    verifier("GET /v1/audit : impossible de filtrer sur un pseudonyme dem-<id>",
+             st_filtre == 200 and filtre.get("total") == 5 and "dem-" not in json.dumps(filtre).lower())
+
+    # Ecran interne GET /audit (informatique) : inchange, les pseudonymes dem-<id> restent lisibles.
+    st_ui, ui = appel("GET", f"/audit?action={prefixe}&limit=50", cookie=admin)
+    ui_blob = json.dumps(ui, ensure_ascii=False)
+    verifier("ecran interne GET /audit inchange : pseudonymes dem-<id> toujours visibles",
+             st_ui == 200 and "dem-909" in ui_blob and "dem-101" in ui_blob and "dem-a1b2c3d4e5f6" in ui_blob)
+
+    st_int, integrite = appel("GET", "/v1/audit/integrite", **profil_global)
+    verifier("GET /v1/audit/integrite coherent, inchange et sans pseudonyme dem-*",
+             st_int_av == 200 and st_int == 200
+             and integrite.get("statut") == integrite_av.get("statut")
+             and integrite.get("premiere_rupture_id") == integrite_av.get("premiere_rupture_id")
+             and integrite.get("total", 0) >= integrite_av.get("total", 0) + 5
+             and "dem-" not in json.dumps(integrite).lower())
+
+
 def main():
     try:
         with Session(engine) as session:
@@ -347,6 +413,7 @@ def main():
         verifier_refus(ids, profils["outil"], profils["global"])
         verifier_concurrence(profils["global"])
         verifier_portee_limitee(ids, admin)
+        verifier_masquage_demandeurs(admin, profils["global"])
         verifier_audit(ids, debut)
     finally:
         nettoyage()
