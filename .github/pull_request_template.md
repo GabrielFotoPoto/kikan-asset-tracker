@@ -8,7 +8,7 @@ Voir [docs/METHODE-DEV.md](../docs/METHODE-DEV.md). Cocher le niveau corresponda
 
 - [ ] **T0** - documentation, captures, CI ou outillage sans impact applicatif
 - [ ] **T1** - fonctionnalite courante ou correctif cible
-- [ ] **T2** - sensible : securite, verrous/concurrence, RGPD, migration Alembic, contrat `/v1`, `SECURITY.md`
+- [ ] **T2** - sensible : securite, verrous/concurrence, RGPD, migration Alembic, contrat `/v1`, `SECURITY.md` - exige relecture complete, suite complete en local (`bash tests/run_all.sh`) et second avis independant avant fusion
 
 ## RGPD - les 5 questions
 

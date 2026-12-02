@@ -227,6 +227,13 @@ else
     cat /tmp/hygiene.out | grep -E '^FAIL' ; SUMMARY+=("$(printf '%-34s ECHEC' 'hygiene_check')"); FAILED=1
   fi
 
+  echo "== Tests du script de revue mecanique =="
+  if python3 tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1 || python tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1; then
+    SUMMARY+=("$(printf '%-34s OK' 'revue_mecanique_check')")
+  else
+    tail -n 15 /tmp/revue_mecanique.out ; SUMMARY+=("$(printf '%-34s ECHEC' 'revue_mecanique_check')"); FAILED=1
+  fi
+
   echo "== Tests unitaires du backend (pytest) =="
   pytest_backend
 

@@ -122,6 +122,33 @@ class TestControleSecrets(unittest.TestCase):
         self.assertEqual([c for c in rap.blocages if c.controle == "(b) secrets"], [])
 
 
+class TestSecretsNonAffiches(unittest.TestCase):
+    """La sortie (journaux publics de CI) ne reprend jamais la valeur d'un secret detecte."""
+
+    def test_valeur_du_secret_absente_du_markdown(self) -> None:
+        gh = "ghp_" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2"
+        mdp = "Pr0d!S3cr3t987654"
+        diff = _diff_fichier("backend/app/demo_bad.py", [f'GH = "{gh}"', f'smtp_password = "{mdp}"'])
+        rap = rm.analyser_pr(diff)
+        self.assertEqual(len(rap.blocages), 2)
+        md = rm.formater_markdown(rap)
+        self.assertNotIn(gh, md)
+        self.assertNotIn(mdp, md)
+        self.assertIn("backend/app/demo_bad.py:1", md)
+
+
+class TestAnalyseDuDiff(unittest.TestCase):
+    """Un contenu ajoute qui ressemble a un en-tete de diff ne doit pas changer de fichier."""
+
+    def test_ligne_ajoutee_commencant_par_deux_plus_reste_du_contenu(self) -> None:
+        em = chr(0x2014)
+        diff = _diff_fichier("docs/NOTE.md", ["++ b/ailleurs.md", f"Tiret {em} apres"])
+        fichiers = rm.analyser_diff_unifie(diff)
+        self.assertEqual([f.chemin for f in fichiers], ["docs/NOTE.md"])
+        self.assertEqual(len(fichiers[0].ajouts), 2)
+        self.assertEqual(len(rm.analyser_pr(diff).blocages), 1)
+
+
 class TestControleVariablesKikan(unittest.TestCase):
     """Controle (c) : nouvelles variables KIKAN_* absentes de .env.example et de la doc."""
 
@@ -322,8 +349,11 @@ class TestControleEmailsTestsCaptures(unittest.TestCase):
         rap = rm.analyser_pr(diff)
         constats = [c for c in rap.a_relire if c.controle == "(h) emails-fictifs"]
         self.assertEqual(len(constats), 2)
-        self.assertIn("prenom.nom@entreprise.fr", constats[0].message)
-        self.assertIn("bob@evil-users.noreply.github.com", constats[1].message)
+        self.assertIn("entreprise.fr", constats[0].message)
+        self.assertIn("evil-users.noreply.github.com", constats[1].message)
+        # Seul le domaine est cite : la sortie va dans des journaux de CI publics.
+        self.assertNotIn("prenom.nom", constats[0].message)
+        self.assertNotIn("bob@", constats[1].message)
 
     def test_faux_positif_evite_exemple_test_et_invalid(self) -> None:
         diff = (
@@ -350,6 +380,14 @@ class TestClassementRisqueEtCli(unittest.TestCase):
             + _diff_fichier(".github/pull_request_template.md", ["Maj modele"])
         )
         self.assertEqual(rap_t0.niveau_risque, "T0")
+
+        rap_captures = rm.analyser_pr(
+            _diff_fichier("tests/e2e/captures/catalogue.js", ["// capture"])
+            + _diff_fichier("tests/e2e/README.md", ["Maj"])
+        )
+        self.assertEqual(rap_captures.niveau_risque, "T0")
+        rap_test_securite = rm.analyser_pr(_diff_fichier("tests/security_check.py", ["# test"]))
+        self.assertEqual(rap_test_securite.niveau_risque, "T1")
 
         rap_t1 = rm.analyser_pr(
             _diff_fichier("frontend/src/pages/Assets.jsx", ["// ui"])

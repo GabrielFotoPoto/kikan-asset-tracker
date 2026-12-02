@@ -170,6 +170,7 @@ def analyser_diff_unifie(texte_diff: str) -> list[FichierDiff]:
     fichiers: list[FichierDiff] = []
     courant: FichierDiff | None = None
     ligne_courante = 0
+    en_tete = False  # vrai entre "diff --git" et le premier "@@" : seuls ces lignes decrivent le fichier
 
     for brut in texte_diff.splitlines():
         if brut.startswith("diff --git "):
@@ -182,24 +183,26 @@ def analyser_diff_unifie(texte_diff: str) -> list[FichierDiff]:
                 chemin_b = chemin_b[2:]
             courant = FichierDiff(chemin=chemin_b)
             ligne_courante = 0
+            en_tete = True
             continue
 
         if courant is None:
             continue
 
-        if brut.startswith("new file mode "):
+        if en_tete and brut.startswith("new file mode "):
             courant.statut = "ajoute"
-        elif brut.startswith("deleted file mode "):
+        elif en_tete and brut.startswith("deleted file mode "):
             courant.statut = "supprime"
-        elif brut.startswith("+++ "):
+        elif en_tete and brut.startswith("+++ "):
             cible = brut[4:].strip().strip('"')
             if cible == "/dev/null":
                 courant.statut = "supprime"
             elif cible.startswith("b/"):
                 courant.chemin = cible[2:]
-        elif brut.startswith("--- "):
+        elif en_tete and brut.startswith("--- "):
             continue
         elif brut.startswith("@@ "):
+            en_tete = False
             m = RE_HUNK.match(brut)
             if m:
                 ligne_courante = int(m.group(1))
@@ -645,7 +648,7 @@ def controler_emails_tests_captures(fichiers: list[FichierDiff]) -> list[Constat
             continue
         for num, ligne in f.ajouts:
             for m in RE_EMAIL.finditer(ligne):
-                adresse, domaine = m.group(1), m.group(2)
+                domaine = m.group(2)
                 if _domaine_email_fictif(domaine):
                     continue
                 constats.append(Constat(
@@ -653,7 +656,8 @@ def controler_emails_tests_captures(fichiers: list[FichierDiff]) -> list[Constat
                     gravite="A_RELIRE",
                     fichier=f.chemin,
                     ligne=num,
-                    message=f"Adresse e-mail potentiellement reelle `{adresse}` : utiliser `@exemple.test`.",
+                    # Le domaine seul est cite : la sortie va dans des journaux de CI lisibles par tous.
+                    message=f"Adresse e-mail potentiellement reelle (domaine `{domaine}`) : utiliser `@exemple.test`.",
                 ))
     return constats
 
@@ -673,6 +677,8 @@ def _est_chemin_t0(chemin: str) -> bool:
         return False
     if chemin in T0_RACINE_MD:
         return True
+    if chemin.startswith(("tests/e2e/captures/", "tests/e2e/README")):
+        return True  # outillage de captures et sa documentation : aucune assertion de securite
     return chemin.startswith(("docs/", ".github/", ".claude/"))
 
 
