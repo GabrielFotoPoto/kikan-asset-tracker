@@ -22,6 +22,7 @@ import { pourcentageAnneau } from "../../iconesMenu.js";
 
 // Carte de chiffre cle : un nombre, son libelle et, si vers est donne, un lien vers la liste correspondante.
 // alerte : le nombre passe en rouge ET l'aide le dit en mots (jamais la seule couleur).
+// Ordre DOM = ordre de lecture (libelle, puis nombre) ; le nombre est affiche en premier par la propriete CSS order.
 // anneau : { pct, ton } optionnel ("brand" ou "accent") affiche un anneau SVG de ratio pilote par classe CSS (.k-arc-N, sans style inline).
 export default function CarteChiffre({ valeur, libelle, aide, vers, alerte = false, anneau = null }) {
   const classes = ["k-chiffre", alerte && "alerte", anneau && "avec-anneau"].filter(Boolean).join(" ");
@@ -29,8 +30,8 @@ export default function CarteChiffre({ valeur, libelle, aide, vers, alerte = fal
   const tonArc = anneau?.ton === "accent" ? "accent" : "brand";
   const texte = (
     <>
-      <span className="k-chiffre-n">{valeur}</span>
       <span className="k-chiffre-l">{libelle}</span>
+      <span className="k-chiffre-n">{valeur}</span>
       {aide && <span className="k-chiffre-aide">{aide}</span>}
     </>
   );

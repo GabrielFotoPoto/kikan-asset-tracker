@@ -22,13 +22,14 @@ import { Link } from "react-router-dom";
 const TONS_VALIDES = new Set(["info", "attention", "danger", "ok", "neutre"]);
 
 // Carte d'attention teintee avec bouton d'action direct (accueil). Le ton teinte la surface ; le libelle et l'aide
-// expriment toujours l'etat en mots (la couleur n'est jamais seule porteuse d'information). A poser dans <ul className="k-attention">.
+// expriment toujours l'etat en mots (la couleur n'est jamais seule porteuse d'information). Ordre DOM = ordre de lecture
+// (libelle, puis nombre) ; le nombre est affiche en premier par la propriete CSS order. A poser dans <ul className="k-attention">.
 export default function CarteAttention({ valeur, libelle, aide, action, vers, ton = "neutre" }) {
   const classeTon = TONS_VALIDES.has(ton) && ton !== "neutre" ? ` ${ton}` : "";
   return (
     <li className={`k-carte-attention${classeTon}`}>
-      <span className="k-attention-n">{valeur}</span>
       <span className="k-attention-l">{libelle}</span>
+      <span className="k-attention-n">{valeur}</span>
       {aide && <span className="k-attention-aide">{aide}</span>}
       <Link to={vers} className="k-btn k-btn-principal k-attention-action">{action}</Link>
     </li>

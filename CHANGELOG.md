@@ -14,6 +14,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - police **Space Grotesk** (licence SIL OFL 1.1, WOFF2 `latin` et `latin-ext` en graisses 400/600/700) auto-hébergée dans `frontend/public/polices/` avec `font-src 'self'` dans `frontend/nginx.conf` (aucun CDN externe) et déclarée dans *À propos* ; utilisée pour `h1`, `h2` et les chiffres clés, tandis que le corps et les identifiants restent en polices système ;
   - barre latérale dotée d'icônes SVG maison au trait (`currentColor`, `aria-hidden`), entrée active en pastille pleine cyan à texte navy et largeur ajustée pour afficher les libellés longs (*Renouvellements*) et leurs compteurs sans troncature à 1440 px ;
   - tableau de bord rapproché de la direction validée : en-tête à halo radial léger (limité à la connexion et à l'en-tête de l'accueil), cartes d'attention teintées avec bouton d'action direct et tuiles de chiffres clés avec dénominateur et anneau SVG de ratio piloté par classes CSS (aucun `style` en ligne) ;
+  - ordre de lecture : dans les cartes d'attention et de chiffres clés, le libellé précède le nombre dans le DOM (le nombre reste affiché en premier par la propriété CSS `order`) ; à 390 px, l'en-tête de l'accueil ne déborde plus (règle mobile à spécificité relevée), vérifié par un test e2e ;
   - RGPD : les cinq questions de *privacy by design* sont sans objet (changement purement visuel, aucun champ ni traitement de donnée personnelle ajouté ou modifié).
 
 ## [0.10.0] - 2026-12-02

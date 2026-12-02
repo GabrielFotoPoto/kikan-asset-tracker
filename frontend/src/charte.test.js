@@ -29,6 +29,7 @@ import { statut, TONS } from "./statuts.js";
 import { annonceResultats, groupesPalette, optionSuivante } from "./palette.js";
 import { ICONES_MENU, formesIconeMenu, pourcentageAnneau } from "./iconesMenu.js";
 import { ACCUEIL, A_VALIDER, SECTIONS } from "./nav.js";
+import { readFileSync } from "node:fs";
 
 const stockage = (init = {}) => {
   const d = { ...init };
@@ -216,4 +217,18 @@ test("anneau SVG de ratio : pourcentage entier borne entre 0 et 100 pour les cla
   assert.equal(pourcentageAnneau(145), 100);
   assert.equal(pourcentageAnneau(NaN), 0);
   assert.equal(pourcentageAnneau("abc"), 0);
+});
+
+test("cartes de chiffre et d'attention : le libelle precede le nombre dans le DOM (ordre de lecture), le nombre est place en premier par CSS", () => {
+  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  for (const [fichier, classeNombre, classeLibelle] of [
+    ["./components/charte/CarteChiffre.jsx", "k-chiffre-n", "k-chiffre-l"],
+    ["./components/charte/CarteAttention.jsx", "k-attention-n", "k-attention-l"],
+  ]) {
+    const source = readFileSync(new URL(fichier, import.meta.url), "utf8");
+    const iLibelle = source.indexOf(`className="${classeLibelle}"`);
+    const iNombre = source.indexOf(`className="${classeNombre}"`);
+    assert.ok(iLibelle > 0 && iNombre > iLibelle, `${fichier} : le libelle doit preceder le nombre dans le DOM`);
+    assert.match(css, new RegExp(`\.${classeNombre} \{ order: -1;`), `${classeNombre} doit s'afficher en premier (order: -1)`);
+  }
 });

@@ -374,7 +374,8 @@ th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 @media (max-width: 720px) {
   .main { padding: var(--sp-4); max-width: none; }
   .main h1 { font-size: 28px; }
-  .k-entete-accueil { margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) var(--sp-4); padding: var(--sp-4) var(--sp-4) var(--sp-3); }
+  /* .main devant : la regle de base .k-entete-accueil est ecrite plus bas et gagnerait a specificite egale (debordement de 16 px a 390 px). */
+  .main .k-entete-accueil { margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) var(--sp-4); padding: var(--sp-4) var(--sp-4) var(--sp-3); }
   .main table:not(:where(.k-defile > table:not(.k-empilable))) { display: block; overflow-x: auto; max-width: 100%; }
   .pagination { flex-direction: column; align-items: stretch; }
   .pagination nav ul { justify-content: center; }
@@ -675,7 +676,7 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-attention { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-4); padding: 0; list-style: none; }
 .k-carte-attention { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; padding: var(--sp-4) var(--sp-5);
   background: var(--card); color: var(--ink); border: 1px solid var(--bord-carte); border-radius: var(--r-2); box-shadow: var(--ombre-1); }
-.k-attention-n { font-family: var(--affiche); font-size: var(--fs-5); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.k-attention-n { order: -1; font-family: var(--affiche); font-size: var(--fs-5); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .k-attention-l { font-size: var(--fs-3); font-weight: 700; color: var(--ink); }
 .k-attention-aide { font-size: var(--fs-2); color: var(--muted); margin-bottom: var(--sp-2); }
 .k-attention-action { margin-top: auto; }
@@ -697,7 +698,7 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-chiffre.avec-anneau { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .k-chiffre-corps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 a.k-chiffre:hover { transform: translateY(-2px); box-shadow: var(--ombre-2); }
-.k-chiffre-n { font-family: var(--affiche); font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.k-chiffre-n { order: -1; font-family: var(--affiche); font-size: 40px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .k-chiffre-l { font-size: var(--fs-2); font-weight: 600; color: var(--ink-2); }
 .k-chiffre-aide { font-size: var(--fs-1); color: var(--muted); }
 .k-chiffre.alerte .k-chiffre-n, .k-chiffre.alerte .k-chiffre-aide { color: var(--danger); }

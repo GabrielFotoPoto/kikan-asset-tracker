@@ -193,3 +193,17 @@ test("tableau de bord : cartes d'attention et de chiffres clés, libellés du me
   await expect(panneau).toHaveCount(0);
   await expect(ligne).toBeFocused();
 });
+
+test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à halo compris) et le libellé précède le chiffre", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  const depasse = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(depasse, "défilement horizontal de la page").toBe(false);
+  // Ordre de lecture : le libellé vient avant le nombre dans le DOM (le nombre est placé en premier par CSS seulement).
+  const ordre = await page.locator(".k-carte-attention").first().evaluate((li) => {
+    const l = li.querySelector(".k-attention-l"), n = li.querySelector(".k-attention-n");
+    return Boolean(l.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(ordre).toBe(true);
+});
