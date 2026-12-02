@@ -22,6 +22,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { ACCUEIL, A_VALIDER, SECTIONS, sectionDe, visible } from "../nav.js";
 import { aValiderVisible } from "../confirmations.js";
 import { useCompteurs } from "../compteurs.jsx";
+import IconeMenu from "./charte/IconeMenu.jsx";
 
 const CLE = "kikan_nav";
 
@@ -55,10 +56,14 @@ export default function NavPrincipale({ role }) {
 
   return (
     <nav aria-label="Navigation principale">
-      <NavLink to={ACCUEIL.to} end>{ACCUEIL.label}</NavLink>
+      <NavLink to={ACCUEIL.to} end>
+        <IconeMenu to={ACCUEIL.to} />
+        <span className="k-libelle-menu">{ACCUEIL.label}</span>
+      </NavLink>
       {aValiderVisible(compteurs.confirmations) && (
         <NavLink to={A_VALIDER.to}>
-          <span>{A_VALIDER.label}</span>
+          <IconeMenu to={A_VALIDER.to} />
+          <span className="k-libelle-menu">{A_VALIDER.label}</span>
           {compteurs.confirmations.en_attente > 0 && (
             <span className="k-nb-menu alerte" aria-label={`${compteurs.confirmations.en_attente} à valider`}>{compteurs.confirmations.en_attente}</span>
           )}
@@ -80,7 +85,8 @@ export default function NavPrincipale({ role }) {
                   const n = i.badge ? compteurs[i.badge] : 0;
                   return (
                     <NavLink key={i.to} to={i.to}>
-                      <span>{i.label}</span>
+                      <IconeMenu to={i.to} />
+                      <span className="k-libelle-menu">{i.label}</span>
                       {n > 0 && <span className={i.alerte ? "k-nb-menu alerte" : "k-nb-menu"} aria-label={`${n} à traiter`}>{n}</span>}
                     </NavLink>
                   );
@@ -90,7 +96,12 @@ export default function NavPrincipale({ role }) {
           </div>
         );
       })}
-      <div className="k-section"><NavLink to="/compte">Mon compte</NavLink></div>
+      <div className="k-section">
+        <NavLink to="/compte">
+          <IconeMenu to="/compte" />
+          <span className="k-libelle-menu">Mon compte</span>
+        </NavLink>
+      </div>
     </nav>
   );
 }

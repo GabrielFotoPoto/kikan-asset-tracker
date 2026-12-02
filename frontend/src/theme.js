@@ -22,7 +22,7 @@
 // public/theme-init.js (meme cle, memes valeurs) ; il pose data-theme sur <html>.
 
 export const CLE_THEME = "kikan_theme";
-export const CHOIX_THEME = [["systeme", "Système"], ["clair", "Clair"], ["sombre", "Sombre"]];
+export const CHOIX_THEME = [["systeme", "Système"], ["clair", "Clair"], ["sombre", "Nuit"]];
 const ATTRIBUT = { clair: "light", sombre: "dark" };
 
 export function lireTheme(stockage = globalThis.localStorage) {

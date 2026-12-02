@@ -101,7 +101,7 @@ show("version coherente avec /health", d["version"] == j("GET", "/health")[1]["v
 show("auteur, copyright et mention IA", d["auteur"] == "Gabriel Chollet" and "2026" in d["copyright"] and "IA" in d["ia"])
 show("liens HTTPS vers le depot", all(v is None or v.startswith("https://github.com/") for v in d["liens"].values()), d["liens"])
 noms = {c["nom"]: c for c in d["composants"]}
-show("composants principaux presents", all(n in noms for n in ("FastAPI", "PostgreSQL", "React", "ReportLab", "nginx")))
+show("composants principaux presents", all(n in noms for n in ("FastAPI", "PostgreSQL", "React", "ReportLab", "nginx", "Space Grotesk")))
 show("version lue sur un paquet installe", bool(noms["FastAPI"]["version"]), noms["FastAPI"])
 show("composant externe sans version : null", noms["PostgreSQL"]["version"] is None)
 show("chaque composant a une licence", all(c["licence"] and c["role"] for c in d["composants"]))

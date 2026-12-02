@@ -66,7 +66,7 @@ Aucune règle d'axe-core n'est désactivée ni ignorée. Deux vérifications que
 
 | Règle axe-core | Écrans concernés | Raison du statut `incomplete` et vérification effectuée |
 |---|---|---|
-| `color-contrast` | Fonds translucides `color-mix(in srgb, ...)` (lien actif du menu latéral, pastilles d'état, barres `.k-barre-fond` / `.k-barre`, encarts teintés) | Axe-core ne résout pas la couleur effective issue de `color-mix` superposée au fond parent ; les ratios minimaux sont vérifiés mathématiquement par `frontend/src/contrastes.test.js` (`>= 4,5:1` pour le texte et dans le pire cas sur `--ink`, `>= 3:1` pour les bordures, en clair comme en sombre). |
+| `color-contrast` | Barres translucides (`.k-laterale`, `.k-outils`) et halos radiaux décoratifs (`--halo` sur la connexion et l'en-tête du tableau de bord) | Axe-core ne résout pas la couleur effective issue d'une superposition translucide ou d'un `radial-gradient` ; les ratios minimaux sont vérifiés mathématiquement par `frontend/src/contrastes.test.js` (`>= 4,5:1` pour le texte sur le pire fond sous les barres translucides et sur les halos cyan/orange composés sur `--bg`, `>= 3:1` pour les bordures et composants, en clair comme en Nuit). |
 | `color-contrast` | *Signature d'une remise* (`cycle-signature`, `.sigpad-hint`) | Le filigrane centré sur le canevas vierge est purement décoratif (`aria-hidden="true"`, non lu par les technologies d'assistance) et répète l'étiquette visible ainsi que l'état textuel situés immédiatement au-dessus du cadre. |
 
 ---
@@ -74,7 +74,7 @@ Aucune règle d'axe-core n'est désactivée ni ignorée. Deux vérifications que
 ## Fonctionnalités d'accessibilité disponibles dans l'interface
 
 - **Lien d'évitement** : *Aller au contenu* en tête de document sur les coques informatique/RH/lecture et portail salarié, conduisant directement à `<main id="contenu">`.
-- **Thèmes clair, sombre et système** : respect automatique de `prefers-color-scheme`, avec sélecteur explicite (*Système*, *Clair*, *Sombre*) dans *Mon compte*.
+- **Thèmes clair, Nuit et système** : respect automatique de `prefers-color-scheme`, avec sélecteur explicite (*Système*, *Clair*, *Nuit*) dans *Mon compte*.
 - **Réduction des animations** : respect de `@media (prefers-reduced-motion: reduce)` dans `frontend/src/styles.css` (animations et transitions désactivées).
 - **Raccourcis clavier maîtrisables** : palette `Ctrl+K` (`Cmd+K` sur macOS), validation de formulaire par `Ctrl+Entrée`, fermeture par `Échap`, et interrupteur dans *Mon compte* permettant de désactiver les raccourcis d'une seule lettre dans les listes.
 - **Non-dépendance à la couleur seule** : liens autonomes soulignés, états des badges, des notes internes IT, des refus d'audit (**Alerte**) et des comptes à rebours imminents (`(imminent)` sous 60 secondes) systématiquement accompagnés d'un libellé textuel explicite.

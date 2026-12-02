@@ -121,3 +121,10 @@ export function compter(n, singulier, plurielMot = `${singulier}s`) {
   return `${nb} ${pluriel(nb, singulier, plurielMot)}`;
 }
 
+/**
+ * Formate une date en francais complet avec majuscule initiale (ex. « Mercredi 2 decembre 2026 »).
+ */
+export function formaterDateLongue(d = new Date()) {
+  const brut = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
+  return brut ? brut[0].toUpperCase() + brut.slice(1) : "";
+}

@@ -18,17 +18,32 @@
  */
 
 import { Link } from "react-router-dom";
+import { pourcentageAnneau } from "../../iconesMenu.js";
 
 // Carte de chiffre cle : un nombre, son libelle et, si vers est donne, un lien vers la liste correspondante.
-// alerte : le nombre passe en rouge ET l'aide le dit en mots (jamais la seule couleur). A poser dans <ul className="k-chiffres">.
-export default function CarteChiffre({ valeur, libelle, aide, vers, alerte = false }) {
-  const classes = alerte ? "k-chiffre alerte" : "k-chiffre";
-  const contenu = (
+// alerte : le nombre passe en rouge ET l'aide le dit en mots (jamais la seule couleur).
+// anneau : { pct, ton } optionnel ("brand" ou "accent") affiche un anneau SVG de ratio pilote par classe CSS (.k-arc-N, sans style inline).
+export default function CarteChiffre({ valeur, libelle, aide, vers, alerte = false, anneau = null }) {
+  const classes = ["k-chiffre", alerte && "alerte", anneau && "avec-anneau"].filter(Boolean).join(" ");
+  const p = anneau ? pourcentageAnneau(anneau.pct) : null;
+  const tonArc = anneau?.ton === "accent" ? "accent" : "brand";
+  const texte = (
     <>
       <span className="k-chiffre-n">{valeur}</span>
       <span className="k-chiffre-l">{libelle}</span>
       {aide && <span className="k-chiffre-aide">{aide}</span>}
     </>
   );
+  const contenu = anneau ? (
+    <>
+      <span className="k-chiffre-corps">{texte}</span>
+      <svg className="k-anneau" viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+        <circle className="k-anneau-piste" cx="28" cy="28" r="24" />
+        <circle className={`k-anneau-arc ${tonArc} k-arc-${p}`} cx="28" cy="28" r="24" pathLength="100" transform="rotate(-90 28 28)" />
+        <text className="k-anneau-pct" x="28" y="32" textAnchor="middle">{p}%</text>
+      </svg>
+      <span className="visually-hidden">{`, ${p} %`}</span>
+    </>
+  ) : texte;
   return <li>{vers ? <Link to={vers} className={classes}>{contenu}</Link> : <div className={classes}>{contenu}</div>}</li>;
 }

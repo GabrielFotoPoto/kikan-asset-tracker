@@ -44,9 +44,12 @@ const PAIRES = [
   ]),
   ["--ink", "--input-bg", TEXTE, "saisie"],
   ["--field", "--input-bg", GRAPHIQUE, "bordure de champ sur sa saisie"],
+  ["--disabled-ink", "--disabled-bg", TEXTE, "champ desactive"],
   ["--on-brand", "--brand", TEXTE, "bouton principal"],
   ["--on-brand", "--brand-survol", TEXTE, "bouton principal survole"],
   ["--brand", "--card", GRAPHIQUE, "limite du bouton principal"],
+  ["--brand", "--surface-2", GRAPHIQUE, "arc d'action de l'anneau SVG sur piste"],
+  ["--link", "--soft", TEXTE, "bouton secondaire survole"],
   ["--on-danger", "--danger-fill", TEXTE, "bouton de suppression"],
   ["--on-danger", "--danger-fill-survol", TEXTE, "bouton de suppression survole"],
   ["--danger-fill", "--card", GRAPHIQUE, "limite du bouton de suppression"],
@@ -54,26 +57,43 @@ const PAIRES = [
   ["--focus", "--danger-bg", GRAPHIQUE, "anneau de focus sur bouton danger discret survole"],
   ["--soft-ink", "--soft", TEXTE, "option active de la palette, ligne choisie"],
   ["--soft-ink", "--soft-2", TEXTE, "pastille de filtre survolee"],
-  ["--soft-ink", "--info-bg", TEXTE, "badge et note d'information"],
-  ["--ok-ink", "--ok-bg", TEXTE, "badge et note de reussite"],
-  ["--on-ok", "--ok", TEXTE, "pastille pleine de reussite"],
+  ["--soft-ink", "--info-bg", TEXTE, "badge, note et carte d'attention d'information"],
+  ["--ink", "--info-bg", TEXTE, "texte sur carte d'attention info"],
+  ["--muted", "--info-bg", TEXTE, "aide sur carte d'attention info"],
+  ["--brand", "--info-bg", GRAPHIQUE, "bouton d'action sur carte d'attention info"],
+  ["--ok-ink", "--ok-bg", TEXTE, "badge, note et carte de reussite"],
+  ["--ink", "--ok-bg", TEXTE, "texte sur carte de reussite"],
+  ["--muted", "--ok-bg", TEXTE, "aide sur carte de reussite"],
+  ["--brand", "--ok-bg", GRAPHIQUE, "bouton d'action sur carte de reussite"],
+  ["--ok-ink", "--card", TEXTE, "libelle d'interrupteur active"],
+  ["--on-ok", "--ok", TEXTE, "pastille pleine de reussite et pouce d'interrupteur"],
   ["--ok", "--card", GRAPHIQUE, "interrupteur active"],
-  ["--warn", "--warn-bg", TEXTE, "badge attention"],
+  ["--warn", "--warn-bg", TEXTE, "badge et carte attention"],
   ["--warn", "--card", TEXTE, "texte attention"],
+  ["--on-warn", "--warn", TEXTE, "texte sur pastille pleine attention"],
   ["--ink", "--warn-bg", TEXTE, "note interne d'un ticket"],
-  ["--muted", "--warn-bg", TEXTE, "date d'une note interne"],
-  ["--danger", "--danger-bg", TEXTE, "badge danger"],
+  ["--muted", "--warn-bg", TEXTE, "date d'une note interne et aide de carte attention"],
+  ["--brand", "--warn-bg", GRAPHIQUE, "bouton d'action sur carte attention"],
+  ["--danger", "--danger-bg", TEXTE, "badge et carte danger"],
+  ["--ink", "--danger-bg", TEXTE, "texte sur carte danger"],
+  ["--muted", "--danger-bg", TEXTE, "aide sur carte danger"],
+  ["--brand", "--danger-bg", GRAPHIQUE, "bouton d'action sur carte danger"],
   ["--err-ink", "--err-bg", TEXTE, "message d'erreur encadre"],
+  ["--accent", "--bg", GRAPHIQUE, "repere orange sur le fond"],
   ["--accent", "--card", GRAPHIQUE, "repere orange (aujourd'hui, etape courante)"],
+  ["--accent", "--surface-2", GRAPHIQUE, "arc orange de l'anneau SVG sur piste"],
+  ["--on-accent", "--accent", TEXTE, "texte navy sur repere orange (blanc refuse)"],
   ["--ink", "--seg-actif", TEXTE, "controle segmente : choix actif"],
   ["--ink-2", "--seg-fond", TEXTE, "controle segmente : autres choix"],
   ["--ink-2", "--surface-2", TEXTE, "touche de raccourci"],
   ["--menu-ink", "--menu-bg", TEXTE, "entree de la barre laterale (repli opaque)"],
   ["--menu-ink", "--menu-survol", TEXTE, "entree survolee"],
   ["--menu-ink-2", "--menu-bg", TEXTE, "titre de section, sous-titre"],
-  ["--menu-actif-ink", "--menu-actif-bg", TEXTE, "entree courante"],
+  ["--menu-ink-2", "--menu-survol", TEXTE, "titre de section survole"],
+  ["--menu-actif-ink", "--menu-actif-bg", TEXTE, "entree courante et son badge inverse"],
   ["--menu-actif-bg", "--menu-bg", GRAPHIQUE, "repere de l'entree courante"],
   ["--menu-badge-ink", "--menu-badge-bg", TEXTE, "compteur du menu"],
+  ["--danger-fill", "--menu-bg", GRAPHIQUE, "compteur du menu en alerte sur barre laterale"],
   ["--on-danger", "--danger-fill", TEXTE, "compteur du menu en alerte"],
   ["--menu-focus", "--menu-bg", GRAPHIQUE, "focus dans la barre laterale"],
   ["--menu-ink", "--barre-laterale-translucide", TEXTE, "barre laterale translucide", "--ink"],
@@ -84,6 +104,10 @@ const PAIRES = [
   ["--link", "--barre-translucide", TEXTE, "lien du fil d'Ariane", "--ink"],
   ["--ink-2", "--surface-2", TEXTE, "bouton de recherche de la barre d'outils"],
   ["--field", "--barre-translucide", GRAPHIQUE, "bordure du bouton de recherche", "--ink"],
+  ["--ink", "--halo-cyan", TEXTE, "titre d'accueil sur halo cyan", "--bg"],
+  ["--muted", "--halo-cyan", TEXTE, "date d'accueil sur halo cyan", "--bg"],
+  ["--ink", "--halo-orange", TEXTE, "titre d'accueil sur halo orange", "--bg"],
+  ["--muted", "--halo-orange", TEXTE, "date d'accueil sur halo orange", "--bg"],
 ];
 
 for (const theme of ["clair", "sombre"]) {
@@ -101,8 +125,29 @@ test("tous les jetons de couleur cites sont definis dans styles.css", () => {
   }
 });
 
-test("le bleu d'action de la charte est #0a58cc en clair", () => {
+test("le bleu d'action de la charte est #0a58cc en clair et le theme clair reste intact", () => {
   assert.deepEqual(couleur(JETONS, "--brand", "clair"), [10, 88, 204, 1]);
+  assert.deepEqual(couleur(JETONS, "--bg", "clair"), [242, 242, 245, 1]);
+  assert.deepEqual(couleur(JETONS, "--card", "clair"), [255, 255, 255, 1]);
+  assert.deepEqual(couleur(JETONS, "--line", "clair"), [224, 224, 230, 1]);
+});
+
+test("palette Nuit : bleu nuit, filets opaques, cyan d'action et refus du texte blanc sur orange", () => {
+  assert.deepEqual(couleur(JETONS, "--bg", "sombre"), [12, 18, 34, 1]);
+  assert.deepEqual(couleur(JETONS, "--card", "sombre"), [17, 26, 46, 1]);
+  assert.deepEqual(couleur(JETONS, "--line", "sombre"), [38, 49, 69, 1]);
+  assert.deepEqual(couleur(JETONS, "--bord-carte", "sombre"), [38, 49, 69, 1]);
+  assert.deepEqual(couleur(JETONS, "--ink", "sombre"), [226, 232, 240, 1]);
+  assert.deepEqual(couleur(JETONS, "--muted", "sombre"), [154, 168, 189, 1]);
+  assert.deepEqual(couleur(JETONS, "--brand", "sombre"), [6, 182, 212, 1]);
+  assert.deepEqual(couleur(JETONS, "--on-brand", "sombre"), [12, 18, 34, 1]);
+  assert.deepEqual(couleur(JETONS, "--accent", "sombre"), [232, 97, 58, 1]);
+  assert.deepEqual(couleur(JETONS, "--ok", "sombre"), [53, 211, 157, 1]);
+  assert.deepEqual(couleur(JETONS, "--warn", "sombre"), [255, 209, 102, 1]);
+  assert.ok(contraste(JETONS, "--on-brand", "--brand", "sombre") >= 7.5);
+  // Garde-fou : le blanc sur l'orange du logo #e8613a plafonne a 3,39:1 (< 4,5:1) ; --on-accent impose le navy.
+  assert.ok(ratio(analyser("#ffffff"), analyser("#e8613a")) < TEXTE);
+  assert.ok(contraste(JETONS, "--on-accent", "--accent", "sombre") >= TEXTE);
 });
 
 test("ratio : noir sur blanc 21:1, blanc sur blanc 1:1", () => {

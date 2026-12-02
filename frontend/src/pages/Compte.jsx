@@ -84,7 +84,7 @@ export default function Compte() {
         <div className="k-champ">
           <span className="k-libelle">Thème</span>
           <Segmente libelle="Thème de l'interface" options={CHOIX_THEME} valeur={theme} onChange={choisirTheme} />
-          <span className="k-aide">« Système » suit le réglage clair ou sombre de votre ordinateur. Le choix vaut pour ce navigateur.</span>
+          <span className="k-aide">« Système » suit le réglage clair ou sombre (« Nuit ») de votre ordinateur. Le choix vaut pour ce navigateur.</span>
         </div>
       </section>
 

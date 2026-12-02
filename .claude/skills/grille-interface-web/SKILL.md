@@ -31,8 +31,8 @@ Argument : fichiers ou motif à relire (ex. `frontend/src/pages/Parametres.jsx`)
   cliquables (à remplacer par un `<button>`).
 - **Pas de rendu serveur** (React + Vite, application monopage) : la section « Hydration Safety » et les mentions Next.js
   (`priority`, `nuqs`) ne s'appliquent pas ; l'idée « l'état dans l'adresse » s'applique avec `useSearchParams`.
-- **Rien d'externe** : la politique CSP (`frontend/nginx.conf`) n'autorise que l'origine de Kikan. Ne jamais proposer de
-  CDN, de police web distante ni de `preconnect`. Polices système (`system-ui`).
+- **Rien d'externe** : la politique CSP (`frontend/nginx.conf`) n'autorise que l'origine de Kikan (`font-src 'self'`). Ne jamais proposer de
+  CDN, de police web distante ni de `preconnect`. Polices système (`system-ui`) pour le corps et la chasse fixe, Space Grotesk auto-hébergée (`frontend/public/polices`) pour les titres et chiffres clés.
 - **Styles en ligne** : `style={{...}}` est à éviter dans le code nouveau (préférer une classe de `styles.css`) ; leur
   disparition permettra de retirer `'unsafe-inline'` de `style-src`.
 - **Actions destructrices** : suppression définitive par `useDialogueSuppression` (charte, skill `kikan-charte`), autre
