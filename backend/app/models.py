@@ -823,3 +823,18 @@ class Confirmation(SQLModel, table=True):
     cree_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     expire_le: NaiveDatetime
     termine_le: Optional[NaiveDatetime] = None
+
+
+class LoginAttempt(SQLModel, table=True):
+    """Tentative d'authentification en echec pour le limiteur partage entre instances.
+
+    Aucune donnee personnelle en clair : `cle` est un condensat HMAC-SHA256 (cle serveur)
+    de la portee, du type de compteur (compte+IP, IP ou compte global) et de la valeur.
+    Purgee automatiquement a l'expiration de la fenetre (reminders.tick).
+    """
+    __tablename__ = "login_attempts"
+    __table_args__ = (Index("ix_login_attempts_cle_horodatage", "cle", "horodatage"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    cle: str = Field(max_length=64)
+    horodatage: NaiveDatetime
+    expire_le: NaiveDatetime = Field(index=True)

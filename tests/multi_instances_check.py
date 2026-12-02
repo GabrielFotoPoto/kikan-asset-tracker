@@ -708,7 +708,60 @@ def verifier_deux_derniers_informatique(admin):
         cr_check.nettoyage()
 
 
-# ---------------------------------------------------------------- 5. Aucun verrou consultatif restant dans pg_locks
+# ---------------------------------------------------------------- 5. Limiteur de connexion partage entre instances (F6)
+def verifier_limiteur_connexion_partage():
+    from app.models import LoginAttempt
+
+    ip1 = socket.gethostbyname("api")
+    base_1_ip = f"http://{ip1}:8000"
+    compte_fictif = f"zzmi_f6_{MARQUEUR.lower()}"
+    corps = json.dumps({"username": compte_fictif, "password": "Mauvais-Password-Test-2026!"}).encode()
+
+    def _tenter(base):
+        req = urllib.request.Request(
+            base + "/auth/login", data=corps, method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as rep:  # nosec B310
+                return rep.status, dict(rep.headers.items())
+        except urllib.error.HTTPError as err:
+            with err:
+                err.read()
+                return err.code, dict(err.headers.items())
+
+    try:
+        with Session(engine) as session:
+            session.exec(delete(LoginAttempt))
+            session.commit()
+
+        codes_1 = [_tenter(base_1_ip)[0] for _ in range(3)]
+        codes_2 = [_tenter(BASE_2)[0] for _ in range(2)]
+        st_blk_1, hdr_1 = _tenter(base_1_ip)
+        st_blk_2, hdr_2 = _tenter(BASE_2)
+        ra_1 = hdr_1.get("Retry-After") or hdr_1.get("retry-after")
+        ra_2 = hdr_2.get("Retry-After") or hdr_2.get("retry-after")
+
+        verifier(
+            "limiteur connexion partage (F6) : 3 echecs sur api + 2 sur api2 -> 429 avec Retry-After sur les deux",
+            codes_1 == [401, 401, 401] and codes_2 == [401, 401]
+            and st_blk_1 == 429 and st_blk_2 == 429 and bool(ra_1) and bool(ra_2),
+            f"c1={codes_1} c2={codes_2} blk=({st_blk_1},{st_blk_2}) ra=({ra_1},{ra_2})",
+        )
+        with Session(engine) as session:
+            cles = list(session.exec(select(LoginAttempt.cle)).all())
+        verifier(
+            "limiteur connexion partage (F6) : cles hachees HMAC-SHA256 en base (aucune donnee en clair)",
+            len(cles) >= 5 and all(len(c) == 64 and compte_fictif not in c and ip1 not in c for c in cles),
+            f"nb={len(cles)}",
+        )
+    finally:
+        with Session(engine) as session:
+            session.exec(delete(LoginAttempt))
+            session.commit()
+
+
+# ---------------------------------------------------------------- 6. Aucun verrou consultatif restant dans pg_locks
 def verifier_aucun_verrou_consultatif():
     with depot_verrou._engine_verrou.connect() as conn:
         lignes = conn.execute(
@@ -724,6 +777,7 @@ def main():
     verifier_synchro_glpi(admin)
     verifier_lancement_revue(admin)
     verifier_deux_derniers_informatique(admin)
+    verifier_limiteur_connexion_partage()
     verifier_aucun_verrou_consultatif()
     print(f"ECHECS: {echecs}")
     return int(bool(echecs))

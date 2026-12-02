@@ -23,6 +23,7 @@ KIKAN_SMTP_PASSWORD (jamais en base, jamais affiche). Aucun serveur de messageri
 import os
 import re
 import smtplib
+import socket
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -138,6 +139,34 @@ def composer(expediteur: str, destinataires: list[str], subject: str, body: str,
     return msg
 
 
+class _PinnedSMTP(smtplib.SMTP):
+    """SMTP qui se connecte directement a l'adresse IP deja resolue et validee (sans seconde resolution DNS)."""
+
+    def __init__(self, cibles: list, host: str, port: int, **kwargs):
+        self._cibles = cibles
+        super().__init__(host, port, **kwargs)
+
+    def _get_socket(self, host, port, timeout):
+        return netguard.connecter_epingle(self._cibles, timeout)
+
+
+class _PinnedSMTP_SSL(smtplib.SMTP_SSL):
+    """SMTP_SSL sur adresse IP epinglee, en conservant le nom d'hote d'origine pour le SNI et le certificat TLS."""
+
+    def __init__(self, cibles: list, host: str, port: int, **kwargs):
+        self._cibles = cibles
+        self._pinned_hostname = host
+        super().__init__(host, port, **kwargs)
+
+    def _get_socket(self, host, port, timeout):
+        raw = netguard.connecter_epingle(self._cibles, timeout)
+        try:
+            return self.context.wrap_socket(raw, server_hostname=self._pinned_hostname)
+        except BaseException:
+            raw.close()
+            raise
+
+
 def send(cfg: MailConfig, to: list[str], subject: str, body: str,
          attachments: list[tuple[str, str, bytes]] | None = None) -> None:
     """Envoie un message texte. `attachments` : (nom de fichier, type MIME "x/y", contenu)."""
@@ -146,9 +175,12 @@ def send(cfg: MailConfig, to: list[str], subject: str, body: str,
     recipients = [a.strip() for a in to]
     if not recipients or not all(valid_address(a) for a in recipients):
         raise MailError("Adresse de destination invalide")
-    refus = netguard.probleme_hote(cfg.hote)
-    if refus:
-        raise MailError(refus)
+    try:
+        cibles = netguard.resoudre_cible(cfg.hote, cfg.port)
+    except netguard.AdresseInterditeError as exc:
+        raise MailError(str(exc)) from exc
+    except (socket.gaierror, UnicodeError, OSError) as exc:
+        raise MailError("Serveur SMTP injoignable ou erreur de protocole (%s)" % type(exc).__name__) from exc
     msg = composer(cfg.expediteur, recipients, subject, body, attachments)
 
     context = ssl.create_default_context()
@@ -157,9 +189,9 @@ def send(cfg: MailConfig, to: list[str], subject: str, body: str,
         context.verify_mode = ssl.CERT_NONE
     try:
         if cfg.securite == "ssl":
-            server = smtplib.SMTP_SSL(cfg.hote, cfg.port, timeout=TIMEOUT_S, context=context, local_hostname="kikan")
+            server = _PinnedSMTP_SSL(cibles, cfg.hote, cfg.port, timeout=TIMEOUT_S, context=context, local_hostname="kikan")
         else:
-            server = smtplib.SMTP(cfg.hote, cfg.port, timeout=TIMEOUT_S, local_hostname="kikan")
+            server = _PinnedSMTP(cibles, cfg.hote, cfg.port, timeout=TIMEOUT_S, local_hostname="kikan")
         with server:
             if cfg.securite == "starttls":
                 server.starttls(context=context)

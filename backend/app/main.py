@@ -37,6 +37,7 @@ from .db import PLACES_REQUETES, engine, init_db
 from . import auth as auth_mod, journal_securise, proxies_confiance, reminders, signing
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
+from .limite_corps import LimiteCorpsMiddleware
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .connecteurs_actions_regles import APERCUS_GLPI_V1
 from .lectures_regles import RECHERCHE_V1
@@ -131,10 +132,18 @@ VERSION = os.environ.get("KIKAN_VERSION", "dev").lstrip("v")
 app = FastAPI(title=f"{settings.app_name} API", version=VERSION, lifespan=lifespan, **_docs)
 
 # CORS : le front passe par Nginx (meme origine), donc inutile en usage normal.
-# Seules les origines listees sont autorisees (jamais "*").
-_origins = [o.strip() for o in os.environ.get(
-    "KIKAN_CORS_ORIGINS", "http://localhost:3000,https://localhost:3443"
-).split(",") if o.strip()]
+# En production, aucune origine n'est autorisee par defaut ; en developpement, localhost est permis si non defini. Jamais "*".
+DEV_CORS_ORIGINS = "http://localhost:3000,https://localhost:3443"
+
+
+def origines_cors(env_val: str | None = None, *, is_prod: bool = IS_PROD) -> list[str]:
+    brut = os.environ.get("KIKAN_CORS_ORIGINS") if env_val is None else env_val
+    if brut is None or not brut.strip():
+        brut = "" if is_prod else DEV_CORS_ORIGINS
+    return [o.strip() for o in brut.split(",") if o.strip() and o.strip() != "*"]
+
+
+_origins = origines_cors()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
@@ -265,6 +274,10 @@ async def audit_and_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+# Middleware le plus externe : rejette un corps trop volumineux avant toute lecture complete ou ecriture temporaire.
+app.add_middleware(LimiteCorpsMiddleware)
 
 
 @app.get("/health", tags=["meta"])

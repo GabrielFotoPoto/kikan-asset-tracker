@@ -99,7 +99,7 @@ def anomalies_de_contenu(noeud, chemin="$"):
 
 
 def verifier_production():
-    print("== Production : documentation de l'API masquee ==")
+    print("== Production : documentation de l'API masquee et CORS vide par defaut (F10) ==")
     for chemin in ("/openapi.json", "/docs", "/redoc"):
         statut, _ = call("GET", chemin)
         show(f"production : GET {chemin} -> 404", statut == 404, statut)
@@ -107,6 +107,11 @@ def verifier_production():
     show("production : l'API repond (GET /health -> 200)", statut == 200, statut)
     statut, _ = call("GET", "/v1/me")
     show("production : /v1 reste en service (GET /v1/me sans jeton -> 401)", statut == 401, statut)
+    for origine in ("http://localhost:3000", "https://localhost:3443"):
+        req = urllib.request.Request(B + "/health", method="GET", headers={"Origin": origine})
+        with urllib.request.urlopen(req, timeout=30) as rep:  # nosec B310
+            acao = rep.headers.get("Access-Control-Allow-Origin")
+        show(f"production (F10) : origine {origine} sans Access-Control-Allow-Origin", acao is None, acao)
 
 
 def verifier_scanner():

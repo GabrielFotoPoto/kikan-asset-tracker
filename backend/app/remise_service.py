@@ -189,7 +189,7 @@ def _marquer_non_restitues(session: Session, cibles: list[tuple[Asset, int]], mo
 
 def _cloturer_affectations_soldees(session: Session, assignment_ids: set[int]) -> None:
     """Marque restitue les affectations dont toutes les lignes sont soldees (sans renseigner date_restitution)."""
-    for asg_id in assignment_ids:
+    for asg_id in sorted(assignment_ids):
         liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == asg_id)).all()
         if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in liens):
             assignment = session.get(Assignment, asg_id)

@@ -21,30 +21,38 @@ L'API ne lit jamais le contenu du document : elle verifie sa structure (archive 
 decompression), le transmet au service sans acces reseau, et ne recupere qu'un PDF, qui est ensuite
 reconstruit comme tout autre PDF depose (voir charte.normalize_pdf).
 """
-import io
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
+from . import zip_garde
 from .charte import CharteError
 
 CONVERTER_URL = os.environ.get("KIKAN_WORD_CONVERTER_URL", "").rstrip("/")
-MAX_ENTRIES = 2000
-MAX_UNCOMPRESSED = 150 * 1024 * 1024
+MAX_ENTRIES = zip_garde.MAX_ENTRIES
+MAX_UNCOMPRESSED = zip_garde.DEFAUT_DOCX_MO * 1024 * 1024
 UNAVAILABLE = ("La conversion des documents Word est indisponible : exportez la charte en PDF depuis Word "
                "(Fichier, Enregistrer sous, PDF) ou demandez à l'administrateur de démarrer le service de conversion.")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # une redirection du convertisseur n'est jamais suivie
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect(), urllib.request.ProxyHandler({}))
 
 
 def check_docx(raw: bytes) -> None:
     """Structure d'un .docx valide, sans bombe de decompression ni macros."""
     try:
-        zf = zipfile.ZipFile(io.BytesIO(raw))
-        infos = zf.infolist()
+        infos = zip_garde.verifier_archive_zip(raw, max_decompresse=zip_garde.plafond_docx_decompresse())
+    except zip_garde.ArchiveTropVolumineuseError as exc:
+        raise CharteError("Document Word refusé (archive anormalement volumineuse).") from exc
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
         raise CharteError("Document Word illisible ou corrompu.") from exc
-    if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED:
-        raise CharteError("Document Word refusé (archive anormalement volumineuse).")
     names = {i.filename for i in infos}
     if "[Content_Types].xml" not in names or "word/document.xml" not in names:
         raise CharteError("Ce fichier n'est pas un document Word (.docx).")
@@ -56,11 +64,13 @@ def docx_to_pdf(raw: bytes) -> bytes:
     check_docx(raw)
     if not CONVERTER_URL:
         raise CharteError(UNAVAILABLE)
+    parsed = urllib.parse.urlparse(CONVERTER_URL)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise CharteError(UNAVAILABLE)
     req = urllib.request.Request(CONVERTER_URL + "/convert", data=raw, method="POST",
                                  headers={"Content-Type": "application/octet-stream"})
     try:
-        # Faux positif B310 : CONVERTER_URL est une adresse interne fixee par l'administrateur (service de conversion de la pile Docker).
-        with urllib.request.urlopen(req, timeout=100) as resp:  # nosec B310
+        with _OPENER.open(req, timeout=100) as resp:
             pdf = resp.read(60 * 1024 * 1024 + 1)
     except urllib.error.HTTPError as exc:
         if exc.code == 422:

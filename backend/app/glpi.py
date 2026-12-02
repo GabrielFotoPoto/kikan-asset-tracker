@@ -23,6 +23,7 @@ de l'interface. Regles : jamais de suppression, jamais d'ecrasement ; Kikan est 
 deja connu (meme numero de serie, meme matricule ou e-mail) est lie et non duplique. L'import n'agit que sur les elements
 choisis par l'administrateur, relus depuis GLPI au moment de l'application (le client ne fournit jamais les donnees).
 """
+import http.client
 import json
 import os
 import re
@@ -130,8 +131,7 @@ def load_config(session: Session) -> GlpiConfig:
                       profil=g("glpi_profil").strip())
 
 
-def url_problem(url: str) -> str | None:
-    """Motif de refus d'une adresse de serveur GLPI (None si acceptable). HTTPS exige en production."""
+def _url_syntax_problem(url: str) -> str | None:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return "Adresse invalide : http(s)://serveur attendu"
@@ -139,7 +139,15 @@ def url_problem(url: str) -> str | None:
         return "L'adresse ne doit contenir ni identifiants ni paramètres"
     if parsed.scheme == "http" and IS_PROD and os.environ.get("KIKAN_GLPI_ALLOW_HTTP") != "1":
         return "HTTPS est exige en production (les jetons ne doivent pas circuler en clair)"
-    return netguard.probleme_hote(parsed.hostname)
+    return None
+
+
+def url_problem(url: str) -> str | None:
+    """Motif de refus d'une adresse de serveur GLPI (None si acceptable). HTTPS exige en production."""
+    syntaxe = _url_syntax_problem(url)
+    if syntaxe:
+        return syntaxe
+    return netguard.probleme_hote(urllib.parse.urlparse(url).hostname or "")
 
 
 def base_url(url: str) -> str:
@@ -147,26 +155,92 @@ def base_url(url: str) -> str:
     return (u[: -len("/apirest.php")] if u.endswith("/apirest.php") else u) + "/apirest.php"
 
 
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, cibles: list, dns_error: Exception | None = None):
+        super().__init__()
+        self._cibles = cibles
+        self._dns_error = dns_error
+
+    def http_open(self, req):
+        cibles, dns_error = self._cibles, self._dns_error
+
+        class _Conn(http.client.HTTPConnection):
+            def connect(self_c):
+                if dns_error is not None:
+                    raise dns_error
+                self_c.sock = netguard.connecter_epingle(cibles, self_c.timeout)
+
+        return self.do_open(_Conn, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, cibles: list, dns_error: Exception | None = None, *, context: ssl.SSLContext):
+        super().__init__(context=context)
+        self._cibles = cibles
+        self._dns_error = dns_error
+        self._ssl_ctx = context
+
+    def https_open(self, req):
+        cibles, dns_error, ctx = self._cibles, self._dns_error, self._ssl_ctx
+
+        class _Conn(http.client.HTTPSConnection):
+            def connect(self_c):
+                if dns_error is not None:
+                    raise dns_error
+                raw = netguard.connecter_epingle(cibles, self_c.timeout)
+                try:
+                    self_c.sock = ctx.wrap_socket(raw, server_hostname=self_c.host)
+                except BaseException:
+                    raw.close()
+                    raise
+
+        return self.do_open(_Conn, req, context=ctx)
+
+
 class GlpiClient:
     """Session GLPI (initSession / killSession) et appels de l'API REST historique."""
 
     def __init__(self, cfg: GlpiConfig):
-        problem = url_problem(cfg.url)
+        problem = _url_syntax_problem(cfg.url)
         if problem:
             raise GlpiError(problem)
         if not user_token():
             raise GlpiError("Le jeton utilisateur GLPI (KIKAN_GLPI_USER_TOKEN) n'est pas défini")
-        self.cfg = cfg
-        self.base = base_url(cfg.url)
-        self.session_token: str | None = None
+        parsed = urllib.parse.urlparse(cfg.url)
+        host = parsed.hostname or ""
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        proxy = os.environ.get("KIKAN_GLPI_PROXY", "")
         ctx = ssl.create_default_context(cafile=os.environ.get("KIKAN_GLPI_CA_BUNDLE") or None)
         if not cfg.verifier_cert:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-        proxy = os.environ.get("KIKAN_GLPI_PROXY", "")
-        self._opener = urllib.request.build_opener(
-            _NoRedirect(), urllib.request.HTTPSHandler(context=ctx),
-            urllib.request.ProxyHandler({"https": proxy, "http": proxy} if proxy else {}))
+
+        if proxy:
+            refus = netguard.probleme_hote(host)
+            if refus:
+                raise GlpiError(refus)
+            self._opener = urllib.request.build_opener(
+                _NoRedirect(), urllib.request.HTTPSHandler(context=ctx),
+                urllib.request.ProxyHandler({"https": proxy, "http": proxy}))
+        else:
+            cibles: list = []
+            dns_error: Exception | None = None
+            try:
+                cibles = netguard.resoudre_cible(host, port)
+            except netguard.AdresseInterditeError as exc:
+                raise GlpiError(str(exc)) from exc
+            except (socket.gaierror, UnicodeError, OSError) as exc:
+                dns_error = exc
+            self._opener = urllib.request.build_opener(
+                _NoRedirect(),
+                _PinnedHTTPHandler(cibles, dns_error),
+                _PinnedHTTPSHandler(cibles, dns_error, context=ctx),
+                urllib.request.ProxyHandler({}),
+            )
+
+        self.cfg = cfg
+        self.base = base_url(cfg.url)
+        self.session_token: str | None = None
 
     def _call(self, method: str, path: str, body: dict | None = None, auth: str | None = None) -> tuple[int, object]:
         headers = {"Accept": "application/json"}

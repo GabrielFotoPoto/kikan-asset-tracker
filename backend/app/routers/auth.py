@@ -283,7 +283,7 @@ def logout(request: Request, response: Response, cred: HTTPAuthorizationCredenti
 # envoi en tache de fond (le temps de reponse ne trahit rien) ; tentatives limitees par adresse IP et par identifiant.
 
 RESET_TTL_MIN = 30
-reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900)
+reset_limiter = LoginLimiter(max_per_account=3, max_per_ip=15, window=900, partage=True, portee="reset")
 _RESET_REPONSE = {"detail": "Si un compte correspond et que l'envoi d'e-mails est configuré, un lien de réinitialisation "
                             "vient d'être envoyé à son adresse (valable 30 minutes)."}
 

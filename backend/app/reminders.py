@@ -509,7 +509,11 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
             return None
         with Session(engine) as session:
             if not manual:
-                from . import confirmations, postes_demandes, purge, tickets as tickets_svc
+                from . import auth as auth_svc, confirmations, postes_demandes, purge, tickets as tickets_svc
+                try:
+                    auth_svc.purger_tentatives_connexion(now)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
+                    journal_securise.erreur(log, "Echec de la purge des tentatives de connexion (%s)", type(exc).__name__, exc=exc)
                 try:
                     confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)

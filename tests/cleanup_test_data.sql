@@ -65,4 +65,5 @@ DELETE FROM settings WHERE key IN ('retention_apres_sortie_mois', 'purge_delai_g
 DELETE FROM settings WHERE key LIKE 'tickets\_%' OR key LIKE 'pj\_%';
 DELETE FROM settings WHERE key = 'remise_inclure_acces';
 DELETE FROM settings WHERE key = 'app_icone';
+DELETE FROM login_attempts;
 COMMIT;
