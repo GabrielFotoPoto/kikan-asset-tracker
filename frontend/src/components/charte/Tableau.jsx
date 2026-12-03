@@ -18,8 +18,17 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import {
+  CHOIX_DENSITE,
+  DENSITE_COMPACT,
+  appliquerAttributDensite,
+  enregistrerDensite,
+  lireDensite,
+  surChangementDensite,
+} from "../../densite.js";
 import { actionListe, lettresActives, rangSuivant, surChangementLettres } from "../../raccourcis.js";
 import ThTri from "../ThTri.jsx";
+import Segmente from "./Segmente.jsx";
 
 // Un clic sur une commande d'une cellule (case, bouton, lien) garde son effet et n'ouvre pas la ligne.
 const COMMANDE = "input, button, a, select, textarea, label";
@@ -33,16 +42,22 @@ const COMMANDE = "input, button, a, select, textarea, label";
 // - selection { choisis (Set d'ids), basculer(ligne), cocherTout(valeur), libelle(ligne) } : colonne de cases a cocher ;
 // - ligneActive : id de la ligne ouverte dans un panneau (mise en relief et aria-current) ; idLigne(ligne) : id du <tr> ;
 // - decritPar : id (ou liste d'ids) transmis a aria-describedby sur la <table> (ex. note de troncature) ;
-// - empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant chaque valeur), sans defilement lateral.
+// - empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant chaque valeur), sans defilement lateral ;
+// - outils : controles supplementaires affiches a cote du selecteur de densite (Confortable 60 px / Compact 40 px).
 export default function Tableau({
   legende, colonnes, lignes, cleLigne = (l) => l.id, onOuvrir, onModifier, onActualiser, vide = "Aucune ligne.",
-  tri, selection, ligneActive, idLigne, decritPar, empilable = false, legendeMasquee = false,
+  tri, selection, ligneActive, idLigne, decritPar, empilable = false, legendeMasquee = false, outils,
 }) {
   const navigable = typeof onOuvrir === "function";
   const [rang, setRang] = useState(0);
   const [lettres, setLettres] = useState(lettresActives);
+  const [densite, setDensite] = useState(lireDensite);
   const corps = useRef(null);
   useEffect(() => surChangementLettres(() => setLettres(lettresActives())), []);
+  useEffect(() => {
+    appliquerAttributDensite(lireDensite());
+    return surChangementDensite(setDensite);
+  }, []);
   useEffect(() => { if (rang >= lignes.length) setRang(Math.max(lignes.length - 1, 0)); }, [lignes.length, rang]);
 
   const surTouche = (e) => {
@@ -68,11 +83,25 @@ export default function Tableau({
 
   if (!lignes.length) return <p className="muted">{vide}</p>;
   const toutCoche = selection && lignes.every((l) => selection.choisis.has(cleLigne(l)));
-  const classes = ["k-tableau", empilable && "k-empilable"].filter(Boolean).join(" ");
+  const classes = [
+    "k-tableau",
+    densite === DENSITE_COMPACT && "k-tableau-compact",
+    empilable && "k-empilable",
+  ].filter(Boolean).join(" ");
   return (
-    <div className="k-defile" {...(navigable || !legende ? {} : { tabIndex: 0, role: "region", "aria-label": legende })}>
-      <table className={classes} aria-describedby={decritPar || undefined}>
-        <caption className={legende && !legendeMasquee ? undefined : "visually-hidden"}>{legende}</caption>
+    <>
+      <div className="k-outils-tableau">
+        {outils}
+        <Segmente
+          libelle="Densité des lignes"
+          options={CHOIX_DENSITE}
+          valeur={densite}
+          onChange={enregistrerDensite}
+        />
+      </div>
+      <div className="k-defile" {...(navigable || !legende ? {} : { tabIndex: 0, role: "region", "aria-label": legende })}>
+        <table className={classes} aria-describedby={decritPar || undefined}>
+          <caption className={legende && !legendeMasquee ? undefined : "visually-hidden"}>{legende}</caption>
         <thead>
           <tr>
             {selection && (
@@ -111,8 +140,9 @@ export default function Tableau({
               </tr>
             );
           })}
-        </tbody>
-      </table>
-    </div>
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

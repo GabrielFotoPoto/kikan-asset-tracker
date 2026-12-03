@@ -218,6 +218,10 @@ async function notificationVisible(page) {
   await page.locator(".toast").first().waitFor();
 }
 
+async function densiteCompacte(page) {
+  await page.getByRole("group", { name: "Densité des lignes" }).first().getByRole("button", { name: "Compact" }).click();
+}
+
 async function filtrerUtilisateursVide(page) {
   await page.getByLabel("Rechercher un salarié").fill("zzz-introuvable-a2");
   await page.locator(".state-empty.k-vide").waitFor();
@@ -236,7 +240,9 @@ export const ECRANS = [
   { nom: "tableau-de-bord", chemin: "/" },
   { nom: "entites", chemin: "/entites" },
   { nom: "utilisateurs", chemin: "/utilisateurs" },
+  { nom: "utilisateurs-compact", chemin: "/utilisateurs", preparer: densiteCompacte },
   { nom: "materiel", chemin: "/materiel" },
+  { nom: "materiel-compact", chemin: "/materiel", preparer: densiteCompacte },
   { nom: "acces", chemin: "/acces" },
   { nom: "besoins", chemin: "/besoins" },
   { nom: "tickets", chemin: "/tickets" },
