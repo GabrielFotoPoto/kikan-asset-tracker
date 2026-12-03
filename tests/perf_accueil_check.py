@@ -17,7 +17,7 @@
 
 """Controle HTTP, budget de taille et SQL PostgreSQL de GET /accueil sur volume synthetique (audit UX E9, lot 1)."""
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import timedelta
 import json
 import os
 import secrets
@@ -31,6 +31,7 @@ from sqlmodel import Session, select
 
 from app.accueil_service import JOURS_SORTIS_RECENTS, LIMITE_DEPARTS_ACCUEIL, tableau_de_bord_accueil
 from app.db import engine
+from app.docname import jour_local
 from app.models import (
     Account,
     AccountScope,
@@ -101,7 +102,7 @@ def capturer_sql():
 
 
 def preparer_donnees():
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     hier = aujourd_hui - timedelta(days=1)
     vieux = aujourd_hui - timedelta(days=120)
     demain = aujourd_hui + timedelta(days=1)
@@ -264,7 +265,7 @@ def main():
         st_r, renouv_it, _ = appel("GET", "/renouvellements?horizon_mois=0", cookie=cookie_it)
         st_an, anom_it, _ = appel("GET", "/revues/anomalies", cookie=cookie_it)
 
-        seuil_iso = (date.today() - timedelta(days=JOURS_SORTIS_RECENTS)).isoformat()
+        seuil_iso = (jour_local() - timedelta(days=JOURS_SORTIS_RECENTS)).isoformat()
         exp_en_dep = sum(1 for u in users_it if u["statut"] == "en_depart")
         exp_sortis_rec = sum(
             1 for u in users_it

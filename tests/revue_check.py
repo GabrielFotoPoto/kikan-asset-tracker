@@ -97,6 +97,7 @@ def account(name, role, **scope):
 from sqlmodel import Session, select  # noqa: E402
 from app import mailer, reminders, revue_acces, revue_periode  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import ReminderSent, RevueAcces, RevueLigne, Setting  # noqa: E402
 
 with Session(engine) as ss:  # periode par defaut au depart (pile de test reutilisee)
@@ -433,7 +434,7 @@ with Session(engine) as ss:
     ss.delete(ss.get(RevueAcces, rev2["id"]))
     ss.commit()
 s, per = j("GET", "/revues/periodique")
-today = date.today()
+today = jour_local()
 show("aucune revue complete : etat aucune, date limite proposee a J+30", per["etat"] == "aucune" and per["echeance"] is None and per["derniere_complete"] is None
      and per["date_limite_proposee"] == str(today + timedelta(days=30)), per)
 now = datetime.utcnow()

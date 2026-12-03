@@ -38,6 +38,7 @@ from .. import xlsx_io
 from ..auth import get_current_account
 from ..csv_io import ecrire_csv
 from ..db import get_session
+from ..docname import jour_local
 from ..models import Asset, AssetStatus, CoutRemplacement, Entite
 from ..theme import BLEU_MARQUE
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
@@ -59,7 +60,7 @@ def _ajouter_mois(jour: date, n: int) -> date:
 
 def _periode(du: date | None, au: date | None) -> tuple[date, date]:
     """Par defaut : du premier jour du mois courant a la fin du onzieme mois suivant (12 mois)."""
-    debut = du or date.today().replace(day=1)
+    debut = du or jour_local().replace(day=1)
     fin = au or _ajouter_mois(debut.replace(day=1), 12) - timedelta(days=1)
     if debut > fin:
         raise HTTPException(422, "La date de début est postérieure à la date de fin")
@@ -255,7 +256,7 @@ def previsions(
     scope: Scope = Depends(scope_dep),
 ):
     resultat = calculer(session, scope, entite_id, du, au)
-    jour = date.today().isoformat()
+    jour = jour_local().isoformat()
     if format == "json":
         return resultat
     if format == "csv":

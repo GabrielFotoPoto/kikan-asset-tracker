@@ -19,7 +19,7 @@ l'informatique** (page *RGPD*), jamais automatiquement ; un **rappel par e-mail*
 | Conservation du journal d'audit | 0 (illimitée) | 0 ou 6 à 120 mois | durée au-delà de laquelle les entrées du journal d'audit peuvent être purgées manuellement (0 = illimitée ; modifier la durée ne supprime rien) |
 
 Rien n'est codé en dur : ces six valeurs se modifient à tout moment, et chaque changement est journalisé. Le délai de grâce s'applique aux
-documents purgés **à partir de la modification**. Le rappel par e-mail se règle dans *Paramétrage, E-mails* (actif par défaut, relance toutes les
+documents purgés **à partir de la modification**. Les échéances de conservation des fiches, documents en quarantaine et tickets sont évaluées sur le jour local de l'organisation (`KIKAN_TIMEZONE`, `Europe/Paris` par défaut), tandis que les horodatages techniques - notamment l'expiration des jetons d'API et la date limite de purge du journal d'audit - restent évalués en UTC. Le rappel par e-mail se règle dans *Paramétrage, E-mails* (actif par défaut, relance toutes les
 semaines).
 
 ## Déroulement

@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(**/.env)",
+      "Edit(**/*.pem)",
+      "Edit(**/*.key)",
+      "Edit(**/backups/**)",
+      "Bash(docker compose*-p kikan *down*)",
+      "Bash(docker compose*-p kiktest *down*)",
+      "Bash(docker compose*--project-name kikan *down*)",
+      "Bash(docker compose*--project-name kiktest *down*)",
+      "Bash(docker compose*--project-name=kikan *down*)",
+      "Bash(docker compose*--project-name=kiktest *down*)",
+      "Bash(docker-compose*-p kikan *down*)",
+      "Bash(docker-compose*-p kiktest *down*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)"
+    ]
+  }
+}
