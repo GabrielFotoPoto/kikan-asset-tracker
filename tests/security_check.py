@@ -28,6 +28,7 @@ au-dela de trois executions rapprochees, redemarrer l'API (docker compose restar
 import datetime
 import json
 import os
+import secrets
 import sys
 import urllib.error
 import urllib.parse
@@ -113,7 +114,7 @@ rh = login("sec_rh", TEST_PW)
 lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
-for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil/compteurs", "/stats", "/audit",
+for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
           "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/lifecycle/holdings/1"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
@@ -188,6 +189,56 @@ for _label, _tok, _cles in (
     show(f"{_label}: GET /accueil/compteurs -> 200 cles {sorted(_cles)}",
          _s_ac == 200 and set(_j_ac.keys()) == _cles and all(isinstance(v, int) and v >= 0 for v in _j_ac.values()),
          f"HTTP {_s_ac} {_j_ac}")
+# Tableau de bord agrege : cles compteurs et departs minimisees par role (absentes si non autorisees).
+for _label, _tok, _cles_c, _avec_sortis in (
+    ("informatique", adm, {"besoins", "retard", "anomalies"}, True),
+    ("lecture", lect, {"besoins", "anomalies"}, False),
+    ("rh", rh, {"anomalies"}, True),
+):
+    _s_tb, _b_tb, _ = call("GET", "/accueil", token=_tok)
+    _j_tb = json.loads(_b_tb) if _s_tb == 200 else {}
+    _dep = _j_tb.get("departs") or {}
+    _cles_dep = {"limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"} if _avec_sortis else {"limite", "en_depart", "en_depart_total"}
+    _ok_champs = all("date_sortie" not in u for u in _dep.get("en_depart", [])) if not _avec_sortis else True
+    show(f"{_label}: GET /accueil -> 200 minimisation cles {sorted(_cles_c)}",
+         _s_tb == 200
+         and set(_j_tb.keys()) == {"utilisateurs", "actifs", "compteurs", "departs"}
+         and set(_j_tb["compteurs"].keys()) == _cles_c
+         and set(_dep.keys()) == _cles_dep
+         and _ok_champs,
+         f"HTTP {_s_tb} {_j_tb}")
+# Portail salarie (role demandeur) : refuse 403 sur GET /accueil et GET /accueil/compteurs par ALLOWED_FOR_DEMANDEUR.
+_dem_uid = None
+_dem_acc_id = None
+try:
+    _suf = secrets.token_hex(3).upper()
+    _s_du, _b_du, _ = call("POST", "/users", {
+        "matricule": f"ZZSECD-{_suf}", "nom": f"ZZSEC_Dem_{_suf}", "prenom": "Test",
+        "email": f"zzsec.dem.{_suf.lower()}@example.invalid",
+    }, adm)
+    _du = json.loads(_b_du) if _s_du == 201 else {}
+    _dem_uid = _du.get("id")
+    if _dem_uid is not None:
+        _s_dp, _b_dp, _ = call("POST", f"/users/{_dem_uid}/compte-demandeur", {"mode": "mot_de_passe"}, adm)
+        _dp = json.loads(_b_dp) if _s_dp == 201 else {}
+        _dem_acc_id = _dp.get("account_id")
+        _tok_tmp = login(_dp["username"], _dp["mot_de_passe_provisoire"]) if _s_dp == 201 else None
+        if _tok_tmp:
+            _s_ch, _b_ch, _ = call("POST", "/auth/change-password", {
+                "old_password": _dp["mot_de_passe_provisoire"], "new_password": TEST_PW,
+            }, _tok_tmp)
+            _tok_dem = json.loads(_b_ch).get("access_token") if _s_ch == 200 else None
+        else:
+            _tok_dem = None
+        _s_da, _, _ = call("GET", "/accueil", token=_tok_dem) if _tok_dem else (0, b"", {})
+        _s_dc, _, _ = call("GET", "/accueil/compteurs", token=_tok_dem) if _tok_dem else (0, b"", {})
+        show("demandeur: GET /accueil et /accueil/compteurs -> 403",
+             _s_da == 403 and _s_dc == 403, f"HTTP {_s_da}/{_s_dc}")
+finally:
+    if _dem_acc_id is not None:
+        call("PUT", f"/auth/accounts/{_dem_acc_id}", {"actif": False}, adm)
+    if _dem_uid is not None:
+        call("DELETE", f"/users/{_dem_uid}", token=adm)
 
 print("== 4. Comptes et mots de passe ==")
 s, _, _ = call("POST", "/auth/accounts", {"username": "sec_court", "password": "court", "role": "lecture"}, adm)
@@ -707,6 +758,9 @@ if _v1_raw:
         _s_v1_acc, _, _ = call("GET", "/accueil/compteurs", token=_v1_raw)
         show("jeton /v1 refuse sur GET /accueil/compteurs (session navigateur uniquement) -> 401",
              _s_v1_acc == 401, f"HTTP {_s_v1_acc}")
+        _s_v1_tb, _, _ = call("GET", "/accueil", token=_v1_raw)
+        show("jeton /v1 refuse sur GET /accueil (session navigateur uniquement) -> 401",
+             _s_v1_tb == 401, f"HTTP {_s_v1_tb}")
     finally:
         if _v1_id is not None:
             call("POST", f"/integrations/tokens/{_v1_id}/revoquer", token=adm)

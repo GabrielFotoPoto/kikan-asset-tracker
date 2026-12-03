@@ -270,6 +270,9 @@ routes:
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
 
   # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
+  "GET /accueil":
+    v1: "GET /v1/stats"
+    note: "Tableau de bord agrégé de l'interface web (chiffres clés, compteurs et départs bornés à 50 lignes, minimisés par rôle) ; en /v1, les agrégats et listes proviennent de GET /v1/stats, GET /v1/users et GET /v1/assets."
   "GET /accueil/compteurs":
     v1: "GET /v1/stats"
     note: "Compteurs légers des badges du menu (besoins à traiter et renouvellements en retard) ; en /v1, besoins_a_traiter vient de GET /v1/stats et totaux.en_retard de GET /v1/renouvellements."

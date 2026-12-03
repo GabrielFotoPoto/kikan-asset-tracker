@@ -23,16 +23,27 @@ tout autre role hors ROLES_ACCUEIL recoit 404.
 from fastapi import APIRouter, Depends
 from sqlmodel import Session
 
-from ..accueil_service import compteurs_accueil
+from ..accueil_service import compteurs_accueil, tableau_de_bord_accueil
 from ..auth import require_roles_or_404
 from ..db import get_session
 from ..models import Account
 from ..scope import Scope, scope_dep
 
-# Roles admis sur /accueil/compteurs (minimisation par cle : informatique -> besoins+retard, lecture -> besoins, rh -> {}).
+# Roles admis sur /accueil et /accueil/compteurs (minimisation par cle selon le role).
 ROLES_ACCUEIL = ("informatique", "rh", "lecture")
 
 router = APIRouter(prefix="/accueil", tags=["accueil"])
+
+
+@router.get("")
+def lire_accueil(
+    account: Account = Depends(require_roles_or_404(*ROLES_ACCUEIL)),
+    session: Session = Depends(get_session),
+    scope: Scope = Depends(scope_dep),
+):
+    """Tableau de bord agrege (audit UX E9, lot 1) : comptages SQL et departs bornes a 50 lignes, minimises par role."""
+    role = getattr(account.role, "value", account.role)
+    return tableau_de_bord_accueil(session, scope, role)
 
 
 @router.get("/compteurs")

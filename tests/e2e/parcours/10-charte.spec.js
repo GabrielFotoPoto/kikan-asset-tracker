@@ -154,9 +154,17 @@ test("tableau de bord : cartes d'attention et de chiffres clés, libellés du me
   const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Charte${PASSAGE}`, matricule: `CHARTE-${PASSAGE}`,
     email: `charte.${PASSAGE.toLowerCase()}@exemple.test` });
   await apiPost(page.request, `/lifecycle/depart/${fiche.id}`, { date_sortie: "2099-12-31" });
+  const appels = [];
+  page.on("request", (req) => {
+    const p = new URL(req.url()).pathname;
+    if (p === "/api/accueil" || p === "/api/users" || p === "/api/assets") appels.push(p);
+  });
   await page.goto("/");
   await expect(page.getByRole("list", { name: "À traiter" }).getByRole("link").first()).toBeVisible();
   await expect(page.getByRole("list", { name: "Chiffres clés" }).getByRole("link").first()).toBeVisible();
+  expect(appels).toContain("/api/accueil");
+  expect(appels).not.toContain("/api/users");
+  expect(appels).not.toContain("/api/assets");
   const libelleRenouvellements = page.locator('.k-laterale nav a[href="/renouvellements"] .k-libelle-menu');
   await expect(libelleRenouvellements).toBeVisible();
   const deborde = await libelleRenouvellements.evaluate((el) => el.scrollWidth > el.clientWidth);
@@ -198,6 +206,7 @@ test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à hal
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.locator(".k-carte-attention").first()).toBeVisible();
   const depasse = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(depasse, "défilement horizontal de la page").toBe(false);
   // Ordre de lecture : le libellé vient avant le nombre dans le DOM (le nombre est placé en premier par CSS seulement).
@@ -206,4 +215,69 @@ test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à hal
     return Boolean(l.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(ordre).toBe(true);
+});
+
+test("tableau de bord : états chargement puis indisponible explicites (aucun faux zéro)", async ({ page }) => {
+  let debloquer;
+  const attente = new Promise((r) => { debloquer = r; });
+  await page.route("**/api/accueil", async (route) => {
+    await attente;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Service temporairement indisponible" }),
+    });
+  });
+  await page.goto("/");
+  const statutChargement = page.getByRole("status").filter({ hasText: "Chargement du tableau de bord..." });
+  await expect(statutChargement).toBeVisible();
+  await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
+  await expect(page.getByText("Aucun départ en cours.")).toHaveCount(0);
+
+  debloquer();
+  const statutIndispo = page.getByRole("status").filter({ hasText: "Les données du tableau de bord sont temporairement indisponibles." });
+  await expect(statutIndispo).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
+  await page.unroute("**/api/accueil");
+});
+
+test("tableau de bord : note de troncature annoncée (role=status), ordre précisé et reliée au tableau (aria-describedby)", async ({ page }) => {
+  const enDepartMock = Array.from({ length: 50 }, (_, i) => ({
+    id: i + 1, nom: `Martin${i}`, prenom: "Alice", matricule: `M${i + 1}`, statut: "en_depart", date_sortie: "2026-12-20",
+  }));
+  const sortisMock = Array.from({ length: 50 }, (_, i) => ({
+    id: 100 + i, nom: `Durand${i}`, prenom: "Luc", matricule: `S${i + 1}`, statut: "sorti", date_sortie: "2026-11-28",
+  }));
+  await page.route("**/api/accueil", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        utilisateurs: { total: 120, en_depart: 73 },
+        actifs: { total: 200, affecte: 150, stock: 30 },
+        compteurs: { besoins: 2, anomalies: 1, retard: 0 },
+        departs: {
+          limite: 50,
+          en_depart: enDepartMock,
+          en_depart_total: 73,
+          sortis_recents: sortisMock,
+          sortis_recents_total: 61,
+        },
+      }),
+    });
+  });
+  await page.goto("/");
+  const note = page.locator("#note-troncature-departs");
+  await expect(note).toBeVisible();
+  await expect(note).toContainText("50 premiers (du plus proche au plus lointain) sur 73");
+  await expect(page.getByRole("status").filter({ has: note })).toHaveAttribute("aria-live", "polite");
+  const tableDeparts = page.getByRole("table", { name: /Salariés en départ/ });
+  await expect(tableDeparts).toHaveAttribute("aria-describedby", "note-troncature-departs");
+
+  await page.getByRole("button", { name: "Sortis récents (61)" }).click();
+  await expect(note).toContainText("50 premiers (du plus récent au plus ancien) sur 61");
+  const tableSortis = page.getByRole("table", { name: /Salariés sortis/ });
+  await expect(tableSortis).toHaveAttribute("aria-describedby", "note-troncature-departs");
+  await page.unroute("**/api/accueil");
 });

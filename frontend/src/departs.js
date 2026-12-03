@@ -18,73 +18,82 @@
  */
 
 export const JOURS_SORTIS_RECENTS = 90;
-const MS_PAR_JOUR = 86400000;
+export const LIMITE_DEPARTS_ACCUEIL = 50;
 
-const cmpNom = (a, b) =>
-  String(a.nom || "").localeCompare(String(b.nom || ""), "fr")
-  || String(a.prenom || "").localeCompare(String(b.prenom || ""), "fr");
+const entier = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
 
-function dateUtcMs(val) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(val || "").trim());
-  if (!m) return null;
-  const [, an, mois, jour] = m.map(Number);
-  const ms = Date.UTC(an, mois - 1, jour);
-  const v = new Date(ms);
-  if (v.getUTCFullYear() !== an || v.getUTCMonth() !== mois - 1 || v.getUTCDate() !== jour) return null;
-  return ms;
+/**
+ * Pourcentage (0..100) d'un anneau de ratio du tableau de bord, calcule dans le navigateur a partir des nombres agreges.
+ * Renvoie null quand le total est nul (aucun anneau affiche).
+ */
+export function pourcentageAnneau(part, total) {
+  const den = entier(total);
+  if (den <= 0) return null;
+  const num = entier(part);
+  return Math.min(100, Math.max(0, (num * 100) / den));
 }
 
 /**
- * Indique si un salarie au statut "sorti" a une date de sortie connue et vieille d'au plus `jours` jours (90 par defaut).
+ * Etat explicite du tableau de bord : "pret", "indisponible" ou "chargement".
+ * Evite d'afficher des zeros ou "Aucun depart" tant que la reponse serveur n'est pas disponible.
  */
-export function estSortiRecent(u, { jours = JOURS_SORTIS_RECENTS, aujourdhui = new Date() } = {}) {
-  if (!u || u.statut !== "sorti") return false;
-  const sortieMs = dateUtcMs(u.date_sortie);
-  if (sortieMs === null) return false;
-  const refMs = Date.UTC(aujourdhui.getUTCFullYear(), aujourdhui.getUTCMonth(), aujourdhui.getUTCDate());
-  return (refMs - sortieMs) / MS_PAR_JOUR <= jours;
+export function etatAccueil(donnees, erreur) {
+  if (donnees && typeof donnees === "object") return "pret";
+  if (erreur) return "indisponible";
+  return "chargement";
 }
 
 /**
- * Filtre et trie les "Departs a suivre" du tableau de bord :
- * - par defaut (statut = "en_depart") : salaries en_depart uniquement, par date_sortie croissante (sans date en fin) ;
- * - statut = "sorti" : salaries sorti avec date_sortie d'au plus joursRecents jours (90), par date_sortie decroissante ;
- * - statut = "tous" : en_depart d'abord, puis sortis recents.
- * parDate faux (role lecture, qui ne recoit pas la date de sortie) : tri par nom puis prenom.
+ * Normalise la reponse de GET /accueil pour le tableau de bord, sans jamais inventer les cles omises par le serveur
+ * (notamment sortis_recents et sortis_recents_total absents pour le role lecture). Renvoie null tant que donnees est absent.
  */
-export function trierDeparts(users, {
-  parDate = true, statut = "en_depart", joursRecents = JOURS_SORTIS_RECENTS, aujourdhui = new Date(),
-} = {}) {
-  const garde = (u) => {
-    if (statut === "en_depart") return u.statut === "en_depart";
-    if (statut === "sorti") return estSortiRecent(u, { jours: joursRecents, aujourdhui });
-    if (statut === "tous") return u.statut === "en_depart" || estSortiRecent(u, { jours: joursRecents, aujourdhui });
-    return false;
-  };
-  return (users || [])
-    .filter(garde)
-    .sort((a, b) => {
-      if (a.statut !== b.statut) return a.statut === "en_depart" ? -1 : 1;
-      if (!parDate) return cmpNom(a, b);
-      const da = a.date_sortie || "";
-      const db = b.date_sortie || "";
-      if (da !== db) {
-        if (!da) return 1;
-        if (!db) return -1;
-        return a.statut === "en_depart" ? da.localeCompare(db) : db.localeCompare(da);
-      }
-      return cmpNom(a, b);
-    });
-}
-
-/**
- * Separe les departs du tableau de bord en deux listes : enDepart et sortisRecents (fenetre de 90 jours).
- * Pour le role lecture (parDate = false, sans date de sortie), sortisRecents reste vide.
- */
-export function separerDeparts(users, { parDate = true, joursRecents = JOURS_SORTIS_RECENTS, aujourdhui = new Date() } = {}) {
+export function normaliserAccueil(donnees, { avecDate = true } = {}) {
+  if (!donnees || typeof donnees !== "object") return null;
+  const u = donnees.utilisateurs || {};
+  const a = donnees.actifs || {};
+  const c = donnees.compteurs || {};
+  const d = donnees.departs || {};
+  const enDepart = Array.isArray(d.en_depart) ? d.en_depart : [];
+  const enDepartTotal = typeof d.en_depart_total === "number" ? entier(d.en_depart_total) : enDepart.length;
+  const sortisRecents = avecDate && Array.isArray(d.sortis_recents) ? d.sortis_recents : [];
+  const sortisRecentsTotal = avecDate
+    ? (typeof d.sortis_recents_total === "number" ? entier(d.sortis_recents_total) : sortisRecents.length)
+    : 0;
   return {
-    enDepart: trierDeparts(users, { parDate, statut: "en_depart" }),
-    sortisRecents: parDate ? trierDeparts(users, { parDate: true, statut: "sorti", joursRecents, aujourdhui }) : [],
+    utilisateurs: {
+      total: entier(u.total),
+      enDepart: entier(u.en_depart),
+    },
+    actifs: {
+      total: entier(a.total),
+      affecte: entier(a.affecte),
+      stock: entier(a.stock),
+    },
+    compteurs: {
+      besoins: typeof c.besoins === "number" && Number.isFinite(c.besoins) ? c.besoins : undefined,
+      anomalies: typeof c.anomalies === "number" && Number.isFinite(c.anomalies) ? c.anomalies : undefined,
+      retard: typeof c.retard === "number" && Number.isFinite(c.retard) ? c.retard : undefined,
+    },
+    departs: {
+      limite: typeof d.limite === "number" && d.limite > 0 ? Math.trunc(d.limite) : LIMITE_DEPARTS_ACCUEIL,
+      enDepart,
+      enDepartTotal,
+      sortisRecents,
+      sortisRecentsTotal,
+    },
   };
+}
+
+/**
+ * Mention courte quand une liste de departs du tableau de bord est tronquee a la limite serveur (50 lignes).
+ * Preciser l'ordre (ex. "du plus proche au plus lointain") leve toute ambiguite sur "premiers".
+ * Renvoie null si toutes les lignes sont affichees (aucun changement de rendu).
+ */
+export function texteTroncatureDeparts(affiches, total, { ordre = "" } = {}) {
+  const nbAffiches = entier(affiches);
+  const nbTotal = entier(total);
+  if (nbTotal <= nbAffiches) return null;
+  const precOrdre = ordre ? ` (${ordre})` : "";
+  return `Affichage des ${nbAffiches} premiers${precOrdre} sur ${nbTotal} - utilisez « Voir toutes les sorties » pour la liste complète.`;
 }
 

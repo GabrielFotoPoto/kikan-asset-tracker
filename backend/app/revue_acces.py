@@ -37,6 +37,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+from sqlalchemy import and_, or_
 from sqlmodel import Session, func, select
 
 from . import appsettings, depot_verrou, revue_periode
@@ -79,6 +80,32 @@ def _acces_actifs(session: Session, scope: Scope):
             .join(Application, Application.id == UserApplication.application_id)
             .where(UserApplication.acces == True))  # noqa: E712
     return scope.where(stmt, User.entite_id)
+
+
+def _condition_anomalie(today: date):
+    """Condition SQL equivalente a `_anomalie(u, a, today) is not None`."""
+    return or_(
+        User.statut == EmployeeStatus.sorti,
+        and_(
+            User.statut == EmployeeStatus.en_depart,
+            User.date_sortie.is_not(None),
+            User.date_sortie < today,
+        ),
+        Application.actif == False,  # noqa: E712
+    )
+
+
+def compter_anomalies(session: Session, scope: Scope, today: date | None = None) -> int:
+    """Nombre d'acces actifs en anomalie dans la portee, calcule par simple COUNT(*) SQL."""
+    jour = today or jour_local()
+    stmt = (
+        select(func.count())
+        .select_from(UserApplication)
+        .join(User, User.id == UserApplication.user_id)
+        .join(Application, Application.id == UserApplication.application_id)
+        .where(UserApplication.acces == True, _condition_anomalie(jour))  # noqa: E712
+    )
+    return int(session.exec(scope.where(stmt, User.entite_id)).one())
 
 
 def anomalies(session: Session, scope: Scope, today: date | None = None) -> list[dict]:

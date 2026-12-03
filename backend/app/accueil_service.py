@@ -16,18 +16,24 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Agregats SQL legers pour l'accueil et les badges du menu (audit UX E9)."""
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .accents import sql_replier
 from .docname import jour_local
 from .echeance_regles import A_RENOUVELER
-from .models import Asset, AssetStatus, Besoin, Role, User
+from .lecture_minimisee import voit_service_et_dates
+from .models import Asset, AssetStatus, Besoin, EmployeeStatus, Role, User
+from .revue_acces import compter_anomalies
 from .scope import Scope
+from .vue_salarie import salarie_depart_accueil
 
 BESOINS_A_TRAITER = ("demande", "en_preparation")
 STATUTS_A_RENOUVELER = tuple(AssetStatus(s) for s in A_RENOUVELER)
+LIMITE_DEPARTS_ACCUEIL = 50
+JOURS_SORTIS_RECENTS = 90
 
 
 def compter_besoins(session: Session, scope: Scope) -> int:
@@ -72,3 +78,120 @@ def compteurs_accueil(session: Session, scope: Scope, role: str, *, aujourd_hui:
     if role == Role.informatique.value:
         resultat["retard"] = compter_retard(session, scope, aujourd_hui)
     return resultat
+
+
+def compter_utilisateurs(session: Session, scope: Scope) -> dict[str, int]:
+    """Agrege les salaries de la portee (tous statuts pour `total`, et `en_depart`) par un seul GROUP BY SQL."""
+    lignes = session.exec(
+        scope.users(select(User.statut, func.count()).group_by(User.statut))
+    ).all()
+    par_statut = {getattr(statut, "value", statut): int(nb) for statut, nb in lignes}
+    return {
+        "total": sum(par_statut.values()),
+        "en_depart": par_statut.get(EmployeeStatus.en_depart.value, 0),
+    }
+
+
+def compter_actifs(session: Session, scope: Scope) -> dict[str, int]:
+    """Agrege le parc de la portee (`total`, `affecte`, `stock`) par un seul GROUP BY SQL."""
+    lignes = session.exec(
+        scope.where(select(Asset.statut, func.count()).group_by(Asset.statut), Asset.entite_id)
+    ).all()
+    par_statut = {getattr(statut, "value", statut): int(nb) for statut, nb in lignes}
+    return {
+        "total": sum(par_statut.values()),
+        "affecte": par_statut.get(AssetStatus.affecte.value, 0),
+        "stock": par_statut.get(AssetStatus.stock.value, 0),
+    }
+
+
+def lister_departs_accueil(
+    session: Session,
+    scope: Scope,
+    role: str,
+    *,
+    total_en_depart: int,
+    aujourd_hui: date | None = None,
+    limite: int = LIMITE_DEPARTS_ACCUEIL,
+) -> dict:
+    """Listes filtrees, triees et bornees des departs du tableau de bord, projetees via vue_salarie.py.
+
+    - `en_depart` : trie par `date_sortie` croissante (sans date en fin) puis nom/prenom pour `informatique` et `rh` ;
+      strictement par nom/prenom pour `lecture` (sans jamais trier ni renvoyer `date_sortie`).
+    - `sortis_recents` (90 derniers jours, `date_sortie` decroissante) : calcule et renvoye uniquement pour
+      `informatique` et `rh` ; cles `sortis_recents` et `sortis_recents_total` absentes pour `lecture`.
+    """
+    avec_date = voit_service_et_dates(role)
+    # Repli des accents via accents.sql_replier : tri francais independant de la collation PostgreSQL du conteneur
+    # (les diacritiques sont ramenes a leur lettre de base puis departages par prenom/id, sans dependance ICU locale).
+    ordre_nom = (sql_replier(User.nom).asc(), sql_replier(User.prenom).asc(), User.id.asc())
+    stmt_en_depart = scope.users(select(User).where(User.statut == EmployeeStatus.en_depart))
+    if avec_date:
+        stmt_en_depart = stmt_en_depart.order_by(User.date_sortie.asc().nulls_last(), *ordre_nom)
+    else:
+        stmt_en_depart = stmt_en_depart.order_by(*ordre_nom)
+    rows_en_depart = session.exec(stmt_en_depart.limit(limite)).all()
+
+    resultat: dict = {
+        "limite": limite,
+        "en_depart": [salarie_depart_accueil(u, role) for u in rows_en_depart],
+        "en_depart_total": total_en_depart,
+    }
+    if not avec_date:
+        return resultat
+
+    jour = aujourd_hui or jour_local()
+    seuil = jour - timedelta(days=JOURS_SORTIS_RECENTS)
+    # Parite volontaire avec l'ancien filtre navigateur : pas de borne haute sur date_sortie (un salarie deja passe
+    # en statut 'sorti' avec une date_sortie future reste visible dans la liste).
+    filtre_sortis = (
+        User.statut == EmployeeStatus.sorti,
+        User.date_sortie.is_not(None),
+        User.date_sortie >= seuil,
+    )
+    rows_sortis = session.exec(
+        scope.users(select(User).where(*filtre_sortis))
+        .order_by(User.date_sortie.desc(), *ordre_nom)
+        .limit(limite)
+    ).all()
+    if len(rows_sortis) < limite:
+        total_sortis = len(rows_sortis)
+    else:
+        total_sortis = int(session.exec(
+            scope.users(select(func.count()).select_from(User).where(*filtre_sortis))
+        ).one())
+    resultat["sortis_recents"] = [salarie_depart_accueil(u, role) for u in rows_sortis]
+    resultat["sortis_recents_total"] = total_sortis
+    return resultat
+
+
+def tableau_de_bord_accueil(
+    session: Session,
+    scope: Scope,
+    role: str,
+    *,
+    aujourd_hui: date | None = None,
+    limite: int = LIMITE_DEPARTS_ACCUEIL,
+) -> dict:
+    """Donnees agregees du tableau de bord (audit UX E9, lot 1) : chiffres cles, compteurs et departs bornes."""
+    jour = aujourd_hui or jour_local()
+    utilisateurs = compter_utilisateurs(session, scope)
+    actifs = compter_actifs(session, scope)
+    compteurs = {
+        **compteurs_accueil(session, scope, role, aujourd_hui=jour),
+        "anomalies": compter_anomalies(session, scope, today=jour),
+    }
+    departs = lister_departs_accueil(
+        session,
+        scope,
+        role,
+        total_en_depart=utilisateurs["en_depart"],
+        aujourd_hui=jour,
+        limite=limite,
+    )
+    return {
+        "utilisateurs": utilisateurs,
+        "actifs": actifs,
+        "compteurs": compteurs,
+        "departs": departs,
+    }

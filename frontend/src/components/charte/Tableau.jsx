@@ -32,10 +32,11 @@ const COMMANDE = "input, button, a, select, textarea, label";
 // - tri { tri, sens, onTri } : en-tetes triables (bouton et aria-sort) pour les colonnes triable ;
 // - selection { choisis (Set d'ids), basculer(ligne), cocherTout(valeur), libelle(ligne) } : colonne de cases a cocher ;
 // - ligneActive : id de la ligne ouverte dans un panneau (mise en relief et aria-current) ; idLigne(ligne) : id du <tr> ;
+// - decritPar : id (ou liste d'ids) transmis a aria-describedby sur la <table> (ex. note de troncature) ;
 // - empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant chaque valeur), sans defilement lateral.
 export default function Tableau({
   legende, colonnes, lignes, cleLigne = (l) => l.id, onOuvrir, onModifier, onActualiser, vide = "Aucune ligne.",
-  tri, selection, ligneActive, idLigne, empilable = false, legendeMasquee = false,
+  tri, selection, ligneActive, idLigne, decritPar, empilable = false, legendeMasquee = false,
 }) {
   const navigable = typeof onOuvrir === "function";
   const [rang, setRang] = useState(0);
@@ -70,7 +71,7 @@ export default function Tableau({
   const classes = ["k-tableau", empilable && "k-empilable"].filter(Boolean).join(" ");
   return (
     <div className="k-defile" {...(navigable || !legende ? {} : { tabIndex: 0, role: "region", "aria-label": legende })}>
-      <table className={classes}>
+      <table className={classes} aria-describedby={decritPar || undefined}>
         <caption className={legende && !legendeMasquee ? undefined : "visually-hidden"}>{legende}</caption>
         <thead>
           <tr>

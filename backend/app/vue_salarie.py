@@ -30,12 +30,15 @@ Un champ retire est ABSENT de la reponse (ni vide ni null). Point de passage uni
 from datetime import datetime
 from typing import Optional
 
-from .models import Account, Role, User, UserBase
+from .models import Account, EmployeeStatus, Role, User, UserBase
 
 CHAMPS_LISTE = ("id", "matricule", "nom", "prenom", "entite_id", "service", "code_poste", "statut", "date_arrivee",
                 "date_sortie")
 # Role lecture : de quoi reconnaitre un salarie et son statut, sans son service, son poste ni ses dates (arrivee, sortie).
 CHAMPS_LECTURE = ("id", "matricule", "nom", "prenom", "entite_id", "statut")
+# Listes "Departs a suivre" de GET /accueil : champs affiches par le tableau de bord et son panneau de detail uniquement.
+CHAMPS_ACCUEIL_LECTURE = ("id", "nom", "prenom", "matricule", "statut")
+CHAMPS_ACCUEIL_DETAIL = (*CHAMPS_ACCUEIL_LECTURE, "date_sortie")
 # Tuples : `in` compare par egalite, le role peut arriver en str ou en Role.
 ROLES_LISTE_COMPLETE = (Role.informatique,)
 ROLES_LISTE_DETAILLEE = (Role.rh,)
@@ -89,3 +92,18 @@ def salaries_listes(users: list[User], account: Account) -> list[UserLu]:
 
 def salarie_lu(user: User, account: Account) -> UserLu:
     return _complete(user) if account.role in ROLES_FICHE_COMPLETE else _minimale(user)
+
+
+def salarie_depart_accueil(user: User, role) -> dict:
+    """Projection minimale d'un salarie pour les listes "Departs a suivre" de GET /accueil.
+
+    Refus par defaut : tout role autre qu'informatique et rh recoit CHAMPS_ACCUEIL_LECTURE (sans date_sortie).
+    """
+    cles = CHAMPS_ACCUEIL_DETAIL if role in ROLES_FICHE_COMPLETE else CHAMPS_ACCUEIL_LECTURE
+    champs = user.model_dump()
+    out = {k: champs[k] for k in cles}
+    if "date_sortie" in out and out["date_sortie"] is not None:
+        out["date_sortie"] = out["date_sortie"].isoformat()
+    if isinstance(out.get("statut"), EmployeeStatus):
+        out["statut"] = out["statut"].value
+    return out
