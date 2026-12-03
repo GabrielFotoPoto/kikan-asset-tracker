@@ -415,3 +415,166 @@ def test_logout_erreur_de_base_persistante_503_avec_cookie_efface(auth_mod, monk
     cookies = [v.decode().lower() for k, v in retour.raw_headers if k.lower() == b"set-cookie"]
     assert len(cookies) == 1 and "max-age=0" in cookies[0] and "httponly" in cookies[0]
     assert b"lock timeout" not in retour.body
+
+
+def test_purger_jetons_revoques_bornee_idempotente_et_conserve_actifs(auth_mod):
+    """Issue #376 : purger_jetons_revoques supprime par lots bornes (plus anciens d'abord), preserve actifs et limite exacte."""
+    auth, _, _ = auth_mod
+    moteur = _creer_base_memoire()
+    now = datetime.datetime(2026, 12, 3, 12, 0, 0)
+    with Session(moteur) as s:
+        for i in range(12):
+            s.add(RevokedToken(jti=f"zz-per-{i:02d}", expire_le=now - datetime.timedelta(minutes=100 - i)))
+        s.add(RevokedToken(jti="zz-per-limite", expire_le=now))
+        s.add(RevokedToken(jti="zz-per-actif", expire_le=now + datetime.timedelta(hours=1)))
+        s.commit()
+
+    with Session(moteur) as s:
+        assert auth.purger_jetons_revoques(s, now=now, lot_purge=5) == 5
+    with Session(moteur) as s:
+        restants = sorted(r.jti for r in s.exec(select(RevokedToken)).all())
+        assert restants == [f"zz-per-{i:02d}" for i in range(5, 12)] + ["zz-per-actif", "zz-per-limite"]
+
+    with Session(moteur) as s:
+        assert auth.purger_jetons_revoques(s, now=now, lot_purge=5) == 5
+    with Session(moteur) as s:
+        assert auth.purger_jetons_revoques(s, now=now, lot_purge=5) == 2
+    with Session(moteur) as s:
+        assert auth.purger_jetons_revoques(s, now=now, lot_purge=5) == 0
+        restants = sorted(r.jti for r in s.exec(select(RevokedToken)).all())
+        assert restants == ["zz-per-actif", "zz-per-limite"]
+
+
+def test_purger_jetons_revoques_sql_postgresql_feuille_sans_verrou_amont(auth_mod):
+    """Issue #376 : meme requete SQL bornee FOR UPDATE SKIP LOCKED que revoquer_jeton, sur la seule table feuille."""
+    auth, _, _ = auth_mod
+    journal = []
+
+    class _Res:
+        rowcount = 3
+
+    class _SessionEspion:
+        def exec(self, stmt):
+            journal.append(_sql_pg(stmt))
+            return _Res()
+
+        def commit(self):
+            journal.append("COMMIT")
+
+    nb = auth.purger_jetons_revoques(_SessionEspion(), now=datetime.datetime(2026, 12, 3, 12, 0, 0))
+    assert nb == 3
+    assert len(journal) == 2
+    sql_del, fin = journal
+    assert fin == "COMMIT"
+    assert "DELETE FROM revoked_tokens" in sql_del
+    assert "ORDER BY revoked_tokens.expire_le, revoked_tokens.jti" in sql_del
+    assert f"LIMIT {auth.PURGE_REVOKED_LOT}" in sql_del
+    assert "FOR UPDATE SKIP LOCKED" in sql_del
+    assert "pg_advisory" not in sql_del
+    assert "accounts" not in sql_del and "confirmations" not in sql_del
+
+
+def test_purger_jetons_revoques_concurrence_sans_avertissement(auth_mod, tmp_path):
+    """Issue #376 : deux purges periodiques simultanees (ou croisees avec une deconnexion) n'emettent aucun SAWarning."""
+    auth, _, _ = auth_mod
+    moteur = _creer_base_fichier(tmp_path)
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    exp_jtis = [f"zz-per-conc-{i}" for i in range(4)]
+    with Session(moteur) as s:
+        for i, ej in enumerate(exp_jtis):
+            s.add(RevokedToken(jti=ej, expire_le=now - datetime.timedelta(minutes=20 + i)))
+        s.add(RevokedToken(jti="zz-per-conc-actif", expire_le=now + datetime.timedelta(hours=2)))
+        s.commit()
+
+    croise = {"fait": False}
+
+    def espion(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if "delete from revoked_tokens" in statement.lower() and not croise["fait"]:
+            croise["fait"] = True
+            with Session(moteur) as s_autre:
+                auth.purger_jetons_revoques(s_autre, now=now)
+
+    event.listen(moteur, "before_cursor_execute", espion)
+    try:
+        with warnings.catch_warnings(record=True) as avertissements:
+            warnings.simplefilter("always", SAWarning)
+            with Session(moteur) as s:
+                auth.purger_jetons_revoques(s, now=now)
+    finally:
+        event.remove(moteur, "before_cursor_execute", espion)
+
+    sa_warnings = [str(w.message) for w in avertissements if issubclass(w.category, SAWarning)]
+    assert sa_warnings == []
+    with Session(moteur) as s:
+        restants = {r.jti for r in s.exec(select(RevokedToken)).all()}
+    assert restants == {"zz-per-conc-actif"}
+
+
+def test_reminders_tick_purge_jetons_revoques_et_isole_echec(auth_mod, monkeypatch):
+    """Issue #376 : reminders.tick purge revoked_tokens (meme mails inactifs), ignore en manual=True et isole une erreur."""
+    from contextlib import contextmanager
+    from app import mailer, postes_demandes, purge, reminders, tickets as tickets_svc
+
+    auth, confirmations, _ = auth_mod
+    moteur = _creer_base_memoire()
+    now = datetime.datetime(2026, 12, 3, 12, 0, 0)
+    with Session(moteur) as s:
+        s.add(RevokedToken(jti="zz-tick-exp-1", expire_le=now - datetime.timedelta(minutes=5)))
+        s.add(RevokedToken(jti="zz-tick-actif-1", expire_le=now + datetime.timedelta(hours=1)))
+        s.commit()
+
+    verrou_libre = {"ok": True}
+
+    @contextmanager
+    def _faux_single_runner():
+        yield verrou_libre["ok"]
+
+    etapes = []
+    monkeypatch.setattr(reminders, "engine", moteur)
+    monkeypatch.setattr(reminders, "single_runner", _faux_single_runner)
+    monkeypatch.setattr(auth, "purger_tentatives_connexion", lambda _now: 0)
+    monkeypatch.setattr(confirmations, "purger", lambda _s: etapes.append("confirmations"))
+    monkeypatch.setattr(tickets_svc, "cloturer_tickets_resolus_echus", lambda _s: 0)
+    monkeypatch.setattr(postes_demandes, "purger", lambda _s: 0)
+    monkeypatch.setattr(purge, "purger_chartes_orphelines", lambda _s: 0)
+    monkeypatch.setattr(mailer, "load_config", lambda _s: SimpleNamespace(actif=False, pret=False))
+
+    # 1. Verrou detenu par une autre instance : rien n'est touche.
+    verrou_libre["ok"] = False
+    assert reminders.tick(now) is None
+    with Session(moteur) as s:
+        assert s.get(RevokedToken, "zz-tick-exp-1") is not None
+
+    # 2. Execution manuelle : ne declenche pas la purge periodique.
+    verrou_libre["ok"] = True
+    reminders.tick(now, manual=True)
+    with Session(moteur) as s:
+        assert s.get(RevokedToken, "zz-tick-exp-1") is not None
+
+    # 3. Cycle normal (meme sans SMTP actif) : les expires sont purges, les actifs conserves.
+    reminders.tick(now)
+    with Session(moteur) as s:
+        assert s.get(RevokedToken, "zz-tick-exp-1") is None
+        assert s.get(RevokedToken, "zz-tick-actif-1") is not None
+    assert etapes == ["confirmations"]
+
+    # 4. Echec isole : l'exception est journalisee sans detail sensible ni jti et n'interrompt pas le cycle.
+    erreurs_journal = []
+    monkeypatch.setattr(
+        reminders.journal_securise,
+        "erreur",
+        lambda _log, msg, *args, exc: erreurs_journal.append((msg % args, type(exc).__name__)),
+    )
+
+    def _en_echec(_s, _now=None):
+        raise RuntimeError("secret-ne-doit-pas-fuiter jti=zz-sensible")
+
+    monkeypatch.setattr(auth, "purger_jetons_revoques", _en_echec)
+    etapes.clear()
+    reminders.tick(now)
+    assert etapes == ["confirmations"]
+    assert len(erreurs_journal) == 1
+    assert "RuntimeError" in erreurs_journal[0][0]
+    assert "zz-sensible" not in erreurs_journal[0][0]
+    assert "secret-ne-doit-pas-fuiter" not in erreurs_journal[0][0]
+
