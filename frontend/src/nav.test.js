@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SECTIONS, titreDocument, titreEcran } from "./nav.js";
+import { SECTIONS, routeVisible, titreDocument, titreEcran } from "./nav.js";
 
 test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/"), "Tableau de bord - Kikan");
@@ -49,4 +49,12 @@ test("ecrans d'authentification et mot de passe provisoire : titres distincts", 
   assert.equal(titreEcran("/sso", null), "Connexion Microsoft 365 - Kikan");
   assert.equal(titreEcran("/", { username: "a", role: "informatique", mustChange: true }), "Changement de mot de passe - Kikan");
   assert.equal(titreEcran("/materiel", { username: "a", role: "informatique", mustChange: false }), "Matériel - Kikan");
+});
+
+test("routes réservées à l'informatique, y compris les fiches hors menu", () => {
+  for (const chemin of ["/tickets", "/tickets/:id", "/renouveler", "/renouvellements", "/rgpd", "/import", "/parametres", "/comptes", "/stockage", "/sauvegarde", "/journal"]) {
+    assert.equal(routeVisible(chemin, "informatique"), true, chemin);
+    for (const role of ["rh", "lecture"]) assert.equal(routeVisible(chemin, role), false, chemin);
+  }
+  assert.equal(routeVisible("/rapports", "lecture"), true);
 });

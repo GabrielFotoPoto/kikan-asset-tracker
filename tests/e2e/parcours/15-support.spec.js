@@ -153,6 +153,10 @@ test("Fiche ticket : confirmation d'annulation, prise en charge, note interne, p
 test("Portail : Signaler un problème ouvre la feuille avec le matériel, notes internes jamais montrées", async ({ page, browser }) => {
   const { vue, contexte, asset } = await salarieDuPortail(page, browser);
   try {
+    await vue.goto("/tickets");
+    await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+    await vue.getByRole("link", { name: "Retour à mes tickets" }).click();
+    await expect(vue).toHaveURL(/\/mes-tickets$/);
     await vue.goto("/mon-materiel");
     await expect(vue).toHaveTitle("Mon matériel - Kikan");
     const ligne = vue.getByRole("row").filter({ hasText: asset.identifiant_interne });
@@ -202,7 +206,7 @@ test("Droits : les rôles rh et lecture n'ont ni la page Tickets ni sa fiche", a
       await expect(vue.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Tickets" })).toHaveCount(0);
       for (const chemin of ["/tickets", `/tickets/${t.id}`]) {
         await vue.goto(chemin);
-        await expect(vue).toHaveURL(/\/$/);
+        await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
         await expect(vue.locator("#contenu")).not.toContainText(t.reference);
       }
       const r = await vue.request.get(`/api/tickets/${t.id}`, { headers: ENTETES });

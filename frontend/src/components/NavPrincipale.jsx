@@ -33,11 +33,11 @@ const ecrire = (pref) => {
   try { localStorage.setItem(CLE, JSON.stringify(pref)); } catch { /* navigation privee : le repli n'est pas memorise */ }
 };
 
-export default function NavPrincipale({ role }) {
+export default function NavPrincipale({ role, introuvable }) {
   const { pathname } = useLocation();
   const { valeurs: compteurs } = useCompteurs();
   const [pref, setPref] = useState(lire);
-  const actuelle = sectionDe(pathname)?.section.id;
+  const actuelle = !introuvable && sectionDe(pathname)?.section.id;
 
   const ouverte = (s) => (pref[s.id] !== undefined ? pref[s.id] : !s.replie);
 

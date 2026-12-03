@@ -346,7 +346,23 @@ dialog.confirm h2 { margin: 0; font-size: 19px; }
 .skeleton-bar { display: block; height: 14px; border-radius: 4px; background: var(--skeleton); width: 100%; }
 .skeleton-bar.w80 { width: 80%; }
 .skeleton-bar.w60 { width: 60%; }
-.state-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 22px 16px; border: 1px dashed var(--field); border-radius: 12px; }
+.state-empty, .k-vide { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); padding: var(--sp-6) var(--sp-5); }
+.k-vide-illu { width: 88px; height: 88px; color: var(--link); margin-bottom: var(--sp-1); flex: none; }
+.k-vide-corps { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.k-vide-titre { margin: 0; font-family: var(--affiche); font-size: var(--fs-4); font-weight: 700; line-height: var(--lh-titre); color: var(--ink); overflow-wrap: anywhere; }
+.k-vide-texte { margin: 0; color: var(--ink-2); max-width: 46ch; overflow-wrap: anywhere; }
+.k-vide-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; margin-top: var(--sp-2); max-width: 100%; }
+.k-vide-actions .k-btn { max-width: 100%; white-space: normal; }
+.k-vide.k-vide-petit { flex-direction: row; text-align: left; gap: var(--sp-4); padding: var(--sp-4); background: var(--surface-2); border-radius: var(--r-2); }
+.k-vide.k-vide-petit .k-vide-illu { width: 56px; height: 56px; margin-bottom: 0; }
+.k-vide.k-vide-petit .k-vide-corps { align-items: flex-start; }
+.k-vide.k-vide-petit .k-vide-titre { font-family: var(--police); font-size: var(--fs-3); }
+.k-vide.k-vide-petit .k-vide-texte { font-size: var(--fs-2); }
+.k-vide.k-vide-petit .k-vide-actions { justify-content: flex-start; margin-top: var(--sp-1); }
+@media (max-width: 480px) {
+  .state-empty, .k-vide { padding: var(--sp-5) var(--sp-3); }
+  .k-vide.k-vide-petit { flex-direction: column; align-items: flex-start; }
+}
 .state-error { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--err-line); background: var(--err-bg); border-radius: 10px; color: var(--err-ink); }
 
 /* Tri par colonne : l'en-tete est un bouton discret, la fleche indique le sens (aria-sort porte la meme information). */

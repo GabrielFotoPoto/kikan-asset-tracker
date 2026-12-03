@@ -33,13 +33,14 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, "/app")
 from fastapi import HTTPException  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Account, AssetBase  # noqa: E402
 from app.routers.assignments import (  # noqa: E402
     AncienIn, AssignmentCreate, EchangeRequest, SignRequest, create_assignment, detenteur, echange, sign_assignment,
@@ -152,7 +153,7 @@ M = {k: materiel(k, eid) for k, eid in [("A1", EA), ("A2", EA), ("A3", EA), ("P1
 show("materiel cree", all("id" in a for a in M.values()), M)
 
 print("== Defaut 1 : depart d'un salarie deja sorti ==")
-sortie = str(date.today() + timedelta(days=10))
+sortie = str(jour_local() + timedelta(days=10))
 s, r = call("POST", "/lifecycle/depart/%d" % US["id"], {"date_sortie": sortie})
 show("depart d'un salarie actif accepte (cas nominal)", s == 200 and r["statut"] == "en_depart", (s, r))
 s, r = call("POST", "/lifecycle/depart/%d" % US["id"], {"date_sortie": sortie})

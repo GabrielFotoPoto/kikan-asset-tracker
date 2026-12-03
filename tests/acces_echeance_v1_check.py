@@ -61,8 +61,8 @@ ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 SRC = "zzae"
-ARRIVEE = (date.today() - timedelta(days=60)).isoformat()
-TODAY = date.today()
+ARRIVEE = (jour_local() - timedelta(days=60)).isoformat()
+TODAY = jour_local()
 NOMS = ("FICTIF", "ZZAE zzae")
 fails = 0
 

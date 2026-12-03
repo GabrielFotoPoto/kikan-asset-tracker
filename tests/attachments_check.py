@@ -33,6 +33,7 @@ from PIL import Image
 from sqlmodel import Session, select
 from app import filestore
 from app.db import engine
+from app.docname import jour_local
 from app.models import Attachment, PurgeDocument, Ticket
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -233,7 +234,7 @@ def main():
     # Suppression definitive apres echeance
     with Session(engine) as s:
         for d in s.exec(select(PurgeDocument).where(PurgeDocument.type_doc == "piece_jointe")).all():
-            d.echeance = datetime.now(timezone.utc).date() - timedelta(days=1)
+            d.echeance = jour_local() - timedelta(days=1)
             s.add(d)
         s.commit()
     st_sup, sup_res, _ = call("POST", "/rgpd/quarantaine/supprimer", {}, tok_it)

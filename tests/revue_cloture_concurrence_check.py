@@ -33,7 +33,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 sys.path.insert(0, "/app")
 
@@ -41,6 +41,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import AuditLog, RevueAcces, RevueLigne  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -129,7 +130,7 @@ def nouvelle_revue(app_id):
             r.statut = "cloturee"
             s.add(r)
         s.commit()
-    s, rev = call("POST", "/revues", {"titre": "ZZRC revue", "echeance": str(date.today() + timedelta(days=3)),
+    s, rev = call("POST", "/revues", {"titre": "ZZRC revue", "echeance": str(jour_local() + timedelta(days=3)),
                                       "entite_ids": [], "application_ids": [app_id]})
     if s != 201:
         return None, []

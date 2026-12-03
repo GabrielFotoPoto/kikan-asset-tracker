@@ -46,6 +46,7 @@ from app.besoins_api import ID_EXTERNE_PRIS, INTROUVABLE  # noqa: E402
 from app.besoins_regles import CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_SEULEMENT, SATISFAIT_PAR_REMISE  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Account, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -53,8 +54,8 @@ ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 SRC = "zzbe"
-DEMAIN = (date.today() + timedelta(days=10)).isoformat()
-PLUS_TARD = (date.today() + timedelta(days=20)).isoformat()
+DEMAIN = (jour_local() + timedelta(days=10)).isoformat()
+PLUS_TARD = (jour_local() + timedelta(days=20)).isoformat()
 INEXISTANT = 2_000_000_000
 fails = 0
 

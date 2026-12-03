@@ -234,6 +234,10 @@ try:
         _s_dc, _, _ = call("GET", "/accueil/compteurs", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur: GET /accueil et /accueil/compteurs -> 403",
              _s_da == 403 and _s_dc == 403, f"HTTP {_s_da}/{_s_dc}")
+        _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
+        _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
+        show("demandeur : /users refuse et activite absente du portail",
+             _s_du_list == 403 and _s_dm == 200 and b'"derniere_activite"' not in _b_du_list + _b_dm)
 finally:
     if _dem_acc_id is not None:
         call("PUT", f"/auth/accounts/{_dem_acc_id}", {"actif": False}, adm)
@@ -761,6 +765,12 @@ if _v1_raw:
         _s_v1_tb, _, _ = call("GET", "/accueil", token=_v1_raw)
         show("jeton /v1 refuse sur GET /accueil (session navigateur uniquement) -> 401",
              _s_v1_tb == 401, f"HTTP {_s_v1_tb}")
+        _s_v1_users, _b_v1_users, _ = call("GET", "/v1/users?recherche=ZZTEST-F2", token=_v1_raw)
+        _v1_users = json.loads(_b_v1_users) if _s_v1_users == 200 else []
+        show("activite absente des salaries de /v1, meme avec des acces applicatifs",
+             any(u["id"] == _u_f2_id for u in _v1_users) and b'"derniere_activite"' not in _b_v1_users)
+        _s_v1_interne, _, _ = call("GET", "/users", token=_v1_raw)
+        show("jeton /v1 refuse sur la liste interne /users -> 401", _s_v1_interne == 401)
     finally:
         if _v1_id is not None:
             call("POST", f"/integrations/tokens/{_v1_id}/revoquer", token=adm)

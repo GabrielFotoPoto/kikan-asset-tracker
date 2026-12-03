@@ -97,7 +97,7 @@ test("Droits : les rôles rh et lecture n'ont aucune page d'administration ni la
       await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
       for (const chemin of ["/rgpd", "/import", "/parametres", "/comptes"]) {
         await vue.goto(chemin);
-        await expect(vue, `${chemin} pour ${role}`).toHaveURL(/\/$/);
+        await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
       }
       const r = await vue.request.get("/api/auth/accounts", { headers: ENTETES });
       expect([403, 404], `GET /auth/accounts pour ${role}`).toContain(r.status());

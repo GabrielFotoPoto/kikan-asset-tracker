@@ -168,6 +168,16 @@ for who, tok, expect in [("informatique", IT, {"A", "A1", "B", "N"}), ("RH globa
     s, rows = j("GET", "/users", token=tok)
     mine = {k for k, u in users.items() if u["id"] in ids_of(rows)}
     show("liste salaries - " + who, s == 200 and mine == expect, sorted(mine))
+    if s == 200:
+        lignes_test = {k: row for row in rows for k, u in users.items() if row["id"] == u["id"]}
+        if who == "lecture A":
+            show("derniere activite absente pour lecture", all("derniere_activite" not in row for row in lignes_test.values()))
+        else:
+            show("derniere activite des seules fiches visibles - " + who,
+                 set(lignes_test) == expect and all(
+                     "derniere_activite" in row and (row["derniere_activite"] is not None) == (k in asg)
+                     for k, row in lignes_test.items()
+                 ))
 s, r = j("GET", "/users/%d" % users["B"]["id"], token=RA)
 show("salarie d'une autre filiale -> 404", s == 404, r)
 s, r = j("GET", "/users/%d" % users["N"]["id"], token=RA)
@@ -310,9 +320,12 @@ show("statistiques informatique : tout", r["actifs_total"] >= 3)
 
 print("== Compteurs accueil (GET /accueil/compteurs) ==")
 # Actifs en retard (A, A1, B, N) + un futur en A, et besoins a traiter (A, A1, B, N) + un besoin annule (non compte)
-from datetime import date, timedelta  # noqa: E402
-_hier = (date.today() - timedelta(days=1)).isoformat()
-_demain = (date.today() + timedelta(days=10)).isoformat()
+from datetime import timedelta  # noqa: E402
+if "/app" not in sys.path:
+    sys.path.insert(0, "/app")
+from app.docname import jour_local  # noqa: E402
+_hier = (jour_local() - timedelta(days=1)).isoformat()
+_demain = (jour_local() + timedelta(days=10)).isoformat()
 j("POST", "/parametres/categories-besoin", {"nom": "ZZSC PC"})
 for _k, _eid in (("A", EA), ("A1", EA1), ("B", EB), ("N", None)):
     j("POST", "/assets", {"type": "ZZSC type", "marque": "ZZSC", "modele": "MR-" + _k, "numero_serie": "ZZSC-SNR-" + _k,
