@@ -90,17 +90,24 @@ test("normaliserAccueil : role lecture (avecDate=false) tolere l'absence de sort
   assert.equal(res.departs.sortisRecentsTotal, 0);
 });
 
-test("texteTroncatureDeparts : null si tout est affiche, mention explicite si tronque", () => {
+test("texteTroncatureDeparts : null si tout est affiche, mention explicite avec ordre si tronque", () => {
   assert.equal(texteTroncatureDeparts(0, 0), null);
   assert.equal(texteTroncatureDeparts(12, 12), null);
   assert.equal(texteTroncatureDeparts(50, 50), null);
-  const msg = texteTroncatureDeparts(50, 73);
-  assert.match(msg, /50 premiers sur 73/);
-  assert.match(msg, /Voir toutes les sorties/);
+  const msgSansOrdre = texteTroncatureDeparts(50, 73);
+  assert.match(msgSansOrdre, /50 premiers sur 73/);
+  assert.match(msgSansOrdre, /Voir toutes les sorties/);
+  const msgEnDepart = texteTroncatureDeparts(50, 73, { ordre: "du plus proche au plus lointain" });
+  assert.match(msgEnDepart, /50 premiers \(du plus proche au plus lointain\) sur 73/);
+  const msgSortis = texteTroncatureDeparts(50, 61, { ordre: "du plus récent au plus ancien" });
+  assert.match(msgSortis, /50 premiers \(du plus récent au plus ancien\) sur 61/);
+  const msgLecture = texteTroncatureDeparts(50, 52, { ordre: "par ordre alphabétique" });
+  assert.match(msgLecture, /50 premiers \(par ordre alphabétique\) sur 52/);
 });
 
-test("contrat Dashboard.jsx : appelle GET /accueil, jamais /users ni /assets, et gere chargement/indisponible accessibles", () => {
+test("contrat Dashboard.jsx : appelle GET /accueil, jamais /users ni /assets, gere etats accessibles et note de troncature reliee au tableau", () => {
   const source = readFileSync(new URL("./pages/Dashboard.jsx", import.meta.url), "utf8");
+  const tableauSource = readFileSync(new URL("./components/charte/Tableau.jsx", import.meta.url), "utf8");
   assert.match(source, /api\.get\(["']\/accueil["']\)/);
   assert.doesNotMatch(source, /api\.get\(["']\/users["']\)/);
   assert.doesNotMatch(source, /api\.get\(["']\/assets["']\)/);
@@ -108,5 +115,8 @@ test("contrat Dashboard.jsx : appelle GET /accueil, jamais /users ni /assets, et
   assert.match(source, /etat === "indisponible"/);
   assert.match(source, /role="status"/);
   assert.match(source, /aria-live="polite"/);
+  assert.match(source, /id="note-troncature-departs"/);
+  assert.match(source, /decritPar=\{noteTroncature \? "note-troncature-departs" : undefined\}/);
+  assert.match(tableauSource, /aria-describedby=\{decritPar \|\| undefined\}/);
 });
 

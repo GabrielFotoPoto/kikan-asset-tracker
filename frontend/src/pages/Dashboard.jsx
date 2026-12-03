@@ -109,7 +109,12 @@ export default function Dashboard() {
     const afficheSortis = avecDate && vueDeparts === "sortis";
     const sortants = afficheSortis ? sortisRecents : enDepart;
     const totalCourant = afficheSortis ? sortisRecentsTotal : enDepartTotal;
-    const noteTroncature = texteTroncatureDeparts(sortants.length, totalCourant);
+    const ordreDeparts = !avecDate
+      ? "par ordre alphabétique"
+      : afficheSortis
+        ? "du plus récent au plus ancien"
+        : "du plus proche au plus lointain";
+    const noteTroncature = texteTroncatureDeparts(sortants.length, totalCourant, { ordre: ordreDeparts });
     const pctAffectes = pourcentageAnneau(nbAffectes, nbActifs);
     const pctStock = pourcentageAnneau(nbStock, nbActifs);
     const legendeDeparts = !avecDate
@@ -184,10 +189,12 @@ export default function Dashboard() {
                 <Link className="lien-texte" to="/sorties">Voir toutes les sorties</Link>
               </div>
             </div>
-            <p className="muted">
-              {noteTroncature ? `${noteTroncature} ` : ""}Entrée ou un clic ouvre le détail d'une ligne.
-            </p>
+            <div role="status" aria-live="polite">
+              {noteTroncature && <p id="note-troncature-departs" className="muted">{noteTroncature}</p>}
+            </div>
+            <p className="muted">Entrée ou un clic ouvre le détail d'une ligne.</p>
             <Tableau legende={legendeDeparts} colonnes={colonnesDeparts} lignes={sortants}
+                     decritPar={noteTroncature ? "note-troncature-departs" : undefined}
                      vide={afficheSortis ? "Aucun salarié sorti au cours des 90 derniers jours." : "Aucun départ en cours."}
                      onOuvrir={setDetail} />
           </section>

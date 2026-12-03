@@ -122,6 +122,8 @@ def lister_departs_accueil(
       `informatique` et `rh` ; cles `sortis_recents` et `sortis_recents_total` absentes pour `lecture`.
     """
     avec_date = voit_service_et_dates(role)
+    # Repli des accents via accents.sql_replier : tri francais independant de la collation PostgreSQL du conteneur
+    # (les diacritiques sont ramenes a leur lettre de base puis departages par prenom/id, sans dependance ICU locale).
     ordre_nom = (sql_replier(User.nom).asc(), sql_replier(User.prenom).asc(), User.id.asc())
     stmt_en_depart = scope.users(select(User).where(User.statut == EmployeeStatus.en_depart))
     if avec_date:
@@ -140,6 +142,8 @@ def lister_departs_accueil(
 
     jour = aujourd_hui or jour_local()
     seuil = jour - timedelta(days=JOURS_SORTIS_RECENTS)
+    # Parite volontaire avec l'ancien filtre navigateur : pas de borne haute sur date_sortie (un salarie deja passe
+    # en statut 'sorti' avec une date_sortie future reste visible dans la liste).
     filtre_sortis = (
         User.statut == EmployeeStatus.sorti,
         User.date_sortie.is_not(None),

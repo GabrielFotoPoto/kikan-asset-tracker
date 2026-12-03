@@ -182,7 +182,8 @@ def preparer_donnees():
         ent_acc = Entite(code=MARQUEUR + "-ACC", nom=MARQUEUR + " Accents")
         session.add(ent_acc)
         session.flush()
-        # Cas de tri PostgreSQL avec accents (lecture sans date_sortie : Eloise < Emile < Zoe, independant de la collation).
+        # Cas de tri PostgreSQL avec accents (lecture sans date_sortie : ordre attendu ecrit en dur
+        # Eloise < Emile < Eve < Zachary < Zoe, independant de la collation de la base).
         session.add_all([
             User(
                 nom="\u00c9mile", prenom="Paul", matricule=MARQUEUR + "-ACC1",
@@ -195,6 +196,14 @@ def preparer_donnees():
             User(
                 nom="\u00c9lo\u00efse", prenom="Claire", matricule=MARQUEUR + "-ACC3",
                 entite_id=ent_acc.id, statut=EmployeeStatus.en_depart, date_sortie=aujourd_hui + timedelta(days=5),
+            ),
+            User(
+                nom="Zachary", prenom="Leo", matricule=MARQUEUR + "-ACC4",
+                entite_id=ent_acc.id, statut=EmployeeStatus.en_depart, date_sortie=demain,
+            ),
+            User(
+                nom="Eve", prenom="Nora", matricule=MARQUEUR + "-ACC5",
+                entite_id=ent_acc.id, statut=EmployeeStatus.en_depart, date_sortie=demain,
             ),
         ])
         session.commit()
@@ -364,7 +373,7 @@ def main():
             str(sql_rh),
         )
 
-        # 5. Tri PostgreSQL avec accents (independant de la collation de la base) : Eloise < Emile < Zoe
+        # 5. Tri PostgreSQL avec accents (independant de la collation de la base) : ordre attendu ecrit en dur
         nom_acc = "test_" + MARQUEUR.lower() + "_acc"
         st_acc_c, _, _ = appel("POST", "/auth/accounts",
                                {"username": nom_acc, "password": PW, "role": "lecture",
@@ -372,9 +381,9 @@ def main():
         cookie_acc = connexion(nom_acc, PW) if st_acc_c == 201 else None
         st_tri, acc_tri, _ = appel("GET", "/accueil", cookie=cookie_acc) if cookie_acc else (0, {}, 0)
         noms_tri = [u["nom"] for u in (acc_tri.get("departs") or {}).get("en_depart", [])]
-        attendus_tri = ["\u00c9lo\u00efse", "\u00c9mile", "Zo\u00e9"]
+        attendus_tri = ["\u00c9lo\u00efse", "\u00c9mile", "Eve", "Zachary", "Zo\u00e9"]
         verifier(
-            "PostgreSQL tri accents (lecture) : Eloise < Emile < Zoe",
+            "PostgreSQL tri accents (lecture) : Eloise < Emile < Eve < Zachary < Zoe",
             st_acc_c == 201 and st_tri == 200 and noms_tri == attendus_tri,
             f"obtenu={noms_tri!r}",
         )

@@ -86,12 +86,14 @@ export function normaliserAccueil(donnees, { avecDate = true } = {}) {
 
 /**
  * Mention courte quand une liste de departs du tableau de bord est tronquee a la limite serveur (50 lignes).
+ * Preciser l'ordre (ex. "du plus proche au plus lointain") leve toute ambiguite sur "premiers".
  * Renvoie null si toutes les lignes sont affichees (aucun changement de rendu).
  */
-export function texteTroncatureDeparts(affiches, total) {
+export function texteTroncatureDeparts(affiches, total, { ordre = "" } = {}) {
   const nbAffiches = entier(affiches);
   const nbTotal = entier(total);
   if (nbTotal <= nbAffiches) return null;
-  return `Affichage des ${nbAffiches} premiers sur ${nbTotal} - utilisez « Voir toutes les sorties » pour la liste complète.`;
+  const precOrdre = ordre ? ` (${ordre})` : "";
+  return `Affichage des ${nbAffiches} premiers${precOrdre} sur ${nbTotal} - utilisez « Voir toutes les sorties » pour la liste complète.`;
 }
 

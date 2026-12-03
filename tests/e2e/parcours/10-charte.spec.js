@@ -241,3 +241,43 @@ test("tableau de bord : états chargement puis indisponible explicites (aucun fa
   await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
   await page.unroute("**/api/accueil");
 });
+
+test("tableau de bord : note de troncature annoncée (role=status), ordre précisé et reliée au tableau (aria-describedby)", async ({ page }) => {
+  const enDepartMock = Array.from({ length: 50 }, (_, i) => ({
+    id: i + 1, nom: `Martin${i}`, prenom: "Alice", matricule: `M${i + 1}`, statut: "en_depart", date_sortie: "2026-12-20",
+  }));
+  const sortisMock = Array.from({ length: 50 }, (_, i) => ({
+    id: 100 + i, nom: `Durand${i}`, prenom: "Luc", matricule: `S${i + 1}`, statut: "sorti", date_sortie: "2026-11-28",
+  }));
+  await page.route("**/api/accueil", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        utilisateurs: { total: 120, en_depart: 73 },
+        actifs: { total: 200, affecte: 150, stock: 30 },
+        compteurs: { besoins: 2, anomalies: 1, retard: 0 },
+        departs: {
+          limite: 50,
+          en_depart: enDepartMock,
+          en_depart_total: 73,
+          sortis_recents: sortisMock,
+          sortis_recents_total: 61,
+        },
+      }),
+    });
+  });
+  await page.goto("/");
+  const note = page.locator("#note-troncature-departs");
+  await expect(note).toBeVisible();
+  await expect(note).toContainText("50 premiers (du plus proche au plus lointain) sur 73");
+  await expect(page.getByRole("status").filter({ has: note })).toHaveAttribute("aria-live", "polite");
+  const tableDeparts = page.getByRole("table", { name: /Salariés en départ/ });
+  await expect(tableDeparts).toHaveAttribute("aria-describedby", "note-troncature-departs");
+
+  await page.getByRole("button", { name: "Sortis récents (61)" }).click();
+  await expect(note).toContainText("50 premiers (du plus récent au plus ancien) sur 61");
+  const tableSortis = page.getByRole("table", { name: /Salariés sortis/ });
+  await expect(tableSortis).toHaveAttribute("aria-describedby", "note-troncature-departs");
+  await page.unroute("**/api/accueil");
+});

@@ -17,7 +17,7 @@
 
 """Tests unitaires de GET /accueil : agregats SQL, parite multi-portees, minimisation par role et borne 50 lignes."""
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import os
 import secrets
 
@@ -31,9 +31,11 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.accueil_service import (
     JOURS_SORTIS_RECENTS,
     LIMITE_DEPARTS_ACCUEIL,
+    lister_departs_accueil,
     tableau_de_bord_accueil,
 )
 from app.auth import require_roles_or_404
+from app.docname import jour_local
 from app.models import (
     Account,
     Application,
@@ -209,6 +211,9 @@ def _peupler(session: Session, aujourd_hui: date) -> dict[str, int]:
 
 
 def _ancien_calcul(session: Session, scope: Scope, aujourd_hui: date) -> dict:
+    """Reference des agregats, filtres de dates et perimetres sur noms ASCII (l'ordre alphabetique avec accents
+    est verifie separement contre un ordre attendu ecrit en dur dans test_tri_noms_accentues_ordre_alphabetique_francais
+    et sur PostgreSQL dans tests/perf_accueil_check.py)."""
     users = session.exec(scope.users(select(User))).all()
     assets = session.exec(scope.where(select(Asset), Asset.entite_id)).all()
     seuil = aujourd_hui - timedelta(days=JOURS_SORTIS_RECENTS)
@@ -406,11 +411,14 @@ def test_fuseau_utilise_jour_local_sans_parametre(engine_memoire, monkeypatch):
     """Sans aujourd_hui/today explicite, tableau_de_bord_accueil, lister_departs_accueil et compter_anomalies utilisent jour_local()."""
     from app import accueil_service, revue_acces
 
-    # Simule 00h30 heure locale (J+1) alors que date.today() du conteneur UTC est encore a J.
-    jour_utc = date.today()
-    jour_paris = jour_utc + timedelta(days=1)
-    monkeypatch.setattr(accueil_service, "jour_local", lambda: jour_paris)
-    monkeypatch.setattr(revue_acces, "jour_local", lambda: jour_paris)
+    # Simule 23h30 UTC le 2026-06-15 avec KIKAN_TIMEZONE=Europe/Paris (= 01h30 le 2026-06-16 en heure locale).
+    monkeypatch.setenv("KIKAN_TIMEZONE", "Europe/Paris")
+    instant_utc = datetime(2026, 6, 15, 23, 30, 0)
+    jour_utc = instant_utc.date()
+    jour_paris = jour_local(instant_utc)
+    assert jour_paris == date(2026, 6, 16)
+    monkeypatch.setattr(accueil_service, "jour_local", lambda: jour_local(instant_utc))
+    monkeypatch.setattr(revue_acces, "jour_local", lambda: jour_local(instant_utc))
 
     with Session(engine_memoire) as session:
         ent = Entite(code="ENT-TZ", nom="Fuseau")
@@ -442,6 +450,9 @@ def test_fuseau_utilise_jour_local_sans_parametre(engine_memoire, monkeypatch):
         session.commit()
 
         assert compter_anomalies(session, GLOBAL) == 1
+        dep_direct = lister_departs_accueil(session, GLOBAL, Role.informatique.value, total_en_depart=1)
+        assert [u["matricule"] for u in dep_direct["sortis_recents"]] == ["M-TZ-3"]
+        assert dep_direct["sortis_recents_total"] == 1
         res = tableau_de_bord_accueil(session, GLOBAL, Role.informatique.value)
         assert res["compteurs"]["anomalies"] == 1
         assert res["compteurs"]["retard"] == 1
@@ -449,7 +460,28 @@ def test_fuseau_utilise_jour_local_sans_parametre(engine_memoire, monkeypatch):
         assert res["departs"]["sortis_recents_total"] == 1
 
 
+def test_sortis_recents_inclut_date_sortie_future_sans_borne_haute(engine_memoire):
+    """Parite volontaire avec l'ancien filtre JS : date_sortie >= seuil sans borne haute.
+    Un salarie deja passe au statut 'sorti' avec une date_sortie future reste affiche dans sortis_recents."""
+    aujourd_hui = date(2026, 6, 15)
+    with Session(engine_memoire) as session:
+        ent = Entite(code="ENT-FUT", nom="Futur")
+        session.add(ent)
+        session.flush()
+        session.add_all([
+            User(nom="Futur", prenom="Alice", matricule="M-FUT-1", entite_id=ent.id,
+                 statut=EmployeeStatus.sorti, date_sortie=aujourd_hui + timedelta(days=10)),
+            User(nom="Hier", prenom="Bob", matricule="M-FUT-2", entite_id=ent.id,
+                 statut=EmployeeStatus.sorti, date_sortie=aujourd_hui - timedelta(days=1)),
+        ])
+        session.commit()
+        res = tableau_de_bord_accueil(session, GLOBAL, Role.informatique.value, aujourd_hui=aujourd_hui)
+        assert [u["matricule"] for u in res["departs"]["sortis_recents"]] == ["M-FUT-1", "M-FUT-2"]
+        assert res["departs"]["sortis_recents_total"] == 2
+
+
 def test_tri_noms_accentues_ordre_alphabetique_francais(engine_memoire):
+    """Ordre attendu ecrit en dur (sans reference circulaire) : Eloise < Emile < Eve < Zachary < Zoe."""
     with Session(engine_memoire) as session:
         ent = Entite(code="ENT-ACC", nom="Accents")
         session.add(ent)
@@ -460,12 +492,19 @@ def test_tri_noms_accentues_ordre_alphabetique_francais(engine_memoire):
                  statut=EmployeeStatus.en_depart, date_sortie=demain),
             User(nom="Zo\u00e9", prenom="Alice", matricule="M-ACC-2", entite_id=ent.id,
                  statut=EmployeeStatus.en_depart, date_sortie=demain),
-            User(nom="\u00c9lo\u00efse", prenom="Claire", entite_id=ent.id, matricule="M-ACC-3",
+            User(nom="\u00c9lo\u00efse", prenom="Claire", matricule="M-ACC-3", entite_id=ent.id,
+                 statut=EmployeeStatus.en_depart, date_sortie=demain),
+            User(nom="Zachary", prenom="Leo", matricule="M-ACC-4", entite_id=ent.id,
+                 statut=EmployeeStatus.en_depart, date_sortie=demain),
+            User(nom="Eve", prenom="Nora", matricule="M-ACC-5", entite_id=ent.id,
                  statut=EmployeeStatus.en_depart, date_sortie=demain),
         ])
         session.commit()
+        attendu = ["\u00c9lo\u00efse", "\u00c9mile", "Eve", "Zachary", "Zo\u00e9"]
         res_lec = tableau_de_bord_accueil(session, GLOBAL, Role.lecture.value)
-        assert [u["nom"] for u in res_lec["departs"]["en_depart"]] == ["\u00c9lo\u00efse", "\u00c9mile", "Zo\u00e9"]
+        assert [u["nom"] for u in res_lec["departs"]["en_depart"]] == attendu
+        res_it = tableau_de_bord_accueil(session, GLOBAL, Role.informatique.value)
+        assert [u["nom"] for u in res_it["departs"]["en_depart"]] == attendu
 
 
 def test_champs_accueil_inclus_dans_projections_vue_salarie():
