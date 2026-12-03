@@ -36,6 +36,19 @@ test("compte RH : Parametrage et jetons refuses par l'interface et par l'API", a
       await expect(vue.getByRole("navigation", { name: "Fil d'Ariane" })).toHaveCount(0);
     }
 
+
+    // Destination « Acces et revues » (lot B4) : la RH garde ses deux vues, sans gagner un droit de l'informatique.
+    await vue.goto("/acces");
+    const destination = vue.getByRole("group", { name: "Vue des accès et des revues" });
+    await expect(destination.getByRole("button")).toHaveCount(2);
+    await expect(destination.getByRole("button", { name: "Accès applicatifs" })).toHaveAttribute("aria-pressed", "true");
+    await expect(vue.getByRole("heading", { name: "Accès applicatifs", level: 1 })).toBeVisible();
+    await expect(vue.locator("#contenu .k-btn-principal")).toHaveCount(0);  // Ajouter une application : informatique seulement
+    await vue.goto("/acces?vue=revues");
+    await expect(destination.getByRole("button", { name: "Revue des accès" })).toHaveAttribute("aria-pressed", "true");
+    await expect(vue.getByRole("heading", { name: "Revue des accès", level: 1 })).toBeVisible();
+    await expect(vue.getByRole("button", { name: "Retraits à confirmer" })).toHaveCount(0);  // vue de l'informatique
+
     for (const chemin of ["/api/parametres/postes", "/api/integrations/tokens", "/api/auth/accounts"]) {
       const r = await vue.request.get(chemin, { headers: { "X-Kikan-Request": "1" } });
       expect(r.status(), `RH sur ${chemin}`).toBe(403);

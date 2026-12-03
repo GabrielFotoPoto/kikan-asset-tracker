@@ -87,6 +87,8 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
     // du compte lecture, comme l'ecran le ferait
     await vue.goto("/revues");
     await expect(vue.getByRole("heading", { name: "Revue des accès", level: 1 })).toBeVisible();
+    // Destination « Acces et revues » (lot B4) : le compte lecture garde les deux vues.
+    await expect(vue.getByRole("group", { name: "Vue des accès et des revues" }).getByRole("button")).toHaveCount(2);
     const acces = await vue.request.get("/api/revues/acces", { headers: { "X-Kikan-Request": "1" } });
     expect(acces.status()).toBe(200);
     expect(sansCleRetiree(await acces.json())).toEqual([]);

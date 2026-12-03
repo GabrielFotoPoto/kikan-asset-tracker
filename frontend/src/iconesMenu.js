@@ -83,10 +83,6 @@ export const ICONES_MENU = {
     ["circle", { cx: "8", cy: "15", r: "4" }],
     ["path", { d: "M10.85 12.15L19 4m-1 1l2 2m-4 1l2 2" }],
   ],
-  "/revues": [
-    ["path", { d: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z" }],
-    ["path", { d: "M9 12l2 2 4-4" }],
-  ],
   "/remises": [
     ["path", { d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" }],
     ["path", { d: "M14 3v5h5M8 12h5" }],
