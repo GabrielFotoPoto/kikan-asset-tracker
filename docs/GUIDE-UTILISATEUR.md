@@ -510,6 +510,8 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 
 ### 7.4 Paramétrage des tickets, de l'authentification (SSO / AD LDAP) et des intégrations
 
+L'écran **Paramétrage** range ses quatorze sections en **quatre thèmes** (Référentiels métier, Support et conformité, Connexion et annuaire, Jetons et assistant) : les onglets du haut changent de thème, la liste de gauche ouvre une section du thème. Une carte s'enregistre seule avec son bouton **Enregistrer**, actif seulement si quelque chose a changé, et revient à l'état enregistré avec **Annuler** ; quitter une section ou un thème dont une carte est modifiée demande confirmation (*Modifications non enregistrées : quitter sans enregistrer ?*) et répondre **Annuler** garde la saisie. Les quatre cartes d'**E-mails** partagent un même réglage : enregistrer l'une n'envoie et ne reprend que ses propres champs, les brouillons des autres cartes restent en place.
+
 - **Onglet Tickets** : règle la clôture automatique après résolution (7 jours par défaut, 0 pour désactiver, jamais appliquée aux tickets de sécurité), la taille max et le plafond global des pièces jointes, les délais cibles indicatifs par criticité et le catalogue des natures (avec bascule *Auto-sécurité*).
 
 ![Paramétrage - section Tickets](captures/parametrage-tickets.png)

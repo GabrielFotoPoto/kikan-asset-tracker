@@ -25,8 +25,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SECTIONS_PARAMETRAGE } from "./parametrage.js";
-import { SECTIONS_PAR_THEME, THEMES_PARAMETRAGE, libelleTheme, sectionsDuTheme, themeDeSection } from "./parametrageThemes.js";
+import { SECTION_PAR_DEFAUT, SECTIONS_PARAMETRAGE } from "./parametrage.js";
+import {
+  SECTIONS_PAR_THEME, THEME_PAR_DEFAUT, THEMES_PARAMETRAGE, libelleTheme, resumeTheme, sectionsDuTheme, themeDeSection,
+} from "./parametrageThemes.js";
 
 const ici = dirname(fileURLToPath(import.meta.url));
 
@@ -47,8 +49,11 @@ test("quatre themes, chacun avec un libelle et un resume lisibles", () => {
     assert.ok(libelle.length > 3, cle);
     assert.ok(resume.length > 10, cle);
     assert.equal(libelleTheme(cle), libelle);
+    assert.equal(resumeTheme(cle), resume);
   }
   assert.equal(libelleTheme("inconnu"), "");
+  assert.equal(resumeTheme("inconnu"), "");
+  assert.equal(THEME_PAR_DEFAUT, themeDeSection(SECTION_PAR_DEFAUT), "theme ouvert par defaut");
 });
 
 test("les 14 sections du parametrage sont rangees une seule fois, aucun theme vide", () => {
@@ -77,6 +82,15 @@ test("chaque theme a son fichier et y traite exactement ses sections", () => {
     assert.deepEqual([...traitees].sort(), [...sectionsDuTheme(theme)].sort(), theme);
     assert.ok(/export default function Theme/.test(source), `${theme} : composant de theme exporte`);
   }
+});
+
+test("la carte de reglages porte son etat en mot et en icone, et son bouton Enregistrer", () => {
+  const source = readFileSync(join(ici, "components/parametres/CarteParametre.jsx"), "utf-8");
+  assert.ok(/Modifications non enregistrées/.test(source), "etat non enregistre en toutes lettres");
+  assert.ok(/"Enregistré"/.test(source), "etat enregistre en toutes lettres");
+  assert.ok(/<IconeEtat nom=\{modifie \? "info" : "ok"\} \/>/.test(source), "icone de l'etat");
+  assert.ok(/type="submit"/.test(source) && /libelleEnregistrer = "Enregistrer"/.test(source), "bouton Enregistrer");
+  assert.ok(/onSubmit=\{onEnregistrer\}/.test(source), "contenu de la carte en un seul formulaire");
 });
 
 test("l'ecran Parametrage ne porte plus les reglages : il dispatche vers le theme de la section", () => {

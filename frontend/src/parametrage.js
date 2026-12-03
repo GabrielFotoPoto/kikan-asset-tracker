@@ -20,6 +20,8 @@
 // Domaine Pilotage et administration (lot 5 de la charte), ecran Parametrage en « reglages » : sections, lecture de
 // l'adresse, libelles et tons des etats affiches. Logique d'affichage pure, testee (parametrage.test.js).
 
+import { THEME_PAR_DEFAUT, sectionsDuTheme, themeDeSection } from "./parametrageThemes.js";
+
 // Sections du parametrage : cle (parametre d'adresse ?onglet=, vise par la palette et les liens) et libelle.
 export const SECTIONS_PARAMETRAGE = [
   ["types", "Types d'actifs"],
@@ -40,18 +42,40 @@ export const SECTIONS_PARAMETRAGE = [
 
 export const SECTION_PAR_DEFAUT = "types";
 
-// Section a afficher d'apres l'adresse : le retour d'un test de connexion Microsoft 365 (?sso_test=) ouvre
-// Authentification ; une cle inconnue ou absente ouvre la premiere section.
-export function sectionDeAdresse(recherche) {
+// Vue de l'ecran d'apres l'adresse : theme (?theme=, onglets du haut) et section (?onglet=, liste de gauche). Une cle
+// de section connue l'emporte et impose son theme ; ?theme= seul ouvre la premiere section du theme ; le retour d'un test
+// de connexion Microsoft 365 (?sso_test=) ouvre Authentification ; une cle inconnue ou absente ouvre la premiere section.
+export function vueDeAdresse(recherche) {
   const params = new URLSearchParams(recherche || "");
-  if (params.get("sso_test")) return "auth";
-  const cle = params.get("onglet");
-  return SECTIONS_PARAMETRAGE.some(([k]) => k === cle) ? cle : SECTION_PAR_DEFAUT;
+  if (params.get("sso_test")) return { theme: themeDeSection("auth"), section: "auth" };
+  const onglet = params.get("onglet");
+  if (SECTIONS_PARAMETRAGE.some(([k]) => k === onglet)) return { theme: themeDeSection(onglet), section: onglet };
+  const theme = params.get("theme");
+  if (sectionsDuTheme(theme).length) return { theme, section: sectionsDuTheme(theme)[0] };
+  return { theme: themeDeSection(SECTION_PAR_DEFAUT), section: SECTION_PAR_DEFAUT };
 }
+
+export const themeDeAdresse = (recherche) => vueDeAdresse(recherche).theme;
+export const sectionDeAdresse = (recherche) => vueDeAdresse(recherche).section;
 
 export const libelleSection = (cle) => SECTIONS_PARAMETRAGE.find(([k]) => k === cle)?.[1] || "";
 
-export const adresseSection = (cle) => `/parametres?onglet=${encodeURIComponent(cle)}`;
+export const adresseSection = (cle) => `/parametres?theme=${encodeURIComponent(themeDeSection(cle) || THEME_PAR_DEFAUT)}&onglet=${encodeURIComponent(cle)}`;
+export const adresseTheme = (theme) => `/parametres?theme=${encodeURIComponent(theme)}`;
+
+// Etat « Enregistre » / « Modifications non enregistrees » d'une carte de reglages : l'empreinte est celle des valeurs
+// du dernier enregistrement ; la carte est modifiee des que les valeurs courantes en different.
+export const empreinte = (valeurs) => JSON.stringify(valeurs);
+
+export const estModifie = (reference, valeurs) => reference !== null && reference !== undefined && empreinte(valeurs) !== reference;
+
+// Une carte de reglages ne porte qu'une partie des cles d'un reglage commun (les quatre cartes d'E-mails). Enregistrer
+// envoie le reglage complet (base : la derniere vue du serveur) avec les seules cles de la carte prises dans le
+// brouillon ; annuler et la reprise apres enregistrement ne touchent qu'a ces memes cles. Les brouillons des autres
+// cartes restent donc intacts.
+export const clesDe = (valeurs, cles) => Object.fromEntries(cles.map((k) => [k, valeurs[k]]));
+
+export const fusionnerCles = (base, valeurs, cles) => ({ ...base, ...clesDe(valeurs, cles) });
 
 // Etat d'un jeton d'API : la revocation l'emporte sur l'expiration.
 export function etatJeton(jeton) {

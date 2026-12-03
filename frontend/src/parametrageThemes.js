@@ -45,3 +45,8 @@ export function themeDeSection(cle) {
 export const sectionsDuTheme = (theme) => SECTIONS_PAR_THEME[theme] || [];
 
 export const libelleTheme = (theme) => THEMES_PARAMETRAGE.find(([cle]) => cle === theme)?.[1] || "";
+
+export const resumeTheme = (theme) => THEMES_PARAMETRAGE.find(([cle]) => cle === theme)?.[2] || "";
+
+// Theme ouvert par defaut : celui de la premiere section du parametrage.
+export const THEME_PAR_DEFAUT = "referentiels";

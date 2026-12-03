@@ -134,23 +134,36 @@ function Gammes({ setErr, setMsg }) {
     setCats(c); setSaisie(Object.fromEntries(c.map((x) => [x.id, (x.gammes || []).join(", ")])));
   }).catch((e) => setErr(errorText(e)));
   useEffect(() => { load(); }, []);
-  const save = async (c) => {
+  const texte = (c) => (c.gammes || []).join(", ");
+  const modifiees = cats.filter((c) => (saisie[c.id] ?? "") !== texte(c));
+  const save = async (e) => {
+    e.preventDefault();
     setErr(null); setMsg(null);
+    let faites = 0;
     try {
-      const gammes = saisie[c.id].split(",").map((g) => g.trim()).filter(Boolean);
-      await api.put(`/parametres/categories-besoin/${c.id}/gammes`, { gammes });
-      setMsg(`Gammes de « ${c.nom} » enregistrées.`);
+      for (const c of modifiees) {
+        const gammes = saisie[c.id].split(",").map((g) => g.trim()).filter(Boolean);
+        await api.put(`/parametres/categories-besoin/${c.id}/gammes`, { gammes });
+        faites += 1;
+      }
+      setMsg(`Gammes enregistrées : ${compter(modifiees.length, "catégorie")}.`);
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) {
+      setErr(errorText(ex));
+      // Boucle interrompue : les categories deja parties le restent. On relit l'etat du serveur et on le dit.
+      if (faites) setMsg(`Enregistré en partie : ${compter(faites, "catégorie")} sur ${modifiees.length}, liste rechargée.`);
+      load();
+    }
+  };
+  const annuler = () => {
+    setErr(null);
+    setSaisie(Object.fromEntries(cats.map((c) => [c.id, texte(c)])));
   };
   const colonnes = [
     { cle: "nom", titre: "Catégorie", rendu: (c) => <>{c.nom}{!c.actif && <span className="muted"> (désactivée)</span>}</> },
     { cle: "gammes", titre: "Gammes", rendu: (c) => (
       <input className="k-saisie" aria-label={`Gammes pour ${c.nom}`} value={saisie[c.id] ?? ""} maxLength={300} placeholder="ex. Normal, Pro, XL"
              onChange={(e) => setSaisie({ ...saisie, [c.id]: e.target.value })} />
-    ) },
-    { cle: "actions", titre: "Action", classe: "k-actions", rendu: (c) => (
-      <Bouton petit aria-label={`Enregistrer les gammes de ${c.nom}`} onClick={() => save(c)}>Enregistrer</Bouton>
     ) },
   ];
   return (
@@ -159,7 +172,8 @@ function Gammes({ setErr, setMsg }) {
         Quand les RH cochent une catégorie à l'arrivée d'un salarié, elles peuvent préciser une gamme parmi celles-ci (10 au plus par catégorie,
         séparées par des virgules). Exemples : <i>Normal, Pro, XL</i> pour un smartphone Apple ; <i>Standard, Haut de gamme</i> pour un PC portable.
         Laisser vide : aucune gamme n'est proposée.
-      </>}>
+      </>}
+      modifie={modifiees.length > 0} onEnregistrer={save} onAnnuler={annuler}>
       <Tableau legende="Gammes par catégorie" legendeMasquee colonnes={colonnes} lignes={cats} empilable vide="Aucune catégorie." />
     </CarteParametre>
   );

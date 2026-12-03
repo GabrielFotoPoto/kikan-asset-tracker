@@ -29,6 +29,7 @@ import Champ from "../../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
 import { compter, pluriel } from "../../format.js";
+import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
 import { ligneChaine } from "../../scellement.js";
 import ParametresRevue from "../ParametresRevue.jsx";
 
@@ -39,6 +40,7 @@ import ParametresRevue from "../ParametresRevue.jsx";
 function PdfTemplate({ setErr, setMsg }) {
   const demanderSuppression = useDialogueSuppression();
   const [form, setForm] = useState({ organisation: "", mentions: "", pied: "", inclure_acces: false });
+  const [ref, setRef] = useState(null);   // valeurs du dernier modele enregistre
   const [logo, setLogo] = useState(null);
   const [apercu, setApercu] = useState(null);
   const [version, setVersion] = useState(0);
@@ -46,6 +48,7 @@ function PdfTemplate({ setErr, setMsg }) {
   const load = async () => {
     const t = await api.get("/parametres/pdf");
     setForm({ organisation: t.organisation, mentions: t.mentions, pied: t.pied, inclure_acces: !!t.inclure_acces });
+    setRef(empreinte({ organisation: t.organisation, mentions: t.mentions, pied: t.pied, inclure_acces: !!t.inclure_acces }));
     setLogo(t.logo ? await fetchDataUrl("/parametres/pdf/logo") : null);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
@@ -54,8 +57,14 @@ function PdfTemplate({ setErr, setMsg }) {
   const save = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    try { await api.put("/parametres/pdf", form); setMsg("Modèle enregistré. Il s'applique aux prochains documents."); setVersion((v) => v + 1); } catch (ex) { setErr(errorText(ex)); }
+    try {
+      await api.put("/parametres/pdf", form);
+      setRef(empreinte(form));
+      setMsg("Modèle enregistré. Il s'applique aux prochains documents.");
+      setVersion((v) => v + 1);
+    } catch (ex) { setErr(errorText(ex)); }
   };
+  const annuler = () => setForm(JSON.parse(ref));
 
   const upload = (e) => {
     const file = e.target.files[0];
@@ -85,8 +94,9 @@ function PdfTemplate({ setErr, setMsg }) {
   return (
     <>
       <CarteParametre titre="Textes des documents"
-        aide="S'applique à l'accusé de remise, à l'accusé de restitution et au rapport PDF. Chaque document signé conserve le modèle en vigueur le jour de la signature (empreinte enregistrée) : modifier ce modèle ne change aucun document existant.">
-        <form className="k-grille-form" onSubmit={save}>
+        aide="S'applique à l'accusé de remise, à l'accusé de restitution et au rapport PDF. Chaque document signé conserve le modèle en vigueur le jour de la signature (empreinte enregistrée) : modifier ce modèle ne change aucun document existant."
+        modifie={estModifie(ref, form)} onEnregistrer={save} onAnnuler={annuler}>
+        <div className="k-grille-form">
           <Champ libelle="Nom de l'organisation (en-tête)" value={form.organisation} maxLength={120} onChange={set("organisation")} />
           <Champ libelle="Pied de page (une ligne)" value={form.pied} maxLength={300} onChange={set("pied")} />
           <Champ className="k-pleine" libelle="Mentions légales" element="textarea" rows={4} value={form.mentions} maxLength={1500} onChange={set("mentions")} />
@@ -94,8 +104,7 @@ function PdfTemplate({ setErr, setMsg }) {
             <input type="checkbox" checked={form.inclure_acces} onChange={(e) => setForm({ ...form, inclure_acces: e.target.checked })} />
             <span>Inclure les accès applicatifs du salarié dans l'accusé de remise (liste figée au moment de la signature)</span>
           </label>
-          <div className="k-rangee k-pleine"><Bouton type="submit" variante="principal">Enregistrer</Bouton></div>
-        </form>
+        </div>
       </CarteParametre>
 
       <CarteParametre titre="Logo" aide="PNG ou JPEG, 300 Ko et 1000 x 400 pixels au maximum. L'image est contrôlée et re-encodée par le serveur.">
@@ -169,6 +178,15 @@ function NombreCourt({ libelle, ...saisie }) {
   return <input type="number" className="k-saisie k-nombre-court" aria-label={libelle} {...saisie} />;
 }
 
+// Reglages d'e-mail : quatre cartes, un seul enregistrement cote serveur. Chaque carte annonce son propre etat et son
+// bouton Enregistrer a partir des cles qu'elle porte ; l'enregistrement envoie le schema complet (MailConfigIn) avec les
+// seules cles de la carte, et n'applique que celles-la : les brouillons des autres cartes ne partent pas et restent.
+const CLES_SMTP = ["hote", "port", "securite", "utilisateur", "expediteur", "liste", "verifier_cert"];
+const CLES_RAPPELS = ["renouv", "renouv_jours", "depart", "depart_jours", "nonrestit", "nonrestit_sem", "besoins", "besoins_jours",
+  "purge", "purge_sem", "revue", "heure"];
+const CLES_RAPPORT = ["rapport", "rapport_jour", "rapport_pj"];
+const CLES_ENVOI = ["actif"];
+
 // E-mails : serveur SMTP externe, rappels automatiques et rapport mensuel.
 function Courriel({ setErr, setMsg }) {
   const confirm = useConfirm();
@@ -191,7 +209,21 @@ function Courriel({ setErr, setMsg }) {
   if (!data || !f) return <Loading label="Chargement des réglages d'e-mail" />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setN = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) });
-  const save = () => run(async () => { const d = await api.put("/mail/config", f); setData(d); setF(d.config); return d; }, "Réglages enregistrés.");
+  const save = (cles) => (e) => {
+    if (e) e.preventDefault();
+    return run(async () => {
+      const d = await api.put("/mail/config", fusionnerCles(data.config, f, cles));
+      setData(d);
+      setF((courant) => fusionnerCles(courant, d.config, cles));
+      return d;
+    }, "Réglages enregistrés.");
+  };
+  const modifieCarte = (cles) => cles.some((k) => f[k] !== data.config[k]);
+  const piedCarte = (cles) => ({
+    modifie: modifieCarte(cles),
+    onEnregistrer: save(cles),
+    onAnnuler: () => setF((courant) => fusionnerCles(courant, data.config, cles)),
+  });
   const summary = (r) => {
     const x = r.resultat || {};
     const parts = Object.entries(x).map(([k, v]) => `${k === "rapport" ? "rapport" : "rappels"} : ${compter(v.envoyes, "message")}${v.erreurs.length ? `, ${compter(v.erreurs.length, "erreur")}` : ""}`);
@@ -217,7 +249,8 @@ function Courriel({ setErr, setMsg }) {
   return (
     <>
       <CarteParametre titre="Serveur de messagerie (SMTP)"
-        aide="Kikan n'embarque aucun serveur de messagerie : indiquez celui de votre entreprise. Un serveur interne sans authentification ni chiffrement est possible (sécurité « aucune ») ; préférez STARTTLS ou SSL dès qu'il les propose.">
+        aide="Kikan n'embarque aucun serveur de messagerie : indiquez celui de votre entreprise. Un serveur interne sans authentification ni chiffrement est possible (sécurité « aucune ») ; préférez STARTTLS ou SSL dès qu'il les propose."
+        {...piedCarte(CLES_SMTP)}>
         <div className="k-grille-form">
           <Champ libelle="Serveur" value={f.hote} onChange={set("hote")} placeholder="smtp.entreprise.local" />
           <Champ libelle="Port" type="number" min="1" max="65535" value={f.port} onChange={setN("port")} />
@@ -241,7 +274,8 @@ function Courriel({ setErr, setMsg }) {
       </CarteParametre>
 
       <CarteParametre titre="Rappels automatiques"
-        aide="Un récapitulatif par personne et par jour, à l'heure choisie. L'informatique et l'adresse de liste reçoivent tout ; une RH ne reçoit que les salariés de son périmètre. Un rappel déjà envoyé n'est renvoyé qu'à l'échéance de relance.">
+        aide="Un récapitulatif par personne et par jour, à l'heure choisie. L'informatique et l'adresse de liste reçoivent tout ; une RH ne reçoit que les salariés de son périmètre. Un rappel déjà envoyé n'est renvoyé qu'à l'échéance de relance."
+        {...piedCarte(CLES_RAPPELS)}>
         <ul className="k-liste-cases">
           <Rappel coche={f.renouv} onCoche={set("renouv")}>
             Renouvellements : matériel dont l'échéance tombe dans les <NombreCourt libelle="Renouvellements : délai en jours" min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} /> jours
@@ -273,7 +307,8 @@ function Courriel({ setErr, setMsg }) {
       </CarteParametre>
 
       <CarteParametre titre="Rapport mensuel"
-        aide="Un récapitulatif du parc, des remises et restitutions du mois, du matériel non restitué et des renouvellements, envoyé à l'informatique et à l'adresse de liste, avec un lien vers les rapports de Kikan.">
+        aide="Un récapitulatif du parc, des remises et restitutions du mois, du matériel non restitué et des renouvellements, envoyé à l'informatique et à l'adresse de liste, avec un lien vers les rapports de Kikan."
+        {...piedCarte(CLES_RAPPORT)}>
         <ul className="k-liste-cases">
           <Rappel coche={f.rapport} onCoche={set("rapport")}>
             Envoyer le rapport chaque mois, à partir du jour <NombreCourt libelle="Rapport mensuel : jour d'envoi" min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />
@@ -286,11 +321,10 @@ function Courriel({ setErr, setMsg }) {
         </Champ>
       </CarteParametre>
 
-      <CarteParametre titre="Envoi">
+      <CarteParametre titre="Envoi" {...piedCarte(CLES_ENVOI)}>
         <label className="k-case"><input type="checkbox" checked={f.actif} onChange={set("actif")} />
           <strong>Activer l'envoi d'e-mails</strong></label>
         <div className="k-rangee k-espace-haut">
-          <Bouton variante="principal" onClick={save}>Enregistrer</Bouton>
           <Bouton onClick={() => run(() => api.post("/mail/test", {}), (r) => `Message de test envoyé à ${r.destinataire}.`)}>Envoyer un e-mail de test</Bouton>
           <Bouton onClick={async () => { const r = await run(() => api.get("/mail/apercu")); if (r) setApercu(r); }}>Voir ce qui serait envoyé</Bouton>
           <Bouton onClick={() => envoyer(true)}>Envoyer les rappels maintenant…</Bouton>
@@ -323,11 +357,22 @@ function TicketsSettings({ setErr, setMsg }) {
     pj_plafond_global_mio: 2048,
   });
   const [natures, setNatures] = useState([]);
+  const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
   const [nouvelle, setNouvelle] = useState({ code: "", libelle: "", signale_securite: false, ordre: 90 });
+
+  const corps = () => ({
+    cloture_auto_jours: Number(cfg.cloture_auto_jours),
+    delais_cibles_heures: Object.fromEntries(
+      Object.entries(cfg.delais_cibles_heures).map(([k, v]) => [k, Number(v)])
+    ),
+    pj_taille_max_mio: Number(cfg.pj_taille_max_mio ?? 5),
+    pj_plafond_global_mio: Number(cfg.pj_plafond_global_mio ?? 2048),
+  });
 
   const load = async () => {
     const [p, n] = await Promise.all([api.get("/parametres/tickets"), api.get("/tickets/natures?inclure_inactives=true")]);
     setCfg(p);
+    setRef(empreinte(p));
     setNatures(n || []);
   };
   useEffect(() => { load().catch((e) => setErr(errorText(e))); }, []);
@@ -336,15 +381,9 @@ function TicketsSettings({ setErr, setMsg }) {
     e.preventDefault();
     setErr(null); setMsg(null);
     try {
-      const r = await api.put("/parametres/tickets", {
-        cloture_auto_jours: Number(cfg.cloture_auto_jours),
-        delais_cibles_heures: Object.fromEntries(
-          Object.entries(cfg.delais_cibles_heures).map(([k, v]) => [k, Number(v)])
-        ),
-        pj_taille_max_mio: Number(cfg.pj_taille_max_mio ?? 5),
-        pj_plafond_global_mio: Number(cfg.pj_plafond_global_mio ?? 2048),
-      });
+      const r = await api.put("/parametres/tickets", corps());
       setCfg(r);
+      setRef(empreinte(r));
       setMsg("Paramètres tickets enregistrés.");
     } catch (e2) { setErr(errorText(e2)); }
   };
@@ -384,8 +423,9 @@ function TicketsSettings({ setErr, setMsg }) {
   return (
     <>
       <CarteParametre titre="Clôture automatique et délais cibles indicatifs"
-        aide="Les délais cibles sont en heures calendaires (indicatifs). La clôture automatique (0 = désactivée) ne s'applique jamais aux tickets de sécurité.">
-        <form className="k-grille-form" onSubmit={saveCfg}>
+        aide="Les délais cibles sont en heures calendaires (indicatifs). La clôture automatique (0 = désactivée) ne s'applique jamais aux tickets de sécurité."
+        modifie={estModifie(ref, corps())} onEnregistrer={saveCfg} onAnnuler={() => setCfg(JSON.parse(ref))}>
+        <div className="k-grille-form">
           <Champ libelle="Clôture automatique après résolution (jours, 0 = désactivée)" type="number" min="0" max="90" value={cfg.cloture_auto_jours}
                  onChange={(e) => setCfg({ ...cfg, cloture_auto_jours: e.target.value })} />
           <Champ libelle="Taille max par pièce jointe (1 à 10 Mio)" type="number" min="1" max="10" value={cfg.pj_taille_max_mio ?? 5}
@@ -397,8 +437,7 @@ function TicketsSettings({ setErr, setMsg }) {
             <Champ key={c} libelle={`Délai cible ${c} (heures)`} type="number" min="1" max="720" value={cfg.delais_cibles_heures[c] ?? ""}
                    onChange={(e) => setCfg({ ...cfg, delais_cibles_heures: { ...cfg.delais_cibles_heures, [c]: e.target.value } })} />
           ))}
-          <div className="k-rangee k-pleine"><Bouton type="submit" variante="principal">Enregistrer</Bouton></div>
-        </form>
+        </div>
       </CarteParametre>
 
       <CarteParametre titre="Catalogue des natures de tickets">
