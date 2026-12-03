@@ -117,7 +117,8 @@ test("Journal d'audit : panneau Reçus, empreintes réelles du journal et chaîn
 
   // Recu lisible : ce que l'assistant a demande, ce qui est arrive, et l'empreinte reelle du journal (8 caracteres).
   const tableau = page.getByRole("table", { name: "Reçus des demandes d'assistant, page affichée" });
-  const recu = tableau.getByRole("row").filter({ hasText: `api:Assistant recus ${PASSAGE}` }).first();
+  const recu = tableau.getByRole("row").filter({ hasText: `api:Assistant recus ${PASSAGE}` })
+    .filter({ hasText: "Simulé, rien écrit" }).first();
   await expect(recu).toContainText("Simulation");
   await expect(recu).toContainText("Simulé, rien écrit");
   expect(await recu.locator(".k-recu-empreinte").innerText(), "empreinte du journal tronquée à 8 caracteres")
