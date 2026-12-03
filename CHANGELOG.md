@@ -5,6 +5,13 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Corrigé
+- **`scripts/update.sh` respecte `COMPOSE_FILE` du `.env`** :
+  - en mode images publiées, `update.sh` passait toujours `-f docker-compose.yml -f docker-compose.ghcr.yml` à `docker compose`, ce qui ignore le `COMPOSE_FILE` du `.env` ; une surcharge propre au site (ex. ports standards 80/443) était supprimée au redémarrage ; sans `COMPOSE_FILE`, le comportement est inchangé ;
+  - tests : deux cas ajoutés à `tests/hygiene_check.py` (avec `COMPOSE_FILE`, aucun `-f` ; sans, fichiers ghcr passés explicitement), joués avec un faux docker ;
+  - Vérifié : `tests/hygiene_check.py` (0 échec). Non vérifié : exécution réelle sur un serveur (le script n'a pas été lancé sur une préprod) ; `update.sh` ne met toujours pas à jour les fichiers `docker-compose*.yml` en mode images publiées (à faire à la main quand une version les modifie) ;
+  - RGPD : aucune donnée personnelle collectée, stockée ou affichée.
+
 ### Sécurité
 - **Jetons d'API outil : refus serveur des 22 droits réservés à l'assistant (lot S1)** :
   - table unique `DROITS_RESERVES_ASSISTANT` et fonction pure `droits_outil_effectifs` ajoutées dans `backend/app/confirmation_regles.py`, regroupant les 22 droits exigeant une validation humaine prouvée (les 9 droits `applications_ecriture`, `remises_ecriture`, `chartes_ecriture`, `tickets_securite_ecriture`, `postes_validation`, `postes_code_ecriture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion`, ainsi que les 13 droits d'action/suppression `exploitation_action`, `emails_action`, `import_action`, `connecteurs_action`, `revues_action`, `rgpd_action`, `entites_action`, `jetons_action`, `comptes_action`, `salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`) ;
