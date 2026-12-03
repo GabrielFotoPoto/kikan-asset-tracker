@@ -515,6 +515,11 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     journal_securise.erreur(log, "Echec de la purge des tentatives de connexion (%s)", type(exc).__name__, exc=exc)
                 try:
+                    auth_svc.purger_jetons_revoques(session, now)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
+                    session.rollback()
+                    journal_securise.erreur(log, "Echec de la purge des jetons revoques (%s)", type(exc).__name__, exc=exc)
+                try:
                     confirmations.purger(session)   # confirmations echues (contenu efface) et lignes de plus de 24 h
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     session.rollback()

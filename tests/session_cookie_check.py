@@ -335,6 +335,112 @@ sigs = [(st, body, normaliser_set_cookie(h)) for st, body, h in (r_val, r_rev, r
 show("non-enumeration logout : meme 204, corps vide et Set-Cookie pour valide/revoque/invalide/absent",
      all(st == 204 and body == b"" for st, body, _ in sigs) and len({tuple(sc) for _, _, sc in sigs}) == 1, sigs)
 
+# 4. Purge periodique des jetons revoques via reminders.tick() sur PostgreSQL (issue #376).
+from app import auth as auth_mod, reminders as reminders_mod  # noqa: E402
+
+tick_bornes = [f"zz-tick-rev-{i:03d}" for i in range(505)]
+tick_actif = "zz-tick-rev-actif"
+tick_locks = ["zz-tick-lock-1", "zz-tick-lock-2", "zz-tick-lock-3"]
+tick_multi = "zz-tick-multi-1"
+now_tick = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+try:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.like("zz-tick-%")))
+        base_tick = datetime.datetime(2000, 2, 1)
+        for idx, tj in enumerate(tick_bornes):
+            s_.add(RevokedToken(jti=tj, expire_le=base_tick + datetime.timedelta(minutes=idx)))
+        s_.add(RevokedToken(jti=tick_actif, expire_le=now_tick + datetime.timedelta(hours=2)))
+        s_.commit()
+
+    # 4a. Sans aucune deconnexion : un passage reminders.tick() purge exactement 500 lignes expirees (les plus anciennes).
+    reminders_mod.tick()
+    with Session(engine) as s_:
+        restants_t1 = sorted(r.jti for r in s_.exec(select(RevokedToken).where(RevokedToken.jti.like("zz-tick-rev-%"))).all())
+    show("purge periodique PostgreSQL : un tick supprime 500 expires (plus anciens) et garde les actifs",
+         restants_t1 == tick_bornes[500:] + [tick_actif], (len(restants_t1), restants_t1[:3], restants_t1[-2:]))
+
+    # Second passage : purge les 5 restants, conserve l'actif ; troisieme passage : idempotent.
+    reminders_mod.tick()
+    reminders_mod.tick()
+    with Session(engine) as s_:
+        restants_t2 = sorted(r.jti for r in s_.exec(select(RevokedToken).where(RevokedToken.jti.like("zz-tick-rev-%"))).all())
+    show("purge periodique PostgreSQL : passages suivants purgent le solde et restent idempotents",
+         restants_t2 == [tick_actif], restants_t2)
+
+    # 4b. Concurrence SKIP LOCKED : une ligne expiree verrouillee ne bloque pas reminders.tick() et les autres sont purgees.
+    with Session(engine) as s_:
+        for idx, lj in enumerate(tick_locks):
+            s_.add(RevokedToken(jti=lj, expire_le=now_tick - datetime.timedelta(minutes=30 + idx)))
+        s_.commit()
+    with warnings.catch_warnings(record=True) as avert_tick:
+        warnings.simplefilter("always", SAWarning)
+        with Session(engine) as verrou_tick:
+            verrou_tick.exec(select(RevokedToken).where(RevokedToken.jti == tick_locks[0]).with_for_update()).one()
+            erreurs_fil = []
+
+            def _exec_tick():
+                try:
+                    reminders_mod.tick()
+                except Exception as exc:  # noqa: BLE001
+                    erreurs_fil.append(repr(exc))
+
+            fil_tick = threading.Thread(target=_exec_tick)
+            fil_tick.start()
+            fil_tick.join(timeout=5)
+            tick_non_bloquant = not fil_tick.is_alive()
+            verrou_tick.rollback()
+            fil_tick.join(timeout=15)
+    sa_w_tick = [str(w.message) for w in avert_tick if issubclass(w.category, SAWarning)]
+    with Session(engine) as s_:
+        restants_lock = {r.jti for r in s_.exec(select(RevokedToken).where(RevokedToken.jti.in_(tick_locks))).all()}
+    show("purge periodique PostgreSQL : ne bloque pas sur une ligne verrouillee (SKIP LOCKED)",
+         tick_non_bloquant and not erreurs_fil and not sa_w_tick, (tick_non_bloquant, erreurs_fil, sa_w_tick))
+    show("purge periodique PostgreSQL : purge les autres lignes expirees pendant le verrou",
+         tick_locks[0] in restants_lock and tick_locks[1] not in restants_lock and tick_locks[2] not in restants_lock,
+         restants_lock)
+
+    # 4c. Multi-instances : si un autre processus tient le verrou consultatif reminders.LOCK_KEY, tick() rend None sans bloquer.
+    with Session(engine) as s_:
+        s_.add(RevokedToken(jti=tick_multi, expire_le=now_tick - datetime.timedelta(minutes=40)))
+        s_.commit()
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn_lock:
+        pris = bool(conn_lock.execute(text("select pg_try_advisory_lock(:k)"), {"k": reminders_mod.LOCK_KEY}).scalar())
+        try:
+            res_multi = reminders_mod.tick()
+        finally:
+            if pris:
+                conn_lock.execute(text("select pg_advisory_unlock(:k)"), {"k": reminders_mod.LOCK_KEY})
+    with Session(engine) as s_:
+        present_multi = s_.get(RevokedToken, tick_multi) is not None
+    show("purge periodique PostgreSQL : multi-instances non bloquant sous verrou consultatif",
+         pris and res_multi is None and present_multi, (pris, res_multi, present_multi))
+
+    # 4d. Isolation d'echec : une erreur dans purger_jetons_revoques ne casse pas reminders.tick().
+    orig_purge_rev = getattr(auth_mod, "purger_jetons_revoques", None)
+    appels_echec_rev = []
+
+    def _purge_rev_echec(*_a, **_kw):
+        appels_echec_rev.append(1)
+        raise RuntimeError("ZZ376 echec simule")
+
+    if orig_purge_rev is not None:
+        auth_mod.purger_jetons_revoques = _purge_rev_echec
+        try:
+            reminders_mod.tick()
+            tick_echec_ok = True
+        except Exception as exc:  # noqa: BLE001
+            tick_echec_ok = repr(exc)
+        finally:
+            auth_mod.purger_jetons_revoques = orig_purge_rev
+    else:
+        tick_echec_ok = "purger_jetons_revoques absente"
+    show("purge periodique PostgreSQL : un echec de purger_jetons_revoques ne casse pas reminders.tick",
+         tick_echec_ok is True and bool(appels_echec_rev), (tick_echec_ok, len(appels_echec_rev)))
+finally:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.like("zz-tick-%")))
+        s_.commit()
+
 
 sys.exit(1 if fails else 0)
 

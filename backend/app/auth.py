@@ -420,6 +420,52 @@ def _insert_revoked_token(session: Session):
     return pg_insert(RevokedToken)
 
 
+def _supprimer_lot_jetons_revoques_expires(
+    session: Session,
+    now: datetime.datetime,
+    lot_purge: int = PURGE_REVOKED_LOT,
+) -> int:
+    """Supprime un lot borne de lignes expirees de revoked_tokens (FOR UPDATE SKIP LOCKED) sans commit.
+
+    Requete unique partagee entre revoquer_jeton() (deconnexion) et purger_jetons_revoques() (planificateur) :
+    table feuille, aucun verrou de rang inferieur, SKIP LOCKED evite de bloquer sur une purge concurrente.
+    """
+    if lot_purge <= 0:
+        return 0
+    a_purger = (
+        select(RevokedToken.jti)
+        .where(RevokedToken.expire_le < now)
+        .order_by(RevokedToken.expire_le, RevokedToken.jti)
+        .limit(lot_purge)
+        .with_for_update(skip_locked=True)
+    )
+    res = session.exec(
+        delete(RevokedToken)
+        .where(RevokedToken.jti.in_(a_purger))
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(res, "rowcount", 0) or 0)
+
+
+def purger_jetons_revoques(
+    session: Session,
+    now: datetime.datetime | None = None,
+    *,
+    lot_purge: int = PURGE_REVOKED_LOT,
+) -> int:
+    """Purge periodique d'un lot borne de lignes expirees de revoked_tokens (appelee par reminders.tick).
+
+    Transaction courte et isolee sur la seule table feuille revoked_tokens (aucun verrou de rang inferieur,
+    FOR UPDATE SKIP LOCKED) : idempotente, non bloquante et sure en multi-instances comme face aux deconnexions.
+    """
+    instant = now or datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    if instant.tzinfo is not None:
+        instant = instant.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    supprimes = _supprimer_lot_jetons_revoques_expires(session, instant, lot_purge)
+    session.commit()
+    return supprimes
+
+
 def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURGE_REVOKED_LOT) -> None:
     """Ferme un jeton de session (deconnexion) : il est refuse jusqu'a son expiration, puis la ligne est purgee.
 
@@ -428,7 +474,7 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
     declenche donc ni purge ni ecriture. Pour un jeton signe, un lot borne de lignes expirees est supprime au passage en
     une seule requete SQL (FOR UPDATE SKIP LOCKED) et l'insertion du jti est idempotente (ON CONFLICT DO NOTHING).
     Unique appelant : POST /auth/logout, sans verrou tenu en amont (les autres revocations passent par le crochet
-    before_flush de confirmations.py).
+    before_flush de confirmations.py ; la purge periodique passe par purger_jetons_revoques via reminders.tick).
     """
     from . import confirmations
 
@@ -443,18 +489,7 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
     # Ferme d'abord d'eventuelles delegations liees au jti (verrous rangs 4 puis 6) pour que revoked_tokens reste feuille.
     confirmations.fermer_delegations_pour_jti(session, str(jti))
     # Purge bornee en une requete SQL : SKIP LOCKED evite de bloquer sur des lignes deja en cours de purge ailleurs.
-    a_purger = (
-        select(RevokedToken.jti)
-        .where(RevokedToken.expire_le < now)
-        .order_by(RevokedToken.expire_le, RevokedToken.jti)
-        .limit(lot_purge)
-        .with_for_update(skip_locked=True)
-    )
-    session.exec(
-        delete(RevokedToken)
-        .where(RevokedToken.jti.in_(a_purger))
-        .execution_options(synchronize_session=False)
-    )
+    _supprimer_lot_jetons_revoques_expires(session, now, lot_purge)
     # Le jeton reste accepte jusqu'a exp + la tolerance d'horloge : la ligne doit vivre au moins aussi longtemps.
     fin = int(exp) + jeton_session.TOLERANCE_HORLOGE_S
     expire_le = datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)
