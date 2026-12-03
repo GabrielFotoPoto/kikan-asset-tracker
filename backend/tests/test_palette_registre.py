@@ -68,6 +68,12 @@ def test_filtre_ignore_casse_et_accents_et_exige_tous_les_termes():
     assert "page-sorties" in cles(entrees_autorisees("rh", ["sorties"]), "pages")
 
 
+def test_recherche_pluriel_page_acces():
+    # Vérifie que les termes au pluriel trouvent bien l'entrée 'page-acces'
+    assert "page-acces" in cles(entrees_autorisees("informatique", ["revues"]), "pages")
+    assert "page-acces" in cles(entrees_autorisees("informatique", ["applications"]), "pages")
+
+
 def test_destination_acces_et_revues_en_une_seule_page():
     # Lot B4 : Acces applicatifs et Revue des acces sont deux vues d'une destination unique (/acces).
     assert [e.vers for e in PAGES].count("/acces") == 1
