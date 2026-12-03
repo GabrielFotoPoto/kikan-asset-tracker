@@ -73,7 +73,7 @@ Un jeton `outil` actif peut être converti en jeton `assistant` depuis la liste 
 
 - **Mode strict (recommandé, par défaut)** : si une requête envoie un service, un type de matériel ou un code de poste absent des référentiels actifs de Kikan, elle est refusée. Les listes de référence ne sont jamais modifiées par surprise.
 - **Mode souple** (réservé aux jetons `outil` existants ou spécifiques) : un service ou un type de matériel inconnu est ajouté automatiquement à la liste. Les postes restent toutefois une liste fermée.
-- **Pour un assistant IA, le mode souple est toujours interdit** : une IA ne crée jamais de valeur de liste. Dans le formulaire, le bouton *Souple* est désactivé avec la mention `(impossible pour un assistant)`.
+- **Pour un assistant IA, le mode souple est toujours interdit** : une IA ne crée jamais de valeur de liste. Le mode **strict** est imposé d'office et le choix *Souple* n'est pas proposé.
 
 ### Durée de validité maximale : 365 jours
 
@@ -94,11 +94,11 @@ Dans **Paramétrage > Intégrations**, tableau **Jetons existants**, cliquez sur
 
 ### Hébergement local ou externe et adresses autorisées
 
-À la création et dans la colonne **Hébergement** du tableau *Jetons existants*, chaque jeton indique son marquage réseau :
+À la création (question 4) et dans la colonne **Réseau et mode** du tableau *Jetons existants*, chaque jeton indique son marquage réseau :
 
-- **Externe** (par défaut) : outil ou service hors de l'organisation ; la liste d'adresses est facultative (tout appel est refusé s'il provient d'une adresse absente d'une liste renseignée).
-- **Local** : serveur d'IA hébergé dans l'organisation ; au moins une adresse IP ou un réseau CIDR est **obligatoire** (jusqu'à **20 adresses ou réseaux** IPv4 ou IPv6, au plus `/16` en IPv4 et `/48` en IPv6). Hors liste, tout appel `/v1` reçoit un refus **`401`** identique à un jeton invalide, tracé dans le journal d'audit (`jeton_api_adresse_refusee`, au plus 10 traces par minute et par jeton, les refus suivants étant comptés dans la trace d'après). Le premier refus envoie un **e-mail d'alerte** à l'informatique (si la messagerie est active), puis au plus un par **24 h** et par jeton : un refus d'adresse avec le bon secret signale un jeton probablement volé, à révoquer s'il n'est pas attendu. Ces règles valent aussi pour un jeton *externe* doté d'une liste.
-- **Sens unique via « Restreindre… »** : sur tout jeton actif, le bouton **Restreindre…** permet de passer d'*externe* à *local* avec des adresses, de poser une liste, de retirer une adresse ou de resserrer un réseau (`jeton_api_reseau_restreint`). Tout élargissement (repasser en *externe*, ajouter ou élargir une adresse, vider la liste) est refusé (**`422`**) : pour élargir, créez un nouveau jeton.
+- **En local** (présélectionné dans l'assistant de création) : serveur d'IA hébergé dans l'organisation ; au moins une adresse IP ou un réseau CIDR est **obligatoire** (jusqu'à **20 adresses ou réseaux** IPv4 ou IPv6, au plus `/16` en IPv4 et `/48` en IPv6). Hors liste, tout appel `/v1` reçoit un refus **`401`** identique à un jeton invalide, tracé dans le journal d'audit (`jeton_api_adresse_refusee`, au plus 10 traces par minute et par jeton, les refus suivants étant comptés dans la trace d'après). Le premier refus envoie un **e-mail d'alerte** à l'informatique (si la messagerie est active), puis au plus un par **24 h** et par jeton : un refus d'adresse avec le bon secret signale un jeton probablement volé, à révoquer s'il n'est pas attendu. Ces règles valent aussi pour un jeton *externe* doté d'une liste.
+- **Externe** : outil ou service hors de l'organisation (encadré rappelant la nécessité d'un avis du DPO) ; la liste d'adresses est facultative (tout appel est refusé s'il provient d'une adresse absente d'une liste renseignée).
+- **Sens unique via « Restreindre… »** : sur tout jeton actif, le bouton **Restreindre…** permet de passer d'*externe* à *local* avec des adresses, de poser une liste, de retirer une adresse ou de resserrer un réseau (`jeton_api_reseau_restreint`). Sur un jeton déjà *local*, le choix *Externe* n'est plus proposé. Tout élargissement (repasser en *externe*, ajouter ou élargir une adresse, vider la liste) est refusé (**`422`**) : pour élargir, créez un nouveau jeton.
 
 ![Fenêtre « Restreindre… » permettant de limiter un jeton à un hébergement local et à des adresses IP autorisées](captures/parametrage-jeton-restreindre.png)
 
@@ -108,29 +108,21 @@ Dans **Paramétrage > Intégrations**, tableau **Jetons existants**, cliquez sur
 
 L'accès à cette page est réservé aux comptes du rôle **`informatique`**.
 
-### Étapes dans Kikan
+### Étapes dans Kikan (parcours en 5 questions)
 
-1. Ouvrez le menu **Administration > Paramétrage**, puis sélectionnez la section **Intégrations** à gauche.
-2. Descendez jusqu'au groupe **Jetons d'accès à l'API** (sous le connecteur GLPI).
-3. Renseignez les champs d'identification :
-   - **Nom du jeton** (3 à 60 caractères, par exemple `Assistant informatique` ou `Assistant RH`) : c'est ce nom qui apparaîtra sur les cartes de confirmation et dans le journal d'audit (`api:<nom>`).
-   - **Système d'origine (identifiant court)** : identifiant technique en minuscules sans espace (2 à 30 caractères, par exemple `assistant-it` ou `assistant-rh`).
-   - **Durée de validité (jours, 365 au plus)** : laissez `90` jours ou choisissez une durée adaptée à votre politique de rotation (365 jours maximum).
-4. Dans **Usage du jeton**, cochez **Assistant qui agit pour une personne connectée**.
-5. Cochez les **Personnes qui peuvent confier une conversation à cet assistant** :
-   - **Rôle informatique** ;
-   - **Rôle RH** ;
-   - **Rôle lecture (lectures complémentaires)** (utilisable dès qu'au moins un droit de lecture complémentaire ou de revue d'accès est coché).
-   - *Conseil* : créez **un jeton distinct par profil** (un jeton pour les RH, un pour l'informatique, un éventuel jeton lecture seule) afin d'appliquer strictement le moindre privilège et de distinguer clairement les usages dans le journal d'audit.
-6. Dans **Droits**, vérifiez attentivement les cases cochées :
-   - par défaut, seuls **trois droits** sont cochés (*Lire le matériel*, *Écrire le matériel* et *Lire les référentiels*) ; les **64 autres** ne sont jamais cochés par défaut ;
-   - en usage *Assistant*, les droits d'écriture et d'action confirmables portent la mention `(sous validation humaine)`, et *Écrire les tickets* est automatiquement décoché et grisé `(impossible pour un assistant)`.
-7. Dans **Valeurs hors référentiel**, vérifiez que **Strict (recommandé)** est sélectionné (seul choix actif pour un assistant).
-8. Dans **Hébergement**, choisissez **Local** pour un assistant hébergé dans votre infrastructure (et saisissez ses **Adresses autorisées**, obligatoire pour un jeton local) ou laissez **Externe** (adresses facultatives). Une fois le jeton créé, ces réglages ne peuvent qu'être restreints.
-9. Dans **Périmètre**, choisissez **Toute l'organisation** ou cochez uniquement les **entités** autorisées (au moins une entité obligatoire si *Toute l'organisation* est décochée).
-   - *Rappel* : le périmètre effectif est toujours l'intersection entre celui du jeton et celui de la personne connectée. Certaines actions réservées à l'informatique (paramétrage global, journal d'audit, RGPD, exploitation, connecteurs, revues en écriture) exigent **Toute l'organisation**.
-10. Cliquez sur **Créer le jeton**.
-11. Un encadré **Jeton « ... »** s'affiche en haut de la section : cliquez sur **Copier** et rangez immédiatement le secret (`kik_...`) dans la configuration de votre assistant local. **Il ne sera plus jamais affiché** (Kikan ne conserve que son empreinte SHA-256). Cliquez ensuite sur **J'ai noté le jeton, fermer**.
+1. Ouvrez **Administration > Paramétrage**, section **Intégrations**, puis cliquez sur **Nouveau jeton…** dans le groupe **Jetons d'accès à l'API**. Une jauge de **Score de préparation** (sur 7 critères) vous accompagne tout au long du parcours.
+2. **Question 1 - Quel rôle voulez-vous lui donner ?** :
+   - saisissez le **Nom du jeton** (3 à 60 caractères, affiché sur les cartes de confirmation et dans le journal d'audit) et le **Système d'origine** (2 à 30 caractères en minuscules, chiffres ou tirets, par exemple `ia-locale`) ;
+   - choisissez l'un des **4 profils** (*Assistant parc*, *Assistant RH*, *Lecteur d'audit* ou *Sur mesure*) ;
+   - vérifiez que **Assistant qui agit pour une personne connectée** est sélectionné et cochez les **rôles autorisés à déléguer** (*Rôle informatique*, *Rôle RH*, *Rôle lecture*). Créez un jeton distinct par profil métier pour respecter le moindre privilège.
+3. **Question 2 - Sur quel périmètre peut-il agir ?** : cochez **Toute l'organisation** (requis pour les lectures et actions globales d'administration, d'audit, de RGPD ou d'exploitation) ou sélectionnez uniquement les **entités** autorisées.
+4. **Question 3 - Que peut-il faire ?** :
+   - lisez les **3 cartes de permissions** : **Lecture** (cyan), **Actions avec votre confirmation** (jaune) et **Jamais autorisé** (rouge, opérations réservées à une personne) ;
+   - dépliez **Personnaliser** si vous souhaitez cocher ou décocher des droits domaine par domaine : seuls les droits réellement accordés par le serveur pour cet usage et ces rôles y figurent (*Écrire les tickets*, interdit aux assistants, est absent). Le mode **strict** est imposé d'office.
+5. **Question 4 - Où est-il hébergé ?** : gardez **En local** et renseignez les **Adresses autorisées (CIDR, obligatoire)** de votre serveur d'assistant, ou choisissez **Externe** après validation par votre DPO.
+6. **Question 5 - Combien de temps doit-il fonctionner ?** : choisissez **30 jours**, **90 jours** (recommandé), **1 an (365 jours)** ou une autre durée entre 1 et 365 jours, puis cliquez sur **Vérifier**.
+7. **Vérification avant création** : contrôlez les 7 points de préparation, testez au besoin le profil avec **Simuler une action permise** / **Simuler une action interdite** (pastilles avec icône et mot explicite : *Aperçu seulement*, *Simulation*, *Nécessite votre confirmation*, *Refusé*), puis cliquez sur **Créer le jeton**.
+8. Dans la fenêtre **Jeton créé**, cliquez sur **Copier la clé** et rangez immédiatement le secret dans la configuration de votre assistant : **il ne sera plus jamais affiché** (seule son empreinte SHA-256 est conservée). Cliquez enfin sur **J'ai noté le jeton, fermer**. Vous pouvez relire à tout moment les 3 cartes d'un jeton existant via **Voir les droits…**.
 
 ![Création d'un jeton assistant dans Paramétrage > Intégrations](captures/parametrage-jeton-assistant.png)
 

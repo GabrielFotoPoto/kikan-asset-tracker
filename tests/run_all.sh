@@ -145,11 +145,11 @@ suite() {
 # qu'en production), en lecture seule, sans privilege. pytest et ses dependances (backend/requirements-dev.txt, versions figees)
 # s'installent dans son /tmp : l'image et le conteneur de l'API n'en contiennent jamais. Les fichiers passent par l'entree standard.
 PYTEST_DOCKER_OPTS=(--rm -i --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -e PYTHONPATH=/tmp/ut/deps:/app)
-PYTEST_CMD='mkdir /tmp/ut && cd /tmp/ut && tar -xf - && pip install -q --no-cache-dir --disable-pip-version-check --target /tmp/ut/deps -r requirements-dev.txt && python -m pytest -q'
+PYTEST_CMD='mkdir /tmp/ut && cd /tmp/ut && tar -xf - && cd backend && pip install -q --no-cache-dir --disable-pip-version-check --target /tmp/ut/deps -r requirements-dev.txt && python -m pytest -q'
 pytest_backend() {
   local img out rc bilan pass fail
   img=$(docker inspect -f '{{.Image}}' "$PFX-api" 2>/dev/null)
-  out=$(tar -C backend -cf - pytest.ini requirements-dev.txt tests | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
+  out=$(tar -cf - backend/pytest.ini backend/requirements-dev.txt backend/tests frontend/src/jetons.js | docker run "${PYTEST_DOCKER_OPTS[@]}" "$img" sh -c "$PYTEST_CMD" 2>&1)
   rc=$?
   # Derniere ligne de pytest, par exemple "1 failed, 135 passed in 0.70s"
   bilan=$(printf '%s\n' "$out" | grep -E '(passed|failed|error).* in [0-9.]+s' | tail -1)
