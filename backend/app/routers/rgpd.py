@@ -19,8 +19,6 @@
 
 Reserve au role informatique. Le deroulement est decrit dans app/purge.py.
 """
-from datetime import date
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session, func, select
@@ -29,6 +27,7 @@ from .. import appsettings, purge, tickets as tickets_svc
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
+from ..docname import jour_local
 from ..models import Account, PurgeDocument
 
 router = APIRouter(
@@ -235,7 +234,7 @@ def lister_documents(session: Session, *, limit: int | None = None, offset: int 
         raise ValueError("offset doit etre positif ou nul")
     if limit is not None and limit < 1:
         raise ValueError("limit doit etre au moins 1")
-    today = date.today()
+    today = jour_local()
     stmt = select(PurgeDocument).order_by(PurgeDocument.echeance, PurgeDocument.id)
     if limit is None and offset == 0:
         rows = session.exec(stmt).all()

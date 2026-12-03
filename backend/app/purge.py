@@ -35,6 +35,7 @@ from sqlmodel import Session, col, select
 
 from . import appsettings, audit_chaine, ordre_verrous, tickets as tickets_svc
 from .audit import audit, ecrire_dans_session
+from .docname import jour_local
 from .filestore import (
     DOCUMENT_ONLY, StorageError, delete_attachment, delete_document, lister_documents,
     mettre_en_quarantaine, mettre_en_quarantaine_attachment, nettoyer_dossiers_vides, parse_reference, sortir_de_quarantaine,
@@ -150,7 +151,7 @@ def add_months(d: date, months: int) -> date:
 
 def candidats(session: Session, today: date | None = None) -> list[User]:
     """Salaries sortis dont la date de sortie + duree de conservation est atteinte."""
-    retention, today = retention_mois(session), today or date.today()
+    retention, today = retention_mois(session), today or jour_local()
     users = session.exec(select(User).where(User.statut == EmployeeStatus.sorti)).all()
     return [u for u in users if u.date_sortie and add_months(u.date_sortie, retention) <= today]
 
@@ -164,7 +165,7 @@ def _moteur(reference: str) -> str:
 
 def purger(session: Session, actor: str, ids: list[int] | None = None, today: date | None = None) -> dict:
     """Purge la base (ids=None : tous les salaries eligibles ; ids=[] : aucun) puis range les PDF en quarantaine."""
-    today = today or date.today()
+    today = today or jour_local()
     selection = candidats(session, today)
     if ids is not None:
         wanted = set(ids)
@@ -242,7 +243,7 @@ def deplacer_en_attente(session: Session, actor: str) -> dict:
 
 def supprimer_echus(session: Session, actor: str, ids: list[int] | None = None, today: date | None = None) -> dict:
     """Suppression definitive des PDF en quarantaine dont l'echeance est atteinte."""
-    today = today or date.today()
+    today = today or jour_local()
     wanted = set(ids) if ids is not None else None
     supprimes = echecs = non_echus = 0
     for doc in session.exec(select(PurgeDocument).where(PurgeDocument.statut == "quarantaine").order_by(PurgeDocument.id)).all():
@@ -296,7 +297,7 @@ def confirmer_ged(session: Session, actor: str, ids: list[int]) -> dict:
 
 def etat(session: Session, today: date | None = None) -> dict:
     """Compteurs de la purge (page RGPD et rappels par e-mail)."""
-    today = today or date.today()
+    today = today or jour_local()
     docs = session.exec(select(PurgeDocument)).all()
 
     def n(statut, echus=False):

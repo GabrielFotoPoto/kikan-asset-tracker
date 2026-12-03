@@ -38,6 +38,7 @@ from .. import appsettings, revue_acces, revue_periode
 from ..audit import audit
 from ..auth import get_current_account, require_roles_or_404
 from ..db import get_session
+from ..docname import jour_local
 from ..models import Account, Application, AuditLog, Setting
 
 router = APIRouter(prefix="/parametres/revue-acces", tags=["parametres"],
@@ -88,7 +89,7 @@ def _apercu(session: Session, today: date) -> dict:
 
 def vue_reglage(session: Session) -> dict:
     """Reglage de la periode de la revue : ecran Parametrage et /v1 (portee globale)."""
-    today = date.today()
+    today = jour_local()
     return {"periodes": list(revue_periode.PERIODES_MOIS), "reference_max": revue_periode.REFERENCE_MAX,
             "situation": revue_acces.situation_periodique(session, today), "apercu": _apercu(session, today),
             "historique": _historique(session)}
@@ -129,7 +130,7 @@ def _application(session: Session, application_id: int, verrou: bool = False) ->
 
 def _vue_application(session: Session, app: Application) -> dict:
     """Periode propre, derniere revue couvrant l'application et apercu de l'echeance pour chaque choix (globale, 1, 3, 6, 12)."""
-    today = date.today()
+    today = jour_local()
     globale = revue_acces.periode_mois(session)
     situation = revue_acces.situation_periodique(session, today)
     ouverte = revue_acces.revue_ouverte(session)

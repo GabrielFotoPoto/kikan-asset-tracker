@@ -34,6 +34,7 @@ from ..arrivees import Refus
 from ..audit import audit
 from ..auth import get_current_account, require_roles
 from ..db import get_session
+from ..docname import jour_local
 from ..echeance_regles import A_RENOUVELER, ajouter_mois
 from ..models import (Account, Asset, Assignment, AssignmentAsset, EcheanceReport, Entite, User)
 from ..scope import Scope, restreindre_entite, scope_dep
@@ -78,7 +79,7 @@ def lister(
 
 def lire_renouvellements(session: Session, scope: Scope, horizon_mois: int, entite_id: int | None,
                          *, avec_historique: bool = True) -> dict:
-    today = date.today()
+    today = jour_local()
     scope, entite = restreindre_entite(session, scope, entite_id)
     limite = ajouter_mois(today, horizon_mois) if horizon_mois else today - timedelta(days=1)
     actifs = [a for a in session.exec(scope.where(select(Asset), Asset.entite_id)

@@ -34,6 +34,7 @@ from ..accents import echapper_like, replier, sql_replier
 from ..auth import get_current_account, require_roles, writer_guard
 from ..csv_io import ecrire_csv
 from ..db import get_session
+from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..models import Account, Application, Entite, RevueAcces, RevueLigne, User
 from ..scope import Scope, scope_dep
@@ -125,7 +126,7 @@ def get_acces(format: str = Query("json", pattern="^(json|csv|xlsx)$"), entite_i
     total, rows = lire_acces(session, scope, account.role, entite_id, application_id,
                              limit=page_limit, offset=page_offset)
     colonnes = COLONNES if voit_service_et_dates(account.role) else COLONNES_LECTURE
-    jour = date.today().isoformat()
+    jour = jour_local().isoformat()
     if format == "csv":
         contenu = ecrire_csv([[label for _, label in colonnes], *([_safe_cell(r[k]) for k, _ in colonnes] for r in rows)])
         return Response(contenu, media_type="text/csv; charset=utf-8",

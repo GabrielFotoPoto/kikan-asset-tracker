@@ -31,6 +31,7 @@ from sqlmodel import Session, select
 
 from ..auth import get_current_account
 from ..db import get_session
+from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..models import Account, Asset, AssetStatus, Assignment, AssignmentAsset, EmployeeStatus, Role, Signature, User, UserApplication
 from ..parcours import _etape, _iso
@@ -110,7 +111,7 @@ def _construire_etat_depart(
         a_eu_restitution=a_eu_restitution,
         a_eu_non_restitue=a_eu_non_restitue,
         nb_acces=nb_acces,
-        today=date.today(),
+        today=jour_local(),
     )
 
 
