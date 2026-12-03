@@ -19,5 +19,31 @@
       "Bash(git push * -f*)",
       "Bash(git push * +*)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"\" 2>/dev/null; then exec python3 \"$CLAUDE_PROJECT_DIR/scripts/hook_claude_avant_commit.py\"; else exec python \"$CLAUDE_PROJECT_DIR/scripts/hook_claude_avant_commit.py\"; fi",
+            "timeout": 90
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"\" 2>/dev/null; then exec python3 \"$CLAUDE_PROJECT_DIR/scripts/hook_claude_tirets_longs.py\"; else exec python \"$CLAUDE_PROJECT_DIR/scripts/hook_claude_tirets_longs.py\"; fi",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
   }
 }

@@ -52,7 +52,11 @@ Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les 
 | `vibe` | Mistral Vibe | `AGENTS.md` (dossier de confiance) | rien (natif) |
 | `opencode-v2` | opencode | `AGENTS.md` (repli sur `CLAUDE.md` si absent) | rien (natif) |
 
-Les reglages de `.claude/settings.json` ne s'appliquent qu'a Claude Code : pour tous les bots le filet commun reste la CI et `scripts/revue_mecanique.py`. Sous Claude Code, `permissions.deny` refuse l'ecriture de `.env`, `*.pem`, `*.key`, `backups/`, `docker compose down` sur les piles `kikan` et `kiktest`, et `git push --force`.
+Les reglages et hooks de `.claude/settings.json` ne s'appliquent qu'a Claude Code : pour tous les bots le filet commun reste la CI et `scripts/revue_mecanique.py` (a lancer soi-meme avant de pousser).
+
+Hooks Claude Code (scripts Python stdlib du depot, sans reseau, Windows et Linux ; tests : `python3 tests/hooks_claude_check.py`) :
+- avant `git commit` et `gh pr create` (PreToolUse, outil Bash) : `scripts/hook_claude_avant_commit.py` lance la revue mecanique (contenu a commiter, ou `--base origin/main` pour la PR) et bloque la commande si elle retourne 1 (tiret long ou secret evident), ou si le texte de la commande contient un tiret long ; silencieux sinon, y compris si le controle ne peut pas s'executer (la CI reste le filet bloquant) ;
+- apres chaque ecriture de fichier (PostToolUse, outils Edit et Write) : `scripts/hook_claude_tirets_longs.py` signale U+2013 et U+2014 avec le numero de ligne. Sous Claude Code, `permissions.deny` refuse l'ecriture de `.env`, `*.pem`, `*.key`, `backups/`, `docker compose down` sur les piles `kikan` et `kiktest`, et `git push --force`.
 
 ## Definition de fini
 - Tests qui echouent avant le changement et passent apres (fonctionnels, securite/droits, verrous si concurrence).

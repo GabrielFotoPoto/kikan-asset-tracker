@@ -234,6 +234,13 @@ else
     tail -n 15 /tmp/revue_mecanique.out ; SUMMARY+=("$(printf '%-34s ECHEC' 'revue_mecanique_check')"); FAILED=1
   fi
 
+  echo "== Tests des hooks Claude Code =="
+  if python3 tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1 || python tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1; then
+    SUMMARY+=("$(printf '%-34s OK' 'hooks_claude_check')")
+  else
+    tail -n 15 /tmp/hooks_claude.out ; SUMMARY+=("$(printf '%-34s ECHEC' 'hooks_claude_check')"); FAILED=1
+  fi
+
   echo "== Tests unitaires du backend (pytest) =="
   pytest_backend
 

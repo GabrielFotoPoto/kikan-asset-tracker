@@ -52,6 +52,10 @@ Codes de retour : `0` si aucun blocage (meme avec des points a relire), `1` si a
 | **(h) E-mails en test/captures** | A relire | Adresse e-mail ajoutee dans les tests, donnees de demo ou captures hors domaines fictifs (`.test`, `.invalid`, dont `@exemple.test`). |
 | **(i) Classement T0 / T1 / T2** | Info | Proposition automatique du niveau de risque selon les chemins touches et rappel des exigences correspondantes. |
 
+### Hooks Claude Code
+
+Pour Claude Code uniquement, `.claude/settings.json` branche deux hooks (scripts Python stdlib, sans reseau) : `scripts/hook_claude_avant_commit.py` (avant `git commit` et `gh pr create`, bloque si la passe mecanique retourne 1 ; il analyse le contenu indexe, ou les modifications suivies avec `-a`, pour un commit, et `--base origin/main` pour une PR) et `scripts/hook_claude_tirets_longs.py` (apres Edit et Write, signale U+2013 et U+2014 avec le numero de ligne). Ils ne remplacent pas la CI : les autres outils n'ont pas ces hooks, leur filet commun est la CI et `scripts/revue_mecanique.py`. Tests : `python3 tests/hooks_claude_check.py`.
+
 Tests unitaires du script (vrais positifs et faux positifs pour chaque controle) :
 
 ```bash

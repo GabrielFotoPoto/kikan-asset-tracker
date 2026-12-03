@@ -64,6 +64,8 @@ jobs:
           python-version: "3.12"
       - name: Tests unitaires du script de revue mecanique
         run: python3 tests/revue_mecanique_check.py
+      - name: Tests des hooks Claude Code
+        run: python3 tests/hooks_claude_check.py
       - name: Analyse du diff de la PR (resume du job, bloquant sur secrets et tirets longs)
         if: github.event_name == 'pull_request'
         env:
