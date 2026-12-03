@@ -210,7 +210,7 @@ wait_web() {
       docker exec "$PFX-web" cat /etc/nginx/certs/kikan.crt \
         | docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-web.crt' >/dev/null 2>&1 || true
       docker exec "$PFX-api" python -c \
-        "import ssl, urllib.request; ctx = ssl.create_default_context(cafile='/tmp/kikan-web.crt'); urllib.request.urlopen('https://web/', timeout=3, context=ctx)" \
+        "import ssl, urllib.request; ctx = ssl.create_default_context(cafile='/tmp/kikan-web.crt'); urllib.request.urlopen('https://web/api/health', timeout=3, context=ctx)" \
         >/dev/null 2>&1 && return 0
     fi
     sleep 2
@@ -220,8 +220,9 @@ wait_web() {
 }
 
 suite_web_compression() {
+  # --no-deps evite de recreer api/db/converter (depends_on) et de couper l'API en cours de passe.
   KIKAN_TLS_SAN="DNS:web" KIKAN_HTTP_PORT="${KIKAN_TEST_HTTP_PORT:-3180}" KIKAN_HTTPS_PORT="${KIKAN_TEST_HTTPS_PORT:-3543}" \
-    dc up -d --build --force-recreate web >/dev/null 2>&1 || true
+    dc up -d --no-deps --build --force-recreate web >/dev/null 2>&1 || true
   for _ in $(seq 1 30); do
     docker exec "$PFX-web" test -s /etc/nginx/certs/kikan.crt >/dev/null 2>&1 && break
     sleep 1
@@ -230,7 +231,7 @@ suite_web_compression() {
   if ! docker exec "$PFX-web" openssl x509 -in /etc/nginx/certs/kikan.crt -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:web'; then
     docker exec "$PFX-web" rm -f /etc/nginx/certs/kikan.crt /etc/nginx/certs/kikan.key >/dev/null 2>&1 || true
     KIKAN_TLS_SAN="DNS:web" KIKAN_HTTP_PORT="${KIKAN_TEST_HTTP_PORT:-3180}" KIKAN_HTTPS_PORT="${KIKAN_TEST_HTTPS_PORT:-3543}" \
-      dc up -d --force-recreate web >/dev/null 2>&1 || true
+      dc up -d --no-deps --force-recreate web >/dev/null 2>&1 || true
   fi
   wait_web
   suite perf_budget_web_check
