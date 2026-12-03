@@ -48,6 +48,49 @@ export function requeteStats(chemin, format, filtres = {}) {
   return `${chemin}?${p}`;
 }
 
+// Mois court en français (« 2026-12 » devient « déc. 26 ») pour l'axe de la courbe ; un mois inconnu reste tel quel.
+const MOIS_COURBE = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+export const libelleMois = (mois) => {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(mois || ""));
+  const court = m ? MOIS_COURBE[Number(m[2]) - 1] : undefined;
+  return court ? `${court} ${m[1].slice(2)}` : String(mois || "-");
+};
+
+// Geometrie de la courbe « crees et resolus par mois » (vue Tickets, refonte Nuit lot F) : echelle arrondie au multiple de
+// 4 superieur (4 au minimum), cinq lignes de grille, un point par mois recu (le serveur n'envoie que les mois qui ont des
+// tickets : un mois sans ticket n'existe pas, un mois a 0 sur une serie existe). Tout est calcule ici (testes unitaires :
+// echelles, mois a 0, mois unique) ; l'ecran ne fait que tracer, par attributs et classes CSS. Le tableau bascule reste
+// l'equivalent accessible complet : la courbe ne porte aucune valeur qui manque au tableau.
+export function courbeTickets(evolution = []) {
+  const recus = (evolution || []).map((m) => ({ mois: m.mois, crees: Number(m.crees) || 0, resolus: Number(m.resolus) || 0 }));
+  if (recus.length === 0) return null;
+  const largeur = 720, hauteur = 300, gauche = 40, droite = 16, haut = 24, bas = 46;
+  const x0 = gauche, x1 = largeur - droite, y0 = haut, y1 = hauteur - bas;
+  const maxBrut = Math.max(0, ...recus.flatMap((p) => [p.crees, p.resolus]));
+  const max = Math.max(4, Math.ceil(maxBrut / 4) * 4);
+  const pasX = recus.length > 1 ? (x1 - x0) / (recus.length - 1) : 0;
+  const x = (i) => x0 + i * pasX;
+  const y = (v) => y0 + (y1 - y0) * (1 - v / max);
+  const arrondi = (v) => Math.round(v * 10) / 10;
+  // Une etiquette de mois sur « pasMois » (la derniere toujours) : jamais superposees, meme sur deux ans de donnees.
+  const pasMois = Math.max(1, Math.ceil(recus.length / 12));
+  const trace = (serie) => recus.map((p, i) => `${i ? "L" : "M"}${arrondi(x(i))} ${arrondi(y(p[serie]))}`).join(" ");
+  return {
+    largeur, hauteur, x0, x1, max,
+    grille: [0, 1, 2, 3, 4].map((i) => {
+      const valeur = (max * i) / 4;
+      return { valeur: arrondi(valeur), y: arrondi(y(valeur)), xTexte: x0 - 8, yTexte: arrondi(y(valeur) + 4) };
+    }),
+    mois: recus.map((p, i) => ({ label: libelleMois(p.mois), x: arrondi(x(i)), y: y1 + 20, affiche: i % pasMois === 0 || i === recus.length - 1 })),
+    points: recus.map((p, i) => ({ ...p, x: arrondi(x(i)), yC: arrondi(y(p.crees)), yR: arrondi(y(p.resolus)) })),
+    cheminC: recus.length > 1 ? trace("crees") : "",
+    cheminR: recus.length > 1 ? trace("resolus") : "",
+    totaux: { crees: recus.reduce((t, p) => t + p.crees, 0), resolus: recus.reduce((t, p) => t + p.resolus, 0) },
+    periode: { premier: libelleMois(recus[0].mois), dernier: libelleMois(recus[recus.length - 1].mois) },
+  };
+}
+
 // ---- Sauvegarde ----
 
 export const horodatageUtc = (d) => (d ? `${horodatage(d)} (UTC)` : "jamais");

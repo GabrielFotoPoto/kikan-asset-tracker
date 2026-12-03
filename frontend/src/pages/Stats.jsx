@@ -29,7 +29,7 @@ import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { compter, libelleCanalTicket, pluriel } from "../format.js";
-import { barres, heures, requeteStats } from "../pilotage.js";
+import { barres, courbeTickets, heures, requeteStats } from "../pilotage.js";
 
 const CRITICITES = [
   ["faible", "Faible"],
@@ -49,6 +49,8 @@ const SOUS_CAT_LABELS = {
 
 const VUES = [["parc", "Parc matériel"], ["tickets", "Tickets"]];
 
+const VUES_EVOLUTION = [["graphique", "Graphique"], ["tableau", "Tableau"]];
+
 // Barre horizontale proportionnelle au plus grand nombre : dessin seulement (le nombre est ecrit dans la cellule voisine).
 // SVG et attributs de presentation : aucune regle de style en ligne (preparation du retrait de 'unsafe-inline').
 function Barre({ part }) {
@@ -56,6 +58,61 @@ function Barre({ part }) {
     <svg className="k-barre" aria-hidden="true" focusable="false">
       {part > 0 && <rect width={`${part}%`} height="100%" rx="3" />}
     </svg>
+  );
+}
+
+// Courbe « créés et résolus par mois » (refonte Nuit, lot F) : cyan de la charte en trait plein à ronds pour les créés,
+// orange en pointillé à carrés pour les résolus - jamais la couleur seule, les marqueurs et les traits diffèrent aussi.
+// SVG tracé par attributs et classes CSS (aucun style en ligne, CSP stricte), la géométrie vient de courbeTickets
+// (pilotage.js) ; le tableau, offert par la bascule, reste l'équivalent accessible complet des valeurs.
+function CourbeEvolution({ evolution }) {
+  const c = courbeTickets(evolution);
+  if (!c) return null;
+  return (
+    <figure className="k-courbe-cadre">
+      <svg className="k-courbe" viewBox={`0 0 ${c.largeur} ${c.hauteur}`} role="img"
+           aria-labelledby="courbe-titre courbe-description" focusable="false">
+        <title id="courbe-titre">Tickets créés et résolus par mois, de {c.periode.premier} à {c.periode.dernier}</title>
+        <desc id="courbe-description">
+          {`Trait plein à ronds : tickets créés (${compter(c.totaux.crees, "créé")}). Pointillé à carrés : tickets résolus (${compter(c.totaux.resolus, "résolu")}). Les valeurs exactes de chaque mois sont dans le tableau, bascule Tableau.`}
+        </desc>
+        {c.grille.map((g) => (
+          <g key={g.valeur}>
+            <line className="k-courbe-grille" x1={c.x0} x2={c.x1} y1={g.y} y2={g.y} />
+            <text className="k-courbe-texte" x={g.xTexte} y={g.yTexte}>{g.valeur}</text>
+          </g>
+        ))}
+        {c.mois.filter((m) => m.affiche).map((m) => (
+          <text key={m.label} className="k-courbe-texte k-courbe-mois" x={m.x} y={m.y}>{m.label}</text>
+        ))}
+        {c.cheminR && <path className="k-courbe-resolus" d={c.cheminR} />}
+        {c.cheminC && <path className="k-courbe-crees" d={c.cheminC} />}
+        {c.points.map((p) => (
+          <rect key={`${p.mois}-r`} className="k-courbe-carre" x={p.x - 4.5} y={p.yR - 4.5} width="9" height="9" rx="1.5" />
+        ))}
+        {c.points.map((p) => (
+          <circle key={`${p.mois}-c`} className="k-courbe-rond" cx={p.x} cy={p.yC} r="4.5" />
+        ))}
+      </svg>
+      <figcaption>
+        <ul className="k-courbe-legende">
+          <li>
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 30 14">
+              <path className="k-courbe-crees" d="M2 7 H21" />
+              <circle className="k-courbe-rond" cx="25" cy="7" r="4" />
+            </svg>
+            Créés (trait plein à ronds)
+          </li>
+          <li>
+            <svg aria-hidden="true" focusable="false" viewBox="0 0 30 14">
+              <path className="k-courbe-resolus" d="M2 7 H21" />
+              <rect className="k-courbe-carre" x="21.5" y="3.5" width="7" height="7" rx="1.2" />
+            </svg>
+            Résolus (pointillé à carrés)
+          </li>
+        </ul>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -105,6 +162,7 @@ function StatsTickets({ entites }) {
   const [au, setAu] = useState("");
   const [nature, setNature] = useState("");
   const [criticite, setCriticite] = useState("");
+  const [vueEvolution, setVueEvolution] = useState("graphique");
 
   const query = (fmt) => requeteStats("/stats/tickets", fmt, { entite_id: entiteId, du, au, nature, criticite });
 
@@ -197,12 +255,20 @@ function StatsTickets({ entites }) {
         </div>
         {a.evolution_mensuelle.length > 0 && (
           <>
-            <h3>Évolution mensuelle</h3>
-            <Tableau legende="Évolution mensuelle des tickets" legendeMasquee lignes={a.evolution_mensuelle} cleLigne={(m) => m.mois} empilable colonnes={[
-              { cle: "mois", titre: "Mois" },
-              { cle: "crees", titre: "Créés", classe: "k-nombre" },
-              { cle: "resolus", titre: "Résolus", classe: "k-nombre" },
-            ]} />
+            <div className="k-entete-liste">
+              <h3>Évolution mensuelle</h3>
+              <Segmente libelle="Affichage de l'évolution mensuelle" options={VUES_EVOLUTION}
+                        valeur={vueEvolution} onChange={setVueEvolution} />
+            </div>
+            {vueEvolution === "tableau" ? (
+              <Tableau legende="Évolution mensuelle des tickets" legendeMasquee lignes={a.evolution_mensuelle} cleLigne={(m) => m.mois} empilable colonnes={[
+                { cle: "mois", titre: "Mois" },
+                { cle: "crees", titre: "Créés", classe: "k-nombre" },
+                { cle: "resolus", titre: "Résolus", classe: "k-nombre" },
+              ]} />
+            ) : (
+              <CourbeEvolution evolution={a.evolution_mensuelle} />
+            )}
           </>
         )}
         {a.par_canal.length > 0 && (
