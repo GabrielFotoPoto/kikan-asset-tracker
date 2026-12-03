@@ -41,6 +41,7 @@ from sqlmodel import Session, func, select
 
 from . import appsettings, depot_verrou, revue_periode
 from .audit import audit, ecrire_dans_session
+from .docname import heure_locale, jour_local
 from .filestore import meta_for, sha256_hex, store_document
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
@@ -81,7 +82,7 @@ def _acces_actifs(session: Session, scope: Scope):
 
 
 def anomalies(session: Session, scope: Scope, today: date | None = None) -> list[dict]:
-    today = today or date.today()
+    today = today or jour_local()
     noms = {e.id: e.nom for e in session.exec(select(Entite)).all()}
     out = []
     for ua, u, a in session.exec(_acces_actifs(session, scope).order_by(User.nom, User.prenom, Application.nom)).all():
@@ -124,7 +125,7 @@ def acces_pagine(session: Session, scope: Scope, entite_id: int | None = None, a
             stmt = stmt.offset(offset)
         if limit is not None:
             stmt = stmt.limit(limit)
-    today = date.today()
+    today = jour_local()
     rows = []
     for ua, u, a, entite_nom in session.exec(stmt).all():
         rows.append({"matricule": u.matricule or "", "salarie": _libelle(u), "entite": entite_nom or "", "service": u.service or "",
@@ -162,7 +163,7 @@ def _creer_dans_session(session: Session, account: Account, titre: str, echeance
                        perimetre={"entites": sorted(set(entite_ids)), "applications": sorted(set(application_ids))})
     session.add(revue)
     session.flush()
-    today = date.today()
+    today = jour_local()
     for ua, u, a in rows:
         session.add(RevueLigne(revue_id=revue.id, user_id=u.id, user_application_id=ua.id, entite_id=u.entite_id,
                                matricule=u.matricule, application=a.nom, note=ua.note, anomalie=_anomalie(u, a, today)))
@@ -357,7 +358,7 @@ def derniere_complete(session: Session) -> RevueAcces | None:
 
 def prochaine_echeance(session: Session, periode: int) -> date | None:
     derniere = derniere_complete(session)
-    return revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+    return revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
 
 
 def derniere_couvrante(session: Session, application_id: int, revues: list[RevueAcces] | None = None) -> RevueAcces | None:
@@ -369,7 +370,7 @@ def derniere_couvrante(session: Session, application_id: int, revues: list[Revue
 def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date | None = None) -> list[dict]:
     """Echeance de chaque application active a periode propre, visible du compte (catalogue commun ou entite de sa portee) :
     derniere revue cloturee qui la couvrait, prochaine echeance, etat. Des noms d'applications, des dates et des durees."""
-    today = today or date.today()
+    today = today or jour_local()
     stmt = select(Application).where(Application.revue_periode_mois.is_not(None), Application.actif == True)  # noqa: E712
     if not scope.globale:
         stmt = stmt.where(Application.entite_id.is_(None) | Application.entite_id.in_(scope.ids))
@@ -383,7 +384,7 @@ def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date 
     for a in apps:
         periode = revue_periode.lire_periode_application(a.revue_periode_mois)
         derniere = derniere_couvrante(session, a.id, revues)
-        prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+        prochaine = revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
         en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, a.id))
         out.append({"application_id": a.id, "nom": a.nom, "periode_mois": periode, "acces_actifs": a.id in avec_acces,
                     "derniere_revue": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
@@ -394,7 +395,7 @@ def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date 
 def applications_dues(session: Session, today: date | None = None) -> list[dict]:
     """Applications a periode propre dont la revue est a lancer (a partir de 7 jours avant l'echeance, ou jamais couvertes),
     avec des acces actifs, et qu'aucune revue en cours ne couvre."""
-    today = today or date.today()
+    today = today or jour_local()
     return [a for a in echeances_applications(session, GLOBAL, today)
             if a["acces_actifs"] and a["etat"] != "en_cours" and revue_periode.rappel_du(a["echeance"], today)]
 
@@ -402,11 +403,11 @@ def applications_dues(session: Session, today: date | None = None) -> list[dict]
 def situation_periodique(session: Session, today: date | None = None, scope: Scope = GLOBAL) -> dict:
     """Encadre "Revue periodique" : periode, derniere revue complete, echeance, etat, et echeances des applications a periode
     propre visibles du compte (des noms d'applications, des dates et des durees, aucune donnee personnelle)."""
-    today = today or date.today()
+    today = today or jour_local()
     periode = periode_mois(session)
     derniere = derniere_complete(session)
     ouverte = revue_ouverte(session)
-    prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+    prochaine = revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
     en_cours = None
     if ouverte:
         complete = est_complete(session, ouverte.perimetre)
@@ -421,7 +422,7 @@ def situation_periodique(session: Session, today: date | None = None, scope: Sco
 
 def etat_rappels(session: Session, today: date | None = None) -> dict:
     """Compteurs pour les rappels e-mail et le tableau de bord (nombres et dates seulement)."""
-    today = today or date.today()
+    today = today or jour_local()
     ouverte = revue_ouverte(session)
     a_traiter = len(session.exec(select(RevueLigne).where(RevueLigne.revue_id == ouverte.id, RevueLigne.decision == "a_traiter")).all()) if ouverte else 0
     echeance_proche = bool(ouverte and ouverte.echeance and a_traiter and today >= ouverte.echeance - timedelta(days=ECHEANCE_PREAVIS_JOURS))

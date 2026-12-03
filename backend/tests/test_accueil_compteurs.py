@@ -30,6 +30,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.accueil_service import compter_besoins, compter_retard, compteurs_accueil
 from app.auth import require_roles_or_404
+from app.docname import jour_local
 from app.models import Account, Asset, AssetStatus, Besoin, Entite, Role, User
 from app.routers import accueil as accueil_router, renouvellements as renouvellements_router, stats as stats_router
 from app.scope import GLOBAL, Scope, expand_scope
@@ -104,7 +105,7 @@ def _peupler(session: Session, aujourd_hui: date) -> dict[str, int]:
 
 
 def test_parite_avec_stats_et_renouvellements_par_portee(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ids = _peupler(session, aujourd_hui)
         portees = {
@@ -132,7 +133,7 @@ def test_parite_avec_stats_et_renouvellements_par_portee(engine_memoire):
 
 
 def test_roles_payload_et_sql_count_uniquement(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ids = _peupler(session, aujourd_hui)
         scope_a = expand_scope(session, {ids["ea"]})

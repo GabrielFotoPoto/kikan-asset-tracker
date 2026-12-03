@@ -37,6 +37,7 @@ from sqlmodel import Session, select
 from . import appsettings, filestore
 from .audit import audit
 from .auth import audit_actor
+from .docname import jour_local
 from .models import Account, Attachment, PurgeDocument, utcnow
 from .noms_fichiers import nom_affichage_sur
 
@@ -242,7 +243,7 @@ def supprimer_fichier_piece_jointe_apres_commit(session: Session, storage_ref: s
         statut = "ged_a_supprimer" if moteur in filestore.DOCUMENT_ONLY else "a_deplacer"
         session.add(PurgeDocument(
             reference=storage_ref, moteur=moteur, statut=statut, type_doc="piece_jointe",
-            empreinte=sha256, echeance=date.today(),
+            empreinte=sha256, echeance=jour_local(),
         ))
         session.commit()
 

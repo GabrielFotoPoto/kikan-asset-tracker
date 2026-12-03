@@ -37,7 +37,7 @@ from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, a
                remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
-from ..docname import normaliser_acronyme
+from ..docname import jour_local, normaliser_acronyme
 from ..apitoken import CONFIRMATION_REQUISE, MAX_BATCH, ApiAuth, api_auth
 from ..audit import audit
 from ..auth import client_ip
@@ -3878,7 +3878,7 @@ def revues_acces_v1(entite_id: IdEntiteLecture = None, application_id: IdEntiteL
     total, lignes = revues_ui.lire_acces(session, auth.scope, _profil(auth, "lecture"), entite_id, application_id,
                                          limit=limit, offset=offset)
     _auditer_lecture(auth, "api_revue_acces_lu", f"entites/{entite_id}" if entite_id is not None else None)
-    return {"date": date.today(), "count": total, "rows": [revues_regles.acces(ligne) for ligne in lignes]}
+    return {"date": jour_local(), "count": total, "rows": [revues_regles.acces(ligne) for ligne in lignes]}
 
 
 @router.get("/revues/anomalies", response_model=revues_api.AnomaliesOut,

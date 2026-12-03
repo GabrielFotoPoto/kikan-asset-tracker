@@ -17,8 +17,6 @@
 
 """Reporting : detentions a l'instant T, export CSV et PDF."""
 import io
-from datetime import date
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
@@ -36,6 +34,7 @@ from ..auth import get_current_account
 from ..csv_io import ecrire_csv
 from ..db import get_session
 from ..detentions import conditions_detention
+from ..docname import jour_local
 from ..lecture_minimisee import sans_champs, voit_service_et_dates
 from ..models import Account, Asset, Assignment, AssignmentAsset, Entite, User
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
@@ -159,7 +158,7 @@ def holdings_report(
     rows = lignes_detention(session, entite_id, service, scope)
     if columns is COLUMNS_LECTURE:
         rows = [sans_champs(r, "service") for r in rows]
-    jour = date.today().isoformat()
+    jour = jour_local().isoformat()
     if format == "csv":
         return Response(
             content=_csv(rows, columns),

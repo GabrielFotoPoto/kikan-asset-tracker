@@ -25,6 +25,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from . import appsettings, sso
+from .docname import jour_local
 from .models import Account, Role
 
 KEYS = {
@@ -113,7 +114,7 @@ def activation_blockers(session: Session, admin_username: str) -> list[str]:
 def secret_expiry_warning(session: Session) -> str | None:
     raw = read(session)["secret_expire"]
     try:
-        days = (date.fromisoformat(raw) - date.today()).days
+        days = (date.fromisoformat(raw) - jour_local()).days
     except ValueError:
         return None
     if days < 0:

@@ -388,7 +388,7 @@ def upsert_user(session: Session, systeme: str, scope: Scope, item: dict, *, cre
     service = canonical_service(session, clean(item.get("service"), 100))
     user = User(matricule=clean(item.get("matricule"), 50), nom=nom, prenom=prenom, email=clean(item.get("email")), service=service,
                 entite_id=entite_id, date_arrivee=arrivee, code_poste=code_poste,
-                statut=EmployeeStatus.prevu if arrivee and arrivee > date.today() else EmployeeStatus.actif)
+                statut=EmployeeStatus.prevu if arrivee and arrivee > jour_local() else EmployeeStatus.actif)
     session.add(user)
     session.flush()
     session.add(ExternalLink(systeme=systeme, objet="user", kikan_id=user.id, externe_id=ext))
