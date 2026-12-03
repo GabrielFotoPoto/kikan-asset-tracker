@@ -129,8 +129,8 @@ test("horodatages tronqués comme avant la charte", () => {
 // aucun style en ligne ni classe d'avant, ni bouton ou tableau natif, ni ConfirmButton (« danger » reste permis : variante de
 // k-encadre ; un ancien bouton .danger serait un <button> natif, refuse plus bas).
 const ECRANS_PILOTAGE = [
-  "pages/Reports.jsx", "pages/Stats.jsx", "pages/RapportsStatistiques.jsx", "pages/Rgpd.jsx", "pages/Import.jsx",
-  "pages/Comptes.jsx", "pages/StockageSauvegarde.jsx", "pages/Audit.jsx",
+  "pages/Reports.jsx", "pages/Stats.jsx", "pages/RapportsStatistiques.jsx", "pages/Rgpd.jsx", "pages/Import.jsx", "pages/Comptes.jsx",
+  "pages/StockageSauvegarde.jsx", "pages/Audit.jsx",
 ];
 const ici = dirname(fileURLToPath(import.meta.url));
 

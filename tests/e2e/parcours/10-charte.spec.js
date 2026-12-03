@@ -180,9 +180,12 @@ test("accueil Aujourd'hui : champ central, actions fréquentes, cartes d'attenti
   expect(appels).toContain("/api/accueil");
   expect(appels).not.toContain("/api/users");
   expect(appels).not.toContain("/api/assets");
-  const libelleRenouvellements = page.locator('.k-laterale nav a[href="/renouvellements"] .k-libelle-menu');
-  await expect(libelleRenouvellements).toBeVisible();
-  const deborde = await libelleRenouvellements.evaluate((el) => el.scrollWidth > el.clientWidth);
+  // Lot B2 : « Renouvellements » n'est plus une entree du menu (vue de la destination Matériel) ; le libelle long
+  // restant du Parc/Personnes passe a la ligne au lieu d'etre coupe.
+  await expect(page.locator('.k-laterale nav a[href="/renouvellements"]')).toHaveCount(0);
+  const libelleLong = page.locator('.k-laterale nav a[href="/sorties"] .k-libelle-menu');
+  await expect(libelleLong).toBeVisible();
+  const deborde = await libelleLong.evaluate((el) => el.scrollWidth > el.clientWidth);
   expect(deborde).toBe(false);
   await expect(page.getByRole("banner").getByRole("button", { name: "Rechercher ou aller à…" })).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Rechercher ou aller à…" }).click();

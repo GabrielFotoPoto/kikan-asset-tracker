@@ -12,7 +12,8 @@
 
 // Domaine Parc (charte Clarte, lot 5) : Materiel (feuille d'ajout et de modification, inspecteur, liste au clavier,
 // recherche et filtres dans l'adresse), Renouvellements (horizon segmente, report dans une feuille), Previsions, et aucun
-// style en ligne dans les ecrans du domaine (preparation du retrait de 'unsafe-inline').
+// style en ligne dans les ecrans du domaine (preparation du retrait de 'unsafe-inline'). Lot B2 : Matériel, Renouvellements
+// et Prévisions sont les trois vues de la destination Matériel (/materiel?vue=...) ; les anciennes adresses redirigent.
 import { expect, test } from "@playwright/test";
 import { PASSAGE, apiGet, apiPost } from "../lib/session.js";
 
@@ -219,6 +220,11 @@ test("Renouvellements : horizon segmente et report d'echeance dans une feuille",
     statut: "stock", echeance_renouvellement: dans.toISOString().slice(0, 10),
   });
   await page.goto("/renouvellements");
+  // Ancienne adresse : redirection vers la vue « À renouveler » de la page Matériel (lot B2).
+  await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
+  await expect(page.getByRole("heading", { name: "Renouvellements", level: 1 })).toBeVisible();
+  const vues = page.getByRole("group", { name: "Vue du parc" });
+  await expect(vues.getByRole("button", { name: "À renouveler" })).toHaveAttribute("aria-pressed", "true");
   const horizon = page.getByRole("group", { name: "Horizon" });
   await horizon.getByRole("button", { name: "1 mois" }).click();
   await expect(horizon.getByRole("button", { name: "1 mois" })).toHaveAttribute("aria-pressed", "true");
@@ -242,7 +248,7 @@ test("Renouvellements : horizon segmente et report d'echeance dans une feuille",
 });
 
 test("Parc : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {
-  for (const chemin of ["/materiel", "/besoins", "/renouvellements", "/renouveler", "/previsions"]) {
+  for (const chemin of ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/besoins", "/renouvellements", "/renouveler", "/previsions"]) {
     await page.goto(chemin);
     await expect(page.locator("h1")).toHaveCount(1);
     await page.waitForLoadState("networkidle");

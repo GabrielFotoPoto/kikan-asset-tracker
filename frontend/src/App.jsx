@@ -39,7 +39,7 @@ import Comptes from "./pages/Comptes.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Entites from "./pages/Entites.jsx";
 import Users from "./pages/Users.jsx";
-import Assets from "./pages/Assets.jsx";
+import Materiel from "./pages/Materiel.jsx";
 import Assignments from "./pages/Assignments.jsx";
 import Besoins from "./pages/Besoins.jsx";
 import Policies from "./pages/Policies.jsx";
@@ -49,17 +49,14 @@ import Parametres from "./pages/Parametres.jsx";
 import Departures from "./pages/Departures.jsx";
 import RapportsStatistiques from "./pages/RapportsStatistiques.jsx";
 import Rgpd from "./pages/Rgpd.jsx";
-import Revues from "./pages/Revues.jsx";
-import Acces from "./pages/Acces.jsx";
+import AccesRevues from "./pages/AccesRevues.jsx";
 import AValider from "./pages/AValider.jsx";
 import Confirmation from "./pages/Confirmation.jsx";
 import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
 import PageIntrouvable from "./components/PageIntrouvable.jsx";
 import { routeVisible, titreEcran } from "./nav.js";
-import Previsions from "./pages/Previsions.jsx";
 import Renouveler from "./pages/Renouveler.jsx";
-import Renouvellements from "./pages/Renouvellements.jsx";
 import Audit from "./pages/Audit.jsx";
 import Compte from "./pages/Compte.jsx";
 import StockageSauvegarde from "./pages/StockageSauvegarde.jsx";
@@ -87,8 +84,8 @@ const ROUTES_GESTION = [
   { path: "/", element: <Dashboard /> },
   { path: "/entites", element: <Entites /> },
   { path: "/utilisateurs", element: <Users /> },
-  { path: "/materiel", element: <Assets /> },
-  { path: "/acces", element: <Acces /> },
+  { path: "/materiel", element: <Materiel /> },
+  { path: "/acces", element: <AccesRevues /> },
   { path: "/besoins", element: <Besoins /> },
   { path: "/tickets", element: <Tickets /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
@@ -101,10 +98,12 @@ const ROUTES_GESTION = [
   // Page jumelle fusionnee en vue (lot B3) : l'ancienne adresse ouvre la vue Rapports de la page Rapports et statistiques.
   { path: "/rapports", element: <Navigate to="/statistiques?vue=rapports" replace /> },
   { path: "/statistiques", element: <RapportsStatistiques /> },
-  { path: "/previsions", element: <Previsions /> },
-  { path: "/renouvellements", element: <Renouvellements /> },
+  // Pages jumelles fusionnees en vues (lot B2) : les anciennes adresses ouvrent la bonne vue de la page Matériel.
+  { path: "/renouvellements", element: <Navigate to="/materiel?vue=renouvellements" replace /> },
+  { path: "/previsions", element: <Navigate to="/materiel?vue=previsions" replace /> },
   { path: "/renouveler", element: <Renouveler /> },
-  { path: "/revues", element: <Revues /> },
+  // Page jumelle fusionnee en vue (lot B4) : l'ancienne adresse ouvre la vue Revue des acces de la page Acces et revues.
+  { path: "/revues", element: <Navigate to="/acces?vue=revues" replace /> },
   { path: "/a-valider", element: <AValider /> },
   { path: "/confirmations/:id", element: <Confirmation /> },
   { path: "/rgpd", element: <Rgpd /> },

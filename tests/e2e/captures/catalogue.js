@@ -290,7 +290,7 @@ export const CAPTURES = [
   { nom: "support-ticket-sombre", chemin: ticketIncident, theme: "dark", hauteur: 1650 },
   { nom: "support-portail-mobile", chemin: "/mes-tickets", session: "demandeur", largeur: 390, hauteur: 1100 },
   { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur", hauteur: 1100 },
-  { nom: "revue-anomalies", chemin: "/revues", cadre: "contenu" },
+  { nom: "revue-anomalies", chemin: "/acces?vue=revues", cadre: "contenu" },
   // Domaine Personnes (lot 5) : fiche dans une feuille, inspecteur, revue des acces, catalogue des applications
   {
     nom: "fiche-salarie-poste", chemin: "/utilisateurs", hauteur: 1100,
@@ -311,9 +311,9 @@ export const CAPTURES = [
   { nom: "personnes-utilisateurs-sombre", chemin: "/utilisateurs", theme: "dark", hauteur: 1100 },
   { nom: "personnes-utilisateurs-mobile", chemin: "/utilisateurs", largeur: 390, hauteur: 1200 },
   { nom: "personnes-entites", chemin: "/entites", cadre: "contenu" },
-  { nom: "revue-periodique", chemin: "/revues", onglet: "Revues", cadre: "contenu" },
+  { nom: "revue-periodique", chemin: "/acces?vue=revues", onglet: "Revues", cadre: "contenu" },
   {
-    nom: "revue-campagne", chemin: "/revues", onglet: "Revues", cadre: "contenu", simuler: simulerRevueEnCours,
+    nom: "revue-campagne", chemin: "/acces?vue=revues", onglet: "Revues", cadre: "contenu", simuler: simulerRevueEnCours,
     preparer: async (page) => {
       await page.getByRole("button", { name: "Ouvrir", exact: true }).first().click();
       await page.getByRole("heading", { name: /Revue fictive/ }).waitFor();
@@ -329,8 +329,8 @@ export const CAPTURES = [
       await page.waitForTimeout(300);
     },
   },
-  { nom: "previsions", chemin: "/previsions", cadre: "contenu" },
-  { nom: "renouvellements", chemin: "/renouvellements", cadre: "contenu" },
+  { nom: "previsions", chemin: "/materiel?vue=previsions", cadre: "contenu" },
+  { nom: "renouvellements", chemin: "/materiel?vue=renouvellements", cadre: "contenu" },
   { nom: "statistiques-filtres", chemin: "/statistiques", cadre: "contenu" },
   { nom: "tickets-statistiques", chemin: "/statistiques", onglet: "Tickets", cadre: "contenu" },
   {
@@ -399,7 +399,7 @@ export const CAPTURES = [
     },
   },
   {
-    nom: "parc-renouvellements-report", chemin: "/renouvellements", hauteur: 1000,
+    nom: "parc-renouvellements-report", chemin: "/materiel?vue=renouvellements", hauteur: 1000,
     preparer: async (page) => {
       await page.getByRole("button", { name: "12 mois" }).click();
       await page.getByRole("button", { name: "Reporter…" }).first().click();
@@ -786,7 +786,7 @@ export const CAPTURES = [
   {
     nom: "revue-echeances-applications",
     simuler: simulerRevueEcheancesApps,
-    chemin: "/revues",
+    chemin: "/acces?vue=revues",
     onglet: "Revues",
     cadre: "contenu",
     hauteur: 1200,

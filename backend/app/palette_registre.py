@@ -43,16 +43,13 @@ class Entree:
 
 PAGES = (
     Entree("page-accueil", "Aujourd'hui", "/", TOUS_LES_AGENTS, mots="accueil tableau de bord"),
-    Entree("page-materiel", "Matériel", "/materiel", TOUS_LES_AGENTS, "Parc", "actif ordinateur poste"),
-    Entree("page-renouvellements", "Renouvellements", "/renouvellements", INFORMATIQUE, "Parc"),
-    Entree("page-previsions", "Prévisions", "/previsions", TOUS_LES_AGENTS, "Parc", "budget"),
+    Entree("page-materiel", "Matériel", "/materiel", TOUS_LES_AGENTS, "Parc", "actif ordinateur poste inventaire renouvellements à renouveler prévisions budget échéance"),
     Entree("page-besoins", "Besoins", "/besoins", TOUS_LES_AGENTS, "Parc"),
     Entree("page-remises", "Remises", "/remises", TOUS_LES_AGENTS, "Parc", "signature"),
     Entree("page-statistiques", "Rapports et statistiques", "/statistiques", TOUS_LES_AGENTS, "Parc", "chiffres export"),
     Entree("page-utilisateurs", "Salariés", "/utilisateurs", TOUS_LES_AGENTS, "Personnes", "utilisateur utilisateurs"),
     Entree("page-entites", "Entités", "/entites", TOUS_LES_AGENTS, "Personnes", "filiale site"),
-    Entree("page-acces", "Accès applicatifs", "/acces", TOUS_LES_AGENTS, "Personnes", "application"),
-    Entree("page-revues", "Revue des accès", "/revues", TOUS_LES_AGENTS, "Personnes"),
+    Entree("page-acces", "Accès et revues", "/acces", TOUS_LES_AGENTS, "Personnes", "application revue, applications, revues"),
     Entree("page-sorties", "Arrivées et départs", "/sorties", TOUS_LES_AGENTS, "Personnes", "sortie sorties depart arrivee restitution"),
     Entree("page-chartes", "Chartes", "/chartes", TOUS_LES_AGENTS, "Personnes"),
     Entree("page-tickets", "Tickets", "/tickets", INFORMATIQUE, "Support", "support incident demande"),

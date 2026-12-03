@@ -60,14 +60,6 @@ export const ICONES_MENU = {
     ["path", { d: "M9 18h6M10 21h4" }],
     ["path", { d: "M12 3a6 6 0 0 1 4 10.5c-.8.7-1 1.5-1 2.5h-6c0-1-.2-1.8-1-2.5A6 6 0 0 1 12 3z" }],
   ],
-  "/renouvellements": [
-    ["path", { d: "M20 12a8 8 0 1 1-2.34-5.66" }],
-    ["path", { d: "M20 4v4h-4" }],
-  ],
-  "/previsions": [
-    ["path", { d: "M3 17l6-6 4 4 8-8" }],
-    ["path", { d: "M16 7h5v5" }],
-  ],
   "/utilisateurs": [
     ["circle", { cx: "9", cy: "8", r: "3.2" }],
     ["path", { d: "M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5" }],
@@ -82,10 +74,6 @@ export const ICONES_MENU = {
   "/acces": [
     ["circle", { cx: "8", cy: "15", r: "4" }],
     ["path", { d: "M10.85 12.15L19 4m-1 1l2 2m-4 1l2 2" }],
-  ],
-  "/revues": [
-    ["path", { d: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z" }],
-    ["path", { d: "M9 12l2 2 4-4" }],
   ],
   "/remises": [
     ["path", { d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" }],

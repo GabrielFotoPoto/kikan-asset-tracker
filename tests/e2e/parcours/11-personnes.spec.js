@@ -363,6 +363,9 @@ test("Acces applicatifs : acces d'un salarie dans un tableau nomme, enregistreme
   await assurerSalarie(page.request);
   await apiPost(page.request, "/applications", { nom: appli, actif: true });
   await page.goto("/acces");
+  // Destination « Acces et revues » (lot B4) : la vue Acces applicatifs est celle qui s'ouvre par defaut.
+  const destination = page.getByRole("group", { name: "Vue des accès et des revues" });
+  await expect(destination.getByRole("button", { name: "Accès applicatifs" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);  // Ajouter une application...
   const salarie = page.getByRole("combobox", { name: "Salarié", exact: true });
   await salarie.selectOption({ label: NOM_COMPLET });
@@ -375,7 +378,7 @@ test("Acces applicatifs : acces d'un salarie dans un tableau nomme, enregistreme
 });
 
 test("Revue des acces : vues en controle segmente, etat ecrit en toutes lettres", async ({ page }) => {
-  await page.goto("/revues");
+  await page.goto("/acces?vue=revues");
   const vues = page.getByRole("group", { name: "Vue de la revue des accès" });
   await expect(vues.getByRole("button", { name: "Anomalies" })).toHaveAttribute("aria-pressed", "true");
   await vues.getByRole("button", { name: "Revues", exact: true }).click();
@@ -384,8 +387,27 @@ test("Revue des acces : vues en controle segmente, etat ecrit en toutes lettres"
   await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(await page.locator("#lancer-revue").count());  // un au plus
 });
 
+test("Acces et revues : deux vues d'une meme destination, /revues redirige vers la vue Revue des acces", async ({ page }) => {
+  // Ancienne adresse : elle ouvre la vue Revue des acces de la destination (aucune URL perdue).
+  await page.goto("/revues");
+  await expect(page).toHaveURL(/\/acces\?vue=revues$/);
+  const vues = page.getByRole("group", { name: "Vue des accès et des revues" });
+  await expect(vues.getByRole("button", { name: "Revue des accès" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Revue des accès", level: 1 })).toBeVisible();
+  // Une seule destination dans le menu Personnes : plus de lien separe vers la revue.
+  await expect(page.getByRole("link", { name: /^Accès et revues/ })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /^Revue des accès/ })).toHaveCount(0);
+
+  // Bascule vers la vue Acces applicatifs : l'adresse revient a la destination seule.
+  await vues.getByRole("button", { name: "Accès applicatifs" }).click();
+  await expect(page).toHaveURL(/\/acces$/);
+  await expect(vues.getByRole("button", { name: "Accès applicatifs" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Accès applicatifs", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Revue des accès", level: 1 })).toHaveCount(0);
+});
+
 test("Personnes : aucun style en ligne dans les ecrans du domaine", async ({ page }) => {
-  for (const chemin of ["/utilisateurs", "/entites", "/acces", "/revues"]) {
+  for (const chemin of ["/utilisateurs", "/entites", "/acces", "/acces?vue=revues", "/revues"]) {
     await page.goto(chemin);
     await expect(page.locator("h1")).toHaveCount(1);
     await page.waitForLoadState("networkidle");

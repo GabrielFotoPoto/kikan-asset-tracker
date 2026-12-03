@@ -44,8 +44,8 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 Le menu de gauche est organisé en **5 espaces** selon votre rôle :
 
 - **Aujourd'hui** : écran d'accueil opérationnel (anciennement *Tableau de bord*) ;
-- **Parc** : *Matériel*, *Renouvellements* (informatique, avec compteur de retard), *Prévisions*, *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports et statistiques* ;
-- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès applicatifs*, *Revue des accès* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
+- **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports et statistiques* ;
+- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
 - **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
 - **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage et sauvegarde*.
 
@@ -242,17 +242,17 @@ En haut, une phrase dit l'avancement (« 2 étapes sur 6 sont faites. »), souli
 
 ### 5.6 Accès aux applications (RH et informatique)
 
-Page **Accès applicatifs** : choisissez un **salarié** pour voir ses **accès accordés**, avec une précision (profil, droits) ; cochez ou décochez puis **Enregistrer** sur la ligne de l'application. Plus bas, le **catalogue des applications** (informatique) : **Ajouter une application…** ouvre une feuille, chaque ligne a **Modifier…** et **Supprimer…**. Les applications peuvent être
+Page **Accès et revues**, vue *Accès applicatifs* (bascule en haut de page, l'adresse garde la vue ouverte) : choisissez un **salarié** pour voir ses **accès accordés**, avec une précision (profil, droits) ; cochez ou décochez puis **Enregistrer** sur la ligne de l'application. Plus bas, le **catalogue des applications** (informatique) : **Ajouter une application…** ouvre une feuille, chaque ligne a **Modifier…** et **Supprimer…**. Les applications peuvent être
 propres à une entité. Une application sans accès peut être supprimée ; sinon on la **désactive**. Un accès qui est retiré passe à « non » (l'historique est conservé).
 
 ![Catalogue des applications et période de revue](captures/acces-catalogue-periode-revue.png)
 
 ### 5.7 Renouveler le matériel d'un salarié en poste (informatique)
 
-L'informatique décide du renouvellement, **avant ou après l'échéance** : la date de renouvellement n'est qu'un repère (pages Renouvellements, section 6.4, et Prévisions ; rappels). Pour renouveler, un seul geste remet le nouveau
+L'informatique décide du renouvellement, **avant ou après l'échéance** : la date de renouvellement n'est qu'un repère (vue *À renouveler* de la page Matériel, section 6.4, et vue *Prévisions* ; rappels). Pour renouveler, un seul geste remet le nouveau
 matériel **et** récupère l'ancien, avec **un seul document signé**.
 
-1. Lancez l'opération depuis la page **Renouvellements** (bouton **Renouveler**), la page **Matériel** (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement) ou **Utilisateurs** (bouton **Renouveler** de la fiche d'un salarié en poste).
+1. Lancez l'opération depuis la vue **À renouveler** de la page **Matériel** (bouton **Renouveler**), la vue *Inventaire* de la même page (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement) ou **Utilisateurs** (bouton **Renouveler** de la fiche d'un salarié en poste).
 2. À gauche, **cochez le matériel à récupérer** et choisissez son **devenir** : *Rendu* (à traiter ensuite), *Retour en stock* ou *À réformer*. À droite, **cochez le nouveau matériel** en stock (recherche par type, marque, modèle ou série).
 3. Au besoin : soldez les **besoins ouverts** du salarié, **joignez la charte** (case décochée par défaut : le salarié l'a déjà signée à son arrivée) et indiquez un **motif** (facultatif).
 
@@ -363,9 +363,9 @@ et les refus signalés portent un badge rouge **Alerte**.
 | Page | Pour quoi faire |
 |---|---|
 | **Rapports et statistiques** | deux vues d'une même page (bascule en haut, l'adresse garde la vue : `/statistiques?vue=rapports`, l'ancienne adresse `/rapports` y redirige) : vue **Rapports**, la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) ; vue **Statistiques**, répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; vue **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
-| **Renouvellements** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
-| **Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
-| **Revue des accès** | anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
+| **Matériel, vue À renouveler** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
+| **Matériel, vue Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
+| **Accès et revues** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Accès applicatifs* - accès d'un salarié et catalogue des applications (section 5.6) ; *Revue des accès* - anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
 | **À propos** (lien en bas du menu, tous les comptes) | version de Kikan et date de publication, licence, auteur, composants et licences tierces |
 | **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte**, **Confirmé par** et **Action** ; sur téléphone, chaque entrée devient une carte et le tri se choisit dans *Trier par* |
 
@@ -397,7 +397,7 @@ présélectionner les applications dues au lancement d'une revue. Détail : [REV
 
 ### 6.2 Prévisions de renouvellement et budget
 
-La page **Prévisions** répond à « combien faudra-t-il prévoir, et quand ? ».
+La vue **Prévisions** de la page **Matériel** répond à « combien faudra-t-il prévoir, et quand ? ».
 
 ![Prévisions de renouvellement](captures/previsions.png)
 
@@ -429,7 +429,7 @@ Pour le rôle **informatique**, un contrôle segmenté **Parc matériel / Ticket
 
 ### 6.4 Renouvellements (informatique)
 
-La page **Renouvellements** liste le matériel **en stock ou affecté** dont l'échéance de renouvellement est **dépassée** ou proche, avec son **détenteur** : un tableau de bord de décision pour l'informatique, qui est **seule à décider** du renouvellement. Choisissez un **horizon**
+La vue **À renouveler** de la page **Matériel** liste le matériel **en stock ou affecté** dont l'échéance de renouvellement est **dépassée** ou proche, avec son **détenteur** : un tableau de bord de décision pour l'informatique, qui est **seule à décider** du renouvellement. Choisissez un **horizon**
 dans le contrôle segmenté (*Dépassées* seulement, *1 mois*, *3 mois*, *6 mois* ou *12 mois*) et, si besoin, une entité. La carte **« Échéances de renouvellement dépassées »** du tableau de bord y mène ; en haut de la page, trois chiffres clés (dépassées, ce mois-ci, à venir) résument l'horizon choisi. La pastille de chaque échéance dit l'écart en toutes lettres (*Dépassée de 12 j*, *Dans 40 j*).
 
 ![Page Renouvellements](captures/renouvellements.png)
@@ -563,10 +563,10 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | constater du matériel non restitué (perte, vol, refus, injoignable) | Parcours de départ | informatique |
 | clôturer le départ d'un salarié sans matériel | Parcours de départ | RH, informatique |
 | savoir qui détient quoi aujourd'hui | Rapports et statistiques, vue Rapports | tous |
-| connaître les matériels à renouveler | Renouvellements, Rapports et statistiques (vue Statistiques), Prévisions ou rappels e-mail | informatique |
-| chiffrer le budget de renouvellement | Prévisions (coûts à renseigner dans Paramétrage, Coûts de remplacement) | tous (coûts : informatique) |
-| donner ou retirer un accès applicatif | Accès applicatifs | RH, informatique |
-| repérer les accès à retirer | Revue des accès, onglet Anomalies | tous |
+| connaître les matériels à renouveler | vue À renouveler de Matériel, Rapports et statistiques (vue Statistiques), vue Prévisions de Matériel ou rappels e-mail | informatique |
+| chiffrer le budget de renouvellement | vue Prévisions de Matériel (coûts à renseigner dans Paramétrage, Coûts de remplacement) | tous (coûts : informatique) |
+| donner ou retirer un accès applicatif | Accès et revues, vue Accès applicatifs | RH, informatique |
+| repérer les accès à retirer | Accès et revues, vue Revue des accès, onglet Anomalies | tous |
 | ouvrir ou suivre un ticket de support (salarié) | Portail salarié : Mes tickets / Mon matériel | demandeur |
 | créer ou traiter un ticket IT (avec filtrage matériel / sécurité) | Tickets (Support) | informatique |
 | consulter les KPI des tickets (MTTA, MTTR, fiabilité, sécurité) | Rapports et statistiques, vue Statistiques puis vue Tickets | informatique |
