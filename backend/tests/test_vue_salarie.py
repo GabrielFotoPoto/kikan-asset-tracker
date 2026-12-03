@@ -57,7 +57,8 @@ def test_liste_complete_pour_l_informatique(role):
 @pytest.mark.parametrize("role", ["rh", Role.rh])
 def test_liste_detaillee_pour_les_rh(role):
     (lu,) = [json_de(v) for v in salaries_listes([salarie(code_poste="ZZ-COMPTA")], compte(role))]
-    assert set(lu) == set(CHAMPS_LISTE)
+    assert set(lu) == {*CHAMPS_LISTE, "derniere_activite"}
+    assert lu["derniere_activite"] is None
     assert not (RETIRES & lu.keys())
     assert lu["nom"] == "Fictif" and lu["matricule"] == "ZZ-009" and lu["date_arrivee"] == "2026-01-05"
     assert lu["service"] == "Compta" and lu["code_poste"] == "ZZ-COMPTA"
@@ -77,6 +78,7 @@ def test_liste_minimale_pour_la_lecture_et_tout_autre_role(role):
 def test_fiche_complete_pour_les_roles_qui_ecrivent(role):
     lu = json_de(salarie_lu(salarie(), compte(role)))
     assert lu["email"] == "alex.fictif@exemple.test" and lu["acronyme"] == "ZZF"
+    assert "derniere_activite" not in lu
 
 
 @pytest.mark.parametrize("role", ["lecture", Role.lecture, "demandeur", None])
