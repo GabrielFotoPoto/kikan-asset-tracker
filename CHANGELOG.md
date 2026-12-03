@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Corrigé
+- **Recherche plurielle pour l'entrée 'page-acces'** : ajout des mots-clés `applications` et `revues` ; RGPD : aucune donnée.
+
 ## [0.11.0-rc.3] - 2026-12-03
 
 **Pré-version 0.11.0-rc.3 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0-rc.2` avec le **menu en cinq espaces**, la **création de jeton en cinq questions** et un durcissement des jetons outil. Les pages jumelles (Matériel, Rapports, Accès) et la fiche 360° viendront ensuite.
