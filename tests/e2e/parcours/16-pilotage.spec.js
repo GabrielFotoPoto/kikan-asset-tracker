@@ -110,6 +110,31 @@ test("Droits : les rôles rh et lecture n'ont aucune page d'administration ni la
   }
 });
 
+test("Parc : pages jumelles fusionnées en vues, /renouvellements et /previsions redirigent vers la bonne vue de Matériel", async ({ page }) => {
+  await page.goto("/renouvellements");
+  await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
+  await expect(page.getByRole("heading", { name: "Renouvellements", level: 1 })).toBeVisible();
+  const vues = page.getByRole("group", { name: "Vue du parc" });
+  await expect(vues.getByRole("button", { name: "À renouveler" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.goto("/previsions");
+  await expect(page).toHaveURL(/\/materiel\?vue=previsions$/);
+  await expect(page.getByRole("heading", { name: "Prévisions de renouvellement", level: 1 })).toBeVisible();
+  await expect(vues.getByRole("button", { name: "Prévisions" })).toHaveAttribute("aria-pressed", "true");
+
+  // Bascule entre les vues : la vue vit dans l'adresse, partageable.
+  await vues.getByRole("button", { name: "Inventaire" }).click();
+  await expect(page).toHaveURL(/\/materiel$/);
+  await expect(vues.getByRole("button", { name: "Inventaire" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Matériel", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Prévisions de renouvellement" })).toHaveCount(0);
+
+  await vues.getByRole("button", { name: "À renouveler" }).click();
+  await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
+  await expect(page.getByRole("heading", { name: "Renouvellements", level: 1 })).toBeVisible();
+});
+
+
 test("Stockage et sauvegarde : pages jumelles fusionnées, /sauvegarde redirige vers la vue Sauvegarde", async ({ page }) => {
   await page.goto("/sauvegarde");
   await expect(page).toHaveURL(/\/stockage\?vue=sauvegarde$/);
@@ -124,9 +149,10 @@ test("Stockage et sauvegarde : pages jumelles fusionnées, /sauvegarde redirige 
   await expect(page.getByRole("heading", { name: /Stockage actif/, level: 2 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Dernière sauvegarde", level: 2 })).toHaveCount(0);
 });
+
 
 test("Pilotage et administration : aucun style en ligne, pas de défilement horizontal à 320 px", async ({ page }) => {
-  const chemins = ["/rapports", "/statistiques", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/stockage?vue=sauvegarde", "/journal"];
+  const chemins = ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/rapports", "/statistiques", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/stockage?vue=sauvegarde", "/journal"];
   for (const chemin of chemins) {
     await page.goto(chemin);
     await expect(page.locator("h1")).toHaveCount(1);

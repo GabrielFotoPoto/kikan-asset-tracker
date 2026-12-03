@@ -104,7 +104,7 @@ export function cartesAttentionAccueil(role, compteurs = {}) {
         court: compter(retard, "renouvellement en retard", "renouvellements en retard"),
         aide: "Échéances dépassées, à arbitrer",
         action: "Voir les échéances",
-        vers: "/renouvellements",
+        vers: "/materiel?vue=renouvellements",
         ton: "attention",
       });
     }
