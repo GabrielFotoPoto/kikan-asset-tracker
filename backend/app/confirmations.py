@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+from collections.abc import Collection
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -224,8 +225,8 @@ def _a_change(obj, attribut: str) -> bool:
     return inspect(obj).attrs[attribut].history.has_changes()
 
 
-def _terminer_delegations_visees(session, *, jtis: set[str] = set(), comptes: set[int] = set(),
-                                 jetons: set[int] = set()) -> None:
+def _terminer_delegations_visees(session, *, jtis: Collection[str] = frozenset(), comptes: Collection[int] = frozenset(),
+                                 jetons: Collection[int] = frozenset()) -> None:
     """Termine les delegations actives correspondant aux jti/comptes/jetons vises, dans l'ordre canonique des verrous."""
     if not (jtis or comptes or jetons):
         return
@@ -246,7 +247,8 @@ def _terminer_delegations_visees(session, *, jtis: set[str] = set(), comptes: se
         # plusieurs comptes toujours verrouilles dans le meme ordre (identifiant), sinon deux revocations s'interbloquent.
         session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees}))
                         .order_by(Account.id).with_for_update()).all()
-        # Relecture sous verrou du compte : une deconnexion concurrente a pu deja terminer la delegation.
+        # Relecture des delegations (populate_existing) une fois le compte verrouille : une deconnexion concurrente a pu
+        # deja les terminer ; le compte lui-meme n'est pas relu ici (seul son verrou compte).
         visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), filtre)
                                  .order_by(ApiDelegation.id).execution_options(populate_existing=True)).scalars().all()
         for d in visees:

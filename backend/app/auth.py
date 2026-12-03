@@ -423,9 +423,12 @@ def _insert_revoked_token(session: Session):
 def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURGE_REVOKED_LOT) -> None:
     """Ferme un jeton de session (deconnexion) : il est refuse jusqu'a son expiration, puis la ligne est purgee.
 
-    Sans effet, et sans erreur, si le jeton est absent, invalide, deja expire, deja revoque ou emis avant l'introduction
-    du jti (il expire alors de lui-meme, 12 h au plus). Un lot borne de lignes expirees est supprime au passage en une
-    seule requete SQL (FOR UPDATE SKIP LOCKED) et l'insertion du jti est idempotente (ON CONFLICT DO NOTHING).
+    Sans effet, et sans erreur ni acces a la base, si le jeton est absent, invalide, deja expire ou emis avant
+    l'introduction du jti (il expire alors de lui-meme, 12 h au plus) : la route est publique, un appelant anonyme ne
+    declenche donc ni purge ni ecriture. Pour un jeton signe, un lot borne de lignes expirees est supprime au passage en
+    une seule requete SQL (FOR UPDATE SKIP LOCKED) et l'insertion du jti est idempotente (ON CONFLICT DO NOTHING).
+    Unique appelant : POST /auth/logout, sans verrou tenu en amont (les autres revocations passent par le crochet
+    before_flush de confirmations.py).
     """
     from . import confirmations
 
@@ -434,10 +437,11 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
         payload = decoder_jeton(token or "")
         jti, exp = payload.get("jti"), payload.get("exp")
     except jwt.PyJWTError:
-        jti = exp = None
+        return
+    if not (jti and exp):
+        return
     # Ferme d'abord d'eventuelles delegations liees au jti (verrous rangs 4 puis 6) pour que revoked_tokens reste feuille.
-    if jti and exp:
-        confirmations.fermer_delegations_pour_jti(session, str(jti))
+    confirmations.fermer_delegations_pour_jti(session, str(jti))
     # Purge bornee en une requete SQL : SKIP LOCKED evite de bloquer sur des lignes deja en cours de purge ailleurs.
     a_purger = (
         select(RevokedToken.jti)
@@ -451,15 +455,14 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
         .where(RevokedToken.jti.in_(a_purger))
         .execution_options(synchronize_session=False)
     )
-    if jti and exp:
-        # Le jeton reste accepte jusqu'a exp + la tolerance d'horloge : la ligne doit vivre au moins aussi longtemps.
-        fin = int(exp) + jeton_session.TOLERANCE_HORLOGE_S
-        expire_le = datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)
-        session.exec(
-            _insert_revoked_token(session)
-            .values(jti=str(jti), expire_le=expire_le)
-            .on_conflict_do_nothing(index_elements=["jti"])
-        )
+    # Le jeton reste accepte jusqu'a exp + la tolerance d'horloge : la ligne doit vivre au moins aussi longtemps.
+    fin = int(exp) + jeton_session.TOLERANCE_HORLOGE_S
+    expire_le = datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)
+    session.exec(
+        _insert_revoked_token(session)
+        .values(jti=str(jti), expire_le=expire_le)
+        .on_conflict_do_nothing(index_elements=["jti"])
+    )
     session.commit()
 
 

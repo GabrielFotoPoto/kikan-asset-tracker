@@ -351,3 +351,67 @@ def test_logout_reponse_uniforme_sans_enumeration(auth_mod):
     assert normaliser(r_deja[1][0]) == ref
     assert normaliser(r_invalide[1][0]) == ref
     assert normaliser(r_absent[1][0]) == ref
+
+
+def test_revoquer_jeton_sans_jeton_valide_ne_touche_pas_la_base(auth_mod):
+    """La route est publique : un jeton absent, invalide ou expire ne declenche ni purge ni ecriture ni commit."""
+    auth, _, _ = auth_mod
+
+    class _SessionInterdite:
+        def __getattr__(self, nom):
+            raise AssertionError(f"acces a la base interdit ({nom})")
+
+    valide = auth.create_access_token("admin", "informatique", epoch=0)
+    import jwt as _jwt
+    forge = _jwt.encode({"sub": "admin", "jti": "j", "exp": 1}, "x" * 32, algorithm="HS256")
+    for jeton in (None, "", "pas-un-jeton", forge, valide[:-3] + "xyz"):
+        auth.revoquer_jeton(_SessionInterdite(), jeton)
+
+
+def _appeler_logout(auth, auth_router, moteur, tok):
+    req = SimpleNamespace(cookies={auth.SESSION_COOKIE: tok}, headers={})
+    resp = Response(status_code=204)
+    with Session(moteur) as s:
+        retour = auth_router.logout(req, resp, cred=None, session=s)
+    return retour, resp
+
+
+def test_logout_rejoue_une_erreur_de_base_puis_repond_204(auth_mod, monkeypatch):
+    """Un interblocage detecte (40P01) ou un delai de verrou est rejoue une fois : 204 et cookie efface."""
+    from sqlalchemy.exc import OperationalError
+    auth, _, auth_router = auth_mod
+    moteur = _creer_base_memoire()
+    tok = auth.create_access_token("admin", "informatique", epoch=0)
+    vrai = auth_router.revoquer_jeton
+    appels = []
+
+    def une_erreur_puis_reel(session, token):
+        appels.append(token)
+        if len(appels) == 1:
+            raise OperationalError("DELETE", {}, Exception("deadlock detected"))
+        vrai(session, token)
+
+    monkeypatch.setattr(auth_router, "revoquer_jeton", une_erreur_puis_reel)
+    retour, resp = _appeler_logout(auth, auth_router, moteur, tok)
+    assert retour is None and resp.status_code == 204 and len(appels) == 2
+    assert any(k.lower() == b"set-cookie" for k, _ in resp.raw_headers)
+    with Session(moteur) as s:
+        assert s.get(RevokedToken, auth.decoder_jeton(tok)["jti"]) is not None
+
+
+def test_logout_erreur_de_base_persistante_503_avec_cookie_efface(auth_mod, monkeypatch):
+    """Si la base echoue deux fois : reponse neutre 503 (pas de 500 brut) et cookie quand meme efface."""
+    from sqlalchemy.exc import OperationalError
+    auth, _, auth_router = auth_mod
+    moteur = _creer_base_memoire()
+    tok = auth.create_access_token("admin", "informatique", epoch=0)
+
+    def toujours_en_erreur(_session, _token):
+        raise OperationalError("DELETE", {}, Exception("lock timeout"))
+
+    monkeypatch.setattr(auth_router, "revoquer_jeton", toujours_en_erreur)
+    retour, _ = _appeler_logout(auth, auth_router, moteur, tok)
+    assert retour.status_code == 503
+    cookies = [v.decode().lower() for k, v in retour.raw_headers if k.lower() == b"set-cookie"]
+    assert len(cookies) == 1 and "max-age=0" in cookies[0] and "httponly" in cookies[0]
+    assert b"lock timeout" not in retour.body

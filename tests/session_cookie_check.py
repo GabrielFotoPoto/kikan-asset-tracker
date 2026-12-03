@@ -285,7 +285,7 @@ try:
 
             def _exec_revoquer_direct():
                 with Session(engine) as s_d:
-                    revoquer_jeton(s_d, None)
+                    revoquer_jeton(s_d, tok_p1)
 
             fil_direct.start()
             time.sleep(0.15)
@@ -296,6 +296,32 @@ try:
 finally:
     with Session(engine) as s_:
         s_.exec(delete(RevokedToken).where(RevokedToken.jti.in_(exp_ids)))
+        s_.commit()
+
+# 2 bis. Purge bornee a 500 lignes sur PostgreSQL : 505 lignes tres anciennes, un logout d'un jeton valide, les 5 plus recentes restent.
+bornes = [f"zz-borne-{i:03d}" for i in range(505)]
+try:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.like("zz-borne-%")))
+        base_ancienne = datetime.datetime(2000, 1, 1)
+        for idx, bj in enumerate(bornes):
+            s_.add(RevokedToken(jti=bj, expire_le=base_ancienne + datetime.timedelta(minutes=idx)))
+        s_.commit()
+    _sb, _rb, _ = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    tok_b = json.loads(_rb).get("access_token", "") if _sb == 200 else ""
+    st_b, _, _ = call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok_b, "X-Kikan-Request": "1"})
+    with Session(engine) as s_:
+        restants_b = sorted(r.jti for r in s_.exec(select(RevokedToken).where(RevokedToken.jti.like("zz-borne-%"))).all())
+    show("purge bornee PostgreSQL : un logout supprime exactement 500 lignes expirees, les plus anciennes d'abord",
+         st_b == 204 and restants_b == bornes[500:], (st_b, restants_b[:3], len(restants_b)))
+    # Un appel anonyme (jeton absent) ne declenche aucune purge.
+    st_anon, _, _ = call("POST", "/auth/logout", headers={"X-Kikan-Request": "1"})
+    with Session(engine) as s_:
+        nb_apres_anon = len(s_.exec(select(RevokedToken).where(RevokedToken.jti.like("zz-borne-%"))).all())
+    show("purge bornee PostgreSQL : un logout anonyme ne purge rien", st_anon == 204 and nb_apres_anon == 5, nb_apres_anon)
+finally:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.like("zz-borne-%")))
         s_.commit()
 
 # 3. Absence d'enumeration sur POST /auth/logout : reponse identique (valide, deja revoque, invalide, absent).
