@@ -29,7 +29,8 @@ export const ACCUEIL = { to: "/", label: "Aujourd'hui" };
 export const A_VALIDER = { to: "/a-valider", label: "À valider" };
 
 // 5 espaces (refonte Nuit, lot B1) : Aujourd'hui (ACCUEIL) + Parc, Personnes, Support (direct), Administration.
-// Aucune page supprimee et aucune URL modifiee : les pages jumelles restent distinctes jusqu'aux lots B2 a B5.
+// Aucune page supprimee ni URL perdue : les pages jumelles fusionnent en vues d'une meme destination (lots B2 a B5 ;
+// lot B4 : Acces applicatifs et Revue des acces). `vues` liste les chemins jumeaux qui ouvrent la meme destination.
 export const SECTIONS = [
   { id: "parc", label: "Parc", items: [
     { to: "/materiel", label: "Matériel" },
@@ -43,8 +44,7 @@ export const SECTIONS = [
   { id: "personnes", label: "Personnes", items: [
     { to: "/utilisateurs", label: "Salariés", badge: "arrivees" },
     { to: "/entites", label: "Entités" },
-    { to: "/acces", label: "Accès applicatifs" },
-    { to: "/revues", label: "Revue des accès", badge: "anomalies", alerte: true },
+    { to: "/acces", label: "Accès et revues", vues: ["/revues"], badge: "anomalies", alerte: true },
     { to: "/sorties", label: "Arrivées et départs", badge: "departs" },
     { to: "/chartes", label: "Chartes" },
   ] },
@@ -82,10 +82,12 @@ export function badgeSection(items, compteurs) {
   return total > 0 ? { total, alerte } : null;
 }
 
-// Section d'une page (pour ouvrir la bonne section et construire le fil d'Ariane).
+// Section d'une page (pour ouvrir la bonne section et construire le fil d'Ariane). Les chemins jumeaux (`vues`)
+// ouvrent la meme destination : une page fusionnee en vues redirige, mais garde ses droits et son fil d'Ariane.
 export function sectionDe(pathname) {
   for (const s of SECTIONS) {
-    const it = s.items.find((i) => pathname === i.to || pathname.startsWith(i.to + "/"));
+    const it = s.items.find((i) =>
+      [i.to, ...(i.vues || [])].some((p) => pathname === p || pathname.startsWith(p + "/")));
     if (it) return { section: s, item: it };
   }
   return null;

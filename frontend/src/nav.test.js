@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, titreDocument, titreEcran } from "./nav.js";
+import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, sectionDe, titreDocument, titreEcran } from "./nav.js";
 
 test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/"), "Aujourd'hui - Kikan");
@@ -85,4 +85,22 @@ test("routes réservées à l'informatique, y compris les fiches hors menu", () 
     for (const role of ["rh", "lecture"]) assert.equal(routeVisible(chemin, role), false, chemin);
   }
   assert.equal(routeVisible("/rapports", "lecture"), true);
+});
+
+test("pages jumelles fusionnees en vues (lot B4) : /revues ouvre la destination Accès et revues", () => {
+  const trouve = sectionDe("/revues");
+  assert.equal(trouve.section.label, "Personnes");
+  assert.equal(trouve.item.label, "Accès et revues");
+  assert.equal(trouve.item.to, "/acces");
+  // Fil d'Ariane et titre de la destination, pour l'ancienne adresse comme pour la nouvelle.
+  assert.deepEqual(fil("/acces"), [{ label: "Personnes" }, { label: "Accès et revues" }]);
+  assert.deepEqual(fil("/revues"), [{ label: "Personnes" }, { label: "Accès et revues" }]);
+  assert.equal(titreDocument("/acces"), "Accès et revues - Kikan");
+  // Une seule destination dans le menu Personnes, et les deux vues gardent les memes droits (tous les roles de gestion).
+  const personnes = SECTIONS.find((s) => s.id === "personnes").items;
+  assert.equal(personnes.filter((i) => i.to === "/acces" || (i.vues || []).includes("/revues")).length, 1);
+  for (const role of ["informatique", "rh", "lecture"]) {
+    assert.equal(routeVisible("/acces", role), true, role);
+    assert.equal(routeVisible("/revues", role), true, role);
+  }
 });

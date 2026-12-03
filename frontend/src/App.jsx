@@ -49,8 +49,7 @@ import Parametres from "./pages/Parametres.jsx";
 import Departures from "./pages/Departures.jsx";
 import Reports from "./pages/Reports.jsx";
 import Rgpd from "./pages/Rgpd.jsx";
-import Revues from "./pages/Revues.jsx";
-import Acces from "./pages/Acces.jsx";
+import AccesRevues from "./pages/AccesRevues.jsx";
 import AValider from "./pages/AValider.jsx";
 import Confirmation from "./pages/Confirmation.jsx";
 import Stats from "./pages/Stats.jsx";
@@ -90,7 +89,7 @@ const ROUTES_GESTION = [
   { path: "/entites", element: <Entites /> },
   { path: "/utilisateurs", element: <Users /> },
   { path: "/materiel", element: <Assets /> },
-  { path: "/acces", element: <Acces /> },
+  { path: "/acces", element: <AccesRevues /> },
   { path: "/besoins", element: <Besoins /> },
   { path: "/tickets", element: <Tickets /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
@@ -105,7 +104,8 @@ const ROUTES_GESTION = [
   { path: "/previsions", element: <Previsions /> },
   { path: "/renouvellements", element: <Renouvellements /> },
   { path: "/renouveler", element: <Renouveler /> },
-  { path: "/revues", element: <Revues /> },
+  // Page jumelle fusionnee en vue (lot B4) : l'ancienne adresse ouvre la vue Revue des acces de la page Acces et revues.
+  { path: "/revues", element: <Navigate to="/acces?vue=revues" replace /> },
   { path: "/a-valider", element: <AValider /> },
   { path: "/confirmations/:id", element: <Confirmation /> },
   { path: "/rgpd", element: <Rgpd /> },

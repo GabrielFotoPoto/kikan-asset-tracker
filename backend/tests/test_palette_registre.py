@@ -68,6 +68,17 @@ def test_filtre_ignore_casse_et_accents_et_exige_tous_les_termes():
     assert "page-sorties" in cles(entrees_autorisees("rh", ["sorties"]), "pages")
 
 
+def test_destination_acces_et_revues_en_une_seule_page():
+    # Lot B4 : Acces applicatifs et Revue des acces sont deux vues d'une destination unique (/acces).
+    assert [e.vers for e in PAGES].count("/acces") == 1
+    assert "/revues" not in {e.vers for e in PAGES}
+    page = next(e for e in PAGES if e.cle == "page-acces")
+    assert page.section == "Personnes"
+    # La recherche retrouve la destination par son ancien nom comme par le nouveau.
+    assert "page-acces" in cles(entrees_autorisees("informatique", ["revue"]), "pages")
+    assert "page-acces" in cles(entrees_autorisees("lecture", ["acces"]), "pages")
+
+
 def test_reponse_sans_les_roles_ni_les_synonymes():
     entree = entrees_autorisees("informatique", [])["pages"][0]
     assert set(entree) == {"cle", "libelle", "vers", "section"}
