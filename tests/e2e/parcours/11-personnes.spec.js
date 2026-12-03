@@ -91,14 +91,22 @@ test("Utilisateurs : inspecteur au clavier, modification dans la feuille, Echap 
   await expect(inspecteur).toContainText(EMAIL);  // informatique : fiche complete
   await expect(ligne).toHaveAttribute("aria-current", "true");
 
-  // Fiche 360° (lot D3) : onglets bornés au rôle ; Résumé et Matériel pour l'instant, Accès/Parcours/Tickets en PR 2.
+  // Fiche 360° (lot D3, PR 2) : onglets bornés au rôle ; informatique a Résumé, Matériel, Accès, Parcours et Tickets.
   const onglets = inspecteur.getByRole("tablist", { name: "Sections de la fiche" });
   await expect(onglets.getByRole("tab", { name: "Résumé" })).toHaveAttribute("aria-selected", "true");
   await expect(onglets.getByRole("tab", { name: "Matériel" })).toHaveAttribute("aria-selected", "false");
-  for (const absent of ["Accès", "Parcours", "Tickets"]) await expect(onglets.getByRole("tab", { name: absent })).toHaveCount(0);
+  for (const present of ["Accès", "Parcours", "Tickets"]) await expect(onglets.getByRole("tab", { name: present })).toBeVisible();
   // Onglet Matériel : chargé à la demande, état vide pour ce salarié fictif.
   await inspecteur.getByRole("tab", { name: "Matériel" }).click();
   await expect(inspecteur.getByRole("tabpanel")).toContainText("Aucun matériel remis");
+  // Onglets Accès, Parcours et Tickets : chargés à la demande via les routes existantes, états vides ici.
+  await inspecteur.getByRole("tab", { name: "Accès" }).click();
+  await expect(inspecteur.getByRole("tabpanel")).toContainText("Aucun accès");
+  await inspecteur.getByRole("tab", { name: "Parcours" }).click();
+  await expect(inspecteur.getByRole("tabpanel")).toContainText("Départ déclaré");  // salarié actif : parcours de départ
+  await inspecteur.getByRole("tab", { name: "Tickets" }).click();
+  await expect(inspecteur.getByRole("tabpanel")).toContainText("Aucun ticket");
+  await inspecteur.getByRole("tab", { name: "Matériel" }).click();  // re-sélectionner Matériel avant le parcours clavier
   // Clavier : Flèche droite déplace la sélection et le focus sur l'onglet suivant.
   await inspecteur.getByRole("tab", { name: "Matériel" }).focus();
   await page.keyboard.press("ArrowLeft");
