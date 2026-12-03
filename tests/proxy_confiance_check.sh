@@ -65,6 +65,16 @@ attendre() {
   for _ in $(seq 1 90); do "$@" >/dev/null 2>&1 && return 0; sleep 2; done
   return 1
 }
+
+attendre_log() {
+  for _ in $(seq 1 30); do
+    if dc logs api 2>&1 | grep -q "$1"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
 api_prete() {
   attendre docker exec "$PFX-api" python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
 }
@@ -149,9 +159,9 @@ export KIKAN_TRUSTED_PROXIES=reseaux-prives
 dc up -d --no-deps --force-recreate api >/dev/null 2>&1
 api_prete || { dc logs --tail 60 api; exit 1; }
 show "avertissement au demarrage : configuration trop large" \
-  "$(dc logs api 2>&1 | grep -q 'KIKAN_TRUSTED_PROXIES trop large' && echo 1 || echo 0)"
+  "$(attendre_log 'KIKAN_TRUSTED_PROXIES trop large' && echo 1 || echo 0)"
 show "avertissement au demarrage : la passerelle Docker est nommee" \
-  "$(dc logs api 2>&1 | grep -q 'passerelle Docker' && echo 1 || echo 0)"
+  "$(attendre_log 'passerelle Docker' && echo 1 || echo 0)"
 show "ancien defaut : X-Real-IP forge depuis l'hote de nouveau cru (200), d'ou le changement" \
   "$([ "$(depuis_hote)" = 200 ] && echo 1 || echo 0)"
 

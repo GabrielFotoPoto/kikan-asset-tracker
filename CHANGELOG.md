@@ -2286,6 +2286,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ### Corrigé
 - **Recherche plurielle pour l'entrée 'page-acces'** : ajout des mots-clés `applications` et `revues` ; RGPD : aucune donnée.
+- **Test e2e X-Real-IP instable (#403)** : `tests/proxy_confiance_check.sh` relit désormais les journaux de l'API pendant 30 secondes au plus (au lieu d'une lecture unique juste après le redémarrage) avant de conclure ; l'assertion attendue est inchangée. RGPD : aucune donnée.
 
 ## [0.11.0-rc.3] - 2026-12-03
 
