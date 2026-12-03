@@ -105,9 +105,13 @@ const PAIRES = [
   ["--ink-2", "--surface-2", TEXTE, "bouton de recherche de la barre d'outils"],
   ["--field", "--barre-translucide", GRAPHIQUE, "bordure du bouton de recherche", "--ink"],
   ["--ink", "--halo-cyan", TEXTE, "titre d'accueil sur halo cyan", "--bg"],
+  ["--ink-2", "--halo-cyan", TEXTE, "phrase de resume d'accueil sur halo cyan", "--bg"],
   ["--muted", "--halo-cyan", TEXTE, "date d'accueil sur halo cyan", "--bg"],
   ["--ink", "--halo-orange", TEXTE, "titre d'accueil sur halo orange", "--bg"],
+  ["--ink-2", "--halo-orange", TEXTE, "phrase de resume d'accueil sur halo orange", "--bg"],
   ["--muted", "--halo-orange", TEXTE, "date d'accueil sur halo orange", "--bg"],
+  ["--muted", "--input-bg", TEXTE, "texte indicatif dans le champ central"],
+  ["--ink-2", "--ok-bg", TEXTE, "phrase de l'etat Tout est a jour"],
 ];
 
 for (const theme of ["clair", "sombre"]) {

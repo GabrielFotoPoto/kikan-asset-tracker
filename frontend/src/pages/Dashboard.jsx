@@ -23,13 +23,24 @@ import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { RecherchePaletteIntegree } from "../components/Palette.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import CarteAttention from "../components/charte/CarteAttention.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
+import IllustrationVide from "../components/charte/IllustrationVide.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import {
+  TITRE_ACCUEIL,
+  TITRE_DOCUMENT_ACCUEIL,
+  actionsFrequentesAccueil,
+  cartesAttentionAccueil,
+  phraseResumeAccueil,
+  texteToutEstAJour,
+  titreSectionAttention,
+} from "../accueil.js";
 import { etatAccueil, normaliserAccueil, pourcentageAnneau, texteTroncatureDeparts } from "../departs.js";
 import { formaterDate, formaterDateLongue } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
@@ -65,10 +76,22 @@ export default function Dashboard() {
     recharger();
   }, []);
 
+  // Titre de l'onglet « Aujourd'hui - Kikan » applique localement (sans modifier nav.js, en parallele sur le lot B1).
+  // Un micro-rappel apres la passe d'effets garantit qu'il l'emporte sur l'effet parent d'App.jsx.
+  useEffect(() => {
+    let annule = false;
+    document.title = TITRE_DOCUMENT_ACCUEIL;
+    queueMicrotask(() => {
+      if (!annule) document.title = TITRE_DOCUMENT_ACCUEIL;
+    });
+    return () => { annule = true; };
+  }, [user]);
+
   // Le role lecture ne recoit ni date_sortie ni sortis_recents (GET /accueil) : ni colonne ni ligne de detail, tri par nom.
   const avecDate = voitServiceEtDates(user.role);
   const etat = etatAccueil(accueil, err);
   const donnees = normaliserAccueil(accueil, { avecDate });
+  const actionsFrequentes = actionsFrequentesAccueil(user.role);
 
   const colonnesDeparts = [
     { cle: "salarie", titre: "Salarié", rendu: (u) => `${u.prenom || ""} ${u.nom || ""}`.trim() },
@@ -76,6 +99,7 @@ export default function Dashboard() {
     avecDate && { cle: "date_sortie", titre: "Date de sortie", rendu: (u) => <span className="chiffres">{formaterDate(u.date_sortie)}</span> },
   ].filter(Boolean);
 
+  let attentions = [];
   let contenuAccueil = null;
   if (etat === "chargement") {
     contenuAccueil = (
@@ -102,6 +126,8 @@ export default function Dashboard() {
     const nbActifs = actifs.total;
     const nbAffectes = actifs.affecte;
     const nbStock = actifs.stock;
+    const validations = valeurs.confirmations?.en_attente ?? 0;
+    const tickets = valeurs.tickets ?? 0;
     const besoins = cAccueil.besoins ?? valeurs.besoins ?? 0;
     const anomalies = cAccueil.anomalies ?? valeurs.anomalies ?? 0;
     const retard = cAccueil.retard ?? valeurs.retard ?? 0;
@@ -122,23 +148,17 @@ export default function Dashboard() {
       : afficheSortis
         ? "Salariés sortis depuis 90 jours au plus, du plus récent au plus ancien"
         : "Salariés en départ, du plus proche au plus lointain";
-    const attentions = [
-      user.role !== "rh" && {
-        cle: "besoins", n: besoins, label: "Besoins à préparer",
-        aide: besoins > 0 ? "Souhaits RH en attente de matériel" : "Aucun souhait RH en attente",
-        action: "Préparer", vers: "/besoins", ton: besoins > 0 ? "info" : "neutre",
-      },
-      {
-        cle: "anomalies", n: anomalies, label: "Anomalies d'accès",
-        aide: anomalies > 0 ? "À traiter dans la revue des accès" : "Aucune anomalie à traiter",
-        action: "Ouvrir la revue", vers: "/revues", ton: anomalies > 0 ? "danger" : "neutre",
-      },
-      user.role === "informatique" && {
-        cle: "retard", n: retard, label: "Renouvellements en retard",
-        aide: retard > 0 ? "Échéances dépassées, à arbitrer" : "Aucune échéance dépassée",
-        action: "Voir les échéances", vers: "/renouvellements", ton: retard > 0 ? "attention" : "neutre",
-      },
-    ].filter(Boolean);
+
+    attentions = cartesAttentionAccueil(user.role, {
+      validations,
+      tickets,
+      besoins,
+      retard,
+      anomalies,
+      enDepart: enDepartTotal,
+    });
+    const etatOk = texteToutEstAJour(user.role);
+
     const cartes = [
       {
         cle: "users", label: "Utilisateurs", n: nbUsers, vers: "/utilisateurs",
@@ -161,14 +181,31 @@ export default function Dashboard() {
     ];
     contenuAccueil = (
       <>
-        <ul className="k-attention" aria-label="À traiter">
-          {attentions.map((a) => (
-            <CarteAttention key={a.cle} valeur={a.n} libelle={a.label} aide={a.aide} action={a.action} vers={a.vers} ton={a.ton} />
-          ))}
-        </ul>
-        <ul className="k-chiffres k-chiffres-accueil" aria-label="Chiffres clés">
-          {cartes.map((c) => <CarteChiffre key={c.cle} valeur={c.n} libelle={c.label} aide={c.aide} vers={c.vers} anneau={c.anneau} />)}
-        </ul>
+        {attentions.length > 0 ? (
+          <section aria-labelledby="titre-attention">
+            <h2 id="titre-attention" className="k-section-accueil">{titreSectionAttention(user.role)}</h2>
+            <ul className="k-attention" aria-labelledby="titre-attention">
+              {attentions.map((a) => (
+                <CarteAttention key={a.cle} valeur={a.n} libelle={a.label} aide={a.aide} action={a.action} vers={a.vers} ton={a.ton} />
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <section className="card k-etat-ok" aria-labelledby="titre-etat-ok">
+            <IllustrationVide nom="ok" className="k-etat-ok-illu" />
+            <div className="k-etat-ok-corps">
+              <h2 id="titre-etat-ok" className="k-etat-ok-titre">{etatOk.titre}</h2>
+              <p className="k-etat-ok-phrase">{etatOk.phrase}</p>
+            </div>
+          </section>
+        )}
+
+        <section aria-labelledby="titre-parc">
+          <h2 id="titre-parc" className="k-section-accueil">État du parc</h2>
+          <ul className="k-chiffres k-chiffres-accueil" aria-labelledby="titre-parc">
+            {cartes.map((c) => <CarteChiffre key={c.cle} valeur={c.n} libelle={c.label} aide={c.aide} vers={c.vers} anneau={c.anneau} />)}
+          </ul>
+        </section>
 
         <div className={detail ? "k-avec-panneau" : undefined}>
           <section className="card" aria-labelledby="titre-departs">
@@ -213,12 +250,32 @@ export default function Dashboard() {
     );
   }
 
+  const phraseResume = phraseResumeAccueil(user.role, attentions, { etat });
+
   return (
     <div>
       <div className="k-entete-accueil">
-        <h1>Tableau de bord</h1>
-        <span className="k-date-accueil">{formaterDateLongue()}</span>
+        <div className="k-entete-accueil-ligne">
+          <h1>{TITRE_ACCUEIL}</h1>
+          <span className="k-date-accueil">{formaterDateLongue()}</span>
+        </div>
+        {phraseResume && <p className="k-resume-accueil">{phraseResume}</p>}
       </div>
+      <RecherchePaletteIntegree />
+      {actionsFrequentes.length > 0 && (
+        <ul className="k-puces" aria-label="Actions fréquentes">
+          {actionsFrequentes.map((a) => (
+            <li key={a.cle}>
+              <Link to={a.vers} className="k-puce">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>{a.libelle}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
       <Feedback err={err} />
       {backup?.alerte && (
         <div className="card" role="alert">
