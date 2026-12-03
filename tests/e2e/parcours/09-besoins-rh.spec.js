@@ -44,7 +44,7 @@ test("compte RH : ajouter, corriger et annuler les besoins d'un arrivant de son 
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, rh);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
     await expect(vue.getByRole("link", { name: "Besoins", exact: true })).toBeVisible();
 
     // Depuis la fiche d'arrivee, vers la page Besoins filtree sur l'arrivant.

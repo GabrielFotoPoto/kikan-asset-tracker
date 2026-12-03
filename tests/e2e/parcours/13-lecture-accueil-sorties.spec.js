@@ -46,9 +46,11 @@ test("role lecture : tableau de bord et Sorties sans date de sortie, departs tri
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, lecteur);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+    await expect(vue.getByRole("list", { name: "Actions fréquentes" })).toHaveCount(0);
+    await expect(vue.locator(".k-resume-accueil")).toContainText("Vous consultez Kikan en lecture seule :");
 
-    // Tableau de bord : "Departs a suivre" par nom, sans colonne ni detail de date ni segmente Sortis recents
+    // Accueil : "Departs a suivre" par nom, sans colonne ni detail de date ni segmente Sortis recents
     const departs = vue.locator("section").filter({ has: vue.getByRole("heading", { name: "Départs à suivre" }) });
     await expect(departs.getByRole("button", { name: /Sortis récents/ })).toHaveCount(0);
     await expect(departs.getByRole("link", { name: "Voir toutes les sorties" })).toBeVisible();

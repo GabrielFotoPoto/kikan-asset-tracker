@@ -201,3 +201,51 @@ export async function simulerTicketsVide(page) {
   await page.route(/\/api\/tickets$/, (route) =>
     (route.request().method() === "GET" ? json(route, { items: [], total: 0 }) : route.continue()));
 }
+
+// Accueil « Aujourd'hui » simule par role (informatique, rh, lecture) et etat (normal ou Tout est a jour)
+// pour auditer tous les cas (lot C1) sans toucher aux donnees de demonstration. Donnees entierement fictives.
+export function simulerAccueilRole(role, { toutAJour = false } = {}) {
+  return async function (page) {
+    const estLecture = role === "lecture";
+    const enDepart = toutAJour
+      ? []
+      : [
+          estLecture
+            ? { id: 901, nom: "Exemple", prenom: "Alice", matricule: "FICT-001", statut: "en_depart" }
+            : { id: 901, nom: "Exemple", prenom: "Alice", matricule: "FICT-001", statut: "en_depart", date_sortie: "2099-12-20" },
+        ];
+    const besoins = toutAJour ? 0 : (estLecture ? 0 : 2);
+    const anomalies = toutAJour ? 0 : 1;
+    const retard = toutAJour ? 0 : (role === "informatique" ? 1 : 0);
+    const tickets = toutAJour ? 0 : (role === "informatique" ? 3 : 0);
+    const confirmations = toutAJour ? 0 : (role === "rh" ? 1 : 0);
+
+    await page.route(/\/api\/auth\/me$/, (route) => json(route, {
+      username: `audit.${role}`,
+      nom_affiche: `Compte ${role} fictif`,
+      role,
+      must_change_password: false,
+      portee: { globale: true, vide: false },
+    }));
+    await page.route(/\/api\/accueil$/, (route) => json(route, {
+      utilisateurs: { total: 42, en_depart: enDepart.length },
+      actifs: { total: 80, affecte: 62, stock: 18 },
+      compteurs: { besoins, anomalies, retard },
+      departs: {
+        limite: 50,
+        en_depart: enDepart,
+        en_depart_total: enDepart.length,
+        sortis_recents: [],
+        sortis_recents_total: 0,
+      },
+    }));
+    await page.route(/\/api\/accueil\/compteurs$/, (route) => json(route, { besoins, anomalies, retard }));
+    await page.route(/\/api\/revues\/anomalies$/, (route) => json(route, { count: anomalies }));
+    await page.route(/\/api\/confirmations\/compteur$/, (route) => json(route, { en_attente: confirmations, delegations_actives: 0 }));
+    await page.route(/\/api\/tickets\/compteurs$/, (route) => json(route, { nouveaux: tickets }));
+    await page.route(/\/api\/backup\/status$/, (route) => json(route, { configure: true, alerte: false }));
+    await page.route(/\/api\/apropos\/mise-a-jour/, (route) => json(route, { verification_active: false, disponible: false }));
+    await page.route(/\/api\/postes\/demandes\/miennes$/, (route) => json(route, []));
+  };
+}
+

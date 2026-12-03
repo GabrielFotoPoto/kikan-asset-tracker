@@ -40,7 +40,7 @@ test("compte RH : modifier un salarie conserve l'e-mail et l'acronyme absents de
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, rh);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
     await vue.goto("/utilisateurs");
     await expect(vue.getByRole("heading", { name: "Utilisateurs" })).toBeVisible();
     await vue.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(NOM);

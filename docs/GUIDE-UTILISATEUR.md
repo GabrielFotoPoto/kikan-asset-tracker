@@ -41,12 +41,15 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 
 ## 4. Se repérer
 
-Le menu de gauche liste les pages selon votre rôle, regroupées en sections que vous pouvez replier. En haut de chaque écran, la **barre d'outils** rappelle où vous êtes (fil d'Ariane) et porte le bouton **Rechercher ou aller à…** (palette de commande, voir 4.2). Pour un salarié (`demandeur`), l'interface se réduit au portail (*Mes tickets*, *Mon matériel*, *Mon compte*, *À propos*). Pour les autres rôles, le **tableau de bord** résume la situation :
+Le menu de gauche liste les pages selon votre rôle, regroupées en sections que vous pouvez replier. En haut de chaque écran, la **barre d'outils** rappelle où vous êtes (fil d'Ariane) et porte le bouton **Rechercher ou aller à…** (palette de commande, voir 4.2). Pour un salarié (`demandeur`), l'interface se réduit au portail (*Mes tickets*, *Mon matériel*, *Mon compte*, *À propos*). Pour les autres rôles, l'écran d'accueil **Aujourd'hui** résume la situation :
 
-![Tableau de bord](captures/interface-tableau-de-bord.png)
+![Écran d'accueil Aujourd'hui](captures/interface-tableau-de-bord.png)
 
-- les cartes **à traiter** : **besoins à préparer**, **anomalies d'accès** et, pour l'informatique, **renouvellements en retard**, chacune dotée d'un bouton d'action direct ;
-- les **chiffres clés** : nombre de salariés (avec les départs en cours), de matériels, de matériels affectés et en stock (avec le ratio rapporté au parc) ; chaque tuile mène à la liste concernée ;
+- une **phrase de résumé** calculée à partir des compteurs du jour (sans IA), qui signale ce qui demande une action ou confirme que tout est à jour ;
+- le champ central **« Que voulez-vous faire ? »** : tapez quelques lettres pour retrouver directement une page, une action autorisée pour votre rôle, un matériel, un salarié ou (pour l'informatique) un ticket. Les résultats proviennent du même moteur serveur que la palette Ctrl K, sans jamais placer le terme cherché dans l'adresse. Appuyer sur Entrée dans le champ vide ouvre la palette complète ;
+- les **actions fréquentes** adaptées à votre rôle : *Préparer une arrivée*, *Ouvrir un ticket*, *Remettre du matériel* et *Déclarer un départ* pour l'informatique ; *Préparer une arrivée*, *Saisir un besoin*, *Déclarer un départ* et *Examiner les accès* pour les RH ; aucune action pour un compte **lecture** ;
+- les cartes **À traiter** (ou **Pour consulter** en lecture seule) : seules les rubriques non nulles apparaissent (**validations en attente**, **tickets à traiter**, **besoins à préparer**, **renouvellements en retard**, **anomalies d'accès**, **départs en cours**), chacune dotée d'un bouton d'action direct. Lorsqu'il n'y a rien à traiter, l'écran affiche l'état **« Tout est à jour »** ;
+- l'**État du parc** : nombre de salariés (avec les départs en cours), de matériels, de matériels affectés et en stock (avec le ratio rapporté au parc) ; chaque tuile mène à la liste concernée ;
 - la liste des **départs à suivre** : elle affiche par défaut jusqu'à 50 **salariés en départ** (triés par date de sortie) et propose de basculer vers les **sortis récents** (90 derniers jours, 50 au plus) ou d'ouvrir **Voir toutes les sorties** pour la liste complète. Un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme (capture ci-dessous). Pour un compte **lecture**, la liste n'a pas de date de sortie, n'affiche pas le sélecteur et se trie par nom ;
 - pour l'informatique, une **alerte** si la dernière sauvegarde est ancienne ou a échoué.
 

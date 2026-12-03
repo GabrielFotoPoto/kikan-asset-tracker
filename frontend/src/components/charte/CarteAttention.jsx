@@ -31,7 +31,10 @@ export default function CarteAttention({ valeur, libelle, aide, action, vers, to
       <span className="k-attention-l">{libelle}</span>
       <span className="k-attention-n">{valeur}</span>
       {aide && <span className="k-attention-aide">{aide}</span>}
-      <Link to={vers} className="k-btn k-btn-principal k-attention-action">{action}</Link>
+      <Link to={vers} className="k-btn k-btn-principal k-attention-action">
+        {action}
+        <span className="visually-hidden"> : {libelle}</span>
+      </Link>
     </li>
   );
 }

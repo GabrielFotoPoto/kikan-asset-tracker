@@ -17,6 +17,6 @@ import { SESSION_ADMIN, identifiantsAdmin, seConnecter } from "./session.js";
 
 test("ouvrir la session du compte informatique", async ({ page }) => {
   await seConnecter(page, identifiantsAdmin());
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
   await page.context().storageState({ path: SESSION_ADMIN });
 });

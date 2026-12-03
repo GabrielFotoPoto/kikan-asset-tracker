@@ -254,7 +254,7 @@ test("Autre compte : meme page 404 que pour une demande inexistante, pas d'entre
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, autre);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
     await expect(vue.getByRole("link", { name: /À valider/ })).toHaveCount(0);
     await vue.goto(`/confirmations/${conf.id}`);
     await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();

@@ -27,7 +27,7 @@ async function ouvrirPalette(page) {
 
 test("palette : ouverture par Ctrl K, combobox et listbox, flèches, Entrée et Échap", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
   const champ = await ouvrirPalette(page);
   const liste = page.getByRole("listbox", { name: "Résultats" });
   await expect(champ).toHaveAttribute("aria-controls", "pal-liste");
@@ -65,7 +65,7 @@ test("palette : ouverture par Ctrl K, combobox et listbox, flèches, Entrée et 
   await expect(page.locator("dialog.palette")).toHaveCount(0);
 });
 
-test("palette d'un compte RH : aucune action ni page réservée à l'informatique", async ({ page, browser }) => {
+test("palette et actions fréquentes d'un compte RH : aucune action ni page réservée à l'informatique", async ({ page, browser }) => {
   const rh = { username: `rh.charte.${PASSAGE.toLowerCase()}`, password: `Rh-${randomBytes(12).toString("hex")}-Aa1` };
   await apiPost(page.request, "/auth/accounts", { ...rh, role: "rh", portee_globale: true, nom_affiche: "RH charte" });
   const { baseURL } = test.info().project.use;
@@ -73,7 +73,15 @@ test("palette d'un compte RH : aucune action ni page réservée à l'informatiqu
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, rh);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+    const puces = vue.getByRole("list", { name: "Actions fréquentes" });
+    await expect(puces.getByRole("link")).toHaveCount(4);
+    for (const autorise of ["Préparer une arrivée", "Saisir un besoin", "Déclarer un départ", "Examiner les accès"]) {
+      await expect(puces.getByRole("link", { name: autorise })).toBeVisible();
+    }
+    for (const interdit of ["Ouvrir un ticket", "Remettre du matériel"]) {
+      await expect(puces.getByRole("link", { name: interdit })).toHaveCount(0);
+    }
     const champ = await ouvrirPalette(vue);
     const liste = vue.getByRole("listbox", { name: "Résultats" });
     await expect(liste.getByRole("option", { name: /Ajouter un salarié/ })).toBeVisible();
@@ -148,9 +156,9 @@ test("raccourcis d'une lettre : désactivables, et sans effet hors d'une liste q
   await expect(page).toHaveURL(/\/compte$/);
 });
 
-test("tableau de bord : cartes d'attention et de chiffres clés, libellés du menu entiers à 1440 px et liste au clavier", async ({ page }) => {
+test("accueil Aujourd'hui : champ central, actions fréquentes, cartes d'attention et d'état du parc, libellés du menu entiers à 1440 px et liste au clavier", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  // Un depart fictif garantit au moins une ligne dans « Départs à suivre ».
+  // Un depart fictif garantit au moins une ligne dans « Départs à suivre » et une carte d'attention.
   const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Charte${PASSAGE}`, matricule: `CHARTE-${PASSAGE}`,
     email: `charte.${PASSAGE.toLowerCase()}@exemple.test` });
   await apiPost(page.request, `/lifecycle/depart/${fiche.id}`, { date_sortie: "2099-12-31" });
@@ -160,8 +168,15 @@ test("tableau de bord : cartes d'attention et de chiffres clés, libellés du me
     if (p === "/api/accueil" || p === "/api/users" || p === "/api/assets") appels.push(p);
   });
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+  await expect(page.locator(".k-resume-accueil")).toContainText(/demande(?:nt)? votre attention :/);
+  const puces = page.getByRole("list", { name: "Actions fréquentes" });
+  await expect(puces.getByRole("link")).toHaveCount(4);
+  for (const action of ["Préparer une arrivée", "Ouvrir un ticket", "Remettre du matériel", "Déclarer un départ"]) {
+    await expect(puces.getByRole("link", { name: action })).toBeVisible();
+  }
   await expect(page.getByRole("list", { name: "À traiter" }).getByRole("link").first()).toBeVisible();
-  await expect(page.getByRole("list", { name: "Chiffres clés" }).getByRole("link").first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "État du parc" }).getByRole("link").first()).toBeVisible();
   expect(appels).toContain("/api/accueil");
   expect(appels).not.toContain("/api/users");
   expect(appels).not.toContain("/api/assets");
@@ -202,10 +217,79 @@ test("tableau de bord : cartes d'attention et de chiffres clés, libellés du me
   await expect(ligne).toBeFocused();
 });
 
+test("accueil Aujourd'hui : champ central « Que voulez-vous faire ? » en POST /api/palette, navigation clavier et sans terme dans l'URL", async ({ page }) => {
+  await page.goto("/");
+  const champ = page.getByRole("combobox", { name: /Que voulez-vous faire/ });
+  const liste = page.getByRole("listbox", { name: "Résultats de la recherche" });
+  const requete = page.waitForRequest((r) => r.url().includes("/api/palette"));
+  await champ.fill("rapports");
+  const envoyee = await requete;
+  expect(envoyee.method()).toBe("POST");
+  expect(envoyee.url()).not.toContain("rapports");
+  await expect(liste.getByRole("option", { name: /Rapports/ })).toBeVisible();
+  await expect(page.locator(".k-hero [role=status]")).toHaveText(/résultats?, flèches/);
+  await champ.press("Enter");
+  await expect(page).toHaveURL(/\/rapports$/);
+});
+
+test("accueil Aujourd'hui : état « Tout est à jour » et phrase de résumé sans élément à traiter", async ({ page }) => {
+  await page.route("**/api/accueil", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      utilisateurs: { total: 42, en_depart: 0 },
+      actifs: { total: 80, affecte: 65, stock: 15 },
+      compteurs: { besoins: 0, anomalies: 0, retard: 0 },
+      departs: { limite: 50, en_depart: [], en_depart_total: 0, sortis_recents: [], sortis_recents_total: 0 },
+    }),
+  }));
+  await page.route("**/api/accueil/compteurs", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ besoins: 0, anomalies: 0, retard: 0 }),
+  }));
+  await page.route("**/api/revues/anomalies", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ count: 0 }),
+  }));
+  await page.route("**/api/confirmations/compteur", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ en_attente: 0, delegations_actives: 0 }),
+  }));
+  await page.route("**/api/tickets/compteurs", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ nouveaux: 0 }),
+  }));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tout est à jour" })).toBeVisible();
+  await expect(page.locator(".k-resume-accueil")).toHaveText("Tout est à jour sur votre périmètre. Vous pouvez préparer la suite sans urgence.");
+  await expect(page.getByRole("list", { name: "À traiter" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "État du parc" }).getByRole("link")).toHaveCount(4);
+  await page.unroute("**/api/accueil");
+  await page.unroute("**/api/accueil/compteurs");
+  await page.unroute("**/api/revues/anomalies");
+  await page.unroute("**/api/confirmations/compteur");
+  await page.unroute("**/api/tickets/compteurs");
+});
+
 test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à halo compris) et le libellé précède le chiffre", async ({ page }) => {
+  await page.route("**/api/accueil", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      utilisateurs: { total: 12, en_depart: 1 },
+      actifs: { total: 20, affecte: 15, stock: 5 },
+      compteurs: { besoins: 1, anomalies: 0, retard: 0 },
+      departs: { limite: 50, en_depart: [], en_depart_total: 1, sortis_recents: [], sortis_recents_total: 0 },
+    }),
+  }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
   await expect(page.locator(".k-carte-attention").first()).toBeVisible();
   const depasse = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(depasse, "défilement horizontal de la page").toBe(false);
@@ -215,6 +299,7 @@ test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à hal
     return Boolean(l.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(ordre).toBe(true);
+  await page.unroute("**/api/accueil");
 });
 
 test("tableau de bord : états chargement puis indisponible explicites (aucun faux zéro)", async ({ page }) => {
@@ -231,14 +316,16 @@ test("tableau de bord : états chargement puis indisponible explicites (aucun fa
   await page.goto("/");
   const statutChargement = page.getByRole("status").filter({ hasText: "Chargement du tableau de bord..." });
   await expect(statutChargement).toBeVisible();
-  await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "État du parc" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Tout est à jour" })).toHaveCount(0);
   await expect(page.getByText("Aucun départ en cours.")).toHaveCount(0);
 
   debloquer();
   const statutIndispo = page.getByRole("status").filter({ hasText: "Les données du tableau de bord sont temporairement indisponibles." });
   await expect(statutIndispo).toBeVisible();
   await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "État du parc" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Tout est à jour" })).toHaveCount(0);
   await page.unroute("**/api/accueil");
 });
 

@@ -119,7 +119,7 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, 
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, lecteur);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();  // session ouverte avant de naviguer
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();  // session ouverte avant de naviguer
     // Le serveur ne renvoie au role lecture que de quoi reconnaitre le salarie et son statut.
     const recus = await ouvrirEtLire(vue, "/utilisateurs", "/users");
     for (const u of recus) attendreChampsLecture(u);
