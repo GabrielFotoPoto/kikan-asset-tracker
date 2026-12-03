@@ -17,15 +17,39 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { GroupeReglages } from "../Reglages.jsx";
+import { useId } from "react";
+import Bouton from "../charte/Bouton.jsx";
+import { IconeEtat } from "../charte/PastilleEtat.jsx";
 
-// Carte d'un reglage de l'ecran Parametrage : un titre, une phrase d'aide et le contenu du reglage, dans le cadre
-// commun de la charte. Un theme en aligne plusieurs ; chaque carte est l'unite de reglage de la page (lot E1, PR 2 :
-// elle porte son bouton « Enregistrer » et son etat enregistre / non enregistre). Rendu identique a GroupeReglages.
-export default function CarteParametre({ titre, aide, children, className, role }) {
+// Carte d'un reglage de l'ecran Parametrage : un titre, une phrase d'aide et le contenu du reglage, dans le cadre commun
+// de la charte ; un theme en aligne plusieurs. Une carte qui s'enregistre (onEnregistrer) porte son etat en toutes lettres
+// et avec son icone (« Enregistre » ou « Modifications non enregistrees »), son bouton « Annuler » quand elle est modifiee
+// et son bouton « Enregistrer » (actif seulement s'il y a quelque chose a enregistrer). Le contenu est alors un formulaire
+// unique : Entree enregistre, comme le bouton. Rendu identique a GroupeReglages pour une carte sans enregistrement.
+export default function CarteParametre({ titre, aide, children, className, role, modifie = false,
+                                        onEnregistrer, onAnnuler, libelleEnregistrer = "Enregistrer" }) {
+  const id = useId();
+  const pied = onEnregistrer && (
+    <div className="k-carte-pied">
+      <span className="k-carte-etat" data-modifie={modifie ? "1" : "0"} role="status">
+        <IconeEtat nom={modifie ? "info" : "ok"} />
+        <span>{modifie ? "Modifications non enregistrées" : "Enregistré"}</span>
+      </span>
+      {onAnnuler && modifie && <Bouton onClick={onAnnuler}>Annuler</Bouton>}
+      <Bouton type="submit" variante={modifie ? "principal" : "secondaire"} disabled={!modifie}>
+        {libelleEnregistrer}
+      </Bouton>
+    </div>
+  );
   return (
-    <GroupeReglages titre={titre} aide={aide} className={className} role={role}>
-      {children}
-    </GroupeReglages>
+    <section className="k-groupe" aria-labelledby={titre ? id : undefined}>
+      {titre && <h3 id={id} className="k-groupe-titre">{titre}</h3>}
+      <div className={["card", className].filter(Boolean).join(" ")} role={role}>
+        {aide && <p className="k-intro">{aide}</p>}
+        {onEnregistrer
+          ? <form className="k-carte-corps" onSubmit={onEnregistrer}>{children}{pied}</form>
+          : children}
+      </div>
+    </section>
   );
 }

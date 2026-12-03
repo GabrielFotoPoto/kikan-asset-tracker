@@ -18,10 +18,11 @@
  */
 
 import { useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Feedback } from "../components/Notifications.jsx";
-import { SECTIONS_PARAMETRAGE, adresseSection, libelleSection, sectionDeAdresse } from "../parametrage.js";
-import { themeDeSection } from "../parametrageThemes.js";
+import Onglets from "../components/charte/Onglets.jsx";
+import { adresseSection, adresseTheme, libelleSection, vueDeAdresse } from "../parametrage.js";
+import { THEMES_PARAMETRAGE, libelleTheme, resumeTheme, sectionsDuTheme, themeDeSection } from "../parametrageThemes.js";
 import ThemeConnexion from "./parametres/ThemeConnexion.jsx";
 import ThemeJetons from "./parametres/ThemeJetons.jsx";
 import ThemeReferentiels from "./parametres/ThemeReferentiels.jsx";
@@ -42,11 +43,13 @@ function ContenuSection({ cle, setErr, setMsg }) {
   return Theme ? <Theme cle={cle} setErr={setErr} setMsg={setMsg} /> : null;
 }
 
-// Parametrage en « reglages » (charte Clarte) : liste des sections a gauche (au-dessus sous 760 px), section choisie a droite.
-// La section vient de l'adresse (?onglet=), que la palette et les liens d'autres ecrans visent.
+// Parametrage en « reglages » (charte Clarte) : les quatre themes en onglets, le resume du theme ouvert, la liste de ses
+// sections a gauche (au-dessus sous 760 px) et leurs cartes alignees a droite. Le theme vient de l'adresse (?theme=) et la
+// section de ?onglet=, que la palette et les liens d'autres ecrans visent ; ?onglet= seul impose le theme de sa section.
 export default function Parametres() {
   const { search } = useLocation();
-  const tab = sectionDeAdresse(search);
+  const naviguer = useNavigate();
+  const { theme, section } = vueDeAdresse(search);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const effacer = () => { setErr(null); setMsg(null); };
@@ -55,19 +58,24 @@ export default function Parametres() {
     <div>
       <div className="k-entete-page"><h1>Paramétrage</h1></div>
       <Feedback err={err} msg={msg} />
-      <div className="k-reglages">
-        <nav className="k-reglages-liste" aria-label="Sections du paramétrage">
+      <Onglets libelle="Thèmes du paramétrage" options={THEMES_PARAMETRAGE.map(([cle, libelle]) => [cle, libelle])}
+               valeur={theme} onChange={(t) => { effacer(); naviguer(adresseTheme(t)); }} idPrefix="themes-parametrage" />
+      <p className="k-theme-resume">{resumeTheme(theme)}</p>
+      <div className="k-reglages" role="tabpanel" id="themes-parametrage-panneau" aria-labelledby={`themes-parametrage-tab-${theme}`}>
+        <nav className="k-reglages-liste" aria-label={`Sections du paramétrage : ${libelleTheme(theme)}`}>
           <ul>
-            {SECTIONS_PARAMETRAGE.map(([k, label]) => (
+            {sectionsDuTheme(theme).map((k) => (
               <li key={k}>
-                <Link to={adresseSection(k)} aria-current={tab === k ? "page" : undefined} onClick={effacer}>{label}</Link>
+                <Link to={adresseSection(k)} aria-current={section === k ? "page" : undefined} onClick={effacer}>{libelleSection(k)}</Link>
               </li>
             ))}
           </ul>
         </nav>
         <div className="k-reglages-contenu">
-          <h2 className="k-titre-section">{libelleSection(tab)}</h2>
-          <ContenuSection key={tab} cle={tab} setErr={setErr} setMsg={setMsg} />
+          <h2 className="k-titre-section">{libelleSection(section)}</h2>
+          <div className="k-cartes-parametres">
+            <ContenuSection key={section} cle={section} setErr={setErr} setMsg={setMsg} />
+          </div>
         </div>
       </div>
     </div>

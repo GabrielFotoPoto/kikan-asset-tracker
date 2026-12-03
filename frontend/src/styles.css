@@ -1049,6 +1049,20 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-reglages-liste a[aria-current="page"] { background: var(--menu-actif-bg); color: var(--menu-actif-ink); font-weight: 600; }
 .k-reglages-contenu { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
 .k-reglages .k-titre-section { margin: 0; font-size: var(--fs-4); letter-spacing: -0.01em; }
+/* Themes en onglets : resume du theme ouvert, puis ses cartes alignees deux par deux des que la place le permet.
+   Les cartes d'une meme rangee ont la meme hauteur et leur pied (etat + Enregistrer) reste en bas de carte. */
+.k-theme-resume { max-width: 78ch; margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-2); }
+.k-cartes-parametres { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: var(--sp-5); }
+.k-cartes-parametres > .k-groupe { display: flex; flex-direction: column; }
+.k-cartes-parametres > .k-groupe > .card { flex: 1 1 auto; }
+/* Une carte qui porte un tableau garde toute la largeur (ses colonnes ne se tassent pas). */
+.k-cartes-parametres > .k-groupe:has(.k-tableau) { grid-column: 1 / -1; }
+.k-carte-corps { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.k-carte-pied { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-3);
+  border-top: 1px solid var(--line); }
+.k-carte-etat { display: inline-flex; align-items: center; gap: var(--sp-1); margin-right: auto; font-size: var(--fs-2);
+  font-weight: 600; color: var(--muted); }
+.k-carte-etat[data-modifie="1"] { color: var(--warn); }
 /* Groupe : titre discret au-dessus d'une carte ; dans la carte, un seul ecart vertical entre les elements. */
 .k-groupe .k-groupe-titre { margin: 0 0 var(--sp-2) var(--sp-4); font-size: var(--fs-2); font-weight: 600; color: var(--muted); }
 .k-groupe > .card { display: flex; flex-direction: column; gap: var(--sp-3); margin-bottom: 0; }

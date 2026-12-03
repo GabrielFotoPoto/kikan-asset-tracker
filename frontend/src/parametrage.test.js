@@ -27,8 +27,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TONS } from "./statuts.js";
 import {
-  ETATS_EXPORT_GLPI, ETATS_IMPORT_GLPI, SECTIONS_PARAMETRAGE, adresseSection, etatGlpi, etatJeton, libelleSection, sectionDeAdresse,
-  texteResume, tonDemande, tonMode, tonUsage,
+  ETATS_EXPORT_GLPI, ETATS_IMPORT_GLPI, SECTIONS_PARAMETRAGE, adresseSection, adresseTheme, empreinte, estModifie, etatGlpi, etatJeton,
+  libelleSection, sectionDeAdresse, texteResume, themeDeAdresse, tonDemande, tonMode, tonUsage, vueDeAdresse,
 } from "./parametrage.js";
 import { STATUTS_DEMANDE } from "./postes.js";
 
@@ -51,8 +51,26 @@ test("section lue dans l'adresse : cle connue, sinon la premiere ; retour d'un t
   assert.equal(sectionDeAdresse("?onglet=mail&sso_test=refuse&motif=mfa"), "auth");
 });
 
+test("theme lu dans l'adresse : ?theme= seul ouvre sa premiere section, ?onglet= l'emporte, inconnu = premier theme", () => {
+  assert.deepEqual(vueDeAdresse("?theme=jetons"), { theme: "jetons", section: "integrations" });
+  assert.deepEqual(vueDeAdresse("?theme=connexion"), { theme: "connexion", section: "auth" });
+  assert.deepEqual(vueDeAdresse("?theme=inconnu"), { theme: "referentiels", section: "types" });
+  assert.deepEqual(vueDeAdresse("?theme=jetons&onglet=mail"), { theme: "support", section: "mail" });
+  assert.equal(themeDeAdresse("?onglet=apparence"), "connexion");
+  assert.equal(themeDeAdresse(""), "referentiels");
+  assert.equal(sectionDeAdresse("?theme=support"), "tickets");
+});
+
+test("etat d'une carte de reglages : modifiee des que ses valeurs quittent la derniere empreinte", () => {
+  const reference = empreinte({ serveur: "smtp.exemple.test", port: 25 });
+  assert.equal(estModifie(reference, { serveur: "smtp.exemple.test", port: 25 }), false);
+  assert.equal(estModifie(reference, { serveur: "smtp.exemple.test", port: 587 }), true);
+  assert.equal(estModifie(null, { port: 25 }), false, "avant le chargement, rien a enregistrer");
+});
+
 test("adresse et libelle d'une section", () => {
-  assert.equal(adresseSection("revue-acces"), "/parametres?onglet=revue-acces");
+  assert.equal(adresseSection("revue-acces"), "/parametres?theme=support&onglet=revue-acces");
+  assert.equal(adresseTheme("jetons"), "/parametres?theme=jetons");
   for (const [cle, libelle] of SECTIONS_PARAMETRAGE) {
     assert.equal(sectionDeAdresse(adresseSection(cle).split("?")[1]), cle);
     assert.equal(libelleSection(cle), libelle);
@@ -122,9 +140,10 @@ for (const fichier of ECRANS_PARAMETRAGE) {
 
 test("Parametrage : les sections sont des liens de l'adresse ?onglet=, avec la section courante annoncee", () => {
   const source = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
-  assert.ok(/aria-label="Sections du paramétrage"/.test(source), "liste des sections nommee");
-  assert.ok(/aria-current=\{tab === k \? "page" : undefined\}/.test(source), "section courante annoncee");
+  assert.ok(/aria-label=\{`Sections du paramétrage/.test(source), "liste des sections nommee");
+  assert.ok(/aria-current=\{section === k \? "page" : undefined\}/.test(source), "section courante annoncee");
   assert.ok(/<Link to=\{adresseSection\(k\)\}/.test(source), "section en lien");
+  assert.ok(/<Onglets libelle="Thèmes du paramétrage"/.test(source), "themes en onglets");
 });
 
 test("Parametrage : un jeton ou un secret n'est jamais reaffiche apres sa creation", () => {

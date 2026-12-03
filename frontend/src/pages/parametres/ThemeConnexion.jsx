@@ -29,6 +29,7 @@ import Bouton from "../../components/charte/Bouton.jsx";
 import Champ from "../../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import { compter, formaterDateHeure, pluriel } from "../../format.js";
+import { empreinte, estModifie } from "../../parametrage.js";
 
 // Theme « Connexion et annuaire » : icone de l'application, connexion Microsoft 365 (SSO) et annuaire Active Directory
 // local (LDAP). Les secrets restent dans .env : l'ecran n'affiche que des indicateurs « present » ou « absent ».
@@ -148,6 +149,11 @@ function AuthSso({ setErr, setMsg }) {
   const c = data.config;
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const t = data.test;
+  const valeursReglages = () => ({ ...form, ttl: Number(form.ttl) });
+  const saveReglages = (e) => {
+    e.preventDefault();
+    run(() => api.put("/auth/sso/admin/reglages", valeursReglages()), "Réglages enregistrés.");
+  };
 
   const desactiver = async () => {
     const ok = await confirm({
@@ -175,8 +181,9 @@ function AuthSso({ setErr, setMsg }) {
         {c.manque.length > 0 && <p className="muted">Variables à renseigner dans <code>.env</code> : {c.manque.join(", ")} (voir docs/SSO.md).</p>}
       </CarteParametre>
 
-      <CarteParametre titre="Réglages de la connexion">
-        <form className="k-grille-form" onSubmit={(e) => { e.preventDefault(); run(() => api.put("/auth/sso/admin/reglages", { ...form, ttl: Number(form.ttl) }), "Réglages enregistrés."); }}>
+      <CarteParametre titre="Réglages de la connexion"
+        modifie={estModifie(empreinte(data.reglages), valeursReglages())} onEnregistrer={saveReglages} onAnnuler={() => setForm(data.reglages)}>
+        <div className="k-grille-form">
           <Champ libelle="Connexion par mot de passe (SSO actif)" element="select" value={form.mode_local} onChange={set("mode_local")}>
             <option value="secours">Comptes de secours uniquement</option>
             <option value="autorise">Autorisée pour tous les comptes locaux</option>
@@ -192,8 +199,7 @@ function AuthSso({ setErr, setMsg }) {
             <label className="k-case"><input type="checkbox" checked={form.exiger_mfa} onChange={set("exiger_mfa")} /><span>Exiger que la MFA apparaisse dans le jeton Microsoft</span></label>
             <label className="k-case"><input type="checkbox" checked={Boolean(form.demandeur_membres_tenant)} onChange={set("demandeur_membres_tenant")} /><span>Autoriser tout membre du tenant (hors invités) dont l'e-mail correspond à un salarié actif</span></label>
           </fieldset>
-          <div className="k-rangee k-pleine"><Bouton type="submit" variante="principal">Enregistrer</Bouton></div>
-        </form>
+        </div>
         <p className="muted">La durée de session s'applique à toutes les nouvelles connexions (locales et Microsoft 365). Comptes de secours : {data.comptes_secours}.</p>
       </CarteParametre>
 
@@ -271,7 +277,8 @@ function AuthLdap({ setErr, setMsg }) {
   };
 
   return (
-    <CarteParametre titre="Annuaire Active Directory local (LDAP / LDAPS)">
+    <CarteParametre titre="Annuaire Active Directory local (LDAP / LDAPS)"
+      modifie={estModifie(empreinte(data.reglages), form)} onEnregistrer={save} onAnnuler={() => setForm(data.reglages)}>
       <BadgesEtat nom="LDAP" actif={data.actif} configure={c.configure} />
       <p className="muted">
         Réservé au rôle <strong>demandeur</strong> (portail salarié). Les serveurs, le mode TLS et le secret de bind se règlent uniquement dans <code>.env</code> (voir <code>docs/AD-LDAP.md</code>).
@@ -283,7 +290,7 @@ function AuthLdap({ setErr, setMsg }) {
         ["Compte de service (bind DN)", <>{c.bind_dn ? <span className="k-id k-coupe">{c.bind_dn}</span> : "non renseigné"} ({c.bind_password_present ? "secret présent dans .env" : "secret absent"})</>],
       ]} />
       {c.manque?.length > 0 && <p className="muted">Variables manquantes dans <code>.env</code> : {c.manque.join(", ")}.</p>}
-      <form className="k-grille-form k-espace-haut" onSubmit={save}>
+      <div className="k-grille-form k-espace-haut">
         <Champ libelle="Attribut de correspondance" element="select" value={form.attribut} onChange={(e) => setForm({ ...form, attribut: e.target.value })}>
           <option value="mail">mail</option>
           <option value="userPrincipalName">userPrincipalName</option>
@@ -298,9 +305,8 @@ function AuthLdap({ setErr, setMsg }) {
         </label>
         <div className="k-rangee k-pleine">
           <Bouton disabled={!c.configure} onClick={testConn}>Tester la connexion LDAP</Bouton>
-          <Bouton type="submit" variante="principal">Enregistrer</Bouton>
         </div>
-      </form>
+      </div>
     </CarteParametre>
   );
 }
