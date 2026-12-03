@@ -38,9 +38,9 @@ semaines).
 
 | Question | Règle |
 |---|---|
-| Quelle donnée ? | La date locale du dernier événement Kikan lié au salarié, ou `null` si aucun événement n'est conservé. Le calcul à la lecture prend le plus récent des horodatages de remise de matériel, de retour d'un actif, de signature, de création ou de mise à jour publique d'un ticket, de création d'un besoin, de mise à jour d'un accès applicatif et de dernière connexion du compte portail lié. Le jour suit `KIKAN_TIMEZONE`. |
+| Quelle donnée ? | La date locale du dernier événement Kikan lié au salarié, ou `null` si aucun événement n'est conservé. Le calcul à la lecture prend le plus récent des horodatages de remise de matériel, de retour d'un actif, de constat de non-restitution, de signature, de création ou de mise à jour publique d'un ticket, de création d'un besoin, de mise à jour d'un accès applicatif et de dernière connexion du compte portail lié. Le jour suit `KIKAN_TIMEZONE`. |
 | Pourquoi ? | Repérer les fiches dormantes dans la liste des salariés. |
-| Qui la voit ? | Les rôles informatique et RH, pour les fiches de leur périmètre d'entités, dans la liste interne `GET /users`. Le champ est absent pour le rôle lecture, le portail salarié et `/v1`. |
+| Qui la voit ? | Les rôles informatique et RH, pour les fiches de leur périmètre d'entités, dans la liste interne `GET /users`. Lorsque le dernier ticket (y compris de sécurité) ou la dernière connexion du compte portail est l'événement le plus récent, le RH en voit la date dans ce champ malgré l'absence de droit de lecture des tickets. Les accès applicatifs comptent même avec `acces = false` et les besoins comptent même s'ils sont annulés. Le champ est absent pour le rôle lecture, le portail salarié et `/v1`. |
 | Combien de temps ? | Aucune conservation propre. La date dépend des sources encore présentes, avec leurs durées de conservation respectives. |
 | Comment l'effacer ? | Lorsque la fiche est supprimée ou purgée, la liste ne renvoie plus cette date. Retirer ou anonymiser une source la retire du calcul. |
 

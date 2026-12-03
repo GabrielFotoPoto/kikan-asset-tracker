@@ -31,17 +31,21 @@ def avec_derniere_activite(salaries):
     evenements = union_all(
         select(Assignment.user_id, Assignment.date_remise.label("date_evenement"))
         .where(Assignment.user_id.in_(ids)),
-        select(Assignment.user_id, AssignmentAsset.date_retour)
+        select(Assignment.user_id, AssignmentAsset.date_retour.label("date_evenement"))
         .join_from(Assignment, AssignmentAsset, AssignmentAsset.assignment_id == Assignment.id)
         .where(Assignment.user_id.in_(ids), AssignmentAsset.date_retour.is_not(None)),
-        select(Assignment.user_id, Signature.horodatage)
+        select(Assignment.user_id, AssignmentAsset.non_restitue_le.label("date_evenement"))
+        .join_from(Assignment, AssignmentAsset, AssignmentAsset.assignment_id == Assignment.id)
+        .where(Assignment.user_id.in_(ids), AssignmentAsset.non_restitue_le.is_not(None)),
+        select(Assignment.user_id, Signature.horodatage.label("date_evenement"))
         .join_from(Assignment, Signature, Signature.assignment_id == Assignment.id)
         .where(Assignment.user_id.in_(ids), Signature.horodatage.is_not(None)),
-        select(Ticket.user_id, Ticket.cree_le).where(Ticket.user_id.in_(ids)),
-        select(Ticket.user_id, Ticket.maj_publique_le).where(Ticket.user_id.in_(ids)),
-        select(Besoin.user_id, Besoin.cree_le).where(Besoin.user_id.in_(ids)),
-        select(UserApplication.user_id, UserApplication.date_maj).where(UserApplication.user_id.in_(ids)),
-        select(Account.user_id, Account.derniere_connexion)
+        select(Ticket.user_id, Ticket.cree_le.label("date_evenement")).where(Ticket.user_id.in_(ids)),
+        select(Ticket.user_id, Ticket.maj_publique_le.label("date_evenement")).where(Ticket.user_id.in_(ids)),
+        select(Besoin.user_id, Besoin.cree_le.label("date_evenement")).where(Besoin.user_id.in_(ids)),
+        select(UserApplication.user_id, UserApplication.date_maj.label("date_evenement"))
+        .where(UserApplication.user_id.in_(ids)),
+        select(Account.user_id, Account.derniere_connexion.label("date_evenement"))
         .where(Account.user_id.in_(ids), Account.role == Role.demandeur, Account.derniere_connexion.is_not(None)),
     ).subquery()
 
@@ -54,4 +58,5 @@ def avec_derniere_activite(salaries):
         select(User, activites.c.dernier_evenement)
         .join(perimetre, perimetre.c.id == User.id)
         .outerjoin(activites, activites.c.user_id == User.id)
+        .order_by(User.id)
     )

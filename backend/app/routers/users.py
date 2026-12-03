@@ -85,7 +85,7 @@ def list_users(
         rows = session.exec(avec_derniere_activite(stmt)).all()
         dates = {u.id: jour_local(dernier) for u, dernier in rows if dernier is not None}
         return salaries_listes([u for u, _ in rows], account, dates)
-    return salaries_listes(session.exec(stmt).all(), account)
+    return salaries_listes(session.exec(stmt.order_by(User.id)).all(), account)
 
 
 def _identifiants_libres(session: Session, data: UserSaisie, actuel: User | None = None) -> None:

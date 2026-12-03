@@ -68,7 +68,9 @@ def lire(session, role, scope, **filtres):
     return {row.id: row.model_dump(mode="json", exclude_unset=True) for row in rows}
 
 
-@pytest.mark.parametrize("source", ["remise", "retour", "signature", "ticket", "ticket_public", "besoin", "acces", "portail"])
+@pytest.mark.parametrize("source", [
+    "remise", "retour", "non_restitution", "signature", "ticket", "ticket_public", "besoin", "acces", "portail",
+])
 def test_chaque_source_peut_donner_la_date_maximale(session, monkeypatch, source):
     monkeypatch.setenv("KIKAN_TIMEZONE", "Europe/Paris")
 
@@ -76,29 +78,39 @@ def test_chaque_source_peut_donner_la_date_maximale(session, monkeypatch, source
         return RECENT if source == cle else ANCIEN
 
     salarie = User(nom="Fictif", prenom="Alex", maj_le=EXCLU)
+    autre_salarie = User(nom="Fictif", prenom="Cam")
     application = Application(nom="ZZ Application")
     asset = Asset(type="ZZ Ecran")
     nature = TicketNature(code="zz", libelle="ZZ")
-    session.add_all([salarie, application, asset, nature])
+    session.add_all([salarie, autre_salarie, application, asset, nature])
     session.flush()
     uid = salarie.id
+    # Une jointure sur le salarie au lieu de la remise recupererait les dates de l'autre salarie.
+    autre_remise = Assignment(id=uid, user_id=autre_salarie.id, date_remise=EXCLU)
+    session.add(autre_remise)
+    session.flush()
     remise = Assignment(user_id=uid, date_remise=date_de("remise"), date_restitution=EXCLU)
     session.add(remise)
     session.flush()
     session.add_all([
-        AssignmentAsset(assignment_id=remise.id, asset_id=asset.id, date_retour=date_de("retour")),
+        AssignmentAsset(assignment_id=remise.id, asset_id=asset.id, date_retour=date_de("retour"),
+                        non_restitue_le=date_de("non_restitution")),
         Signature(assignment_id=remise.id, horodatage=date_de("signature")),
         Signature(assignment_id=remise.id, horodatage=None),
+        AssignmentAsset(assignment_id=autre_remise.id, asset_id=asset.id, date_retour=EXCLU, non_restitue_le=EXCLU),
+        Signature(assignment_id=autre_remise.id, horodatage=EXCLU),
         Ticket(reference="ZZ-1", user_id=uid, nature_code=nature.code, cree_le=date_de("ticket"),
                maj_publique_le=date_de("ticket_public"), maj_le=EXCLU),
         Ticket(reference="ZZ-2", nature_code=nature.code, cree_le=EXCLU, maj_publique_le=EXCLU),
-        Besoin(user_id=uid, type="ZZ Ecran", cree_le=date_de("besoin"), maj_le=EXCLU),
-        UserApplication(user_id=uid, application_id=application.id, date_maj=date_de("acces")),
+        Besoin(user_id=uid, type="ZZ Ecran", cree_le=date_de("besoin"), maj_le=EXCLU, statut="annule"),
+        UserApplication(user_id=uid, application_id=application.id, date_maj=date_de("acces"), acces=False),
         Account(username="zz_portail", role=Role.demandeur, user_id=uid, derniere_connexion=date_de("portail")),
     ])
     session.commit()
 
-    assert lire(session, Role.informatique, Scope(True))[uid][CHAMP] == "2026-12-04"
+    vues = lire(session, Role.informatique, Scope(True))
+    assert vues[uid][CHAMP] == "2026-12-04"
+    assert vues[autre_salarie.id][CHAMP] == "2027-01-01"
 
 
 @pytest.mark.parametrize("nombre", [1, 120])
@@ -126,7 +138,7 @@ def test_liste_une_requete_et_projection_selon_role(session, nombre, role):
     with compter_requetes(session.get_bind()) as requetes:
         vues = lire(session, role, Scope(False, frozenset({aid})))
 
-    assert vues.keys() == ids
+    assert list(vues) == sorted(ids)
     assert len(requetes) == 1
     if role == Role.lecture:
         assert all(CHAMP not in ligne for ligne in vues.values())
