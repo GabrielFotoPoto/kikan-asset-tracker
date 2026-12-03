@@ -75,6 +75,33 @@ test("Statistiques : vues Parc et Tickets pour l'informatique, adresse ?tab=tick
   await expect(page.getByRole("list", { name: "Chiffres clés des tickets" })).toBeVisible();
 });
 
+test("Statistiques : courbe des créés et résolus par mois, bascule Graphique / Tableau", async ({ page }) => {
+  // Donnees du test : deux tickets fictifs dont un resolu, pour que la courbe ait ses deux series.
+  const fictifs = [`Ecran courbe ${suffixe()}`, `Clavier courbe ${suffixe()}`];
+  const t1 = await apiPost(page.request, "/tickets", { nature_code: "panne_materiel", criticite: "moyenne", titre: fictifs[0], description: "Donnée fictive de test." });
+  const t2 = await apiPost(page.request, "/tickets", { nature_code: "panne_materiel", criticite: "faible", titre: fictifs[1], description: "Donnée fictive de test." });
+  await apiPost(page.request, `/tickets/${t2.id}/statut`, { statut: "en_cours" });
+  await apiPost(page.request, `/tickets/${t2.id}/statut`, { statut: "resolu" });
+
+  await page.goto("/statistiques?tab=tickets");
+  await expect(page.getByRole("heading", { name: "1. Activité et backlog", level: 2 })).toBeVisible();
+  const affichage = page.getByRole("group", { name: "Affichage de l'évolution mensuelle" });
+  await expect(affichage.getByRole("button", { name: "Graphique" })).toHaveAttribute("aria-pressed", "true");
+  // La courbe porte un nom (titre) et une description ; les deux séries ont des marqueurs distincts (ronds et carrés).
+  const courbe = page.getByRole("img", { name: /Tickets créés et résolus par mois/ });
+  await expect(courbe).toBeVisible();
+  await expect(courbe.locator("circle.k-courbe-rond").first()).toBeVisible();
+  await expect(courbe.locator("rect.k-courbe-carre").first()).toBeVisible();
+  // Le tableau basculé reste l'équivalent accessible complet : les valeurs du graphique y sont lisibles.
+  await affichage.getByRole("button", { name: "Tableau" }).click();
+  const tableau = page.getByRole("table", { name: "Évolution mensuelle des tickets" });
+  await expect(tableau).toBeVisible();
+  await expect(courbe).toHaveCount(0);
+  await affichage.getByRole("button", { name: "Graphique" }).click();
+  await expect(courbe).toBeVisible();
+  await expect(tableau).toHaveCount(0);
+});
+
 test("Journal d'audit : filtre par compte dans l'adresse, liste triable", async ({ page }) => {
   await page.goto("/journal");
   await expect(page.getByRole("heading", { name: "Journal d'audit", level: 1 })).toBeVisible();

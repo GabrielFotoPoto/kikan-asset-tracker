@@ -26,8 +26,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   actionLigneImport, actionsCompte, aTraiterRgpd, barres, corpsCreationCompte, corpsModificationCompte, corpsRetention,
-  descriptionEmplacement, editionCompte, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage, horodatageAudit, horodatageUtc,
-  libellePerimetre, libelleRole, lignesNumerotees, origineCompte, requeteStats, resultatTest, tailleSauvegarde, typeDocumentRgpd,
+  courbeTickets, descriptionEmplacement, editionCompte, etatLotImport, etatSauvegarde, formatFichierImport, heures, horodatage,
+  horodatageAudit, horodatageUtc, libelleMois, libellePerimetre, libelleRole, lignesNumerotees, origineCompte, requeteStats,
+  resultatTest, tailleSauvegarde, typeDocumentRgpd,
 } from "./pilotage.js";
 
 test("lignes sans identifiant : le rang sert de clé, les données restent", () => {
@@ -48,6 +49,50 @@ test("statistiques : seuls les filtres remplis partent, dans l'ordre d'avant", (
     "/stats/tickets?format=csv&entite_id=3&nature=panne&criticite=haute");
   assert.equal(heures(null), "-");
   assert.equal(heures(0), "0 h");
+});
+
+test("courbe : échelle arrondie au multiple de 4 supérieur, 4 au minimum, cinq lignes de grille", () => {
+  const c = courbeTickets([{ mois: "2026-11", crees: 7, resolus: 5 }]);
+  assert.equal(c.max, 8);
+  assert.deepEqual(c.grille.map((g) => g.valeur), [0, 2, 4, 6, 8]);
+  assert.equal(courbeTickets([{ mois: "2026-11", crees: 8, resolus: 2 }]).max, 8);
+  assert.equal(courbeTickets([{ mois: "2026-11", crees: 0, resolus: 0 }]).max, 4);
+  assert.equal(courbeTickets([{ mois: "2026-11", crees: 9, resolus: 0 }]).max, 12);
+  assert.equal(libelleMois("2026-12"), "déc. 26");
+  assert.equal(libelleMois("2026-01"), "janv. 26");
+  assert.equal(libelleMois("2026-13"), "2026-13");
+  assert.equal(libelleMois(null), "-");
+});
+
+test("courbe : mois à 0 dessinés, mois absents simplement non reçus, tracé et totaux exacts", () => {
+  const c = courbeTickets([
+    { mois: "2026-10", crees: 0, resolus: 0 },
+    { mois: "2026-11", crees: 3, resolus: 0 },
+    { mois: "2026-12", crees: 2, resolus: 4 },
+  ]);
+  assert.equal(c.max, 4);
+  assert.deepEqual(c.points.map((p) => [p.crees, p.resolus]), [[0, 0], [3, 0], [2, 4]]);
+  assert.equal(c.points[0].x, 40);
+  assert.equal(c.points[2].x, 704);
+  // Un mois sans création ni résolution garde son point, posé sur la ligne de base.
+  assert.deepEqual(c.points[0], { mois: "2026-10", crees: 0, resolus: 0, x: 40, yC: 254, yR: 254 });
+  assert.equal(c.cheminC, "M40 254 L372 81.5 L704 139");
+  assert.equal(c.cheminR, "M40 254 L372 254 L704 24");
+  assert.deepEqual(c.totaux, { crees: 5, resolus: 4 });
+  assert.deepEqual(c.periode, { premier: "oct. 26", dernier: "déc. 26" });
+  // Toutes les étiquettes affichées jusqu'à 12 mois, une sur deux ensuite, la dernière toujours.
+  assert.ok(c.mois.every((m) => m.affiche));
+  const long = courbeTickets(Array.from({ length: 13 }, (_, i) => ({ mois: `2026-${String(i + 1).padStart(2, "0")}`, crees: 1, resolus: 1 })));
+  assert.deepEqual(long.mois.map((m) => m.affiche), [true, false, true, false, true, false, true, false, true, false, true, false, true]);
+});
+
+test("courbe : un seul mois reçu (aucun trait, marqueurs seuls), aucun mois (pas de courbe)", () => {
+  const c = courbeTickets([{ mois: "2026-11", crees: 7, resolus: 5 }]);
+  assert.equal(c.cheminC, "");
+  assert.equal(c.cheminR, "");
+  assert.deepEqual(c.points.map((p) => [p.x, p.yC, p.yR]), [[40, 52.8, 110.3]]);
+  assert.equal(courbeTickets([]), null);
+  assert.equal(courbeTickets(undefined), null);
 });
 
 test("sauvegarde : horodatage UTC, taille et état en mots", () => {

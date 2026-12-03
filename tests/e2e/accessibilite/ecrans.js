@@ -82,6 +82,12 @@ async function revueOuverte(page) {
   await page.getByRole("heading", { name: /Revue fictive/ }).waitFor();
 }
 
+// Statistiques > Tickets (refonte Nuit, lot F) : la bascule montre le tableau, equivalent accessible complet de la courbe.
+async function vueTableauEvolution(page) {
+  await page.getByRole("group", { name: "Affichage de l'évolution mensuelle" }).getByRole("button", { name: "Tableau" }).click();
+  await page.getByRole("table", { name: "Évolution mensuelle des tickets" }).waitFor();
+}
+
 async function glpiLu(page) {
   await page.getByRole("button", { name: "Tester la connexion" }).click();
   await page.getByRole("heading", { name: "Correspondance des entités" }).waitFor();
@@ -344,6 +350,9 @@ export const ECRANS = [
   { nom: "pilotage-comptes-nouveau", chemin: "/comptes", preparer: compteNouveau },
   { nom: "pilotage-comptes-390px", chemin: "/comptes", largeur: 390 },
   { nom: "pilotage-statistiques-tickets", chemin: "/statistiques", onglet: "Tickets" },
+  { nom: "pilotage-statistiques-courbe-320px", chemin: "/statistiques?tab=tickets", largeur: 320 },
+  { nom: "pilotage-statistiques-tableau", chemin: "/statistiques?tab=tickets", preparer: vueTableauEvolution },
+  { nom: "pilotage-statistiques-tableau-320px", chemin: "/statistiques?tab=tickets", largeur: 320, preparer: vueTableauEvolution },
   { nom: "pilotage-statistiques-320px", chemin: "/statistiques", largeur: 320 },
   { nom: "pilotage-rgpd-apercu", chemin: "/rgpd", preparer: rgpdApercu },
   { nom: "pilotage-journal-320px", chemin: "/journal", largeur: 320 },
