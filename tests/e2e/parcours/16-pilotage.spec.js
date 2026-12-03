@@ -85,6 +85,49 @@ test("Journal d'audit : filtre par compte dans l'adresse, liste triable", async 
   await expect(tableau.getByRole("columnheader", { name: "Date (UTC)" })).toBeVisible();
 });
 
+test("Journal d'audit : panneau Reçus, empreintes réelles du journal et chaîne vérifiée", async ({ page, playwright }) => {
+  // Une demande d'assistant (simulation : rien n'est ecrit) laisse deux recus dans le panneau, la simulation et la demande preparee.
+  const entite = `E2E-E3-${PASSAGE}`;
+  await apiPost(page.request, "/entites", { code: entite, nom: `Entite fictive ${PASSAGE}` });
+  const jeton = await apiPost(page.request, "/integrations/tokens", {
+    nom: `Assistant recus ${PASSAGE}`, source: "e2e-recus", droits: ["users_lecture", "users_ecriture", "referentiels_lecture"],
+    portee_globale: true, mode_strict: true, jours: 1, usage: "assistant", roles_delegants: ["informatique"],
+  });
+  const delegation = await apiPost(page.request, "/delegations", { token_id: jeton.id });
+  const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
+  try {
+    const r = await externe.put(`/api/v1/users/e2e-e3-${PASSAGE.toLowerCase()}?dry_run=true`, {
+      headers: { Authorization: `Bearer ${jeton.jeton}`, "X-Kikan-Delegation": delegation.delegation },
+      data: { nom: "Fictif", prenom: `Recu${PASSAGE}`, matricule: `E2E-E3-${PASSAGE}`, entite_code: entite, service: null },
+    });
+    expect(r.status(), "simulation par l'assistant").toBe(200);
+  } finally {
+    await externe.dispose();
+  }
+
+  await page.goto("/journal");
+  await expect(page.getByRole("heading", { name: "Reçus", level: 2 })).toBeVisible();
+
+  // Etat de la chaine : le mot et l'icone, jamais la couleur seule, et les compteurs reels du rapport.
+  const etat = page.locator(".k-recu-chaine");
+  await page.getByRole("button", { name: "Vérifier la chaîne" }).click();
+  await expect(etat).toContainText("Chaîne vérifiée");
+  await expect(etat.locator(".k-badge svg")).toBeVisible();
+  await expect(etat).toContainText(/entrées vérifiées/);
+
+  // Recu lisible : ce que l'assistant a demande, ce qui est arrive, et l'empreinte reelle du journal (8 caracteres).
+  const tableau = page.getByRole("table", { name: "Reçus des demandes d'assistant, page affichée" });
+  const recu = tableau.getByRole("row").filter({ hasText: `api:Assistant recus ${PASSAGE}` })
+    .filter({ hasText: "Simulé, rien écrit" }).first();
+  await expect(recu).toContainText("Simulation");
+  await expect(recu).toContainText("Simulé, rien écrit");
+  expect(await recu.locator(".k-recu-empreinte").innerText(), "empreinte du journal tronquée à 8 caracteres")
+    .toMatch(/^[0-9a-f]{8}/);
+  await expect(tableau.getByRole("row").filter({ hasText: "Demande préparée" }).first()).toBeVisible();
+  // Aucun secret ni jeton dans le panneau : le compte technique de l'assistant seulement.
+  await expect(page.locator(".k-recu-note")).toContainText("Aucun secret");
+});
+
 test("Droits : les rôles rh et lecture n'ont aucune page d'administration ni la vue Tickets des statistiques", async ({ page, browser }) => {
   const { baseURL } = test.info().project.use;
   for (const role of ["rh", "lecture"]) {

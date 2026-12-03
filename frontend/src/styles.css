@@ -1005,6 +1005,18 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-details { margin-top: var(--sp-3); }
 .k-details summary { cursor: pointer; min-height: var(--cible-min); font-weight: 600; font-size: var(--fs-2); }
 
+/* ---- Journal d'audit : panneau « Reçus » des demandes d'assistant (lot E3) ---- */
+.k-entete-recus { align-items: flex-start; margin-bottom: var(--sp-2); }
+.k-recu-phrase, .k-recu-note { margin: 0; max-width: 62ch; font-size: var(--fs-2); color: var(--muted); }
+/* Etat de la chaine : l'icone porte l'etat et le mot le dit ; la pastille n'ajoute pas son propre point. */
+.k-recu-chaine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: var(--sp-2) 0 var(--sp-3); font-size: var(--fs-2); }
+.k-recu-chaine .k-badge::before { display: none; }
+.k-recu-soustitre { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-3); }
+.k-recu-note { margin-bottom: var(--sp-3); }
+.k-recu-demande, .k-recu-empreinte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.k-recu-empreinte, .k-recu-empreinte .k-recu-sous { font-family: var(--mono); }
+.k-recu-sous { color: var(--muted); font-size: var(--fs-1); }
+
 /* ---- Domaine Pilotage et administration (lot 5) : Paramétrage en réglages ---- */
 /* Liste des sections a gauche, section choisie a droite ; sous 760 px, la liste passe au-dessus, ses entrees en ligne. */
 .k-reglages { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
