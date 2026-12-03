@@ -29,12 +29,12 @@ export const ACCUEIL = { to: "/", label: "Aujourd'hui" };
 export const A_VALIDER = { to: "/a-valider", label: "À valider" };
 
 // 5 espaces (refonte Nuit, lot B1) : Aujourd'hui (ACCUEIL) + Parc, Personnes, Support (direct), Administration.
-// Aucune page supprimee et aucune URL modifiee : les pages jumelles restent distinctes jusqu'aux lots B2 a B5.
+// Aucune page supprimee ni URL perdue : les pages jumelles fusionnent en vues d'une meme destination (lots B2 a B5 ;
+// lot B2 : Matériel, Renouvellements et Prévisions). `vues` liste les chemins jumeaux qui ouvrent la meme destination
+// (rediriges vers la vue) ; ROLES_VUES donne les droits propres d'une vue (sinon la vue herite de la destination).
 export const SECTIONS = [
   { id: "parc", label: "Parc", items: [
-    { to: "/materiel", label: "Matériel" },
-    { to: "/renouvellements", label: "Renouvellements", roles: IT, badge: "retard", alerte: true },
-    { to: "/previsions", label: "Prévisions" },
+    { to: "/materiel", label: "Matériel", vues: ["/renouvellements", "/previsions"], badge: "retard", alerte: true },
     { to: "/besoins", label: "Besoins", badge: "besoins" },
     { to: "/remises", label: "Remises" },
     { to: "/rapports", label: "Rapports" },
@@ -65,6 +65,10 @@ export const SECTIONS = [
 export const visible = (item, role) =>
   (!item.roles || item.roles.includes(role)) && !(item.sauf && item.sauf.includes(role));
 
+// Droits propres d'un chemin jumeau (`vues`) : une vue peut etre plus restreinte que sa destination
+// (ex : /renouvellements reste reserve a l'informatique ; la fiche /renouveler en herite).
+export const ROLES_VUES = { "/renouvellements": IT };
+
 // Agrege les compteurs des entrees visibles d'un espace (affiche sur l'espace quand il est replie).
 // Ne somme que les valeurs numeriques positives effectivement recues du serveur (aucune invention pour les cles absentes).
 export function badgeSection(items, compteurs) {
@@ -82,18 +86,22 @@ export function badgeSection(items, compteurs) {
   return total > 0 ? { total, alerte } : null;
 }
 
-// Section d'une page (pour ouvrir la bonne section et construire le fil d'Ariane).
+// Section d'une page (pour ouvrir la bonne section et construire le fil d'Ariane). Les chemins jumeaux (`vues`)
+// ouvrent la meme destination : une page fusionnee en vues redirige, mais garde ses droits et son fil d'Ariane.
 export function sectionDe(pathname) {
   for (const s of SECTIONS) {
-    const it = s.items.find((i) => pathname === i.to || pathname.startsWith(i.to + "/"));
+    const it = s.items.find((i) =>
+      [i.to, ...(i.vues || [])].some((p) => pathname === p || pathname.startsWith(p + "/")));
     if (it) return { section: s, item: it };
   }
   return null;
 }
 
-// Les fiches héritent des droits de leur entrée de menu.
+// Les fiches héritent des droits de leur entrée de menu ; une vue jumeau porte ses droits propres quand elle en declare.
 export function routeVisible(path, role) {
   const parent = path === "/renouveler" ? "/renouvellements" : path;
+  const vue = Object.entries(ROLES_VUES).find(([p]) => parent === p || parent.startsWith(p + "/"));
+  if (vue) return vue[1].includes(role);
   const entree = sectionDe(parent);
   return !entree || visible(entree.item, role);
 }
@@ -101,7 +109,7 @@ export function routeVisible(path, role) {
 // Pages hors menu : chemin, puis fil d'Ariane (to absent = page courante ou section sans page).
 const AUTRES = [
   ["/signer", [{ label: "Parc" }, { label: "Remises", to: "/remises" }, { label: "Signature" }]],
-  ["/renouveler", [{ label: "Parc" }, { label: "Renouvellements", to: "/renouvellements" }, { label: "Renouveler" }]],
+  ["/renouveler", [{ label: "Parc" }, { label: "Matériel", to: "/materiel" }, { label: "Renouveler" }]],
   ["/arrivee", [{ label: "Personnes" }, { label: "Salariés", to: "/utilisateurs" }, { label: "Parcours d'arrivée" }]],
   ["/depart", [{ label: "Personnes" }, { label: "Arrivées et départs", to: "/sorties" }, { label: "Parcours de départ" }]],
   ["/a-valider", [{ label: "À valider" }]],

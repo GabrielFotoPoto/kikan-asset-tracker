@@ -43,9 +43,7 @@ class Entree:
 
 PAGES = (
     Entree("page-accueil", "Aujourd'hui", "/", TOUS_LES_AGENTS, mots="accueil tableau de bord"),
-    Entree("page-materiel", "Matériel", "/materiel", TOUS_LES_AGENTS, "Parc", "actif ordinateur poste"),
-    Entree("page-renouvellements", "Renouvellements", "/renouvellements", INFORMATIQUE, "Parc"),
-    Entree("page-previsions", "Prévisions", "/previsions", TOUS_LES_AGENTS, "Parc", "budget"),
+    Entree("page-materiel", "Matériel", "/materiel", TOUS_LES_AGENTS, "Parc", "actif ordinateur poste inventaire renouvellements à renouveler prévisions budget échéance"),
     Entree("page-besoins", "Besoins", "/besoins", TOUS_LES_AGENTS, "Parc"),
     Entree("page-remises", "Remises", "/remises", TOUS_LES_AGENTS, "Parc", "signature"),
     Entree("page-rapports", "Rapports", "/rapports", TOUS_LES_AGENTS, "Parc"),

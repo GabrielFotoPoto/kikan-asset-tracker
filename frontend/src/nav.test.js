@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, titreDocument, titreEcran } from "./nav.js";
+import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, sectionDe, titreDocument, titreEcran } from "./nav.js";
 
 test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/"), "Aujourd'hui - Kikan");
@@ -77,6 +77,26 @@ test("ecrans d'authentification et mot de passe provisoire : titres distincts", 
   assert.equal(titreEcran("/sso", null), "Connexion Microsoft 365 - Kikan");
   assert.equal(titreEcran("/", { username: "a", role: "informatique", mustChange: true }), "Changement de mot de passe - Kikan");
   assert.equal(titreEcran("/materiel", { username: "a", role: "informatique", mustChange: false }), "Matériel - Kikan");
+});
+
+test("pages jumelles fusionnees en vues (lot B2) : /renouvellements et /previsions ouvrent la destination Matériel", () => {
+  const trouve = sectionDe("/renouvellements");
+  assert.equal(trouve.section.label, "Parc");
+  assert.equal(trouve.item.label, "Matériel");
+  assert.equal(trouve.item.to, "/materiel");
+  // Fil d'Ariane et titre de la destination, pour les anciennes adresses comme pour la nouvelle.
+  assert.deepEqual(fil("/materiel"), [{ label: "Parc" }, { label: "Matériel" }]);
+  assert.deepEqual(fil("/renouvellements"), [{ label: "Parc" }, { label: "Matériel" }]);
+  assert.deepEqual(fil("/previsions"), [{ label: "Parc" }, { label: "Matériel" }]);
+  assert.equal(titreDocument("/materiel"), "Matériel - Kikan");
+  // Une seule destination dans le menu Parc pour les trois anciennes adresses.
+  const parc = SECTIONS.find((s) => s.id === "parc").items;
+  assert.equal(parc.filter((i) => i.to === "/materiel" || (i.vues || []).includes("/renouvellements") || (i.vues || []).includes("/previsions")).length, 1);
+  // Droits des vues : /renouvellements reste reserve a l'informatique, /previsions reste ouvert a tous.
+  assert.equal(routeVisible("/renouvellements", "informatique"), true);
+  for (const role of ["rh", "lecture"]) assert.equal(routeVisible("/renouvellements", role), false);
+  assert.equal(routeVisible("/previsions", "lecture"), true);
+  assert.equal(routeVisible("/renouveler", "lecture"), false);
 });
 
 test("routes réservées à l'informatique, y compris les fiches hors menu", () => {

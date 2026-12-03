@@ -68,6 +68,17 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
       await expect(vue).toHaveTitle("Page introuvable - Kikan");
     }
 
+    // Lot B2 : sur la destination Matériel, la vue « À renouveler » (informatique) n'existe pas pour le role lecture.
+    await vue.goto("/materiel");
+    await expect(vue.getByRole("heading", { name: "Matériel", exact: true, level: 1 })).toBeVisible();
+    const vues = vue.getByRole("group", { name: "Vue du parc" });
+    await expect(vues.getByRole("button", { name: "Inventaire" })).toHaveAttribute("aria-pressed", "true");
+    await expect(vues.getByRole("button", { name: "Prévisions" })).toBeVisible();
+    await expect(vues.getByRole("button", { name: "À renouveler" })).toHaveCount(0);
+    await vue.goto("/materiel?vue=renouvellements");
+    await expect(vue.getByRole("heading", { name: "Matériel", exact: true, level: 1 })).toBeVisible();  // retombe sur la vue par defaut
+    await expect(vues.getByRole("button", { name: "Inventaire" })).toHaveAttribute("aria-pressed", "true");
+
     // Besoins : ni date d'arrivee ni date souhaitee (qui vaut ici la date d'arrivee), ni colonne pour elles
     const besoins = await ouvrirEtLire(vue, "/besoins", "/besoins");
     expect(sansCleRetiree(besoins)).toEqual([]);

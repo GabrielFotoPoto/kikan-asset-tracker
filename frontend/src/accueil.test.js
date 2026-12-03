@@ -56,7 +56,7 @@ test("actions frequentes : informatique, rh, lecture et refus par defaut", () =>
   for (const a of rh) {
     assert.ok(!a.vers.startsWith("/tickets"), "RH ne doit jamais recevoir d'action ticket");
     assert.ok(!a.vers.startsWith("/remises"), "RH ne doit jamais recevoir d'action remise");
-    assert.ok(!a.vers.startsWith("/renouvellements"), "RH ne doit jamais recevoir d'action renouvellement");
+    assert.ok(!a.vers.includes("vue=renouvellements"), "RH ne doit jamais recevoir d'action renouvellement");
   }
 
   assert.deepEqual(actionsFrequentesAccueil("lecture"), []);

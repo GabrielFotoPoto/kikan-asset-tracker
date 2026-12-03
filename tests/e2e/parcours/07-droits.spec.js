@@ -28,7 +28,7 @@ test("compte RH : Parametrage et jetons refuses par l'interface et par l'API", a
     await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
     await expect(vue.getByRole("link", { name: "Paramétrage" })).toHaveCount(0);
 
-    for (const chemin of ["/parametres", "/stockage", "/journal", "/adresse-inconnue"]) {
+    for (const chemin of ["/parametres", "/stockage", "/renouvellements", "/renouveler", "/journal", "/adresse-inconnue"]) {
       await vue.goto(chemin);
       await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
       await expect(vue).toHaveTitle("Page introuvable - Kikan");

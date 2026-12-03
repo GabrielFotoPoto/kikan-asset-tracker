@@ -60,14 +60,6 @@ export const ICONES_MENU = {
     ["path", { d: "M9 18h6M10 21h4" }],
     ["path", { d: "M12 3a6 6 0 0 1 4 10.5c-.8.7-1 1.5-1 2.5h-6c0-1-.2-1.8-1-2.5A6 6 0 0 1 12 3z" }],
   ],
-  "/renouvellements": [
-    ["path", { d: "M20 12a8 8 0 1 1-2.34-5.66" }],
-    ["path", { d: "M20 4v4h-4" }],
-  ],
-  "/previsions": [
-    ["path", { d: "M3 17l6-6 4 4 8-8" }],
-    ["path", { d: "M16 7h5v5" }],
-  ],
   "/utilisateurs": [
     ["circle", { cx: "9", cy: "8", r: "3.2" }],
     ["path", { d: "M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5" }],

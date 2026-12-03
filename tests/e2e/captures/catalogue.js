@@ -329,8 +329,8 @@ export const CAPTURES = [
       await page.waitForTimeout(300);
     },
   },
-  { nom: "previsions", chemin: "/previsions", cadre: "contenu" },
-  { nom: "renouvellements", chemin: "/renouvellements", cadre: "contenu" },
+  { nom: "previsions", chemin: "/materiel?vue=previsions", cadre: "contenu" },
+  { nom: "renouvellements", chemin: "/materiel?vue=renouvellements", cadre: "contenu" },
   { nom: "statistiques-filtres", chemin: "/statistiques", cadre: "contenu" },
   { nom: "tickets-statistiques", chemin: "/statistiques", onglet: "Tickets", cadre: "contenu" },
   {
@@ -399,7 +399,7 @@ export const CAPTURES = [
     },
   },
   {
-    nom: "parc-renouvellements-report", chemin: "/renouvellements", hauteur: 1000,
+    nom: "parc-renouvellements-report", chemin: "/materiel?vue=renouvellements", hauteur: 1000,
     preparer: async (page) => {
       await page.getByRole("button", { name: "12 mois" }).click();
       await page.getByRole("button", { name: "Reporter…" }).first().click();
