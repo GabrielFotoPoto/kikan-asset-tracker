@@ -62,6 +62,12 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
     await seConnecter(vue, lecteur);
     await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
 
+    for (const chemin of ["/tickets", "/tickets/1", "/renouvellements", "/renouveler", "/rgpd", "/stockage", "/journal"]) {
+      await vue.goto(chemin);
+      await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+      await expect(vue).toHaveTitle("Page introuvable - Kikan");
+    }
+
     // Besoins : ni date d'arrivee ni date souhaitee (qui vaut ici la date d'arrivee), ni colonne pour elles
     const besoins = await ouvrirEtLire(vue, "/besoins", "/besoins");
     expect(sansCleRetiree(besoins)).toEqual([]);

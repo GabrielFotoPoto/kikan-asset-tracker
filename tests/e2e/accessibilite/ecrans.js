@@ -231,6 +231,7 @@ function nomFichier(texte) {
 }
 
 export const ECRANS = [
+  { nom: "404", chemin: "/adresse-inconnue" },
   { nom: "connexion", chemin: "/", sansSession: true },
   { nom: "tableau-de-bord", chemin: "/" },
   { nom: "entites", chemin: "/entites" },
