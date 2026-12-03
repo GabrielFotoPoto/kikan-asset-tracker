@@ -21,8 +21,8 @@ import { departEnCours, remiseNonSignee, ticketIncident } from "../captures/cata
 import { apiGet } from "../lib/session.js";
 import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerCarteConfirmation, simulerDemandePoste,
-  simulerGlpi, simulerMotDePasseProvisoire, simulerNotification, simulerOubliMotDePasse, simulerRetraits,
-  simulerRevueEnCours, simulerSsoActif,
+  simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification, simulerOubliMotDePasse,
+  simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -218,6 +218,11 @@ async function notificationVisible(page) {
   await page.locator(".toast").first().waitFor();
 }
 
+async function filtrerUtilisateursVide(page) {
+  await page.getByLabel("Rechercher un salarié").fill("zzz-introuvable-a2");
+  await page.locator(".state-empty.k-vide").waitFor();
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -351,4 +356,9 @@ export const ECRANS = [
   { nom: "pilotage-parametrage-postes-320px", chemin: "/parametres?onglet=postes", largeur: 320 },
   { nom: "pilotage-stockage-320px", chemin: "/stockage", largeur: 320 },
   { nom: "pilotage-sauvegarde-320px", chemin: "/sauvegarde", largeur: 320 },
+  // Etats vides illustres (charte Nuit, lot A2)
+  { nom: "vide-materiel", chemin: "/materiel", simuler: simulerMaterielVide },
+  { nom: "vide-utilisateurs-filtre-320px", chemin: "/utilisateurs", largeur: 320, preparer: filtrerUtilisateursVide },
+  { nom: "vide-tickets", chemin: "/tickets", simuler: simulerTicketsVide },
+  { nom: "vide-portail-mes-tickets", chemin: "/mes-tickets", session: "demandeur", simuler: simulerTicketsVide },
 ];
