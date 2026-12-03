@@ -154,6 +154,12 @@ async function journalConfirme(page) {
   return "/journal?confirmees=1";
 }
 
+async function journalRecus(page) {
+  // Recus des demandes d'assistant (lot E3) : une validation et un refus signale donnent des recus lisibles a capturer.
+  await journalConfirme(page);
+  return "/journal";
+}
+
 async function ouvrirFormulaireTicket(page) {
   await page.getByRole("button", { name: "Ouvrir un ticket…" }).click();
   await page.getByRole("dialog", { name: "Ouvrir un ticket" }).waitFor();
@@ -446,6 +452,15 @@ export const CAPTURES = [
       const tableau = page.getByRole("table", { name: "Journal d'audit, page affichée" });
       await tableau.getByText("confirmation_validee").first().waitFor();
       await tableau.getByText("confirmation_signalee").first().waitFor();
+    },
+  },
+  {
+    nom: "recus-assistant", chemin: journalRecus, cadre: "contenu",
+    preparer: async (page) => {
+      const tableau = page.getByRole("table", { name: "Reçus des demandes d'assistant, page affichée" });
+      await tableau.getByText("Demande confirmée").first().waitFor();
+      await page.getByRole("button", { name: "Vérifier la chaîne" }).click();
+      await page.locator(".k-recu-chaine").getByText("Chaîne vérifiée").waitFor();
     },
   },
   {

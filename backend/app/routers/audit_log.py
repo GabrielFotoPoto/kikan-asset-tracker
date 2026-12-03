@@ -19,7 +19,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import case
+from sqlalchemy import case, or_
 from sqlmodel import Session, col, select
 
 from .. import audit_chaine
@@ -45,6 +45,19 @@ TRIS = {
 
 Tri = Literal["id", "ts", "actor", "action", "status", "ip"]
 
+# Recus des demandes d'assistant (lot E3) : les lignes ecrites au nom d'un jeton d'API (`api:<nom>`) et la suite d'une
+# demande preparee (cycle `confirmation_*`, y compris la ligne systeme d'expiration). Aucune donnee nouvelle : c'est un
+# filtre de lecture sur le journal existant, pour le panneau « Recus » de l'ecran Journal d'audit.
+ACTEUR_ASSISTANT = "api:"
+ACTIONS_CONFIRMATION = "confirmation!_%"
+
+
+def _est_demande_assistant():
+    return or_(
+        col(AuditLog.actor).like(f"{ACTEUR_ASSISTANT}%"),
+        col(AuditLog.action).like(ACTIONS_CONFIRMATION, escape="!"),
+    )
+
 
 def _acteur_masque_sql():
     """Cle SQL d'acteur pour /v1 : regroupe tous les dem-* sous 'demandeur' pour ne pas reveler d'ordre relatif."""
@@ -56,9 +69,12 @@ def _acteur_masque_sql():
 
 def lire_journal(session: Session, *, actor: str | None, action: str | None, confirme_par: str | None, confirmees: bool,
                  limit: int, offset: int, tri: str, sens: str,
-                 masquer_demandeurs: bool = False) -> tuple[int, list[AuditLog]]:
-    """Entrees filtrees et paginees du journal, et leur nombre total : ecran Journal et /v1."""
+                 masquer_demandeurs: bool = False, assistant: bool = False) -> tuple[int, list[AuditLog]]:
+    """Entrees filtrees et paginees du journal, et leur nombre total : ecran Journal et /v1.
+    `assistant` restreint aux recus des demandes d'assistant (voir `_est_demande_assistant`)."""
     conditions = []
+    if assistant:
+        conditions.append(_est_demande_assistant())
     if actor:
         if masquer_demandeurs:
             if actor.lower().startswith(PREFIXE_PSEUDONYME_DEMANDEUR):
@@ -90,15 +106,18 @@ def list_audit(
     action: str | None = Query(default=None, description="filtre sur le debut de l'action"),
     confirme_par: str | None = Query(default=None, description="compte qui a valide une ecriture proposee par un assistant"),
     confirmees: bool = Query(default=False, description="seulement les lignes confirmees par une personne (lot 0c)"),
+    assistant: bool = Query(default=False, description="seulement les recus des demandes d'assistant et leur suite"),
     limit: int = Query(default=200, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, le=2_147_483_647, description="nombre de lignes a sauter (pagination)"),
     tri: Tri = Query(default="id", description="colonne de tri"),
     sens: Literal["asc", "desc"] = Query(default="desc", description="sens du tri"),
 ):
     """Entrees du journal, les plus recentes d'abord par defaut. `X-Total-Count` donne le nombre total d'entrees
-    qui verifient les filtres (toutes pages confondues), pour paginer avec `limit` et `offset`."""
+    qui verifient les filtres (toutes pages confondues), pour paginer avec `limit` et `offset`.
+    `assistant=true` ne garde que les recus des demandes d'assistant (lignes `api:<nom>` et cycle `confirmation_*`),
+    pour le panneau « Recus » : meme journal, meme chaine, aucune donnee supplementaire."""
     total, lignes = lire_journal(session, actor=actor, action=action, confirme_par=confirme_par, confirmees=confirmees,
-                                 limit=limit, offset=offset, tri=tri, sens=sens)
+                                 limit=limit, offset=offset, tri=tri, sens=sens, assistant=assistant)
     response.headers["X-Total-Count"] = str(total)
     return lignes
 

@@ -358,6 +358,15 @@ et les refus signalés portent un badge rouge **Alerte**.
 
 ![Journal d'audit : colonne Confirmé par](captures/confirmation-journal.png)
 
+Le panneau **Reçus**, en haut du *Journal d'audit*, relit ce même journal comme des **reçus lisibles** des demandes d'assistant : une
+ligne par demande (type, action, cible, compte technique), son résultat en toutes lettres (*Simulé, rien écrit*, *Demande préparée*,
+*Confirmé par ...*, *Refusé*...), la date et l'**empreinte** du journal (8 caractères) avec celle de l'entrée précédente. Ces empreintes
+sont les valeurs réelles de la chaîne : on ne peut ni retirer ni modifier un reçu sans la casser. Le bouton **Vérifier la chaîne**
+interroge le serveur et affiche l'état en toutes lettres, avec son icône : **Chaîne vérifiée** ou **Chaîne rompue** (avec la première
+entrée en cause). Aucun secret et aucun contenu de jeton n'y figure : seulement le compte technique de l'assistant.
+
+![Panneau Reçus des demandes d'assistant](captures/recus-assistant.png)
+
 ## 6. Contrôler et rendre compte
 
 | Page | Pour quoi faire |
@@ -367,7 +376,7 @@ et les refus signalés portent un badge rouge **Alerte**.
 | **Matériel, vue Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
 | **Accès et revues** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Accès applicatifs* - accès d'un salarié et catalogue des applications (section 5.6) ; *Revue des accès* - anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
 | **À propos** (lien en bas du menu, tous les comptes) | version de Kikan et date de publication, licence, auteur, composants et licences tierces |
-| **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte**, **Confirmé par** et **Action** ; sur téléphone, chaque entrée devient une carte et le tri se choisit dans *Trier par* |
+| **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte**, **Confirmé par** et **Action** ; sur téléphone, chaque entrée devient une carte et le tri se choisit dans *Trier par*. En haut, le panneau **Reçus** présente les demandes d'assistant comme des reçus lisibles, avec leurs empreintes et le bouton **Vérifier la chaîne** (section 5.10) |
 
 ### 6.1 Revue des droits d'accès
 

@@ -20,8 +20,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
-import { resumeIntegrite } from "../auditIntegrite.js";
 import { useAuth } from "../auth.jsx";
+import PanneauRecus from "../components/PanneauRecus.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { ligneAuditAlerte } from "../confirmations.js";
 import Pagination from "../components/Pagination.jsx";
@@ -72,34 +72,7 @@ export default function Audit() {
   const [rows, setRows] = useState(null);
   const [total, setTotal] = useState(0);
   const [err, setErr] = useState(null);
-  const [integrite, setIntegrite] = useState(null);
-  const [errIntegrite, setErrIntegrite] = useState(null);
-  const [verifEnCours, setVerifEnCours] = useState(false);
   const demande = useRef(0);
-  const demandeIntegrite = useRef(0);
-
-  const chargerIntegrite = () => {
-    const numero = ++demandeIntegrite.current;
-    setVerifEnCours(true);
-    api.get("/audit/integrite")
-      .then((data) => {
-        if (numero === demandeIntegrite.current) {
-          setIntegrite(data);
-          setErrIntegrite(null);
-        }
-      })
-      .catch((e) => {
-        if (numero === demandeIntegrite.current) setErrIntegrite(errorText(e));
-      })
-      .finally(() => {
-        if (numero === demandeIntegrite.current) setVerifEnCours(false);
-      });
-  };
-
-  useEffect(() => {
-    if (user.role !== "informatique") return;
-    chargerIntegrite();
-  }, [user.role]);
 
   useEffect(() => {
     if (user.role !== "informatique") return;
@@ -142,32 +115,14 @@ export default function Audit() {
     return <div><h1>Journal d'audit</h1><p className="muted">Réservé au rôle informatique.</p></div>;
   }
 
-  const vueIntegrite = resumeIntegrite(integrite);
-
   return (
     <div>
       <div className="k-entete-page">
         <h1>Journal d'audit</h1>
       </div>
-      <Feedback err={err || errIntegrite} />
-      <section className={vueIntegrite?.alerte ? "card k-carte-alerte" : "card"} aria-labelledby="titre-integrite-audit">
-        <div className="k-entete-liste">
-          <div className="k-badges">
-            <h2 id="titre-integrite-audit">Intégrité du journal</h2>
-            {vueIntegrite && <BadgeStatut ton={vueIntegrite.ton}>{vueIntegrite.libelle}</BadgeStatut>}
-          </div>
-          <Bouton onClick={chargerIntegrite} disabled={verifEnCours}>
-            {verifEnCours ? "Vérification..." : "Revérifier"}
-          </Bouton>
-        </div>
-        {vueIntegrite ? (
-          <p className={vueIntegrite.alerte ? "err" : "muted"} role={vueIntegrite.alerte ? "alert" : "status"}>
-            {vueIntegrite.detail}{vueIntegrite.siemTexte ? ` - ${vueIntegrite.siemTexte}` : ""}
-          </p>
-        ) : (
-          <p className="muted" role="status">Vérification de la chaîne en cours...</p>
-        )}
-      </section>
+      <Feedback err={err} />
+      {/* Lot E3 : le journal chaine relu comme des recus de demandes d'assistant, avec la verification de la chaine. */}
+      <PanneauRecus />
       <section className="card" aria-labelledby="titre-filtres-audit">
         <h2 id="titre-filtres-audit">Filtrer le journal</h2>
         <form className="k-filtres" onSubmit={filtrer}>
