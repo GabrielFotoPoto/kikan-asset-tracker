@@ -5,6 +5,10 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Interface
+- Une adresse inconnue ou hors droits affiche « Page introuvable », avec un titre neutre et sans fil d'Ariane. Stockage et Journal sont réservés au rôle informatique.
+- RGPD du lot A3. Donnée nouvelle : aucune. Finalité : afficher une erreur neutre. Destinataires : compte connecté uniquement. Conservation : aucune. Effacement : sans objet.
+
 ### Documentation et méthode
 - **Hooks Claude Code de vérification (`.claude/settings.json`)** : `scripts/hook_claude_avant_commit.py` lance la passe mécanique (`scripts/revue_mecanique.py`) avant `git commit` et `gh pr create` et bloque la commande si elle retourne 1 (tiret long ou secret évident), `scripts/hook_claude_tirets_longs.py` signale les tirets cadratins et demi-cadratins avec leur numéro de ligne après chaque écriture de fichier. Scripts Python bibliothèque standard seule, sans réseau, testés par `tests/hooks_claude_check.py` (ajouté à `tests/run_all.sh` et à la CI). RGPD : aucune donnée collectée, journalisée ni transmise (les hooks lisent seulement le diff local et n'écrivent rien).
 - **Consignes de développement uniformes entre les bots (`AGENTS.md`, source unique)** : `AGENTS.md` précise désormais quel outil lit quel fichier (Claude Code, Antigravity, Gemini CLI, Codex, Qwen Code, Mistral Vibe, opencode) ; `.gemini/settings.json` fait lire `AGENTS.md` à Gemini CLI (`context.fileName`), les autres outils le lisent nativement ou via l'import existant de `CLAUDE.md`. Règle de fusion écrite : tout bot peut fusionner une PR au besoin, mais aucun ne fusionne, ne tague ni ne publie sans feu vert explicite du bot principal pour cette PR (squash, CI verte, jamais `--admin`, jamais de push sur `main`). `.claude/settings.json` (Claude Code) refuse l'écriture de `.env`, `*.pem`, `*.key` et `backups/`, `docker compose down` sur les piles `kikan` et `kiktest` et `git push --force`. RGPD : aucune donnée collectée ni traitée, aucun champ nouveau (fichiers de consignes et réglages d'outil uniquement).
