@@ -5,6 +5,37 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Amélioré
+- **Navigation en 5 espaces, renommage « Aujourd'hui » et compteurs arrivées/départs (refonte Nuit, lot B1)** :
+  - regroupement de la barre latérale (`frontend/src/nav.js`, `components/NavPrincipale.jsx`, `iconesMenu.js`, `styles.css`) en **5 espaces** dotés chacun de leur icône SVG maison : **Aujourd'hui** (anciennement *Tableau de bord* : titre `<h1>`, fil d'Ariane, `<title>`, lien de retour de la page 404), **Parc** (*Matériel*, *Renouvellements*, *Prévisions*, *Besoins*, *Remises*, *Rapports*, *Statistiques*), **Personnes** (*Salariés*, *Entités*, *Accès applicatifs*, *Revue des accès*, *Arrivées et départs*, *Chartes*), **Support** (lien direct vers `/tickets`, réservé à `informatique`) et **Administration** (replié par défaut, réservé à `informatique` : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage*, *Sauvegarde*). Aucune page supprimée ni route modifiée (les regroupements de pages jumelles viendront dans les lots suivants) ;
+  - pastille agrégée sur les espaces repliés (`badgeSection`) additionnant les compteurs positifs présents et propageant l'état d'alerte, avec repère visuel `.k-espace-courant` si la page active appartient à un espace replié ;
+  - palette Ctrl K (`backend/app/palette_registre.py`) alignée sur les 5 espaces et les nouveaux libellés (*Aujourd'hui*, *Salariés*, *Arrivées et départs*) tout en conservant les anciens synonymes (*tableau de bord*, *utilisateur*, *sortie*) ;
+  - deux compteurs SQL agrégés (`arrivees` pour `statut = 'prevu'`, `departs` pour `statut = 'en_depart'`) ajoutés dans `GET /accueil/compteurs` et `GET /accueil` (`backend/app/accueil_service.py`), filtrés par périmètre d'entités (`scope.py`) et minimisés par rôle : renvoyés à `informatique` et `rh` (`voit_service_et_dates`), **absents** pour `lecture` (`besoins` uniquement sur `/accueil/compteurs`), sans requête SQL supplémentaire sur `GET /accueil` (réutilisation du `GROUP BY` sur `users.statut`). Aucun changement sur `/v1` ni `docs/api/openapi-v1.json` ;
+  - RGPD : donnée : deux entiers agrégés (`arrivees`, `departs`) comptant les salariés aux statuts `prevu` et `en_depart` dans le périmètre d'entités, aucune donnée personnelle nouvelle ; finalité : afficher les compteurs d'attention sur les entrées *Salariés* et *Arrivées et départs* du menu ; qui la voit : rôles `informatique` et `rh` uniquement, strictement dans leur périmètre d'entités (clés absentes pour `lecture`, `403` pour `demandeur`, `404` pour tout autre rôle) ; conservation : aucune persistance (calcul SQL à la volée) ; effacement : sans objet (aucun stockage).
+
+### Documentation et méthode
+- **Identité Git des bots (lot G1)** : `AGENTS.md` (section *Identite Git des bots*) et `docs/METHODE-DEV.md` imposent désormais de configurer en local dans chaque clone (`git config --local user.name` et `user.email`, jamais en `--global`) l'identité noreply GitHub (`Gabriel Chollet <9866280+GabrielFotoPoto@users.noreply.github.com>`) avant le premier commit, d'arrêter et signaler toute autre valeur renvoyée par `git config user.email`, et de ne jamais utiliser l'adresse privée de l'utilisateur (refus `GH007` et fuite dans l'historique) ni désactiver la protection de l'adresse e-mail côté GitHub. RGPD : aucune donnée personnelle collectée ni traitée, aucun champ nouveau (règle documentaire protégeant l'adresse privée de l'utilisateur dans l'historique Git).
+
+## [0.11.0-rc.2] - 2026-12-03
+
+**Pré-version 0.11.0-rc.2 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0-rc.1` (charte Nuit) avec l'accueil « Aujourd'hui », la liste des salariés refondue et un accueil beaucoup plus léger. La navigation par espaces, la fiche 360° et les jetons en cinq questions viendront ensuite.
+
+### Ce que change cette pré-version
+- **Accueil « Aujourd'hui »** : champ « Que voulez-vous faire ? », actions fréquentes selon le rôle, état « Tout est à jour ».
+- **Liste des salariés** : trois tuiles cliquables avec ratio, filtres en feuille sur mobile, colonne **Dernière activité Kikan** (visible de l'informatique et des RH seulement, date du dernier événement sans son contenu).
+- **Densité des listes** : *Confortable* (60 px, par défaut) ou *Compact* (40 px), mémorisée dans le navigateur uniquement.
+- **États vides illustrés** et **pages hors droits** qui répondent comme une page introuvable.
+- **Plus rapide** : l'accueil ne charge plus tout le parc (environ 1 Mo en moins à l'ouverture) et les compteurs du menu sont calculés côté serveur ; le texte est compressé (gzip) par le serveur web.
+- **Corrections** : jour local pour toutes les échéances, purge périodique des jetons révoqués, déconnexions simultanées.
+
+### À savoir avant la mise à jour
+- **Depuis la `0.11.0-rc.1`** : aucune migration de base (elles restent jusqu'à `0040`) et aucune variable d'environnement nouvelle ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.11.0-rc.2` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre la version précédente et `docker compose up -d` (aucune migration à défaire).
+- **Compression gzip** : si un reverse-proxy d'entreprise se trouve devant Kikan, voir le paragraphe *Compression HTTP* de [INSTALLATION.md](docs/INSTALLATION.md). Les routes qui renvoient un secret en clair ne sont jamais compressées.
+- Les images `latest` ne bougent pas : elles restent sur la `0.10.0`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium (Firefox et Safari non essayés) ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
+
 ### Ajouté
 - **Dernière activité des salariés (Nuit, lot D1)** : `GET /users` renvoie `derniere_activite` aux rôles informatique et RH, dans leur périmètre d'entités. RGPD : la donnée est une date locale, calculée à la lecture par une requête groupée à partir du dernier événement métier conservé (`null` en l'absence d'événement). Elle sert à repérer les fiches dormantes. Le calcul inclut les constats de non-restitution, les accès applicatifs même avec `acces = false` et les besoins même annulés. Lorsque le dernier ticket (y compris de sécurité) ou la dernière connexion du compte portail est l'événement le plus récent, le RH en voit la date dans ce champ malgré l'absence de droit de lecture des tickets. Le champ est absent pour le rôle lecture, le portail salarié et `/v1`. Il n'a aucune durée de conservation propre : il est recalculé quand une source disparaît et disparaît avec la fiche lors de sa suppression ou de sa purge. Voir [Purge RGPD](docs/RGPD.md#dernière-activité-des-salariés).
 

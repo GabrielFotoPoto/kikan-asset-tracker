@@ -73,6 +73,8 @@ export function normaliserAccueil(donnees, { avecDate = true } = {}) {
       besoins: typeof c.besoins === "number" && Number.isFinite(c.besoins) ? c.besoins : undefined,
       anomalies: typeof c.anomalies === "number" && Number.isFinite(c.anomalies) ? c.anomalies : undefined,
       retard: typeof c.retard === "number" && Number.isFinite(c.retard) ? c.retard : undefined,
+      arrivees: typeof c.arrivees === "number" && Number.isFinite(c.arrivees) ? c.arrivees : undefined,
+      departs: typeof c.departs === "number" && Number.isFinite(c.departs) ? c.departs : undefined,
     },
     departs: {
       limite: typeof d.limite === "number" && d.limite > 0 ? Math.trunc(d.limite) : LIMITE_DEPARTS_ACCUEIL,

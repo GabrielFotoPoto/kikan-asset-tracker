@@ -244,10 +244,10 @@ export async function simulerSansPerimetre(page) {
   await page.route(/\/api\/accueil$/, (route) => json(route, {
     utilisateurs: { total: 0, en_depart: 0 },
     actifs: { total: 0, affecte: 0, stock: 0 },
-    compteurs: { anomalies: 0 },
+    compteurs: { arrivees: 0, departs: 0, anomalies: 0 },
     departs: { limite: 50, en_depart: [], en_depart_total: 0, sortis_recents: [], sortis_recents_total: 0 },
   }));
-  await page.route(/\/api\/accueil\/compteurs$/, (route) => json(route, {}));
+  await page.route(/\/api\/accueil\/compteurs$/, (route) => json(route, { arrivees: 0, departs: 0 }));
   await page.route(/\/api\/users$/, (route) => json(route, []));
   await page.route(/\/api\/assets$/, (route) => json(route, []));
   await page.route(/\/api\/besoins(\?.*)?$/, (route) => json(route, []));

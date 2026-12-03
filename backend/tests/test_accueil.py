@@ -151,14 +151,22 @@ def _peupler(session: Session, aujourd_hui: date) -> dict[str, int]:
         nom="BetaSorti", prenom="Bastien", matricule="M-B-S", entite_id=eb.id,
         statut=EmployeeStatus.sorti, date_sortie=hier,
     )
+    u_a_prevu = User(
+        nom="PrevuAlpha", prenom="Aline", matricule="M-A-PREV", entite_id=ea.id,
+        statut=EmployeeStatus.prevu, date_arrivee=dans_10j,
+    )
+    u_b_prevu = User(
+        nom="PrevuBeta", prenom="Boris", matricule="M-B-PREV", entite_id=eb.id,
+        statut=EmployeeStatus.prevu, date_arrivee=dans_10j,
+    )
     u_n_dep = User(
         nom="NeutreDep", prenom="Nadia", matricule="M-N-DEP", entite_id=None,
         statut=EmployeeStatus.en_depart, date_sortie=demain,
     )
     session.add_all([
-        u_a_act, u_a_dep_tard, u_a_dep_tot, u_a_dep_sans_date, u_a1_dep_jour,
+        u_a_act, u_a_prevu, u_a_dep_tard, u_a_dep_tot, u_a_dep_sans_date, u_a1_dep_jour,
         u_a_sorti_90, u_a_sorti_91, u_a_sorti_none, u_a1_sorti_hier,
-        u_b_dep, u_b_sorti, u_n_dep,
+        u_b_dep, u_b_sorti, u_b_prevu, u_n_dep,
     ])
     session.flush()
 
@@ -232,6 +240,8 @@ def _ancien_calcul(session: Session, scope: Scope, aujourd_hui: date) -> dict:
         "retard": renouvellements_router.lire_renouvellements(
             session, scope, horizon_mois=0, entite_id=None, avec_historique=False
         )["totaux"]["en_retard"],
+        "arrivees": sum(1 for u in users if u.statut == EmployeeStatus.prevu),
+        "departs": len(en_dep),
         "anomalies": len(lister_anomalies(session, scope, today=aujourd_hui)),
         "en_depart_ids": [u.id for u in en_dep],
         "sortis_ids": [u.id for u in sortis],
@@ -273,6 +283,8 @@ def test_parite_multi_portees_et_limites_90_jours(engine_memoire):
             assert res["compteurs"] == {
                 "besoins": ref["besoins"],
                 "retard": ref["retard"],
+                "arrivees": ref["arrivees"],
+                "departs": ref["departs"],
                 "anomalies": ref["anomalies"],
             }, nom
             assert res["departs"]["limite"] == LIMITE_DEPARTS_ACCUEIL
@@ -298,7 +310,9 @@ def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
 
         res_it = tableau_de_bord_accueil(session, scope_a, Role.informatique.value, aujourd_hui=aujourd_hui)
         assert set(res_it.keys()) == {"utilisateurs", "actifs", "compteurs", "departs"}
-        assert set(res_it["compteurs"].keys()) == {"besoins", "retard", "anomalies"}
+        assert set(res_it["compteurs"].keys()) == {"besoins", "retard", "arrivees", "departs", "anomalies"}
+        assert res_it["compteurs"]["arrivees"] == 1
+        assert res_it["compteurs"]["departs"] == 4
         assert set(res_it["departs"].keys()) == {
             "limite", "en_depart", "en_depart_total", "sortis_recents", "sortis_recents_total"
         }
@@ -306,7 +320,9 @@ def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
             assert set(item.keys()) == set(CHAMPS_ACCUEIL_DETAIL)
 
         res_rh = tableau_de_bord_accueil(session, scope_a, Role.rh.value, aujourd_hui=aujourd_hui)
-        assert set(res_rh["compteurs"].keys()) == {"anomalies"}
+        assert set(res_rh["compteurs"].keys()) == {"arrivees", "departs", "anomalies"}
+        assert res_rh["compteurs"]["arrivees"] == 1
+        assert res_rh["compteurs"]["departs"] == 4
         assert "besoins" not in res_rh["compteurs"]
         assert "retard" not in res_rh["compteurs"]
         assert set(res_rh["departs"].keys()) == {
@@ -318,6 +334,8 @@ def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
         res_lec = tableau_de_bord_accueil(session, scope_a, Role.lecture.value, aujourd_hui=aujourd_hui)
         assert set(res_lec["compteurs"].keys()) == {"besoins", "anomalies"}
         assert "retard" not in res_lec["compteurs"]
+        assert "arrivees" not in res_lec["compteurs"]
+        assert "departs" not in res_lec["compteurs"]
         assert set(res_lec["departs"].keys()) == {"limite", "en_depart", "en_depart_total"}
         assert "sortis_recents" not in res_lec["departs"]
         assert "sortis_recents_total" not in res_lec["departs"]

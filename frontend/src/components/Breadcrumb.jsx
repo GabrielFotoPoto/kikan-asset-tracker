@@ -18,16 +18,16 @@
  */
 
 import { Link, useLocation } from "react-router-dom";
-import { fil } from "../nav.js";
+import { ACCUEIL, fil } from "../nav.js";
 
-// Fil d'Ariane : Accueil, section, page. La derniere entree est la page courante (aria-current).
+// Fil d'Ariane : Aujourd'hui, espace, page. La derniere entree est la page courante (aria-current).
 export default function Breadcrumb() {
   const { pathname } = useLocation();
   const miettes = fil(pathname);
-  if (pathname === "/" || !miettes.length) return null; // le tableau de bord n'a pas de fil : son titre suffit
+  if (pathname === "/" || !miettes.length) return null; // Aujourd'hui n'a pas de fil : son titre suffit
   return (
     <nav aria-label="Fil d'Ariane" className="fil">
-      <Link to="/">Accueil</Link><span aria-hidden="true">/</span>
+      <Link to="/">{ACCUEIL.label}</Link><span aria-hidden="true">/</span>
       {miettes.map((m, i) => {
         const derniere = i === miettes.length - 1;
         return (

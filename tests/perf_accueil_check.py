@@ -129,6 +129,9 @@ def preparer_donnees():
             elif i < 280:
                 statut = EmployeeStatus.sorti
                 ds = None
+            elif 320 <= i < 380:
+                statut = EmployeeStatus.prevu
+                ds = None
             else:
                 statut = EmployeeStatus.actif
                 ds = None
@@ -267,6 +270,7 @@ def main():
 
         seuil_iso = (jour_local() - timedelta(days=JOURS_SORTIS_RECENTS)).isoformat()
         exp_en_dep = sum(1 for u in users_it if u["statut"] == "en_depart")
+        exp_prevu = sum(1 for u in users_it if u["statut"] == "prevu")
         exp_sortis_rec = sum(
             1 for u in users_it
             if u["statut"] == "sorti" and u.get("date_sortie") and u["date_sortie"] >= seuil_iso
@@ -283,6 +287,8 @@ def main():
             and acc_it["compteurs"] == {
                 "besoins": stats_it["besoins_a_traiter"],
                 "retard": renouv_it["totaux"]["en_retard"],
+                "arrivees": exp_prevu,
+                "departs": exp_en_dep,
                 "anomalies": anom_it["count"],
             }
             and acc_it["departs"]["limite"] == LIMITE_DEPARTS_ACCUEIL
@@ -303,7 +309,7 @@ def main():
         _, assets_lec, _ = appel("GET", "/assets", cookie=cookie_lec)
         _, anom_lec, _ = appel("GET", "/revues/anomalies", cookie=cookie_lec)
         verifier(
-            f"lecture cloisonne A : parite, cles absentes (retard, sortis_recents, date_sortie) et budget ({taille_acc_lec} o)",
+            f"lecture cloisonne A : parite, cles absentes (retard, arrivees, departs, sortis_recents, date_sortie) et budget ({taille_acc_lec} o)",
             st_lec == 200
             and acc_lec["utilisateurs"] == {
                 "total": len(users_lec),
@@ -316,6 +322,8 @@ def main():
             }
             and set(acc_lec["compteurs"].keys()) == {"besoins", "anomalies"}
             and "retard" not in acc_lec["compteurs"]
+            and "arrivees" not in acc_lec["compteurs"]
+            and "departs" not in acc_lec["compteurs"]
             and acc_lec["compteurs"]["anomalies"] == anom_lec["count"]
             and set(acc_lec["departs"].keys()) == {"limite", "en_depart", "en_depart_total"}
             and len(acc_lec["departs"]["en_depart"]) == LIMITE_DEPARTS_ACCUEIL
@@ -324,14 +332,18 @@ def main():
             f"lec_c={acc_lec.get('compteurs')} lec_d_keys={sorted(acc_lec.get('departs', {}).keys())}",
         )
 
-        # 3. Role RH cloisonne entite A : besoins et retard absents, anomalies et sortis presents
+        # 3. Role RH cloisonne entite A : besoins et retard absents, arrivees/departs/anomalies et sortis presents
         st_rh, acc_rh, taille_acc_rh = appel("GET", "/accueil", cookie=cookie_rh)
+        exp_prevu_a = sum(1 for u in users_lec if u["statut"] == "prevu")
+        exp_dep_a = sum(1 for u in users_lec if u["statut"] == "en_depart")
         verifier(
-            f"RH cloisonne A : besoins et retard absents, sortis_recents et date_sortie presents ({taille_acc_rh} o)",
+            f"RH cloisonne A : besoins et retard absents, arrivees/departs, sortis_recents et date_sortie presents ({taille_acc_rh} o)",
             st_rh == 200
             and acc_rh["utilisateurs"] == acc_lec["utilisateurs"]
             and acc_rh["actifs"] == acc_lec["actifs"]
-            and set(acc_rh["compteurs"].keys()) == {"anomalies"}
+            and set(acc_rh["compteurs"].keys()) == {"arrivees", "departs", "anomalies"}
+            and acc_rh["compteurs"]["arrivees"] == exp_prevu_a
+            and acc_rh["compteurs"]["departs"] == exp_dep_a
             and acc_rh["compteurs"]["anomalies"] == anom_lec["count"]
             and len(acc_rh["departs"]["sortis_recents"]) == LIMITE_DEPARTS_ACCUEIL
             and acc_rh["departs"]["sortis_recents_total"] > LIMITE_DEPARTS_ACCUEIL
