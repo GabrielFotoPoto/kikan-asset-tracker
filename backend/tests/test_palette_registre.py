@@ -69,7 +69,7 @@ def test_filtre_ignore_casse_et_accents_et_exige_tous_les_termes():
 
 
 def test_recherche_pluriel_page_acces():
-    # Vérifie que les termes au pluriel trouvent bien l'entrée 'page-acces'
+    # Les termes au pluriel trouvent bien l'entree 'page-acces'
     assert "page-acces" in cles(entrees_autorisees("informatique", ["revues"]), "pages")
     assert "page-acces" in cles(entrees_autorisees("informatique", ["applications"]), "pages")
 
