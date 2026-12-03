@@ -38,7 +38,7 @@ from .. import appsettings, revue_acces, revue_periode
 from ..audit import audit
 from ..auth import get_current_account, require_roles_or_404
 from ..db import get_session
-from ..docname import jour_local
+from ..docname import heure_locale, jour_local
 from ..models import Account, Application, AuditLog, Setting
 
 router = APIRouter(prefix="/parametres/revue-acces", tags=["parametres"],
@@ -78,7 +78,7 @@ def _historique(session: Session) -> list[dict]:
 def _apercu(session: Session, today: date) -> dict:
     """Echeance et etat qui resulteraient de chaque periode : l'ecran les affiche avant d'enregistrer."""
     derniere = revue_acces.derniere_complete(session)
-    depart = derniere.cloture_le.date() if derniere else None
+    depart = heure_locale(derniere.cloture_le).date() if derniere else None
     en_cours = revue_acces.revue_ouverte(session) is not None
     out = {}
     for p in revue_periode.PERIODES_MOIS:
@@ -135,7 +135,7 @@ def _vue_application(session: Session, app: Application) -> dict:
     situation = revue_acces.situation_periodique(session, today)
     ouverte = revue_acces.revue_ouverte(session)
     couvrante = revue_acces.derniere_couvrante(session, app.id)
-    depart = couvrante.cloture_le.date() if couvrante else None
+    depart = heure_locale(couvrante.cloture_le).date() if couvrante else None
     en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, app.id))
     apercu = {revue_periode.GLOBALE: {"periode_mois": globale, "echeance": situation["echeance"],
                                       **revue_periode.etat(situation["echeance"], today, situation["revue_en_cours"] is not None)}}

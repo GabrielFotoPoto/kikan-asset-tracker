@@ -33,11 +33,14 @@ os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
-from app import docname, purge, revue_acces, sso_policy, tickets
+from app import (
+    appsettings, attachments, docname, filestore, integration, mailer, purge, reminders, revue_acces, revue_periode,
+    sso_policy, tickets,
+)
 from app.accueil_service import compter_retard, compteurs_accueil
 from app.models import (
-    Application, Asset, AssetStatus, EmployeeStatus, Entite, PurgeDocument, Role, Setting, Ticket, User,
-    UserApplication,
+    Account, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Attachment, EmployeeStatus, Entite,
+    PurgeDocument, RevueAcces, Role, Setting, Signature, Ticket, TicketSecurityDetail, User, UserApplication,
 )
 from app.routers import (
     parcours as parcours_router,
@@ -48,6 +51,7 @@ from app.routers import (
     stats as stats_router,
 )
 from app.scope import GLOBAL
+from sqlmodel import select
 
 
 @pytest.fixture
@@ -260,3 +264,275 @@ def test_parcours_depart_tickets_et_sso_00h30_paris(engine_memoire, monkeypatch)
         assert tickets.candidats_tickets_clos(session) == []
         warn_utc = sso_policy.secret_expiry_warning(session)
         assert warn_utc is not None and "expire dans 0 jour(s)" in warn_utc
+
+
+def test_purge_candidats_et_purger_limite_conservation_00h30_paris(engine_memoire, monkeypatch):
+    monkeypatch.setattr(purge, "audit", lambda *a, **kw: None)
+    monkeypatch.setattr(purge, "mettre_en_quarantaine", lambda ref: ("local:A_PURGER/sig.pdf", "f" * 64))
+    with Session(engine_memoire) as session:
+        # Sorti le 2025-01-16 + conservation par defaut 12 mois -> eligible a partir du 2026-01-16.
+        u = User(
+            nom="Limite", prenom="Diane", matricule="PG-1",
+            statut=EmployeeStatus.sorti, date_sortie=date(2025, 1, 16),
+        )
+        session.add(u)
+        session.flush()
+        asg = Assignment(user_id=u.id)
+        session.add(asg)
+        session.flush()
+        session.add(Signature(assignment_id=asg.id, ged_reference="local:2025/sig.pdf", empreinte_doc="a" * 64))
+        session.commit()
+
+        # 2026-01-15 23h30 UTC : en UTC (15 janv.), pas encore candidat ; purger ne touche rien.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "UTC")
+        assert purge.candidats(session) == []
+        res_utc = purge.purger(session, "admin")
+        assert res_utc["count"] == 0
+        assert session.get(User, u.id) is not None
+
+        # Meme instant en Europe/Paris (16 janv. 00h30) : candidat puis purge avec echeance = 16 janv. + 30 j.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "Europe/Paris")
+        assert [c.matricule for c in purge.candidats(session)] == ["PG-1"]
+        res_paris = purge.purger(session, "admin")
+        assert res_paris["count"] == 1
+        assert res_paris["documents"] == 1
+        assert session.get(User, u.id) is None
+        doc = session.exec(select(PurgeDocument)).one()
+        assert doc.echeance == date(2026, 1, 16) + timedelta(days=30)
+
+
+def test_purge_supprimer_echus_00h30_paris(engine_memoire, monkeypatch):
+    monkeypatch.setattr(purge, "audit", lambda *a, **kw: None)
+    supprimes_refs = []
+
+    def _faux_delete(ref):
+        supprimes_refs.append(ref)
+        return True
+
+    monkeypatch.setattr(purge, "delete_document", _faux_delete)
+    with Session(engine_memoire) as session:
+        session.add(PurgeDocument(
+            reference="local:2025/a.pdf", reference_quarantaine="local:A_PURGER/a.pdf",
+            moteur="local", statut="quarantaine", type_doc="remise",
+            empreinte="e" * 64, echeance=date(2026, 1, 16),
+        ))
+        session.commit()
+
+        # 2026-01-15 23h30 UTC : en UTC (15 janv.) -> non echu.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "UTC")
+        res_utc = purge.supprimer_echus(session, "admin")
+        assert res_utc["supprimes"] == 0
+        assert res_utc["non_echus"] == 1
+        assert supprimes_refs == []
+
+        # Meme instant en Europe/Paris (16 janv.) -> echu et supprime.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "Europe/Paris")
+        res_paris = purge.supprimer_echus(session, "admin")
+        assert res_paris["supprimes"] == 1
+        assert res_paris["non_echus"] == 0
+        assert supprimes_refs == ["local:A_PURGER/a.pdf"]
+        assert session.exec(select(PurgeDocument)).all() == []
+
+
+def test_attachments_fallback_purge_00h30_paris(engine_memoire, monkeypatch):
+    monkeypatch.setattr(filestore, "delete_attachment", lambda _ref: False)
+    with Session(engine_memoire) as session:
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "Europe/Paris")
+        attachments.supprimer_fichier_piece_jointe_apres_commit(session, "local:pieces-jointes/2026/a.png", "1" * 64)
+
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "UTC")
+        attachments.supprimer_fichier_piece_jointe_apres_commit(session, "local:pieces-jointes/2026/b.png", "2" * 64)
+
+        docs = {d.reference: d.echeance for d in session.exec(select(PurgeDocument)).all()}
+        assert docs["local:pieces-jointes/2026/a.png"] == date(2026, 1, 16)
+        assert docs["local:pieces-jointes/2026/b.png"] == date(2026, 1, 15)
+
+
+def test_tickets_anonymiser_ticket_echeance_pj_00h30_paris(engine_memoire, monkeypatch):
+    with Session(engine_memoire) as session:
+        t_paris = Ticket(
+            reference="TKT-2026-0010", titre="PJ Paris", statut="ferme", nature_code="incident",
+            cree_le=datetime(2026, 1, 10, 9, 0), ferme_le=datetime(2026, 1, 11, 9, 0),
+        )
+        t_utc = Ticket(
+            reference="TKT-2026-0011", titre="PJ UTC", statut="ferme", nature_code="incident",
+            cree_le=datetime(2026, 1, 10, 9, 0), ferme_le=datetime(2026, 1, 11, 9, 0),
+        )
+        session.add_all([t_paris, t_utc])
+        session.flush()
+        session.add_all([
+            Attachment(
+                entity_type="ticket", entity_id=t_paris.id, storage_ref="local:pieces-jointes/2026/p1.png",
+                sha256="a" * 64, mime_type="image/png", size_bytes=10, display_name="p1.png",
+            ),
+            Attachment(
+                entity_type="ticket", entity_id=t_utc.id, storage_ref="local:pieces-jointes/2026/p2.png",
+                sha256="b" * 64, mime_type="image/png", size_bytes=10, display_name="p2.png",
+            ),
+        ])
+        session.commit()
+
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "Europe/Paris")
+        assert tickets.anonymiser_ticket(session, t_paris) is True
+        session.commit()
+
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "UTC")
+        assert tickets.anonymiser_ticket(session, t_utc) is True
+        session.commit()
+
+        docs = {d.reference: d.echeance for d in session.exec(select(PurgeDocument)).all()}
+        assert docs["local:pieces-jointes/2026/p1.png"] == date(2026, 1, 16) + timedelta(days=30)
+        assert docs["local:pieces-jointes/2026/p2.png"] == date(2026, 1, 15) + timedelta(days=30)
+
+
+def test_integration_upsert_user_statut_arrivee_00h30_paris(engine_memoire, monkeypatch):
+    with Session(engine_memoire) as session:
+        # 2026-01-15 23h30 UTC = 2026-01-16 00h30 Paris : date_arrivee=2026-01-16 -> actif a Paris, prevu en UTC.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "Europe/Paris")
+        res_p = integration.upsert_user(
+            session, "glpi", GLOBAL,
+            {"id_externe": "EXT-P", "nom": "Paris", "prenom": "Eva", "date_arrivee": date(2026, 1, 16)},
+        )
+        assert res_p["resultat"] == integration.CREE
+        assert session.get(User, res_p["id"]).statut == EmployeeStatus.actif
+
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "UTC")
+        res_u = integration.upsert_user(
+            session, "glpi", GLOBAL,
+            {"id_externe": "EXT-U", "nom": "Utc", "prenom": "Marc", "date_arrivee": date(2026, 1, 16)},
+        )
+        assert res_u["resultat"] == integration.CREE
+        assert session.get(User, res_u["id"]).statut == EmployeeStatus.prevu
+
+
+def test_tickets_ferme_et_violation_23h30_utc_meme_fuseau(engine_memoire, monkeypatch):
+    monkeypatch.setattr(tickets, "audit", lambda *a, **kw: None)
+    with Session(engine_memoire) as session:
+        # Ticket ferme a 2024-01-15 23h30 UTC = 2024-01-16 00h30 Paris (conservation 24 mois -> 2026-01-16 Paris).
+        t_clos = Ticket(
+            reference="TKT-2024-2330", titre="Minuit", statut="ferme", nature_code="incident",
+            cree_le=datetime(2024, 1, 10, 9, 0), ferme_le=datetime(2024, 1, 15, 23, 30),
+        )
+        # Ticket deja anonymise avec violation decouverte a 2021-01-15 23h30 UTC = 2021-01-16 00h30 Paris (60 mois -> 2026-01-16).
+        t_viol = Ticket(
+            reference="ANON-99", statut="ferme", nature_code="securite",
+            cree_le=datetime(2021, 1, 1, 0, 0), anonymise_le=datetime(2023, 2, 1, 10, 0),
+        )
+        session.add_all([t_clos, t_viol])
+        session.flush()
+        session.add(TicketSecurityDetail(
+            ticket_id=t_viol.id, signale_par="informatique",
+            signale_le=datetime(2021, 1, 15, 23, 30),
+            violation_donnees_potentielle=True,
+            date_decouverte_violation=datetime(2021, 1, 15, 23, 30),
+            cause_racine="Test", actions_correctives="Fix",
+        ))
+        session.commit()
+
+        # 2026-01-15 22h30 UTC = 2026-01-15 23h30 Paris : jour local = 15 janv. -> rien n'est encore echu a Paris.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 22, 30), "Europe/Paris")
+        assert tickets.candidats_tickets_clos(session) == []
+        assert tickets.candidats_stats_tickets(session) == []
+        assert tickets.purger_violations_echues(session, "admin") == 0
+
+        # 2026-01-15 23h30 UTC = 2026-01-16 00h30 Paris : jour local = 16 janv. -> les deux basculent ensemble.
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 23, 30), "Europe/Paris")
+        assert [t.reference for t in tickets.candidats_tickets_clos(session)] == ["TKT-2024-2330"]
+        apercu = rgpd_router.apercu_purge(session)
+        assert apercu["tickets_clos"][0]["ferme_le"] == "2024-01-16"
+        assert apercu["tickets_clos"][0]["suppression_prevue"] == "2026-01-16"
+        stats_cand = tickets.candidats_stats_tickets(session)
+        assert len(stats_cand) == 1 and stats_cand[0][1] == date(2026, 1, 16)
+        assert tickets.purger_violations_echues(session, "admin") == 1
+
+
+def test_revue_acces_cloture_23h30_utc_meme_fuseau(engine_memoire, monkeypatch):
+    with Session(engine_memoire) as session:
+        app_prop = Application(nom="App-2330", actif=True, revue_periode_mois=12)
+        session.add(app_prop)
+        session.flush()
+        # Revue complete cloturee a 2025-01-15 23h30 UTC = 2025-01-16 00h30 Paris (periode 12 mois -> 2026-01-16 Paris).
+        session.add(RevueAcces(
+            titre="Revue 2025", statut="cloturee",
+            perimetre={"entites": [], "applications": []},
+            cloture_le=datetime(2025, 1, 15, 23, 30),
+        ))
+        session.commit()
+
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 22, 30), "Europe/Paris")
+        assert revue_acces.prochaine_echeance(session, 12) == date(2026, 1, 16)
+        assert revue_acces.situation_periodique(session)["echeance"] == date(2026, 1, 16)
+        assert revue_acces.echeances_applications(session)[0]["echeance"] == date(2026, 1, 16)
+        assert revue_periode_router.vue_reglage(session)["apercu"]["12"]["echeance"] == date(2026, 1, 16)
+        assert revue_periode_router.vue_application(session, app_prop.id)["apercu"]["12"]["echeance"] == date(2026, 1, 16)
+
+        _simuler_horloge(monkeypatch, datetime(2026, 1, 15, 22, 30), "UTC")
+        assert revue_acces.prochaine_echeance(session, 12) == date(2026, 1, 15)
+        assert revue_acces.situation_periodique(session)["echeance"] == date(2026, 1, 15)
+        assert revue_acces.echeances_applications(session)[0]["echeance"] == date(2026, 1, 15)
+        assert revue_periode_router.vue_reglage(session)["apercu"]["12"]["echeance"] == date(2026, 1, 15)
+
+
+def test_reminders_digests_report_et_allongement_23h30_utc(engine_memoire, monkeypatch):
+    with Session(engine_memoire) as session:
+        ent = Entite(code="ENT-RM", nom="Filiale Mail")
+        session.add(ent)
+        session.flush()
+        acc = Account(username="it.tz", role=Role.informatique, actif=True, email="it@exemple.test")
+        app_rm = Application(nom="App-RM", actif=True, revue_periode_mois=12)
+        u = User(
+            nom="Sortant", prenom="Luc", matricule="RM-1", entite_id=ent.id,
+            statut=EmployeeStatus.en_depart, date_sortie=date(2026, 1, 15),
+        )
+        a_ret = Asset(
+            identifiant_interne="RM-A", marque="M", statut=AssetStatus.affecte,
+            entite_id=ent.id, echeance_renouvellement=date(2026, 1, 15),
+        )
+        session.add_all([acc, app_rm, u, a_ret])
+        session.flush()
+        asg = Assignment(user_id=u.id)
+        session.add(asg)
+        session.flush()
+        session.add(AssignmentAsset(assignment_id=asg.id, asset_id=a_ret.id))
+        # Allongements enregistres le 2025-12-16 23h30 UTC = 2025-12-17 00h30 Paris.
+        # Pour today=2026-01-16 : 30 jours en Paris (signale, date 17/12/2025), 31 jours si compare en UTC (>30, ignore).
+        le_allong = datetime(2025, 12, 16, 23, 30)
+        appsettings.put(session, revue_periode.CLE_ALLONGEMENT, revue_periode.valeur_allongement(le_allong, "autre.it", 3, 12))
+        appsettings.put(
+            session, revue_periode.CLE_ALLONGEMENT_APPLICATION,
+            revue_periode.valeur_allongement_application(le_allong, "autre.it", app_rm.id, 3, 12),
+        )
+        session.commit()
+
+        cfg = mailer.MailConfig(
+            actif=True, hote="smtp.exemple.test", port=25, securite="aucune", utilisateur="",
+            expediteur="kikan@exemple.test", verifier_cert=True, liste="", heure=7,
+            renouv=True, renouv_jours=30, depart=False, depart_jours=14,
+            nonrestit=True, nonrestit_sem=2, purge=False, purge_sem=1,
+            revue=True, besoins=False, besoins_jours=14,
+            rapport=True, rapport_jour=1, rapport_pj="xlsx",
+        )
+        now = datetime(2026, 1, 15, 23, 30)
+
+        # Europe/Paris : now = 2026-01-16 00h30 -> nonrestit=1, allongements 17/12/2025 inclus, PJ datee 2026-01-16.
+        _simuler_horloge(monkeypatch, now, "Europe/Paris")
+        dig_paris = reminders.digests(session, cfg, now)
+        assert len(dig_paris) == 1
+        assert dig_paris[0].counts.get("nonrestit") == 1
+        assert "17/12/2025" in dig_paris[0].body
+        assert "RM-A" in dig_paris[0].body and "(d\u00e9pass\u00e9e)" in dig_paris[0].body
+        _, body_p, pjs_p = reminders.build_report(session, cfg, now)
+        assert "non restitu\u00e9 apr\u00e8s la date de sortie : 1" in body_p
+        assert pjs_p[0][0] == "kikan-detentions-2026-01-16.xlsx"
+
+        # UTC : now = 2026-01-15 23h30 -> date_sortie=2026-01-15 pas encore passee (nonrestit absent), PJ 2026-01-15.
+        _simuler_horloge(monkeypatch, now, "UTC")
+        dig_utc = reminders.digests(session, cfg, now)
+        assert len(dig_utc) == 1
+        assert "nonrestit" not in dig_utc[0].counts
+        assert "16/12/2025" in dig_utc[0].body
+        assert "(d\u00e9pass\u00e9e)" not in dig_utc[0].body
+        _, body_u, pjs_u = reminders.build_report(session, cfg, now)
+        assert "non restitu\u00e9 apr\u00e8s la date de sortie : 0" in body_u
+        assert pjs_u[0][0] == "kikan-detentions-2026-01-15.xlsx"
+

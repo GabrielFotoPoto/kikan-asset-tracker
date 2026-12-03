@@ -28,7 +28,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 fails = 0

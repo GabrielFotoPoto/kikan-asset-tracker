@@ -27,7 +27,7 @@ from .. import appsettings, purge, tickets as tickets_svc
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
-from ..docname import jour_local
+from ..docname import heure_locale, jour_local
 from ..models import Account, PurgeDocument
 
 router = APIRouter(
@@ -175,14 +175,14 @@ def apercu_purge(session: Session) -> dict:
         "tickets_clos_count": len(tickets_clos),
         "tickets_clos": [
             {"id": t.id, "reference": t.reference, "statut": t.statut,
-             "ferme_le": str(t.ferme_le.date()) if t.ferme_le else None,
-             "suppression_prevue": str(purge.add_months(t.ferme_le.date(), retention_tkt)) if t.ferme_le else None}
+             "ferme_le": str(heure_locale(t.ferme_le).date()) if t.ferme_le else None,
+             "suppression_prevue": str(purge.add_months(heure_locale(t.ferme_le).date(), retention_tkt)) if t.ferme_le else None}
             for t in tickets_clos
         ],
         "tickets_stats_count": len(tickets_stats),
         "tickets_stats": [
             {"id": t.id, "reference": t.reference,
-             "cree_le": str(t.cree_le.date()) if t.cree_le else None,
+             "cree_le": str(heure_locale(t.cree_le).date()) if t.cree_le else None,
              "suppression_prevue": str(echeance)}
             for t, echeance in tickets_stats
         ],

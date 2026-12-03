@@ -41,7 +41,7 @@ from sqlmodel import Session, func, select
 
 from . import appsettings, depot_verrou, revue_periode
 from .audit import audit, ecrire_dans_session
-from .docname import jour_local
+from .docname import heure_locale, jour_local
 from .filestore import meta_for, sha256_hex, store_document
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
@@ -358,7 +358,7 @@ def derniere_complete(session: Session) -> RevueAcces | None:
 
 def prochaine_echeance(session: Session, periode: int) -> date | None:
     derniere = derniere_complete(session)
-    return revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+    return revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
 
 
 def derniere_couvrante(session: Session, application_id: int, revues: list[RevueAcces] | None = None) -> RevueAcces | None:
@@ -384,7 +384,7 @@ def echeances_applications(session: Session, scope: Scope = GLOBAL, today: date 
     for a in apps:
         periode = revue_periode.lire_periode_application(a.revue_periode_mois)
         derniere = derniere_couvrante(session, a.id, revues)
-        prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+        prochaine = revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
         en_cours = bool(ouverte and revue_periode.couvre_application(ouverte.perimetre, a.id))
         out.append({"application_id": a.id, "nom": a.nom, "periode_mois": periode, "acces_actifs": a.id in avec_acces,
                     "derniere_revue": {"id": derniere.id, "titre": derniere.titre, "cloture_le": derniere.cloture_le} if derniere else None,
@@ -407,7 +407,7 @@ def situation_periodique(session: Session, today: date | None = None, scope: Sco
     periode = periode_mois(session)
     derniere = derniere_complete(session)
     ouverte = revue_ouverte(session)
-    prochaine = revue_periode.echeance(derniere.cloture_le.date() if derniere else None, periode)
+    prochaine = revue_periode.echeance(heure_locale(derniere.cloture_le).date() if derniere else None, periode)
     en_cours = None
     if ouverte:
         complete = est_complete(session, ouverte.perimetre)

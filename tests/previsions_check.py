@@ -74,7 +74,6 @@ def j(method, path, body=None, token=None):
 
 
 import io
-from datetime import date
 
 sys.path.insert(0, "/app")
 from app.docname import jour_local  # noqa: E402

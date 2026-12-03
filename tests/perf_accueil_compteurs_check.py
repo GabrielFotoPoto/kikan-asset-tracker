@@ -17,7 +17,7 @@
 
 """Controle HTTP et PostgreSQL de GET /accueil/compteurs sur volume synthetique (audit UX E9, lot 2)."""
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import timedelta
 import json
 import os
 import secrets
