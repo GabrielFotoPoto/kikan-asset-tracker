@@ -281,3 +281,98 @@ test("tableau de bord : note de troncature annoncée (role=status), ordre préci
   await expect(tableSortis).toHaveAttribute("aria-describedby", "note-troncature-departs");
   await page.unroute("**/api/accueil");
 });
+
+test("densité des listes : Confortable (60 px) par défaut, Compact (40 px) au clavier, persistance localStorage sans appel serveur et cibles >= 24 px", async ({ browser, page }) => {
+  // Garantit au moins une ligne dans Matériel et Utilisateurs.
+  await apiPost(page.request, "/assets", {
+    identifiant_interne: `DENS-PC-${PASSAGE}`,
+    type: "PC portable",
+    marque: "Lenovo",
+    modele: `Densite-${PASSAGE}`,
+    numero_serie: `SN-DENS-${PASSAGE}`,
+    statut: "stock",
+  });
+  await apiPost(page.request, "/users", {
+    nom: "Densite",
+    prenom: `Salarie${PASSAGE}`,
+    matricule: `MAT-DENS-${PASSAGE}`,
+    email: `densite.${PASSAGE.toLowerCase()}@exemple.test`,
+  });
+
+  const { baseURL, storageState } = test.info().project.use;
+  const contexte = await browser.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    storageState,
+    viewport: { width: 1440, height: 900 },
+  });
+  try {
+    const vue = await contexte.newPage();
+    await vue.goto("/materiel");
+    const tableMateriel = vue.getByRole("table", { name: /Matériel, page affichée/ });
+    const premiereLigne = tableMateriel.locator("tbody tr").first();
+    await expect(premiereLigne).toBeVisible();
+
+    expect(await vue.evaluate(() => localStorage.getItem("kikan_densite"))).toBeNull();
+    const selecteur = vue.getByRole("group", { name: "Densité des lignes" });
+    const btnConfortable = selecteur.getByRole("button", { name: "Confortable" });
+    const btnCompact = selecteur.getByRole("button", { name: "Compact" });
+    await expect(btnConfortable).toHaveAttribute("aria-pressed", "true");
+    await expect(btnCompact).toHaveAttribute("aria-pressed", "false");
+    expect(Math.round((await premiereLigne.boundingBox()).height)).toBe(60);
+
+    // Navigation clavier dans le contrôle segmenté et absence totale de requête serveur lors du basculement.
+    const requetesServeur = [];
+    const ecouterRequetes = (req) => requetesServeur.push(req.url());
+    vue.on("request", ecouterRequetes);
+    await btnConfortable.focus();
+    await vue.keyboard.press("ArrowRight");
+    await expect(btnCompact).toBeFocused();
+    await vue.keyboard.press("Enter");
+    vue.off("request", ecouterRequetes);
+
+    expect(requetesServeur).toEqual([]);
+    await expect(btnCompact).toHaveAttribute("aria-pressed", "true");
+    await expect(btnConfortable).toHaveAttribute("aria-pressed", "false");
+    expect(await vue.evaluate(() => localStorage.getItem("kikan_densite"))).toBe("compact");
+    expect(await vue.evaluate(() => document.documentElement.getAttribute("data-densite"))).toBe("compact");
+    expect(Math.round((await premiereLigne.boundingBox()).height)).toBe(40);
+
+    // Cibles interactives >= 24x24 px en mode Compact (sélecteur, boutons de tri, cases à cocher).
+    const ciblesTropPetites = await vue.evaluate(() => {
+      const selecteurs = ".k-outils-tableau button, .k-tableau button, .k-tableau a, .k-tableau input, .k-tableau select";
+      const fautifs = [];
+      for (const el of document.querySelectorAll(selecteurs)) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        if (Math.round(rect.width) < 24 || Math.round(rect.height) < 24) {
+          fautifs.push(`${el.tagName.toLowerCase()} (${rect.width.toFixed(1)}x${rect.height.toFixed(1)})`);
+        }
+      }
+      return fautifs;
+    });
+    expect(ciblesTropPetites, "cibles < 24 px en mode Compact").toEqual([]);
+
+    // Persistance au rechargement et en changeant d'écran de liste.
+    await vue.reload();
+    await expect(vue.getByRole("group", { name: "Densité des lignes" }).getByRole("button", { name: "Compact" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(Math.round((await vue.getByRole("table", { name: /Matériel, page affichée/ }).locator("tbody tr").first().boundingBox()).height)).toBe(40);
+
+    await vue.goto("/utilisateurs");
+    const ligneSalarie = vue.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first();
+    await expect(ligneSalarie).toBeVisible();
+    await expect(vue.getByRole("group", { name: "Densité des lignes" }).getByRole("button", { name: "Compact" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(Math.round((await ligneSalarie.boundingBox()).height)).toBe(40);
+
+    // Une valeur invalide dans localStorage est ignorée et ramène au mode Confortable (60 px).
+    await vue.evaluate(() => localStorage.setItem("kikan_densite", "invalide"));
+    await vue.reload();
+    await expect(vue.getByRole("group", { name: "Densité des lignes" }).getByRole("button", { name: "Confortable" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(Math.round((await vue.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().boundingBox()).height)).toBe(60);
+  } finally {
+    await contexte.close();
+  }
+});

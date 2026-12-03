@@ -88,7 +88,7 @@
   /* Espacements, rayons, gabarits */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
   --r-1: 8px; --r-2: 12px; --r-3: 20px; --r-pilule: 999px;
-  --btn-h: 36px; --ligne-tableau: 40px; --menu-larg: 260px; --cible-min: 24px;
+  --btn-h: 36px; --ligne-tableau-confortable: 60px; --ligne-tableau-compacte: 40px; --ligne-tableau: var(--ligne-tableau-confortable); --menu-larg: 260px; --cible-min: 24px;
 
   /* Mouvement : seulement transform et opacity, en reponse a une action ; supprime par prefers-reduced-motion. */
   --duree: 220ms; --duree-courte: 120ms; --courbe: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -350,7 +350,7 @@ dialog.confirm h2 { margin: 0; font-size: 19px; }
 .state-error { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--err-line); background: var(--err-bg); border-radius: 10px; color: var(--err-ink); }
 
 /* Tri par colonne : l'en-tete est un bouton discret, la fleche indique le sens (aria-sort porte la meme information). */
-.th-tri { background: none; color: inherit; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.th-tri { background: none; color: inherit; min-height: var(--cible-min); min-width: var(--cible-min); padding: 2px 4px; margin: -2px -4px; border-radius: 6px; font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .th-tri:hover { opacity: 1; background: var(--soft); color: var(--soft-ink); }
 .th-fleche { font-size: 11px; opacity: 0.45; }
 th[aria-sort="ascending"] .th-fleche, th[aria-sort="descending"] .th-fleche { opacity: 1; color: var(--brand); }
@@ -527,7 +527,7 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 .k-btn-danger:hover { background: var(--danger-fill-survol); }
 .k-btn-danger-discret { background: transparent; color: var(--danger); border-color: var(--danger); }
 .k-btn-danger-discret:hover { background: var(--danger-bg); }
-.k-btn-discret { background: none; border: 0; padding: 0 var(--sp-1); min-height: var(--cible-min); color: var(--link); font-weight: 400;
+.k-btn-discret { background: none; border: 0; padding: 0 var(--sp-1); min-height: var(--cible-min); min-width: var(--cible-min); color: var(--link); font-weight: 400;
   text-decoration: underline; text-underline-offset: 2px; }
 .k-btn-petit { min-height: 28px; padding: 0 var(--sp-3); }
 .k-btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -549,12 +549,15 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-msg-erreur { color: var(--danger); font-size: var(--fs-1); font-weight: 600; margin: 0; }
 
 /* ---- Tableau ---- */
+.k-outils-tableau { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .k-defile { overflow-x: auto; max-width: 100%; }
 .k-defile:focus-visible { outline-offset: -3px; }
 .k-tableau { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+:root[data-densite="compact"], .k-tableau-compact { --ligne-tableau: var(--ligne-tableau-compacte); }
 .k-tableau caption { text-align: left; font-weight: 600; padding: 0 0 var(--sp-2); }
 .k-tableau th { text-align: left; font-weight: 600; color: var(--muted); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); white-space: nowrap; font-size: var(--fs-2); }
 .k-tableau td { padding: var(--sp-1) var(--sp-3); height: var(--ligne-tableau); border-bottom: 1px solid var(--line); vertical-align: middle; font-size: var(--fs-2); }
+.k-tableau td a:not(.k-btn) { display: inline-flex; align-items: center; min-height: var(--cible-min); min-width: var(--cible-min); }
 .k-tableau tbody tr:hover td { background: var(--surface-2); }
 .k-tableau tbody tr[tabindex] { cursor: pointer; }
 .k-tableau tbody tr:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
@@ -566,10 +569,10 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-tableau tbody tr.k-ligne-active td { background: var(--soft); color: var(--soft-ink); }
 .k-tableau tbody tr.k-ligne-active td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
 .k-tableau th[aria-sort] { padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
-.k-coche { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--brand); cursor: pointer; vertical-align: middle; }
-/* Densite unique : 40 px a la souris, 44 px au toucher (cible WCAG 2.5.5 au doigt). */
+.k-coche { width: var(--cible-min); height: var(--cible-min); min-height: 0; margin: 0; padding: 0; accent-color: var(--brand); cursor: pointer; vertical-align: middle; }
+/* Deux densites : Confortable 60 px par defaut, Compact 40 px a la souris (44 px au toucher, cible WCAG 2.5.5). */
 @media (pointer: coarse) {
-  :root { --ligne-tableau: 44px; }
+  :root[data-densite="compact"], .k-tableau-compact { --ligne-tableau: 44px; }
 }
 /* Tableau empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant la valeur), sans defilement lateral. */
 @media (max-width: 760px) {
@@ -577,9 +580,11 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
   .k-tableau.k-empilable thead { display: none; }
   .k-tableau.k-empilable, .k-empilable tbody, .k-empilable tr, .k-empilable td { display: block; width: auto; }
   .k-empilable tbody { display: flex; flex-direction: column; gap: var(--sp-2); }
-  .k-empilable tr { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
-  .k-empilable td { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); height: auto; min-height: 32px;
+  .k-empilable tr { padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
+  .k-empilable.k-tableau-compact tr { padding: var(--sp-2) var(--sp-3); }
+  .k-empilable td { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); height: auto; min-height: 36px;
     padding: var(--sp-1) 0; border-bottom: 0; text-align: right; overflow-wrap: anywhere; }
+  .k-empilable.k-tableau-compact td { min-height: 28px; }
   .k-empilable td[data-titre]::before { content: attr(data-titre); flex: none; max-width: 45%; color: var(--muted); font-weight: 600; text-align: left; }
   .k-empilable .k-valeur { min-width: 0; }
   .k-empilable .k-badges { justify-content: flex-end; }

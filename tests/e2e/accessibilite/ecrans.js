@@ -218,6 +218,10 @@ async function notificationVisible(page) {
   await page.locator(".toast").first().waitFor();
 }
 
+async function densiteCompacte(page) {
+  await page.getByRole("group", { name: "Densité des lignes" }).first().getByRole("button", { name: "Compact" }).click();
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -230,7 +234,9 @@ export const ECRANS = [
   { nom: "tableau-de-bord", chemin: "/" },
   { nom: "entites", chemin: "/entites" },
   { nom: "utilisateurs", chemin: "/utilisateurs" },
+  { nom: "utilisateurs-compact", chemin: "/utilisateurs", preparer: densiteCompacte },
   { nom: "materiel", chemin: "/materiel" },
+  { nom: "materiel-compact", chemin: "/materiel", preparer: densiteCompacte },
   { nom: "acces", chemin: "/acces" },
   { nom: "besoins", chemin: "/besoins" },
   { nom: "tickets", chemin: "/tickets" },

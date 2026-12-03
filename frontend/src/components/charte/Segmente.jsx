@@ -17,11 +17,25 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Controle segmente : choix exclusif entre 2 a 5 options courtes, effet immediat (theme, vue, filtre).
-// Groupe de boutons a etat (aria-pressed), nomme par `libelle`. Pour plus d'options, utiliser une liste deroulante.
+// Controle segmente : choix exclusif entre 2 a 5 options courtes, effet immediat (theme, vue, filtre, densite).
+// Groupe de boutons a etat (aria-pressed), nomme par `libelle` ; navigable par Tab et Fleches gauche/droite.
 export default function Segmente({ libelle, options, valeur, onChange, className = "" }) {
+  const surTouche = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    const boutons = [...e.currentTarget.querySelectorAll("button")];
+    const index = boutons.indexOf(e.target);
+    if (index < 0 || boutons.length === 0) return;
+    let suivant = index;
+    if (e.key === "ArrowRight") suivant = (index + 1) % boutons.length;
+    else if (e.key === "ArrowLeft") suivant = (index - 1 + boutons.length) % boutons.length;
+    else if (e.key === "Home") suivant = 0;
+    else if (e.key === "End") suivant = boutons.length - 1;
+    e.preventDefault();
+    boutons[suivant].focus();
+  };
   return (
-    <div className={("k-segmente " + className).trim()} role="group" aria-label={libelle}>
+    <div className={("k-segmente " + className).trim()} role="group" aria-label={libelle} onKeyDown={surTouche}>
       {options.map(([v, texte]) => (
         <button key={v} type="button" aria-pressed={valeur === v} onClick={() => onChange(v)}>{texte}</button>
       ))}
