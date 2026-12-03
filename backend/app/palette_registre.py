@@ -50,7 +50,7 @@ PAGES = (
     Entree("page-statistiques", "Statistiques", "/statistiques", TOUS_LES_AGENTS, "Parc"),
     Entree("page-utilisateurs", "Salariés", "/utilisateurs", TOUS_LES_AGENTS, "Personnes", "utilisateur utilisateurs"),
     Entree("page-entites", "Entités", "/entites", TOUS_LES_AGENTS, "Personnes", "filiale site"),
-    Entree("page-acces", "Accès et revues", "/acces", TOUS_LES_AGENTS, "Personnes", "application revue"),
+    Entree("page-acces", "Accès et revues", "/acces", TOUS_LES_AGENTS, "Personnes", "application revue, applications, revues"),
     Entree("page-sorties", "Arrivées et départs", "/sorties", TOUS_LES_AGENTS, "Personnes", "sortie sorties depart arrivee restitution"),
     Entree("page-chartes", "Chartes", "/chartes", TOUS_LES_AGENTS, "Personnes"),
     Entree("page-tickets", "Tickets", "/tickets", INFORMATIQUE, "Support", "support incident demande"),
