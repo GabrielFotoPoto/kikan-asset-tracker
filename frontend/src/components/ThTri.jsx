@@ -19,13 +19,16 @@
 
 // En-tete de colonne triable : un bouton (utilisable au clavier) dans la cellule, avec aria-sort pour les lecteurs d'ecran.
 // Le tri courant (`tri`, `sens`) est garde par la page ; onTri(cle) est appele au clic.
-export default function ThTri({ cle, children, tri, sens, onTri }) {
+export default function ThTri({ cle, children, tri, sens, onTri, infoBulle, classe }) {
   const actif = tri === cle;
   const descend = actif && sens === "desc";
+  const aideTri = actif
+    ? (descend ? "Tri décroissant : cliquer pour revenir à l'ordre par défaut" : "Tri croissant : cliquer pour inverser")
+    : "Trier par cette colonne";
   return (
-    <th aria-sort={actif ? (descend ? "descending" : "ascending") : "none"}>
+    <th className={classe || undefined} aria-sort={actif ? (descend ? "descending" : "ascending") : "none"} title={infoBulle || undefined}>
       <button type="button" className="th-tri" onClick={() => onTri(cle)}
-              title={actif ? (descend ? "Tri décroissant : cliquer pour revenir à l'ordre par défaut" : "Tri croissant : cliquer pour inverser") : "Trier par cette colonne"}>
+              title={infoBulle ? `${infoBulle} - ${aideTri}` : aideTri}>
         {children}
         <span className="th-fleche" aria-hidden="true">{actif ? (descend ? "▼" : "▲") : "⇕"}</span>
       </button>

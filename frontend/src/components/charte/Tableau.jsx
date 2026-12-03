@@ -111,8 +111,8 @@ export default function Tableau({
               </th>
             )}
             {colonnes.map((c) => (tri && c.triable
-              ? <ThTri key={c.cle} cle={c.cle} tri={tri.tri} sens={tri.sens} onTri={tri.onTri}>{c.titre}</ThTri>
-              : <th key={c.cle} scope="col" className={c.classe}>{c.titre}</th>))}
+              ? <ThTri key={c.cle} cle={c.cle} tri={tri.tri} sens={tri.sens} onTri={tri.onTri} infoBulle={c.infoBulle} classe={c.classe}>{c.titre}</ThTri>
+              : <th key={c.cle} scope="col" className={c.classe} title={c.infoBulle || undefined}>{c.titre}</th>))}
           </tr>
         </thead>
         <tbody ref={corps} onKeyDown={navigable ? surTouche : undefined}>

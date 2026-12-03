@@ -126,8 +126,13 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, 
     await vue.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(MATRICULE);
     const ligne = vue.getByRole("row").filter({ hasText: NOM });
     await expect(ligne).toHaveCount(1);  // liste chargee : les absences ci-dessous sont significatives
-    for (const titre of ["Service", "Poste", "Arrivée"]) {
+    for (const titre of ["Service", "Poste", "Arrivée", "Dernière activité Kikan"]) {
       await expect(vue.getByRole("columnheader", { name: titre })).toHaveCount(0);  // colonne retiree, pas remplie de tirets
+    }
+    await expect(vue.getByText("Pas encore")).toHaveCount(0);
+    await expect(vue.getByLabel("Trier par").locator('option[value="derniere_activite"]')).toHaveCount(0);
+    for (const tuile of await vue.locator(".k-chiffres-salaries button").allTextContents()) {
+      expect(tuile).not.toMatch(/prochain[e]? le \d/);
     }
     await expect(vue.getByRole("columnheader", { name: /Statut/ })).toHaveCount(1);
     await expect(vue.getByRole("button", { name: "Ajouter un salarié…" })).toHaveCount(0);
@@ -146,6 +151,140 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, 
   } finally {
     await contexte.close();
   }
+});
+
+test("Utilisateurs : 3 tuiles cliquables avec denominateur, repli 3 colonnes a 390 px sans debordement", async ({ page }) => {
+  await assurerSalarie(page.request);
+  const matPrevu = `E2E-D2-PREV-${PASSAGE}`;
+  const tous = await apiGet(page.request, "/users");
+  if (!tous.some((u) => u.matricule === matPrevu)) {
+    await apiPost(page.request, "/users", {
+      matricule: matPrevu, nom: `Prevu${PASSAGE}`, prenom: "Noe",
+      email: `noe.${PASSAGE.toLowerCase()}@exemple.test`, statut: "prevu", date_arrivee: "2027-03-15",
+    });
+  }
+  await page.goto("/utilisateurs");
+  const grille = page.locator(".k-chiffres-salaries");
+  const tuiles = grille.getByRole("button");
+  await expect(tuiles).toHaveCount(3);
+  const tuileActifs = grille.getByRole("button", { name: /Actifs/ });
+  const tuilePrevus = grille.getByRole("button", { name: /Arrivées prévues/ });
+  const tuileDeparts = grille.getByRole("button", { name: /Départs à suivre/ });
+  await expect(tuileActifs).toContainText(/\/\s*\d+/);
+  await expect(tuilePrevus).toContainText(/\/\s*\d+/);
+  await expect(tuileDeparts).toContainText(/\/\s*\d+/);
+
+  await tuilePrevus.click();
+  await expect(tuilePrevus).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("row").filter({ hasText: matPrevu })).toHaveCount(1);
+  await expect(page.getByRole("row").filter({ hasText: MATRICULE })).toHaveCount(0);
+  await tuilePrevus.click();
+  await expect(tuilePrevus).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("row").filter({ hasText: MATRICULE })).toHaveCount(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const renduMobile = await page.evaluate(() => {
+    const g = document.querySelector(".k-chiffres-salaries");
+    const boutons = [...g.querySelectorAll("button")];
+    const sommets = boutons.map((b) => Math.round(b.getBoundingClientRect().top));
+    const anneau = g.querySelector(".k-anneau");
+    const aide = g.querySelector(".k-chiffre-aide");
+    return {
+      colonnes: getComputedStyle(g).gridTemplateColumns.split(" ").length,
+      memeLigne: new Set(sommets).size === 1,
+      anneauCache: anneau ? getComputedStyle(anneau).display === "none" : false,
+      aideCachee: aide ? getComputedStyle(aide).display === "none" : false,
+      deborde: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
+  });
+  expect(renduMobile.colonnes).toBe(3);
+  expect(renduMobile.memeLigne).toBe(true);
+  expect(renduMobile.anneauCache).toBe(true);
+  expect(renduMobile.aideCachee).toBe(true);
+  expect(renduMobile.deborde).toBe(false);
+});
+
+test("Utilisateurs : sortis exclus par defaut, feuille mobile de filtres, pastille et puces supprimables", async ({ page }) => {
+  const matSorti = `E2E-D2-SORTI-${PASSAGE}`;
+  const nomSorti = `Sorti${PASSAGE}`;
+  const serviceD2 = `ServiceD2-${PASSAGE}`;
+  const entite = await apiPost(page.request, "/entites", { code: `E2E-D2-${PASSAGE}`, nom: `Entite D2 ${PASSAGE}` });
+  const tous = await apiGet(page.request, "/users");
+  if (!tous.some((u) => u.matricule === matSorti)) {
+    await apiPost(page.request, "/users", {
+      matricule: matSorti, nom: nomSorti, prenom: "Iris",
+      email: `iris.${PASSAGE.toLowerCase()}@exemple.test`, statut: "sorti",
+      entite_id: entite.id, service: serviceD2, date_sortie: "2026-01-10",
+    });
+  }
+  await page.goto("/utilisateurs");
+  await expect(page.getByRole("row").filter({ hasText: nomSorti })).toHaveCount(0);
+
+  // Bureau : panneau de filtres, pastille de compteur et puces supprimables.
+  const btnFiltres = page.getByRole("button", { name: /^Filtres/ });
+  await btnFiltres.click();
+  const panneau = page.locator("#panneau-filtres-salaries");
+  await expect(panneau).toBeVisible();
+  await panneau.getByLabel("Afficher les salariés sortis").check();
+  await panneau.getByLabel("Service").selectOption(serviceD2);
+  await expect(btnFiltres.locator(".k-compteur-filtre")).toHaveText("2");
+  await expect(page.getByRole("row").filter({ hasText: nomSorti })).toHaveCount(1);
+
+  await page.getByRole("button", { name: `Retirer le filtre : Service : ${serviceD2}` }).click();
+  await expect(btnFiltres.locator(".k-compteur-filtre")).toHaveText("1");
+  await page.getByRole("button", { name: "Retirer le filtre : Sortis inclus" }).click();
+  await expect(btnFiltres.locator(".k-compteur-filtre")).toHaveCount(0);
+  await expect(page.getByRole("row").filter({ hasText: nomSorti })).toHaveCount(0);
+
+  // Mobile (390 px) : bouton Filtres ouvre la Feuille modale avec apercu dynamique du nombre de resultats.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await btnFiltres.click();
+  const feuille = page.getByRole("dialog", { name: "Filtres" });
+  await expect(feuille).toBeVisible();
+  await feuille.getByRole("button", { name: entite.nom }).click();
+  await feuille.getByLabel("Service").selectOption(serviceD2);
+  await feuille.getByLabel("Afficher les salariés sortis").check();
+  const soumettre = feuille.getByRole("button", { name: /^Afficher 1 résultat$/ });
+  await expect(soumettre).toBeVisible();
+  await soumettre.click();
+  await expect(feuille).toBeHidden();
+  await expect(btnFiltres.locator(".k-compteur-filtre")).toHaveText("3");
+  await expect(page.getByRole("button", { name: `Retirer le filtre : Entité : ${entite.nom}` })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: nomSorti })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+});
+
+test("Utilisateurs : colonne Derniere activite Kikan pour informatique, Pas encore puis date apres evenement", async ({ page }) => {
+  const matAct = `E2E-D2-ACT-${PASSAGE}`;
+  const nomAct = `Activite${PASSAGE}`;
+  const cree = await apiPost(page.request, "/users", {
+    matricule: matAct, nom: nomAct, prenom: "Lina",
+    email: `lina.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif",
+  });
+  await page.goto("/utilisateurs");
+  const entete = page.getByRole("columnheader", { name: "Dernière activité Kikan" });
+  await expect(entete).toBeVisible();
+  await expect(entete).toHaveAttribute("title", "Date du dernier événement Kikan, sans contenu");
+  const ligne = await (async () => {
+    await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(matAct);
+    const r = page.getByRole("row").filter({ hasText: nomAct });
+    await expect(r).toHaveCount(1);
+    return r;
+  })();
+  await expect(ligne).toContainText("Pas encore");
+
+  // Creation d'une categorie et d'un besoin -> met a jour la derniere activite au jour courant.
+  const catAct = `Portable D2 ${PASSAGE}`;
+  await apiPost(page.request, "/parametres/categories-besoin", { nom: catAct });
+  await apiPost(page.request, "/besoins", { user_id: cree.id, type: catAct });
+  await page.reload();
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(matAct);
+  const ligneApres = page.getByRole("row").filter({ hasText: nomAct });
+  await expect(ligneApres).toHaveCount(1);
+  await expect(ligneApres).not.toContainText("Pas encore");
+  await expect(ligneApres).toContainText(/\d{2}\/\d{2}\/\d{4}/);
+  await page.getByRole("button", { name: "Dernière activité Kikan" }).click();
+  await expect(page).toHaveURL(/tri=derniere_activite/);
 });
 
 test("Utilisateurs : Echap dans « Demander un nouveau poste » ne ferme que cette fenetre, la fiche saisie reste", async ({ page }) => {

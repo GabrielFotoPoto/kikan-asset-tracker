@@ -153,6 +153,19 @@ async function feuilleAjoutEntite(page) {
   await page.getByRole("dialog", { name: "Ajouter une entité" }).waitFor();
 }
 
+async function feuilleFiltresUtilisateurs(page) {
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await page.getByRole("dialog", { name: "Filtres" }).waitFor();
+}
+
+async function filtresUtilisateursActifs(page) {
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  const panneau = page.locator("#panneau-filtres-salaries");
+  await panneau.waitFor();
+  await panneau.getByLabel("Afficher les salariés sortis").check();
+  await page.locator(".k-puces-liste").waitFor();
+}
+
 // Etats du domaine Cycle de vie (lot 5) : feuilles de creation, de depot et de constat (adresses : catalogue.js).
 async function feuilleNouvelleRemise(page) {
   await page.getByRole("button", { name: "Nouvelle remise…" }).click();
@@ -317,6 +330,8 @@ export const ECRANS = [
   // Domaine Personnes (lot 5)
   { nom: "personnes-utilisateurs-inspecteur", chemin: "/utilisateurs", preparer: inspecteurSalarie },
   { nom: "personnes-utilisateurs-feuille-ajout", chemin: "/utilisateurs", preparer: feuilleAjoutSalarie },
+  { nom: "personnes-utilisateurs-390px-filtres", chemin: "/utilisateurs", largeur: 390, preparer: feuilleFiltresUtilisateurs },
+  { nom: "personnes-utilisateurs-puces-actives", chemin: "/utilisateurs", preparer: filtresUtilisateursActifs },
   { nom: "personnes-utilisateurs-320px", chemin: "/utilisateurs", largeur: 320 },
   { nom: "personnes-entites-feuille-ajout", chemin: "/entites", preparer: feuilleAjoutEntite },
   { nom: "personnes-acces-salarie-320px", chemin: "/acces", largeur: 320, preparer: accesDunSalarie },

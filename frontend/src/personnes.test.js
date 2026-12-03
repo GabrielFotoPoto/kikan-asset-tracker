@@ -25,16 +25,17 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, libelleEntite, nomSalarie,
-  salarieVerrouille, tonDeClasse,
+  INFO_DERNIERE_ACTIVITE, actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie,
+  filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, libelleEntite, nomSalarie,
+  nombreFiltresActifs, pucesFiltresSalaries, salarieVerrouille, statsStatutsSalaries, tonDeClasse,
 } from "./personnes.js";
 import { codesStatut, statut } from "./statuts.js";
 
 // Donnees fictives.
 const SALARIES = [
-  { id: 1, prenom: "Élodie", nom: "Exemple", matricule: "M-0001", statut: "actif" },
-  { id: 2, prenom: "Jean", nom: "Fictif", matricule: "M-0002", statut: "prevu" },
-  { id: 3, prenom: "Zoé", nom: "Démo", matricule: null, statut: "sorti" },
+  { id: 1, prenom: "Élodie", nom: "Exemple", matricule: "M-0001", statut: "actif", entite_id: 10, service: "Paie" },
+  { id: 2, prenom: "Jean", nom: "Fictif", matricule: "M-0002", statut: "prevu", entite_id: 20, service: "Informatique", date_arrivee: "2026-06-10" },
+  { id: 3, prenom: "Zoé", nom: "Démo", matricule: null, statut: "sorti", entite_id: 10, service: "Paie" },
 ];
 
 test("recherche locale : nom, prénom ou matricule, sans casse ni accents, tous les mots", () => {
@@ -167,13 +168,69 @@ test("Utilisateurs : la recherche ne passe jamais dans une adresse", () => {
   assert.ok(/api\.get\("\/users"\)/.test(source), "chargement de la liste attendu");
 });
 
-// Role lecture minimise (GET /users sans service, poste ni dates) : l'ecran n'en fait ni colonne, ni tri, ni ligne de
-// fiche. Une colonne de tirets laisserait croire que la donnee est vide. Le predicat voitServiceEtDates est teste dans
-// lectureMinimisee.test.js.
-test("tri des salariés : le rôle lecture ne trie que sur ce qu'il reçoit", () => {
+// Role lecture minimise (GET /users sans service, poste, dates ni derniere activite) : l'ecran n'en fait ni colonne, ni
+// tri, ni ligne de fiche. Une colonne de tirets laisserait croire que la donnee est vide.
+test("tri des salariés : le rôle lecture ne trie que sur ce qu'il reçoit, Dernière activité Kikan seulement si présent", () => {
   assert.deepEqual(colonnesTriSalaries(false).map(([c]) => c), ["matricule", "nom_tri", "filiale", "statut"]);
+  assert.deepEqual(colonnesTriSalaries(false, true).map(([c]) => c), ["matricule", "nom_tri", "filiale", "statut"]);
   assert.deepEqual(colonnesTriSalaries(true).map(([c]) => c),
     ["matricule", "nom_tri", "filiale", "service", "poste", "statut", "date_arrivee"]);
+  assert.deepEqual(colonnesTriSalaries(true, true).map(([c]) => c),
+    ["matricule", "nom_tri", "filiale", "service", "poste", "statut", "date_arrivee", "derniere_activite"]);
+});
+
+test("dernière activité Kikan : « Pas encore » si nulle, date française sinon, infobulle sans contenu", () => {
+  assert.equal(formaterDerniereActivite(null), "Pas encore");
+  assert.equal(formaterDerniereActivite(undefined), "Pas encore");
+  assert.equal(formaterDerniereActivite(""), "Pas encore");
+  assert.equal(formaterDerniereActivite("2026-04-12"), "12/04/2026");
+  assert.ok(INFO_DERNIERE_ACTIVITE.toLowerCase().includes("sans contenu"));
+});
+
+test("tuiles de statut : décompte sur présents, pourcentages, dates masquées au rôle lecture", () => {
+  const jeu = [
+    ...SALARIES,
+    { id: 4, prenom: "Luc", nom: "Depart", statut: "en_depart", date_sortie: "2026-07-01" },
+  ];
+  const det = statsStatutsSalaries(jeu, { detaille: true });
+  assert.equal(det.presents, 3);
+  assert.equal(det.sortis, 1);
+  assert.equal(det.tuiles[0].valeur, 1);
+  assert.equal(det.tuiles[0].denominateur, 3);
+  assert.equal(det.tuiles[0].pct, 33);
+  assert.equal(det.tuiles[1].aide, "prochaine le 10/06/2026");
+  assert.equal(det.tuiles[2].aide, "prochain le 01/07/2026");
+  assert.equal(det.tuiles[2].ton, "accent");
+
+  const lect = statsStatutsSalaries(jeu, { detaille: false });
+  assert.equal(lect.prochaineArrivee, null);
+  assert.equal(lect.prochainDepart, null);
+  assert.ok(!JSON.stringify(lect).includes("2026"));
+
+  const vide = statsStatutsSalaries([], { detaille: true });
+  assert.equal(vide.presents, 0);
+  assert.deepEqual(vide.tuiles.map((t) => t.pct), [0, 0, 0]);
+});
+
+test("filtres de la liste des salariés : sortis exclus par défaut, tuile, entité, service (si détaillé) et puces", () => {
+  assert.deepEqual(filtrerListeSalaries(SALARIES, {}).map((u) => u.id), [1, 2]);
+  assert.deepEqual(filtrerListeSalaries(SALARIES, { afficherSortis: true }).map((u) => u.id), [1, 2, 3]);
+  assert.deepEqual(filtrerListeSalaries(SALARIES, { statut: "prevu" }).map((u) => u.id), [2]);
+  assert.deepEqual(filtrerListeSalaries(SALARIES, { entiteId: "10" }).map((u) => u.id), [1]);
+  assert.deepEqual(filtrerListeSalaries(SALARIES, { service: "Paie", detaille: true }).map((u) => u.id), [1]);
+  // Le filtre service est ignore quand le role ne voit pas les services.
+  assert.deepEqual(filtrerListeSalaries(SALARIES, { service: "Paie", detaille: false }).map((u) => u.id), [1, 2]);
+
+  const entites = [{ id: 10, nom: "Nord fictif" }];
+  assert.deepEqual(pucesFiltresSalaries({ entiteId: "10", service: "Paie", afficherSortis: true, entites, detaille: true, estEtroit: false }), [
+    { cle: "service", libelle: "Service : Paie" },
+    { cle: "sortis", libelle: "Sortis inclus" },
+  ]);
+  assert.deepEqual(pucesFiltresSalaries({ entiteId: "10", service: "Paie", afficherSortis: true, entites, detaille: false, estEtroit: true }), [
+    { cle: "entite", libelle: "Entité : Nord fictif" },
+    { cle: "sortis", libelle: "Sortis inclus" },
+  ]);
+  assert.equal(nombreFiltresActifs({ entiteId: "10", service: "Paie", afficherSortis: true, entites, detaille: true, estEtroit: true }), 3);
 });
 
 test("fiche de l'inspecteur pour la lecture : ni service, ni poste, ni dates, même si la ligne les portait", () => {
