@@ -5,6 +5,22 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.11.0-rc.5] - 2026-12-03
+
+**Pré-version 0.11.0-rc.5 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0-rc.4` avec la **fiche 360° du salarié**, le panneau **Reçus** du journal d'audit et **Rapports et statistiques** réunis en deux vues. La courbe de statistiques et le paramétrage en quatre thèmes viendront ensuite.
+
+### Ce que change cette pré-version
+- **Fiche 360° d'un salarié** : un clic sur une ligne de la liste ouvre une fiche à onglets (Résumé et Matériel pour tous les rôles ; Accès et Parcours pour les RH et l'informatique ; Tickets pour l'informatique seule). Un onglet non permis n'existe pas dans la page.
+- **Panneau « Reçus »** dans le journal d'audit (informatique) : les demandes de l'assistant sous forme de reçus lisibles, avec un bouton « Vérifier la chaîne » (mot et icône).
+- **Rapports et Statistiques** réunis en une destination à deux vues dans l'espace *Parc* (l'ancienne adresse redirige).
+
+### À savoir avant la mise à jour
+- **Depuis la `0.11.0-rc.4`** : aucune migration de base (elles restent jusqu'à `0040`) et aucune variable d'environnement nouvelle ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.11.0-rc.5` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre la version précédente et `docker compose up -d` (aucune migration à défaire).
+- Les images `latest` ne bougent pas : elles restent sur la `0.10.0`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
+
 ### Documentation et méthode
 - **Sobriété en code et en tokens (`AGENTS.md`)** : nouvelle section commune à tous les bots (plus petite modification complète, réutiliser l'existant, ne jamais économiser sur la sécurité ni les tests, lectures ciblées, suite complète une seule fois, comptes rendus courts, vérifier l'état de `main` avant de commencer). RGPD : aucune donnée collectée ni traitée.
 
