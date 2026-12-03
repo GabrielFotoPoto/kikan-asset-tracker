@@ -29,7 +29,7 @@ import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { separerDeparts } from "../departs.js";
+import { normaliserAccueil, pourcentageAnneau, texteTroncatureDeparts } from "../departs.js";
 import { formaterDate, formaterDateLongue } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 
@@ -37,21 +37,17 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [backup, setBackup] = useState(null);
   const [maj, setMaj] = useState(null);
-  const [users, setUsers] = useState([]);
-  const [assets, setAssets] = useState([]);
+  const [accueil, setAccueil] = useState(null);
   // Besoins, anomalies et echeances depassees sont partages avec le menu (une seule lecture) ; revenir sur l'accueil
-  // les relit si la derniere lecture n'est pas toute recente.
+  // les relit si la derniere lecture n'est pas toute recente, tandis que GET /accueil renvoie les agregats a jour.
   const { valeurs, recharger } = useCompteurs();
-  const besoins = valeurs.besoins ?? 0;
-  const anomalies = valeurs.anomalies ?? 0;
-  const retard = valeurs.retard ?? 0;
   const [err, setErr] = useState(null);
   const [detail, setDetail] = useState(null);  // salarie en depart ouvert dans le panneau de detail
   const [vueDeparts, setVueDeparts] = useState("en_depart");
 
   useEffect(() => {
-    Promise.all([api.get("/users"), api.get("/assets")])
-      .then(([u, a]) => { setUsers(u); setAssets(a); })
+    api.get("/accueil")
+      .then(setAccueil)
       .catch((e) => setErr(e.message));
     if (user.role === "informatique") {
       api.get("/backup/status").then(setBackup).catch(() => {});
@@ -60,16 +56,24 @@ export default function Dashboard() {
     recharger();
   }, []);
 
-  const byStatus = (s) => assets.filter((a) => a.statut === s).length;
-  const nbAffectes = byStatus("affecte");
-  const nbStock = byStatus("stock");
-  const nbActifs = assets.length;
-  const nbEnDepart = users.filter((u) => u.statut === "en_depart").length;
-  // Le role lecture ne recoit pas la date de sortie (GET /users) : ni colonne ni ligne de detail, tri par nom.
+  // Le role lecture ne recoit ni date_sortie ni sortis_recents (GET /accueil) : ni colonne ni ligne de detail, tri par nom.
   const avecDate = voitServiceEtDates(user.role);
-  const { enDepart, sortisRecents } = separerDeparts(users, { parDate: avecDate });
+  const { utilisateurs, actifs, compteurs: cAccueil, departs } = normaliserAccueil(accueil, { avecDate });
+  const nbUsers = utilisateurs.total;
+  const nbEnDepart = utilisateurs.enDepart;
+  const nbActifs = actifs.total;
+  const nbAffectes = actifs.affecte;
+  const nbStock = actifs.stock;
+  const besoins = cAccueil.besoins ?? valeurs.besoins ?? 0;
+  const anomalies = cAccueil.anomalies ?? valeurs.anomalies ?? 0;
+  const retard = cAccueil.retard ?? valeurs.retard ?? 0;
+  const { enDepart, enDepartTotal, sortisRecents, sortisRecentsTotal } = departs;
   const afficheSortis = avecDate && vueDeparts === "sortis";
   const sortants = afficheSortis ? sortisRecents : enDepart;
+  const totalCourant = afficheSortis ? sortisRecentsTotal : enDepartTotal;
+  const noteTroncature = texteTroncatureDeparts(sortants.length, totalCourant);
+  const pctAffectes = pourcentageAnneau(nbAffectes, nbActifs);
+  const pctStock = pourcentageAnneau(nbStock, nbActifs);
   const legendeDeparts = !avecDate
     ? "Salariés en départ, par nom"
     : afficheSortis
@@ -94,7 +98,7 @@ export default function Dashboard() {
   ].filter(Boolean);
   const cartes = [
     {
-      cle: "users", label: "Utilisateurs", n: users.length, vers: "/utilisateurs",
+      cle: "users", label: "Utilisateurs", n: nbUsers, vers: "/utilisateurs",
       aide: nbEnDepart > 0 ? `dont ${nbEnDepart} en départ` : "Aucun départ en cours",
     },
     {
@@ -104,12 +108,12 @@ export default function Dashboard() {
     {
       cle: "affectes", label: "Affectés", n: nbAffectes, vers: "/materiel?statut=affecte",
       aide: nbActifs > 0 ? `${nbAffectes} / ${nbActifs} actifs` : "Aucun actif",
-      anneau: nbActifs > 0 ? { pct: (nbAffectes * 100) / nbActifs, ton: "brand" } : null,
+      anneau: pctAffectes !== null ? { pct: pctAffectes, ton: "brand" } : null,
     },
     {
       cle: "stock", label: "En stock", n: nbStock, vers: "/materiel?statut=stock",
       aide: nbActifs > 0 ? `${nbStock} / ${nbActifs} actifs` : "Aucun actif",
-      anneau: nbActifs > 0 ? { pct: (nbStock * 100) / nbActifs, ton: "accent" } : null,
+      anneau: pctStock !== null ? { pct: pctStock, ton: "accent" } : null,
     },
   ];
   const colonnesDeparts = [
@@ -157,8 +161,8 @@ export default function Dashboard() {
                 <Segmente
                   libelle="Vue des départs"
                   options={[
-                    ["en_depart", `En départ (${enDepart.length})`],
-                    ["sortis", `Sortis récents (${sortisRecents.length})`],
+                    ["en_depart", `En départ (${enDepartTotal})`],
+                    ["sortis", `Sortis récents (${sortisRecentsTotal})`],
                   ]}
                   valeur={vueDeparts}
                   onChange={setVueDeparts}
@@ -167,7 +171,9 @@ export default function Dashboard() {
               <Link className="lien-texte" to="/sorties">Voir toutes les sorties</Link>
             </div>
           </div>
-          <p className="muted">Entrée ou un clic ouvre le détail d'une ligne.</p>
+          <p className="muted">
+            {noteTroncature ? `${noteTroncature} ` : ""}Entrée ou un clic ouvre le détail d'une ligne.
+          </p>
           <Tableau legende={legendeDeparts} colonnes={colonnesDeparts} lignes={sortants}
                    vide={afficheSortis ? "Aucun salarié sorti au cours des 90 derniers jours." : "Aucun départ en cours."}
                    onOuvrir={setDetail} />

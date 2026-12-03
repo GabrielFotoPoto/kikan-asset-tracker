@@ -154,9 +154,17 @@ test("tableau de bord : cartes d'attention et de chiffres clés, libellés du me
   const fiche = await apiPost(page.request, "/users", { nom: "Fictif", prenom: `Charte${PASSAGE}`, matricule: `CHARTE-${PASSAGE}`,
     email: `charte.${PASSAGE.toLowerCase()}@exemple.test` });
   await apiPost(page.request, `/lifecycle/depart/${fiche.id}`, { date_sortie: "2099-12-31" });
+  const appels = [];
+  page.on("request", (req) => {
+    const p = new URL(req.url()).pathname;
+    if (p === "/api/accueil" || p === "/api/users" || p === "/api/assets") appels.push(p);
+  });
   await page.goto("/");
   await expect(page.getByRole("list", { name: "À traiter" }).getByRole("link").first()).toBeVisible();
   await expect(page.getByRole("list", { name: "Chiffres clés" }).getByRole("link").first()).toBeVisible();
+  expect(appels).toContain("/api/accueil");
+  expect(appels).not.toContain("/api/users");
+  expect(appels).not.toContain("/api/assets");
   const libelleRenouvellements = page.locator('.k-laterale nav a[href="/renouvellements"] .k-libelle-menu');
   await expect(libelleRenouvellements).toBeVisible();
   const deborde = await libelleRenouvellements.evaluate((el) => el.scrollWidth > el.clientWidth);

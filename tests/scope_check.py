@@ -350,6 +350,54 @@ show("compteurs informatique : parite exacte avec /stats et /renouvellements",
      and c_it["besoins"] >= 4 and c_it["retard"] >= 4,
      (c_it, st_it.get("besoins_a_traiter"), rn_it.get("totaux")))
 
+print("== Tableau de bord agrege (GET /accueil) ==")
+for _who, _tok, _cles_c, _avec_sortis in (
+    ("lecture A", LA, {"besoins", "anomalies"}, False),
+    ("RH A", RA, {"anomalies"}, True),
+    ("RH B", RB, {"anomalies"}, True),
+    ("RH sans portee", R0, {"anomalies"}, True),
+    ("RH global", RG, {"anomalies"}, True),
+    ("informatique", IT, {"besoins", "retard", "anomalies"}, True),
+):
+    _s_ac, _ac = j("GET", "/accueil", token=_tok)
+    _, _us = j("GET", "/users", token=_tok)
+    _, _as = j("GET", "/assets", token=_tok)
+    _exp_u = {"total": len(_us), "en_depart": sum(1 for u in _us if u["statut"] == "en_depart")}
+    _exp_a = {
+        "total": len(_as),
+        "affecte": sum(1 for a in _as if a["statut"] == "affecte"),
+        "stock": sum(1 for a in _as if a["statut"] == "stock"),
+    }
+    _ok_base = (
+        _s_ac == 200
+        and isinstance(_ac, dict)
+        and set(_ac.keys()) == {"utilisateurs", "actifs", "compteurs", "departs"}
+        and _ac["utilisateurs"] == _exp_u
+        and _ac["actifs"] == _exp_a
+        and set(_ac["compteurs"].keys()) == _cles_c
+        and _ac["departs"]["en_depart_total"] == _exp_u["en_depart"]
+    )
+    if _avec_sortis:
+        _ok_dep = "sortis_recents" in _ac["departs"] and "sortis_recents_total" in _ac["departs"]
+    else:
+        _ok_dep = (
+            "sortis_recents" not in _ac["departs"]
+            and "sortis_recents_total" not in _ac["departs"]
+            and all("date_sortie" not in u for u in _ac["departs"]["en_depart"])
+        )
+    show("accueil %s : parite exacte avec /users et /assets dans la portee et minimisation par role" % _who,
+         _ok_base and _ok_dep, (_ac, _exp_u, _exp_a))
+_, _ac_a = j("GET", "/accueil", token=RA)
+_, _ac_b = j("GET", "/accueil", token=RB)
+_, _ac_0 = j("GET", "/accueil", token=R0)
+show("accueil RH sans portee : 0 utilisateur, 0 actif, 0 anomalie, aucune fuite par soustraction",
+     _ac_0["utilisateurs"] == {"total": 0, "en_depart": 0}
+     and _ac_0["actifs"] == {"total": 0, "affecte": 0, "stock": 0}
+     and _ac_0["compteurs"] == {"anomalies": 0}
+     and _ac_a["utilisateurs"]["total"] >= 2
+     and _ac_b["utilisateurs"]["total"] >= 1,
+     (_ac_0, _ac_a["utilisateurs"], _ac_b["utilisateurs"]))
+
 print("== Pages reservees ==")
 for path in ("/auth/accounts", "/audit", "/rgpd/retention", "/parametres/types", "/parametres/categories-besoin", "/storage/status", "/import/specs", "/auth/sso/admin/etat"):
     for who, tok in (("RH A", RA), ("lecture", LA), ("RH global", RG)):

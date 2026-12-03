@@ -47,7 +47,7 @@ Le menu de gauche liste les pages selon votre rôle, regroupées en sections que
 
 - les cartes **à traiter** : **besoins à préparer**, **anomalies d'accès** et, pour l'informatique, **renouvellements en retard**, chacune dotée d'un bouton d'action direct ;
 - les **chiffres clés** : nombre de salariés (avec les départs en cours), de matériels, de matériels affectés et en stock (avec le ratio rapporté au parc) ; chaque tuile mène à la liste concernée ;
-- la liste des **départs à suivre** : elle affiche par défaut les **salariés en départ** (triés par date de sortie) et propose de basculer vers les **sortis récents** (90 derniers jours) ou d'ouvrir **Voir toutes les sorties**. Un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme (capture ci-dessous). Pour un compte **lecture**, la liste n'a pas de date de sortie, n'affiche pas le sélecteur et se trie par nom ;
+- la liste des **départs à suivre** : elle affiche par défaut jusqu'à 50 **salariés en départ** (triés par date de sortie) et propose de basculer vers les **sortis récents** (90 derniers jours, 50 au plus) ou d'ouvrir **Voir toutes les sorties** pour la liste complète. Un clic ou la touche Entrée sur une ligne ouvre son **panneau de détail** à droite (statut, matricule, date de sortie, lien vers le parcours de départ) ; Échap ou le bouton × le referme (capture ci-dessous). Pour un compte **lecture**, la liste n'a pas de date de sortie, n'affiche pas le sélecteur et se trie par nom ;
 - pour l'informatique, une **alerte** si la dernière sauvegarde est ancienne ou a échoué.
 
 ![Panneau de détail d'un départ](captures/charte-panneau-detail.png)
