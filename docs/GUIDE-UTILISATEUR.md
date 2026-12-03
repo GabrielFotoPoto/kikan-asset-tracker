@@ -47,7 +47,7 @@ Le menu de gauche est organisé en **5 espaces** selon votre rôle :
 - **Parc** : *Matériel*, *Renouvellements* (informatique, avec compteur de retard), *Prévisions*, *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports*, *Statistiques* ;
 - **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
 - **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
-- **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage*, *Sauvegarde*.
+- **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage et sauvegarde*.
 
 Lorsque vous repliez un espace (*Parc*, *Personnes* ou *Administration*), une pastille sur son titre agrège les compteurs actifs de ses pages (en rouge si l'une d'elles porte une alerte). En haut de chaque écran, la **barre d'outils** rappelle où vous êtes (fil d'Ariane) et porte le bouton **Rechercher ou aller à…** (palette de commande, voir 4.2). Pour un salarié (`demandeur`), l'interface se réduit au portail (*Mes tickets*, *Mon matériel*, *Mon compte*, *À propos*). Pour les autres rôles, l'écran d'accueil **Aujourd'hui** résume la situation :
 
@@ -457,8 +457,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès (liste **Type de fichier**). **Choisir un fichier…** lance la **simulation** ; l'import réel « tout ou rien » suit. Un import réalisé peut être **annulé** (**Annuler cet import…**, après confirmation) tant que rien de ce qu'il a créé n'est utilisé |
 | **Paramétrage** | présenté en **réglages** : la liste des sections à gauche (au-dessus sur téléphone), le contenu de la section choisie à droite, par groupes ; l'adresse garde la section ouverte (`?onglet=`). Renommer un élément, modifier un poste ou traiter une demande de poste se font dans une **feuille** ; les fusions, envois immédiats, imports GLPI, révocations de jeton et la désactivation du SSO demandent confirmation. Sections : types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | **Nouveau compte…** ouvre une feuille : identifiant, nom, e-mail, rôle et **périmètre** (RH, lecture). Le mot de passe provisoire s'affiche ensuite **une seule fois**, dans une feuille que seul **J'ai noté le mot de passe** ferme (Échap ne la ferme pas). Un clic ou **Entrée** sur une ligne ouvre l'**inspecteur** du compte : détail, interrupteur **Compte de secours**, **Modifier…**, **Réinitialiser le mot de passe…**, **Lier à Microsoft 365…**, **Délier de Microsoft 365…**, **Désactiver…** (chacune de ces actions demande confirmation) ou **Réactiver**. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
-| **Stockage** | où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets) ; test de connexion (résultat écrit **OK** ou **Échec**) ; copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) |
-| **Sauvegarde** | état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) ; l'alerte du tableau de bord |
+| **Stockage et sauvegarde** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Stockage* - où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets), test de connexion (résultat écrit **OK** ou **Échec**), copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) ; *Sauvegarde* - état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) et l'alerte du tableau de bord |
 | **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets) et **purge** (section 7.1) |
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
@@ -580,7 +579,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | limiter un compte à une filiale | Comptes, périmètre | informatique |
 | changer mon mot de passe | Mon compte | tous |
 | supprimer les données d'un ancien salarié | RGPD, Prévisualiser puis Purger | informatique |
-| vérifier que la sauvegarde tourne | tableau de bord ou page Sauvegarde | informatique |
+| vérifier que la sauvegarde tourne | tableau de bord ou vue Sauvegarde de la page Stockage et sauvegarde | informatique |
 | comprendre une action passée | Journal d'audit | informatique |
 
 ## 9. Bon à savoir

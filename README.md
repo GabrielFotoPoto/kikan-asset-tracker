@@ -587,19 +587,19 @@ sont possibles (un seul actif à la fois), choisis dans `.env` avec `KIKAN_STORA
 
 **SharePoint et DocuWare ne reçoivent que les PDF scellés** (remises et restitutions) ; les chartes restent dans le volume local de Kikan, et les **pièces jointes des tickets** utilisent un profil de stockage indépendant (`KIKAN_ATTACHMENTS_BACKEND`) : par défaut (`inherit`) elles suivent le moteur principal, sauf SharePoint ou DocuWare, auquel cas elles basculent en local (un moteur dédié SharePoint ou DocuWare reste toutefois utilisable s'il est configuré explicitement).
 Ces deux moteurs sont testés contre de faux services (dépôt, relecture, gros fichiers, jeton expiré, panne) mais **pas encore sur un vrai
-tenant** : le bouton *Tester la connexion* de la page Stockage valide votre configuration en quelques secondes.
+tenant** : le bouton *Tester la connexion* de la vue Stockage valide votre configuration en quelques secondes.
 
 Fonctionnement, pensé pour ne jamais perdre une preuve :
 
 - Le PDF est **toujours écrit d'abord en local**, puis déposé sur le partage, **relu et vérifié** (empreinte SHA-256).
   Le tampon local n'est purgé qu'après ce dépôt vérifié.
 - Si le partage est **indisponible**, la signature réussit quand même : le document reste en local et sera déposé
-  plus tard, automatiquement au démarrage de l'API ou depuis la page **Stockage** (« Reprendre les dépôts en attente »).
+  plus tard, automatiquement au démarrage de l'API ou depuis la vue **Stockage** (« Reprendre les dépôts en attente »).
   **Un seul dépôt à la fois** (écran, démarrage ou action `/v1` validée, documents et pièces jointes) : un second dépôt
   lancé pendant le premier ne part pas (message « un dépôt est déjà en cours » à l'écran, tour passé au démarrage).
 - À chaque lecture, l'empreinte est comparée à celle enregistrée à la signature : un fichier **altéré sur le partage
   est détecté** (lecture refusée et alerte dans le journal d'audit).
-- La page **Stockage** (rôle informatique) affiche l'emplacement actif et ses réglages non secrets, le nombre de documents par
+- La vue **Stockage** de la page *Stockage et sauvegarde* (rôle informatique) affiche l'emplacement actif et ses réglages non secrets, le nombre de documents par
   emplacement, permet de tester la connexion, de reprendre les dépôts en attente et de **copier vers le stockage actif** les documents
   rangés ailleurs (simulation d'abord, empreinte vérifiée, rien n'est supprimé de l'ancien emplacement).
 
@@ -643,7 +643,7 @@ scripts/restore.sh <archive> <cle-privee>   # ou scripts\restore.ps1 : restaurat
 
 - La **restauration refuse d'écraser** sans confirmation, vérifie le manifeste (empreintes) **avant** de toucher à quoi que ce soit, puis
   **relit chaque PDF scellé** pour comparer son empreinte à celle enregistrée à la signature.
-- La page **Sauvegarde** de Kikan (informatique) affiche la dernière sauvegarde ; le **tableau de bord alerte** si elle date de plus de
+- La vue **Sauvegarde** de la page *Stockage et sauvegarde* (informatique) affiche la dernière sauvegarde ; le **tableau de bord alerte** si elle date de plus de
   36 h ou si la dernière tentative a échoué. Kikan ne déclenche rien lui-même.
 - Testé de bout en bout (`python tests/backup_check.py`) : sauvegarde, restauration dans une instance vierge, mauvaise clé, archive
   altérée, PDF altéré ou manquant, rétention, partage Samba.

@@ -508,7 +508,7 @@ export const CAPTURES = [
     },
   },
   { nom: "comptes-liste-perimetres", chemin: "/comptes", cadre: "contenu" },
-  { nom: "sauvegarde-etat", chemin: "/sauvegarde", cadre: "contenu" },
+  { nom: "sauvegarde-etat", chemin: "/stockage?vue=sauvegarde", cadre: "contenu" },
   // Domaine Pilotage et administration (lot 5) : inspecteur d'un compte, statistiques en sombre, journal sur telephone
   { nom: "pilotage-comptes-inspecteur", chemin: "/comptes", cadre: "contenu", preparer: compteOuvert },
   { nom: "pilotage-statistiques-sombre", chemin: "/statistiques", theme: "dark", hauteur: 1400 },

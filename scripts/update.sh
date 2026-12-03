@@ -102,6 +102,19 @@ if [ -z "$MODE" ]; then
   fi
 fi
 
+# Fichiers compose. Si COMPOSE_FILE est defini dans .env (surcharge propre au site, ex. ports standards), docker compose le lit seul :
+# passer -f l'ignorerait et supprimerait la surcharge au redemarrage. On ne passe donc -f que sans COMPOSE_FILE.
+COMPOSE_FILE_ENV=$(read_env COMPOSE_FILE | tr -d '[:space:]')
+GHCR_FILES=()
+BACKUP_FILES=()
+if [ -z "$COMPOSE_FILE_ENV" ]; then
+  GHCR_FILES=(-f docker-compose.yml -f docker-compose.ghcr.yml)
+  BACKUP_FILES=(-f docker-compose.yml)
+  if [ "$MODE" = "ghcr" ] && [ -f docker-compose.ghcr.yml ]; then
+    BACKUP_FILES+=(-f docker-compose.ghcr.yml)
+  fi
+fi
+
 if [ "$MODE" = "ghcr" ]; then
   if [ -z "$VERSION" ]; then
     echo "Recherche de la derniere version publiee sur GitHub..."
@@ -182,12 +195,8 @@ BACKUP_KEY=$(read_env KIKAN_BACKUP_RECIPIENT | tr -d '[:space:]')
 if [ "$SKIP_BACKUP" -eq 1 ]; then
   echo "Sauvegarde ignoree (--sans-sauvegarde)."
 elif [ -n "$BACKUP_KEY" ]; then
-  COMPOSE_ARGS=(-f docker-compose.yml)
-  if [ "$MODE" = "ghcr" ] && [ -f docker-compose.ghcr.yml ]; then
-    COMPOSE_ARGS+=(-f docker-compose.ghcr.yml)
-  fi
-  docker compose "${COMPOSE_ARGS[@]}" --profile backup run --rm -T backup backup
-  STATUS_JSON=$(docker compose "${COMPOSE_ARGS[@]}" --profile backup run --rm -T backup status 2>/dev/null || true)
+  docker compose ${BACKUP_FILES[@]+"${BACKUP_FILES[@]}"} --profile backup run --rm -T backup backup
+  STATUS_JSON=$(docker compose ${BACKUP_FILES[@]+"${BACKUP_FILES[@]}"} --profile backup run --rm -T backup status 2>/dev/null || true)
   ARCHIVE_NAME=$(printf '%s' "$STATUS_JSON" | sed -n 's/.*"fichier":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)
   ARCHIVE_SIZE=$(printf '%s' "$STATUS_JSON" | sed -n 's/.*"taille":[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1 || true)
   LAST_ERR=$(printf '%s' "$STATUS_JSON" | sed -n 's/.*"dernier_echec":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)
@@ -220,7 +229,7 @@ echo "== 3/4 Mise a jour ($MODE) =="
 if [ "$MODE" = "ghcr" ]; then
   [ -f docker-compose.ghcr.yml ] || { echo "docker-compose.ghcr.yml introuvable." >&2; exit 1; }
   export KIKAN_VERSION="$VERSION"
-  docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull
+  docker compose ${GHCR_FILES[@]+"${GHCR_FILES[@]}"} pull
   cp -p .env .env.tmp
   if grep -q '^KIKAN_VERSION=' .env; then
     awk -v ver="$VERSION" 'BEGIN{FS=OFS="="} $1=="KIKAN_VERSION"{$2=ver} {print}' .env > .env.tmp
@@ -230,7 +239,7 @@ if [ "$MODE" = "ghcr" ]; then
   fi
   cat .env.tmp > .env
   rm -f .env.tmp
-  docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build
+  docker compose ${GHCR_FILES[@]+"${GHCR_FILES[@]}"} up -d --no-build
 else
   git pull --ff-only
   docker compose up -d --build

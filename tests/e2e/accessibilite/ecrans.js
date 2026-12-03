@@ -315,7 +315,7 @@ export const ECRANS = [
   ...SECTIONS_PARAMETRAGE.map(([libelle, cle]) => ({ nom: `parametrage-${nomFichier(libelle)}`, chemin: `/parametres?onglet=${cle}` })),
   { nom: "comptes", chemin: "/comptes" },
   { nom: "stockage", chemin: "/stockage" },
-  { nom: "sauvegarde", chemin: "/sauvegarde" },
+  { nom: "sauvegarde", chemin: "/stockage?vue=sauvegarde" },
   { nom: "journal", chemin: "/journal" },
   { nom: "mon-compte", chemin: "/compte" },
   { nom: "a-propos", chemin: "/a-propos" },
@@ -418,7 +418,7 @@ export const ECRANS = [
   { nom: "pilotage-parametrage-integrations-320px", chemin: "/parametres?onglet=integrations", largeur: 320 },
   { nom: "pilotage-parametrage-postes-320px", chemin: "/parametres?onglet=postes", largeur: 320 },
   { nom: "pilotage-stockage-320px", chemin: "/stockage", largeur: 320 },
-  { nom: "pilotage-sauvegarde-320px", chemin: "/sauvegarde", largeur: 320 },
+  { nom: "pilotage-sauvegarde-320px", chemin: "/stockage?vue=sauvegarde", largeur: 320 },
   // Etats vides illustres (charte Nuit, lot A2)
   { nom: "vide-materiel", chemin: "/materiel", simuler: simulerMaterielVide },
   { nom: "vide-utilisateurs-filtre-320px", chemin: "/utilisateurs", largeur: 320, preparer: filtrerUtilisateursVide },

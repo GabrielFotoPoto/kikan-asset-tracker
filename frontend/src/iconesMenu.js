@@ -125,11 +125,6 @@ export const ICONES_MENU = {
     ["rect", { x: "3", y: "14", width: "18", height: "6", rx: "1.5" }],
     ["path", { d: "M7 7h.01M7 17h.01" }],
   ],
-  "/sauvegarde": [
-    ["path", { d: "M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z" }],
-    ["path", { d: "M3 4h18v3H3z" }],
-    ["path", { d: "M10 12h4" }],
-  ],
   "/journal": [
     ["rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }],
     ["path", { d: "M7 9l3 3-3 3m5 0h5" }],
