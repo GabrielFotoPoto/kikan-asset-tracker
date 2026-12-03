@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Dernière activité des salariés (Nuit, lot D1)** : `GET /users` renvoie `derniere_activite` aux rôles informatique et RH, dans leur périmètre d'entités. RGPD : la donnée est une date locale, calculée à la lecture par une requête groupée à partir du dernier événement métier conservé (`null` en l'absence d'événement). Elle sert à repérer les fiches dormantes. Le calcul inclut les constats de non-restitution, les accès applicatifs même avec `acces = false` et les besoins même annulés. Lorsque le dernier ticket (y compris de sécurité) ou la dernière connexion du compte portail est l'événement le plus récent, le RH en voit la date dans ce champ malgré l'absence de droit de lecture des tickets. Le champ est absent pour le rôle lecture, le portail salarié et `/v1`. Il n'a aucune durée de conservation propre : il est recalculé quand une source disparaît et disparaît avec la fiche lors de sa suppression ou de sa purge. Voir [Purge RGPD](docs/RGPD.md#dernière-activité-des-salariés).
+
 ### Interface
 - Une adresse inconnue ou hors droits affiche « Page introuvable », avec un titre neutre et sans fil d'Ariane. Stockage et Journal sont réservés au rôle informatique.
 - RGPD du lot A3. Donnée nouvelle : aucune. Finalité : afficher une erreur neutre. Destinataires : compte connecté uniquement. Conservation : aucune. Effacement : sans objet.
