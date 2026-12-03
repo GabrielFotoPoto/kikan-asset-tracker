@@ -27,3 +27,6 @@ recipient.txt
 .tmp-backup-test/
 
 .DS_Store
+
+# Reglages personnels de Claude Code
+.claude/settings.local.json
