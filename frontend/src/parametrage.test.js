@@ -102,6 +102,8 @@ const ECRANS_PARAMETRAGE = [
   "pages/Parametres.jsx", "pages/ParametresJetons.jsx", "pages/AssistantNouveauJeton.jsx", "pages/CartesPermissionsJeton.jsx",
   "pages/Glpi.jsx", "pages/ParametresPostes.jsx", "pages/ParametresRevue.jsx", "pages/DemandesPostes.jsx",
   "pages/ImportPostes.jsx", "components/Reglages.jsx",
+  "pages/parametres/ThemeReferentiels.jsx", "pages/parametres/ThemeSupport.jsx", "pages/parametres/ThemeConnexion.jsx",
+  "pages/parametres/ThemeJetons.jsx", "components/parametres/CarteParametre.jsx",
 ];
 const CLASSES_AVANT = /className=[{`"][^"`]*(?<=["`\s])(ghost|tiles|tile|row|check|grid|badge|warn|chip|err|n|l|btn-petit|depot-fichier|filtres|table-scroll|badge-group|policy-page)(?=["`\s])/;
 
