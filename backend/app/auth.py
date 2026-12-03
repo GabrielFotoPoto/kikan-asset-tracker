@@ -31,6 +31,8 @@ import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 
 from . import jeton_session, proxies_confiance
@@ -403,24 +405,61 @@ def generate_temp_password() -> str:
     return "-".join("".join(chars[i:i + 4]) for i in range(0, 16, 4))
 
 
-def revoquer_jeton(session: Session, token: str | None) -> None:
+PURGE_REVOKED_LOT = 500
+
+
+def _insert_revoked_token(session: Session):
+    bind = getattr(session, "bind", None)
+    if bind is None and hasattr(session, "get_bind"):
+        try:
+            bind = session.get_bind()
+        except Exception:  # noqa: BLE001
+            bind = None
+    if bind is not None and bind.dialect.name == "sqlite":
+        return sqlite_insert(RevokedToken)
+    return pg_insert(RevokedToken)
+
+
+def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURGE_REVOKED_LOT) -> None:
     """Ferme un jeton de session (deconnexion) : il est refuse jusqu'a son expiration, puis la ligne est purgee.
 
-    Sans effet, et sans erreur, si le jeton est absent, invalide, deja expire ou emis avant l'introduction du jti
-    (il expire alors de lui-meme, 12 h au plus). Les lignes expirees sont supprimees au passage.
+    Sans effet, et sans erreur, si le jeton est absent, invalide, deja expire, deja revoque ou emis avant l'introduction
+    du jti (il expire alors de lui-meme, 12 h au plus). Un lot borne de lignes expirees est supprime au passage en une
+    seule requete SQL (FOR UPDATE SKIP LOCKED) et l'insertion du jti est idempotente (ON CONFLICT DO NOTHING).
     """
+    from . import confirmations
+
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    for old in session.exec(select(RevokedToken).where(RevokedToken.expire_le < now)).all():
-        session.delete(old)
     try:
         payload = decoder_jeton(token or "")
         jti, exp = payload.get("jti"), payload.get("exp")
     except jwt.PyJWTError:
         jti = exp = None
-    if jti and exp and not session.get(RevokedToken, str(jti)):
+    # Ferme d'abord d'eventuelles delegations liees au jti (verrous rangs 4 puis 6) pour que revoked_tokens reste feuille.
+    if jti and exp:
+        confirmations.fermer_delegations_pour_jti(session, str(jti))
+    # Purge bornee en une requete SQL : SKIP LOCKED evite de bloquer sur des lignes deja en cours de purge ailleurs.
+    a_purger = (
+        select(RevokedToken.jti)
+        .where(RevokedToken.expire_le < now)
+        .order_by(RevokedToken.expire_le, RevokedToken.jti)
+        .limit(lot_purge)
+        .with_for_update(skip_locked=True)
+    )
+    session.exec(
+        delete(RevokedToken)
+        .where(RevokedToken.jti.in_(a_purger))
+        .execution_options(synchronize_session=False)
+    )
+    if jti and exp:
         # Le jeton reste accepte jusqu'a exp + la tolerance d'horloge : la ligne doit vivre au moins aussi longtemps.
         fin = int(exp) + jeton_session.TOLERANCE_HORLOGE_S
-        session.add(RevokedToken(jti=str(jti), expire_le=datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)))
+        expire_le = datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)
+        session.exec(
+            _insert_revoked_token(session)
+            .values(jti=str(jti), expire_le=expire_le)
+            .on_conflict_do_nothing(index_elements=["jti"])
+        )
     session.commit()
 
 

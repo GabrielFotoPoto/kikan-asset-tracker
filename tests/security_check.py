@@ -727,6 +727,30 @@ finally:
     else:
         os.environ["KIKAN_CONNECTEURS_RESEAU_PRIVE"] = _prev_rp
 
+print("== 20. Deconnexion uniforme sans enumeration (#374) ==")
+_s_lo, _b_lo, _ = call("POST", "/auth/login", {"username": ADMIN_USER, "password": ADMIN_PW})
+_tok_lo = json.loads(_b_lo).get("access_token", "") if _s_lo == 200 else ""
+
+
+def _logout_sig(cookie_val):
+    h = {"X-Kikan-Request": "1"}
+    if cookie_val is not None:
+        h["Cookie"] = "kikan_session=" + cookie_val
+    st, body, hdrs = call("POST", "/auth/logout", headers=h)
+    sc = next((v for k, v in hdrs.items() if k.lower() == "set-cookie" and v.startswith("kikan_session=")), "")
+    parts = tuple(p.strip().lower() for p in sc.split(";") if not p.strip().lower().startswith("expires="))
+    return st, body, parts
+
+
+_sig_val = _logout_sig(_tok_lo)
+_sig_rev = _logout_sig(_tok_lo)
+_sig_inv = _logout_sig("jeton-inconnu-test")
+_sig_abs = _logout_sig(None)
+show("POST /auth/logout repond 204 et efface le cookie a l'identique (valide/revoque/inconnu/absent)",
+     all(st == 204 and b == b"" and "max-age=0" in p for st, b, p in (_sig_val, _sig_rev, _sig_inv, _sig_abs))
+     and len({_sig_val, _sig_rev, _sig_inv, _sig_abs}) == 1,
+     str((_sig_val, _sig_rev, _sig_inv, _sig_abs)))
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)
