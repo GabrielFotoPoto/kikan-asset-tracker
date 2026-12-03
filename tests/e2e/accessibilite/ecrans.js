@@ -148,6 +148,12 @@ async function feuilleAjoutSalarie(page) {
   await page.getByRole("dialog", { name: "Ajouter un salarié" }).waitFor();
 }
 
+// Nuit, lot D2 : les filtres de la liste des salaries vivent dans une feuille sous 760 px (ecran 390 px).
+async function feuilleFiltresSalaries(page) {
+  await page.getByRole("button", { name: /^Filtres/ }).click();
+  await page.getByRole("dialog", { name: "Filtrer les salariés" }).waitFor();
+}
+
 async function feuilleAjoutEntite(page) {
   await page.getByRole("button", { name: "Ajouter une entité…" }).click();
   await page.getByRole("dialog", { name: "Ajouter une entité" }).waitFor();
@@ -307,6 +313,7 @@ export const ECRANS = [
   { nom: "personnes-utilisateurs-inspecteur", chemin: "/utilisateurs", preparer: inspecteurSalarie },
   { nom: "personnes-utilisateurs-feuille-ajout", chemin: "/utilisateurs", preparer: feuilleAjoutSalarie },
   { nom: "personnes-utilisateurs-320px", chemin: "/utilisateurs", largeur: 320 },
+  { nom: "personnes-utilisateurs-filtres", chemin: "/utilisateurs", largeur: 390, preparer: feuilleFiltresSalaries },
   { nom: "personnes-entites-feuille-ajout", chemin: "/entites", preparer: feuilleAjoutEntite },
   { nom: "personnes-acces-salarie-320px", chemin: "/acces", largeur: 320, preparer: accesDunSalarie },
   { nom: "personnes-revue-en-cours-320px", chemin: "/revues", onglet: "Revues", largeur: 320, simuler: simulerRevueEnCours, preparer: revueOuverte },

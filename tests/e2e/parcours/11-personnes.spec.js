@@ -10,8 +10,9 @@
  * Licence GPLv3 (voir LICENSE).
  */
 
-// Domaine Personnes (charte Clarte, lot 5) : Utilisateurs (feuille d'ajout et de modification, inspecteur, recherche hors
-// adresse, minimisation pour le role lecture, suppression en lot), Entites (feuille, dialogue de suppression), Acces
+// Domaine Personnes (charte Clarte lot 5, refonte Nuit lot D2) : Utilisateurs (tuiles de synthese par statut, filtres
+// dont feuille sur telephone, colonne Derniere activite Kikan, feuille d'ajout et de modification, inspecteur, recherche
+// hors adresse, minimisation pour le role lecture, suppression en lot), Entites (feuille, dialogue de suppression), Acces
 // applicatifs, Revue des acces (vues en controle segmente), et aucun style en ligne dans les ecrans du domaine.
 // Donnees fictives, suffixe propre au passage.
 import { randomBytes } from "node:crypto";
@@ -51,6 +52,136 @@ test("Utilisateurs : titre d'onglet, un seul h1 et un seul bouton principal", as
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.locator("h1")).toHaveText("Utilisateurs");
   await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);
+});
+
+// Nuit, lot D2 : trois tuiles de synthese par statut, chiffre sur le denominateur des presents, anneau de ratio ; un
+// clic filtre la liste sur ce statut (filtre en puce retirable, dans l'adresse comme le tri).
+test("Utilisateurs : trois tuiles filtrent par statut, avec dénominateur et anneau de ratio", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await page.goto("/utilisateurs");
+  const synthese = page.getByRole("list", { name: "Synthèse par statut" });
+  await expect(synthese).toBeVisible();
+  const tuiles = synthese.getByRole("button");
+  await expect(tuiles).toHaveCount(3);
+  for (const libelle of ["Actifs", "Arrivées prévues", "Départs à suivre"]) {
+    await expect(synthese.getByRole("button", { name: new RegExp(`^${libelle} `) })).toBeVisible();
+  }
+  // Chaque tuile porte son denominateur ("/ N") et son anneau de pourcentage, tous deux masques aux lecteurs d'ecran.
+  const actifs = synthese.getByRole("button", { name: /^Actifs / });
+  await expect(actifs.locator("b")).toHaveText(/\d+/);
+  await expect(actifs.locator(".k-tuile-sur")).toContainText(/ sur \d+/);
+  await expect(actifs.locator(".k-tuile-sur")).toContainText(/\/\s*\d+/);
+  await expect(actifs.locator("svg.k-anneau")).toBeVisible();
+  await expect(actifs.locator(".k-anneau-pct")).toHaveText(/\d+ %/);
+
+  // La tuile filtre la liste sur son statut et se signale appuyee ; le filtre part en puce retirable et dans l'adresse.
+  await actifs.click();
+  await expect(actifs).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/statut=actif/);
+  await expect(page.getByRole("button", { name: "Retirer le filtre Statut : Actif" })).toBeVisible();
+  const ligne = page.getByRole("row").filter({ hasText: NOM });
+  await expect(ligne).toBeVisible();  // salarie actif du passage
+  await page.getByRole("button", { name: "Retirer le filtre Statut : Actif" }).click();
+  await expect(actifs).toHaveAttribute("aria-pressed", "false");
+  await expect(page).not.toHaveURL(/statut=/);
+  await expect(page.getByRole("button", { name: /Retirer le filtre/ })).toHaveCount(0);
+});
+
+// Nuit, lot D2 : sous 640 px les tuiles perdent l'anneau (trois colonnes), et les filtres passent dans une feuille
+// ouverte par le bouton Filtres, avec la pastille du nombre de filtres actifs et les puces retirables.
+test("Utilisateurs : à 390 px, tuiles sans anneau et filtres dans une feuille, pastille et puces retirables", async ({ page }) => {
+  await assurerSalarie(page.request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/utilisateurs");
+  const synthese = page.getByRole("list", { name: "Synthèse par statut" });
+  // Sous 640 px l'anneau et la phrase d'aide sont retires du rendu (trois tuiles sur trois colonnes).
+  expect(await synthese.locator(".k-anneau").evaluateAll((els) => els.every((e) => getComputedStyle(e).display === "none")),
+    "anneau encore affiche").toBe(true);
+  expect(await synthese.locator(".k-tuile-aide").evaluateAll((els) => els.every((e) => getComputedStyle(e).display === "none")),
+    "phrase d'aide encore affichee").toBe(true);
+
+  const boutonFiltres = page.getByRole("button", { name: /^Filtres/ });
+  await expect(boutonFiltres).toBeVisible();
+  await expect(boutonFiltres).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(boutonFiltres).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByLabel("Filiale / entité")).toBeHidden();  // fermee : les filtres ne s'affichent pas en double
+
+  await boutonFiltres.click();
+  const feuille = page.getByRole("dialog", { name: "Filtrer les salariés" });
+  await expect(feuille).toBeVisible();
+  await expect(boutonFiltres).toHaveAttribute("aria-expanded", "true");
+  await expect(feuille.getByLabel("Filiale / entité")).toBeVisible();
+  await expect(feuille.getByLabel("Service")).toBeVisible();  // informatique : role detaille
+  await feuille.getByLabel("Inclure les salariés sortis").check();
+  await page.keyboard.press("Escape");
+  await expect(feuille).toBeHidden();
+  await expect(boutonFiltres).toBeFocused();
+
+  // La pastille compte les filtres actifs, la puce se retire d'un clic.
+  await expect(boutonFiltres.locator(".k-pastille-nb")).toHaveText("1");
+  const puce = page.getByRole("button", { name: "Retirer le filtre Sortis inclus" });
+  await expect(puce).toBeVisible();
+  await expect(page.getByRole("button", { name: /Tout effacer/ })).toBeVisible();
+  await puce.click();
+  await expect(page.getByRole("button", { name: /Retirer le filtre/ })).toHaveCount(0);
+  await expect(boutonFiltres.locator(".k-pastille-nb")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/sortis=/);
+});
+
+// Nuit, lot D2 : la colonne Derniere activite Kikan n'existe que si GET /users renvoie le champ (informatique et RH,
+// lot D1). "Pas encore" sans evenement conserve, anciennete en relatif et infobulle date (jamais le contenu).
+test("Utilisateurs : colonne Dernière activité Kikan, « Pas encore » puis événement, tri sur la colonne", async ({ page, browser }) => {
+  const matricule = `E2E-ACT-${PASSAGE}`;
+  const nom = `Activite${PASSAGE}`;
+  const salarie = await apiPost(page.request, "/users", {
+    matricule, nom, prenom: "Pascal", email: `pascal.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif",
+  });
+  await page.goto("/utilisateurs");
+  const colonne = page.getByRole("columnheader", { name: "Dernière activité Kikan" });
+  await expect(colonne).toHaveCount(1);
+  let ligne = page.getByRole("row").filter({ hasText: matricule });
+  await expect(ligne).toContainText("Pas encore");
+
+  // Un evenement Kikan (un besoin) : anciennete du jour, infobulle = la date seule, jamais le contenu de l'evenement.
+  const categorie = `Catégorie activité ${PASSAGE}`;
+  await apiPost(page.request, "/parametres/categories-besoin", { nom: categorie });
+  await apiPost(page.request, "/besoins", { user_id: salarie.id, type: categorie });
+  await page.reload();
+  ligne = page.getByRole("row").filter({ hasText: matricule });
+  await expect(ligne.locator(".k-relatif")).toHaveText("aujourd'hui");
+  const attendu = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric",
+  }).format(new Date());
+  await expect(ligne.locator(".k-relatif")).toHaveAttribute("title", `Dernier événement Kikan le ${attendu}`);
+
+  // Tri croissant sur la colonne : le salarie venu aujourd'hui passe devant un salarie sans evenement (les valeurs
+  // vides restent en fin de tri, quelle que soit la page).
+  const matricule2 = `E2E-ACT2-${PASSAGE}`;
+  await apiPost(page.request, "/users", {
+    matricule: matricule2, nom: `SansEvenement${PASSAGE}`, prenom: "Sylvie",
+    email: `sylvie.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif",
+  });
+  await colonne.getByRole("button", { name: "Dernière activité Kikan" }).click();
+  await expect(colonne).toHaveAttribute("aria-sort", "ascending");
+  await expect(page).toHaveURL(/tri=derniere_activite/);
+  await expect(page.getByRole("row").filter({ hasText: matricule2 })).toContainText("Pas encore");
+  const rang = (mat) => page.getByRole("row").filter({ hasText: mat }).evaluate((el) => el.rowIndex);
+  expect(await rang(matricule2), "sans evenement apres le salarie actif du jour").toBeGreaterThan(await rang(matricule));
+
+  // Les RH voient la meme colonne (champ renvoye par GET /users au role rh, lot D1).
+  const rh = { username: `rh.activite.${PASSAGE.toLowerCase()}`, password: `Rh-${randomBytes(12).toString("hex")}-Aa1` };
+  await apiPost(page.request, "/auth/accounts", { ...rh, role: "rh", portee_globale: true, nom_affiche: "RH essai activite" });
+  const { baseURL } = test.info().project.use;
+  const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+  try {
+    const vue = await contexte.newPage();
+    await seConnecter(vue, rh);
+    await vue.goto("/utilisateurs");
+    await expect(vue.getByRole("columnheader", { name: "Dernière activité Kikan" })).toHaveCount(1);
+    await expect(vue.getByRole("row").filter({ hasText: matricule }).locator(".k-relatif")).toHaveText("aujourd'hui");
+  } finally {
+    await contexte.close();
+  }
 });
 
 test("Utilisateurs : ajouter un salarie dans la feuille, puis le retrouver sans que la recherche parte dans une adresse", async ({ page }) => {
@@ -126,9 +257,11 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, 
     await vue.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(MATRICULE);
     const ligne = vue.getByRole("row").filter({ hasText: NOM });
     await expect(ligne).toHaveCount(1);  // liste chargee : les absences ci-dessous sont significatives
-    for (const titre of ["Service", "Poste", "Arrivée"]) {
+    for (const titre of ["Service", "Poste", "Arrivée", "Dernière activité Kikan"]) {
       await expect(vue.getByRole("columnheader", { name: titre })).toHaveCount(0);  // colonne retiree, pas remplie de tirets
     }
+    // Nuit, lot D2 : le role lecture ne recoit pas le filtre Service (champ absent de sa liste) ni la colonne d'activite.
+    await expect(vue.getByLabel("Service")).toHaveCount(0);
     await expect(vue.getByRole("columnheader", { name: /Statut/ })).toHaveCount(1);
     await expect(vue.getByRole("button", { name: "Ajouter un salarié…" })).toHaveCount(0);
     await expect(vue.locator("#contenu .k-btn-principal")).toHaveCount(0);

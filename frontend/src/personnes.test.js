@@ -25,8 +25,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, libelleEntite, nomSalarie,
-  salarieVerrouille, tonDeClasse,
+  actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtresSalariesActifs, filtrerListeSalaries,
+  filtrerSalaries, libelleEntite, nomSalarie, relatifDerniereActivite, salarieVerrouille, tonDeClasse, tuilesSalaries,
 } from "./personnes.js";
 import { codesStatut, statut } from "./statuts.js";
 
@@ -174,6 +174,84 @@ test("tri des salariés : le rôle lecture ne trie que sur ce qu'il reçoit", ()
   assert.deepEqual(colonnesTriSalaries(false).map(([c]) => c), ["matricule", "nom_tri", "filiale", "statut"]);
   assert.deepEqual(colonnesTriSalaries(true).map(([c]) => c),
     ["matricule", "nom_tri", "filiale", "service", "poste", "statut", "date_arrivee"]);
+  // Derniere activite (Nuit, lot D1) : colonne et tri proposés seulement si la liste porte le champ.
+  assert.deepEqual(colonnesTriSalaries(true, true).map(([c]) => c),
+    ["matricule", "nom_tri", "filiale", "service", "poste", "statut", "date_arrivee", "derniere_activite"]);
+  assert.equal(colonnesTriSalaries(true).some(([c]) => c === "derniere_activite"), false);
+  assert.equal(colonnesTriSalaries(true, true).find(([c]) => c === "derniere_activite")[1], "Dernière activité Kikan");
+});
+
+// Tuiles de synthese (Nuit, lot D2) : compteur par statut present, denominateur sans les sortis, part en pourcent,
+// phrases d'aide sans date pour le role lecture (le serveur ne lui envoie pas les dates de la fiche).
+test("tuiles de synthese : chiffre, denominateur des présents, part et phrases selon le rôle", () => {
+  const salaries = [
+    { id: 1, statut: "actif" }, { id: 2, statut: "actif" }, { id: 3, statut: "actif" },
+    { id: 4, statut: "prevu", date_arrivee: "2027-01-11" }, { id: 5, statut: "en_depart", date_sortie: "2026-12-20" },
+    { id: 6, statut: "sorti", date_sortie: "2026-11-01" },
+  ];
+  const detaillees = tuilesSalaries(salaries, true);
+  assert.deepEqual(detaillees.map((t) => [t.statut, t.n, t.sur, t.pct]),
+    [["actif", 3, 5, 60], ["prevu", 1, 5, 20], ["en_depart", 1, 5, 20]]);
+  assert.deepEqual(detaillees.map((t) => t.aide),
+    ["présents dans votre périmètre", "prochaine le 11/01/2027", "prochain le 20/12/2026"]);
+  assert.equal(detaillees[2].ton, "accent");
+  // Role lecture : pas de date dans les phrases (le serveur ne les envoie pas).
+  const minimal = tuilesSalaries(salaries, false);
+  assert.deepEqual(minimal.map((t) => t.aide), ["présents dans votre périmètre", "arrivées à venir", "départs en cours"]);
+  // Perimetre vide : trois tuiles a zero, aucune division par zero.
+  assert.deepEqual(tuilesSalaries([], true).map((t) => [t.n, t.sur, t.pct]), [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+  assert.deepEqual(tuilesSalaries([{ id: 1, statut: "sorti" }], true).map((t) => [t.n, t.sur, t.pct]),
+    [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+  // Aucune date d'arrivee connue malgre le role detaille.
+  assert.equal(tuilesSalaries([{ id: 1, statut: "prevu" }], true)[1].aide, "aucune à venir");
+  assert.equal(tuilesSalaries([{ id: 1, statut: "en_depart" }], true)[2].aide, "aucun à venir");
+});
+
+test("filtres de la liste : statut des tuiles, entité, service, sortis inclus (les exclus par défaut)", () => {
+  const salaries = [
+    { id: 1, statut: "actif", entite_id: 10, service: "ZZ Compta" },
+    { id: 2, statut: "prevu", entite_id: 11, service: "ZZ Compta" },
+    { id: 3, statut: "en_depart", entite_id: 10, service: "ZZ Silo" },
+    { id: 4, statut: "sorti", entite_id: 10, service: "ZZ Compta" },
+  ];
+  assert.deepEqual(filtrerListeSalaries(salaries).map((u) => u.id), [1, 2, 3]);  // sortis exclus par defaut
+  assert.deepEqual(filtrerListeSalaries(salaries, { sortis: true }).map((u) => u.id), [1, 2, 3, 4]);
+  assert.deepEqual(filtrerListeSalaries(salaries, { statut: "actif" }).map((u) => u.id), [1]);
+  assert.deepEqual(filtrerListeSalaries(salaries, { entite: "11" }).map((u) => u.id), [2]);
+  assert.deepEqual(filtrerListeSalaries(salaries, { service: "ZZ Silo" }).map((u) => u.id), [3]);
+  assert.deepEqual(filtrerListeSalaries(salaries, { statut: "actif", entite: 10, service: "ZZ Compta" }).map((u) => u.id), [1]);
+  assert.deepEqual(filtrerListeSalaries([], { sortis: true }), []);
+  // Un filtre de statut presente l'emporte sur la case des sortis (aucune tuile « Sortis »).
+  assert.deepEqual(filtrerListeSalaries(salaries, { statut: "actif", sortis: true }).map((u) => u.id), [1]);
+});
+
+test("filtres actifs : puces retirables avec libellés en toutes lettres, la recherche n'en fait pas partie", () => {
+  const entites = [{ id: 10, nom: "ZZ Nord" }, { id: 11, nom: "ZZ Sud" }];
+  assert.deepEqual(filtresSalariesActifs({}, entites), []);
+  assert.deepEqual(filtresSalariesActifs({ statut: "actif", entite: 10, service: "ZZ Compta", sortis: true }, entites), [
+    { cle: "statut", texte: "Statut : Actif" },
+    { cle: "entite", texte: "Entité : ZZ Nord" },
+    { cle: "service", texte: "Service : ZZ Compta" },
+    { cle: "sortis", texte: "Sortis inclus" },
+  ]);
+  // Entite inconnue de la liste : l'identifiant reste lisible plutot qu'une puce vide.
+  assert.deepEqual(filtresSalariesActifs({ entite: "99" }, entites), [{ cle: "entite", texte: "Entité : 99" }]);
+});
+
+// Derniere activite (Nuit, lot D2) : anciennete en relatif sur la date locale du dernier evenement, jamais le contenu.
+test("dernière activité : relatif court, null ou vide = pas encore d'événement", () => {
+  const ref = new Date(2026, 11, 3);  // 3 decembre 2026
+  assert.equal(relatifDerniereActivite(null, ref), "");
+  assert.equal(relatifDerniereActivite(undefined, ref), "");
+  assert.equal(relatifDerniereActivite("", ref), "");
+  assert.equal(relatifDerniereActivite("pas-une-date", ref), "");
+  assert.equal(relatifDerniereActivite("2026-12-03", ref), "aujourd'hui");
+  assert.equal(relatifDerniereActivite("2026-12-02", ref), "hier");
+  assert.equal(relatifDerniereActivite("2026-11-29", ref), "il y a 4 j");
+  assert.equal(relatifDerniereActivite("2026-11-19", ref), "il y a 2 sem.");
+  assert.equal(relatifDerniereActivite("2026-04-03", ref), "il y a 8 mois");
+  // Le jour de demain (fuseau) ne devient pas negatif.
+  assert.equal(relatifDerniereActivite("2026-12-04", ref), "aujourd'hui");
 });
 
 test("fiche de l'inspecteur pour la lecture : ni service, ni poste, ni dates, même si la ligne les portait", () => {

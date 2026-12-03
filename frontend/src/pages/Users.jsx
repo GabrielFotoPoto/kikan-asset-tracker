@@ -36,11 +36,13 @@ import { useDialogueSuppression } from "../components/charte/DialogueSuppression
 import Feuille from "../components/charte/Feuille.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
+import TuileSynthese from "../components/charte/TuileSynthese.jsx";
 import { chargeurDeFiche, formulaireSalarie } from "../ficheSalarie.js";
 import { compter, formaterDate, pluriel } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
-  actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtrerSalaries, nomSalarie, salarieVerrouille,
+  actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie, filtresSalariesActifs, filtrerListeSalaries,
+  filtrerSalaries, nomSalarie, relatifDerniereActivite, salarieVerrouille, tuilesSalaries,
 } from "../personnes.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
@@ -51,8 +53,11 @@ const LOT_PORTAIL_MAX = 200;
 
 const cle = (v) => (v || "").trim().toLowerCase();
 
-// Utilisateurs (salaries) : liste triee, recherche locale (le terme ne part jamais dans une adresse), inspecteur a la
-// demande (panneau de detail), ajout et modification dans une feuille, actions en lot avec apercu (informatique).
+// Utilisateurs (salaries) : tuiles de synthese par statut filtrantes, recherche locale (le terme ne part jamais dans une
+// adresse), filtres (entite, service pour les roles detailles, sortis inclus ; en feuille sur telephone avec pastille
+// du nombre de filtres actifs et puces retirables), colonne Derniere activite Kikan quand le serveur l'envoie, liste
+// triee, inspecteur a la demande (panneau de detail), ajout et modification dans une feuille, actions en lot avec
+// apercu (informatique).
 export default function Users() {
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -61,9 +66,12 @@ export default function Users() {
   const informatique = user.role === "informatique";
   // Le role lecture ne recoit ni service, ni poste, ni dates (GET /users) : ni colonne, ni tri, ni ligne de fiche.
   const detaille = voitServiceEtDates(user.role);
-  // Colonnes triables ; sans tri choisi : les derniers ajoutes d'abord.
-  const colonnesTri = colonnesTriSalaries(detaille);
   const [items, setItems] = useState(null);
+  // Derniere activite (Nuit, lot D1) : la colonne et son tri n'existent que si la liste porte le champ (informatique et
+  // RH) ; le role lecture ne le recoit pas, un element non permis n'existe pas dans la page.
+  const avecActivite = (items || []).some((u) => "derniere_activite" in u);
+  // Colonnes triables ; sans tri choisi : les derniers ajoutes d'abord.
+  const colonnesTri = colonnesTriSalaries(detaille, avecActivite);
   const [entites, setEntites] = useState([]);
   const [services, setServices] = useState([]);
   const [postes, setPostes] = useState([]);           // liste fermee (Parametrage > Postes), desactives compris
@@ -93,6 +101,15 @@ export default function Users() {
   const [saisie, setSaisie] = useState(qArrivee || "");
   useEffect(() => { if (qArrivee !== null) setSaisie(qArrivee); }, [qArrivee]);
 
+  // Filtres de la liste (Nuit, lot D2) : dans l'adresse comme le tri (vue partageable, retour arriere), le terme de
+  // recherche excepte (donnee personnelle). Le service n'est propose qu'aux roles qui le recoivent ; les sortis sont
+  // exclus de la liste tant que la case n'est pas cochee.
+  const filtreStatut = params.get("statut") || "";
+  const filtreEntite = params.get("entite") || "";
+  const filtreService = detaille ? params.get("service") || "" : "";
+  const filtreSortis = params.get("sortis") === "1";
+  const [feuilleFiltres, setFeuilleFiltres] = useState(false);  // sur telephone, les filtres vivent dans une feuille
+
   // La liste entiere du perimetre est chargee une fois ; la recherche se fait ici (meme portee que le serveur).
   const load = () => api.get("/users").then(setItems).catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); });
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
@@ -105,7 +122,24 @@ export default function Users() {
   const lignes = useMemo(() => (items || []).map((u) => ({
     ...u, nom_tri: `${u.nom || ""} ${u.prenom || ""}`.trim(), filiale: entiteNom(u.entite_id), poste: libellePoste(postes, u.code_poste),
   })), [items, entites, postes]);
-  const visibles = useMemo(() => filtrerSalaries(lignes, saisie), [lignes, saisie]);
+  // Recherche locale, puis filtres (statut des tuiles, entite, service, sortis inclus) : tout se joue ici, sur la
+  // liste du perimetre deja autorisee ; aucun terme ne part dans une adresse ni dans les journaux.
+  const visibles = useMemo(() => filtrerListeSalaries(filtrerSalaries(lignes, saisie),
+    { statut: filtreStatut, entite: filtreEntite, service: filtreService, sortis: filtreSortis }),
+    [lignes, saisie, filtreStatut, filtreEntite, filtreService, filtreSortis]);
+  const tuiles = useMemo(() => tuilesSalaries(items || [], detaille), [items, detaille]);
+  const filtresActifs = useMemo(() => filtresSalariesActifs(
+    { statut: filtreStatut, entite: filtreEntite, service: filtreService, sortis: filtreSortis }, entites),
+    [filtreStatut, filtreEntite, filtreService, filtreSortis, entites]);
+  const servicesDispos = useMemo(
+    () => [...new Set((items || []).map((u) => u.service).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")), [items]);
+  const basculerTuile = (statut) => setParam("statut", filtreStatut === statut ? "" : statut);
+  const retirerFiltre = (cle) => setParam(cle, "");
+  const effacerFiltres = () => setParams((prev) => {
+    const p = new URLSearchParams(prev);
+    ["statut", "entite", "service", "sortis", "page"].forEach((k) => p.delete(k));
+    return p;
+  }, { replace: true });
   const triees = useMemo(() => (tri ? trier(visibles, tri, sens) : trier(visibles, "id", "desc")), [visibles, tri, sens]);
   const pag = useMemo(() => paginer(triees, page, taille), [triees, page, taille]);
   const detail = lignes.find((u) => u.id === detailId) || null;
@@ -259,6 +293,14 @@ export default function Users() {
     detaille && { cle: "service", titre: "Service", triable: true, rendu: (u) => u.service || "-" },
     detaille && { cle: "poste", titre: "Poste", triable: true },
     { cle: "statut", titre: "Statut", triable: true, rendu: (u) => <BadgeStatut domaine="salarie" code={u.statut} /> },
+    // Derniere activite Kikan : anciennete en relatif, infobulle = la date du dernier evenement (jamais son contenu) ;
+    // null = le salarie n'a encore aucun evenement conserve. Colonne absente si le champ ne vient pas du serveur.
+    avecActivite && {
+      cle: "derniere_activite", titre: "Dernière activité Kikan", triable: true,
+      rendu: (u) => (u.derniere_activite
+        ? <span className="k-relatif" title={`Dernier événement Kikan le ${formaterDate(u.derniere_activite)}`}>{relatifDerniereActivite(u.derniere_activite)}</span>
+        : <span className="k-relatif k-relatif-vide">Pas encore</span>),
+    },
     detaille && { cle: "date_arrivee", titre: "Arrivée", triable: true, classe: "chiffres", rendu: (u) => formaterDate(u.date_arrivee) },
   ].filter(Boolean);
 
@@ -270,11 +312,59 @@ export default function Users() {
       </div>
       <Feedback err={err} msg={msg} />
 
-      <section className="card" aria-label="Recherche">
+      {/* Trois tuiles de synthese par statut (Nuit, lot D2) : le chiffre sur le denominateur des presents, l'anneau la
+          part ; un clic filtre la liste sur ce statut. Sous 640 px, l'anneau et la phrase partent pour que les trois
+          tuiles tiennent sur trois colonnes. */}
+      <ul className="k-tuiles" aria-label="Synthèse par statut">
+        {tuiles.map((t) => (
+          <li key={t.statut}>
+            <TuileSynthese {...t} appuye={filtreStatut === t.statut} onBascule={() => basculerTuile(t.statut)} />
+          </li>
+        ))}
+      </ul>
+
+      <section className="card" aria-label="Recherche et filtres">
         <div className="k-filtres">
           <Champ libelle="Rechercher un salarié" type="search" value={saisie} onChange={(e) => chercher(e.target.value)}
                  placeholder="Nom, prénom ou matricule" className="k-filtre-large" />
+          {/* Grand ecran : les filtres restent dans la grille. Sur telephone, ils passent dans la feuille ouverte
+              par le bouton Filtres (pastille du nombre de filtres actifs), la recherche reste sur la page. */}
+          <div className="k-filtres-choix">
+            <Champ libelle="Filiale / entité" element="select" value={filtreEntite} onChange={(e) => setParam("entite", e.target.value)}>
+              <option value="">Toutes</option>
+              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+            </Champ>
+            {detaille && (
+              <Champ libelle="Service" element="select" value={filtreService} onChange={(e) => setParam("service", e.target.value)}>
+                <option value="">Tous</option>
+                {servicesDispos.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Champ>
+            )}
+            <label className="k-case k-filtre-case">
+              <input type="checkbox" checked={filtreSortis} onChange={(e) => setParam("sortis", e.target.checked ? "1" : "")} />
+              Inclure les salariés sortis
+            </label>
+          </div>
+          <Bouton className="k-btn-filtres" onClick={() => setFeuilleFiltres(true)}
+                  aria-haspopup="dialog" aria-expanded={feuilleFiltres ? "true" : "false"}>
+            Filtres
+            {filtresActifs.length > 0 && <>
+              <span className="k-pastille-nb" aria-hidden="true">{filtresActifs.length}</span>
+              <span className="visually-hidden">{` : ${compter(filtresActifs.length, "filtre")} actif${pluriel(filtresActifs.length, "")}`}</span>
+            </>}
+          </Bouton>
         </div>
+        {filtresActifs.length > 0 && (
+          <div className="k-rangee k-puces">
+            <span className="muted">Filtres actifs :</span>
+            {filtresActifs.map((f) => (
+              <Bouton key={f.cle} petit aria-label={`Retirer le filtre ${f.texte}`} onClick={() => retirerFiltre(f.cle)}>
+                {f.texte} <span aria-hidden="true">×</span>
+              </Bouton>
+            ))}
+            <Bouton variante="discret" onClick={effacerFiltres}>Tout effacer</Bouton>
+          </div>
+        )}
       </section>
 
       <div className={detail ? "k-avec-panneau" : undefined}>
@@ -284,7 +374,7 @@ export default function Users() {
             {items && (
               <p className="muted" role="status">
                 <strong>{compter(visibles.length, "résultat")}</strong>
-                {saisie.trim() !== "" && ` sur ${compter(items.length, "salarié")}`}
+                {(saisie.trim() !== "" || filtresActifs.length > 0) && ` sur ${compter(items.length, "salarié")}`}
               </p>
             )}
           </div>
@@ -305,8 +395,13 @@ export default function Users() {
           {items === null ? <Loading label="Chargement des salariés" />
             : items.length === 0 ? <Empty title="Aucun salarié enregistré" hint={writable ? "Ajoutez un salarié ou importez un fichier." : "Les salariés sont saisis par les RH ou l'informatique."} />
             : visibles.length === 0 ? (
-              <Empty title="Aucun salarié ne correspond" hint="Vérifiez l'orthographe ou effacez la recherche.">
-                <Bouton onClick={() => chercher("")}>Effacer la recherche</Bouton>
+              <Empty title="Aucun salarié ne correspond"
+                    hint={saisie.trim() ? "Vérifiez l'orthographe ou effacez la recherche."
+                      : filtresActifs.length ? "Retirez un filtre ou élargissez la recherche."
+                      : "Tous les salariés de votre périmètre sont sortis."}>
+                {saisie.trim() ? <Bouton onClick={() => chercher("")}>Effacer la recherche</Bouton>
+                  : filtresActifs.length ? <Bouton onClick={effacerFiltres}>Effacer les filtres</Bouton>
+                  : <Bouton onClick={() => setParam("sortis", "1")}>Inclure les salariés sortis</Bouton>}
               </Empty>
             ) : (
               <>
@@ -359,6 +454,30 @@ export default function Users() {
       <Feuille ouverte={!!portailRes} onFermer={() => setPortailRes(null)} echapFerme={false}
                titre={`Comptes portail créés (${portailRes?.crees.length ?? 0})`}>
         {portailRes && <ComptesPortailCrees resultat={portailRes} onFermer={() => setPortailRes(null)} />}
+      </Feuille>
+
+      {/* Sur telephone (bouton Filtres sous 760 px), les filtres vivent dans cette feuille ; les memes reglages que la
+          grille visible sur grand ecran, pas de bouton d'ajout ni d'action hors de portee. */}
+      <Feuille ouverte={feuilleFiltres} onFermer={() => setFeuilleFiltres(false)} titre="Filtrer les salariés">
+        {feuilleFiltres && (
+          <div className="k-formulaire">
+            <Champ libelle="Filiale / entité" element="select" value={filtreEntite} onChange={(e) => setParam("entite", e.target.value)}>
+              <option value="">Toutes</option>
+              {entites.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+            </Champ>
+            {detaille && (
+              <Champ libelle="Service" element="select" value={filtreService} onChange={(e) => setParam("service", e.target.value)}>
+                <option value="">Tous</option>
+                {servicesDispos.map((s) => <option key={s} value={s}>{s}</option>)}
+              </Champ>
+            )}
+            <label className="k-case">
+              <input type="checkbox" checked={filtreSortis} onChange={(e) => setParam("sortis", e.target.checked ? "1" : "")} />
+              Inclure les salariés sortis
+            </label>
+            <div className="k-rangee fin"><Bouton onClick={() => setFeuilleFiltres(false)}>Fermer</Bouton></div>
+          </div>
+        )}
       </Feuille>
     </div>
   );

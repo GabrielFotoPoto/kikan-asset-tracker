@@ -310,6 +310,15 @@ export const CAPTURES = [
   },
   { nom: "personnes-utilisateurs-sombre", chemin: "/utilisateurs", theme: "dark", hauteur: 1100 },
   { nom: "personnes-utilisateurs-mobile", chemin: "/utilisateurs", largeur: 390, hauteur: 1200 },
+  {
+    // Nuit, lot D2 : les filtres de la liste des salaries dans leur feuille, ouverts depuis le bouton Filtres a 390 px.
+    nom: "personnes-utilisateurs-filtres", chemin: "/utilisateurs", largeur: 390, hauteur: 900,
+    preparer: async (page) => {
+      await page.getByRole("button", { name: /^Filtres/ }).click();
+      await page.getByRole("dialog", { name: "Filtrer les salariés" }).waitFor();
+      await page.waitForTimeout(400);  // fin de l'animation d'ouverture de la feuille
+    },
+  },
   { nom: "personnes-entites", chemin: "/entites", cadre: "contenu" },
   { nom: "revue-periodique", chemin: "/revues", onglet: "Revues", cadre: "contenu" },
   {
