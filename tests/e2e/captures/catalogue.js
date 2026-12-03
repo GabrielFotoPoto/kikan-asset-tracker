@@ -155,8 +155,14 @@ async function journalConfirme(page) {
 }
 
 async function journalRecus(page) {
-  // Recus des demandes d'assistant (lot E3) : une validation et un refus signale donnent des recus lisibles a capturer.
-  await journalConfirme(page);
+  // Recus des demandes d'assistant (lot E3) : une demande validee et une demande encore en attente donnent des recus lisibles.
+  // Prenoms propres a cette capture : le jeu de demonstration refuse les homonymes.
+  const validee = await demandeAssistant(page, "Ulysse");
+  const r = await page.request.post(`/api/confirmations/${validee.id}/valider`, {
+    headers: { "X-Kikan-Request": "1" }, data: { empreinte: validee.empreinte },
+  });
+  if (r.status() !== 200) throw new Error(`validation du recu : ${r.status()}`);
+  await demandeAssistant(page, "Zelie");
   return "/journal";
 }
 
