@@ -106,6 +106,7 @@ test("Utilisateurs : inspecteur au clavier, modification dans la feuille, Echap 
   await expect(inspecteur.getByRole("tabpanel")).toContainText("Départ déclaré");  // salarié actif : parcours de départ
   await inspecteur.getByRole("tab", { name: "Tickets" }).click();
   await expect(inspecteur.getByRole("tabpanel")).toContainText("Aucun ticket");
+  await inspecteur.getByRole("tab", { name: "Matériel" }).click();  // re-sélectionner Matériel avant le parcours clavier
   // Clavier : Flèche droite déplace la sélection et le focus sur l'onglet suivant.
   await inspecteur.getByRole("tab", { name: "Matériel" }).focus();
   await page.keyboard.press("ArrowLeft");
