@@ -5,6 +5,17 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.12.0-rc.1] - 2026-12-03
+
+**Pré-version 0.12.0-rc.1 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0` avec la **courbe des tickets créés et résolus** dans les statistiques et le **paramétrage rangé en quatre thèmes** (onglets, enregistrement carte par carte). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.
+
+### À savoir avant la mise à jour
+- **Depuis la `0.11.0`** : aucune migration de base (elles restent jusqu'à `0040`), aucune variable d'environnement nouvelle, aucune route ni aucun droit modifié ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.12.0-rc.1` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre `KIKAN_VERSION=0.11.0` et `docker compose up -d` (aucune migration à défaire).
+- Les images `latest` ne bougent pas : elles restent sur la `0.11.0`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
+
 ### Amélioré
 - **Paramétrage rangé en quatre thèmes, première partie (refonte Nuit, lot E1, PR 1)** :
   - l'écran *Paramétrage* est découpé en **un fichier par thème** (`frontend/src/pages/parametres/ThemeReferentiels.jsx`, `ThemeSupport.jsx`, `ThemeConnexion.jsx`, `ThemeJetons.jsx`) et **une carte réutilisable** (`frontend/src/components/parametres/CarteParametre.jsx`), sans aucun changement de rendu : les 14 sections, leurs réglages, leurs textes, l'adresse `?onglet=` et la liste des sections restent identiques ;
