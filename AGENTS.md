@@ -16,9 +16,15 @@ Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les 
 
 ## Git et demandes de fusion (PR)
 - Une branche et une PR par sujet (`feat(...)`, `fix(...)`, `test(...)`, `docs(...)`, `chore(...)`), fusion en squash sur `main` protegee, pas de milestone sur les PR.
-- Auteur des commits : `Gabriel Chollet <9866280+GabrielFotoPoto@users.noreply.github.com>`.
+- Auteur des commits : voir la section *Identite Git des bots* ci-dessous.
 - PR empilees (`delete_branch_on_merge=false`) : recibler la PR enfant (`gh pr edit N --base main`) AVANT de fusionner la parente avec `--delete-branch`, sinon GitHub ferme la PR enfant.
 - Niveaux de risque T0 / T1 / T2, briefs et roles : voir [docs/METHODE-DEV.md](docs/METHODE-DEV.md).
+
+## Identite Git des bots
+- Tout commit d'un bot utilise l'identite noreply GitHub `Gabriel Chollet <9866280+GabrielFotoPoto@users.noreply.github.com>`, configuree en **local** dans chaque clone avant le premier commit (`git config --local user.name "Gabriel Chollet"` et `git config --local user.email "9866280+GabrielFotoPoto@users.noreply.github.com"`).
+- Jamais en `--global`, jamais l'adresse privee de l'utilisateur (sinon GitHub refuse le push avec `GH007` et l'adresse fuiterait dans l'historique).
+- Avant de commiter, verifier `git config user.email` : si la commande renvoie une autre valeur, s'arreter immediatement et le signaler.
+- Ne jamais desactiver la protection de l'adresse e-mail cote GitHub.
 
 ## Securite et RGPD (details : [SECURITY.md](SECURITY.md), [docs/RGPD.md](docs/RGPD.md))
 - Ordre des verrous (8 rangs, feuille `audit_chaine` rang 8) : source unique [backend/app/ordre_verrous.py](backend/app/ordre_verrous.py) et `SECURITY.md` (*Ordre des verrous*). Ne jamais inverser un ordre existant ; transactions courtes ; aucun appel externe sous verrou.
