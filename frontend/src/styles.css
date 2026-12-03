@@ -767,6 +767,11 @@ a.k-chiffre:hover { transform: translateY(-2px); box-shadow: var(--ombre-2); }
 /* ---- Colonne Derniere activite : relatif court, "Pas encore" en retrait ---- */
 .k-relatif { white-space: nowrap; }
 .k-relatif-vide { color: var(--muted); }
+/* En-tete de la colonne Derniere activite : il peut passer sur deux lignes et sa largeur est conseillee, pour ne pas
+   imposer sa largeur a toute la table (une colonne de plus dans Utilisateurs) au detriment des noms. Les autres
+   en-tetes restent insécables. */
+.k-tableau th.k-col-activite, .k-tableau th.k-col-activite .th-tri { white-space: normal; }
+.k-tableau th.k-col-activite { width: 112px; }
 
 /* ---- Filtres de la liste des salaries : pastille du nombre de filtres actifs, feuille sur petit ecran ---- */
 .k-pastille-nb { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: var(--r-pilule);

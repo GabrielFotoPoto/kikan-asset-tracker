@@ -55,9 +55,15 @@ test("Utilisateurs : titre d'onglet, un seul h1 et un seul bouton principal", as
 });
 
 // Nuit, lot D2 : trois tuiles de synthese par statut, chiffre sur le denominateur des presents, anneau de ratio ; un
-// clic filtre la liste sur ce statut (filtre en puce retirable, dans l'adresse comme le tri).
+// clic filtre la liste sur ce statut (filtre en puce retirable, dans l'adresse comme le tri). Salarie dedict au test :
+// jamais le nom du parcours d'ajout ci-dessous, sinon sa fenetre d'homonyme s'ouvre et bloque le test.
+const NOM_TUILE = `Tuile${PASSAGE}`;
+
 test("Utilisateurs : trois tuiles filtrent par statut, avec dénominateur et anneau de ratio", async ({ page }) => {
-  await assurerSalarie(page.request);
+  const matricule = `E2E-TUI-${PASSAGE}`;
+  await apiPost(page.request, "/users", {
+    matricule, nom: NOM_TUILE, prenom: "Theo", email: `theo.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif",
+  });
   await page.goto("/utilisateurs");
   const synthese = page.getByRole("list", { name: "Synthèse par statut" });
   await expect(synthese).toBeVisible();
@@ -72,14 +78,14 @@ test("Utilisateurs : trois tuiles filtrent par statut, avec dénominateur et ann
   await expect(actifs.locator(".k-tuile-sur")).toContainText(/ sur \d+/);
   await expect(actifs.locator(".k-tuile-sur")).toContainText(/\/\s*\d+/);
   await expect(actifs.locator("svg.k-anneau")).toBeVisible();
-  await expect(actifs.locator(".k-anneau-pct")).toHaveText(/\d+ %/);
+  await expect(actifs.locator(".k-anneau-pct")).toHaveText(/\d+%/);
 
   // La tuile filtre la liste sur son statut et se signale appuyee ; le filtre part en puce retirable et dans l'adresse.
   await actifs.click();
   await expect(actifs).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/statut=actif/);
   await expect(page.getByRole("button", { name: "Retirer le filtre Statut : Actif" })).toBeVisible();
-  const ligne = page.getByRole("row").filter({ hasText: NOM });
+  const ligne = page.getByRole("row").filter({ hasText: NOM_TUILE });
   await expect(ligne).toBeVisible();  // salarie actif du passage
   await page.getByRole("button", { name: "Retirer le filtre Statut : Actif" }).click();
   await expect(actifs).toHaveAttribute("aria-pressed", "false");
@@ -90,7 +96,6 @@ test("Utilisateurs : trois tuiles filtrent par statut, avec dénominateur et ann
 // Nuit, lot D2 : sous 640 px les tuiles perdent l'anneau (trois colonnes), et les filtres passent dans une feuille
 // ouverte par le bouton Filtres, avec la pastille du nombre de filtres actifs et les puces retirables.
 test("Utilisateurs : à 390 px, tuiles sans anneau et filtres dans une feuille, pastille et puces retirables", async ({ page }) => {
-  await assurerSalarie(page.request);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/utilisateurs");
   const synthese = page.getByRole("list", { name: "Synthèse par statut" });
@@ -112,7 +117,8 @@ test("Utilisateurs : à 390 px, tuiles sans anneau et filtres dans une feuille, 
   await expect(boutonFiltres).toHaveAttribute("aria-expanded", "true");
   await expect(feuille.getByLabel("Filiale / entité")).toBeVisible();
   await expect(feuille.getByLabel("Service")).toBeVisible();  // informatique : role detaille
-  await feuille.getByLabel("Inclure les salariés sortis").check();
+  await feuille.getByLabel("Inclure les salariés sortis").click();  // coche la case : le filtre part dans l'adresse
+  await expect(page).toHaveURL(/sortis=1/);
   await page.keyboard.press("Escape");
   await expect(feuille).toBeHidden();
   await expect(boutonFiltres).toBeFocused();
@@ -161,6 +167,8 @@ test("Utilisateurs : colonne Dernière activité Kikan, « Pas encore » puis é
     matricule: matricule2, nom: `SansEvenement${PASSAGE}`, prenom: "Sylvie",
     email: `sylvie.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif",
   });
+  // Taille de page 50 : le tri croissant place les salaries sans evenement en fin de liste, au-dela d'une page de 20.
+  await page.goto(`/utilisateurs?taille=50`);
   await colonne.getByRole("button", { name: "Dernière activité Kikan" }).click();
   await expect(colonne).toHaveAttribute("aria-sort", "ascending");
   await expect(page).toHaveURL(/tri=derniere_activite/);
@@ -176,6 +184,7 @@ test("Utilisateurs : colonne Dernière activité Kikan, « Pas encore » puis é
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, rh);
+    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();  // session ouverte avant de naviguer
     await vue.goto("/utilisateurs");
     await expect(vue.getByRole("columnheader", { name: "Dernière activité Kikan" })).toHaveCount(1);
     await expect(vue.getByRole("row").filter({ hasText: matricule }).locator(".k-relatif")).toHaveText("aujourd'hui");

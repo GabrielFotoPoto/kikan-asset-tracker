@@ -296,7 +296,7 @@ export default function Users() {
     // Derniere activite Kikan : anciennete en relatif, infobulle = la date du dernier evenement (jamais son contenu) ;
     // null = le salarie n'a encore aucun evenement conserve. Colonne absente si le champ ne vient pas du serveur.
     avecActivite && {
-      cle: "derniere_activite", titre: "Dernière activité Kikan", triable: true,
+      cle: "derniere_activite", titre: "Dernière activité Kikan", triable: true, classe: "k-col-activite",
       rendu: (u) => (u.derniere_activite
         ? <span className="k-relatif" title={`Dernier événement Kikan le ${formaterDate(u.derniere_activite)}`}>{relatifDerniereActivite(u.derniere_activite)}</span>
         : <span className="k-relatif k-relatif-vide">Pas encore</span>),
