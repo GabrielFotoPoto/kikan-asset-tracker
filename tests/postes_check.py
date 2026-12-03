@@ -557,8 +557,9 @@ show("contrat /v1 : acceptation et refus de demande declares dans CONFIRMABLES (
      and "/v1/parametres/postes/demandes/{demande_id}/refuser" in chemins_v1,
      sorted(c for c in chemins_v1 if "postes" in c))
 PROFIL_RH = jeton("ZZPO profil RH", ["postes_demande", "referentiels_lecture"])
-PROFIL_DSI = jeton("ZZPO profil DSI", list(DROITS))
-show("jetons de profil crees (RH : 2 droits ; DSI : tous les droits)", bool(PROFIL_RH and PROFIL_DSI))
+PROFIL_DSI = jeton("ZZPO profil DSI", sorted(set(DROITS) - _cr.DROITS_RESERVES_ASSISTANT))
+show("jetons de profil crees (RH : 2 droits ; DSI : tous les droits outil)", bool(PROFIL_RH and PROFIL_DSI))
+show("creation jeton outil avec postes_validation refusee (422)", jeton("ZZPO outil postes_validation", ["postes_validation"]) is None)
 s, r = j("GET", "/v1/me", token=PROFIL_RH)
 show("profil RH : exactement postes_demande et referentiels_lecture", s == 200 and sorted(r.get("droits", [])) == ["postes_demande", "referentiels_lecture"], r)
 s, r = j("GET", "/v1/referentiels/postes", token=PROFIL_RH)
