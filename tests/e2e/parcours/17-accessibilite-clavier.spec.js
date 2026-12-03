@@ -15,7 +15,7 @@ import { expect, test } from "@playwright/test";
 
 test("lien d'evitement : premier arret Tab, visible au focus, deplace le focus sur le contenu principal", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
 
   await page.keyboard.press("Tab");
   const evitement = page.getByRole("link", { name: "Aller au contenu" });
@@ -32,7 +32,7 @@ test("lien d'evitement : premier arret Tab, visible au focus, deplace le focus s
 
 test("titres de page distincts et reperes <main> sur les ecrans connectes et autonomes", async ({ page, browser }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle("Tableau de bord - Kikan");
+  await expect(page).toHaveTitle("Aujourd'hui - Kikan");
   await expect(page.locator("[style]")).toHaveCount(0);
 
   await page.goto("/materiel");
@@ -96,7 +96,7 @@ test("titres de page distincts et reperes <main> sur les ecrans connectes et aut
 test("menu mobile : ouverture, fermeture par Echap et retour du focus au bouton Menu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
 
   const boutonMenu = page.getByRole("button", { name: "Menu" });
   await expect(boutonMenu).toBeVisible();
@@ -111,6 +111,36 @@ test("menu mobile : ouverture, fermeture par Echap et retour du focus au bouton 
   await page.keyboard.press("Escape");
   await expect(boutonMenu).toHaveAttribute("aria-expanded", "false");
   await expect(boutonMenu).toBeFocused();
+});
+
+test("accueil : champ central au clavier (combobox, fleches, Echap, Entree a vide vers la palette)", async ({ page }) => {
+  await page.goto("/");
+  const champ = page.getByRole("combobox", { name: /Que voulez-vous faire/ });
+  await expect(champ).toBeVisible();
+  await expect(champ).toHaveAttribute("aria-expanded", "false");
+  await expect(champ).toHaveAttribute("aria-controls", "accueil-pal-liste");
+
+  await champ.focus();
+  await champ.press("Enter");
+  await expect(page.locator("dialog.palette")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog.palette")).toHaveCount(0);
+
+  await champ.focus();
+  await champ.fill("a");
+  const liste = page.getByRole("listbox", { name: "Résultats de la recherche" });
+  await expect(champ).toHaveAttribute("aria-expanded", "true");
+  await expect(liste.getByRole("option").first()).toBeVisible();
+  await expect(champ).toHaveAttribute("aria-activedescendant", "accueil-pal-opt-0");
+
+  await champ.press("ArrowDown");
+  if (await liste.getByRole("option").count() > 1) {
+    await expect(champ).toHaveAttribute("aria-activedescendant", "accueil-pal-opt-1");
+  }
+  await champ.press("Escape");
+  await expect(champ).toHaveAttribute("aria-expanded", "false");
+  await expect(champ).toBeFocused();
+  await expect(page.locator("[style]")).toHaveCount(0);
 });
 
 test("modale DemandePoste imbriquee : Echap ferme uniquement la sous-modale et rend le focus au declencheur", async ({ page }) => {

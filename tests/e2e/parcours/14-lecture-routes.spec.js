@@ -60,7 +60,7 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, lecteur);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
 
     for (const chemin of ["/tickets", "/tickets/1", "/renouvellements", "/renouveler", "/rgpd", "/stockage", "/journal"]) {
       await vue.goto(chemin);

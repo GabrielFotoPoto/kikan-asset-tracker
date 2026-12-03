@@ -25,7 +25,7 @@ test("compte RH : Parametrage et jetons refuses par l'interface et par l'API", a
   try {
     const vue = await contexte.newPage();
     await seConnecter(vue, rh);
-    await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+    await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
     await expect(vue.getByRole("link", { name: "Paramétrage" })).toHaveCount(0);
 
     for (const chemin of ["/parametres", "/stockage", "/journal", "/adresse-inconnue"]) {

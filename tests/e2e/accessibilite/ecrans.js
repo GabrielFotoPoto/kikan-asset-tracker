@@ -20,9 +20,9 @@
 import { departEnCours, remiseNonSignee, ticketIncident } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import {
-  ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerCarteConfirmation, simulerDemandePoste,
-  simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification, simulerOubliMotDePasse,
-  simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
+  ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
+  simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification,
+  simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -227,6 +227,11 @@ async function filtrerUtilisateursVide(page) {
   await page.locator(".state-empty.k-vide").waitFor();
 }
 
+async function champCentralOuvert(page) {
+  await page.getByRole("combobox", { name: /Que voulez-vous faire/ }).fill("ma");
+  await page.getByRole("listbox", { name: "Résultats de la recherche" }).getByRole("option").first().waitFor();
+}
+
 // Ligatures developpees avant le retrait des accents (comme backend/app/accents.py) : un nom de fichier reste lisible.
 const LIGATURES = { "\u0153": "oe", "\u0152": "OE", "\u00e6": "ae", "\u00c6": "AE", "\u00df": "ss", "\u1e9e": "SS", "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i", "\u00fe": "th", "\u00de": "TH" };
 
@@ -238,6 +243,12 @@ export const ECRANS = [
   { nom: "404", chemin: "/adresse-inconnue" },
   { nom: "connexion", chemin: "/", sansSession: true },
   { nom: "tableau-de-bord", chemin: "/" },
+  { nom: "accueil-informatique-tout-a-jour", chemin: "/", simuler: simulerAccueilRole("informatique", { toutAJour: true }) },
+  { nom: "accueil-rh", chemin: "/", simuler: simulerAccueilRole("rh") },
+  { nom: "accueil-rh-tout-a-jour", chemin: "/", simuler: simulerAccueilRole("rh", { toutAJour: true }) },
+  { nom: "accueil-lecture", chemin: "/", simuler: simulerAccueilRole("lecture") },
+  { nom: "accueil-lecture-tout-a-jour", chemin: "/", simuler: simulerAccueilRole("lecture", { toutAJour: true }) },
+  { nom: "accueil-champ-central", chemin: "/", preparer: champCentralOuvert },
   { nom: "entites", chemin: "/entites" },
   { nom: "utilisateurs", chemin: "/utilisateurs" },
   { nom: "utilisateurs-compact", chemin: "/utilisateurs", preparer: densiteCompacte },

@@ -202,7 +202,7 @@ test("Droits : les rôles rh et lecture n'ont ni la page Tickets ni sa fiche", a
     try {
       const vue = await contexte.newPage();
       await seConnecter(vue, compte);
-      await expect(vue.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+      await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
       await expect(vue.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Tickets" })).toHaveCount(0);
       for (const chemin of ["/tickets", `/tickets/${t.id}`]) {
         await vue.goto(chemin);

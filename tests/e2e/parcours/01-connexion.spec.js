@@ -30,7 +30,7 @@ test("un mauvais mot de passe est refuse sans ouvrir de session, avec un message
   await expect(page.getByText(/session expirée/i)).toHaveCount(0);
   await expect(page.getByLabel("Mot de passe")).toBeFocused();
   await expect(page.getByLabel("Mot de passe")).toHaveValue("");
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toHaveCount(0);
   await expect(page).toHaveTitle("Connexion - Kikan");
   const me = await page.request.get("/api/auth/me");
   expect(me.status()).toBe(401);
@@ -43,7 +43,7 @@ test("un compte inconnu recoit exactement le meme message (pas d'enumeration)", 
 
 test("connexion puis deconnexion : la session est fermee cote serveur", async ({ page }) => {
   await seConnecter(page, identifiantsAdmin());
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(200);
 
   const reponseLogout = page.waitForResponse((r) =>
@@ -57,7 +57,7 @@ test("connexion puis deconnexion : la session est fermee cote serveur", async ({
 
 test("deconnexion : l'ecran de connexion n'apparait qu'apres la fermeture de session cote serveur", async ({ page }) => {
   await seConnecter(page, identifiantsAdmin());
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
   const cookiesAvant = await page.context().cookies();
   const cookieSession = cookiesAvant.find((c) => c.name === "kikan_session");
   expect(cookieSession?.value).toBeTruthy();

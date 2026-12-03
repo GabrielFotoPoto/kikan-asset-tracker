@@ -689,12 +689,43 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-badge.attention { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 .k-badge.danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line); }
 
-/* ---- Accueil : en-tete a halo radial (limite a l'en-tete, jamais sur les surfaces de lecture) et cartes d'attention ---- */
-.k-entete-accueil { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-2) var(--sp-4);
+/* ---- Accueil : en-tete a halo radial (limite a l'en-tete, jamais sur les surfaces de lecture), champ central, puces et cartes d'attention ---- */
+.k-entete-accueil { display: flex; flex-direction: column; gap: var(--sp-2);
   margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-6)) var(--sp-4); padding: var(--sp-5) var(--sp-6) var(--sp-4); background: var(--halo); }
+.k-entete-accueil-ligne { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--sp-2) var(--sp-4); }
 .k-entete-accueil h1 { margin: 0; }
 .k-date-accueil { color: var(--muted); font-size: var(--fs-2); }
-.k-attention { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-4); padding: 0; list-style: none; }
+.k-resume-accueil { margin: 0; color: var(--ink-2); font-size: var(--fs-3); max-width: 66ch; }
+.k-hero { position: relative; margin: 0 0 var(--sp-4); }
+.k-hero-champ { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; padding: 0 var(--sp-4);
+  background: var(--input-bg); border: 1px solid var(--field); border-radius: var(--r-pilule); box-shadow: var(--ombre-1); color: var(--muted);
+  transition: border-color var(--duree-courte) var(--courbe), box-shadow var(--duree-courte) var(--courbe); }
+.k-hero-champ:focus-within { border-color: var(--focus); outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: var(--ombre-2); }
+.k-hero-champ svg { flex: none; color: var(--muted); }
+.k-hero-champ input { flex: 1; min-width: 0; min-height: 52px; border: 0; outline: none; padding: 0; font: inherit; font-size: var(--fs-3);
+  background: transparent; color: var(--ink); }
+.k-hero-champ input:focus-visible { outline: none; }
+.k-hero-champ input::placeholder { color: var(--muted); opacity: 1; }
+.k-hero-pop { position: absolute; left: 0; right: 0; top: calc(100% + var(--sp-2)); z-index: 30; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--r-2); box-shadow: var(--ombre-3); overflow: hidden; }
+.k-hero-pop[hidden] { display: none; }
+.k-hero-pop .palette-liste { max-height: 340px; overscroll-behavior: contain; }
+.k-puces { display: flex; flex-wrap: wrap; gap: var(--sp-2); list-style: none; padding: 0; margin: calc(-1 * var(--sp-1)) 0 var(--sp-5); }
+.k-puce { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-3);
+  border: 1px solid var(--line); border-radius: var(--r-pilule); background: var(--card); color: var(--ink); font-size: var(--fs-2); font-weight: 500;
+  text-decoration: none; box-shadow: var(--ombre-1);
+  transition: border-color var(--duree-courte) var(--courbe), background-color var(--duree-courte) var(--courbe), color var(--duree-courte) var(--courbe); }
+.k-puce:hover { border-color: var(--brand); background: var(--soft); color: var(--soft-ink); text-decoration: none; }
+.k-puce svg { flex: none; color: var(--brand); }
+.k-puce:hover svg { color: var(--soft-ink); }
+.k-section-accueil { font-size: var(--fs-4); margin: 0 0 var(--sp-3); }
+.k-etat-ok { display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-5) var(--sp-6); margin-bottom: var(--sp-5);
+  background: var(--ok-bg); border-color: var(--ok-line); }
+.k-etat-ok-illu { flex: none; width: 72px; height: 72px; }
+.k-etat-ok-corps { min-width: 0; }
+.k-etat-ok-titre { margin: 0 0 var(--sp-1); font-size: var(--fs-4); color: var(--ok-ink); }
+.k-etat-ok-phrase { margin: 0; font-size: var(--fs-2); color: var(--ink-2); max-width: 60ch; }
+.k-attention { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-5); padding: 0; list-style: none; }
 .k-carte-attention { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; padding: var(--sp-4) var(--sp-5);
   background: var(--card); color: var(--ink); border: 1px solid var(--bord-carte); border-radius: var(--r-2); box-shadow: var(--ombre-1); }
 .k-attention-n { order: -1; font-family: var(--affiche); font-size: var(--fs-5); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
@@ -709,6 +740,14 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-carte-attention.danger .k-attention-n, .k-carte-attention.danger .k-attention-l { color: var(--danger); }
 .k-carte-attention.ok { background: var(--ok-bg); border-color: var(--ok-line); }
 .k-carte-attention.ok .k-attention-n, .k-carte-attention.ok .k-attention-l { color: var(--ok-ink); }
+@media (max-width: 640px) {
+  .k-hero-champ .k-touche { display: none; }
+  .k-etat-ok { flex-direction: column; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); }
+  .k-etat-ok-illu { width: 56px; height: 56px; }
+}
+@media (forced-colors: active) {
+  .k-puce { border: 1px solid ButtonText; }
+}
 
 /* ---- Carte de chiffre clé et anneau SVG de ratio (sans style inline : classes .k-arc-0..100) ---- */
 .k-chiffres { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-5); padding: 0; list-style: none; }
@@ -793,8 +832,8 @@ dialog.palette::backdrop { background: var(--voile); }
   font-size: var(--fs-1); color: var(--muted); }
 .palette-portee { margin-left: auto; }
 @media (pointer: coarse) {
-  .k-recherche .k-touche { display: none; } /* pas de clavier physique supposé : la touche n'est pas affichée */
-  .k-segmente button, .palette-option, .k-btn { min-height: 44px; }
+  .k-recherche .k-touche, .k-hero-champ .k-touche { display: none; } /* pas de clavier physique supposé : la touche n'est pas affichée */
+  .k-segmente button, .palette-option, .k-btn, .k-puce { min-height: 44px; }
   .k-btn-discret { min-height: 44px; }
 }
 
