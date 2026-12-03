@@ -91,6 +91,22 @@ test("Utilisateurs : inspecteur au clavier, modification dans la feuille, Echap 
   await expect(inspecteur).toContainText(EMAIL);  // informatique : fiche complete
   await expect(ligne).toHaveAttribute("aria-current", "true");
 
+  // Fiche 360° (lot D3) : onglets bornés au rôle ; Résumé et Matériel pour l'instant, Accès/Parcours/Tickets en PR 2.
+  const onglets = inspecteur.getByRole("tablist", { name: "Sections de la fiche" });
+  await expect(onglets.getByRole("tab", { name: "Résumé" })).toHaveAttribute("aria-selected", "true");
+  await expect(onglets.getByRole("tab", { name: "Matériel" })).toHaveAttribute("aria-selected", "false");
+  for (const absent of ["Accès", "Parcours", "Tickets"]) await expect(onglets.getByRole("tab", { name: absent })).toHaveCount(0);
+  // Onglet Matériel : chargé à la demande, état vide pour ce salarié fictif.
+  await inspecteur.getByRole("tab", { name: "Matériel" }).click();
+  await expect(inspecteur.getByRole("tabpanel")).toContainText("Aucun matériel remis");
+  // Clavier : Flèche droite déplace la sélection et le focus sur l'onglet suivant.
+  await inspecteur.getByRole("tab", { name: "Matériel" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(onglets.getByRole("tab", { name: "Résumé" })).toBeFocused();
+  await expect(onglets.getByRole("tab", { name: "Résumé" })).toHaveAttribute("aria-selected", "true");
+  // Action principale selon l'état (actif, informatique) dans le pied.
+  await expect(inspecteur.getByRole("link", { name: "Remettre du matériel" })).toBeVisible();
+
   const modifier = inspecteur.getByRole("button", { name: "Modifier…" });
   await modifier.click();
   const feuille = page.getByRole("dialog", { name: `Modifier la fiche de ${NOM_COMPLET}` });
@@ -148,6 +164,14 @@ test("Utilisateurs : le role lecture voit la liste sans e-mail, service, poste, 
     for (const libelle of ["Service", "Poste", "Arrivée", "Sortie"]) await expect(inspecteur).not.toContainText(libelle);
     await expect(inspecteur.getByRole("button")).toHaveCount(1);  // seulement « Fermer le panneau »
     await expect(inspecteur.getByRole("link")).toHaveCount(0);
+    // Fiche 360° du rôle lecture : onglets Résumé et Matériel seulement, aucune action, aucune suppression.
+    const onglets = inspecteur.getByRole("tablist", { name: "Sections de la fiche" });
+    await expect(onglets.getByRole("tab", { name: "Résumé" })).toHaveAttribute("aria-selected", "true");
+    await expect(onglets.getByRole("tab", { name: "Matériel" })).toBeVisible();
+    for (const absent of ["Accès", "Parcours", "Tickets"]) await expect(onglets.getByRole("tab", { name: absent })).toHaveCount(0);
+    await expect(inspecteur.getByText("Supprimer")).toHaveCount(0);
+    await inspecteur.getByRole("tab", { name: "Matériel" }).click();
+    await expect(inspecteur.getByRole("tabpanel")).toContainText("Aucun matériel remis");
   } finally {
     await contexte.close();
   }

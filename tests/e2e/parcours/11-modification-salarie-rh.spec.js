@@ -49,8 +49,8 @@ test("compte RH : modifier un salarie conserve l'e-mail et l'acronyme absents de
     await expect(ligne(u2)).toBeVisible();
     const feuille = (u) => vue.getByRole("dialog", { name: `Modifier la fiche de Camille ${u.nom}` });
     const ouvrir = async (u) => {
-      await ligne(u).click();  // inspecteur du salarie, puis sa feuille de modification
-      await vue.getByRole("button", { name: "Modifier…" }).click();
+      await ligne(u).click();  // fiche 360° du salarie, puis son action principale « Modifier la fiche » (rh, actif)
+      await vue.getByRole("button", { name: "Modifier la fiche" }).click();
     };
     // Reponse de GET /users/{id} retenue jusqu'a liberation : la lecture de la fiche reste en cours.
     const retenir = async (u) => {

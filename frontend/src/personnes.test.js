@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  INFO_DERNIERE_ACTIVITE, actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie,
+  INFO_DERNIERE_ACTIVITE, choixStatutSalarie, colonnesTriSalaries,
   filtrerListeSalaries, filtrerSalaries, formaterDerniereActivite, libelleEntite, nomSalarie,
   nombreFiltresActifs, pucesFiltresSalaries, salarieVerrouille, statsStatutsSalaries, tonDeClasse,
 } from "./personnes.js";
@@ -69,53 +69,8 @@ test("statut de la fiche : prévu et actif à la saisie, en départ et sorti fig
   assert.ok(!salarieVerrouille("actif") && !salarieVerrouille("prevu") && !salarieVerrouille(undefined));
 });
 
-test("actions de l'inspecteur : lecture n'a aucune action", () => {
-  const a = actionsSalarie(SALARIES[0], { ecrit: false, informatique: false });
-  assert.ok(Object.values(a).every((v) => v === false));
-});
-
-test("actions de l'inspecteur : RH modifie et ouvre parcours et besoins, sans renouveler, compte portail ni suppression", () => {
-  const a = actionsSalarie(SALARIES[0], { ecrit: true, informatique: false });
-  assert.deepEqual(a, { modifier: true, parcours: true, besoins: true, renouveler: false, comptePortail: false, supprimer: false });
-});
-
-test("actions de l'inspecteur : informatique a tout pour un actif, ni parcours ni renouvellement pour un sorti", () => {
-  assert.ok(Object.values(actionsSalarie(SALARIES[0], { ecrit: true, informatique: true })).every(Boolean));
-  const sorti = actionsSalarie(SALARIES[2], { ecrit: true, informatique: true });
-  assert.equal(sorti.parcours, false);
-  assert.equal(sorti.renouveler, false);
-  assert.equal(sorti.comptePortail, false);
-  assert.equal(sorti.supprimer, true);
-  const prevu = actionsSalarie(SALARIES[1], { ecrit: true, informatique: true });
-  assert.equal(prevu.parcours, true);
-  assert.equal(prevu.comptePortail, false);
-});
-
-test("fiche de l'inspecteur : e-mail, acronyme et date de sortie réservés aux rôles qui modifient les salariés", () => {
-  const u = { id: 7, matricule: "M-7", acronyme: "ABC", email: "a.b@exemple.test", service: "Paie", date_arrivee: "2026-01-05", date_sortie: "2026-12-31" };
-  const lecture = ficheSalarie(u, { ecrit: false, detaille: false, entite: "Filiale fictive", poste: "Comptable" });
-  const libelles = lecture.map(([l]) => l);
-  assert.deepEqual(libelles, ["Matricule", "Filiale / entité"]);
-  assert.ok(!JSON.stringify(lecture).includes("exemple.test"));
-  const rh = ficheSalarie(u, { ecrit: true, detaille: true, entite: "Filiale fictive", poste: "Comptable" }).map(([l]) => l);
-  assert.ok(rh.includes("E-mail") && rh.includes("Acronyme") && rh.includes("Sortie"));
-});
-
-test("fiche de l'inspecteur : identifiants en chasse fixe, dates au format français, tiret si vide", () => {
-  const fiche = ficheSalarie({ id: 8, matricule: "M-8", acronyme: null, email: null, date_arrivee: "2026-03-02" }, { ecrit: true, detaille: true, entite: "", poste: "" });
-  const parLibelle = Object.fromEntries(fiche.map(([l, v, id]) => [l, { v, id }]));
-  assert.deepEqual(parLibelle.Matricule, { v: "M-8", id: true });
-  assert.deepEqual(parLibelle.Acronyme, { v: "-", id: true });
-  assert.equal(parLibelle["E-mail"].id, false);
-  assert.equal(parLibelle["Arrivée"].v, "02/03/2026");
-  assert.equal(parLibelle.Sortie.v, "-");
-  assert.equal(parLibelle["Filiale / entité"].v, "-");
-});
-
-test("fiche de l'inspecteur pour les RH : e-mail et acronyme absents de la liste minimisée non affichés (pas de faux tiret)", () => {
-  const ligneRh = { id: 9, matricule: "M-9", nom: "Fictif", prenom: "Alex", service: "Paie", statut: "actif", date_arrivee: "2026-01-05", date_sortie: null };
-  const libelles = ficheSalarie(ligneRh, { ecrit: true, detaille: true, entite: "Filiale fictive", poste: "" }).map(([l]) => l);
-  assert.deepEqual(libelles, ["Matricule", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
+test("fiche 360° et action principale : testes dans ficheSalarie.test.js (ongletsFiche, actionPrincipaleFiche, lignesResumeFiche)", () => {
+  assert.ok(Array.isArray(SALARIES) && SALARIES.length > 0);
 });
 
 test("pastilles de la revue : ton de la charte d'après la classe calculée, neutre sinon", () => {
@@ -233,16 +188,4 @@ test("filtres de la liste des salariés : sortis exclus par défaut, tuile, enti
   assert.equal(nombreFiltresActifs({ entiteId: "10", service: "Paie", afficherSortis: true, entites, detaille: true, estEtroit: true }), 3);
 });
 
-test("fiche de l'inspecteur pour la lecture : ni service, ni poste, ni dates, même si la ligne les portait", () => {
-  const u = { id: 7, matricule: "ZZ0412", nom: "Durand", prenom: "Camille", service: "ZZ Compta", date_arrivee: "2025-02-03", date_sortie: "2026-12-15" };
-  const fiche = ficheSalarie(u, { ecrit: false, detaille: false, entite: "ZZ Nord", poste: "ZZ Comptable" });
-  assert.deepEqual(fiche, [["Matricule", "ZZ0412", true], ["Filiale / entité", "ZZ Nord", false]]);
-  const texte = JSON.stringify(fiche);
-  for (const fuite of ["ZZ Compta", "ZZ Comptable", "2025", "2026", "Arrivée", "Sortie"]) assert.ok(!texte.includes(fuite), fuite);
-});
 
-test("fiche de l'inspecteur : rh et informatique inchangés (service, poste, arrivée, sortie)", () => {
-  const u = { id: 7, matricule: "ZZ0412", service: "ZZ Compta", date_arrivee: "2025-02-03", date_sortie: "2026-12-15" };
-  const libelles = ficheSalarie(u, { ecrit: true, detaille: true, entite: "ZZ Nord", poste: "ZZ Comptable" }).map(([l]) => l);
-  assert.deepEqual(libelles, ["Matricule", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
-});
