@@ -5,6 +5,15 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Protocole d'audit manuel RGAA 4.1.2 et lecteurs d'écran (lot P3, issue #166, T0 documentation seule)** :
+  - nouveau `docs/AUDIT-RGAA-PROTOCOLE.md` : grille des **106 critères** (13 thèmes, intitulés repris de la page officielle DINUM `accessibilite.numerique.gouv.fr/methode/criteres-et-tests/`, version 4.1.2, consultée le 2026-12-03), chaque couverture automatique citant un fichier vérifié présent dans le dépôt ; échantillon de 24 écrans et 6 parcours (4 rôles, deux thèmes, 1440/390/320 px, états transitoires dont la mention `(imminent)` et les cartes de confirmation) ; scénarios NVDA+Firefox, NVDA+Chrome, VoiceOver iOS (Safari), TalkBack (Chrome Android) ; checklist zoom 200 %, reflow 320 px / 256 px et espacements 1.4.12 avec la feuille de style à injecter ; mode d'emploi sur pile jetable `kike2e` (`bash tests/e2e/run_e2e.sh --accessibilite --garder`, comptes fictifs, `reset_admin`, durée estimée par thème, consignation des preuves) ; séparation explicite bot / humain (décision D1) ;
+  - nouveau `docs/AUDIT-RGAA-RAPPORT-MODELE.md` : rapport **vierge** (aucun résultat), tableau de non-conformités (critère, écran, gravité, preuve, correctif proposé), synthèse par thème, non applicables justifiés, modèle de déclaration d'accessibilité cohérent avec `docs/ACCESSIBILITE.md` ; règle : « partiellement conforme » seulement si l'audit exécuté le justifie ;
+  - nouveau `docs/processus/audit-rgaa-01-protocole.drawio` : processus d'audit en BPMN 2.0, écrit à la main (skill `bpmn-2.0` absent), format des diagrammes existants du dépôt ; **rendu non vérifié dans draw.io**, la liste numérotée du protocole fait foi ;
+  - `docs/ACCESSIBILITE.md` : lien vers le protocole et mention honnête « audit manuel : protocole prêt, non exécuté » ;
+  - **aucun code applicatif, aucun test exécuté par ce lot, aucun résultat d'audit inventé** : tous les statuts de la grille sont `non testé` ; l'application reste déclarée non conforme au RGAA tant que l'audit manuel complet n'a pas eu lieu ;
+  - RGPD du lot P3. Donnée nouvelle : aucune (documentation seule ; les scénarios n'utilisent que le jeu de démonstration fictif `DEMO-*`, `@exemple.test`). Finalité : préparer l'audit d'accessibilité. Destinataires : exécutant de l'audit (utilisateur ou bots) et organismes déployant Kikan. Conservation : sans objet (aucun stockage nouveau). Effacement : sans objet. Le rapport d'audit et ses preuves ne doivent contenir aucune donnée réelle.
+
 ## [0.12.0-rc.1] - 2026-12-03
 
 **Pré-version 0.12.0-rc.1 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0` avec la **courbe des tickets créés et résolus** dans les statistiques et le **paramétrage rangé en quatre thèmes** (onglets, enregistrement carte par carte). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.
