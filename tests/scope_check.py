@@ -308,6 +308,48 @@ show("statistiques RH sans portee : zero", r["actifs_total"] == 0 and r["taux_eq
 s, r = j("GET", "/stats", token=IT)
 show("statistiques informatique : tout", r["actifs_total"] >= 3)
 
+print("== Compteurs accueil (GET /accueil/compteurs) ==")
+# Actifs en retard (A, A1, B, N) + un futur en A, et besoins a traiter (A, A1, B, N) + un besoin annule (non compte)
+from datetime import date, timedelta  # noqa: E402
+_hier = (date.today() - timedelta(days=1)).isoformat()
+_demain = (date.today() + timedelta(days=10)).isoformat()
+j("POST", "/parametres/categories-besoin", {"nom": "ZZSC PC"})
+for _k, _eid in (("A", EA), ("A1", EA1), ("B", EB), ("N", None)):
+    j("POST", "/assets", {"type": "ZZSC type", "marque": "ZZSC", "modele": "MR-" + _k, "numero_serie": "ZZSC-SNR-" + _k,
+                          "identifiant_interne": "ZZSC-IDR-" + _k, "entite_id": _eid, "echeance_renouvellement": _hier})
+j("POST", "/assets", {"type": "ZZSC type", "marque": "ZZSC", "modele": "MA-FUT", "numero_serie": "ZZSC-SN-AFUT",
+                      "identifiant_interne": "ZZSC-ID-AFUT", "entite_id": EA, "echeance_renouvellement": _demain})
+for _k in ("A", "A1", "B", "N"):
+    j("POST", "/besoins", {"user_id": users[_k]["id"], "type": "ZZSC PC"})
+_s_ba, _ba = j("POST", "/besoins", {"user_id": users["A"]["id"], "type": "ZZSC PC"})
+if _s_ba == 201 and isinstance(_ba, dict) and "id" in _ba:
+    j("POST", "/besoins/%d/statut" % _ba["id"], {"statut": "annule"})
+
+s_la, c_la = j("GET", "/accueil/compteurs", token=LA)
+_, st_la = j("GET", "/stats", token=LA)
+show("compteurs lecture A : besoins borne a A + A1 (pas B ni N), retard absent",
+     s_la == 200 and c_la == {"besoins": 2} and "retard" not in c_la and c_la["besoins"] == st_la["besoins_a_traiter"], c_la)
+s_ra, c_ra = j("GET", "/accueil/compteurs", token=RA)
+show("compteurs RH A : besoins et retard absents",
+     s_ra == 200 and c_ra == {} and "besoins" not in c_ra and "retard" not in c_ra, c_ra)
+s_rb, c_rb = j("GET", "/accueil/compteurs", token=RB)
+show("compteurs RH B : besoins et retard absents",
+     s_rb == 200 and c_rb == {} and "besoins" not in c_rb and "retard" not in c_rb, c_rb)
+s_r0, c_r0 = j("GET", "/accueil/compteurs", token=R0)
+show("compteurs RH sans portee : besoins et retard absents",
+     s_r0 == 200 and c_r0 == {} and "besoins" not in c_r0 and "retard" not in c_r0, c_r0)
+s_rg, c_rg = j("GET", "/accueil/compteurs", token=RG)
+show("compteurs RH global : besoins et retard absents",
+     s_rg == 200 and c_rg == {} and "besoins" not in c_rg and "retard" not in c_rg, c_rg)
+s_it, c_it = j("GET", "/accueil/compteurs", token=IT)
+_, st_it = j("GET", "/stats", token=IT)
+_, rn_it = j("GET", "/renouvellements?horizon_mois=0", token=IT)
+show("compteurs informatique : parite exacte avec /stats et /renouvellements",
+     s_it == 200 and c_it["besoins"] == st_it["besoins_a_traiter"]
+     and c_it["retard"] == rn_it["totaux"]["en_retard"]
+     and c_it["besoins"] >= 4 and c_it["retard"] >= 4,
+     (c_it, st_it.get("besoins_a_traiter"), rn_it.get("totaux")))
+
 print("== Pages reservees ==")
 for path in ("/auth/accounts", "/audit", "/rgpd/retention", "/parametres/types", "/parametres/categories-besoin", "/storage/status", "/import/specs", "/auth/sso/admin/etat"):
     for who, tok in (("RH A", RA), ("lecture", LA), ("RH global", RG)):
@@ -342,7 +384,7 @@ from fastapi.routing import iter_route_contexts  # noqa: E402
 from app.main import app  # noqa: E402
 
 DATA = ("/users", "/assets", "/assignments", "/lifecycle", "/user-applications", "/applications", "/entites", "/policies",
-        "/reports", "/stats", "/besoins", "/palette", "/arrivee")
+        "/reports", "/stats", "/besoins", "/palette", "/arrivee", "/accueil")
 # Referentiels globaux (listes de parametrage sans entite ni donnee personnelle), identiques pour toutes les entites :
 # - /assets/catalogue/types et /users/catalogue/services : types de materiel et services des salaries ;
 # - /besoins/categories et /besoins/choix : categories de besoin (et leurs gammes) gerees par l'informatique, sans entite.

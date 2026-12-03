@@ -269,7 +269,10 @@ routes:
     v1: "PUT /v1/parametres/tickets"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (1a)."
 
-  # ---- Lecture transverse (stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
+  # ---- Lecture transverse (accueil.py, stats.py, previsions.py, reports.py, palette.py) : lecture seule ----
+  "GET /accueil/compteurs":
+    v1: "GET /v1/stats"
+    note: "Compteurs légers des badges du menu (besoins à traiter et renouvellements en retard) ; en /v1, besoins_a_traiter vient de GET /v1/stats et totaux.en_retard de GET /v1/renouvellements."
   "GET /stats":
     v1: "GET /v1/stats"
   "GET /stats/tickets":

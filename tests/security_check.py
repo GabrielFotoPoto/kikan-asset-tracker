@@ -113,7 +113,7 @@ rh = login("sec_rh", TEST_PW)
 lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
-for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/stats", "/audit",
+for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil/compteurs", "/stats", "/audit",
           "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/lifecycle/holdings/1"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
@@ -177,6 +177,17 @@ s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)
 show("lecture: POST /lifecycle/restituer -> 403", s == 403, f"HTTP {s}")
+# Compteurs accueil : informatique recoit besoins et retard ; lecture recoit besoins seul ; rh recoit un objet vide.
+for _label, _tok, _cles in (
+    ("informatique", adm, {"besoins", "retard"}),
+    ("lecture", lect, {"besoins"}),
+    ("rh", rh, set()),
+):
+    _s_ac, _b_ac, _ = call("GET", "/accueil/compteurs", token=_tok)
+    _j_ac = json.loads(_b_ac) if _s_ac == 200 else {}
+    show(f"{_label}: GET /accueil/compteurs -> 200 cles {sorted(_cles)}",
+         _s_ac == 200 and set(_j_ac.keys()) == _cles and all(isinstance(v, int) and v >= 0 for v in _j_ac.values()),
+         f"HTTP {_s_ac} {_j_ac}")
 
 print("== 4. Comptes et mots de passe ==")
 s, _, _ = call("POST", "/auth/accounts", {"username": "sec_court", "password": "court", "role": "lecture"}, adm)
@@ -693,6 +704,9 @@ if _v1_raw:
         _v1_aud = json.loads(_b_v1_aud) if _s_v1_aud == 200 else {}
         show("F2 GET /v1/audit?action=% renvoie 0 ligne",
              _s_v1_aud == 200 and _v1_aud.get("total") == 0, f"HTTP {_s_v1_aud}, total={_v1_aud.get('total')}")
+        _s_v1_acc, _, _ = call("GET", "/accueil/compteurs", token=_v1_raw)
+        show("jeton /v1 refuse sur GET /accueil/compteurs (session navigateur uniquement) -> 401",
+             _s_v1_acc == 401, f"HTTP {_s_v1_acc}")
     finally:
         if _v1_id is not None:
             call("POST", f"/integrations/tokens/{_v1_id}/revoquer", token=adm)

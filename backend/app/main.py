@@ -42,6 +42,7 @@ from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .connecteurs_actions_regles import APERCUS_GLPI_V1
 from .lectures_regles import RECHERCHE_V1
 from .routers import (
+    accueil,
     apropos,
     applications,
     assets,
@@ -307,6 +308,7 @@ app.include_router(revues.router)
 app.include_router(revues.router_recherche)
 app.include_router(revue_periode.router)
 app.include_router(user_apps.router)
+app.include_router(accueil.router)
 app.include_router(stats.router)
 app.include_router(palette.router)
 app.include_router(arrivee.router)
