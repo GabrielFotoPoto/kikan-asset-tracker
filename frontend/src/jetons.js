@@ -18,8 +18,9 @@
  */
 
 // Catalogue cote interface des jetons d'API (/v1), parcours en 5 questions, score de preparation et simulation.
-// Le serveur controle seul les droits, le mode, l'hebergement et l'usage ; la parite exacte avec backend/app/apitoken.py
-// et backend/app/confirmation_regles.py est verifiee automatiquement par jetons.test.js et test_jetons_catalogue.py.
+// POST /integrations/tokens accepte d'enregistrer tout droit de DROITS, mais les routes /v1 controlent seules l'usage,
+// le profil (PROFIL_OUTIL) et les roles delegants ; l'interface ne propose que les droits reellement exercables sur /v1
+// (parite verifiee automatiquement par jetons.test.js et backend/tests/test_jetons_catalogue.py).
 
 import { MOTIF_SOURCE_JETON } from "./motifs.js";
 
@@ -47,6 +48,8 @@ const actionMixte = (cle, domaine, rolesAssistant, libelle, court = libelle) => 
   cle, domaine, genre: "action", modeAssistant: "confirmation", outilPermis: true, rolesAssistant, libelle, court,
 });
 
+// Droits non proposes aux jetons outil par l'interface : toutes leurs routes /v1 refusent un jeton outil en 403
+// (garde directe `not auth.assistant` dans api_v1.py ou refus du profil `PROFIL_OUTIL` dans les regles metier).
 const actionAssistant = (cle, domaine, rolesAssistant, libelle, court = libelle) => ({
   cle, domaine, genre: "action", modeAssistant: "confirmation", outilPermis: false, rolesAssistant, libelle, court,
 });
@@ -90,18 +93,20 @@ export const CATALOGUE_DROITS = [
     "Lire les PDF scellés signés (remises, restitutions, échanges) : droit sensible, nom et signature du salarié",
     "Lire les documents signés"),
   lecture("chartes_lecture", "remises", RH_INFO,
-    "Lire les chartes informatiques du périmètre et télécharger leur PDF ou fichier source (lecture tracée)",
+    "Lire les chartes informatiques du périmètre et télécharger leur PDF normalisé (fichier source réservé à un assistant informatique ; lecture tracée)",
     "Lire les chartes"),
   actionAssistant("remises_ecriture", "remises", INFO,
-    "Créer des remises à signer et constater une non-restitution : informatique, avec un jeton assistant seulement",
+    "Créer des remises à signer et constater une non-restitution (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Créer des remises"),
   actionAssistant("chartes_ecriture", "remises", INFO,
-    "Déposer ou archiver une charte informatique : informatique, avec un jeton assistant seulement",
+    "Déposer ou archiver une charte informatique (informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les chartes"),
 
   // 4. Tickets (9)
   lecture("tickets_lecture", "tickets", INFO, "Lire les tickets (droit sensible : textes libres)", "Lire les tickets"),
-  lecture("tickets_interne", "tickets", INFO, "Lire et écrire les notes internes", "Notes internes des tickets"),
+  lecture("tickets_interne", "tickets", INFO,
+    "Lire les notes internes des tickets (et en ajouter pour un jeton outil doté aussi d'Écrire les tickets)",
+    "Lire les notes internes"),
   lecture("pieces_jointes_tickets_lecture", "tickets", INFO,
     "Télécharger les pièces jointes de tickets (informatique, lecture tracée)", "Lire les pièces jointes"),
   lecture("compteurs_tickets_lecture", "tickets", INFO, "Lire les compteurs de tickets (informatique)", "Lire les compteurs de tickets"),
@@ -120,7 +125,7 @@ export const CATALOGUE_DROITS = [
     court: "Écrire les tickets",
   },
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
-    "Qualifier et instruire les dossiers sécurité des tickets (droit sensible : informatique, avec un jeton assistant seulement)",
+    "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Qualifier la sécurité des tickets"),
   actionAssistant("pieces_jointes_tickets_suppression", "tickets", INFO,
     "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement",
@@ -131,7 +136,7 @@ export const CATALOGUE_DROITS = [
     "Lire le catalogue des applications et les accès applicatifs des salariés du périmètre (lecture tracée)",
     "Lire les accès applicatifs"),
   actionAssistant("applications_ecriture", "acces", RH_INFO,
-    "Attribuer, modifier et retirer les accès applicatifs : RH ou informatique, avec un jeton assistant seulement",
+    "Attribuer, modifier et retirer les accès applicatifs (RH ou informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Gérer les accès applicatifs"),
   lecture("revues_lecture", "acces", TOUS_ROLES, "Lire les revues d'accès et leurs lignes (lecture tracée)", "Lire les revues d'accès"),
   lecture("revues_acces_lecture", "acces", TOUS_ROLES,
@@ -179,22 +184,22 @@ export const CATALOGUE_DROITS = [
     court: "Demander un poste",
   },
   actionAssistant("postes_validation", "parametrage", INFO,
-    "Accepter ou refuser une demande de poste (jamais sa propre demande) : informatique, avec un jeton assistant seulement",
+    "Lister les demandes de poste et les accepter ou refuser, jamais sa propre demande (informatique, portée globale ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Valider les demandes de poste"),
   actionAssistant("postes_code_ecriture", "parametrage", INFO,
-    "Changer le code d'un poste (mise à jour en cascade des salariés) : informatique, avec un jeton assistant seulement",
+    "Changer le code d'un poste avec mise à jour en cascade des salariés (informatique, portée globale ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Changer le code d'un poste"),
   lecture("parametrage_lecture", "parametrage", INFO,
-    "Lire le paramétrage global (paramètres des tickets, marques, modèles, coûts de remplacement)",
+    "Lire le paramétrage global : paramètres des tickets, marques, modèles, coûts de remplacement, icône et modèle PDF (informatique, portée globale)",
     "Lire le paramétrage"),
   actionAssistant("parametrage_ecriture", "parametrage", INFO,
-    "Modifier les référentiels, gammes, applications, natures et paramètres de tickets, coûts : informatique, avec un jeton assistant seulement",
+    "Modifier les référentiels, postes, gammes, applications, natures et paramètres de tickets, coûts, icône et modèle PDF (informatique, portée globale ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Modifier le paramétrage"),
   actionAssistant("parametrage_suppression", "parametrage", INFO,
-    "Supprimer des éléments de référentiels, applications ou coûts : informatique, avec un jeton assistant seulement",
+    "Supprimer des éléments de référentiels, applications, coûts, icône ou modèle PDF (informatique, portée globale ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Supprimer du paramétrage"),
   actionAssistant("parametrage_fusion", "parametrage", INFO,
-    "Fusionner des marques ou modèles du catalogue matériel (irréversible) : informatique, avec un jeton assistant seulement",
+    "Fusionner des marques ou modèles du catalogue matériel, irréversible (informatique, portée globale ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Fusionner le catalogue"),
   lecture("entites_lecture", "parametrage", INFO,
     "Lister et lire les entités du périmètre : informatique, lecture tracée", "Lire les entités"),
@@ -380,12 +385,11 @@ export const ROLES_DELEGANTS = [
 export const AIDE_ASSISTANT = "L'assistant ne voit et ne propose que ce que le jeton et la personne ont le droit de faire, dans leurs deux "
   + "périmètres. Confirmation valable 5 minutes, délégation 30 minutes au plus (fixés, non réglables). Un jeton ne peut jamais valider.";
 
-export const SOUPLE_INTERDIT = "impossible pour un assistant";
-
 export const AIDE_SENS_UNIQUE = "Un jeton « outil » peut passer en « assistant » ; l'inverse est impossible (créer un nouveau jeton). "
   + "Les jetons existants restent « outil ».";
 
-// Vrai si le serveur refuse toujours ce droit pour cet usage (et ces roles delegants lorsqu'ils sont fournis).
+// Vrai si l'interface ne propose pas ce droit pour cet usage et ces roles delegants :
+// POST /integrations/tokens accepte tout DROITS, mais /v1 refuse en 403 toutes les routes de ce droit pour cet usage/role.
 export function droitImpossible(cle, usage, roles = null) {
   const droit = DROIT_PAR_CLE.get(cle);
   if (!droit) return true;
@@ -412,6 +416,9 @@ export const droitsUtilisables = (droits, usage, roles = null) => (droits || [])
 
 export function libelleDroit(cle, libelle, usage) {
   const droit = DROIT_PAR_CLE.get(cle);
+  if (cle === "tickets_interne" && usage === "assistant" && !libelle) {
+    return "Lire les notes internes des tickets";
+  }
   const base = libelle || droit?.libelle || cle;
   if (usage !== "assistant") return base;
   if (droit?.modeAssistant === "confirmation") return `${base} (sous validation humaine)`;
@@ -420,6 +427,9 @@ export function libelleDroit(cle, libelle, usage) {
 }
 
 export function libelleCaseDroit(droit, usage) {
+  if (droit.cle === "tickets_interne" && usage === "outil") {
+    return "Lire les notes internes (et en ajouter avec Écrire les tickets)";
+  }
   if (usage === "assistant" && droit.modeAssistant === "confirmation") {
     return `${droit.court} (sous validation humaine)`;
   }
@@ -444,14 +454,25 @@ function grouperParDomaine(elements) {
 
 export function cartesPermissions(droits, usage = "assistant", roles = null) {
   const effectifs = new Set(droitsUtilisables(droits, usage, roles));
-  const retenus = CATALOGUE_DROITS.filter((d) => effectifs.has(d.cle));
-  const lectures = retenus.filter((d) => d.genre === "lecture");
-  const actions = retenus.filter((d) => d.genre === "action");
+  const outilEcritNotesInternes = usage === "outil"
+    && effectifs.has("tickets_interne")
+    && effectifs.has("tickets_ecriture");
+  const lectures = [];
+  const actions = [];
+  for (const d of CATALOGUE_DROITS) {
+    if (!effectifs.has(d.cle)) continue;
+    if (d.cle === "tickets_interne" && outilEcritNotesInternes) {
+      actions.push({ ...d, genre: "action", court: "Lire et ajouter des notes internes" });
+    } else if (d.genre === "lecture") {
+      lectures.push(d);
+    } else {
+      actions.push(d);
+    }
+  }
   return {
     lecture: { total: lectures.length, groupes: grouperParDomaine(lectures), droits: lectures },
     action: { total: actions.length, groupes: grouperParDomaine(actions), droits: actions },
     jamais: {
-      total: INTERDICTIONS_PERMANENTES.length,
       groupes: grouperParDomaine(INTERDICTIONS_PERMANENTES),
       droits: INTERDICTIONS_PERMANENTES,
     },
@@ -481,7 +502,7 @@ export function appliquerProfilJeton(form, idProfil) {
     profil: profil.id,
     usage: profil.usage,
     roles: [...profil.roles],
-    globale: profil.globale ? true : form.globale,
+    globale: Boolean(profil.globale),
     entites: profil.globale ? [] : form.entites,
     strict: true,
     droits: [...profil.droits],
@@ -520,17 +541,6 @@ function lectureExigeDroitComplementaire(usage, roles, droits) {
     (d) => d.rolesAssistant.includes("lecture") && (droits || []).includes(d.cle),
   );
 }
-
-export const creationPossible = (form) => {
-  const roles = form.usage === "assistant" ? form.roles : null;
-  const effectifs = droitsUtilisables(form.droits, form.usage, roles);
-  if (effectifs.length === 0) return false;
-  if (form.usage === "assistant" && (!form.roles || form.roles.length === 0)) return false;
-  if (lectureExigeDroitComplementaire(form.usage, form.roles, effectifs)) return false;
-  if ((form.hebergement || "externe") === "local" && adressesDepuisTexte(form.ips).length === 0) return false;
-  if (form.jours !== undefined && !joursValides(form.jours)) return false;
-  return true;
-};
 
 // Calcul des 7 points de verification et du score de preparation (0 a 100 %).
 export function verifierPreparationJeton(form) {

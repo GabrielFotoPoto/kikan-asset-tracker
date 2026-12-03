@@ -63,17 +63,24 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
   const [copie, setCopie] = useState(false);
   const titreEtapeRef = useRef(null);
 
+  const reinitialiser = () => {
+    setForm(formulaireInitialJeton());
+    setPersoOuvert(false);
+    setSimulation(null);
+    setErreur(null);
+    setEnCours(false);
+    setSecret(null);
+    setCopie(false);
+  };
+
   useEffect(() => {
-    if (ouverte) {
-      setForm(formulaireInitialJeton());
-      setPersoOuvert(false);
-      setSimulation(null);
-      setErreur(null);
-      setEnCours(false);
-      setSecret(null);
-      setCopie(false);
-    }
+    reinitialiser();
   }, [ouverte]);
+
+  const fermer = () => {
+    reinitialiser();
+    onFermer();
+  };
 
   const rolesActifs = form.usage === "assistant" ? form.roles : null;
   const verif = verifierPreparationJeton(form);
@@ -174,7 +181,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
   const resSim = simulation ? simulerActionJeton(form, simulation) : null;
 
   return (
-    <Feuille ouverte={ouverte} titre={secret ? "Jeton créé" : "Nouveau jeton"} onFermer={onFermer} echapFerme={!secret}>
+    <Feuille ouverte={ouverte} titre={secret ? "Jeton créé" : "Nouveau jeton"} onFermer={fermer} echapFerme={!secret}>
       <div className="k-assistant-jeton" data-ctrl-entree="non">
         {secret ? (
           <div className="k-pile">
@@ -195,7 +202,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
             {erreur && <p className="k-encadre danger" role="alert">{erreur}</p>}
             <div className="k-rangee k-assist-pied">
               <Bouton onClick={copierSecret}>{copie ? "Copié" : "Copier la clé"}</Bouton>
-              <Bouton variante="principal" onClick={onFermer}>J'ai noté le jeton, fermer</Bouton>
+              <Bouton variante="principal" onClick={fermer}>J'ai noté le jeton, fermer</Bouton>
             </div>
           </div>
         ) : (
@@ -205,7 +212,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                 <p className="k-assist-sous">
                   {form.etape <= NB_QUESTIONS ? `Question ${form.etape} sur ${NB_QUESTIONS}` : "Vérification"}
                 </p>
-                <Bouton petit variante="discret" onClick={onFermer}>Fermer sans créer</Bouton>
+                <Bouton petit variante="discret" onClick={fermer}>Fermer sans créer</Bouton>
               </div>
               <ol className="k-assist-pas" aria-hidden="true">
                 {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -358,7 +365,8 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                   </summary>
                   <div className="k-acc-corps">
                     <p className="k-aide">
-                      Seuls les droits réellement accordés par le serveur pour cet usage apparaissent ici.
+                      L'interface ne propose ici que les droits utilisables sur /api/v1 pour cet usage et ces rôles
+                      (les droits que /api/v1 refuse en 403 ne sont pas proposés).
                     </p>
                     {DOMAINES_DROITS.map((dom) => {
                       const duDomaine = attribuables.filter((d) => d.domaine === dom.id);
@@ -547,7 +555,7 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                   <div>
                     <dt>Droits</dt>
                     <dd>
-                      {cartes.lecture.total} en lecture, {cartes.action.total} {form.usage === "assistant" ? "avec confirmation" : "en écriture"}, {cartes.jamais.total} jamais autorisés
+                      {compter(cartes.lecture.total, "droit")} en lecture, {compter(cartes.action.total, "droit")} {form.usage === "assistant" ? "avec confirmation" : "en écriture"}
                     </dd>
                   </div>
                   <div>

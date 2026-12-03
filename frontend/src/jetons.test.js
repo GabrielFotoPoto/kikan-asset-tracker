@@ -24,7 +24,7 @@ import {
   AIDE_ASSISTANT, AIDE_DUREE, AIDE_MODIFICATION, CATALOGUE_DROITS, CONVERSION_SANS_DROIT,
   DOMAINES_DROITS, DROITS_API, DROITS_PAR_DEFAUT, DUREE_MAX_JOURS, INTERDICTIONS_PERMANENTES,
   LIBELLE_DUREE, MODES, PROFILS_JETON, adressesDepuisTexte, appliquerProfilJeton, bilanConversion,
-  cartesPermissions, cleMode, confirmationMode, confirmationReseau, confirmationUsage, creationPossible,
+  cartesPermissions, cleMode, confirmationMode, confirmationReseau, confirmationUsage,
   droitImpossible, droitsAttribuables, droitsUtilisables, erreurEtapeJeton, formulaireInitialJeton,
   formulairePourUsage, libelleCaseDroit, libelleDroit, libelleDroits, libelleReseau, libelleRoles,
   nbDroitsAttribuables, rolesDelegantsPermis, simulerActionJeton, verifierPreparationJeton,
@@ -62,8 +62,11 @@ function lireDroitsServeurDepuisBackend() {
   return ensemble;
 }
 
-function lireDroitsOpenApiV1() {
-  const spec = JSON.parse(lireFichierDepot("../../docs/api/openapi-v1.json"));
+function lireSpecOpenApiV1() {
+  return JSON.parse(lireFichierDepot("../../docs/api/openapi-v1.json"));
+}
+
+function lireDroitsOpenApiV1(spec) {
   const ensemble = new Set();
   for (const methodes of Object.values(spec.paths)) {
     for (const op of Object.values(methodes)) {
@@ -73,9 +76,35 @@ function lireDroitsOpenApiV1() {
   return ensemble;
 }
 
+// Derive depuis docs/api/openapi-v1.json les droits dont 100 % des operations /v1 documentent un refus 403 pour un jeton outil
+// (la preuve sur l'AST des routes et des regles PROFIL_OUTIL est dans backend/tests/test_jetons_catalogue.py).
+function lireDroitsRefusesOutilOpenApiV1(spec) {
+  const operationsParDroit = new Map();
+  for (const methodes of Object.values(spec.paths)) {
+    for (const op of Object.values(methodes)) {
+      const droit = op["x-kikan-droit"];
+      if (!droit) continue;
+      const liste = operationsParDroit.get(droit) || [];
+      liste.push(op);
+      operationsParDroit.set(droit, liste);
+    }
+  }
+  const refuses = new Set();
+  for (const [droit, ops] of operationsParDroit.entries()) {
+    const toutesRefuseesAuxOutils = ops.length > 0 && ops.every((op) => {
+      const desc403 = op.responses?.["403"]?.description || "";
+      return /jeton outil/i.test(desc403);
+    });
+    if (toutesRefuseesAuxOutils) refuses.add(droit);
+  }
+  return refuses;
+}
+
 describe("parite stricte du catalogue interface contre le serveur", () => {
+  const specOpenApi = lireSpecOpenApiV1();
   const droitsServeur = lireDroitsServeurDepuisBackend();
-  const droitsOpenApi = lireDroitsOpenApiV1();
+  const droitsOpenApi = lireDroitsOpenApiV1(specOpenApi);
+  const refusesOutilOpenApi = lireDroitsRefusesOutilOpenApiV1(specOpenApi);
 
   it("aucune permission affichee que le serveur n'accorde pas, aucune accordee qui ne soit pas affichee", () => {
     const clesUi = CATALOGUE_DROITS.map((d) => d.cle);
@@ -104,7 +133,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     ]);
   });
 
-  it("un droit non permis pour l'usage ou le role delegant est exclu des choix attribuables", () => {
+  it("un droit non permis sur /v1 pour l'usage ou le role delegant est exclu des choix attribuables", () => {
     const attrAssistantInfo = new Set(droitsAttribuables("assistant", ["informatique"]).map((d) => d.cle));
     assert.equal(attrAssistantInfo.has("tickets_ecriture"), false, "tickets_ecriture est interdit aux assistants");
     assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 1);
@@ -117,23 +146,19 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
 
     const attrOutil = new Set(droitsAttribuables("outil").map((d) => d.cle));
     assert.equal(attrOutil.has("tickets_ecriture"), true);
-    for (const reserveAssistant of [
-      "applications_ecriture", "remises_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
-      "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion", "postes_validation",
-      "postes_code_ecriture", "exploitation_action", "emails_action", "import_action", "connecteurs_action",
-      "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
-      "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression",
-    ]) {
+    const nonProposesOutilUi = CATALOGUE_DROITS.filter((d) => !d.outilPermis).map((d) => d.cle).sort();
+    assert.deepEqual(nonProposesOutilUi, [...refusesOutilOpenApi].sort());
+    for (const reserveAssistant of refusesOutilOpenApi) {
       assert.equal(attrOutil.has(reserveAssistant), false, `${reserveAssistant} est refuse aux jetons outil par /v1`);
       assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
     }
-    assert.equal(nbDroitsAttribuables("outil"), 45);
-    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), 66);
+    assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 1);
   });
 });
 
 describe("profils, 3 cartes de permissions et parcours en 5 questions", () => {
-  it("les 4 profils proposent uniquement des droits exercables par leurs roles delegants", () => {
+  it("les 4 profils proposent uniquement des droits exercables par leurs roles delegants et reinitialisent la portee globale", () => {
     assert.deepEqual(Object.keys(PROFILS_JETON), ["parc", "rh", "audit", "mesure"]);
     for (const p of Object.values(PROFILS_JETON)) {
       const effectifs = droitsUtilisables(p.droits, p.usage, p.roles);
@@ -142,7 +167,36 @@ describe("profils, 3 cartes de permissions et parcours en 5 questions", () => {
     const cartesAudit = cartesPermissions(PROFILS_JETON.audit.droits, "assistant", PROFILS_JETON.audit.roles);
     assert.equal(cartesAudit.lecture.total, 10);
     assert.equal(cartesAudit.action.total, 0);
-    assert.equal(cartesAudit.jamais.total, INTERDICTIONS_PERMANENTES.length);
+    assert.equal(cartesAudit.jamais.droits.length, INTERDICTIONS_PERMANENTES.length);
+    assert.equal("total" in cartesAudit.jamais, false, "jamais est constant et ne porte pas de compteur calcule par jeton");
+
+    // Passer d'un profil global (audit) a un profil cible (parc, rh, mesure) ne doit jamais heriter de globale: true.
+    const fAudit = appliquerProfilJeton(formulaireInitialJeton(), "audit");
+    assert.equal(fAudit.globale, true);
+    for (const cible of ["parc", "rh", "mesure"]) {
+      const fCible = appliquerProfilJeton(fAudit, cible);
+      assert.equal(fCible.globale, false, `passage audit -> ${cible} ne doit pas conserver globale=true`);
+      assert.deepEqual(fCible.entites, []);
+    }
+  });
+
+  it("tickets_interne ne contredit jamais la carte Lecture ('il ne modifie rien')", () => {
+    // Assistant : tickets_ecriture est impossible, tickets_interne ne permet que la lecture.
+    const cAssistant = cartesPermissions(["tickets_lecture", "tickets_interne"], "assistant", ["informatique"]);
+    assert.deepEqual(cAssistant.lecture.droits.map((d) => d.court), ["Lire les tickets", "Lire les notes internes"]);
+    assert.equal(cAssistant.action.total, 0);
+
+    // Outil sans tickets_ecriture : POST /commentaires est refuse en 403, tickets_interne reste en lecture seule.
+    const cOutilLecture = cartesPermissions(["tickets_lecture", "tickets_interne"], "outil");
+    assert.deepEqual(cOutilLecture.lecture.droits.map((d) => d.court), ["Lire les tickets", "Lire les notes internes"]);
+    assert.equal(cOutilLecture.action.total, 0);
+
+    // Outil avec tickets_ecriture : tickets_interne permet aussi d'ajouter des notes internes -> carte Actions, jamais Lecture.
+    const cOutilEcriture = cartesPermissions(["tickets_lecture", "tickets_interne", "tickets_ecriture"], "outil");
+    assert.deepEqual(cOutilEcriture.lecture.droits.map((d) => d.court), ["Lire les tickets"]);
+    assert.deepEqual(cOutilEcriture.action.droits.map((d) => d.court), [
+      "Lire et ajouter des notes internes", "Écrire les tickets",
+    ]);
   });
 
   it("formulaireInitialJeton : mode strict par defaut, local, 90 jours (<= 365)", () => {
@@ -222,10 +276,14 @@ describe("decisions non regressees : mode strict, usage, duree 365 j, hebergemen
     assert.equal(libelleDroits(["inconnu"]), "inconnu");
   });
 
-  it("libelleDroit et libelleCaseDroit : mention unique de validation humaine", () => {
+  it("libelleDroit et libelleCaseDroit : mention unique de validation humaine et clarte de tickets_interne", () => {
     assert.equal(libelleDroit("users_ecriture", "Écrire les salariés", "assistant"), "Écrire les salariés (sous validation humaine)");
     assert.equal(libelleDroit("users_lecture", "Lire les salariés", "assistant"), "Lire les salariés");
     assert.equal(libelleDroit("tickets_ecriture", "Écrire les tickets", "assistant"), "Écrire les tickets (impossible pour un assistant)");
+    assert.equal(libelleDroit("tickets_interne", undefined, "assistant"), "Lire les notes internes des tickets");
+    const droitInterne = CATALOGUE_DROITS.find((d) => d.cle === "tickets_interne");
+    assert.equal(libelleCaseDroit(droitInterne, "assistant"), "Lire les notes internes");
+    assert.match(libelleCaseDroit(droitInterne, "outil"), /Écrire les tickets/);
     for (const d of CATALOGUE_DROITS) {
       for (const u of ["outil", "assistant"]) {
         const rendu = libelleCaseDroit(d, u);
@@ -262,10 +320,13 @@ describe("decisions non regressees : mode strict, usage, duree 365 j, hebergemen
     assert.match(LIBELLE_DUREE, /365 au plus/);
     assert.match(AIDE_DUREE, /nouveau jeton/);
     assert.deepEqual(adressesDepuisTexte(" 10.0.0.12, 10.0.0.0/28\nfd00::12 "), ["10.0.0.12", "10.0.0.0/28", "fd00::12"]);
-    const base = { droits: ["assets_lecture"], usage: "outil", roles: [], hebergement: "local", ips: "", jours: 90 };
-    assert.equal(creationPossible(base), false);
-    assert.equal(creationPossible({ ...base, ips: "10.0.0.12" }), true);
-    assert.equal(creationPossible({ ...base, hebergement: "externe" }), true);
+    const base = {
+      nom: "Inventaire local", source: "api", globale: true, entites: [],
+      droits: ["assets_lecture"], usage: "outil", roles: [], hebergement: "local", ips: "", jours: 90,
+    };
+    assert.equal(verifierPreparationJeton(base).requisOk, false);
+    assert.equal(verifierPreparationJeton({ ...base, ips: "10.0.0.12" }).requisOk, true);
+    assert.equal(verifierPreparationJeton({ ...base, hebergement: "externe" }).requisOk, true);
     assert.equal(libelleReseau({ hebergement: "local", ips_autorisees: ["10.0.0.12/32"] }), "local : 10.0.0.12/32");
     assert.match(confirmationReseau("IA").message, /nouveau jeton/);
   });

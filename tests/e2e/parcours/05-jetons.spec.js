@@ -76,17 +76,25 @@ test("Jeton d'API en 5 questions : profils, 3 cartes, score, simulation, secret 
   await feuille.getByLabel("Nombre de jours (1 à 365)").fill("7");
   await feuille.getByRole("button", { name: "Vérifier" }).click();
 
-  // Etape 6 : verification, score de preparation et simulation avec pastilles icone + mot.
+  // Etape 6 : verification, score de preparation et simulation locale sans aucune requete reseau.
   await expect(feuille.getByRole("heading", { name: "Vérification avant création" })).toBeVisible();
   await expect(feuille.locator(".k-etat-chip", { hasText: "Aperçu seulement" })).toBeVisible();
 
-  await feuille.getByRole("button", { name: /Simuler une action permise/ }).click();
-  const resSim = feuille.getByRole("region", { name: "Résultat de la simulation" });
-  await expect(resSim.locator(".k-etat-chip", { hasText: "Simulation" })).toBeVisible();
-  await expect(resSim.locator(".k-etat-chip", { hasText: "Aperçu seulement" })).toBeVisible();
+  const requetesPendantEssai = [];
+  const ecouterRequete = (req) => requetesPendantEssai.push(`${req.method()} ${req.url()}`);
+  page.on("request", ecouterRequete);
+  try {
+    await feuille.getByRole("button", { name: /Simuler une action permise/ }).click();
+    const resSim = feuille.getByRole("region", { name: "Résultat de la simulation" });
+    await expect(resSim.locator(".k-etat-chip", { hasText: "Simulation" })).toBeVisible();
+    await expect(resSim.locator(".k-etat-chip", { hasText: "Aperçu seulement" })).toBeVisible();
 
-  await feuille.getByRole("button", { name: "Simuler une action interdite" }).click();
-  await expect(resSim.locator(".k-etat-chip", { hasText: "Refusé : jamais autorisé" })).toBeVisible();
+    await feuille.getByRole("button", { name: "Simuler une action interdite" }).click();
+    await expect(resSim.locator(".k-etat-chip", { hasText: "Refusé : jamais autorisé" })).toBeVisible();
+  } finally {
+    page.off("request", ecouterRequete);
+  }
+  expect(requetesPendantEssai, "aucune requete reseau pendant Essayer avant de creer").toEqual([]);
 
   await feuille.getByRole("button", { name: "Créer le jeton" }).click();
 
@@ -94,6 +102,8 @@ test("Jeton d'API en 5 questions : profils, 3 cartes, score, simulation, secret 
   await expect(cree.getByRole("alert")).toContainText("plus jamais affichée");
   const secret = (await cree.locator("code.k-secret-affiche").innerText()).trim();
   expect(secret.length, "longueur du secret").toBeGreaterThan(30);
+  expect(page.url(), "le secret ne figure jamais dans l'URL").not.toContain(secret);
+  expect(page.url(), "le prefixe du secret ne figure pas dans l'URL").not.toContain(secret.slice(0, 8));
 
   const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
   const avecJeton = { headers: { Authorization: `Bearer ${secret}` } };
@@ -105,6 +115,7 @@ test("Jeton d'API en 5 questions : profils, 3 cartes, score, simulation, secret 
 
     await cree.getByRole("button", { name: "J'ai noté le jeton, fermer" }).click();
     await expect(page.locator("code.k-secret-affiche")).toHaveCount(0);
+    expect(page.url(), "le secret reste hors de l'URL apres fermeture").not.toContain(secret);
 
     const ligne = page.getByRole("row").filter({ hasText: NOM_JETON });
     await expect(ligne).toContainText("actif");

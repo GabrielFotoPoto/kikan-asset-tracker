@@ -29,7 +29,7 @@ function CarteGenre({ genre, icone, titre, compteur, explication, groupes, vide 
       <h4 id={idTitre} className="k-perm-titre">
         <IconeEtat nom={icone} />
         <span>{titre}</span>
-        <span className="k-perm-compteur">{compteur}</span>
+        {compteur && <span className="k-perm-compteur">{compteur}</span>}
       </h4>
       <p className="k-perm-def">{explication}</p>
       {groupes.length > 0 ? (
@@ -77,8 +77,8 @@ export default function CartesPermissionsJeton({ droits, usage = "assistant", ro
         genre="jamais"
         icone="interdit"
         titre="Jamais autorisé"
-        compteur={compter(cartes.jamais.total, "interdiction")}
-        explication="Réservé à une personne : signatures, décisions de revue, purges, comptes, jetons, connexion."
+        compteur="Toujours"
+        explication="Hors API pour tout jeton : signatures, décisions de revue, purges, comptes, jetons, connexion."
         groupes={cartes.jamais.groupes}
         vide=""
       />

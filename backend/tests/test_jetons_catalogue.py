@@ -17,14 +17,28 @@
 
 """Parite stricte entre le catalogue des droits de frontend/src/jetons.js et le catalogue serveur (/v1)."""
 
+import ast
+import inspect
 import os
 from pathlib import Path
 import re
+import textwrap
+
+import pytest
 
 os.environ.setdefault("KIKAN_ENV", "development")
 
-from app import apitoken, confirmation_regles  # noqa: E402
-from app.routers import api_v1  # noqa: E402
+from app import (  # noqa: E402
+    acces_regles,
+    apitoken,
+    apparence_chartes_api,
+    arrivees,
+    confirmation_regles,
+    parametrage_regles,
+    remise_regles,
+    tickets_securite_api,
+)
+from app.routers import api_v1, integrations  # noqa: E402
 
 RACINE = Path(__file__).resolve().parents[2]
 JETONS_JS = RACINE / "frontend" / "src" / "jetons.js"
@@ -33,6 +47,14 @@ CONSTANTES_ROLES = {
     "INFO": {"informatique"},
     "RH_INFO": {"rh", "informatique"},
     "TOUS_ROLES": {"rh", "informatique", "lecture"},
+}
+
+MODULES_PROFIL_OUTIL = {
+    "acces_regles",
+    "apparence_chartes_api",
+    "parametrage_regles",
+    "remise_regles",
+    "tickets_securite_api",
 }
 
 
@@ -71,6 +93,113 @@ def _extraire_catalogue_ui() -> dict[str, dict]:
             "roles": set(CONSTANTES_ROLES[roles_const]),
         }
     return catalogue
+
+
+def _noeud_teste_not_auth_assistant(test: ast.AST) -> bool:
+    return (
+        isinstance(test, ast.UnaryOp)
+        and isinstance(test.op, ast.Not)
+        and isinstance(test.operand, ast.Attribute)
+        and isinstance(test.operand.value, ast.Name)
+        and test.operand.value.id == "auth"
+        and test.operand.attr == "assistant"
+    )
+
+
+def _bloc_leve_sur_not_auth_assistant(noeud: ast.AST) -> bool:
+    for sous_noeud in ast.walk(noeud):
+        if isinstance(sous_noeud, ast.If) and _noeud_teste_not_auth_assistant(sous_noeud.test):
+            if any(isinstance(instr, ast.Raise) for instr in ast.walk(sous_noeud)):
+                return True
+    return False
+
+
+def _aides_assistant_seul_api_v1() -> set[str]:
+    """Fonctions internes de api_v1 qui levent 403 des que not auth.assistant (fermeture transitive)."""
+    arbre = ast.parse(inspect.getsource(api_v1))
+    fonctions = {
+        n.name: n for n in arbre.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("_")
+    }
+    assistant_seul = {nom for nom, fn in fonctions.items() if _bloc_leve_sur_not_auth_assistant(fn)}
+    progression = True
+    while progression:
+        progression = False
+        for nom, fn in fonctions.items():
+            if nom in assistant_seul:
+                continue
+            appels = {
+                appel.func.id
+                for appel in ast.walk(fn)
+                if isinstance(appel, ast.Call) and isinstance(appel.func, ast.Name)
+            }
+            if appels & assistant_seul:
+                assistant_seul.add(nom)
+                progression = True
+    return assistant_seul
+
+
+def _fonctions_lecture_outil_chartes() -> set[str]:
+    """Fonctions de apparence_chartes_api qui autorisent PROFIL_OUTIL en lecture (lecture=True)."""
+    arbre = ast.parse(inspect.getsource(apparence_chartes_api))
+    autorisees: set[str] = set()
+    for fn in arbre.body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for appel in ast.walk(fn):
+            if not isinstance(appel, ast.Call):
+                continue
+            for kw in appel.keywords:
+                if kw.arg == "lecture" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                    autorisees.add(fn.name)
+    return autorisees
+
+
+def _route_refuse_jeton_outil(endpoint, aides_assistant: set[str], lectures_chartes: set[str]) -> bool:
+    """Vrai si l'endpoint /v1 refuse tout jeton outil en 403 (garde not auth.assistant ou garde PROFIL_OUTIL)."""
+    arbre = ast.parse(textwrap.dedent(inspect.getsource(endpoint)))
+    if _bloc_leve_sur_not_auth_assistant(arbre):
+        return True
+    for appel in ast.walk(arbre):
+        if not isinstance(appel, ast.Call):
+            continue
+        if isinstance(appel.func, ast.Name) and appel.func.id in aides_assistant:
+            return True
+        if (
+            isinstance(appel.func, ast.Name)
+            and appel.func.id == "_profil"
+            and len(appel.args) >= 2
+            and isinstance(appel.args[1], ast.Attribute)
+            and isinstance(appel.args[1].value, ast.Name)
+            and appel.args[1].value.id in MODULES_PROFIL_OUTIL
+            and appel.args[1].attr == "PROFIL_OUTIL"
+        ):
+            appels_chartes_lecture = {
+                autre.func.attr
+                for autre in ast.walk(arbre)
+                if isinstance(autre, ast.Call)
+                and isinstance(autre.func, ast.Attribute)
+                and isinstance(autre.func.value, ast.Name)
+                and autre.func.value.id == "apparence_chartes_api"
+            }
+            if not (appels_chartes_lecture & lectures_chartes):
+                return True
+    return False
+
+
+def _droits_refuses_aux_outils_sur_v1() -> set[str]:
+    """Derive depuis le code serveur les droits dont 100 % des routes /v1 refusent un jeton outil en 403."""
+    aides_assistant = _aides_assistant_seul_api_v1()
+    lectures_chartes = _fonctions_lecture_outil_chartes()
+    routes_par_droit: dict[str, list] = {}
+    for route in api_v1.router.routes:
+        droit = (getattr(route, "openapi_extra", None) or {}).get("x-kikan-droit")
+        if droit:
+            routes_par_droit.setdefault(droit, []).append(route.endpoint)
+    return {
+        droit
+        for droit, endpoints in routes_par_droit.items()
+        if endpoints and all(_route_refuse_jeton_outil(ep, aides_assistant, lectures_chartes) for ep in endpoints)
+    }
 
 
 def test_aucun_droit_affiche_hors_serveur_ni_droit_serveur_omis():
@@ -112,15 +241,26 @@ def test_parite_modes_confirmation_et_roles_delegants():
         assert meta["roles"] == roles_attendus, f"Roles divergents pour {cle}: UI={meta['roles']} vs serveur={roles_attendus}"
 
 
-def test_droits_reserves_assistant_non_proposes_aux_outils():
+def test_droits_non_proposes_aux_outils_derives_des_gardes_serveur_v1():
+    # 1. Verifie que chaque module PROFIL_OUTIL refuse effectivement le profil outil en 403.
+    assert parametrage_regles.refus_admin(parametrage_regles.PROFIL_OUTIL)[0] == 403
+    assert acces_regles.refus_acces(acces_regles.PROFIL_OUTIL)[0] == 403
+    assert remise_regles.refus_remise(None, remise_regles.PROFIL_OUTIL)[0] == 403
+    assert remise_regles.refus_non_restitution(None, remise_regles.PROFIL_OUTIL)[0] == 403
+    with pytest.raises(arrivees.RefusDeRole) as exc_charte:
+        apparence_chartes_api._verifier_ecriture_charte(parametrage_regles.PROFIL_OUTIL)
+    assert exc_charte.value.code == 403
+    with pytest.raises(arrivees.RefusDeRole) as exc_sec:
+        tickets_securite_api._verifier_ecriture(parametrage_regles.PROFIL_OUTIL)
+    assert exc_sec.value.code == 403
+
+    # 2. A la creation (POST /integrations/tokens), _verifier_usage n'ecarte aucun droit de DROITS pour usage="outil" :
+    # l'interface est plus stricte que la route de creation afin de ne pas proposer un droit inoperant sur /v1.
     catalogue = _extraire_catalogue_ui()
     reserves_assistant_ui = {cle for cle, meta in catalogue.items() if not meta["outilPermis"]}
-    attendus_assistant_seul = {
-        "applications_ecriture", "remises_ecriture", "chartes_ecriture", "tickets_securite_ecriture",
-        "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-        "postes_validation", "postes_code_ecriture",
-        "exploitation_action", "emails_action", "import_action", "connecteurs_action",
-        "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
-        "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression",
-    }
-    assert reserves_assistant_ui == attendus_assistant_seul
+    assert integrations._verifier_usage("outil", [], True, sorted(reserves_assistant_ui)) is None
+
+    # 3. Sur /v1, la liste derivee dynamiquement des gardes serveur (not auth.assistant + PROFIL_OUTIL) correspond
+    # exactement aux droits non proposes aux jetons outil par jetons.js.
+    refuses_outil_v1 = _droits_refuses_aux_outils_sur_v1()
+    assert reserves_assistant_ui == refuses_outil_v1
