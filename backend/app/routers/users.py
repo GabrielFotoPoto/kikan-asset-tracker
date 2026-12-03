@@ -26,7 +26,8 @@ from ..auth import get_current_account, require_roles, writer_guard
 from .. import integration, postes
 from ..catalogs import canonical_service
 from ..db import get_session
-from ..docname import acronyme_defaut, assurer_acronyme
+from ..derniere_activite import avec_derniere_activite
+from ..docname import acronyme_defaut, assurer_acronyme, jour_local
 from ..models import (
     Account,
     Assignment,
@@ -40,7 +41,7 @@ from ..models import (
 )
 from ..scope import Scope, require_in_scope, scope_dep, visible_user
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
-from ..vue_salarie import UserLu, salarie_lu, salaries_listes
+from ..vue_salarie import ROLES_DERNIERE_ACTIVITE, UserListeLu, UserLu, salarie_lu, salaries_listes
 
 class UserSaisie(UserBase):
     """Fiche saisie dans l'interface : champs du salarie et poste (code de la liste fermee, facultatif)."""
@@ -60,7 +61,7 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=list[UserLu], response_model_exclude_unset=True)
+@router.get("", response_model=list[UserListeLu], response_model_exclude_unset=True)
 def list_users(
     session: Session = Depends(get_session),
     entite_id: int | None = None,
@@ -80,6 +81,10 @@ def list_users(
         stmt = stmt.where(User.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(User.statut == statut)
+    if account.role in ROLES_DERNIERE_ACTIVITE:
+        rows = session.exec(avec_derniere_activite(stmt)).all()
+        dates = {u.id: jour_local(dernier) for u, dernier in rows if dernier is not None}
+        return salaries_listes([u for u, _ in rows], account, dates)
     return salaries_listes(session.exec(stmt).all(), account)
 
 
