@@ -63,8 +63,7 @@ import Renouveler from "./pages/Renouveler.jsx";
 import Renouvellements from "./pages/Renouvellements.jsx";
 import Audit from "./pages/Audit.jsx";
 import Compte from "./pages/Compte.jsx";
-import Stockage from "./pages/Stockage.jsx";
-import Sauvegarde from "./pages/Sauvegarde.jsx";
+import StockageSauvegarde from "./pages/StockageSauvegarde.jsx";
 import Sign from "./pages/Sign.jsx";
 import Arrivant from "./pages/Arrivant.jsx";
 import DepartParcours from "./pages/DepartParcours.jsx";
@@ -112,8 +111,9 @@ const ROUTES_GESTION = [
   { path: "/import", element: <Import /> },
   { path: "/parametres", element: <Parametres /> },
   { path: "/comptes", element: <Comptes /> },
-  { path: "/stockage", element: <Stockage /> },
-  { path: "/sauvegarde", element: <Sauvegarde /> },
+  { path: "/stockage", element: <StockageSauvegarde /> },
+  // Page jumelle fusionnee en vue (lot B5) : l'ancienne adresse ouvre la vue Sauvegarde de la page Stockage et sauvegarde.
+  { path: "/sauvegarde", element: <Navigate to="/stockage?vue=sauvegarde" replace /> },
   { path: "/journal", element: <Audit /> },
   { path: "/compte", element: <Compte /> },
   { path: "/a-propos", element: <APropos /> },

@@ -18,7 +18,7 @@ Une seule archive chiffrée, datée (`kikan-AAAAMMJJ-HHMMSS.tar.gz.age`), conten
 | **Manifeste** | empreinte SHA-256 de chaque fichier, vérifiée avant toute restauration |
 
 **Hors sauvegarde** : les documents rangés sur un stockage externe (SMB, WebDAV, SharePoint, DocuWare), qui relèvent de la sauvegarde de
-ces services (la page *Sauvegarde* de Kikan le rappelle) ; et les services tiers (GLPI, serveur de messagerie).
+ces services (la vue *Sauvegarde* de la page *Stockage et sauvegarde* le rappelle) ; et les services tiers (GLPI, serveur de messagerie).
 
 ## Principe de sécurité : le chiffrement par clé publique
 
@@ -54,7 +54,7 @@ vivre **hors du serveur** (coffre de mots de passe, clé USB dans un coffre).
    ```bash
    docker compose --profile backup run --rm backup backup
    ```
-4. **Vérifier** : la page **Sauvegarde** de Kikan (informatique) affiche la date, la taille et la destination ; le tableau de bord alerte
+4. **Vérifier** : la vue **Sauvegarde** de la page *Stockage et sauvegarde* (informatique) affiche la date, la taille et la destination ; le tableau de bord alerte
    si la dernière sauvegarde a plus de 36 h (`KIKAN_BACKUP_ALERT_HOURS`) ou si la dernière tentative a échoué.
 
 ## Planification (toutes les nuits)
@@ -139,7 +139,7 @@ La restauration **refuse d'écraser** une base ou des volumes non vides sans `--
 3. Démarrer la base seule : `docker compose up -d db`.
 4. `scripts/restore.sh <archive> <cle-privee> --sans-sauvegarde-de-securite` (serveur neuf : rien à protéger).
 5. Copier `restore-output/env.restored` vers `.env` si le `.env` a été perdu, puis `docker compose up -d`.
-6. Se connecter, contrôler la page **Stockage** (test de connexion) et la page **Sauvegarde** ; relancer une sauvegarde.
+6. Se connecter, contrôler la page *Stockage et sauvegarde* (vue **Stockage** : test de connexion ; vue **Sauvegarde**) ; relancer une sauvegarde.
 
 ### Essai complet de restauration sur pile jetable (procédure vérifiée)
 
