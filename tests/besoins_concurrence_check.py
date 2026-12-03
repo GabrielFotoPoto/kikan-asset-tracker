@@ -33,7 +33,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
 
 sys.path.insert(0, "/app")
 
@@ -41,6 +40,7 @@ from sqlalchemy import text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Asset, Besoin  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -125,7 +125,7 @@ s, e = call("POST", "/entites", {"code": "ZZBC", "nom": "Filiale fictive ZZBC"})
 ENT = e["id"] if s == 201 else next(x["id"] for x in call("GET", "/entites")[1] if x["code"] == "ZZBC")
 call("POST", "/parametres/categories-besoin", {"nom": "ZZBC Portable"})
 s, U = call("POST", "/users", {"matricule": "ZZBC-1", "nom": "FICTIF", "prenom": "ZZBC", "entite_id": ENT, "statut": "actif",
-                                "date_arrivee": datetime.now().date().isoformat()})
+                                "date_arrivee": jour_local().isoformat()})
 UID = U.get("id") if s in (200, 201) else None
 show("salarie fictif ZZBC", UID is not None, (s, U))
 

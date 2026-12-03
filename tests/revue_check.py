@@ -31,7 +31,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 PW = "Sec-Test-Passw0rd-2026"
@@ -169,7 +169,7 @@ s, b, h = call("GET", "/revues/acces?format=xlsx", token=ADM)
 show("export Excel", s == 200 and b[:2] == b"PK" and "spreadsheetml" in h.get("Content-Type", ""), h.get("Content-Type"))
 
 print("== Droits ==")
-body = {"titre": "ZZRV revue", "echeance": str(date.today() + timedelta(days=3)), "entite_ids": [], "application_ids": [apps["ZZRV-ERP"]["id"], apps["ZZRV-Ancien"]["id"]]}
+body = {"titre": "ZZRV revue", "echeance": str(jour_local() + timedelta(days=3)), "entite_ids": [], "application_ids": [apps["ZZRV-ERP"]["id"], apps["ZZRV-Ancien"]["id"]]}
 for name, tok in (("RH", RHA), ("lecture", LECA)):
     s, _ = j("POST", "/revues", body, tok)
     show(f"{name} ne lance pas de revue (403)", s == 403, s)
@@ -363,19 +363,19 @@ with Session(engine) as ss:
     st = revue_acces.etat_rappels(ss)
     show("une revue partielle cloturee ne repousse pas l'echeance (#238)", st["periodique"] is True and st["echeance_periodique"] is None
          and st["retraits_en_attente"] == 0, st)
-    items = reminders.collect(ss, cfg, date.today())["revue"]
+    items = reminders.collect(ss, cfg, jour_local())["revue"]
     show("seul le rappel periodique est du a ce stade", [x["cle"] for x in items] == ["revue:periodique:aucune"], items)
     show("rappel periodique sans revue complete : texte", "aucune revue compl\u00e8te des droits d'acc\u00e8s cl\u00f4tur\u00e9e (p\u00e9riode : 12 mois)" in items[0]["ligne"], items)
-s, rev2 = j("POST", "/revues", {"titre": "ZZRV echeance proche", "echeance": str(date.today() + timedelta(days=2)), "application_ids": [apps["ZZRV-ERP"]["id"]]})
+s, rev2 = j("POST", "/revues", {"titre": "ZZRV echeance proche", "echeance": str(jour_local() + timedelta(days=2)), "application_ids": [apps["ZZRV-ERP"]["id"]]})
 show("seconde revue lancee (acces maintenus restants)", s == 201 and rev2["total"] >= 3, rev2)
 with Session(engine) as ss:
     cfg = mailer.load_config(ss)
-    items = reminders.collect(ss, cfg, date.today())["revue"]
+    items = reminders.collect(ss, cfg, jour_local())["revue"]
     texte = " | ".join(x["ligne"] for x in items)
     show("rappel : echeance proche avec des acces a traiter", any(x["cle"] == "revue:echeance" for x in items), texte)
     show("le rappel ne contient ni nom ni matricule", "ZZRV" not in texte and "Essai" not in texte)
     cfg.revue = False
-    show("rappel desactivable", reminders.collect(ss, cfg, date.today())["revue"] == [])
+    show("rappel desactivable", reminders.collect(ss, cfg, jour_local())["revue"] == [])
     # Retraits non confirmes depuis plus d'une semaine
     first = ss.get(__import__("app.models", fromlist=["RevueAcces"]).RevueAcces, RID)
     ligne = ss.exec(select(RevueLigne).where(RevueLigne.revue_id == RID)).first()
@@ -448,7 +448,7 @@ with Session(engine) as ss:
         ss.commit()
         ajout.append(r.id)
 ID_COMPLETE, ID_PARTIELLE = ajout
-ech12 = revue_periode.ajouter_mois(cloture_complete.date(), 12)
+ech12 = revue_periode.ajouter_mois(jour_local(cloture_complete), 12)
 s, per = j("GET", "/revues/periodique")
 show("echeance = cloture de la derniere revue COMPLETE + 12 mois (la partielle plus recente ne compte pas)",
      per["derniere_complete"]["id"] == ID_COMPLETE and per["echeance"] == str(ech12) and per["etat"] == "a_jour", per)
@@ -480,13 +480,13 @@ for body, quoi in (({"periode_mois": 2, "periode_actuelle": 12}, "periode hors l
 s, reg = j("GET", P)
 show("rien n'a change apres les refus", reg["situation"]["periode_mois"] == 12, reg["situation"]["periode_mois"])
 show("apercu avant enregistrement : echeance et etat pour chaque periode",
-     reg["apercu"]["3"]["echeance"] == str(revue_periode.ajouter_mois(cloture_complete.date(), 3))
+     reg["apercu"]["3"]["echeance"] == str(revue_periode.ajouter_mois(jour_local(cloture_complete), 3))
      and reg["apercu"]["3"]["etat"] == "en_retard" and reg["apercu"]["12"]["etat"] == "a_jour", reg["apercu"])
 s, log0 = j("GET", "/audit?limit=1")
 log0 = log0 if isinstance(log0, list) else log0.get("items", [])
 max_id = max([x["id"] for x in log0] or [0])
 s, reg = j("PUT", P, {"periode_mois": 3, "periode_actuelle": 12, "reference": "  ZZRV PSSI v4, section 5.18 "})
-ech3 = revue_periode.ajouter_mois(cloture_complete.date(), 3)
+ech3 = revue_periode.ajouter_mois(jour_local(cloture_complete), 3)
 show("12 -> 3 mois : enregistre, echeance recalculee tout de suite (en retard)", s == 200 and reg["situation"]["periode_mois"] == 3
      and reg["situation"]["echeance"] == str(ech3) and reg["situation"]["etat"] == "en_retard", reg.get("situation"))
 with Session(engine) as ss:
@@ -510,7 +510,7 @@ actuelle = 3
 for p in (1, 6, 12):
     s, reg = j("PUT", P, {"periode_mois": p, "periode_actuelle": actuelle}, INFO1)
     show(f"periode autorisee : {p} mois (autre compte informatique)", s == 200 and reg["situation"]["periode_mois"] == p
-         and reg["situation"]["echeance"] == str(revue_periode.ajouter_mois(cloture_complete.date(), p)), reg.get("situation"))
+         and reg["situation"]["echeance"] == str(revue_periode.ajouter_mois(jour_local(cloture_complete), p)), reg.get("situation"))
     actuelle = p
 h = reg["historique"]
 show("historique : 5 dernieres modifications au plus, la plus recente en tete", 4 <= len(h) <= 5 and (h[0]["ancienne"], h[0]["nouvelle"], h[0]["compte"]) == (6, 12, "sec_rv_info1")
@@ -538,9 +538,9 @@ s, reg = j("PUT", P, {"periode_mois": 12, "periode_actuelle": 3}, INFO1)
 with Session(engine) as ss:
     cfg = mailer.load_config(ss)
     cfg.revue = True
-    allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE)]
+    allong = [x for x in reminders.collect(ss, cfg, jour_local())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE)]
     show("allongement 3 -> 12 mois : une ligne, sans le nom du compte", len(allong) == 1
-         and "allong\u00e9e le %s : 3 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "allong\u00e9e le %s : 3 mois -> 12 mois" % jour_local().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
     corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
     show("allongement signale aux autres comptes informatique, pas a son auteur", "allong\u00e9e" in corps.get("sec-rv-info2@example.test", "")
@@ -573,7 +573,7 @@ s, vue = j("GET", PA(ERP))
 s_per, per = j("GET", "/revues/periodique")
 show("apercu : derniere revue couvrant l'ERP pour toutes les entites (la partielle d'une entite ne compte pas)",
      s == 200 and vue["periode_mois"] is None and vue["periode_globale"] == 12 and vue["derniere_revue"]["id"] == RID, vue.get("derniere_revue"))
-cloture_rid = date.fromisoformat(str(vue["derniere_revue"]["cloture_le"])[:10])
+cloture_rid = jour_local(datetime.fromisoformat(str(vue["derniere_revue"]["cloture_le"]).replace("Z", "+00:00")).replace(tzinfo=None))
 show("apercu : echeance pour chaque choix (globale = echeance du cycle global, sinon cloture + N mois)",
      vue["apercu"]["globale"]["echeance"] == per["echeance"] and vue["apercu"]["1"]["echeance"] == str(revue_periode.ajouter_mois(cloture_rid, 1))
      and vue["apercu"]["12"]["echeance"] == str(revue_periode.ajouter_mois(cloture_rid, 12)), vue["apercu"])
@@ -655,8 +655,9 @@ print("== Etape 2 : sortie du cycle global ==")
 with Session(engine) as ss:
     from app.models import Application  # noqa: E402
     tous_sauf_ged = sorted(a for a in ss.exec(select(Application.id)).all() if a != GED)
+    cloture_hors_ged = datetime.utcnow() - timedelta(days=2)
     hors_ged = RevueAcces(titre="ZZRV sans GED", cree_par="sec_rv_test", perimetre={"entites": [], "applications": tous_sauf_ged},
-                          statut="cloturee", cloture_le=datetime.utcnow() - timedelta(days=2), cloture_par="sec_rv_test")
+                          statut="cloturee", cloture_le=cloture_hors_ged, cloture_par="sec_rv_test")
     ss.add(hors_ged)
     ss.commit()
     ID_HORS_GED = hors_ged.id
@@ -665,10 +666,10 @@ show("GED a periode globale : une revue sans la GED n'est pas complete", per["de
 s, vue = j("PUT", PA(GED), {"periode_mois": 6, "periode_actuelle": None})
 s, per = j("GET", "/revues/periodique")
 show("GED a 6 mois : elle sort du cycle global, la meme revue devient complete (echeance globale + 12 mois)", s == 200
-     and per["derniere_complete"]["id"] == ID_HORS_GED and per["echeance"] == str(revue_periode.ajouter_mois((datetime.utcnow() - timedelta(days=2)).date(), 12)), per)
+     and per["derniere_complete"]["id"] == ID_HORS_GED and per["echeance"] == str(revue_periode.ajouter_mois(jour_local(cloture_hors_ged), 12)), per)
 par_app = {a["nom"]: a for a in per["applications"]}
 show("GED : couverte par la revue complete d'il y a 100 jours (aucune application cochee = toutes), echeance + 6 mois",
-     par_app["ZZRV-GED"]["derniere_revue"]["id"] == ID_COMPLETE and par_app["ZZRV-GED"]["echeance"] == str(revue_periode.ajouter_mois(cloture_complete.date(), 6))
+     par_app["ZZRV-GED"]["derniere_revue"]["id"] == ID_COMPLETE and par_app["ZZRV-GED"]["echeance"] == str(revue_periode.ajouter_mois(jour_local(cloture_complete), 6))
      and par_app["ZZRV-GED"]["acces_actifs"] is False, par_app.get("ZZRV-GED"))
 show("echeances triees de la plus proche a la plus lointaine", [a["echeance"] for a in per["applications"]] == sorted(a["echeance"] for a in per["applications"]),
      [(a["nom"], a["echeance"]) for a in per["applications"]])
@@ -691,9 +692,9 @@ show("ERP : 1 mois -> globale (12 mois) par un autre compte informatique", s == 
 with Session(engine) as ss:
     cfg = mailer.load_config(ss)
     cfg.revue = True
-    allong = [x for x in reminders.collect(ss, cfg, date.today())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE + "application:")]
+    allong = [x for x in reminders.collect(ss, cfg, jour_local())["revue"] if x["cle"].startswith(reminders.ALLONGEMENT_CLE + "application:")]
     show("allongement effectif 1 -> 12 mois : une ligne avec le nom de l'application, sans le nom du compte", len(allong) == 1
-         and "de l'application ZZRV-ERP allong\u00e9e le %s : 1 mois -> 12 mois" % datetime.utcnow().strftime("%d/%m/%Y") in allong[0]["ligne"]
+         and "de l'application ZZRV-ERP allong\u00e9e le %s : 1 mois -> 12 mois" % jour_local().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
     corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
     show("allongement d'application signale aux autres comptes informatique, pas a son auteur",

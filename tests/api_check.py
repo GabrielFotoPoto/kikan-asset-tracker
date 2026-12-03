@@ -110,6 +110,7 @@ mine = next(x for x in rows if x["id"] == FULL_ID)
 show("la liste ne contient jamais le jeton", FULL not in json.dumps(rows) and "token_hash" not in json.dumps(rows) and "jeton" not in mine, mine)
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import ApiToken  # noqa: E402
 
 with Session(engine) as s_:
@@ -261,7 +262,7 @@ s, usr = j("GET", "/users/%d" % UID)
 show("statut actif, entite et service", usr["statut"] == "actif" and usr["entite_id"] == EA and usr["service"] == "ZZAP service", usr)
 s, r = j("PUT", "/v1/users/U-1", u, token=FULL)
 show("meme appel : idempotent", r["resultat"] == "inchange", r)
-future = (date.today() + timedelta(days=20)).isoformat()
+future = (jour_local() + timedelta(days=20)).isoformat()
 s, r = j("PUT", "/v1/users/U-2", {"nom": "Martin", "prenom": "ZZAPmarie", "date_arrivee": future, "entite_code": "ZZAP-A"}, token=FULL)
 show("arrivee future : statut prevu", r["resultat"] == "cree" and j("GET", "/users/%d" % r["id"])[1]["statut"] == "prevu", r)
 s, r = j("PUT", "/v1/users/U-3", {"matricule": "ZZAP-M1", "nom": "AUTRE", "prenom": "AUTRE", "entite_code": "ZZAP-A"}, token=FULL)

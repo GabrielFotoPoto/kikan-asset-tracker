@@ -37,6 +37,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 from sqlmodel import Session, func, select  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Account, Asset, Assignment, AssignmentAsset, AuditLog, Signature, User, UserApplication  # noqa: E402
 from app.purge import add_months  # noqa: E402
 from app.routers.parcours import parcours_depart  # noqa: E402
@@ -215,7 +216,7 @@ show(
     and s_h_lec == 200 and len(h_lec) == 2 and s_h_hors == 404,
     (s_h_rh, s_h_it, s_h_hors, s_h_lec),
 )
-sortie_future = (date.today() + timedelta(days=10)).isoformat()
+sortie_future = (jour_local() + timedelta(days=10)).isoformat()
 s_dep_lec, _ = j("POST", f"/lifecycle/depart/{UA}", {"date_sortie": sortie_future}, token=LA)
 s_dep_hors, _ = j("POST", f"/lifecycle/depart/{u_b['id']}", {"date_sortie": sortie_future}, token=RA)
 s_dep_rh, dep_rh = j("POST", f"/lifecycle/depart/{UA}", {"date_sortie": sortie_future}, token=RA)
@@ -327,7 +328,7 @@ show(
 j("PUT", "/rgpd/retention", {"mois": 12, "delai_grace_jours": 30})
 
 print("== Critere 17 : date de sortie depassee indique le retard en jours ==")
-sortie_passee = (date.today() - timedelta(days=5)).isoformat()
+sortie_passee = (jour_local() - timedelta(days=5)).isoformat()
 j("POST", f"/lifecycle/depart/{UA}", {"date_sortie": sortie_passee}, token=RA)
 _, r_retard = parcours(UA, RA)
 e_rest_ret = etape(r_retard, "restitution")

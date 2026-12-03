@@ -35,7 +35,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 sys.path.insert(0, "/app")
 
@@ -193,9 +193,10 @@ def run(**kw):
 
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import ReminderSent, Setting  # noqa: E402
 
-TODAY = date.today()
+TODAY = jour_local()
 
 
 def reset_sent():

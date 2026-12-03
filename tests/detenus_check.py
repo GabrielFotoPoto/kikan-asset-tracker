@@ -35,7 +35,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, "/app")
 
@@ -44,6 +44,7 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
 from app.detentions import detenteur_actuel_actif  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Asset, Assignment, AssignmentAsset, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -51,8 +52,8 @@ ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 SRC = "zzdt"
-ARRIVEE = (date.today() - timedelta(days=60)).isoformat()
-SORTIE = (date.today() + timedelta(days=10)).isoformat()
+ARRIVEE = (jour_local() - timedelta(days=60)).isoformat()
+SORTIE = (jour_local() + timedelta(days=10)).isoformat()
 fails = 0
 
 
