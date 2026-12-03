@@ -21,6 +21,8 @@ from datetime import date, timedelta
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .accents import sql_replier
+from .docname import jour_local
 from .echeance_regles import A_RENOUVELER
 from .lecture_minimisee import voit_service_et_dates
 from .models import Asset, AssetStatus, Besoin, EmployeeStatus, Role, User
@@ -120,7 +122,7 @@ def lister_departs_accueil(
       `informatique` et `rh` ; cles `sortis_recents` et `sortis_recents_total` absentes pour `lecture`.
     """
     avec_date = voit_service_et_dates(role)
-    ordre_nom = (func.lower(User.nom).asc(), func.lower(User.prenom).asc(), User.id.asc())
+    ordre_nom = (sql_replier(User.nom).asc(), sql_replier(User.prenom).asc(), User.id.asc())
     stmt_en_depart = scope.users(select(User).where(User.statut == EmployeeStatus.en_depart))
     if avec_date:
         stmt_en_depart = stmt_en_depart.order_by(User.date_sortie.asc().nulls_last(), *ordre_nom)
@@ -136,7 +138,7 @@ def lister_departs_accueil(
     if not avec_date:
         return resultat
 
-    jour = aujourd_hui or date.today()
+    jour = aujourd_hui or jour_local()
     seuil = jour - timedelta(days=JOURS_SORTIS_RECENTS)
     filtre_sortis = (
         User.statut == EmployeeStatus.sorti,
@@ -168,18 +170,19 @@ def tableau_de_bord_accueil(
     limite: int = LIMITE_DEPARTS_ACCUEIL,
 ) -> dict:
     """Donnees agregees du tableau de bord (audit UX E9, lot 1) : chiffres cles, compteurs et departs bornes."""
+    jour = aujourd_hui or jour_local()
     utilisateurs = compter_utilisateurs(session, scope)
     actifs = compter_actifs(session, scope)
     compteurs = {
-        **compteurs_accueil(session, scope, role, aujourd_hui=aujourd_hui),
-        "anomalies": compter_anomalies(session, scope, today=aujourd_hui),
+        **compteurs_accueil(session, scope, role, aujourd_hui=jour),
+        "anomalies": compter_anomalies(session, scope, today=jour),
     }
     departs = lister_departs_accueil(
         session,
         scope,
         role,
         total_en_depart=utilisateurs["en_depart"],
-        aujourd_hui=aujourd_hui,
+        aujourd_hui=jour,
         limite=limite,
     )
     return {

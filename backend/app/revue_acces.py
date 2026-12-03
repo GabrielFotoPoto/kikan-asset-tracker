@@ -42,6 +42,7 @@ from sqlmodel import Session, func, select
 
 from . import appsettings, depot_verrou, revue_periode
 from .audit import audit, ecrire_dans_session
+from .docname import jour_local
 from .filestore import meta_for, sha256_hex, store_document
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
@@ -96,7 +97,7 @@ def _condition_anomalie(today: date):
 
 def compter_anomalies(session: Session, scope: Scope, today: date | None = None) -> int:
     """Nombre d'acces actifs en anomalie dans la portee, calcule par simple COUNT(*) SQL."""
-    jour = today or date.today()
+    jour = today or jour_local()
     stmt = (
         select(func.count())
         .select_from(UserApplication)

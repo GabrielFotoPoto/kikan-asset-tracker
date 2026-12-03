@@ -34,14 +34,25 @@ export function pourcentageAnneau(part, total) {
 }
 
 /**
+ * Etat explicite du tableau de bord : "pret", "indisponible" ou "chargement".
+ * Evite d'afficher des zeros ou "Aucun depart" tant que la reponse serveur n'est pas disponible.
+ */
+export function etatAccueil(donnees, erreur) {
+  if (donnees && typeof donnees === "object") return "pret";
+  if (erreur) return "indisponible";
+  return "chargement";
+}
+
+/**
  * Normalise la reponse de GET /accueil pour le tableau de bord, sans jamais inventer les cles omises par le serveur
- * (notamment sortis_recents et sortis_recents_total absents pour le role lecture).
+ * (notamment sortis_recents et sortis_recents_total absents pour le role lecture). Renvoie null tant que donnees est absent.
  */
 export function normaliserAccueil(donnees, { avecDate = true } = {}) {
-  const u = donnees?.utilisateurs || {};
-  const a = donnees?.actifs || {};
-  const c = donnees?.compteurs || {};
-  const d = donnees?.departs || {};
+  if (!donnees || typeof donnees !== "object") return null;
+  const u = donnees.utilisateurs || {};
+  const a = donnees.actifs || {};
+  const c = donnees.compteurs || {};
+  const d = donnees.departs || {};
   const enDepart = Array.isArray(d.en_depart) ? d.en_depart : [];
   const enDepartTotal = typeof d.en_depart_total === "number" ? entier(d.en_depart_total) : enDepart.length;
   const sortisRecents = avecDate && Array.isArray(d.sortis_recents) ? d.sortis_recents : [];

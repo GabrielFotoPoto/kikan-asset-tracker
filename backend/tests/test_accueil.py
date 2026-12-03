@@ -49,12 +49,27 @@ from app.models import (
 from app.revue_acces import anomalies as lister_anomalies, compter_anomalies
 from app.routers import accueil as accueil_router, renouvellements as renouvellements_router, stats as stats_router
 from app.scope import GLOBAL, Scope, expand_scope
-from app.vue_salarie import CHAMPS_ACCUEIL_DETAIL, CHAMPS_ACCUEIL_LECTURE, salarie_depart_accueil
+from app.vue_salarie import (
+    CHAMPS_ACCUEIL_DETAIL,
+    CHAMPS_ACCUEIL_LECTURE,
+    CHAMPS_LECTURE,
+    CHAMPS_LISTE,
+    salarie_depart_accueil,
+)
 
 
 @pytest.fixture
 def engine_memoire():
     eng = create_engine("sqlite:///:memory:")
+
+    @event.listens_for(eng, "connect")
+    def _sqlite_translate(dbapi_conn, _rec):
+        dbapi_conn.create_function(
+            "translate",
+            3,
+            lambda s, src, dst: None if s is None else s.translate(str.maketrans(src, dst)),
+        )
+
     SQLModel.metadata.create_all(eng)
     return eng
 
@@ -387,12 +402,87 @@ def test_sql_agregats_et_limites_sans_scan_complet(engine_memoire):
         assert not any("order by" in q.lower() and "date_sortie" in q.lower().split("order by", 1)[1] for q in sql_lec), sql_lec
 
 
-def test_garde_role_refuse_demandeur_en_404():
+def test_fuseau_utilise_jour_local_sans_parametre(engine_memoire, monkeypatch):
+    """Sans aujourd_hui/today explicite, tableau_de_bord_accueil, lister_departs_accueil et compter_anomalies utilisent jour_local()."""
+    from app import accueil_service, revue_acces
+
+    # Simule 00h30 heure locale (J+1) alors que date.today() du conteneur UTC est encore a J.
+    jour_utc = date.today()
+    jour_paris = jour_utc + timedelta(days=1)
+    monkeypatch.setattr(accueil_service, "jour_local", lambda: jour_paris)
+    monkeypatch.setattr(revue_acces, "jour_local", lambda: jour_paris)
+
+    with Session(engine_memoire) as session:
+        ent = Entite(code="ENT-TZ", nom="Fuseau")
+        session.add(ent)
+        session.flush()
+        app_on = Application(nom="AppTZ", actif=True)
+        session.add(app_on)
+        session.flush()
+        # Date de sortie == jour_utc : pas depassee en UTC, mais strictement < jour_paris -> anomalie en heure locale.
+        u_dep = User(
+            nom="FuseauDep", prenom="Alice", matricule="M-TZ-1", entite_id=ent.id,
+            statut=EmployeeStatus.en_depart, date_sortie=jour_utc,
+        )
+        # Sorti il y a 90 jours par rapport a jour_utc (= 91 jours par rapport a jour_paris -> hors fenetre 90j locale).
+        u_sorti_91_local = User(
+            nom="FuseauVieux", prenom="Bob", matricule="M-TZ-2", entite_id=ent.id,
+            statut=EmployeeStatus.sorti, date_sortie=jour_utc - timedelta(days=JOURS_SORTIS_RECENTS),
+        )
+        # Sorti il y a 90 jours par rapport a jour_paris -> inclus.
+        u_sorti_90_local = User(
+            nom="FuseauRecent", prenom="Claire", matricule="M-TZ-3", entite_id=ent.id,
+            statut=EmployeeStatus.sorti, date_sortie=jour_paris - timedelta(days=JOURS_SORTIS_RECENTS),
+        )
+        session.add_all([u_dep, u_sorti_91_local, u_sorti_90_local])
+        session.flush()
+        session.add(UserApplication(user_id=u_dep.id, application_id=app_on.id, acces=True))
+        # Materiel a echeance == jour_utc : en retard a jour_paris (jour_utc < jour_paris), pas en UTC.
+        session.add(Asset(marque="TZ", statut=AssetStatus.affecte, entite_id=ent.id, echeance_renouvellement=jour_utc))
+        session.commit()
+
+        assert compter_anomalies(session, GLOBAL) == 1
+        res = tableau_de_bord_accueil(session, GLOBAL, Role.informatique.value)
+        assert res["compteurs"]["anomalies"] == 1
+        assert res["compteurs"]["retard"] == 1
+        assert [u["matricule"] for u in res["departs"]["sortis_recents"]] == ["M-TZ-3"]
+        assert res["departs"]["sortis_recents_total"] == 1
+
+
+def test_tri_noms_accentues_ordre_alphabetique_francais(engine_memoire):
+    with Session(engine_memoire) as session:
+        ent = Entite(code="ENT-ACC", nom="Accents")
+        session.add(ent)
+        session.flush()
+        demain = date.today() + timedelta(days=1)
+        session.add_all([
+            User(nom="\u00c9mile", prenom="Paul", matricule="M-ACC-1", entite_id=ent.id,
+                 statut=EmployeeStatus.en_depart, date_sortie=demain),
+            User(nom="Zo\u00e9", prenom="Alice", matricule="M-ACC-2", entite_id=ent.id,
+                 statut=EmployeeStatus.en_depart, date_sortie=demain),
+            User(nom="\u00c9lo\u00efse", prenom="Claire", entite_id=ent.id, matricule="M-ACC-3",
+                 statut=EmployeeStatus.en_depart, date_sortie=demain),
+        ])
+        session.commit()
+        res_lec = tableau_de_bord_accueil(session, GLOBAL, Role.lecture.value)
+        assert [u["nom"] for u in res_lec["departs"]["en_depart"]] == ["\u00c9lo\u00efse", "\u00c9mile", "Zo\u00e9"]
+
+
+def test_champs_accueil_inclus_dans_projections_vue_salarie():
+    """Garde-fou : les projections de GET /accueil restent des sous-ensembles des vues /users."""
+    assert set(CHAMPS_ACCUEIL_LECTURE) <= set(CHAMPS_LECTURE)
+    assert set(CHAMPS_ACCUEIL_DETAIL) <= set(CHAMPS_LISTE)
+    assert "date_sortie" not in CHAMPS_ACCUEIL_LECTURE
+    assert set(CHAMPS_ACCUEIL_DETAIL) - set(CHAMPS_ACCUEIL_LECTURE) == {"date_sortie"}
+
+
+def test_garde_role_refuse_role_hors_liste_en_404():
+    """require_roles_or_404 refuse en 404 tout role hors ROLES_ACCUEIL (demandeur recoit 403 en amont via ALLOWED_FOR_DEMANDEUR)."""
     garde = require_roles_or_404(*accueil_router.ROLES_ACCUEIL)
     for role_ok in (Role.informatique, Role.rh, Role.lecture):
         acc = Account(username="u_" + role_ok.value, role=role_ok, hashed_password="x")
         assert garde(acc) is acc
-    acc_dem = Account(username="u_dem", role=Role.demandeur, hashed_password="x")
+    acc_hors_liste = Account(username="u_hors_liste", role=Role.demandeur, hashed_password="x")
     with pytest.raises(HTTPException) as exc:
-        garde(acc_dem)
+        garde(acc_hors_liste)
     assert exc.value.status_code == 404

@@ -21,7 +21,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  JOURS_SORTIS_RECENTS, LIMITE_DEPARTS_ACCUEIL, normaliserAccueil, pourcentageAnneau, texteTroncatureDeparts,
+  JOURS_SORTIS_RECENTS, LIMITE_DEPARTS_ACCUEIL, etatAccueil, normaliserAccueil, pourcentageAnneau, texteTroncatureDeparts,
 } from "./departs.js";
 
 test("constantes d'accueil : 90 jours et 50 lignes", () => {
@@ -37,14 +37,16 @@ test("pourcentageAnneau : null quand total est nul ou invalide, ratio borne entr
   assert.equal(pourcentageAnneau(150, 100), 100);
 });
 
-test("normaliserAccueil : etat initial (null) renvoie des zeros et listes vides sans inventer les compteurs", () => {
-  const res = normaliserAccueil(null, { avecDate: true });
-  assert.deepEqual(res.utilisateurs, { total: 0, enDepart: 0 });
-  assert.deepEqual(res.actifs, { total: 0, affecte: 0, stock: 0 });
-  assert.deepEqual(res.compteurs, { besoins: undefined, anomalies: undefined, retard: undefined });
-  assert.deepEqual(res.departs, {
-    limite: 50, enDepart: [], enDepartTotal: 0, sortisRecents: [], sortisRecentsTotal: 0,
-  });
+test("etatAccueil : distingue chargement, indisponible et pret sans afficher de faux zeros", () => {
+  assert.equal(etatAccueil(null, null), "chargement");
+  assert.equal(etatAccueil(null, "Erreur reseau"), "indisponible");
+  assert.equal(etatAccueil({ utilisateurs: { total: 0, en_depart: 0 } }, null), "pret");
+  assert.equal(etatAccueil({ utilisateurs: { total: 0, en_depart: 0 } }, "Erreur"), "pret");
+});
+
+test("normaliserAccueil : renvoie null quand la reponse n'est pas encore chargee", () => {
+  assert.equal(normaliserAccueil(null, { avecDate: true }), null);
+  assert.equal(normaliserAccueil(undefined, { avecDate: false }), null);
 });
 
 test("normaliserAccueil : reponse informatique/rh complete avec totaux superieurs a la borne de 50", () => {
@@ -97,10 +99,14 @@ test("texteTroncatureDeparts : null si tout est affiche, mention explicite si tr
   assert.match(msg, /Voir toutes les sorties/);
 });
 
-test("contrat Dashboard.jsx : appelle GET /accueil et jamais /users ni /assets", () => {
+test("contrat Dashboard.jsx : appelle GET /accueil, jamais /users ni /assets, et gere chargement/indisponible accessibles", () => {
   const source = readFileSync(new URL("./pages/Dashboard.jsx", import.meta.url), "utf8");
   assert.match(source, /api\.get\(["']\/accueil["']\)/);
   assert.doesNotMatch(source, /api\.get\(["']\/users["']\)/);
   assert.doesNotMatch(source, /api\.get\(["']\/assets["']\)/);
+  assert.match(source, /etat === "chargement"/);
+  assert.match(source, /etat === "indisponible"/);
+  assert.match(source, /role="status"/);
+  assert.match(source, /aria-live="polite"/);
 });
 

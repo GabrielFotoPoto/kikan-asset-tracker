@@ -179,8 +179,32 @@ def preparer_donnees():
             )
             for i in range(VOL_ACTIFS)
         ])
+        ent_acc = Entite(code=MARQUEUR + "-ACC", nom=MARQUEUR + " Accents")
+        session.add(ent_acc)
+        session.flush()
+        # Cas de tri PostgreSQL avec accents (lecture sans date_sortie : Eloise < Emile < Zoe, independant de la collation).
+        session.add_all([
+            User(
+                nom="\u00c9mile", prenom="Paul", matricule=MARQUEUR + "-ACC1",
+                entite_id=ent_acc.id, statut=EmployeeStatus.en_depart, date_sortie=demain,
+            ),
+            User(
+                nom="Zo\u00e9", prenom="Alice", matricule=MARQUEUR + "-ACC2",
+                entite_id=ent_acc.id, statut=EmployeeStatus.en_depart, date_sortie=hier,
+            ),
+            User(
+                nom="\u00c9lo\u00efse", prenom="Claire", matricule=MARQUEUR + "-ACC3",
+                entite_id=ent_acc.id, statut=EmployeeStatus.en_depart, date_sortie=aujourd_hui + timedelta(days=5),
+            ),
+        ])
         session.commit()
-        return {"ent_a": ent_a.id, "ent_b": ent_b.id, "app_on": app_active.id, "app_off": app_inactive.id}
+        return {
+            "ent_a": ent_a.id,
+            "ent_b": ent_b.id,
+            "ent_acc": ent_acc.id,
+            "app_on": app_active.id,
+            "app_off": app_inactive.id,
+        }
 
 
 def nettoyer(ids):
@@ -195,7 +219,7 @@ def nettoyer(ids):
             delete(Besoin).where(Besoin.user_id.in_(salaries)),
             delete(Asset).where(Asset.marque == MARQUEUR),
             delete(User).where(User.matricule.startswith(MARQUEUR)),
-            delete(Entite).where(Entite.id.in_((ids["ent_a"], ids["ent_b"]))),
+            delete(Entite).where(Entite.id.in_((ids["ent_a"], ids["ent_b"], ids["ent_acc"]))),
         ):
             session.exec(req)
         session.commit()
@@ -338,6 +362,21 @@ def main():
             and len(sql_rh) == 6
             and all(("count(" in q.lower() or "limit" in q.lower()) for q in sql_rh),
             str(sql_rh),
+        )
+
+        # 5. Tri PostgreSQL avec accents (independant de la collation de la base) : Eloise < Emile < Zoe
+        nom_acc = "test_" + MARQUEUR.lower() + "_acc"
+        st_acc_c, _, _ = appel("POST", "/auth/accounts",
+                               {"username": nom_acc, "password": PW, "role": "lecture",
+                                "portee_globale": False, "entites": [ids["ent_acc"]]}, cookie=cookie_it)
+        cookie_acc = connexion(nom_acc, PW) if st_acc_c == 201 else None
+        st_tri, acc_tri, _ = appel("GET", "/accueil", cookie=cookie_acc) if cookie_acc else (0, {}, 0)
+        noms_tri = [u["nom"] for u in (acc_tri.get("departs") or {}).get("en_depart", [])]
+        attendus_tri = ["\u00c9lo\u00efse", "\u00c9mile", "Zo\u00e9"]
+        verifier(
+            "PostgreSQL tri accents (lecture) : Eloise < Emile < Zoe",
+            st_acc_c == 201 and st_tri == 200 and noms_tri == attendus_tri,
+            f"obtenu={noms_tri!r}",
         )
     finally:
         if ids is not None:

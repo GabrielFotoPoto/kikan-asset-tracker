@@ -206,6 +206,7 @@ test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à hal
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
+  await expect(page.locator(".k-carte-attention").first()).toBeVisible();
   const depasse = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(depasse, "défilement horizontal de la page").toBe(false);
   // Ordre de lecture : le libellé vient avant le nombre dans le DOM (le nombre est placé en premier par CSS seulement).
@@ -214,4 +215,29 @@ test("tableau de bord : à 390 px, aucun défilement horizontal (en-tête à hal
     return Boolean(l.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   expect(ordre).toBe(true);
+});
+
+test("tableau de bord : états chargement puis indisponible explicites (aucun faux zéro)", async ({ page }) => {
+  let debloquer;
+  const attente = new Promise((r) => { debloquer = r; });
+  await page.route("**/api/accueil", async (route) => {
+    await attente;
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Service temporairement indisponible" }),
+    });
+  });
+  await page.goto("/");
+  const statutChargement = page.getByRole("status").filter({ hasText: "Chargement du tableau de bord..." });
+  await expect(statutChargement).toBeVisible();
+  await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
+  await expect(page.getByText("Aucun départ en cours.")).toHaveCount(0);
+
+  debloquer();
+  const statutIndispo = page.getByRole("status").filter({ hasText: "Les données du tableau de bord sont temporairement indisponibles." });
+  await expect(statutIndispo).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Chiffres clés" })).toHaveCount(0);
+  await page.unroute("**/api/accueil");
 });
