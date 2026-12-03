@@ -64,13 +64,23 @@ export function chargeurDeFiche(lire) {
 }
 
 // ---- Fiche 360° d'un salarie (lot D3, maquette v4 Nuit) ----
-// Onglets ouverts a chaque role : un onglet non permis n'existe pas dans la page. Lot D3, PR 1 : Résumé et Matériel
-// pour les trois roles ; Accès et Parcours (rh, informatique) puis Tickets (informatique) suivront en PR 2.
+// Onglets ouverts a chaque role : un onglet non permis n'existe pas dans la page. Lot D3, PR 2 : Accès et Parcours
+// pour rh et informatique, Tickets pour l'informatique seulement (les tickets de sécurité restent hors de portée
+// de tout autre rôle ; la RH n'a pas Tickets).
 
-const LIBELLES_ONGLETS = { resume: "Résumé", materiel: "Matériel" };
+const LIBELLES_ONGLETS = { resume: "Résumé", materiel: "Matériel", acces: "Accès", parcours: "Parcours", tickets: "Tickets" };
 
 export function ongletsFiche(role) {
-  return ["resume", "materiel"];  // le role servira en PR 2 (Accès, Parcours, Tickets)
+  const onglets = ["resume", "materiel"];
+  if (role === "rh" || role === "informatique") onglets.push("acces", "parcours");
+  if (role === "informatique") onglets.push("tickets");
+  return onglets;
+}
+
+// Route du parcours d'un salarie selon son etat : arrivee pour un « prevu », depart sinon (actif : parcours de depart
+// en attente). Routes existantes, deja servies au role : GET /arrivee/{id} et GET /parcours/depart/{id}.
+export function routeParcoursFiche(u) {
+  return u.statut === "prevu" ? `/arrivee/${u.id}` : `/parcours/depart/${u.id}`;
 }
 
 export function libelleOngletFiche(cle) {

@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   CHAMPS_FORMULAIRE, actionPrincipaleFiche, chargeurDeFiche, ficheComplete, formulaireSalarie, libelleOngletFiche,
-  lignesResumeFiche, ongletsFiche,
+  lignesResumeFiche, ongletsFiche, routeParcoursFiche,
 } from "./ficheSalarie.js";
 
 const complete = {
@@ -118,13 +118,23 @@ test("Annuler pendant la lecture : la reponse arrivee ensuite est ignoree", asyn
 
 // ---- Fiche 360° (lot D3) ----
 
-test("fiche 360° : les trois roles ont Résumé et Matériel, un role inconnu a le minimum", () => {
-  assert.deepEqual(ongletsFiche("informatique"), ["resume", "materiel"]);
-  assert.deepEqual(ongletsFiche("rh"), ["resume", "materiel"]);
+test("fiche 360° : onglets bornés au rôle (un onglet non permis n'existe pas)", () => {
+  assert.deepEqual(ongletsFiche("informatique"), ["resume", "materiel", "acces", "parcours", "tickets"]);
+  assert.deepEqual(ongletsFiche("rh"), ["resume", "materiel", "acces", "parcours"]);
   assert.deepEqual(ongletsFiche("lecture"), ["resume", "materiel"]);
   assert.deepEqual(ongletsFiche("demandeur"), ["resume", "materiel"]);
   assert.equal(libelleOngletFiche("resume"), "Résumé");
   assert.equal(libelleOngletFiche("materiel"), "Matériel");
+  assert.equal(libelleOngletFiche("acces"), "Accès");
+  assert.equal(libelleOngletFiche("parcours"), "Parcours");
+  assert.equal(libelleOngletFiche("tickets"), "Tickets");
+});
+
+test("fiche 360° : route du parcours selon l'état (arrivée si prévu, départ sinon)", () => {
+  assert.equal(routeParcoursFiche({ id: 3, statut: "prevu" }), "/arrivee/3");
+  assert.equal(routeParcoursFiche({ id: 4, statut: "actif" }), "/parcours/depart/4");
+  assert.equal(routeParcoursFiche({ id: 5, statut: "en_depart" }), "/parcours/depart/5");
+  assert.equal(routeParcoursFiche({ id: 6, statut: "sorti" }), "/parcours/depart/6");
 });
 
 test("action principale : lecture aucune, selon l'état pour rh et informatique", () => {

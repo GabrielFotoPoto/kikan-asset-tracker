@@ -836,7 +836,7 @@ dialog.k-feuille::backdrop, dialog.confirm::backdrop { background: var(--voile);
 .k-panneau-pied { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding-top: var(--sp-3); border-top: 1px solid var(--line); }
 
 /* Fiche 360° d'un salarié (lot D3) : onglets du panneau latéral, liste du matériel, zone de suppression discrète. */
-.k-onglets { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: var(--sp-3); overflow-x: auto; }
+.k-onglets { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: var(--sp-3); flex-wrap: wrap; row-gap: 0; }
 .k-onglets [role="tab"] { min-height: 44px; padding: 0 var(--sp-3); border: 0; background: transparent; font-size: var(--fs-2);
   font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; white-space: nowrap; margin-bottom: -1px; }
 .k-onglets [role="tab"]:hover { color: var(--ink); }

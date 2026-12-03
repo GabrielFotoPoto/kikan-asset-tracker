@@ -40,7 +40,10 @@ import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import {
   actionPrincipaleFiche, chargeurDeFiche, formulaireSalarie, libelleOngletFiche, lignesResumeFiche, ongletsFiche,
+  routeParcoursFiche,
 } from "../ficheSalarie.js";
+import { etapesArrivee } from "../cycle.js";
+import { EtapesParcours, JournalParcours, PastilleParcours } from "../components/EtapesParcours.jsx";
 import { compter, formaterDate, pluriel } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
@@ -581,25 +584,50 @@ export default function Users() {
   );
 }
 
+// Chargement paresseux d'un onglet de la fiche 360° : null = pas encore ouvert ; en cas d'erreur, donnees = [] et
+// err porte le message (bouton Réessayer). charger n'est pas dans les dependances : seule la garde donnees compte.
+function useOngletLazy(ongletActif, cle, id, charger) {
+  const [donnees, setDonnees] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    if (ongletActif !== cle || donnees !== null) return undefined;
+    let vivant = true;
+    charger()
+      .then((r) => { if (vivant) setDonnees(r); })
+      .catch((e) => { if (vivant) { setErr(errorText(e)); setDonnees([]); } });
+    return () => { vivant = false; };
+  }, [ongletActif, cle, donnees, id]);
+  return [donnees, err, () => { setErr(null); setDonnees(null); }];
+}
+
 // Fiche 360° d'un salarié (lot D3, maquette v4 Nuit) : le clic sur une ligne l'ouvre dans le panneau latéral, avec des
 // onglets bornés au rôle (un onglet non permis n'existe pas dans la page). Le pied porte l'action principale selon
 // l'état et le rôle ; la suppression, réservée à l'informatique, reste dans l'onglet Résumé (texte rouge discret).
-// Les données viennent des routes existantes (GET /users pour le résumé, GET /lifecycle/holdings/{id} pour le
-// matériel) : aucun champ affiché que l'API ne renvoie déjà à ce rôle (minimisation RGPD).
+// Les données viennent des routes existantes, déjà servies au rôle : GET /users pour le résumé,
+// GET /lifecycle/holdings/{id} (matériel), GET /users/{id}/applications (accès, rh et informatique),
+// GET /arrivee/{id} ou GET /parcours/depart/{id} (parcours, rh et informatique), POST /tickets/recherche (tickets,
+// informatique seulement) : aucun champ affiché que l'API ne renvoie déjà à ce rôle (minimisation RGPD).
 function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
   const onglets = ongletsFiche(role);
   const [onglet, setOnglet] = useState(onglets[0]);
-  const [materiel, setMateriel] = useState(null);   // null : l'onglet Matériel n'a pas encore été ouvert
-  const [errMateriel, setErrMateriel] = useState(null);
-  useEffect(() => {
-    if (onglet !== "materiel" || materiel !== null) return undefined;
-    let vivant = true;
-    api.get(`/lifecycle/holdings/${u.id}`)
-      .then((r) => { if (vivant) setMateriel(r); })
-      .catch((e) => { if (vivant) { setErrMateriel(errorText(e)); setMateriel([]); } });
-    return () => { vivant = false; };
-  }, [onglet, materiel, u.id]);
-  const reessayerMateriel = () => { setErrMateriel(null); setMateriel(null); };
+  const [materiel, errMateriel, reessayerMateriel] =
+    useOngletLazy(onglet, "materiel", u.id, () => api.get(`/lifecycle/holdings/${u.id}`));
+  const [acces, errAcces, reessayerAcces] =
+    useOngletLazy(onglet, "acces", u.id, () => api.get(`/users/${u.id}/applications`));
+  const [parcours, errParcours, reessayerParcours] =
+    useOngletLazy(onglet, "parcours", u.id, () => api.get(routeParcoursFiche(u)));
+  const [tickets, errTickets, reessayerTickets] =
+    useOngletLazy(onglet, "tickets", u.id, () => api.post("/tickets/recherche", { user_id: u.id })
+      .then((r) => ({ items: r.items || [], total: r.total ?? (r.items || []).length })));
+  // En-tête commun des onglets chargés à la demande : chargement, erreur avec Réessayer, puis contenu.
+  const chargement = (donnees, err, reessayer, label) =>
+    donnees === null ? <Loading label={label} />
+      : err ? (
+        <div>
+          <p className="k-msg-erreur" role="alert">{`! ${err}`}</p>
+          <div className="k-rangee"><Bouton onClick={reessayer}>Réessayer</Bouton></div>
+        </div>
+      ) : null;
   const action = actionPrincipaleFiche(u, role);
   const ecrit = role === "rh" || role === "informatique";
   const pied = action || ecrit ? (
@@ -632,15 +660,8 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
             )}
           </>
         )}
-        {onglet === "materiel" && (
-          materiel === null ? <Loading label="Chargement du matériel" />
-            : errMateriel ? (
-              <div>
-                <p className="k-msg-erreur" role="alert">{`! ${errMateriel}`}</p>
-                <div className="k-rangee"><Bouton onClick={reessayerMateriel}>Réessayer</Bouton></div>
-              </div>
-            )
-            : materiel.length === 0 ? <Empty title="Aucun matériel remis" hint="Ce salarié n'a pas encore de matériel." />
+        {onglet === "materiel" && (chargement(materiel, errMateriel, reessayerMateriel, "Chargement du matériel") || (
+          materiel.length === 0 ? <Empty title="Aucun matériel remis" hint="Ce salarié n'a pas encore de matériel." />
             : (
               <ul className="k-liste-fiche">
                 {materiel.map((m) => (
@@ -654,7 +675,57 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
                 ))}
               </ul>
             )
-        )}
+        ))}
+        {onglet === "acces" && (chargement(acces, errAcces, reessayerAcces, "Chargement des accès") || (
+          acces.length === 0 ? <Empty title="Aucun accès" hint="Ce salarié n'a aucun accès applicatif." />
+            : (
+              <ul className="k-liste-fiche">
+                {acces.map((a) => (
+                  <li key={a.id}>
+                    <span className="k-ligne-materiel">
+                      <strong>{a.application_nom}</strong>
+                      <span className="muted">{a.acces ? "Accordé" : "Retiré"}{a.note ? ` - ${a.note}` : ""}</span>
+                    </span>
+                    <span className="muted">{[a.attribue_par, a.date_maj ? formaterDate(a.date_maj) : ""].filter(Boolean).join(" · ")}</span>
+                  </li>
+                ))}
+              </ul>
+            )
+        ))}
+        {onglet === "parcours" && (chargement(parcours, errParcours, reessayerParcours, "Chargement du parcours") || (
+          <>
+            <PastilleParcours etapes={parcours.etapes || []} etapeCourante={parcours.etape_courante}
+                              reserves={parcours.reserves} />
+            <EtapesParcours etapes={u.statut === "prevu" ? etapesArrivee(parcours.etapes) : parcours.etapes}
+                            etapeCourante={parcours.etape_courante} />
+            {(parcours.journal || []).length > 0 && <JournalParcours journal={parcours.journal} />}
+          </>
+        ))}
+        {onglet === "tickets" && (chargement(tickets, errTickets, reessayerTickets, "Chargement des tickets") || (
+          tickets.items.length === 0 ? <Empty title="Aucun ticket" hint="Aucun ticket pour ce salarié." />
+            : (
+              <>
+                {tickets.items.length < tickets.total && (
+                  <p className="muted" role="status">{compter(tickets.items.length, "ticket")} sur {compter(tickets.total, "ticket")}</p>
+                )}
+                <ul className="k-liste-fiche">
+                {tickets.items.map((t) => (
+                  <li key={t.id}>
+                    <span className="k-ligne-materiel">
+                      <Link to={`/tickets/${t.id}`} className="k-id">{t.reference}</Link>
+                      <strong>{t.titre}</strong>
+                    </span>
+                    <span className="k-badges">
+                      <BadgeStatut domaine="ticket" code={t.statut} />
+                      {t.niveau_securite && t.niveau_securite !== "aucun" && <BadgeStatut domaine="ticket_securite" code={t.niveau_securite} />}
+                    </span>
+                    <span className="muted">{[t.nature_libelle, formaterDate(t.cree_le)].filter(Boolean).join(" - ")}</span>
+                  </li>
+                ))}
+              </ul>
+              </>
+            )
+        ))}
       </div>
     </PanneauDetail>
   );
