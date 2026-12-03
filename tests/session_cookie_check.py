@@ -160,5 +160,181 @@ fin_attendue = datetime.datetime.fromtimestamp(claims_b["exp"] + TOLERANCE_HORLO
 show("revocation conservee jusqu'a exp + tolerance (pas de reouverture du jeton dans la marge)",
      ligne is not None and ligne.expire_le >= fin_attendue, (ligne and ligne.expire_le, fin_attendue))
 
+# Concurrence deterministe sur POST /auth/logout (issue #374).
+import threading  # noqa: E402
+import time  # noqa: E402
+import warnings  # noqa: E402
+
+from sqlalchemy import delete, text  # noqa: E402
+from sqlalchemy.exc import SAWarning  # noqa: E402
+
+from app.auth import revoquer_jeton  # noqa: E402
+
+
+def cookie_efface(headers):
+    sc = (session_cookie(headers) or "").lower()
+    return ("max-age=0" in sc or "1970" in sc) and "httponly" in sc and "samesite=strict" in sc and "path=/api" in sc
+
+
+def normaliser_set_cookie(headers):
+    sc = session_cookie(headers) or ""
+    return [p.strip().lower() for p in sc.split(";") if not p.strip().lower().startswith("expires=")]
+
+
+def attendre_blocage(n=1, delai=15):
+    fin = time.monotonic() + delai
+    with Session(engine) as s:
+        while time.monotonic() < fin:
+            bloquees = s.exec(text(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()"
+            )).one()[0]
+            if bloquees >= n:
+                return True
+            s.rollback()
+            time.sleep(0.05)
+    return False
+
+
+# 1. Deux deconnexions simultanees du MEME jeton (deterministe via INSERT non committe + rollback).
+_sd, _rd, _ = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+tok_dup = json.loads(_rd).get("access_token", "") if _sd == 200 else ""
+jti_dup = jwt.decode(tok_dup, options={"verify_signature": False}).get("jti", "") if tok_dup else ""
+res_dup = []
+with Session(engine) as verrou:
+    verrou.add(RevokedToken(jti=jti_dup, expire_le=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+                            + datetime.timedelta(hours=1)))
+    verrou.flush()
+
+    def _logout_dup():
+        res_dup.append(call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok_dup, "X-Kikan-Request": "1"}))
+
+    fils = [threading.Thread(target=_logout_dup) for _ in range(2)]
+    for f in fils:
+        f.start()
+    bloquees_dup = attendre_blocage(n=2, delai=10)
+    verrou.rollback()
+    for f in fils:
+        f.join(timeout=15)
+
+show("concurrence meme jeton : les 2 requetes se sont croisees sur le meme jti", bloquees_dup)
+show("concurrence meme jeton : les 2 reponses sont 204 (jamais 409)",
+     len(res_dup) == 2 and all(st == 204 for st, _, _ in res_dup), [st for st, _, _ in res_dup])
+show("concurrence meme jeton : le cookie est efface dans chaque reponse",
+     len(res_dup) == 2 and all(cookie_efface(h) for _, _, h in res_dup),
+     [session_cookie(h) for _, _, h in res_dup])
+with Session(engine) as s_:
+    nb_dup = len(s_.exec(select(RevokedToken).where(RevokedToken.jti == jti_dup)).all())
+show("concurrence meme jeton : une seule ligne revoked_tokens en base", nb_dup == 1, nb_dup)
+st_apres, _, _ = call("GET", "/auth/me", headers={"Authorization": "Bearer " + tok_dup})
+show("concurrence meme jeton : jeton refuse en 401 apres deconnexion", st_apres == 401, st_apres)
+
+# 2. Deux deconnexions de jetons DIFFERENTS pendant la purge d'expires (verrou sur une ligne expiree -> SKIP LOCKED).
+exp_ids = ["zz-logout-exp-1", "zz-logout-exp-2", "zz-logout-exp-3"]
+now_naive = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+try:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.in_(exp_ids)))
+        for idx, ej in enumerate(exp_ids):
+            s_.add(RevokedToken(jti=ej, expire_le=now_naive - datetime.timedelta(minutes=30 + idx)))
+        s_.commit()
+
+    _sp1, _rp1, _ = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    _sp2, _rp2, _ = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    tok_p1 = json.loads(_rp1).get("access_token", "") if _sp1 == 200 else ""
+    tok_p2 = json.loads(_rp2).get("access_token", "") if _sp2 == 200 else ""
+    res_purge = []
+    with Session(engine) as verrou_exp:
+        verrou_exp.exec(select(RevokedToken).where(RevokedToken.jti == exp_ids[0]).with_for_update()).one()
+
+        def _logout_p(tok):
+            res_purge.append(call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok, "X-Kikan-Request": "1"}))
+
+        fils_p = [threading.Thread(target=_logout_p, args=(t,)) for t in (tok_p1, tok_p2)]
+        for f in fils_p:
+            f.start()
+        for f in fils_p:
+            f.join(timeout=5)
+        fini_sans_blocage = all(not f.is_alive() for f in fils_p)
+        verrou_exp.rollback()
+        for f in fils_p:
+            f.join(timeout=15)
+
+    show("concurrence purge : 2 deconnexions ne bloquent pas sur une ligne expiree verrouillee", fini_sans_blocage)
+    show("concurrence purge : les 2 reponses sont 204 avec cookie efface",
+         len(res_purge) == 2 and all(st == 204 and cookie_efface(h) for st, _, h in res_purge),
+         [(st, session_cookie(h)) for st, _, h in res_purge])
+    with Session(engine) as s_:
+        restants_exp = {r.jti for r in s_.exec(select(RevokedToken).where(RevokedToken.jti.in_(exp_ids))).all()}
+    show("concurrence purge : les autres lignes expirees ont ete purgees",
+         exp_ids[1] not in restants_exp and exp_ids[2] not in restants_exp, restants_exp)
+    st_p1, _, _ = call("GET", "/auth/me", headers={"Authorization": "Bearer " + tok_p1})
+    st_p2, _, _ = call("GET", "/auth/me", headers={"Authorization": "Bearer " + tok_p2})
+    show("concurrence purge : les 2 jetons sont refuses en 401", st_p1 == 401 and st_p2 == 401, (st_p1, st_p2))
+
+    # Purge concurrente directe : aucun SAWarning si une ligne expiree disparait entre-temps.
+    with Session(engine) as s_:
+        if s_.get(RevokedToken, exp_ids[0]) is None:
+            s_.add(RevokedToken(jti=exp_ids[0], expire_le=now_naive - datetime.timedelta(minutes=45)))
+            s_.commit()
+    with warnings.catch_warnings(record=True) as avert:
+        warnings.simplefilter("always", SAWarning)
+        with Session(engine) as s_v:
+            s_v.exec(select(RevokedToken).where(RevokedToken.jti == exp_ids[0]).with_for_update()).one()
+            s_v.exec(delete(RevokedToken).where(RevokedToken.jti == exp_ids[0]))
+            fil_direct = threading.Thread(target=lambda: _exec_revoquer_direct())
+
+            def _exec_revoquer_direct():
+                with Session(engine) as s_d:
+                    revoquer_jeton(s_d, tok_p1)
+
+            fil_direct.start()
+            time.sleep(0.15)
+            s_v.commit()
+            fil_direct.join(timeout=10)
+    sa_w = [str(w.message) for w in avert if issubclass(w.category, SAWarning)]
+    show("concurrence purge directe : aucun avertissement SQLAlchemy", not sa_w, sa_w)
+finally:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.in_(exp_ids)))
+        s_.commit()
+
+# 2 bis. Purge bornee a 500 lignes sur PostgreSQL : 505 lignes tres anciennes, un logout d'un jeton valide, les 5 plus recentes restent.
+bornes = [f"zz-borne-{i:03d}" for i in range(505)]
+try:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.like("zz-borne-%")))
+        base_ancienne = datetime.datetime(2000, 1, 1)
+        for idx, bj in enumerate(bornes):
+            s_.add(RevokedToken(jti=bj, expire_le=base_ancienne + datetime.timedelta(minutes=idx)))
+        s_.commit()
+    _sb, _rb, _ = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+    tok_b = json.loads(_rb).get("access_token", "") if _sb == 200 else ""
+    st_b, _, _ = call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok_b, "X-Kikan-Request": "1"})
+    with Session(engine) as s_:
+        restants_b = sorted(r.jti for r in s_.exec(select(RevokedToken).where(RevokedToken.jti.like("zz-borne-%"))).all())
+    show("purge bornee PostgreSQL : un logout supprime exactement 500 lignes expirees, les plus anciennes d'abord",
+         st_b == 204 and restants_b == bornes[500:], (st_b, restants_b[:3], len(restants_b)))
+    # Un appel anonyme (jeton absent) ne declenche aucune purge.
+    st_anon, _, _ = call("POST", "/auth/logout", headers={"X-Kikan-Request": "1"})
+    with Session(engine) as s_:
+        nb_apres_anon = len(s_.exec(select(RevokedToken).where(RevokedToken.jti.like("zz-borne-%"))).all())
+    show("purge bornee PostgreSQL : un logout anonyme ne purge rien", st_anon == 204 and nb_apres_anon == 5, nb_apres_anon)
+finally:
+    with Session(engine) as s_:
+        s_.exec(delete(RevokedToken).where(RevokedToken.jti.like("zz-borne-%")))
+        s_.commit()
+
+# 3. Absence d'enumeration sur POST /auth/logout : reponse identique (valide, deja revoque, invalide, absent).
+_se, _re, _ = call("POST", "/auth/login", {"username": ADMIN, "password": ADMIN_PW})
+tok_enum = json.loads(_re).get("access_token", "") if _se == 200 else ""
+r_val = call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok_enum, "X-Kikan-Request": "1"})
+r_rev = call("POST", "/auth/logout", headers={"Cookie": "kikan_session=" + tok_enum, "X-Kikan-Request": "1"})
+r_inv = call("POST", "/auth/logout", headers={"Cookie": "kikan_session=pas-un-jeton", "X-Kikan-Request": "1"})
+r_abs = call("POST", "/auth/logout", headers={"X-Kikan-Request": "1"})
+sigs = [(st, body, normaliser_set_cookie(h)) for st, body, h in (r_val, r_rev, r_inv, r_abs)]
+show("non-enumeration logout : meme 204, corps vide et Set-Cookie pour valide/revoque/invalide/absent",
+     all(st == 204 and body == b"" for st, body, _ in sigs) and len({tuple(sc) for _, _, sc in sigs}) == 1, sigs)
+
 
 sys.exit(1 if fails else 0)
+

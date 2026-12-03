@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+from collections.abc import Collection
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -224,6 +225,45 @@ def _a_change(obj, attribut: str) -> bool:
     return inspect(obj).attrs[attribut].history.has_changes()
 
 
+def _terminer_delegations_visees(session, *, jtis: Collection[str] = frozenset(), comptes: Collection[int] = frozenset(),
+                                 jetons: Collection[int] = frozenset()) -> None:
+    """Termine les delegations actives correspondant aux jti/comptes/jetons vises, dans l'ordre canonique des verrous."""
+    if not (jtis or comptes or jetons):
+        return
+    criteres = []
+    if jtis:
+        criteres.append(ApiDelegation.jti.in_(jtis))
+    if comptes:
+        criteres.append(ApiDelegation.account_id.in_(comptes))
+    if jetons:
+        criteres.append(ApiDelegation.token_id.in_(jetons))
+    filtre = or_(*criteres) if len(criteres) > 1 else criteres[0]
+    with session.no_autoflush:
+        visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), filtre)
+                                 .order_by(ApiDelegation.id)).scalars().all()
+        if not visees:
+            return
+        # Meme ordre de verrous que proposer et creer_delegation : le compte, puis ses confirmations ;
+        # plusieurs comptes toujours verrouilles dans le meme ordre (identifiant), sinon deux revocations s'interbloquent.
+        session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees}))
+                        .order_by(Account.id).with_for_update()).all()
+        # Relecture des delegations (populate_existing) une fois le compte verrouille : une deconnexion concurrente a pu
+        # deja les terminer ; le compte lui-meme n'est pas relu ici (seul son verrou compte).
+        visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), filtre)
+                                 .order_by(ApiDelegation.id).execution_options(populate_existing=True)).scalars().all()
+        for d in visees:
+            jeton_revoque = d.token_id in jetons
+            annulees = _terminer_delegation(session, d, "delegation_terminee" if jeton_revoque else "session_fermee")
+            _differer(session, "systeme", "delegation_terminee", target=f"delegations/{d.id}",
+                      detail=f"{'jeton revoque' if jeton_revoque else 'session fermee'}, "
+                             f"{annulees} confirmation(s) en attente annulee(s)")
+
+
+def fermer_delegations_pour_jti(session: Session, jti: str) -> None:
+    """Termine dans la transaction courante les delegations ouvertes avec ce jeton de session."""
+    _terminer_delegations_visees(session, jtis={jti})
+
+
 @event.listens_for(SessionOrm, "before_flush")
 def _fin_automatique_des_delegations(session, _contexte, _instances) -> None:
     """Quel que soit le chemin (deconnexion, revocation des sessions ou du jeton, compte desactive, connexion SSO ou LDAP...),
@@ -233,22 +273,7 @@ def _fin_automatique_des_delegations(session, _contexte, _instances) -> None:
     comptes = {o.id for o in session.dirty if isinstance(o, Account)
                and (_a_change(o, "token_epoch") or (_a_change(o, "actif") and not o.actif))}
     jetons = {o.id for o in session.dirty if isinstance(o, ApiToken) and _a_change(o, "actif") and not o.actif}
-    if not (jtis or comptes or jetons):
-        return
-    with session.no_autoflush:
-        visees = session.execute(select(ApiDelegation).where(ApiDelegation.terminee_le.is_(None), or_(
-            ApiDelegation.jti.in_(jtis), ApiDelegation.account_id.in_(comptes), ApiDelegation.token_id.in_(jetons)))
-                                 .order_by(ApiDelegation.id)).scalars().all()
-        if visees:   # meme ordre de verrous que proposer et creer_delegation : le compte, puis ses confirmations ;
-            # plusieurs comptes toujours verrouilles dans le meme ordre (identifiant), sinon deux revocations s'interbloquent
-            session.execute(select(Account.id).where(Account.id.in_({d.account_id for d in visees}))
-                            .order_by(Account.id).with_for_update()).all()
-        for d in visees:
-            jeton_revoque = d.token_id in jetons
-            annulees = _terminer_delegation(session, d, "delegation_terminee" if jeton_revoque else "session_fermee")
-            _differer(session, "systeme", "delegation_terminee", target=f"delegations/{d.id}",
-                      detail=f"{'jeton revoque' if jeton_revoque else 'session fermee'}, "
-                             f"{annulees} confirmation(s) en attente annulee(s)")
+    _terminer_delegations_visees(session, jtis=jtis, comptes=comptes, jetons=jetons)
 
 
 def terminer_delegation(session: Session, account: Account, delegation_id: int) -> None:

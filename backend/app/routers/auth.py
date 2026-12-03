@@ -16,14 +16,17 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import hashlib
+import logging
 import re
 import secrets
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session, select
 
 from ..audit import audit
@@ -52,6 +55,7 @@ from ..scope import compute_scope
 from .. import ldap_auth, mailer, sso_policy
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger("kikan.security")
 
 # Hash factice : verifie un mot de passe meme si le compte n'existe pas, pour que le
 # temps de reponse ne revele pas quels identifiants existent.
@@ -273,8 +277,22 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
 @router.post("/logout", status_code=204)
 def logout(request: Request, response: Response, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
            session: Session = Depends(get_session)):
-    """Ferme la session : efface le cookie et revoque le jeton (un jeton copie avant ne sert plus). Toujours 204."""
-    revoquer_jeton(session, token_de_la_requete(request, cred))
+    """Ferme la session : efface le cookie et revoque le jeton (un jeton copie avant ne sert plus). 204 dans tous les cas
+    (jeton valide, deja revoque, inconnu ou absent) ; le cookie est efface meme si la base echoue. Une erreur de base
+    (interblocage detecte, delai de verrou) est rejouee une fois ; si elle persiste, reponse 503 neutre avec le cookie
+    efface : la revocation n'est alors pas enregistree et l'appelant doit le savoir."""
+    token = token_de_la_requete(request, cred)
+    for essai in (1, 2):
+        try:
+            revoquer_jeton(session, token)
+            break
+        except DBAPIError as erreur:
+            session.rollback()
+            log.warning("Deconnexion : erreur de base au passage %d (%s)", essai, type(erreur.orig).__name__)
+    else:
+        indisponible = JSONResponse(status_code=503, content={"detail": "Déconnexion non confirmée, réessayez."})
+        clear_session_cookie(indisponible)
+        return indisponible
     clear_session_cookie(response)
 
 
