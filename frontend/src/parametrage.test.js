@@ -99,7 +99,8 @@ test("demandes d'ajout de poste : chaque statut a un ton de la charte", () => {
 // Ecrans du groupe Parametrage migres a la charte : aucun style en ligne (attribut style de React) ni classe d'avant,
 // ni bouton, tableau ou confirmation d'avant. « danger » n'est admis que comme ton d'un encadre (k-encadre danger).
 const ECRANS_PARAMETRAGE = [
-  "pages/Parametres.jsx", "pages/Glpi.jsx", "pages/ParametresPostes.jsx", "pages/ParametresRevue.jsx", "pages/DemandesPostes.jsx",
+  "pages/Parametres.jsx", "pages/ParametresJetons.jsx", "pages/AssistantNouveauJeton.jsx", "pages/CartesPermissionsJeton.jsx",
+  "pages/Glpi.jsx", "pages/ParametresPostes.jsx", "pages/ParametresRevue.jsx", "pages/DemandesPostes.jsx",
   "pages/ImportPostes.jsx", "components/Reglages.jsx",
 ];
 const CLASSES_AVANT = /className=[{`"][^"`]*(?<=["`\s])(ghost|tiles|tile|row|check|grid|badge|warn|chip|err|n|l|btn-petit|depot-fichier|filtres|table-scroll|badge-group|policy-page)(?=["`\s])/;
@@ -125,10 +126,13 @@ test("Parametrage : les sections sont des liens de l'adresse ?onglet=, avec la s
 });
 
 test("Parametrage : un jeton ou un secret n'est jamais reaffiche apres sa creation", () => {
-  const source = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
+  const parametrage = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
+  const jetons = readFileSync(join(ici, "pages/ParametresJetons.jsx"), "utf-8");
+  const assistant = readFileSync(join(ici, "pages/AssistantNouveauJeton.jsx"), "utf-8");
   // Le secret d'un jeton ne vient que de la reponse de creation ; la liste ne porte que le prefixe.
-  assert.ok(/setSecret\(\{ nom: r\.nom, jeton: r\.jeton \}\)/.test(source));
-  assert.ok(!/\Wt\.jeton\b/.test(source), "secret lu dans la liste des jetons");
+  assert.ok(/setSecret\(\{ nom: r\.nom, jeton: r\.jeton/.test(assistant));
+  assert.ok(!/\Wt\.jeton\b/.test(parametrage), "secret lu dans Parametres.jsx");
+  assert.ok(!/\Wt\.jeton\b/.test(jetons), "secret lu dans la liste des jetons");
   // GLPI : seuls les indicateurs « defini » viennent du serveur, jamais la valeur d'un jeton.
   const glpi = readFileSync(join(ici, "pages/Glpi.jsx"), "utf-8");
   assert.ok(!/data\.(jeton|jeton_application|user_token|app_token)\b(?!_defini)/.test(glpi), "valeur d'un jeton GLPI affichee");
