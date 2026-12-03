@@ -5,6 +5,24 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.11.0-rc.3] - 2026-12-03
+
+**Pré-version 0.11.0-rc.3 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0-rc.2` avec le **menu en cinq espaces**, la **création de jeton en cinq questions** et un durcissement des jetons outil. Les pages jumelles (Matériel, Rapports, Accès) et la fiche 360° viendront ensuite.
+
+### Ce que change cette pré-version
+- **Menu en cinq espaces** : *Aujourd'hui*, *Parc*, *Personnes*, *Support* et *Administration* (réservé à l'informatique), avec les libellés validés (*Salariés*, *Arrivées et départs*...), des pastilles de compteurs par espace (dont *arrivées à préparer* et *départs à suivre*) et la palette Ctrl+K alignée. Aucune page ni adresse n'est supprimée.
+- **Stockage et sauvegarde** réunis en une destination à deux vues, dans *Administration*.
+- **Création d'un jeton d'API en cinq questions**, avec score de préparation, permissions en trois cartes (lecture, actions avec votre confirmation, jamais autorisé) et pastilles d'état avec icône et mot.
+- **Jetons outil durcis** : le serveur refuse désormais la création d'un jeton outil portant l'un des 22 droits réservés à l'assistant (refus 422), et ces droits sont retirés de l'authentification des jetons outil existants.
+- **`scripts/update.sh`** respecte `COMPOSE_FILE` du `.env`.
+
+### À savoir avant la mise à jour
+- **Jetons outil existants** : un jeton outil qui détenait l'un de ces droits n'est ni supprimé ni cassé (aucune erreur), mais ces droits sont refusés à l'usage (403). Pour les rendre, convertir le jeton en jeton assistant (validation humaine requise).
+- **Depuis la `0.11.0-rc.2`** : aucune migration de base (elles restent jusqu'à `0040`) et aucune variable d'environnement nouvelle ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.11.0-rc.3` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre la version précédente et `docker compose up -d` (aucune migration à défaire).
+- Les images `latest` ne bougent pas : elles restent sur la `0.10.0`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium (Firefox et Safari non essayés) ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
 ### Corrigé
 - **`scripts/update.sh` respecte `COMPOSE_FILE` du `.env`** :
   - en mode images publiées, `update.sh` passait toujours `-f docker-compose.yml -f docker-compose.ghcr.yml` à `docker compose`, ce qui ignore le `COMPOSE_FILE` du `.env` ; une surcharge propre au site (ex. ports standards 80/443) était supprimée au redémarrage ; sans `COMPOSE_FILE`, le comportement est inchangé ;
