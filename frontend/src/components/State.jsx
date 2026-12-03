@@ -17,6 +17,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { Children } from "react";
+import IllustrationVide from "./charte/IllustrationVide.jsx";
+import { actionUniqueEtatVide } from "../illustrationsVide.js";
+
 // Les trois etats d'une liste : chargement, vide, erreur.
 
 export function Loading({ label = "Chargement en cours" }) {
@@ -27,12 +31,18 @@ export function Loading({ label = "Chargement en cours" }) {
   );
 }
 
-export function Empty({ title, hint, children }) {
+// Etat vide illustre (charte Nuit) : illustration SVG en ligne (aria-hidden), titre, phrase explicative et au plus une action de sortie.
+export function Empty({ title, hint, illustration = "vide", compact = false, action = null, children }) {
+  const actionSortie = actionUniqueEtatVide(action, Children.toArray(children));
+  const classes = ["state-empty", "k-vide", compact && "k-vide-petit"].filter(Boolean).join(" ");
   return (
-    <div className="state-empty">
-      <strong>{title}</strong>
-      {hint && <span className="muted">{hint}</span>}
-      {children}
+    <div className={classes}>
+      <IllustrationVide nom={illustration} />
+      <div className="k-vide-corps">
+        <p className="k-vide-titre">{title}</p>
+        {hint && <p className="k-vide-texte">{hint}</p>}
+        {actionSortie && <div className="k-vide-actions">{actionSortie}</div>}
+      </div>
     </div>
   );
 }

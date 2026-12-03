@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, matchRoutes, useRoutes, useLocation } from "react-router-dom";
 import { api, endSession, hasSession, setSession } from "./api.js";
 import { AuthContext } from "./auth.jsx";
 import { NotificationsProvider } from "./components/Notifications.jsx";
@@ -56,7 +56,8 @@ import Confirmation from "./pages/Confirmation.jsx";
 import Stats from "./pages/Stats.jsx";
 import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
-import { titreEcran } from "./nav.js";
+import PageIntrouvable from "./components/PageIntrouvable.jsx";
+import { routeVisible, titreEcran } from "./nav.js";
 import Previsions from "./pages/Previsions.jsx";
 import Renouveler from "./pages/Renouveler.jsx";
 import Renouvellements from "./pages/Renouvellements.jsx";
@@ -75,6 +76,49 @@ import MonMateriel from "./pages/MonMateriel.jsx";
 
 const LIBELLE_ROLE = { informatique: "Informatique", rh: "Ressources humaines", lecture: "Lecture seule" };
 
+const ROUTES_PORTAIL = [
+  { path: "/", element: <Navigate to="/mes-tickets" replace /> },
+  { path: "/mes-tickets", element: <MesTickets /> },
+  { path: "/mes-tickets/:id", element: <MonTicketDetail /> },
+  { path: "/mon-materiel", element: <MonMateriel /> },
+  { path: "/compte", element: <Compte /> },
+  { path: "/a-propos", element: <APropos /> },
+];
+
+const ROUTES_GESTION = [
+  { path: "/", element: <Dashboard /> },
+  { path: "/entites", element: <Entites /> },
+  { path: "/utilisateurs", element: <Users /> },
+  { path: "/materiel", element: <Assets /> },
+  { path: "/acces", element: <Acces /> },
+  { path: "/besoins", element: <Besoins /> },
+  { path: "/tickets", element: <Tickets /> },
+  { path: "/tickets/:id", element: <TicketDetail /> },
+  { path: "/remises", element: <Assignments /> },
+  { path: "/chartes", element: <Policies /> },
+  { path: "/sorties", element: <Departures /> },
+  { path: "/signer/:mode/:id", element: <Sign /> },
+  { path: "/arrivee/:id", element: <Arrivant /> },
+  { path: "/depart/:id", element: <DepartParcours /> },
+  { path: "/rapports", element: <Reports /> },
+  { path: "/statistiques", element: <Stats /> },
+  { path: "/previsions", element: <Previsions /> },
+  { path: "/renouvellements", element: <Renouvellements /> },
+  { path: "/renouveler", element: <Renouveler /> },
+  { path: "/revues", element: <Revues /> },
+  { path: "/a-valider", element: <AValider /> },
+  { path: "/confirmations/:id", element: <Confirmation /> },
+  { path: "/rgpd", element: <Rgpd /> },
+  { path: "/import", element: <Import /> },
+  { path: "/parametres", element: <Parametres /> },
+  { path: "/comptes", element: <Comptes /> },
+  { path: "/stockage", element: <Stockage /> },
+  { path: "/sauvegarde", element: <Sauvegarde /> },
+  { path: "/journal", element: <Audit /> },
+  { path: "/compte", element: <Compte /> },
+  { path: "/a-propos", element: <APropos /> },
+];
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
@@ -84,10 +128,13 @@ export default function App() {
   const deconnexionEnCours = useRef(false);
   const icone = useBranding();
   const { pathname } = useLocation();
+  const routes = user?.role === "demandeur" ? ROUTES_PORTAIL : ROUTES_GESTION.filter(({ path }) => routeVisible(path, user?.role));
+  const introuvable = !matchRoutes(routes, pathname);
+  const ecran = useRoutes([...routes, { path: "*", element: <PageIntrouvable /> }]);
   const [menuOuvert, setMenuOuvert] = useState(false);
   useEffect(() => { setMenuOuvert(false); }, [pathname]);
   // Page de signature : mode tablette (sans menu, grandes zones tactiles) pour faire signer l'employe en face.
-  const enSignature = pathname.startsWith("/signer");
+  const enSignature = !introuvable && pathname.startsWith("/signer/");
 
   useEffect(() => {
     const onUnauth = () => {
@@ -131,8 +178,8 @@ export default function App() {
 
   // Titre de l'onglet propre a chaque ecran (historique, onglets multiples, lecteurs d'ecran).
   useEffect(() => {
-    document.title = titreEcran(pathname, user);
-  }, [pathname, user]);
+    document.title = titreEcran(pathname, user, introuvable);
+  }, [pathname, user, introuvable]);
 
   // Attend la reponse de POST /auth/logout (revocation du jeton et suppression du cookie) avant de basculer sur
   // l'ecran de connexion, pour que l'ecran de connexion ne precede pas la revocation. Si le serveur est injoignable ou ne
@@ -181,14 +228,7 @@ export default function App() {
           </BarreLaterale>
           <div className="k-principal">
           <main className="main" id="contenu" tabIndex={-1}>
-            <Routes>
-              <Route path="/mes-tickets" element={<MesTickets />} />
-              <Route path="/mes-tickets/:id" element={<MonTicketDetail />} />
-              <Route path="/mon-materiel" element={<MonMateriel />} />
-              <Route path="/compte" element={<Compte />} />
-              <Route path="/a-propos" element={<APropos />} />
-              <Route path="*" element={<Navigate to="/mes-tickets" />} />
-            </Routes>
+            {ecran}
           </main>
           </div>
         </div>
@@ -216,7 +256,7 @@ export default function App() {
           </header>
         )}
         <BarreLaterale icone={icone} sousTitre="Suivi des actifs" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
-          <NavPrincipale role={user.role} />
+          <NavPrincipale role={user.role} introuvable={introuvable} />
           <div className="k-compte">
             <div className="qui">{user.username}</div>
             <div className="role">
@@ -228,7 +268,7 @@ export default function App() {
           </div>
         </BarreLaterale>
         <div className="k-principal">
-        <BarreOutils><Breadcrumb /></BarreOutils>
+        <BarreOutils>{!introuvable && <Breadcrumb />}</BarreOutils>
         <main className="main" id="contenu" tabIndex={-1}>
           {portee?.vide && (
             <div className="card" role="alert">
@@ -237,40 +277,7 @@ export default function App() {
             </div>
           )}
           {(user.role === "rh" || user.role === "informatique") && <AvisDemandesPoste page={pathname} />}
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/entites" element={<Entites />} />
-            <Route path="/utilisateurs" element={<Users />} />
-            <Route path="/materiel" element={<Assets />} />
-            <Route path="/acces" element={<Acces />} />
-            <Route path="/besoins" element={<Besoins />} />
-            <Route path="/tickets" element={user.role === "informatique" ? <Tickets /> : <Navigate to="/" />} />
-            <Route path="/tickets/:id" element={user.role === "informatique" ? <TicketDetail /> : <Navigate to="/" />} />
-            <Route path="/remises" element={<Assignments />} />
-            <Route path="/chartes" element={<Policies />} />
-            <Route path="/sorties" element={<Departures />} />
-            <Route path="/signer/:mode/:id" element={<Sign />} />
-            <Route path="/arrivee/:id" element={<Arrivant />} />
-            <Route path="/depart/:id" element={<DepartParcours />} />
-            <Route path="/rapports" element={<Reports />} />
-            <Route path="/statistiques" element={<Stats />} />
-            <Route path="/previsions" element={<Previsions />} />
-            <Route path="/renouvellements" element={user.role === "informatique" ? <Renouvellements /> : <Navigate to="/" />} />
-            <Route path="/renouveler" element={user.role === "informatique" ? <Renouveler /> : <Navigate to="/" />} />
-            <Route path="/revues" element={<Revues />} />
-            <Route path="/a-valider" element={<AValider />} />
-            <Route path="/confirmations/:id" element={<Confirmation />} />
-            <Route path="/rgpd" element={user.role === "informatique" ? <Rgpd /> : <Navigate to="/" />} />
-            <Route path="/import" element={user.role === "informatique" ? <Import /> : <Navigate to="/" />} />
-            <Route path="/parametres" element={user.role === "informatique" ? <Parametres /> : <Navigate to="/" />} />
-            <Route path="/comptes" element={user.role === "informatique" ? <Comptes /> : <Navigate to="/" />} />
-            <Route path="/stockage" element={<Stockage />} />
-            <Route path="/sauvegarde" element={user.role === "informatique" ? <Sauvegarde /> : <Navigate to="/" />} />
-            <Route path="/journal" element={<Audit />} />
-            <Route path="/compte" element={<Compte />} />
-            <Route path="/a-propos" element={<APropos />} />
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
+          {ecran}
         </main>
         </div>
       </div>

@@ -37,12 +37,12 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import date, datetime
 
 from sqlmodel import Session, select
 
 from app.db import engine
-from app.models import Poste, User
+from app.models import Besoin, Poste, User
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -53,10 +53,13 @@ RETIRES_LECTURE = {"service", "code_poste", "date_arrivee", "date_sortie"}
 LISTE_RH = LECTURE | RETIRES_LECTURE
 TECHNIQUES = {"email", "acronyme", "compteur_documents", "cree_le", "maj_le"}
 COMPLETE = LISTE_RH | TECHNIQUES
+CHAMP_ACTIVITE = "derniere_activite"
+ACTIVITE = "2026-03-19"
 SERVICE, POSTE = "ZZLM Tresorerie", "ZZLM-POSTE-CAISSE"
 ARRIVEE, SORTIE = "2025-02-03", "2026-12-15"
 # Marqueurs qui ne doivent jamais partir vers lecture (valeur du service, du poste, des dates, et noms de champs).
-FUITES = [SERVICE, POSTE, ARRIVEE, SORTIE, '"service"', '"code_poste"', '"date_arrivee"', '"date_sortie"']
+FUITES = [SERVICE, POSTE, ARRIVEE, SORTIE, ACTIVITE, '"service"', '"code_poste"', '"date_arrivee"', '"date_sortie"',
+          f'"{CHAMP_ACTIVITE}"']
 fails = 0
 
 
@@ -153,29 +156,38 @@ en_base(ua["id"], statut="en_depart", date_sortie=date.fromisoformat(SORTIE), co
 s, ub = j("POST", "/users", {"matricule": "ZZLM-B", "nom": "ZZLMAutre", "prenom": "ZZLMCam", "entite_id": EB,
                               "service": SERVICE, "statut": "actif"}, ADM)
 show("salarie fictif de l'entite B", s == 201, f"HTTP {s}")
+with Session(engine) as session:
+    session.add(Besoin(user_id=ua["id"], type="ZZLM Ecran", cree_le=datetime.fromisoformat(ACTIVITE + "T12:00:00")))
+    session.commit()
 
-# --- informatique : inchange, fiche complete ---
+# --- informatique : fiche complete, activite uniquement dans la liste ---
 s, liste = j("GET", "/users", token=TOK["informatique"])
 la = ligne(liste, ua["id"])
 show("informatique : GET /users fiche complete", s == 200 and la is not None and COMPLETE <= set(la), la)
 show("informatique : service, poste et dates presents", la and la["service"] == SERVICE and la["code_poste"] == POSTE
      and la["date_arrivee"] == ARRIVEE and la["date_sortie"] == SORTIE, la)
+lb = ligne(liste, ub["id"])
+show("informatique : une date pour A et null explicite pour B dans la liste",
+     la and la.get(CHAMP_ACTIVITE) == ACTIVITE and lb is not None
+     and CHAMP_ACTIVITE in lb and lb[CHAMP_ACTIVITE] is None)
 s, f = j("GET", f"/users/{ua['id']}", token=TOK["informatique"])
-show("informatique : GET /users/{id} complete", s == 200 and COMPLETE <= set(f) and f["date_sortie"] == SORTIE, f)
+show("informatique : GET /users/{id} complete, sans activite",
+     s == 200 and COMPLETE <= set(f) and f["date_sortie"] == SORTIE and CHAMP_ACTIVITE not in f, f)
 
-# --- rh : inchange (liste detaillee, fiche complete) ---
+# --- rh : liste detaillee avec activite, fiche complete sans activite ---
 s, liste = j("GET", "/users", token=TOK["rh"])
 la = ligne(liste, ua["id"])
-show("rh : GET /users exactement les champs de la liste detaillee", s == 200 and la is not None and set(la) == LISTE_RH, la)
+show("rh : GET /users exactement les champs de la liste detaillee et la date d'activite",
+     s == 200 and la is not None and set(la) == LISTE_RH | {CHAMP_ACTIVITE} and la[CHAMP_ACTIVITE] == ACTIVITE, la)
 show("rh : service, poste et dates presents", la and la["service"] == SERVICE and la["code_poste"] == POSTE
      and la["date_arrivee"] == ARRIVEE and la["date_sortie"] == SORTIE, la)
 s, f = j("GET", f"/users/{ua['id']}", token=TOK["rh"])
 show("rh : GET /users/{id} complete (formulaire de modification)", s == 200 and COMPLETE <= set(f)
-     and f["service"] == SERVICE and f["date_sortie"] == SORTIE, f)
+     and f["service"] == SERVICE and f["date_sortie"] == SORTIE and CHAMP_ACTIVITE not in f, f)
 s, liste = j("GET", "/users?statut=en_depart", token=TOK["rh"])
 la = ligne(liste, ua["id"])
 show("rh : GET /users?statut=en_depart garde la date de sortie (Sorties, tableau de bord)",
-     s == 200 and la is not None and la.get("date_sortie") == SORTIE, la)
+     s == 200 and la is not None and la.get("date_sortie") == SORTIE and la.get(CHAMP_ACTIVITE) == ACTIVITE, la)
 
 # --- lecture (perimetre A, puis globale) : ni service, ni poste, ni dates ---
 for role in ("lecture", "lecture_globale"):

@@ -76,6 +76,13 @@ export function sectionDe(pathname) {
   return null;
 }
 
+// Les fiches héritent des droits de leur entrée de menu.
+export function routeVisible(path, role) {
+  const parent = path === "/renouveler" ? "/renouvellements" : path;
+  const entree = sectionDe(parent);
+  return !entree || visible(entree.item, role);
+}
+
 // Pages hors menu : chemin, puis fil d'Ariane (to absent = page courante ou section sans page).
 const AUTRES = [
   ["/signer", [{ label: "Cycle de vie" }, { label: "Remises", to: "/remises" }, { label: "Signature" }]],
@@ -110,12 +117,12 @@ export function titreDocument(pathname) {
   return libelle ? `${libelle} - Kikan` : "Kikan";
 }
 
-export function titreEcran(pathname, user) {
+export function titreEcran(pathname, user, introuvable = false) {
   if (!user) {
     if (pathname === "/sso") return "Connexion Microsoft 365 - Kikan";
     if (pathname === "/reinitialisation") return "Réinitialisation du mot de passe - Kikan";
     return "Connexion - Kikan";
   }
   if (user.mustChange) return "Changement de mot de passe - Kikan";
-  return titreDocument(pathname);
+  return introuvable ? "Page introuvable - Kikan" : titreDocument(pathname);
 }

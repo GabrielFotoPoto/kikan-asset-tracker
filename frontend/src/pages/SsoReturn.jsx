@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, setSession } from "../api.js";
 import { MessageErreur } from "../components/State.jsx";
@@ -24,6 +25,7 @@ import { MessageErreur } from "../components/State.jsx";
 // Retour de Microsoft 365 : le ticket a usage unique (dans l'adresse) est echange contre la session.
 export default function SsoReturn({ onLogin }) {
   const [err, setErr] = useState(null);
+  const navigate = useNavigate();
   const done = useRef(false);
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export default function SsoReturn({ onLogin }) {
     api.post("/auth/sso/exchange", { ticket })
       .then((res) => {
         setSession(true);
-        window.history.replaceState(null, "", "/");
+        navigate("/", { replace: true });
         onLogin({ username: res.username, role: res.role, mustChange: false });
       })
       .catch((ex) => setErr(errorText(ex)));

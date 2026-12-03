@@ -17,17 +17,19 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { useAuth } from "../auth.jsx";
 import { Link } from "react-router-dom";
 
 // Page 404 unique : meme texte pour une adresse inconnue et pour un element qui existe mais n'est pas le votre
 // (une confirmation d'un autre compte, par exemple) ; rien ne permet de distinguer les deux cas.
 export default function PageIntrouvable() {
+  const portail = useAuth().user.role === "demandeur";
   return (
     <div className="card page-introuvable">
       <p className="code">404</p>
       <h1>Page introuvable</h1>
       <p className="muted">Cette adresse n'existe pas ou n'est plus disponible.</p>
-      <Link to="/">Retour au tableau de bord</Link>
+      <Link to={portail ? "/mes-tickets" : "/"}>{portail ? "Retour à mes tickets" : "Retour au tableau de bord"}</Link>
     </div>
   );
 }

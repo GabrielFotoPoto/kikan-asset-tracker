@@ -168,6 +168,16 @@ for who, tok, expect in [("informatique", IT, {"A", "A1", "B", "N"}), ("RH globa
     s, rows = j("GET", "/users", token=tok)
     mine = {k for k, u in users.items() if u["id"] in ids_of(rows)}
     show("liste salaries - " + who, s == 200 and mine == expect, sorted(mine))
+    if s == 200:
+        lignes_test = {k: row for row in rows for k, u in users.items() if row["id"] == u["id"]}
+        if who == "lecture A":
+            show("derniere activite absente pour lecture", all("derniere_activite" not in row for row in lignes_test.values()))
+        else:
+            show("derniere activite des seules fiches visibles - " + who,
+                 set(lignes_test) == expect and all(
+                     "derniere_activite" in row and (row["derniere_activite"] is not None) == (k in asg)
+                     for k, row in lignes_test.items()
+                 ))
 s, r = j("GET", "/users/%d" % users["B"]["id"], token=RA)
 show("salarie d'une autre filiale -> 404", s == 404, r)
 s, r = j("GET", "/users/%d" % users["N"]["id"], token=RA)
