@@ -5,6 +5,30 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.11.0] - 2026-12-03
+
+**Version 0.11.0 « refonte Nuit » : première version finale depuis la `0.10.0`.** Elle est **identique à la `0.11.0-rc.5`** (installée et essayée en préproduction) : seul ce journal change. Les pré-versions `0.11.0-rc.1` à `rc.5` restent décrites plus bas.
+
+### Ce que la 0.11.0 apporte depuis la 0.10.0
+- **Interface « Nuit »** : thème Nuit par défaut (Clair et Système au choix), police de titres hébergée localement, icônes au trait, anneaux de ratio, états vides illustrés, densité des listes *Confortable* ou *Compact* (mémorisée dans le navigateur seulement).
+- **Navigation en cinq espaces** (*Aujourd'hui*, *Parc*, *Personnes*, *Support*, *Administration*) avec compteurs par espace et palette Ctrl+K alignée ; les pages jumelles sont réunies en vues (*Matériel*, *Rapports et statistiques*, *Accès et revues*, *Stockage et sauvegarde*) sans perdre aucune adresse.
+- **Écran « Aujourd'hui »** (recherche « Que voulez-vous faire ? », actions fréquentes selon le rôle) et **accueil allégé** : l'accueil ne charge plus tout le parc et le texte est compressé (gzip).
+- **Liste des salariés** (tuiles, filtres, colonne *Dernière activité Kikan* pour l'informatique et les RH) et **fiche 360°** à onglets selon le rôle.
+- **Jetons d'API en cinq questions** avec score de préparation et permissions en trois cartes ; **panneau « Reçus »** du journal d'audit chaîné avec vérification de la chaîne.
+- **Sécurité** : le serveur refuse aux jetons outil la création de jetons portant l'un des 22 droits réservés à l'assistant ; purge périodique des jetons de session révoqués ; déconnexions simultanées robustes ; pages hors droits qui répondent comme une page introuvable ; jour local pour toutes les échéances.
+- **Méthode** : consignes communes à tous les bots (`AGENTS.md`), identité Git noreply, hooks de vérification, sobriété en code et en tokens.
+
+### À savoir avant la mise à jour depuis la 0.10.x
+- **Sauvegarde recommandée** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Aucune migration de base** (elles restent jusqu'à `0040`) et **aucune variable d'environnement nouvelle** ; le contrat `/v1` reste à `1.33.0`.
+- **Jetons outil existants** : un jeton outil qui détenait l'un des 22 droits réservés à l'assistant n'est ni supprimé ni cassé, mais ces droits sont refusés à l'usage ; pour les rendre, convertir le jeton en jeton assistant (validation humaine requise).
+- **Reverse-proxy d'entreprise** : voir le paragraphe *Compression HTTP* de [INSTALLATION.md](docs/INSTALLATION.md) (les routes qui renvoient un secret en clair ne sont jamais compressées).
+- Les images `latest` pointent désormais sur la `0.11.0`.
+
+**Procédure de mise à jour** : sauvegarde, `KIKAN_VERSION=0.11.0` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre la version précédente et `docker compose up -d` (aucune migration à défaire).
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium (Firefox et Safari non essayés) ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
+
 ## [0.11.0-rc.5] - 2026-12-03
 
 **Pré-version 0.11.0-rc.5 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0-rc.4` avec la **fiche 360° du salarié**, le panneau **Reçus** du journal d'audit et **Rapports et statistiques** réunis en deux vues. La courbe de statistiques et le paramétrage en quatre thèmes viendront ensuite.
