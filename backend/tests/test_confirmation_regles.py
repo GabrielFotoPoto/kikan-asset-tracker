@@ -75,6 +75,46 @@ def test_roles_de_ignore_les_vides():
     assert r.roles_de("rh,,informatique") == {"rh", "informatique"}
 
 
+# --- Droits reserves a l'assistant (lot S1) : refus par defaut pour un jeton outil ---
+
+_DROITS_ASSISTANT_ATTENDUS = frozenset({
+    "applications_ecriture", "remises_ecriture", "chartes_ecriture",
+    "tickets_securite_ecriture", "postes_validation", "postes_code_ecriture",
+    "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
+    "exploitation_action", "emails_action", "import_action", "connecteurs_action",
+    "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
+    "salaries_suppression", "materiel_suppression", "materiel_reforme",
+    "pieces_jointes_tickets_suppression",
+})
+
+_DROITS_OUTIL_ECRITURE = frozenset({
+    "assets_ecriture", "users_ecriture", "tickets_ecriture", "tickets_interne",
+    "postes_demande", "arrivees_ecriture", "users_correction",
+    "besoins_ecriture", "besoins_statut", "depart_ecriture",
+})
+
+
+def test_droits_reserves_assistant_complet_et_coherent():
+    assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 22
+    assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
+    assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
+    assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
+
+
+@pytest.mark.parametrize("droit", sorted(_DROITS_ASSISTANT_ATTENDUS))
+def test_droits_outil_effectifs_retire_chaque_droit_reserve_assistant(droit):
+    assert r.droits_outil_effectifs(f"assets_lecture,{droit}") == frozenset({"assets_lecture"})
+    assert r.droits_outil_effectifs({droit}) == frozenset()
+
+
+def test_droits_outil_effectifs_conserve_lectures_et_ecritures_outil():
+    lectures = {d for d in r.ROLE_DROITS["informatique"] if d.endswith("_lecture")}
+    permis = lectures | _DROITS_OUTIL_ECRITURE
+    assert r.droits_outil_effectifs(TOUS) == permis
+    assert r.droits_outil_effectifs("assets_lecture,,users_lecture") == frozenset({"assets_lecture", "users_lecture"})
+
+
 # --- Portee commune ---
 
 def test_portee_commune_globale_et_limitee():

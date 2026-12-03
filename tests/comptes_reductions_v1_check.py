@@ -453,7 +453,7 @@ def main():
         debut = dernier_audit()
         ids = donnees()
         admin = connexion(os.environ.get("TEST_ADMIN_USER", "admin"), os.environ["TEST_ADMIN_PASSWORD"])
-        _, outil = identifiants(admin, ids["a"], "outil", DROITS, usage="outil")
+        _, outil = identifiants(admin, ids["a"], "outil", {"comptes_lecture", "jetons_lecture", "entites_lecture"}, usage="outil")
         id_assistant, assistant = identifiants(admin, ids["a"], "assistant", DROITS | {"revues_lecture"},
                                                roles=("informatique", "rh", "lecture"))
         id_limite, limite = identifiants(admin, ids["a"], "limite", DROITS, globale=False, roles=("informatique",))

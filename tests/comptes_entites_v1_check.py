@@ -356,11 +356,12 @@ def main():
         debut = dernier_audit()
         ids = donnees()
         admin = connexion(os.environ.get("TEST_ADMIN_USER", "admin"), os.environ["TEST_ADMIN_PASSWORD"])
-        _, outil = identifiants(admin, ids["a"], "outil", DROITS, usage="outil")
+        droits_outil = {"comptes_lecture", "jetons_lecture", "entites_lecture"}
+        _, outil = identifiants(admin, ids["a"], "outil", droits_outil, usage="outil")
         _, sans_droit = identifiants(admin, ids["a"], "sans droit", {"assets_lecture"}, usage="outil")
         id_assistant, assistant = identifiants(admin, ids["a"], "assistant", DROITS | {"revues_lecture"},
                                                roles=("informatique", "rh", "lecture"))
-        _, outil_limite = identifiants(admin, ids["a"], "outil limite", DROITS, globale=False, usage="outil")
+        _, outil_limite = identifiants(admin, ids["a"], "outil limite", droits_outil, globale=False, usage="outil")
         id_limite, limite = identifiants(admin, ids["a"], "limite", DROITS, globale=False, roles=("informatique",))
         cookies = {role: compte(admin, role, ids["a"]) for role in ("informatique", "rh", "lecture")}
         profils = {"outil": {"jeton": outil}, "outil sans droit": {"jeton": sans_droit}}

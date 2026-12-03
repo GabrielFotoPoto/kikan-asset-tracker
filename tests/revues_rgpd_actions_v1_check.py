@@ -389,7 +389,7 @@ def main():
         admin = connexion(os.environ.get("TEST_ADMIN_USER", "admin"), os.environ["TEST_ADMIN_PASSWORD"])
         periode_avant, mois_avant = reglage(revue_periode.CLE_REGLAGE), reglage(purge.RETENTION_KEY)
         periode = 6 if periode_avant != "6" else 3
-        _, outil = identifiants(admin, ids["entite"], "outil", DROITS, usage="outil")
+        _, outil = identifiants(admin, ids["entite"], "outil", {"revues_lecture", "rgpd_lecture"}, usage="outil")
         id_assistant, assistant = identifiants(admin, ids["entite"], "assistant", DROITS | {"revues_lecture"},
                                                roles=("informatique", "rh", "lecture"))
         cookies = {role: compte(admin, role, ids["entite"]) for role in ("informatique", "rh", "lecture")}

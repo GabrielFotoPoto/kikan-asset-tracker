@@ -25,6 +25,7 @@ import re
 import textwrap
 
 import pytest
+from fastapi import HTTPException
 
 os.environ.setdefault("KIKAN_ENV", "development")
 
@@ -254,11 +255,17 @@ def test_droits_non_proposes_aux_outils_derives_des_gardes_serveur_v1():
         tickets_securite_api._verifier_ecriture(parametrage_regles.PROFIL_OUTIL)
     assert exc_sec.value.code == 403
 
-    # 2. A la creation (POST /integrations/tokens), _verifier_usage n'ecarte aucun droit de DROITS pour usage="outil" :
-    # l'interface est plus stricte que la route de creation afin de ne pas proposer un droit inoperant sur /v1.
+    # 2. A la creation (POST /integrations/tokens), _verifier_usage refuse (422) tout droit reserve a l'assistant pour
+    # usage="outil" (lot S1) : l'interface et la route de creation sont d'accord sur la meme liste.
     catalogue = _extraire_catalogue_ui()
     reserves_assistant_ui = {cle for cle, meta in catalogue.items() if not meta["outilPermis"]}
-    assert integrations._verifier_usage("outil", [], True, sorted(reserves_assistant_ui)) is None
+    with pytest.raises(HTTPException) as exc_creation:
+        integrations._verifier_usage("outil", [], True, sorted(reserves_assistant_ui))
+    assert exc_creation.value.status_code == 422
+    for cle in sorted(reserves_assistant_ui):
+        with pytest.raises(HTTPException) as exc_un_droit:
+            integrations._verifier_usage("outil", [], True, [cle])
+        assert exc_un_droit.value.status_code == 422, cle
 
     # 3. Sur /v1, la liste derivee dynamiquement des gardes serveur (not auth.assistant + PROFIL_OUTIL) correspond
     # exactement aux droits non proposes aux jetons outil par jetons.js.

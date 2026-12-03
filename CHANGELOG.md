@@ -5,6 +5,15 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Sécurité
+- **Jetons d'API outil : refus serveur des 22 droits réservés à l'assistant (lot S1)** :
+  - table unique `DROITS_RESERVES_ASSISTANT` et fonction pure `droits_outil_effectifs` ajoutées dans `backend/app/confirmation_regles.py`, regroupant les 22 droits exigeant une validation humaine prouvée (les 9 droits `applications_ecriture`, `remises_ecriture`, `chartes_ecriture`, `tickets_securite_ecriture`, `postes_validation`, `postes_code_ecriture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion`, ainsi que les 13 droits d'action/suppression `exploitation_action`, `emails_action`, `import_action`, `connecteurs_action`, `revues_action`, `rgpd_action`, `entites_action`, `jetons_action`, `comptes_action`, `salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`) ;
+  - création d'un jeton `usage: "outil"` avec l'un de ces 22 droits refusée en `422` par `_verifier_usage` (`backend/app/routers/integrations.py`) ;
+  - défense en profondeur dans `api_auth` (`backend/app/apitoken.py`) : les droits effectifs d'un jeton outil sont filtrés par `droits_outil_effectifs(token.droits)`, assurant un `403` uniforme (`Droit insuffisant pour ce jeton`) sur toute route exigeant l'un de ces 22 droits (y compris en simulation `?dry_run=true`) tout en conservant les gardes métier existantes (`PROFIL_OUTIL`, `auth.assistant`) ;
+  - migration sans coupure (refus à l'usage seulement, sans modification destructive en base) : un jeton outil existant détenant déjà l'un de ces droits reste lisible sans erreur `500` dans `GET /integrations/tokens` et `GET /v1/jetons`, conserve ses lectures et écritures compatibles outil, reçoit `403` uniforme sur les droits réservés assistant (masqués dans `GET /v1/me`), et peut passer en `assistant` (sens unique) pour les exercer sous confirmation humaine ;
+  - contrat OpenAPI `/v1` inchangé (`1.33.0`, pas d'incrément mineur) ;
+  - RGPD : donnée : aucune donnée personnelle nouvelle collectée, stockée ou affichée ; finalité : aligner le refus serveur des jetons outil sur les 22 droits réservés à l'assistant avec validation humaine ; qui la voit : inchangé (`informatique` sur `/integrations/tokens`, périmètre et droits effectifs sur `/v1`) ; conservation : inchangée (aucune persistance supplémentaire) ; effacement : sans objet.
+
 ### Amélioré
 - **Stockage et sauvegarde : pages jumelles fusionnées en vues (refonte Nuit, lot B5)** :
   - les pages *Stockage* et *Sauvegarde* deviennent les deux vues d'une seule destination « Stockage et sauvegarde » de l'espace Administration (`frontend/src/pages/StockageSauvegarde.jsx`, contrôle `Segmente` « Vue du stockage et de la sauvegarde ») : bascule *Stockage* / *Sauvegarde* en haut de page, la vue vit dans l'adresse (`?vue=sauvegarde`, comme `?tab=tickets` des statistiques) et reste donc partageable ;

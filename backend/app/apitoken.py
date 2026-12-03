@@ -237,7 +237,7 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     session.add(token)
     session.commit()
     if not token.confirmation_requise:
-        return ApiAuth(token, token_scope(session, token), frozenset(token.droits.split(",")))
+        return ApiAuth(token, token_scope(session, token), regles.droits_outil_effectifs(token.droits))
     trouvee = delegation_valide(session, token, x_kikan_delegation)
     if trouvee is None:
         raise HTTPException(401, DELEGATION_INVALIDE)

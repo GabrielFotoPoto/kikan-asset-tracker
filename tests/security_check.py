@@ -829,6 +829,150 @@ show("POST /auth/logout repond 204 et efface le cookie a l'identique (valide/rev
      and len({_sig_val, _sig_rev, _sig_inv, _sig_abs}) == 1,
      str((_sig_val, _sig_rev, _sig_inv, _sig_abs)))
 
+print("== 21. Jetons outil : refus des droits reserves assistant (lot S1) ==")
+from datetime import date as _date, datetime as _dt, timedelta as _td  # noqa: E402
+from sqlmodel import Session as _Session  # noqa: E402
+from app.apitoken import digest as _tok_digest, new_token as _new_tok  # noqa: E402
+from app.confirmation_regles import DROITS_RESERVES_ASSISTANT as _DROITS_ASS  # noqa: E402
+from app.db import engine as _engine  # noqa: E402
+from app.models import ApiToken as _ApiToken  # noqa: E402
+
+_DROITS_S1_9 = (
+    "applications_ecriture", "remises_ecriture", "chartes_ecriture",
+    "tickets_securite_ecriture", "postes_validation", "postes_code_ecriture",
+    "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
+)
+# 1) Creation d'un jeton outil avec chacun des 22 droits reserves assistant -> 422 clair
+_refus_creation_ok = True
+_refus_creation_err = ""
+for _d in sorted(_DROITS_ASS):
+    _sc, _bc, _ = call("POST", "/integrations/tokens", {
+        "nom": f"ZZS1 Outil {_d[:20]}", "source": "zzs1", "droits": ["assets_lecture", _d],
+        "portee_globale": True, "jours": 1, "usage": "outil",
+    }, adm)
+    if _sc != 422 or _d not in (_bc.decode("utf-8", errors="ignore")):
+        _refus_creation_ok = False
+        _refus_creation_err = f"{_d}: HTTP {_sc} {_bc[:120]}"
+        break
+show("lot S1 : creation jeton outil refusee (422) pour chacun des 22 droits reserves assistant",
+     _refus_creation_ok, _refus_creation_err)
+
+# 2) Creation d'un jeton assistant avec ces memes droits -> 201 inchange
+_s_as, _b_as, _ = call("POST", "/integrations/tokens", {
+    "nom": "ZZS1 Assistant complet", "source": "zzs1_ass",
+    "droits": ["assets_lecture", "jetons_lecture", *_DROITS_S1_9],
+    "portee_globale": True, "jours": 1, "usage": "assistant", "roles_delegants": ["informatique"],
+}, adm)
+_as_data = json.loads(_b_as) if _s_as == 201 else {}
+_as_id, _as_raw = _as_data.get("id"), _as_data.get("jeton")
+show("lot S1 : creation jeton assistant avec les 9 droits reste 201", _s_as == 201 and bool(_as_raw), f"HTTP {_s_as}")
+
+# 3) Jeton outil EXISTANT (pre-migration) en base detenant des droits lectures + les 9 droits + droits action
+_legacy_raw = _new_tok()
+_legacy_droits = [
+    "assets_lecture", "users_lecture", "remises_lecture", "applications_lecture",
+    "parametrage_lecture", "chartes_lecture", "tickets_securite_lecture",
+    *_DROITS_S1_9, "exploitation_action", "salaries_suppression",
+]
+_legacy_id = None
+_del_raw = None
+try:
+    with _Session(_engine) as _s:
+        _t = _ApiToken(
+            nom="ZZS1 Outil Legacy", token_hash=_tok_digest(_legacy_raw), prefixe=_legacy_raw[:8],
+            source="zzs1_legacy", droits=",".join(sorted(set(_legacy_droits))),
+            portee_globale=True, mode_strict=True, expire_le=_date.today() + _td(days=1),
+            cree_le=_dt.utcnow(), cree_par=ADMIN_USER, confirmation_requise=False,
+        )
+        _s.add(_t)
+        _s.commit()
+        _s.refresh(_t)
+        _legacy_id = _t.id
+
+    # 3a) Lecture/liste sans 500 (ecran + /v1/jetons)
+    _s_lst, _b_lst, _ = call("GET", "/integrations/tokens", token=adm)
+    _lst = json.loads(_b_lst) if _s_lst == 200 else []
+    _vu = next((x for x in _lst if x.get("id") == _legacy_id), None)
+    show("lot S1 migration : GET /integrations/tokens lit le jeton outil legacy sans 500",
+         _s_lst == 200 and _vu is not None and _vu.get("usage") == "outil" and "remises_ecriture" in _vu.get("droits", []),
+         f"HTTP {_s_lst}")
+
+    if _as_id is not None:
+        _s_dl, _b_dl, _ = call("POST", "/delegations", {"token_id": _as_id},
+                               headers={"Cookie": "kikan_session=" + adm, "X-Kikan-Request": "1"})
+        _del_raw = json.loads(_b_dl).get("delegation") if _s_dl == 201 else None
+    if _as_raw and _del_raw:
+        _s_vj, _b_vj, _ = call("GET", "/v1/jetons?limit=200", headers={
+            "Authorization": "Bearer " + _as_raw, "X-Kikan-Delegation": _del_raw,
+        })
+        _vj = json.loads(_b_vj) if _s_vj == 200 else []
+        show("lot S1 migration : GET /v1/jetons lit le jeton outil legacy sans 500",
+             _s_vj == 200 and any(x.get("id") == _legacy_id for x in _vj), f"HTTP {_s_vj}")
+
+    # 3b) GET /v1/me ne renvoie que les droits effectifs (aucun des 22 droits reserves assistant)
+    _s_me, _b_me, _ = call("GET", "/v1/me", token=_legacy_raw)
+    _me_droits = set(json.loads(_b_me).get("droits", [])) if _s_me == 200 else set()
+    show("lot S1 migration : GET /v1/me masque les droits reserves assistant et garde les lectures",
+         _s_me == 200 and _me_droits.isdisjoint(_DROITS_ASS)
+         and {"assets_lecture", "remises_lecture", "applications_lecture", "parametrage_lecture", "chartes_lecture"} <= _me_droits,
+         f"HTTP {_s_me} droits={sorted(_me_droits)}")
+
+    # 3c) Non-regression des jetons outil existants en lecture
+    _lectures_ok = True
+    _lectures_err = ""
+    for _chemin_l in ("/v1/assets", "/v1/remises", "/v1/applications", "/v1/chartes", "/v1/parametres/tickets"):
+        _sl, _, _ = call("GET", _chemin_l, token=_legacy_raw)
+        if _sl != 200:
+            _lectures_ok = False
+            _lectures_err = f"{_chemin_l}: HTTP {_sl}"
+            break
+    show("lot S1 non-regression : lectures /v1 toujours 200 sur jeton outil legacy", _lectures_ok, _lectures_err)
+
+    # 3d) Un test par droit (les 9 droits) : jeton outil legacy refuse en 403 uniforme (direct et dry_run=true)
+    _routes_9 = (
+        ("applications_ecriture", "POST", "/v1/users/zzs1-inexistant/applications", {"application_id": 1, "acces": True}),
+        ("remises_ecriture", "POST", "/v1/remises", {"id_externe": "zzs1-r1", "salarie_id_externe": "zzs1", "materiel_ids": [1]}),
+        ("chartes_ecriture", "POST", "/v1/chartes/1/archiver", None),
+        ("tickets_securite_ecriture", "POST", "/v1/tickets/ZZS1-0001/securite/niveau", {"niveau_securite": "signale"}),
+        ("postes_validation", "GET", "/v1/parametres/postes/demandes", None),
+        ("postes_code_ecriture", "PUT", "/v1/parametres/postes/1/code", {"code": "ZZS1"}),
+        ("parametrage_ecriture", "POST", "/v1/applications", {"nom": "ZZS1 App"}),
+        ("parametrage_suppression", "DELETE", "/v1/applications/1", None),
+        ("parametrage_fusion", "POST", "/v1/parametres/marques/fusion", {"sources": ["A"], "cible": "B"}),
+    )
+    for _droit, _m, _p, _corps in _routes_9:
+        _sd1, _bd1, _ = call(_m, _p, _corps, token=_legacy_raw)
+        _p_dr = _p + ("&dry_run=true" if "?" in _p else "?dry_run=true")
+        _sd2, _bd2, _ = call(_m, _p_dr, _corps, token=_legacy_raw)
+        _det1 = json.loads(_bd1).get("detail") if _bd1 else ""
+        _det2 = json.loads(_bd2).get("detail") if _bd2 else ""
+        show(f"lot S1 : outil legacy refuse (403 uniforme) sur {_droit}",
+             _sd1 == 403 and _sd2 == 403 and _det1 == _det2 == "Droit insuffisant pour ce jeton",
+             f"{_m} {_p} -> ({_sd1} {_det1!r}, {_sd2} {_det2!r})")
+
+    # 3e) Assistant avec delegation inchange sur les memes droits (ex: simulation parametres/postes/demandes + POST /v1/applications?dry_run=true)
+    if _as_raw and _del_raw:
+        _sa_p, _, _ = call("GET", "/v1/parametres/postes/demandes", headers={
+            "Authorization": "Bearer " + _as_raw, "X-Kikan-Delegation": _del_raw,
+        })
+        _sa_app, _ba_app, _ = call("POST", "/v1/applications?dry_run=true", {"nom": "ZZS1 App Ass"}, headers={
+            "Authorization": "Bearer " + _as_raw, "X-Kikan-Delegation": _del_raw,
+        })
+        _ja_app = json.loads(_ba_app) if _sa_app == 200 else {}
+        show("lot S1 : assistant avec delegation reste operationnel (postes_validation + parametrage_ecriture simule)",
+             _sa_p == 200 and _sa_app == 200 and bool(_ja_app.get("confirmation", {}).get("id")),
+             f"postes={_sa_p} app={_sa_app}")
+
+    # 3f) Passage outil legacy -> assistant (sens unique) fonctionne et reactive les droits sous confirmation
+    _s_up, _b_up, _ = call("PUT", f"/integrations/tokens/{_legacy_id}/usage",
+                           {"usage": "assistant", "roles_delegants": ["informatique"]}, adm)
+    show("lot S1 migration : passage outil legacy -> assistant reussit (200)",
+         _s_up == 200 and json.loads(_b_up).get("usage") == "assistant", f"HTTP {_s_up}")
+finally:
+    for _tid in (_as_id, _legacy_id):
+        if _tid is not None:
+            call("POST", f"/integrations/tokens/{_tid}/revoquer", token=adm)
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)

@@ -293,12 +293,13 @@ def _run(adm, smtp):
     it2_c = login("zz1a2_it2", PW)
     assert rh_c and it2_c
 
+    droits_outil = ["parametrage_lecture", "postes_demande"]
     droits_tous = ["parametrage_lecture", "parametrage_ecriture", "postes_validation", "postes_code_ecriture",
                    "postes_demande"]
     tid_ass, tok_ass = creer_jeton(adm, "ZZ1A2 Assistant", "zz1a2_ass", droits_tous, assistant=True, roles=["informatique", "rh"])
     tid_sv, tok_sans_val = creer_jeton(adm, "ZZ1A2 SansVal", "zz1a2_sansval", ["parametrage_lecture", "parametrage_ecriture"],
                                        assistant=True, roles=["informatique"])
-    _, tok_outil = creer_jeton(adm, "ZZ1A2 Outil", "zz1a2_outil", droits_tous, assistant=False)
+    _, tok_outil = creer_jeton(adm, "ZZ1A2 Outil", "zz1a2_outil", droits_outil, assistant=False)
     _, tok_orphelin = creer_jeton(adm, "ZZ1A2 Outil Orphelin", "zz1a2_orph", ["postes_demande"], assistant=False)
     tid_lim, tok_lim = creer_jeton(adm, "ZZ1A2 Limite", "zz1a2_lim", droits_tous, assistant=True, roles=["informatique"],
                                    entites=[ent_id])

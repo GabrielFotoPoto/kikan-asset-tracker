@@ -227,9 +227,9 @@ def main():
         _, tok_outil_std = creer_jeton(
             adm, "ZZ1CS_OUTIL_STD", "zz1cs-std", ["tickets_lecture", "tickets_ecriture"]
         )
-        # 2) outil avec tickets_securite_lecture + tickets_securite_ecriture
+        # 2) outil avec tickets_securite_lecture (tickets_securite_ecriture est refuse a la creation d'un outil)
         _, tok_outil_sec = creer_jeton(
-            adm, "ZZ1CS_OUTIL_SEC", "zz1cs-osec", ["tickets_securite_lecture", "tickets_securite_ecriture"]
+            adm, "ZZ1CS_OUTIL_SEC", "zz1cs-osec", ["tickets_securite_lecture"]
         )
         # 3) assistant complet (rh + informatique) avec tous les droits tickets et securite
         id_asst, tok_asst = creer_jeton(

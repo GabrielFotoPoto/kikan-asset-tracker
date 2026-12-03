@@ -387,6 +387,30 @@ def roles_de(texte: str | None) -> frozenset:
     return frozenset(r for r in (texte or "").split(",") if r)
 
 
+# Droits reserves a un jeton assistant (validation humaine prouvee obligatoire) :
+# - refuses a la creation d'un jeton outil (422 dans routers/integrations.py) ;
+# - retires des droits effectifs d'un jeton outil existant dans apitoken.api_auth (403 uniforme a l'usage, defense en
+#   profondeur). depart_ecriture (declaration permise, cloture reservee assistant) et assets_ecriture (ecriture permise,
+#   report d'echeance reserve assistant) restent autorises aux outils ; leurs routes sensibles gardent leur garde PROFIL_OUTIL.
+DROITS_RESERVES_ASSISTANT = frozenset({
+    "remises_ecriture", "applications_ecriture",
+    "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
+    "postes_validation", "postes_code_ecriture", "chartes_ecriture",
+    "tickets_securite_ecriture",
+}) | frozenset(exploitation.DROIT_DU_GENRE.values()) \
+   | frozenset(connecteurs.DROIT_DU_GENRE.values()) \
+   | frozenset(revues_rgpd.DROIT_DU_GENRE.values()) \
+   | frozenset(comptes_entites.DROIT_DU_GENRE.values()) \
+   | frozenset(suppressions.DROIT_DU_GENRE.values())
+
+
+def droits_outil_effectifs(droits_jeton: str | set | frozenset) -> frozenset:
+    """Droits exercables par un jeton outil : ses droits sans ceux reserves a un assistant (refus par defaut a l'usage,
+    y compris pour un jeton outil cree avant l'interdiction a la creation)."""
+    jeton = set(droits_jeton.split(",")) if isinstance(droits_jeton, str) else set(droits_jeton)
+    return frozenset(d for d in jeton if d and d not in DROITS_RESERVES_ASSISTANT)
+
+
 def droits_effectifs(droits_jeton: str | set | frozenset, role: str | None, roles_delegants: str | None) -> frozenset:
     """Droits du jeton inter droits du role du compte ; vide si ce role ne peut pas deleguer a ce jeton."""
     jeton = set(droits_jeton.split(",")) if isinstance(droits_jeton, str) else set(droits_jeton)

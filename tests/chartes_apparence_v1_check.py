@@ -224,11 +224,12 @@ def main():
         it_lim_cookie = login("zz1a3_it_lim", PW)
         assert rh_cookie and it_lim_cookie
 
+        droits_outil = ["parametrage_lecture", "chartes_lecture"]
         tous_droits = ["parametrage_lecture", "parametrage_ecriture", "parametrage_suppression",
                        "chartes_lecture", "chartes_ecriture"]
         tok_ass_id, tok_ass = creer_jeton(adm, "ZZ1A3 Assistant", "zz1a3_ass", tous_droits,
                                           assistant=True, roles=["informatique", "rh"])
-        _, tok_outil = creer_jeton(adm, "ZZ1A3 Outil", "zz1a3_outil", tous_droits, assistant=False)
+        _, tok_outil = creer_jeton(adm, "ZZ1A3 Outil", "zz1a3_outil", droits_outil, assistant=False)
         _, tok_min = creer_jeton(adm, "ZZ1A3 Minimal", "zz1a3_min", ["referentiels_lecture"], assistant=False)
         tok_lim_id, tok_lim = creer_jeton(adm, "ZZ1A3 Limite", "zz1a3_lim", tous_droits,
                                           assistant=True, roles=["informatique"], entites=[e1_id])
