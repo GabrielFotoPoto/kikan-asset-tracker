@@ -67,6 +67,7 @@ Classes préfixées `k-` : elles ne se mélangent pas aux classes d'avant, que l
 | `BarreOutils` | coque seulement | fil d'Ariane + bouton « Rechercher ou aller à… » (Ctrl K) |
 | `CarteAttention` | point d'attention de l'accueil avec action directe | dans `<ul className="k-attention">` ; tons `info`, `attention`, `danger`, `ok`, `neutre` ; le libellé et l'aide disent toujours l'état en mots |
 | `CarteChiffre` | chiffre clé du tableau de bord | dans `<ul className="k-chiffres">` ; `alerte` = rouge **et** texte qui le dit ; `anneau={{ pct, ton }}` dessine un anneau SVG piloté par classes `.k-arc-0`..`.k-arc-100` (aucun `style` en ligne) |
+| `Empty` / `IllustrationVide` | liste ou bloc sans élément | dans `State.jsx` ; illustration SVG en ligne (`illustrationsVide.js`, `aria-hidden="true"`, `focusable="false"`, `currentColor`), titre (`.k-vide-titre` sans balise `h1..h6` pour préserver la hiérarchie), phrase explicative facultative et **au plus une action** de sortie (`action` ou `children`) ; variante `compact` (`.k-vide-petit`) ; classes `.k-vide*` |
 | `useDialogueSuppression` | toute suppression définitive | « Supprimer … ? », focus de départ sur Annuler, liste des éléments, mot à taper pour une suppression de masse ; **Ctrl Entrée ne confirme pas** |
 
 **Assistant** (lots suivants) : en **feuille** quand une confirmation attend la personne, en **panneau** ouvert à la

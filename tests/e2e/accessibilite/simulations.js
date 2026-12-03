@@ -189,3 +189,15 @@ export async function simulerNotification(page) {
   ]));
   await page.route(/\/api\/postes\/demandes\/vues$/, (route) => json(route, { ok: true }));
 }
+
+// Listes vides simulees pour l'audit d'accessibilite des etats vides (lot A2), sans toucher aux donnees de demonstration.
+export async function simulerMaterielVide(page) {
+  await page.route(/\/api\/assets(?:\?.*)?$/, (route) =>
+    (route.request().method() === "GET" ? json(route, []) : route.continue()));
+}
+
+export async function simulerTicketsVide(page) {
+  await page.route(/\/api\/tickets\/recherche$/, (route) => json(route, { items: [], total: 0 }));
+  await page.route(/\/api\/tickets$/, (route) =>
+    (route.request().method() === "GET" ? json(route, { items: [], total: 0 }) : route.continue()));
+}
