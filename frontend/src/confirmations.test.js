@@ -169,7 +169,7 @@ describe("recu", () => {
     assert.deepEqual(lienReference("non_restitutions.constater", "77"), { to: "/remises", texte: "Ouvrir la page Remises" });
     assert.deepEqual(lienReference("acces.attribuer", "12"), { to: "/acces", texte: "Ouvrir la page Accès" });
     assert.deepEqual(lienReference("retraits_acces.retirer", "12"), { to: "/acces", texte: "Ouvrir la page Accès" });
-    assert.deepEqual(lienReference("echeances.reporter", "5"), { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" });
+    assert.deepEqual(lienReference("echeances.reporter", "5"), { to: "/materiel?vue=renouvellements", texte: "Ouvrir la vue À renouveler" });
   });
   it("parametrage (lot 1a partie 1) : boutons, recus et lien Parametrage", () => {
     assert.equal(libelleBouton("application_creation.creer"), "Valider et créer l'application");

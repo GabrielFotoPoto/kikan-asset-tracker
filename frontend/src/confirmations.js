@@ -236,7 +236,7 @@ export function lienReference(operation, reference) {
   if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: "Ouvrir le parcours de départ" };
   if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: "Ouvrir la page Remises" };
   if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: "Ouvrir la page Accès" };
-  if (operation === "echeances.reporter") return { to: "/renouvellements", texte: "Ouvrir la page Renouvellements" };
+  if (operation === "echeances.reporter") return { to: "/materiel?vue=renouvellements", texte: "Ouvrir la vue À renouveler" };
   const genre = String(operation || "").split(".")[0];
   if (genre === "salarie_suppression" || genre === "salaries_suppression_lot") return { to: "/utilisateurs", texte: "Ouvrir la liste des salariés" };
   if (genre === "materiel_suppression" || genre === "materiel_suppression_lot" || genre === "materiel_reforme_lot") {

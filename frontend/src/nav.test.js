@@ -79,17 +79,37 @@ test("ecrans d'authentification et mot de passe provisoire : titres distincts", 
   assert.equal(titreEcran("/materiel", { username: "a", role: "informatique", mustChange: false }), "Matériel - Kikan");
 });
 
-test("pages jumelles fusionnees en vues (lot B5) : /sauvegarde ouvre la destination Stockage et sauvegarde", () => {
-  const trouve = sectionDe("/sauvegarde");
-  assert.equal(trouve.section.label, "Administration");
-  assert.equal(trouve.item.label, "Stockage et sauvegarde");
-  assert.equal(trouve.item.to, "/stockage");
-  // Fil d'Ariane et titre de la destination, pour l'ancienne adresse comme pour la nouvelle.
-  assert.deepEqual(fil("/stockage"), [{ label: "Administration" }, { label: "Stockage et sauvegarde" }]);
-  assert.deepEqual(fil("/sauvegarde"), [{ label: "Administration" }, { label: "Stockage et sauvegarde" }]);
-  assert.equal(titreDocument("/stockage"), "Stockage et sauvegarde - Kikan");
-  // Une seule destination dans le menu Administration.
-  const admin = SECTIONS.find((s) => s.id === "admin").items;
+test("pages jumelles fusionnees en vues (lot B2) : /renouvellements et /previsions ouvrent la destination Matériel", () => {
+  const trouve = sectionDe("/renouvellements");
+  assert.equal(trouve.section.label, "Parc");
+  assert.equal(trouve.item.label, "Matériel");
+  assert.equal(trouve.item.to, "/materiel");
+  // Fil d'Ariane et titre de la destination, pour les anciennes adresses comme pour la nouvelle.
+  assert.deepEqual(fil("/materiel"), [{ label: "Parc" }, { label: "Matériel" }]);
+  assert.deepEqual(fil("/renouvellements"), [{ label: "Parc" }, { label: "Matériel" }]);
+  assert.deepEqual(fil("/previsions"), [{ label: "Parc" }, { label: "Matériel" }]);
+  assert.equal(titreDocument("/materiel"), "Matériel - Kikan");
+  // Une seule destination dans le menu Parc pour les trois anciennes adresses.
+  const parc = SECTIONS.find((s) => s.id === "parc").items;
+  assert.equal(parc.filter((i) => i.to === "/materiel" || (i.vues || []).includes("/renouvellements") || (i.vues || []).includes("/previsions")).length, 1);
+  // Droits des vues : /renouvellements reste reserve a l'informatique, /previsions reste ouvert a tous.
+  assert.equal(routeVisible("/renouvellements", "informatique"), true);
+  for (const role of ["rh", "lecture"]) assert.equal(routeVisible("/renouvellements", role), false);
+  assert.equal(routeVisible("/previsions", "lecture"), true);
+  assert.equal(routeVisible("/renouveler", "lecture"), false);
+});
+
+test("pages jumelles fusionnees en vues (lot B5) : /sauvegarde ouvre la destination Stockage et sauvegarde", () => {
+  const trouve = sectionDe("/sauvegarde");
+  assert.equal(trouve.section.label, "Administration");
+  assert.equal(trouve.item.label, "Stockage et sauvegarde");
+  assert.equal(trouve.item.to, "/stockage");
+  // Fil d'Ariane et titre de la destination, pour l'ancienne adresse comme pour la nouvelle.
+  assert.deepEqual(fil("/stockage"), [{ label: "Administration" }, { label: "Stockage et sauvegarde" }]);
+  assert.deepEqual(fil("/sauvegarde"), [{ label: "Administration" }, { label: "Stockage et sauvegarde" }]);
+  assert.equal(titreDocument("/stockage"), "Stockage et sauvegarde - Kikan");
+  // Une seule destination dans le menu Administration.
+  const admin = SECTIONS.find((s) => s.id === "admin").items;
   assert.equal(admin.filter((i) => i.to === "/stockage" || (i.vues || []).includes("/sauvegarde")).length, 1);
 });
 
