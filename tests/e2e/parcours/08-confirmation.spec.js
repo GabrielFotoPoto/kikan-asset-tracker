@@ -372,7 +372,7 @@ test("Journal d'audit : colonne et filtre Confirme par, refus signale en alerte"
   await page.getByLabel("Seulement les écritures confirmées").check();
   await page.getByRole("button", { name: "Filtrer" }).click();
   await expect(page).toHaveURL(/confirmees=1/);
-  const tableau = page.getByRole("table");
+  const tableau = page.getByRole("table", { name: "Journal d'audit, page affichée" });
   await expect(tableau.getByRole("columnheader", { name: "Confirmé par" })).toBeVisible();
   await expect(tableau).toContainText("confirmation_validee");
   await expect(tableau).not.toContainText("confirmation_creee");   // une simulation n'est confirmee par personne
