@@ -160,39 +160,9 @@ export function choixStatutSalarie(code) {
   return codes.map((c) => [c, statut("salarie", c).libelle]);
 }
 
-// Actions de l'inspecteur d'un salarie. ecrit : le role peut modifier les salaries (RH, informatique) ; informatique : le
-// role informatique. Le serveur reste seul juge : ceci evite seulement d'offrir un bouton qui serait refuse.
-export function actionsSalarie(u, { ecrit, informatique }) {
-  const present = u.statut === "prevu" || u.statut === "actif";
-  return {
-    modifier: ecrit,
-    parcours: ecrit && present,
-    besoins: ecrit,
-    renouveler: informatique && u.statut === "actif",
-    comptePortail: informatique && u.statut === "actif",
-    supprimer: informatique,
-  };
-}
-
-// Lignes de la fiche d'un salarie dans l'inspecteur : [libelle, valeur, identifiant ?]. Les roles qui ne modifient pas les
-// salaries voient les memes informations que dans la liste (ni e-mail, ni acronyme, ni date de sortie). detaille : le role
-// recoit le service, le poste et la date d'arrivee (voitServiceEtDates, lectureMinimisee.js) ; sinon ces lignes n'existent pas.
-// GET /users ne porte l'e-mail et l'acronyme que pour l'informatique : un champ absent de la ligne n'est pas affiche (un
-// tiret laisserait croire qu'il est vide) ; les RH le retrouvent dans le formulaire de modification (fiche complete).
-export function ficheSalarie(u, { ecrit, detaille, entite, poste }) {
-  return [
-    ["Matricule", u.matricule || "-", true],
-    ...(ecrit && "acronyme" in u ? [["Acronyme", u.acronyme || "-", true]] : []),
-    ...(ecrit && "email" in u ? [["E-mail", u.email || "-", false]] : []),
-    ["Filiale / entité", entite || "-", false],
-    ...(detaille ? [
-      ["Service", u.service || "-", false],
-      ["Poste", poste || "-", false],
-      ["Arrivée", formaterDate(u.date_arrivee), false],
-    ] : []),
-    ...(ecrit && detaille ? [["Sortie", formaterDate(u.date_sortie), false]] : []),
-  ];
-}
+// Lignes du Résumé de la fiche 360° d'un salarie : dans ficheSalarie.js (lignesResumeFiche), avec les onglets et
+// l'action principale. Les roles qui ne modifient pas les
+// salaries voient les memes informations que dans la liste (ni e-mail, ni acronyme, ni date de sortie).
 
 // Ton de la charte pour une pastille calculee par revuePeriode.js (classe d'avant : badge ok, warn, bad, info).
 const TONS_CLASSE = { ok: "ok", warn: "attention", bad: "danger", info: "info" };

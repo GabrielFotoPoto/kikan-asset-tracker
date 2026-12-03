@@ -35,13 +35,16 @@ import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
+import Onglets from "../components/charte/Onglets.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { chargeurDeFiche, formulaireSalarie } from "../ficheSalarie.js";
+import {
+  actionPrincipaleFiche, chargeurDeFiche, formulaireSalarie, libelleOngletFiche, lignesResumeFiche, ongletsFiche,
+} from "../ficheSalarie.js";
 import { compter, formaterDate, pluriel } from "../format.js";
 import { voitServiceEtDates } from "../lectureMinimisee.js";
 import {
-  INFO_DERNIERE_ACTIVITE, actionsSalarie, choixStatutSalarie, colonnesTriSalaries, ficheSalarie,
+  INFO_DERNIERE_ACTIVITE, choixStatutSalarie, colonnesTriSalaries,
   filtrerListeSalaries, formaterDerniereActivite, nomSalarie, nombreFiltresActifs, pucesFiltresSalaries,
   salarieVerrouille, statsStatutsSalaries,
 } from "../personnes.js";
@@ -276,13 +279,15 @@ export default function Users() {
     } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
   };
 
-  // ---- Suppression d'une fiche (inspecteur) ----
+  // ---- Suppression d'une fiche (fiche 360°, informatique seulement) ----
+  // Saisie du matricule pour confirmer (mécanisme existant de la charte) : le mot attendu est le matricule saisi.
   const supprimer = async (u) => {
     setErr(null); setMsg(null);
     const ok = await demanderSuppression({
       quoi: "cette fiche salarié",
       elements: [{ cle: u.id, libelle: nomSalarie(u), detail: u.matricule || undefined }],
       consequence: "Cette suppression est définitive. Un salarié avec historique se conserve (statut Sorti, page Sorties) ; son effacement relève de la purge RGPD.",
+      motAConfirmer: u.matricule || "SUPPRIMER",
     });
     if (!ok) return;
     try {
@@ -292,16 +297,6 @@ export default function Users() {
       await load();
       // La ligne supprimee a disparu avec le focus qu'on lui rendait : le titre de la liste le reprend.
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
-    } catch (ex) { setErr(errorText(ex)); }
-  };
-
-  // ---- Comptes du portail salarie (informatique) ----
-  const creerComptePortail = async (u) => {
-    setErr(null); setMsg(null);
-    try {
-      const r = await api.post(`/users/${u.id}/compte-demandeur`, { mode: "mot_de_passe" });
-      setPortailRes({ crees: [r], ignores: [] });
-      setMsg(`Compte portail créé pour ${nomSalarie(u)}.`);
     } catch (ex) { setErr(errorText(ex)); }
   };
 
@@ -513,9 +508,8 @@ export default function Users() {
             )}
         </section>
         {detail && (
-          <Inspecteur key={detail.id} u={detail} ecrit={writable} detaille={detaille} informatique={informatique}
-                      onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer}
-                      onComptePortail={creerComptePortail} />
+          <Fiche360 key={detail.id} u={detail} role={user.role}
+                    onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onSupprimer={supprimer} />
         )}
       </div>
 
@@ -587,29 +581,81 @@ export default function Users() {
   );
 }
 
-// Inspecteur d'un salarie : sa fiche et ses actions, a cote de la liste. Les roles en lecture voient les colonnes de la
-// liste, rien de plus (minimisation).
-function Inspecteur({ u, ecrit, detaille, informatique, onFermer, onModifier, onSupprimer, onComptePortail }) {
-  const actions = actionsSalarie(u, { ecrit, informatique });
+// Fiche 360° d'un salarié (lot D3, maquette v4 Nuit) : le clic sur une ligne l'ouvre dans le panneau latéral, avec des
+// onglets bornés au rôle (un onglet non permis n'existe pas dans la page). Le pied porte l'action principale selon
+// l'état et le rôle ; la suppression, réservée à l'informatique, reste dans l'onglet Résumé (texte rouge discret).
+// Les données viennent des routes existantes (GET /users pour le résumé, GET /lifecycle/holdings/{id} pour le
+// matériel) : aucun champ affiché que l'API ne renvoie déjà à ce rôle (minimisation RGPD).
+function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
+  const onglets = ongletsFiche(role);
+  const [onglet, setOnglet] = useState(onglets[0]);
+  const [materiel, setMateriel] = useState(null);   // null : l'onglet Matériel n'a pas encore été ouvert
+  const [errMateriel, setErrMateriel] = useState(null);
+  useEffect(() => {
+    if (onglet !== "materiel" || materiel !== null) return undefined;
+    let vivant = true;
+    api.get(`/lifecycle/holdings/${u.id}`)
+      .then((r) => { if (vivant) setMateriel(r); })
+      .catch((e) => { if (vivant) { setErrMateriel(errorText(e)); setMateriel([]); } });
+    return () => { vivant = false; };
+  }, [onglet, materiel, u.id]);
+  const reessayerMateriel = () => { setErrMateriel(null); setMateriel(null); };
+  const action = actionPrincipaleFiche(u, role);
+  const ecrit = role === "rh" || role === "informatique";
+  const pied = action || ecrit ? (
+    <>
+      {action?.type === "lien" && <Link className="k-btn k-btn-principal" to={action.to}>{action.libelle}</Link>}
+      {action?.type === "modifier" && <Bouton variante="principal" onClick={() => onModifier(u)}>{action.libelle}</Bouton>}
+      {ecrit && action?.type !== "modifier" && <Bouton onClick={() => onModifier(u)}>Modifier…</Bouton>}
+    </>
+  ) : null;
   return (
-    <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer}
-                   pied={actions.supprimer ? <Bouton variante="danger-discret" onClick={() => onSupprimer(u)}>Supprimer…</Bouton> : null}>
+    <PanneauDetail titre={nomSalarie(u)} onFermer={onFermer} pied={pied}>
       <div className="k-badges"><BadgeStatut domaine="salarie" code={u.statut} /></div>
-      <dl className="k-liste-def">
-        {ficheSalarie(u, { ecrit, detaille, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
-          <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
-        ))}
-      </dl>
-      {salarieVerrouille(u.statut) && <p className="muted">Ce salarié est en départ ou sorti : son statut se gère depuis la page Sorties.</p>}
-      {(actions.modifier || actions.besoins) && (
-        <div className="k-rangee">
-          {actions.modifier && <Bouton onClick={() => onModifier(u)}>Modifier…</Bouton>}
-          {actions.parcours && <Link to={`/arrivee/${u.id}`} className="k-btn k-btn-secondaire">Parcours d'arrivée</Link>}
-          {actions.besoins && <Link to={`/besoins?user=${u.id}`} className="k-btn k-btn-secondaire">Besoins</Link>}
-          {actions.renouveler && <Link to={`/renouveler?user=${u.id}`} className="k-btn k-btn-secondaire">Renouveler</Link>}
-          {actions.comptePortail && <Bouton onClick={() => onComptePortail(u)}>Créer le compte portail</Bouton>}
-        </div>
-      )}
+      <Onglets libelle="Sections de la fiche" options={onglets.map((cle) => [cle, libelleOngletFiche(cle)])}
+               valeur={onglet} onChange={setOnglet} idPrefix={`fiche-${u.id}`} />
+      <div role="tabpanel" id={`fiche-${u.id}-panneau`} aria-labelledby={`fiche-${u.id}-tab-${onglet}`} tabIndex={0}
+           className="k-panneau-corps">
+        {onglet === "resume" && (
+          <>
+            <dl className="k-liste-def">
+              {lignesResumeFiche(u, { role, entite: u.filiale, poste: u.poste }).map(([libelle, valeur, identifiant]) => (
+                <div key={libelle}><dt>{libelle}</dt><dd className={identifiant ? "k-id" : undefined}>{valeur}</dd></div>
+              ))}
+            </dl>
+            {salarieVerrouille(u.statut) && <p className="muted">Ce salarié est en départ ou sorti : son statut se gère depuis la page Sorties.</p>}
+            {role === "informatique" && (
+              <div className="k-zone-discrete">
+                <p className="muted">La suppression efface la fiche et ses accès. Elle est tracée dans le journal d'audit.</p>
+                <Bouton variante="danger-discret" onClick={() => onSupprimer(u)}>Supprimer le salarié…</Bouton>
+              </div>
+            )}
+          </>
+        )}
+        {onglet === "materiel" && (
+          materiel === null ? <Loading label="Chargement du matériel" />
+            : errMateriel ? (
+              <div>
+                <p className="k-msg-erreur" role="alert">{`! ${errMateriel}`}</p>
+                <div className="k-rangee"><Bouton onClick={reessayerMateriel}>Réessayer</Bouton></div>
+              </div>
+            )
+            : materiel.length === 0 ? <Empty title="Aucun matériel remis" hint="Ce salarié n'a pas encore de matériel." />
+            : (
+              <ul className="k-liste-fiche">
+                {materiel.map((m) => (
+                  <li key={m.id}>
+                    <span className="k-ligne-materiel">
+                      <strong>{[m.marque, m.modele].filter(Boolean).join(" ") || `Matériel n° ${m.id}`}</strong>
+                      <span className="muted"><span className="k-id">{m.identifiant_interne || `#${m.id}`}</span></span>
+                    </span>
+                    <BadgeStatut domaine="materiel" code={m.statut} />
+                  </li>
+                ))}
+              </ul>
+            )
+        )}
+      </div>
     </PanneauDetail>
   );
 }

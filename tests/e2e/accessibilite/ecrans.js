@@ -143,6 +143,13 @@ async function inspecteurSalarie(page) {
   await page.getByRole("button", { name: "Fermer le panneau" }).waitFor();
 }
 
+// Fiche 360° d'un salarié (lot D3) : onglet Matériel ouvert (chargé à la demande), audité comme le Résumé.
+async function ficheSalarieMateriel(page) {
+  await page.getByRole("table", { name: /Salariés, page affichée/ }).locator("tbody tr").first().click();
+  await page.getByRole("tab", { name: "Matériel" }).click();
+  await page.getByRole("tabpanel").waitFor();
+}
+
 async function feuilleAjoutSalarie(page) {
   await page.getByRole("button", { name: "Ajouter un salarié…" }).click();
   await page.getByRole("dialog", { name: "Ajouter un salarié" }).waitFor();
@@ -360,6 +367,7 @@ export const ECRANS = [
   { nom: "parc-previsions-320px", chemin: "/materiel?vue=previsions", largeur: 320 },
   // Domaine Personnes (lot 5)
   { nom: "personnes-utilisateurs-inspecteur", chemin: "/utilisateurs", preparer: inspecteurSalarie },
+  { nom: "personnes-utilisateurs-fiche-materiel", chemin: "/utilisateurs", preparer: ficheSalarieMateriel },
   { nom: "personnes-utilisateurs-feuille-ajout", chemin: "/utilisateurs", preparer: feuilleAjoutSalarie },
   { nom: "personnes-utilisateurs-390px-filtres", chemin: "/utilisateurs", largeur: 390, preparer: feuilleFiltresUtilisateurs },
   { nom: "personnes-utilisateurs-puces-actives", chemin: "/utilisateurs", preparer: filtresUtilisateursActifs },

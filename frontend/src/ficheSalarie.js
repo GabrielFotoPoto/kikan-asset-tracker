@@ -17,6 +17,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { formaterDate } from "./format.js";
+
+import { voitServiceEtDates } from "./lectureMinimisee.js";
+
 // Formulaire de modification d'un salarie. La liste GET /users ne porte que les champs affiches (le serveur retire
 // l'e-mail, l'acronyme... pour les roles autres qu'informatique) : le formulaire se remplit toujours depuis la fiche
 // complete GET /users/{id}, sinon l'enregistrement (PUT, qui remplace la fiche) effacerait les champs absents de la liste.
@@ -57,4 +61,55 @@ export function chargeurDeFiche(lire) {
       derniere += 1;
     },
   };
+}
+
+// ---- Fiche 360° d'un salarie (lot D3, maquette v4 Nuit) ----
+// Onglets ouverts a chaque role : un onglet non permis n'existe pas dans la page. Lot D3, PR 1 : Résumé et Matériel
+// pour les trois roles ; Accès et Parcours (rh, informatique) puis Tickets (informatique) suivront en PR 2.
+
+const LIBELLES_ONGLETS = { resume: "Résumé", materiel: "Matériel" };
+
+export function ongletsFiche(role) {
+  return ["resume", "materiel"];  // le role servira en PR 2 (Accès, Parcours, Tickets)
+}
+
+export function libelleOngletFiche(cle) {
+  return LIBELLES_ONGLETS[cle] || cle;
+}
+
+// Action principale de la fiche, selon l'etat du salarie et le role (maquette v4). Le role lecture n'en a aucune.
+// Retourne { libelle, type: "lien", to } | { libelle, type: "modifier" } | null.
+
+export function actionPrincipaleFiche(u, role) {
+  if (role !== "informatique" && role !== "rh") return null;
+  if (u.statut === "prevu") return { libelle: "Continuer l'arrivée", type: "lien", to: `/arrivee/${u.id}` };
+  if (u.statut === "en_depart") return { libelle: "Suivre le départ", type: "lien", to: `/depart/${u.id}` };
+  if (u.statut === "sorti") return null;
+  if (role === "informatique") return { libelle: "Remettre du matériel", type: "lien", to: `/remises?user=${u.id}` };
+  return { libelle: "Modifier la fiche", type: "modifier" };
+}
+
+// Lignes du Résumé de la fiche : [libelle, valeur, identifiant ?]. Uniquement les champs que l'API renvoie deja a ce
+// role dans GET /users (backend/app/vue_salarie.py) : courriel et acronyme pour l'informatique seulement (la RH les
+// retrouve dans « Modifier ») ; service, poste et dates d'arrivée et de sortie pour rh et informatique ; le role
+// lecture n'a que de quoi reconnaitre le salarie et son statut. Un champ absent de la ligne n'est pas affiché.
+
+export function lignesResumeFiche(u, { role, entite = "", poste = "" } = {}) {
+  const informatique = role === "informatique";
+  const detaille = voitServiceEtDates(role);
+  return [
+    ["Matricule", u.matricule || "-", true],
+    ...(informatique && "acronyme" in u ? [["Acronyme", u.acronyme || "-", true]] : []),
+    ...(informatique && "email" in u ? [["E-mail", u.email || "-", false]] : []),
+    ["Filiale / entité", entite || "-", false],
+    ...(detaille ? [
+      ["Service", u.service || "-", false],
+      ["Poste", poste || "-", false],
+      ["Arrivée", formaterDate(u.date_arrivee), false],
+      ["Sortie", formaterDate(u.date_sortie), false],
+    ] : []),
+    ...(detaille && "derniere_activite" in u
+      ? [["Dernière activité Kikan", u.derniere_activite ? formaterDate(u.derniere_activite) : "Pas encore", false]]
+      : []),
+  ];
 }

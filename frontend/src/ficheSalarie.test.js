@@ -20,7 +20,10 @@
 // Tests du formulaire de modification d'un salarie : node --test frontend/src/ficheSalarie.test.js (aucune dependance).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAMPS_FORMULAIRE, chargeurDeFiche, ficheComplete, formulaireSalarie } from "./ficheSalarie.js";
+import {
+  CHAMPS_FORMULAIRE, actionPrincipaleFiche, chargeurDeFiche, ficheComplete, formulaireSalarie, libelleOngletFiche,
+  lignesResumeFiche, ongletsFiche,
+} from "./ficheSalarie.js";
 
 const complete = {
   id: 4, matricule: "ZZ-004", acronyme: "ZZF", nom: "Fictif", prenom: "Alex", entite_id: 2, service: "Compta",
@@ -111,4 +114,54 @@ test("Annuler pendant la lecture : la reponse arrivee ensuite est ignoree", asyn
   chargeur.abandonner();
   attentes.get(1).resolve(complete);
   assert.deepEqual(await demande, { etat: "perimee" });
+});
+
+// ---- Fiche 360° (lot D3) ----
+
+test("fiche 360° : les trois roles ont Résumé et Matériel, un role inconnu a le minimum", () => {
+  assert.deepEqual(ongletsFiche("informatique"), ["resume", "materiel"]);
+  assert.deepEqual(ongletsFiche("rh"), ["resume", "materiel"]);
+  assert.deepEqual(ongletsFiche("lecture"), ["resume", "materiel"]);
+  assert.deepEqual(ongletsFiche("demandeur"), ["resume", "materiel"]);
+  assert.equal(libelleOngletFiche("resume"), "Résumé");
+  assert.equal(libelleOngletFiche("materiel"), "Matériel");
+});
+
+test("action principale : lecture aucune, selon l'état pour rh et informatique", () => {
+  assert.equal(actionPrincipaleFiche({ id: 3, statut: "actif" }, "lecture"), null);
+  assert.equal(actionPrincipaleFiche({ id: 3, statut: "sorti" }, "informatique"), null);
+  assert.deepEqual(actionPrincipaleFiche({ id: 3, statut: "prevu" }, "rh"),
+    { libelle: "Continuer l'arrivée", type: "lien", to: "/arrivee/3" });
+  assert.deepEqual(actionPrincipaleFiche({ id: 4, statut: "en_depart" }, "informatique"),
+    { libelle: "Suivre le départ", type: "lien", to: "/depart/4" });
+  assert.deepEqual(actionPrincipaleFiche({ id: 5, statut: "actif" }, "informatique"),
+    { libelle: "Remettre du matériel", type: "lien", to: "/remises?user=5" });
+  assert.deepEqual(actionPrincipaleFiche({ id: 5, statut: "actif" }, "rh"), { libelle: "Modifier la fiche", type: "modifier" });
+});
+
+test("résumé de la fiche : courriel et acronyme réservés à l'informatique, même si la ligne les porte", () => {
+  const u = { id: 7, matricule: "M-7", acronyme: "ABC", email: "a.b@exemple.test", service: "Paie", date_arrivee: "2026-01-05", date_sortie: "2026-12-31" };
+  const info = lignesResumeFiche(u, { role: "informatique", entite: "Filiale fictive", poste: "Comptable" }).map(([l]) => l);
+  assert.deepEqual(info, ["Matricule", "Acronyme", "E-mail", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
+  const rh = lignesResumeFiche(u, { role: "rh", entite: "Filiale fictive", poste: "Comptable" }).map(([l]) => l);
+  assert.deepEqual(rh, ["Matricule", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
+  assert.ok(!JSON.stringify(rh).includes("exemple.test") && !JSON.stringify(rh).includes("ABC"));
+});
+
+test("résumé de la fiche, role lecture : ni service, ni poste, ni dates, ni courriel, même si la ligne les portait", () => {
+  const u = { id: 7, matricule: "ZZ0412", email: "durand@exemple.test", service: "ZZ Compta", date_arrivee: "2025-02-03", date_sortie: "2026-12-15" };
+  const fiche = lignesResumeFiche(u, { role: "lecture", entite: "ZZ Nord", poste: "ZZ Comptable" });
+  assert.deepEqual(fiche, [["Matricule", "ZZ0412", true], ["Filiale / entité", "ZZ Nord", false]]);
+  const texte = JSON.stringify(fiche);
+  for (const fuite of ["ZZ Compta", "ZZ Comptable", "2025", "2026", "exemple.test", "Arrivée", "Sortie"]) assert.ok(!texte.includes(fuite), fuite);
+});
+
+test("résumé de la fiche : champ absent de la ligne non affiché (pas de faux tiret), dernière activité seulement si reçue", () => {
+  const ligneRh = { id: 9, matricule: "M-9", service: "Paie", statut: "actif", date_arrivee: "2026-01-05", date_sortie: null };
+  const rh = lignesResumeFiche(ligneRh, { role: "rh", entite: "Filiale fictive", poste: "" }).map(([l]) => l);
+  assert.deepEqual(rh, ["Matricule", "Filiale / entité", "Service", "Poste", "Arrivée", "Sortie"]);
+  const avecActivite = lignesResumeFiche({ ...ligneRh, derniere_activite: "2026-11-30" }, { role: "rh", entite: "", poste: "" }).map(([l]) => l);
+  assert.ok(avecActivite.includes("Dernière activité Kikan"));
+  const lecture = lignesResumeFiche({ ...ligneRh, derniere_activite: "2026-11-30" }, { role: "lecture", entite: "", poste: "" }).map(([l]) => l);
+  assert.ok(!lecture.includes("Dernière activité Kikan"));
 });
