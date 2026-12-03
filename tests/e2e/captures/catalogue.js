@@ -346,6 +346,14 @@ export const CAPTURES = [
   { nom: "statistiques-filtres", chemin: "/statistiques", cadre: "contenu" },
   { nom: "tickets-statistiques", chemin: "/statistiques", onglet: "Tickets", cadre: "contenu" },
   {
+    // Lot F : la bascule montre le tableau, equivalent accessible complet de la courbe.
+    nom: "tickets-statistiques-tableau", chemin: "/statistiques", onglet: "Tickets", cadre: "contenu",
+    preparer: async (page) => {
+      await page.getByRole("group", { name: "Affichage de l'évolution mensuelle" }).getByRole("button", { name: "Tableau" }).click();
+      await page.getByRole("table", { name: "Évolution mensuelle des tickets" }).waitFor();
+    },
+  },
+  {
     nom: "parametrage-postes", chemin: "/parametres?onglet=postes", cadre: "contenu",
     preparer: async (page) => {
       await page.getByLabel("Afficher les postes désactivés").check();  // le jeu de demonstration en compte un

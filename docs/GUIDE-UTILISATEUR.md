@@ -434,7 +434,11 @@ Les chiffres clés sont en cartes ; chaque répartition est un tableau (libellé
 
 Pour le rôle **informatique**, un contrôle segmenté **Parc matériel / Tickets** sous le titre donne accès à la vue **Tickets**, qui regroupe des indicateurs agrégés sans donnée nominative, filtrables par entité, période, nature et criticité (avec export CSV et Excel) : **activité et backlog** (criticité, ancienneté, évolution mensuelle, canal), **réactivité et qualité** (MTTA médiane, MTTR net médian, réouvertures), **fiabilité du parc matériel** (pannes par nature et par modèle) et **pilotage sécurité** (signalements, escalades, délai de qualification).
 
+L'**évolution mensuelle** s'affiche comme une **courbe** : tickets **créés** (trait plein à ronds) et **résolus** (pointillé à carrés), mois par mois. Le contrôle **Graphique / Tableau** bascule vers le tableau des mêmes valeurs, l'équivalent accessible complet de la courbe (il reprend exactement les données du graphique).
+
 ![Statistiques - vue Tickets](captures/tickets-statistiques.png)
+
+![Statistiques - évolution mensuelle en tableau](captures/tickets-statistiques-tableau.png)
 
 ### 6.4 Renouvellements (informatique)
 
