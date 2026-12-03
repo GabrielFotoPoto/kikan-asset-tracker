@@ -29,7 +29,7 @@ import Champ from "../../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
 import { compter, pluriel } from "../../format.js";
-import { empreinte, estModifie } from "../../parametrage.js";
+import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
 import { ligneChaine } from "../../scellement.js";
 import ParametresRevue from "../ParametresRevue.jsx";
 
@@ -179,7 +179,8 @@ function NombreCourt({ libelle, ...saisie }) {
 }
 
 // Reglages d'e-mail : quatre cartes, un seul enregistrement cote serveur. Chaque carte annonce son propre etat et son
-// bouton Enregistrer a partir des cles qu'elle porte.
+// bouton Enregistrer a partir des cles qu'elle porte ; l'enregistrement envoie le schema complet (MailConfigIn) avec les
+// seules cles de la carte, et n'applique que celles-la : les brouillons des autres cartes ne partent pas et restent.
 const CLES_SMTP = ["hote", "port", "securite", "utilisateur", "expediteur", "liste", "verifier_cert"];
 const CLES_RAPPELS = ["renouv", "renouv_jours", "depart", "depart_jours", "nonrestit", "nonrestit_sem", "besoins", "besoins_jours",
   "purge", "purge_sem", "revue", "heure"];
@@ -208,12 +209,21 @@ function Courriel({ setErr, setMsg }) {
   if (!data || !f) return <Loading label="Chargement des réglages d'e-mail" />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setN = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) });
-  const save = (e) => {
+  const save = (cles) => (e) => {
     if (e) e.preventDefault();
-    return run(async () => { const d = await api.put("/mail/config", f); setData(d); setF(d.config); return d; }, "Réglages enregistrés.");
+    return run(async () => {
+      const d = await api.put("/mail/config", fusionnerCles(data.config, f, cles));
+      setData(d);
+      setF((courant) => fusionnerCles(courant, d.config, cles));
+      return d;
+    }, "Réglages enregistrés.");
   };
   const modifieCarte = (cles) => cles.some((k) => f[k] !== data.config[k]);
-  const piedCarte = (cles) => ({ modifie: modifieCarte(cles), onEnregistrer: save, onAnnuler: () => setF(data.config) });
+  const piedCarte = (cles) => ({
+    modifie: modifieCarte(cles),
+    onEnregistrer: save(cles),
+    onAnnuler: () => setF((courant) => fusionnerCles(courant, data.config, cles)),
+  });
   const summary = (r) => {
     const x = r.resultat || {};
     const parts = Object.entries(x).map(([k, v]) => `${k === "rapport" ? "rapport" : "rappels"} : ${compter(v.envoyes, "message")}${v.erreurs.length ? `, ${compter(v.erreurs.length, "erreur")}` : ""}`);

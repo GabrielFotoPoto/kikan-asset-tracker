@@ -27,8 +27,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TONS } from "./statuts.js";
 import {
-  ETATS_EXPORT_GLPI, ETATS_IMPORT_GLPI, SECTIONS_PARAMETRAGE, adresseSection, adresseTheme, empreinte, estModifie, etatGlpi, etatJeton,
-  libelleSection, sectionDeAdresse, texteResume, themeDeAdresse, tonDemande, tonMode, tonUsage, vueDeAdresse,
+  ETATS_EXPORT_GLPI, ETATS_IMPORT_GLPI, SECTIONS_PARAMETRAGE, adresseSection, adresseTheme, clesDe, empreinte, estModifie, etatGlpi,
+  etatJeton, fusionnerCles, libelleSection, sectionDeAdresse, texteResume, themeDeAdresse, tonDemande, tonMode, tonUsage, vueDeAdresse,
 } from "./parametrage.js";
 import { STATUTS_DEMANDE } from "./postes.js";
 
@@ -66,6 +66,29 @@ test("etat d'une carte de reglages : modifiee des que ses valeurs quittent la de
   assert.equal(estModifie(reference, { serveur: "smtp.exemple.test", port: 25 }), false);
   assert.equal(estModifie(reference, { serveur: "smtp.exemple.test", port: 587 }), true);
   assert.equal(estModifie(null, { port: 25 }), false, "avant le chargement, rien a enregistrer");
+});
+
+test("enregistrement par carte : une carte n'envoie que ses cles, les brouillons des autres cartes restent", () => {
+  const serveur = { actif: false, hote: "smtp.exemple.test", port: 25, rapport: true, rapport_jour: 1 };
+  // L'utilisateur a coche « Activer l'envoi » et change le port, sans avoir enregistre la carte Envoi.
+  const brouillon = { actif: true, hote: "smtp.exemple.test", port: 587, rapport: false, rapport_jour: 5 };
+  const carteSmtp = ["hote", "port"];
+
+  const corps = fusionnerCles(serveur, brouillon, carteSmtp);
+  assert.deepEqual(corps, { actif: false, hote: "smtp.exemple.test", port: 587, rapport: true, rapport_jour: 1 }, "schema complet, carte SMTP seule");
+  assert.equal(corps.actif, false, "enregistrer SMTP n'active pas l'envoi");
+  assert.equal(corps.rapport_jour, 1, "enregistrer SMTP ne change pas le rapport mensuel");
+
+  // Reprise apres un enregistrement reussi : seules les cles de la carte viennent du serveur.
+  const apres = fusionnerCles(brouillon, { ...serveur, port: 587 }, carteSmtp);
+  assert.deepEqual(apres, { actif: true, hote: "smtp.exemple.test", port: 587, rapport: false, rapport_jour: 5 });
+
+  // Annuler une carte : elle reprend ses cles du serveur et laisse le brouillon des autres.
+  const annule = fusionnerCles(brouillon, serveur, carteSmtp);
+  assert.deepEqual(annule, { actif: true, hote: "smtp.exemple.test", port: 25, rapport: false, rapport_jour: 5 });
+
+  assert.deepEqual(clesDe(brouillon, ["actif"]), { actif: true });
+  assert.deepEqual(clesDe(serveur, []), {});
 });
 
 test("adresse et libelle d'une section", () => {

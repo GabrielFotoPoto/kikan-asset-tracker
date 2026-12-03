@@ -139,14 +139,21 @@ function Gammes({ setErr, setMsg }) {
   const save = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
+    let faites = 0;
     try {
       for (const c of modifiees) {
         const gammes = saisie[c.id].split(",").map((g) => g.trim()).filter(Boolean);
         await api.put(`/parametres/categories-besoin/${c.id}/gammes`, { gammes });
+        faites += 1;
       }
       setMsg(`Gammes enregistrées : ${compter(modifiees.length, "catégorie")}.`);
       load();
-    } catch (ex) { setErr(errorText(ex)); }
+    } catch (ex) {
+      setErr(errorText(ex));
+      // Boucle interrompue : les categories deja parties le restent. On relit l'etat du serveur et on le dit.
+      if (faites) setMsg(`Enregistré en partie : ${compter(faites, "catégorie")} sur ${modifiees.length}, liste rechargée.`);
+      load();
+    }
   };
   const annuler = () => {
     setErr(null);

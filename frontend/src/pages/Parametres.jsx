@@ -17,10 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Onglets from "../components/charte/Onglets.jsx";
+import { FournisseurCartesModifiees } from "../components/parametres/CarteParametre.jsx";
 import { adresseSection, adresseTheme, libelleSection, vueDeAdresse } from "../parametrage.js";
 import { THEMES_PARAMETRAGE, libelleTheme, resumeTheme, sectionsDuTheme, themeDeSection } from "../parametrageThemes.js";
 import ThemeConnexion from "./parametres/ThemeConnexion.jsx";
@@ -49,24 +51,54 @@ function ContenuSection({ cle, setErr, setMsg }) {
 export default function Parametres() {
   const { search } = useLocation();
   const naviguer = useNavigate();
+  const confirm = useConfirm();
   const { theme, section } = vueDeAdresse(search);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const effacer = () => { setErr(null); setMsg(null); };
+
+  // Brouillons des cartes : ils ne vivent que dans la page, un changement de theme ou de section les perdrait sans
+  // avertissement. Chaque carte signale son etat (CarteParametre) ; quitter demande alors confirmation.
+  const cartesModifiees = useRef(new Set());
+  const [modifie, setModifie] = useState(false);
+  const signaler = useCallback((cle, etat) => {
+    if (etat) cartesModifiees.current.add(cle);
+    else cartesModifiees.current.delete(cle);
+    setModifie(cartesModifiees.current.size > 0);
+  }, []);
+  const quitter = async (adresse) => {
+    if (modifie) {
+      const ok = await confirm({
+        title: "Modifications non enregistrées",
+        message: "Quitter sans enregistrer ? Les modifications de cette section seront perdues.",
+        confirmLabel: "Quitter",
+      });
+      if (!ok) return;
+    }
+    effacer();
+    naviguer(adresse);
+  };
+  // Ctrl clic, clic du milieu, etc. : le navigateur ouvre le lien comme d'habitude, sans quitter la page.
+  const suivre = (e, adresse) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    quitter(adresse);
+  };
 
   return (
     <div>
       <div className="k-entete-page"><h1>Paramétrage</h1></div>
       <Feedback err={err} msg={msg} />
       <Onglets libelle="Thèmes du paramétrage" options={THEMES_PARAMETRAGE.map(([cle, libelle]) => [cle, libelle])}
-               valeur={theme} onChange={(t) => { effacer(); naviguer(adresseTheme(t)); }} idPrefix="themes-parametrage" />
+               valeur={theme} onChange={(t) => quitter(adresseTheme(t))} idPrefix="themes-parametrage" />
       <p className="k-theme-resume">{resumeTheme(theme)}</p>
       <div className="k-reglages" role="tabpanel" id="themes-parametrage-panneau" aria-labelledby={`themes-parametrage-tab-${theme}`}>
         <nav className="k-reglages-liste" aria-label={`Sections du paramétrage : ${libelleTheme(theme)}`}>
           <ul>
             {sectionsDuTheme(theme).map((k) => (
               <li key={k}>
-                <Link to={adresseSection(k)} aria-current={section === k ? "page" : undefined} onClick={effacer}>{libelleSection(k)}</Link>
+                <Link to={adresseSection(k)} aria-current={section === k ? "page" : undefined}
+                      onClick={(e) => suivre(e, adresseSection(k))}>{libelleSection(k)}</Link>
               </li>
             ))}
           </ul>
@@ -74,7 +106,9 @@ export default function Parametres() {
         <div className="k-reglages-contenu">
           <h2 className="k-titre-section">{libelleSection(section)}</h2>
           <div className="k-cartes-parametres">
-            <ContenuSection key={section} cle={section} setErr={setErr} setMsg={setMsg} />
+            <FournisseurCartesModifiees signaler={signaler}>
+              <ContenuSection key={section} cle={section} setErr={setErr} setMsg={setMsg} />
+            </FournisseurCartesModifiees>
           </div>
         </div>
       </div>

@@ -69,6 +69,14 @@ export const empreinte = (valeurs) => JSON.stringify(valeurs);
 
 export const estModifie = (reference, valeurs) => reference !== null && reference !== undefined && empreinte(valeurs) !== reference;
 
+// Une carte de reglages ne porte qu'une partie des cles d'un reglage commun (les quatre cartes d'E-mails). Enregistrer
+// envoie le reglage complet (base : la derniere vue du serveur) avec les seules cles de la carte prises dans le
+// brouillon ; annuler et la reprise apres enregistrement ne touchent qu'a ces memes cles. Les brouillons des autres
+// cartes restent donc intacts.
+export const clesDe = (valeurs, cles) => Object.fromEntries(cles.map((k) => [k, valeurs[k]]));
+
+export const fusionnerCles = (base, valeurs, cles) => ({ ...base, ...clesDe(valeurs, cles) });
+
 // Etat d'un jeton d'API : la revocation l'emporte sur l'expiration.
 export function etatJeton(jeton) {
   if (!jeton.actif) return { libelle: "révoqué", ton: "danger" };
