@@ -62,7 +62,7 @@ test("role lecture : Besoins, Rapports, Revue des acces, Statistiques et Parcour
     await seConnecter(vue, lecteur);
     await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
 
-    for (const chemin of ["/tickets", "/tickets/1", "/renouvellements", "/renouveler", "/rgpd", "/stockage", "/journal"]) {
+    for (const chemin of ["/tickets", "/tickets/1", "/renouvellements", "/renouveler", "/rgpd", "/stockage", "/sauvegarde", "/journal"]) {
       await vue.goto(chemin);
       await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
       await expect(vue).toHaveTitle("Page introuvable - Kikan");

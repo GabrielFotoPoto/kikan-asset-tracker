@@ -11,7 +11,7 @@ déposé plus tard.
 
 > **Statut de validation** : le moteur est testé automatiquement contre un faux serveur DocuWare (authentification, armoire,
 > dépôt avec index, relecture, intégrité, jeton expiré, panne). **Il n'a pas été essayé sur un vrai DocuWare** : les détails
-> du format d'index dépendent de votre armoire. Le bouton *Tester la connexion* de la page Stockage (dépôt d'un PDF d'essai,
+> du format d'index dépendent de votre armoire. Le bouton *Tester la connexion* de la vue Stockage (dépôt d'un PDF d'essai,
 > relecture, suppression) valide l'ensemble ; en cas d'erreur, le message reprend le code HTTP et le texte renvoyé par DocuWare.
 
 ## 1. Compte de service
