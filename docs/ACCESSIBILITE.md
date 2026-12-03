@@ -22,8 +22,8 @@ Les contrôles suivants sont intégrés au dépôt et exécutés automatiquement
 
 1. **Audit automatisé axe-core (WCAG 2.0, 2.1 et 2.2 niveaux A et AA)** :
    - Jeux de règles actifs : `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` (`tests/e2e/accessibilite/rapport.js`).
-   - Périmètre : **132 écrans, fenêtres modales, panneaux et largeurs d'écran** (`1440 px`, `390 px`, `320 px`), testés chacun en **thème clair** et en **thème sombre** (**264 audits** au total) sur le jeu de démonstration fictif et des réponses d'API simulées fictives (`bash tests/e2e/run_e2e.sh --accessibilite`).
-   - Résultat sur la version courante : **0 violation critique, 0 violation grave (`serious`), 0 violation modérée et 0 violation mineure** sur les 264 audits.
+   - Périmètre : **134 écrans, fenêtres modales, panneaux et largeurs d'écran** (`1440 px`, `390 px`, `320 px`), testés chacun en **thème clair** et en **thème sombre** (**268 audits** au total) sur le jeu de démonstration fictif et des réponses d'API simulées fictives (`bash tests/e2e/run_e2e.sh --accessibilite`).
+   - Résultat sur la version courante : **0 violation critique, 0 violation grave (`serious`), 0 violation modérée et 0 violation mineure** sur les 268 audits.
    - Seuil bloquant : `KIKAN_A11Y_BLOQUANT=critical,serious` par défaut en local et dans l'intégration continue (`.github/workflows/ci.yml`). Aucune règle axe-core n'est désactivée.
 2. **Vérification mathématique des contrastes (`frontend/src/contrastes.test.js`)** :
    - Calcul du ratio de contraste WCAG 1.4.3 et 1.4.11 sur les jetons CSS des thèmes clair et sombre : texte courant et secondaire (`>= 4,5:1`), bordures de champs et composants d'interface (`>= 3:1`), pastilles d'état, bannières de notification et barres de répartition translucides (`color-mix`, mesurées dans le pire cas sur `--ink`).
@@ -86,20 +86,20 @@ Aucune règle d'axe-core n'est désactivée ni ignorée. Deux vérifications que
 
 ### 1. Écrans et états couverts par l'audit automatisé (`tests/e2e/accessibilite/ecrans.js`)
 
-Chaque entrée ci-dessous est auditée dans les **deux thèmes** (`clair` et `sombre`), soit **132 entrées x 2 thèmes = 264 audits**.
+Chaque entrée ci-dessous est auditée dans les **deux thèmes** (`clair` et `sombre`), soit **134 entrées x 2 thèmes = 268 audits**.
 
 | Domaine | Nb d'entrées | Écrans, modales, panneaux et résolutions audités (`nom` dans `ecrans.js`) |
 |---|---:|---|
 | **Authentification et session** | 10 | `connexion` (`/`), `auth-connexion-320px`, `auth-connexion-oubli` (formulaire mot de passe oublié), `auth-connexion-sso-erreur` (erreur SSO affichée), `auth-reinitialisation-sans-jeton` (`/reinitialisation` sans jeton), `auth-reinitialisation-formulaire` (`/reinitialisation?token=...`), `auth-reinitialisation-320px`, `auth-sso-retour-erreur` (`/sso`), `auth-mot-de-passe-provisoire` (`ForcePassword`), `auth-mot-de-passe-provisoire-320px` |
 | **Accueil, coque et socle « Clarté »** | 10 | `tableau-de-bord` (`/`), `tableau-de-bord-320px`, `tableau-de-bord-390px-menu` (menu mobile ouvert), `tableau-de-bord-theme-choisi` (thème forcé contraire au système), `charte-palette-ouverte` (`Ctrl+K` avec résultats), `charte-panneau-detail` (inspecteur de départ), `charte-notification` (toast visible), `mon-compte` (`/compte`), `charte-feuille-mot-de-passe`, `charte-mon-compte-320px` |
 | **Parc matériel, besoins et renouvellements** | 15 | `materiel` (`/materiel`), `materiel-320px`, `vide-materiel` (`/materiel` vide simulé), `parc-materiel-inspecteur`, `parc-materiel-feuille-ajout`, `dialogue-suppression-lot` (`alertdialog` de suppression multiple), `besoins` (`/besoins`), `parc-besoins-320px`, `previsions` (`/previsions`), `parc-previsions-320px`, `renouvellements` (`/renouvellements`), `parc-renouvellements-feuille-report`, `parc-renouvellements-320px`, `renouveler` (`/renouveler`), `parc-renouveler-320px` |
-| **Personnes, entités, postes, accès et revues** | 17 | `utilisateurs` (`/utilisateurs`), `personnes-utilisateurs-inspecteur`, `personnes-utilisateurs-feuille-ajout`, `personnes-utilisateurs-320px`, `vide-utilisateurs-filtre-320px` (recherche sans résultat à 320 px), `personnes-demande-poste` (sous-modale `<dialog>` *Demander un nouveau poste*), `personnes-demande-poste-320px`, `entites` (`/entites`), `personnes-entites-feuille-ajout`, `personnes-entites-320px`, `acces` (`/acces`), `acces-salarie` (tableau par salarié rempli), `personnes-acces-salarie-320px`, `revues` (`/revues`), `revue-en-cours`, `personnes-revue-en-cours-320px`, `revue-retraits` |
+| **Personnes, entités, postes, accès et revues** | 19 | `utilisateurs` (`/utilisateurs`), `personnes-utilisateurs-inspecteur`, `personnes-utilisateurs-feuille-ajout`, `personnes-utilisateurs-390px-filtres` (feuille de filtres mobile), `personnes-utilisateurs-puces-actives` (panneau de filtres, pastille et puces supprimables), `personnes-utilisateurs-320px`, `vide-utilisateurs-filtre-320px` (recherche sans résultat à 320 px), `personnes-demande-poste` (sous-modale `<dialog>` *Demander un nouveau poste*), `personnes-demande-poste-320px`, `entites` (`/entites`), `personnes-entites-feuille-ajout`, `personnes-entites-320px`, `acces` (`/acces`), `acces-salarie` (tableau par salarié rempli), `personnes-acces-salarie-320px`, `revues` (`/revues`), `revue-en-cours`, `personnes-revue-en-cours-320px`, `revue-retraits` |
 | **Cycle de vie (arrivées, remises, signatures, chartes, départs)** | 16 | `arrivee` (`/arrivee/{id}`), `cycle-arrivee-320px`, `remises` (`/remises`), `cycle-remises-feuille`, `cycle-remises-320px`, `cycle-signature` (`/signer/{token}`), `cycle-signature-320px`, `chartes` (`/chartes`), `cycle-chartes-feuille`, `cycle-chartes-320px`, `sorties` (`/sorties`), `cycle-sorties-feuille`, `cycle-sorties-320px`, `cycle-depart` (`/depart/{id}`), `cycle-depart-constat`, `cycle-depart-320px` |
 | **Support (tickets IT) et portail salarié (`demandeur`)** | 15 | `tickets` (`/tickets`), `vide-tickets` (`/tickets` vide simulé), `support-tickets-feuille`, `support-tickets-320px`, `ticket-detail` (`/tickets/{id}`), `support-ticket-detail-320px`, `portail-mes-tickets` (`/mes-tickets`), `vide-portail-mes-tickets` (`/mes-tickets` vide simulé), `support-portail-mes-tickets-320px`, `support-portail-feuille` (*Ouvrir un ticket*), `support-portail-ticket` (`/mes-tickets/{id}`), `support-portail-ticket-320px`, `portail-mon-materiel` (`/mon-materiel`), `support-portail-mon-materiel-320px`, `portail-390px-menu` (menu mobile portail ouvert) |
 | **Confirmations prouvées (assistant IA)** | 6 | `a-valider` (`/a-valider` vide), `confirmations-a-valider-rempli` (liste avec échéance normale et échéance imminente), `confirmations-a-valider-320px`, `confirmations-carte` (`/confirmations/{id}` avec avant/après, valeurs ignorées et détails techniques dépliés), `confirmations-carte-320px`, `confirmations-introuvable` (`PageIntrouvable` 404) |
 | **Pilotage, administration, paramétrage et À propos** | 43 | `rapports` (`/rapports`), `pilotage-rapports-320px`, `statistiques` (`/statistiques` vue Parc), `pilotage-statistiques-tickets` (vue Tickets), `pilotage-statistiques-320px`, `rgpd` (`/rgpd`), `pilotage-rgpd-apercu`, `pilotage-rgpd-320px`, `import` (`/import`), `pilotage-import-320px`, 14 onglets de `/parametres` (`types`, `categories-besoin`, `services`, `postes`, `couts`, `marques`, `tickets`, `revue-acces`, `mail`, `integrations`, `apparence`, `pdf`, `auth`, `etat`), `parametrage-glpi-apercus`, `pilotage-parametrage-feuille-poste`, `pilotage-parametrage-320px`, `pilotage-parametrage-integrations-320px`, `pilotage-parametrage-postes-320px`, `comptes` (`/comptes`), `pilotage-comptes-inspecteur`, `pilotage-comptes-nouveau`, `comptes-modification`, `pilotage-comptes-390px`, `stockage` (`/stockage`), `pilotage-stockage-320px`, `sauvegarde` (`/sauvegarde`), `pilotage-sauvegarde-320px`, `journal` (`/journal`), `pilotage-journal-320px`, `a-propos` (`/a-propos`), `a-propos-maj` (mise à jour disponible simulée), `a-propos-320px` |
 
-*(Total : 10 + 10 + 15 + 17 + 16 + 15 + 6 + 43 = **132 entrées**, soit **264 audits axe-core**.)*
+*(Total : 10 + 10 + 15 + 19 + 16 + 15 + 6 + 43 = **134 entrées**, soit **268 audits axe-core**.)*
 
 ### 2. États secondaires restant hors catalogue axe-core automatisé
 
@@ -122,7 +122,7 @@ cd frontend && npm test
 # 2. Parcours navigateur (clavier, focus, modales, responsive 320 px)
 bash tests/e2e/run_e2e.sh
 
-# 3. Audit axe-core complet (132 ecrans x 2 themes = 264 audits, bloquant sur critical et serious)
+# 3. Audit axe-core complet (134 ecrans x 2 themes = 268 audits, bloquant sur critical et serious)
 bash tests/e2e/run_e2e.sh --accessibilite
 ```
 

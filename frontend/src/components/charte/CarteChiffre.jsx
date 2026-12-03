@@ -20,18 +20,30 @@
 import { Link } from "react-router-dom";
 import { pourcentageAnneau } from "../../iconesMenu.js";
 
-// Carte de chiffre cle : un nombre, son libelle et, si vers est donne, un lien vers la liste correspondante.
+// Carte de chiffre cle : un nombre, son libelle et, si vers est donne, un lien vers la liste correspondante,
+// ou si onClick est donne, un bouton a bascule (aria-pressed) pour filtrer une liste.
+// denominateur : optionnel, affiche « / N » a cote de la valeur (avec « sur » pour les lecteurs d'ecran).
 // alerte : le nombre passe en rouge ET l'aide le dit en mots (jamais la seule couleur).
 // Ordre DOM = ordre de lecture (libelle, puis nombre) ; le nombre est affiche en premier par la propriete CSS order.
 // anneau : { pct, ton } optionnel ("brand" ou "accent") affiche un anneau SVG de ratio pilote par classe CSS (.k-arc-N, sans style inline).
-export default function CarteChiffre({ valeur, libelle, aide, vers, alerte = false, anneau = null }) {
-  const classes = ["k-chiffre", alerte && "alerte", anneau && "avec-anneau"].filter(Boolean).join(" ");
+export default function CarteChiffre({ valeur, denominateur = null, libelle, aide, vers, onClick, actif = false, alerte = false, anneau = null }) {
+  const bouton = typeof onClick === "function";
+  const classes = ["k-chiffre", alerte && "alerte", anneau && "avec-anneau", bouton && "k-chiffre-bouton"].filter(Boolean).join(" ");
   const p = anneau ? pourcentageAnneau(anneau.pct) : null;
   const tonArc = anneau?.ton === "accent" ? "accent" : "brand";
   const texte = (
     <>
       <span className="k-chiffre-l">{libelle}</span>
-      <span className="k-chiffre-n">{valeur}</span>
+      <span className="k-chiffre-n">
+        {valeur}
+        {denominateur !== null && denominateur !== undefined && (
+          <span className="k-chiffre-sur">
+            <span className="visually-hidden"> sur </span>
+            <span aria-hidden="true"> / </span>
+            {denominateur}
+          </span>
+        )}
+      </span>
       {aide && <span className="k-chiffre-aide">{aide}</span>}
     </>
   );
@@ -46,5 +58,7 @@ export default function CarteChiffre({ valeur, libelle, aide, vers, alerte = fal
       <span className="visually-hidden">{`, ${p} %`}</span>
     </>
   ) : texte;
-  return <li>{vers ? <Link to={vers} className={classes}>{contenu}</Link> : <div className={classes}>{contenu}</div>}</li>;
+  if (vers) return <li><Link to={vers} className={classes}>{contenu}</Link></li>;
+  if (bouton) return <li><button type="button" className={classes} aria-pressed={Boolean(actif)} onClick={onClick}>{contenu}</button></li>;
+  return <li><div className={classes}>{contenu}</div></li>;
 }
