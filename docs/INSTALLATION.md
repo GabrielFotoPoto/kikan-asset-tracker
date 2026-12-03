@@ -115,6 +115,8 @@ Par défaut, l'interface n'est publiée que sur la machine locale (`127.0.0.1`).
 **Derrière un reverse-proxy d'entreprise** : Nginx ne voit alors que l'adresse du proxy, et tous les utilisateurs partageraient la même limite de tentatives
 de connexion. Décommentez dans `frontend/nginx.conf` les lignes `set_real_ip_from` / `real_ip_header` en indiquant l'adresse du proxy (jamais un réseau plus large).
 
+**Compression HTTP (`gzip`)** : `frontend/nginx.conf` compresse en `gzip` les réponses texte (HTML, CSS, JS, JSON, SVG, manifeste web) dès 256 octets avec `Vary: Accept-Encoding` et `gzip_proxied any` (actif aussi derrière un reverse-proxy amont qui pose un en-tête `Via`), tout en excluant les formats déjà compressés (images, PDF, archives XLSX/ZIP, polices WOFF2) et les routes d'authentification ou d'émission de secrets (`/api/auth/`, `/api/integrations/tokens`, `/api/delegations`, `/api/users/*/compte-demandeur` et `/api/users/comptes-demandeurs-lot`, défense en profondeur contre BREACH). Si un reverse-proxy d'entreprise est placé devant Kikan, laissez Kikan compresser en relayant `Accept-Encoding` et `Vary` - ou, si le proxy amont compresse lui-même, veillez à y exclure ces mêmes routes.
+
 **Adresse du client vue par l'API** : laissez `KIKAN_TRUSTED_PROXIES` vide. L'API ne croit alors l'en-tête `X-Real-IP` que du conteneur `web` (le nginx de Kikan) ; la machine hôte et les autres conteneurs ne peuvent plus choisir l'adresse vue par Kikan. Si l'API journalise au démarrage `KIKAN_TRUSTED_PROXIES trop large`, revoyez cette variable (`docker compose logs api | grep TRUSTED`). Détails dans [API.md](API.md), « Adresse du client ».
 
 ## 7. Premier paramétrage

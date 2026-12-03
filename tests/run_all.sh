@@ -204,6 +204,39 @@ suite_multi_instances() {
   copier_contrats_v1
 }
 
+wait_web() {
+  for _ in $(seq 1 60); do
+    if docker exec "$PFX-web" test -s /etc/nginx/certs/kikan.crt >/dev/null 2>&1; then
+      docker exec "$PFX-web" cat /etc/nginx/certs/kikan.crt \
+        | docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-web.crt' >/dev/null 2>&1 || true
+      docker exec "$PFX-api" python -c \
+        "import ssl, urllib.request; ctx = ssl.create_default_context(cafile='/tmp/kikan-web.crt'); urllib.request.urlopen('https://web/', timeout=3, context=ctx)" \
+        >/dev/null 2>&1 && return 0
+    fi
+    sleep 2
+  done
+  echo "Le serveur web (nginx) ne repond pas" >&2
+  return 1
+}
+
+suite_web_compression() {
+  KIKAN_TLS_SAN="DNS:web" KIKAN_HTTP_PORT="${KIKAN_TEST_HTTP_PORT:-3180}" KIKAN_HTTPS_PORT="${KIKAN_TEST_HTTPS_PORT:-3543}" \
+    dc up -d --build --force-recreate web >/dev/null 2>&1 || true
+  for _ in $(seq 1 30); do
+    docker exec "$PFX-web" test -s /etc/nginx/certs/kikan.crt >/dev/null 2>&1 && break
+    sleep 1
+  done
+  # Si le volume de certificats de la pile de test existait deja sans SAN DNS:web, on regenere le certificat de test.
+  if ! docker exec "$PFX-web" openssl x509 -in /etc/nginx/certs/kikan.crt -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:web'; then
+    docker exec "$PFX-web" rm -f /etc/nginx/certs/kikan.crt /etc/nginx/certs/kikan.key >/dev/null 2>&1 || true
+    KIKAN_TLS_SAN="DNS:web" KIKAN_HTTP_PORT="${KIKAN_TEST_HTTP_PORT:-3180}" KIKAN_HTTPS_PORT="${KIKAN_TEST_HTTPS_PORT:-3543}" \
+      dc up -d --force-recreate web >/dev/null 2>&1 || true
+  fi
+  wait_web
+  suite perf_budget_web_check
+  dc rm -sf web >/dev/null 2>&1 || true
+}
+
 echo "== Demarrage de la pile =="
 dc up -d --build db converter api >/dev/null 2>&1 || { echo "Demarrage de la pile impossible" >&2; dc logs --tail 40 2>&1; exit 1; }
 # Limiteurs en memoire (connexion, refus journalises, reinitialisation) : un API neuf a chaque passage, sinon les
@@ -216,6 +249,7 @@ if [ ${#ONLY[@]} -gt 0 ]; then
   for s in "${ONLY[@]}"; do
     if [ "$s" = pytest_backend ]; then pytest_backend
     elif [ "$s" = multi_instances_check ]; then suite_multi_instances
+    elif [ "$s" = perf_budget_web_check ]; then suite_web_compression
     elif [[ " ${SANS_PLANIFICATEUR[*]} " == *" $s "* ]]; then suite_sans_planificateur "$s"
     else suite "$s"; fi
   done
@@ -246,6 +280,9 @@ else
 
   echo "== Suites en configuration normale =="
   for s in "${NORMAL_SUITES[@]}"; do suite "$s"; done
+
+  echo "== Compression gzip et budgets via nginx (E9 lot 3) =="
+  suite_web_compression
 
   echo "== Rappels par e-mail (planificateur de l'API coupe) =="
   for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
