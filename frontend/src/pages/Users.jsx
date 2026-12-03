@@ -617,7 +617,8 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
   const [parcours, errParcours, reessayerParcours] =
     useOngletLazy(onglet, "parcours", u.id, () => api.get(routeParcoursFiche(u)));
   const [tickets, errTickets, reessayerTickets] =
-    useOngletLazy(onglet, "tickets", u.id, () => api.post("/tickets/recherche", { user_id: u.id }).then((r) => r.items || []));
+    useOngletLazy(onglet, "tickets", u.id, () => api.post("/tickets/recherche", { user_id: u.id })
+      .then((r) => ({ items: r.items || [], total: r.total ?? (r.items || []).length })));
   // En-tête commun des onglets chargés à la demande : chargement, erreur avec Réessayer, puis contenu.
   const chargement = (donnees, err, reessayer, label) =>
     donnees === null ? <Loading label={label} />
@@ -701,10 +702,14 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
           </>
         ))}
         {onglet === "tickets" && (chargement(tickets, errTickets, reessayerTickets, "Chargement des tickets") || (
-          tickets.length === 0 ? <Empty title="Aucun ticket" hint="Aucun ticket pour ce salarié." />
+          tickets.items.length === 0 ? <Empty title="Aucun ticket" hint="Aucun ticket pour ce salarié." />
             : (
-              <ul className="k-liste-fiche">
-                {tickets.map((t) => (
+              <>
+                {tickets.items.length < tickets.total && (
+                  <p className="muted" role="status">{compter(tickets.items.length, "ticket")} sur {compter(tickets.total, "ticket")}</p>
+                )}
+                <ul className="k-liste-fiche">
+                {tickets.items.map((t) => (
                   <li key={t.id}>
                     <span className="k-ligne-materiel">
                       <Link to={`/tickets/${t.id}`} className="k-id">{t.reference}</Link>
@@ -718,6 +723,7 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
                   </li>
                 ))}
               </ul>
+              </>
             )
         ))}
       </div>
