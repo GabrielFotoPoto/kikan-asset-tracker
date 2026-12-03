@@ -49,8 +49,7 @@ import Parametres from "./pages/Parametres.jsx";
 import Departures from "./pages/Departures.jsx";
 import Reports from "./pages/Reports.jsx";
 import Rgpd from "./pages/Rgpd.jsx";
-import Revues from "./pages/Revues.jsx";
-import Acces from "./pages/Acces.jsx";
+import AccesRevues from "./pages/AccesRevues.jsx";
 import AValider from "./pages/AValider.jsx";
 import Confirmation from "./pages/Confirmation.jsx";
 import Stats from "./pages/Stats.jsx";
@@ -61,8 +60,7 @@ import { routeVisible, titreEcran } from "./nav.js";
 import Renouveler from "./pages/Renouveler.jsx";
 import Audit from "./pages/Audit.jsx";
 import Compte from "./pages/Compte.jsx";
-import Stockage from "./pages/Stockage.jsx";
-import Sauvegarde from "./pages/Sauvegarde.jsx";
+import StockageSauvegarde from "./pages/StockageSauvegarde.jsx";
 import Sign from "./pages/Sign.jsx";
 import Arrivant from "./pages/Arrivant.jsx";
 import DepartParcours from "./pages/DepartParcours.jsx";
@@ -88,7 +86,7 @@ const ROUTES_GESTION = [
   { path: "/entites", element: <Entites /> },
   { path: "/utilisateurs", element: <Users /> },
   { path: "/materiel", element: <Materiel /> },
-  { path: "/acces", element: <Acces /> },
+  { path: "/acces", element: <AccesRevues /> },
   { path: "/besoins", element: <Besoins /> },
   { path: "/tickets", element: <Tickets /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
@@ -104,15 +102,17 @@ const ROUTES_GESTION = [
   { path: "/renouvellements", element: <Navigate to="/materiel?vue=renouvellements" replace /> },
   { path: "/previsions", element: <Navigate to="/materiel?vue=previsions" replace /> },
   { path: "/renouveler", element: <Renouveler /> },
-  { path: "/revues", element: <Revues /> },
+  // Page jumelle fusionnee en vue (lot B4) : l'ancienne adresse ouvre la vue Revue des acces de la page Acces et revues.
+  { path: "/revues", element: <Navigate to="/acces?vue=revues" replace /> },
   { path: "/a-valider", element: <AValider /> },
   { path: "/confirmations/:id", element: <Confirmation /> },
   { path: "/rgpd", element: <Rgpd /> },
   { path: "/import", element: <Import /> },
   { path: "/parametres", element: <Parametres /> },
   { path: "/comptes", element: <Comptes /> },
-  { path: "/stockage", element: <Stockage /> },
-  { path: "/sauvegarde", element: <Sauvegarde /> },
+  { path: "/stockage", element: <StockageSauvegarde /> },
+  // Page jumelle fusionnee en vue (lot B5) : l'ancienne adresse ouvre la vue Sauvegarde de la page Stockage et sauvegarde.
+  { path: "/sauvegarde", element: <Navigate to="/stockage?vue=sauvegarde" replace /> },
   { path: "/journal", element: <Audit /> },
   { path: "/compte", element: <Compte /> },
   { path: "/a-propos", element: <APropos /> },

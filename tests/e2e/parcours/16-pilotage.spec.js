@@ -133,9 +133,26 @@ test("Parc : pages jumelles fusionnées en vues, /renouvellements et /previsions
   await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
   await expect(page.getByRole("heading", { name: "Renouvellements", level: 1 })).toBeVisible();
 });
+
+
+test("Stockage et sauvegarde : pages jumelles fusionnées, /sauvegarde redirige vers la vue Sauvegarde", async ({ page }) => {
+  await page.goto("/sauvegarde");
+  await expect(page).toHaveURL(/\/stockage\?vue=sauvegarde$/);
+  await expect(page.getByRole("heading", { name: "Stockage et sauvegarde", level: 1 })).toBeVisible();
+  const vues = page.getByRole("group", { name: "Vue du stockage et de la sauvegarde" });
+  await expect(vues.getByRole("button", { name: "Sauvegarde" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Dernière sauvegarde", level: 2 })).toBeVisible();
+
+  await vues.getByRole("button", { name: "Stockage" }).click();
+  await expect(page).toHaveURL(/\/stockage$/);
+  await expect(vues.getByRole("button", { name: "Stockage" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: /Stockage actif/, level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dernière sauvegarde", level: 2 })).toHaveCount(0);
+});
+
 
 test("Pilotage et administration : aucun style en ligne, pas de défilement horizontal à 320 px", async ({ page }) => {
-  const chemins = ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/rapports", "/statistiques", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/sauvegarde", "/journal"];
+  const chemins = ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/rapports", "/statistiques", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/stockage?vue=sauvegarde", "/journal"];
   for (const chemin of chemins) {
     await page.goto(chemin);
     await expect(page.locator("h1")).toHaveCount(1);

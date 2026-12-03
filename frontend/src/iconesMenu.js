@@ -75,10 +75,6 @@ export const ICONES_MENU = {
     ["circle", { cx: "8", cy: "15", r: "4" }],
     ["path", { d: "M10.85 12.15L19 4m-1 1l2 2m-4 1l2 2" }],
   ],
-  "/revues": [
-    ["path", { d: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z" }],
-    ["path", { d: "M9 12l2 2 4-4" }],
-  ],
   "/remises": [
     ["path", { d: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" }],
     ["path", { d: "M14 3v5h5M8 12h5" }],
@@ -120,11 +116,6 @@ export const ICONES_MENU = {
     ["rect", { x: "3", y: "4", width: "18", height: "6", rx: "1.5" }],
     ["rect", { x: "3", y: "14", width: "18", height: "6", rx: "1.5" }],
     ["path", { d: "M7 7h.01M7 17h.01" }],
-  ],
-  "/sauvegarde": [
-    ["path", { d: "M4 7h16v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z" }],
-    ["path", { d: "M3 4h18v3H3z" }],
-    ["path", { d: "M10 12h4" }],
   ],
   "/journal": [
     ["rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }],

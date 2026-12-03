@@ -44,10 +44,10 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 Le menu de gauche est organisé en **5 espaces** selon votre rôle :
 
 - **Aujourd'hui** : écran d'accueil opérationnel (anciennement *Tableau de bord*) ;
-- **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports*, *Statistiques* ;
-- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès applicatifs*, *Revue des accès* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
+- **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports*, *Statistiques* ;
+- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
 - **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
-- **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage*, *Sauvegarde*.
+- **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage et sauvegarde*.
 
 Lorsque vous repliez un espace (*Parc*, *Personnes* ou *Administration*), une pastille sur son titre agrège les compteurs actifs de ses pages (en rouge si l'une d'elles porte une alerte). En haut de chaque écran, la **barre d'outils** rappelle où vous êtes (fil d'Ariane) et porte le bouton **Rechercher ou aller à…** (palette de commande, voir 4.2). Pour un salarié (`demandeur`), l'interface se réduit au portail (*Mes tickets*, *Mon matériel*, *Mon compte*, *À propos*). Pour les autres rôles, l'écran d'accueil **Aujourd'hui** résume la situation :
 
@@ -242,7 +242,7 @@ En haut, une phrase dit l'avancement (« 2 étapes sur 6 sont faites. »), souli
 
 ### 5.6 Accès aux applications (RH et informatique)
 
-Page **Accès applicatifs** : choisissez un **salarié** pour voir ses **accès accordés**, avec une précision (profil, droits) ; cochez ou décochez puis **Enregistrer** sur la ligne de l'application. Plus bas, le **catalogue des applications** (informatique) : **Ajouter une application…** ouvre une feuille, chaque ligne a **Modifier…** et **Supprimer…**. Les applications peuvent être
+Page **Accès et revues**, vue *Accès applicatifs* (bascule en haut de page, l'adresse garde la vue ouverte) : choisissez un **salarié** pour voir ses **accès accordés**, avec une précision (profil, droits) ; cochez ou décochez puis **Enregistrer** sur la ligne de l'application. Plus bas, le **catalogue des applications** (informatique) : **Ajouter une application…** ouvre une feuille, chaque ligne a **Modifier…** et **Supprimer…**. Les applications peuvent être
 propres à une entité. Une application sans accès peut être supprimée ; sinon on la **désactive**. Un accès qui est retiré passe à « non » (l'historique est conservé).
 
 ![Catalogue des applications et période de revue](captures/acces-catalogue-periode-revue.png)
@@ -364,9 +364,9 @@ et les refus signalés portent un badge rouge **Alerte**.
 |---|---|
 | **Rapports** | la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) |
 | **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; vue **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
-| **Matériel, vue À renouveler** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
-| **Matériel, vue Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
-| **Revue des accès** | anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
+| **Matériel, vue À renouveler** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
+| **Matériel, vue Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
+| **Accès et revues** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Accès applicatifs* - accès d'un salarié et catalogue des applications (section 5.6) ; *Revue des accès* - anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
 | **À propos** (lien en bas du menu, tous les comptes) | version de Kikan et date de publication, licence, auteur, composants et licences tierces |
 | **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte**, **Confirmé par** et **Action** ; sur téléphone, chaque entrée devient une carte et le tri se choisit dans *Trier par* |
 
@@ -457,8 +457,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 | **Import** | reprise de l'existant par **CSV ou Excel**, dans l'ordre : entités, applications, salariés, matériel, affectations, accès (liste **Type de fichier**). **Choisir un fichier…** lance la **simulation** ; l'import réel « tout ou rien » suit. Un import réalisé peut être **annulé** (**Annuler cet import…**, après confirmation) tant que rien de ce qu'il a créé n'est utilisé |
 | **Paramétrage** | présenté en **réglages** : la liste des sections à gauche (au-dessus sur téléphone), le contenu de la section choisie à droite, par groupes ; l'adresse garde la section ouverte (`?onglet=`). Renommer un élément, modifier un poste ou traiter une demande de poste se font dans une **feuille** ; les fusions, envois immédiats, imports GLPI, révocations de jeton et la désactivation du SSO demandent confirmation. Sections : types et services, **postes** (liste fermée, section 7.5), catégories de besoin et **gammes proposées aux RH**, **coûts de remplacement** (budget des prévisions), **tickets** (clôture auto, délais cibles, pièces jointes, natures), **revue des accès** (période de la revue périodique), **apparence** (icône de l'application), fusion des marques et modèles, **modèle de PDF** (logo, mentions), **E-mails** (SMTP, rappels, rapport mensuel), **intégrations** (jetons d'API dont droits tickets, GLPI), **authentification** (Microsoft 365 et Active Directory local LDAP/LDAPS) |
 | **Comptes** | **Nouveau compte…** ouvre une feuille : identifiant, nom, e-mail, rôle et **périmètre** (RH, lecture). Le mot de passe provisoire s'affiche ensuite **une seule fois**, dans une feuille que seul **J'ai noté le mot de passe** ferme (Échap ne la ferme pas). Un clic ou **Entrée** sur une ligne ouvre l'**inspecteur** du compte : détail, interrupteur **Compte de secours**, **Modifier…**, **Réinitialiser le mot de passe…**, **Lier à Microsoft 365…**, **Délier de Microsoft 365…**, **Désactiver…** (chacune de ces actions demande confirmation) ou **Réactiver**. Les comptes portail `demandeur` locaux se créent depuis la page **Utilisateurs** (unitaire ou en lot) |
-| **Stockage** | où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets) ; test de connexion (résultat écrit **OK** ou **Échec**) ; copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) |
-| **Sauvegarde** | état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) ; l'alerte du tableau de bord |
+| **Stockage et sauvegarde** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Stockage* - où sont rangés les PDF scellés (et profil dédié aux pièces jointes des tickets), test de connexion (résultat écrit **OK** ou **Échec**), copie vers un nouveau moteur (**Copier maintenant…**, après confirmation) ; *Sauvegarde* - état de la dernière sauvegarde chiffrée (badge **À jour** ou **À vérifier**) et l'alerte du tableau de bord |
 | **RGPD** | durées de conservation (salariés sortis, tickets clos, violations de données, statistiques tickets) et **purge** (section 7.1) |
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
@@ -563,10 +562,10 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | constater du matériel non restitué (perte, vol, refus, injoignable) | Parcours de départ | informatique |
 | clôturer le départ d'un salarié sans matériel | Parcours de départ | RH, informatique |
 | savoir qui détient quoi aujourd'hui | Rapports | tous |
-| connaître les matériels à renouveler | vue À renouveler de Matériel, Statistiques, vue Prévisions de Matériel ou rappels e-mail | informatique |
-| chiffrer le budget de renouvellement | vue Prévisions de Matériel (coûts à renseigner dans Paramétrage, Coûts de remplacement) | tous (coûts : informatique) |
-| donner ou retirer un accès applicatif | Accès applicatifs | RH, informatique |
-| repérer les accès à retirer | Revue des accès, onglet Anomalies | tous |
+| connaître les matériels à renouveler | vue À renouveler de Matériel, Statistiques, vue Prévisions de Matériel ou rappels e-mail | informatique |
+| chiffrer le budget de renouvellement | vue Prévisions de Matériel (coûts à renseigner dans Paramétrage, Coûts de remplacement) | tous (coûts : informatique) |
+| donner ou retirer un accès applicatif | Accès et revues, vue Accès applicatifs | RH, informatique |
+| repérer les accès à retirer | Accès et revues, vue Revue des accès, onglet Anomalies | tous |
 | ouvrir ou suivre un ticket de support (salarié) | Portail salarié : Mes tickets / Mon matériel | demandeur |
 | créer ou traiter un ticket IT (avec filtrage matériel / sécurité) | Tickets (Support) | informatique |
 | consulter les KPI des tickets (MTTA, MTTR, fiabilité, sécurité) | Statistiques, vue Tickets | informatique |
@@ -580,7 +579,7 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | limiter un compte à une filiale | Comptes, périmètre | informatique |
 | changer mon mot de passe | Mon compte | tous |
 | supprimer les données d'un ancien salarié | RGPD, Prévisualiser puis Purger | informatique |
-| vérifier que la sauvegarde tourne | tableau de bord ou page Sauvegarde | informatique |
+| vérifier que la sauvegarde tourne | tableau de bord ou vue Sauvegarde de la page Stockage et sauvegarde | informatique |
 | comprendre une action passée | Journal d'audit | informatique |
 
 ## 9. Bon à savoir

@@ -30,8 +30,9 @@ export const A_VALIDER = { to: "/a-valider", label: "À valider" };
 
 // 5 espaces (refonte Nuit, lot B1) : Aujourd'hui (ACCUEIL) + Parc, Personnes, Support (direct), Administration.
 // Aucune page supprimee ni URL perdue : les pages jumelles fusionnent en vues d'une meme destination (lots B2 a B5 ;
-// lot B2 : Matériel, Renouvellements et Prévisions). `vues` liste les chemins jumeaux qui ouvrent la meme destination
-// (rediriges vers la vue) ; ROLES_VUES donne les droits propres d'une vue (sinon la vue herite de la destination).
+// lot B2 : Matériel, Renouvellements et Prévisions ; lot B4 : Accès applicatifs et Revue des accès ; lot B5 :
+// Stockage et Sauvegarde). `vues` liste les chemins jumeaux qui ouvrent la meme destination (rediriges vers la vue) ;
+// ROLES_VUES donne les droits propres d'une vue (sinon la vue herite de la destination).
 export const SECTIONS = [
   { id: "parc", label: "Parc", items: [
     { to: "/materiel", label: "Matériel", vues: ["/renouvellements", "/previsions"], badge: "retard", alerte: true },
@@ -43,8 +44,7 @@ export const SECTIONS = [
   { id: "personnes", label: "Personnes", items: [
     { to: "/utilisateurs", label: "Salariés", badge: "arrivees" },
     { to: "/entites", label: "Entités" },
-    { to: "/acces", label: "Accès applicatifs" },
-    { to: "/revues", label: "Revue des accès", badge: "anomalies", alerte: true },
+    { to: "/acces", label: "Accès et revues", vues: ["/revues"], badge: "anomalies", alerte: true },
     { to: "/sorties", label: "Arrivées et départs", badge: "departs" },
     { to: "/chartes", label: "Chartes" },
   ] },
@@ -57,8 +57,7 @@ export const SECTIONS = [
     { to: "/rgpd", label: "RGPD", roles: IT },
     { to: "/import", label: "Import", roles: IT },
     { to: "/journal", label: "Journal d'audit", roles: IT },
-    { to: "/stockage", label: "Stockage", roles: IT },
-    { to: "/sauvegarde", label: "Sauvegarde", roles: IT },
+    { to: "/stockage", label: "Stockage et sauvegarde", vues: ["/sauvegarde"], roles: IT },
   ] },
 ];
 

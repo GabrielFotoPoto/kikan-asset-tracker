@@ -50,8 +50,7 @@ PAGES = (
     Entree("page-statistiques", "Statistiques", "/statistiques", TOUS_LES_AGENTS, "Parc"),
     Entree("page-utilisateurs", "Salariés", "/utilisateurs", TOUS_LES_AGENTS, "Personnes", "utilisateur utilisateurs"),
     Entree("page-entites", "Entités", "/entites", TOUS_LES_AGENTS, "Personnes", "filiale site"),
-    Entree("page-acces", "Accès applicatifs", "/acces", TOUS_LES_AGENTS, "Personnes", "application"),
-    Entree("page-revues", "Revue des accès", "/revues", TOUS_LES_AGENTS, "Personnes"),
+    Entree("page-acces", "Accès et revues", "/acces", TOUS_LES_AGENTS, "Personnes", "application revue"),
     Entree("page-sorties", "Arrivées et départs", "/sorties", TOUS_LES_AGENTS, "Personnes", "sortie sorties depart arrivee restitution"),
     Entree("page-chartes", "Chartes", "/chartes", TOUS_LES_AGENTS, "Personnes"),
     Entree("page-tickets", "Tickets", "/tickets", INFORMATIQUE, "Support", "support incident demande"),
@@ -60,8 +59,7 @@ PAGES = (
     Entree("page-rgpd", "RGPD", "/rgpd", INFORMATIQUE, "Administration", "conservation purge"),
     Entree("page-import", "Import", "/import", INFORMATIQUE, "Administration", "csv"),
     Entree("page-journal", "Journal d'audit", "/journal", INFORMATIQUE, "Administration", "audit trace"),
-    Entree("page-stockage", "Stockage", "/stockage", INFORMATIQUE, "Administration"),
-    Entree("page-sauvegarde", "Sauvegarde", "/sauvegarde", INFORMATIQUE, "Administration"),
+    Entree("page-stockage", "Stockage et sauvegarde", "/stockage", INFORMATIQUE, "Administration", "documents pdf"),
     Entree("page-compte", "Mon compte", "/compte", TOUS_LES_AGENTS, mots="profil mot de passe raccourcis theme"),
 )
 

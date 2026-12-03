@@ -129,7 +129,7 @@ Dans cet ordre, depuis un compte informatique (détail dans le [guide d'utilisat
 4. **Comptes** : un compte nominatif par personne, avec son rôle (informatique, RH, lecture) et, pour RH et lecture, le périmètre d'entités.
 5. **Salariés, matériel, accès applicatifs** : saisie, ou **Import** de l'existant (modèles CSV et Excel fournis).
 6. **E-mails** (Paramétrage, onglet E-mails) : serveur SMTP interne (une adresse link-local ou de métadonnées cloud est refusée ; les adresses privées sont acceptées par défaut, ou refusées avec `KIKAN_CONNECTEURS_RESEAU_PRIVE=refuser` si le relais est externe ; l'adresse IP résolue est épinglée à la connexion), expéditeur, adresse de liste, puis message de test. `KIKAN_PUBLIC_URL` doit être défini.
-7. **Stockage** et **Sauvegarde** : étapes 8 et 9.
+7. **Stockage et sauvegarde** (vues *Stockage* et *Sauvegarde*) : étapes 8 et 9.
 
 Pour **essayer avant de saisir les vraies données**, utilisez le jeu de démonstration sur une instance vide : `bash scripts/demo.sh charger` (retrait : `bash scripts/demo.sh effacer`).
 Il refuse de se charger si la base contient déjà des données réelles.
@@ -147,7 +147,7 @@ Par défaut dans le volume Docker `kikan_archive`. On peut les déposer ailleurs
 | `docuware` | DocuWare | [DOCUWARE.md](DOCUWARE.md) |
 
 Le PDF est toujours écrit d'abord en local, déposé, relu et **comparé par empreinte SHA-256** ; si le stockage distant est indisponible, la signature réussit et le dépôt est repris plus tard.
-La page **Stockage** teste la connexion et permet de copier les documents vers un nouveau moteur.
+La vue **Stockage** de la page *Stockage et sauvegarde* teste la connexion et permet de copier les documents vers un nouveau moteur.
 
 ### Remplacer le certificat de scellement auto-signé par un certificat d'AC, avec sa chaîne
 
@@ -218,7 +218,7 @@ docker compose --profile backup run --rm backup backup                          
 ```
 
 > **Sans la clé privée, aucune sauvegarde ne peut être restaurée.** Faites une restauration d'essai avant de compter dessus, puis chaque trimestre.
-> La page **Sauvegarde** de Kikan et le tableau de bord alertent si la dernière sauvegarde a plus de 36 heures.
+> La vue **Sauvegarde** de la page *Stockage et sauvegarde* et le tableau de bord alertent si la dernière sauvegarde a plus de 36 heures.
 
 ## 10. Mettre à jour Kikan
 
@@ -267,7 +267,7 @@ Ou procéder manuellement :
 | Signature d'« identité inconnue » dans le lecteur PDF | certificat de scellement auto-signé, ou chaîne absente ou ignorée | remplacer le certificat de scellement et déposer sa chaîne (étape 8) ; état dans Paramétrage et dans les journaux de l'API |
 | Un utilisateur est déconnecté trop vite | durée de session | Paramétrage (authentification) ou `KIKAN_TOKEN_TTL_MIN` (minutes) |
 | Trop de tentatives de connexion | limite anti-force-brute (5 échecs par compte, 15 minutes) | attendre, ou voir les journaux (`login_bloque`) |
-| Le PDF n'apparaît pas sur le partage | partage indisponible : le dépôt est repris plus tard | page **Stockage** : test de connexion puis « Reprendre » |
+| Le PDF n'apparaît pas sur le partage | partage indisponible : le dépôt est repris plus tard | vue **Stockage** : test de connexion puis « Reprendre » |
 
 Commandes de diagnostic :
 

@@ -606,7 +606,7 @@ Personnalisation maximale, sans toucher au code :
 - **Apparence** : **icône de l'application** (menu, page de connexion, onglet du navigateur), déposée par l'informatique ; sans icône déposée, le **logo Kikan** par défaut s'affiche ; le nom « Kikan » reste celui du produit.
 - Certificat de scellement (auto-signé) et autorité de temps.
 - **Emplacement de dépôt des PDF** (local, lecteur réseau SMB, partage WebDAV), structure par année (`AAAA/`),
-  état et test de connexion (page Stockage ; les identifiants restent dans l'environnement).
+  état et test de connexion (vue Stockage de la page Stockage et sauvegarde ; les identifiants restent dans l'environnement).
 - **Durée de rétention RGPD** (§9).
 - Champs optionnels des fiches (matricule, etc.), services/départements.
 - Comptes applicatifs et **rôles** (RH / informatique / lecture seule - cf. §5bis).

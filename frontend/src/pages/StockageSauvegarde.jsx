@@ -18,14 +18,50 @@
  */
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { Loading } from "../components/State.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
+import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { compter, pluriel } from "../format.js";
-import { descriptionEmplacement, EMPLACEMENTS, libelleEmplacement, mio, resultatTest } from "../pilotage.js";
+import { descriptionEmplacement, EMPLACEMENTS, etatSauvegarde, horodatageUtc, libelleEmplacement, mio, resultatTest, tailleSauvegarde } from "../pilotage.js";
+
+const VUES = [["stockage", "Stockage"], ["sauvegarde", "Sauvegarde"]];
+
+// Pages jumelles fusionnees en vues (refonte Nuit, lot B5) : une destination « Stockage et sauvegarde » dans l'espace
+// Administration. L'ancienne adresse /sauvegarde redirige vers la vue Sauvegarde (App.jsx) ; la vue vit dans l'adresse
+// (?vue=sauvegarde), comme les vues des statistiques (?tab=tickets).
+export default function StockageSauvegarde() {
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const vue = searchParams.get("vue") === "sauvegarde" ? "sauvegarde" : "stockage";
+
+  if (user.role !== "informatique") {
+    return <div><h1>Stockage et sauvegarde</h1><p className="muted">Réservé au rôle informatique.</p></div>;
+  }
+
+  const changerVue = (v) => {
+    const p = new URLSearchParams(searchParams);
+    if (v === "sauvegarde") p.set("vue", "sauvegarde");
+    else p.delete("vue");
+    setSearchParams(p, { replace: true });
+  };
+
+  return (
+    <div>
+      <div className="k-entete-page">
+        <h1>Stockage et sauvegarde</h1>
+      </div>
+      <Segmente libelle="Vue du stockage et de la sauvegarde" options={VUES} valeur={vue} onChange={changerVue} className="k-vues" />
+      {vue === "stockage" ? <VueStockage /> : <VueSauvegarde />}
+    </div>
+  );
+}
 
 // Emplacement d'un stockage (site, bibliotheque, dossier...) : paires libelle / valeur.
 function Description({ description }) {
@@ -44,8 +80,7 @@ function ResultatTest({ test }) {
   return <p className={`k-encadre ${test.ok ? "ok" : "danger"} k-espace-haut`} role="status">{resultatTest(test)}</p>;
 }
 
-export default function Stockage() {
-  const { user } = useAuth();
+function VueStockage() {
   const confirmer = useConfirm();
   const [status, setStatus] = useState(null);
   const [test, setTest] = useState(null);
@@ -57,11 +92,7 @@ export default function Stockage() {
   const [err, setErr] = useState(null);
 
   const load = () => api.get("/storage/status").then(setStatus).catch((e) => setErr(e.message));
-  useEffect(() => { if (user.role === "informatique") load(); }, []);
-
-  if (user.role !== "informatique") {
-    return <div><h1>Stockage des documents</h1><p className="muted">Réservé au rôle informatique.</p></div>;
-  }
+  useEffect(() => { load(); }, []);
 
   const run = async (fn) => {
     setErr(null); setBusy(true);
@@ -90,9 +121,6 @@ export default function Stockage() {
 
   return (
     <div>
-      <div className="k-entete-page">
-        <h1>Stockage des documents</h1>
-      </div>
       <Feedback err={err} />
 
       {status && (
@@ -175,6 +203,49 @@ export default function Stockage() {
               Reprise PJ : {pjSync.synced} {pluriel(pjSync.synced, "déposé")}, {compter(pjSync.failed, "échec")} sur {pjSync.pending} en attente.
             </p>
           )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+// Etat de la sauvegarde (lecture seule) : l'outil de sauvegarde ecrit son etat, Kikan l'affiche et alerte si elle est ancienne.
+function VueSauvegarde() {
+  const [s, setS] = useState(null);
+  const [err, setErr] = useState(null);
+  useEffect(() => { api.get("/backup/status").then(setS).catch((e) => setErr(errorText(e))); }, []);
+  const etat = etatSauvegarde(s);
+
+  return (
+    <div>
+      <Feedback err={err} />
+      {!s && !err && <Loading label="Chargement de l'état de la sauvegarde" />}
+      {s && (
+        <section className="card" aria-labelledby="titre-sauvegarde">
+          <div className="k-entete-liste">
+            <h2 id="titre-sauvegarde">Dernière sauvegarde</h2>
+            <BadgeStatut ton={etat.ton}>{etat.libelle}</BadgeStatut>
+          </div>
+          {!s.configure ? (
+            <p className="k-encadre danger k-espace-haut">{s.message}</p>
+          ) : (
+            <dl className="k-liste-def k-espace-haut">
+              <dt>Dernière sauvegarde réussie</dt>
+              <dd>{horodatageUtc(s.dernier_succes)}{s.age_heures != null && ` - il y a ${s.age_heures} h`}</dd>
+              <dt>Fichier</dt><dd><span className="k-id k-coupe">{s.fichier || "-"}</span> ({tailleSauvegarde(s.taille)})</dd>
+              <dt>Destination</dt><dd>{s.destination || "-"}</dd>
+              <dt>Rétention</dt><dd>{s.retention || "-"} ; {s.conserves ?? "-"} {pluriel(s.conserves, "sauvegarde")} {pluriel(s.conserves, "conservée")}</dd>
+              <dt>Durée</dt><dd>{s.duree_s != null ? `${s.duree_s} s` : "-"}</dd>
+              {s.dernier_echec && (
+                <><dt>Dernier échec</dt><dd><BadgeStatut ton="danger">Échec</BadgeStatut> {horodatageUtc(s.dernier_echec)} : {s.message}</dd></>
+              )}
+            </dl>
+          )}
+          <p className="k-aide k-espace-haut">
+            Alerte si la dernière sauvegarde date de plus de {s.seuil_heures} h ou si la dernière tentative a échoué. Kikan ne lance pas les
+            sauvegardes : elles sont planifiées sur le serveur (docs/SAUVEGARDE.md). La clé privée de déchiffrement doit être conservée
+            <strong> hors du serveur</strong> : sans elle, aucune sauvegarde ne peut être restaurée.
+          </p>
         </section>
       )}
     </div>

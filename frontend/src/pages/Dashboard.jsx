@@ -281,7 +281,7 @@ export default function Dashboard() {
         <div className="card" role="alert">
           <strong>Sauvegarde à vérifier.</strong>{" "}
           {backup.configure ? (backup.dernier_echec ? "La dernière tentative a échoué." : `La dernière sauvegarde réussie date de ${backup.age_heures} h.`) : "Aucune sauvegarde enregistrée."}{" "}
-          <Link className="lien-texte" to="/sauvegarde">Voir le détail</Link>
+          <Link className="lien-texte" to="/stockage?vue=sauvegarde">Voir le détail</Link>
         </div>
       )}
       {maj?.disponible && (

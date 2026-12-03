@@ -27,6 +27,7 @@
 
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
+import { ROLES_VUES } from "../nav.js";
 import Segmente from "../components/charte/Segmente.jsx";
 import Assets from "./Assets.jsx";
 import Previsions from "./Previsions.jsx";
@@ -35,7 +36,7 @@ import Renouvellements from "./Renouvellements.jsx";
 // [cle, libelle, roles] : une vue avec des roles n'est offerte qu'aux roles concernes.
 const VUES = [
   ["inventaire", "Inventaire"],
-  ["renouvellements", "À renouveler", ["informatique"]],
+  ["renouvellements", "À renouveler", ROLES_VUES["/renouvellements"]],
   ["previsions", "Prévisions"],
 ];
 

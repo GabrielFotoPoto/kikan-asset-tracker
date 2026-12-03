@@ -10,7 +10,7 @@ et est déposé plus tard (au démarrage ou par *Reprendre les dépôts en atten
 
 > **Statut de validation** : le moteur est testé automatiquement contre un faux service Microsoft Graph (dépôt, relecture,
 > fichiers de plus de 4 Mio, redirection de téléchargement, jeton expiré, limitation de débit, panne, droits). **Il n'a pas été
-> essayé sur un vrai tenant** : suivez la procédure ci-dessous, puis le bouton *Tester la connexion* de la page Stockage
+> essayé sur un vrai tenant** : suivez la procédure ci-dessous, puis le bouton *Tester la connexion* de la vue Stockage de la page Stockage et sauvegarde
 > (dépôt, relecture, suppression d'un fichier d'essai) valide l'ensemble en quelques secondes.
 
 ## Arborescence

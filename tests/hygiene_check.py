@@ -213,6 +213,29 @@ if (ROOT / "scripts/update.sh").is_file():
         show("update.sh : sauvegarde prealable avec verification status et sha256",
              r_bkp.returncode == 0 and "Sauvegarde verifiee" in r_bkp.stdout,
              f"rc={r_bkp.returncode} err={r_bkp.stderr.strip()[:120]}")
+        # COMPOSE_FILE du .env (surcharge propre au site) : un -f sur la ligne de commande l'ignorerait et supprimerait la surcharge.
+        args_log = Path(tmpd) / "docker_args.log"
+        fake_docker.write_text('#!/usr/bin/env bash\necho "$*" >> "$(dirname "$0")/../docker_args.log"\nexit 0\n', encoding="utf-8")
+
+        def _compose_calls(env_text):
+            env_p.write_text(env_text, encoding="utf-8")
+            env_p.chmod(0o600)
+            args_log.write_text("", encoding="utf-8")
+            res = _run_upd("0.6.0", "--oui", "--sans-sauvegarde")
+            calls = [c for c in args_log.read_text(encoding="utf-8").splitlines()
+                     if c.startswith("compose") and (" pull" in c or " up " in f"{c} ")]
+            return res, calls
+
+        r_cf, calls_cf = _compose_calls("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n"
+                                        "COMPOSE_FILE=docker-compose.yml:docker-compose.ghcr.yml:docker-compose.site.yml\n")
+        show("update.sh : COMPOSE_FILE du .env respecte (aucun -f passe a docker compose)",
+             r_cf.returncode == 0 and len(calls_cf) >= 2 and all(" -f " not in f" {c} " for c in calls_cf),
+             f"rc={r_cf.returncode} appels={calls_cf}")
+        r_nf, calls_nf = _compose_calls("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n")
+        show("update.sh : sans COMPOSE_FILE, les fichiers compose ghcr sont passes explicitement",
+             r_nf.returncode == 0 and len(calls_nf) >= 2
+             and all("-f docker-compose.yml -f docker-compose.ghcr.yml" in c for c in calls_nf),
+             f"rc={r_nf.returncode} appels={calls_nf}")
 if (ROOT / "tests/run_all.sh").is_file():
     # Garde-fous de tests/run_all.sh, joues sur une copie avec un faux docker (aucune pile reelle touchee) et des secrets fictifs.
     import shutil
