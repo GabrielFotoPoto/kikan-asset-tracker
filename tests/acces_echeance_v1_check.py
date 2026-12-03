@@ -229,9 +229,10 @@ show("comptes de test connectes (rh limite a ZZAEA, informatique, lecture)", all
 
 TOUS = ["users_lecture", "assets_lecture", "assets_ecriture", "arrivees_ecriture", "applications_lecture",
         "applications_ecriture"]
+TOUS_OUTIL = [d for d in TOUS if d != "applications_ecriture"]
 
 
-def jeton(nom, droits=TOUS, **kw):
+def jeton(nom, droits=TOUS_OUTIL, **kw):
     corps = {"nom": nom, "source": SRC, "droits": droits, "portee_globale": True, "jours": 1, **kw}
     s, r = adm("POST", "/integrations/tokens", corps)
     return (r.get("jeton"), r.get("id")) if s == 201 else (None, None)
@@ -240,9 +241,12 @@ def jeton(nom, droits=TOUS, **kw):
 OUTIL, _ = jeton("ZZAE Outil global")
 LIMITE, _ = jeton("ZZAE Outil limite A", portee_globale=False, entites=[ENT["ZZAEA"]])
 A_LECT, _ = jeton("ZZAE Applications lecture", droits=["applications_lecture"])
-A_ECR, _ = jeton("ZZAE Applications ecriture", droits=["applications_ecriture"])
+A_ECR, _ = jeton("ZZAE Autre droit", droits=["users_lecture"])
 AS_ECR, _ = jeton("ZZAE Materiel ecriture", droits=["assets_ecriture"])
-show("jetons outil crees (global, limite, un droit chacun)", all([OUTIL, LIMITE, A_LECT, A_ECR, AS_ECR]))
+s_refus, _ = adm("POST", "/integrations/tokens", {"nom": "ZZAE Outil interdit", "source": SRC,
+                                                  "droits": ["applications_ecriture"], "portee_globale": True, "jours": 1})
+show("jetons outil crees (global, limite, un droit chacun) et applications_ecriture refuse 422 en outil",
+     all([OUTIL, LIMITE, A_LECT, A_ECR, AS_ECR]) and s_refus == 422, s_refus)
 
 
 def arrivee(ext, entite):
@@ -350,8 +354,9 @@ show("ecritures sans le droit -> 403 (applications_ecriture, assets_ecriture)", 
 s1, r1 = attribuer("zzae-a1", APP["g"], token=A_ECR)
 s2, r2 = attribuer("zzae-a1", APP["g"], token=OUTIL, dry=True)
 s3, r3 = attribuer("zzae-inconnu", APP["g"], token=OUTIL)
-show("jeton outil : attribution refusee (403, meme simulee, avant toute recherche), rien ecrit", s1 == s2 == s3 == 403
-     and r1["detail"] == r2["detail"] == r3["detail"] == ACCES_HUMAIN and acces_de(ID["zzae-a1"]) == [], (s1, r1, s2, s3))
+show("jeton outil : attribution refusee (403 uniforme, meme simulee, avant toute recherche), rien ecrit",
+     s1 == s2 == s3 == 403 and r1["detail"] == r2["detail"] == r3["detail"] == "Droit insuffisant pour ce jeton"
+     and acces_de(ID["zzae-a1"]) == [], (s1, r1, s2, s3))
 s1, r1 = reporter("zzae-m1", TODAY + timedelta(days=200), token=AS_ECR)
 s2, r2 = reporter("zzae-m1", TODAY + timedelta(days=200), token=OUTIL, dry=True)
 show("jeton outil : report d'echeance refuse (403), echeance inchangee", s1 == s2 == 403 and r1["detail"] == REPORT_HUMAIN

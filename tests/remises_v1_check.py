@@ -210,9 +210,10 @@ show("comptes de test connectes (rh limite a ZZRMA, informatique, lecture)", all
 
 TOUS = ["users_lecture", "assets_lecture", "arrivees_ecriture", "besoins_lecture", "besoins_ecriture", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture"]
+TOUS_OUTIL = [d for d in TOUS if d != "remises_ecriture"]
 
 
-def jeton(nom, droits=TOUS, **kw):
+def jeton(nom, droits=TOUS_OUTIL, **kw):
     corps = {"nom": nom, "source": SRC, "droits": droits, "portee_globale": True, "jours": 1, **kw}
     s, r = adm("POST", "/integrations/tokens", corps)
     return (r.get("jeton"), r.get("id")) if s == 201 else (None, None)
@@ -221,9 +222,12 @@ def jeton(nom, droits=TOUS, **kw):
 OUTIL, _ = jeton("ZZRM Outil global")
 LIMITE, _ = jeton("ZZRM Outil limite A", portee_globale=False, entites=[ENT["ZZRMA"]])
 R_LECT, _ = jeton("ZZRM Remises lecture", droits=["remises_lecture"])
-R_ECR, _ = jeton("ZZRM Remises ecriture", droits=["remises_ecriture"])
+R_ECR, _ = jeton("ZZRM Autre droit", droits=["assets_lecture"])
 DOCS, _ = jeton("ZZRM Documents lecture", droits=["documents_lecture"])
-show("jetons outil crees (global, limite, un droit chacun)", all([OUTIL, LIMITE, R_LECT, R_ECR, DOCS]))
+s_refus, _ = adm("POST", "/integrations/tokens", {"nom": "ZZRM Outil interdit", "source": SRC, "droits": ["remises_ecriture"],
+                                                  "portee_globale": True, "jours": 1})
+show("jetons outil crees (global, limite, un droit chacun) et remises_ecriture refuse 422 en outil",
+     all([OUTIL, LIMITE, R_LECT, R_ECR, DOCS]) and s_refus == 422, s_refus)
 
 
 def arrivee(ext, entite):
@@ -371,9 +375,11 @@ s1, r1 = creer(corps)
 s2, r2 = creer(corps, dry=True)
 s3, r3 = constater(R1, [M["1"]])
 s4, r4 = constater(R1, [M["1"]], dry=True)
-show("jeton outil : remise refusee (403), simulation comprise, rien ecrit", s1 == s2 == 403 and r1["detail"] == REMISE_HUMAINE
+show("jeton outil : remise refusee (403 uniforme), simulation comprise, rien ecrit",
+     s1 == s2 == 403 and r1["detail"] == r2["detail"] == "Droit insuffisant pour ce jeton"
      and statut_materiel(M["2"]) == "stock", (s1, r1, s2))
-show("jeton outil : constat refuse (403), simulation comprise", s3 == s4 == 403 and r3["detail"] == NON_RESTITUTION_HUMAINE
+show("jeton outil : constat refuse (403 uniforme), simulation comprise",
+     s3 == s4 == 403 and r3["detail"] == r4["detail"] == "Droit insuffisant pour ce jeton"
      and statut_materiel(M["1"]) == "affecte", (s3, r3, s4))
 
 print("== Interface : regles inchangees (meme fonction que /v1) ==")

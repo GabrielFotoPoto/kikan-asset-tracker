@@ -178,9 +178,10 @@ def main():
     assert rh_cookie, "login rh echoue"
 
     # Jetons : outil global, assistant global, assistant portee limitee, lecture seule
-    tous_droits = ["assets_lecture", "applications_lecture", "tickets_lecture", "referentiels_lecture",
-                   "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion"]
-    _, tok_outil = creer_jeton(adm_cookie, "ZZ1A_Outil", "zz1a_outil", tous_droits, assistant=False)
+    droits_outil = ["assets_lecture", "applications_lecture", "tickets_lecture", "referentiels_lecture",
+                    "parametrage_lecture"]
+    tous_droits = droits_outil + ["parametrage_ecriture", "parametrage_suppression", "parametrage_fusion"]
+    _, tok_outil = creer_jeton(adm_cookie, "ZZ1A_Outil", "zz1a_outil", droits_outil, assistant=False)
     id_ass, tok_ass = creer_jeton(adm_cookie, "ZZ1A_Ass", "zz1a_ass", tous_droits, assistant=True, roles=["informatique", "rh"])
     id_lim, tok_lim = creer_jeton(adm_cookie, "ZZ1A_AssLim", "zz1a_lim", tous_droits, assistant=True,
                                   roles=["informatique"], entites=[ent_id])

@@ -434,7 +434,7 @@ def main():
             debut = session.exec(select(func.coalesce(func.max(AuditLog.id), 0))).one()
         admin = connexion(os.environ.get("TEST_ADMIN_USER", "admin"), os.environ["TEST_ADMIN_PASSWORD"])
         ids = preparer_donnees(admin)
-        _, outil = identifiants(admin, ids["entite"], "outil", DROITS, usage="outil")
+        _, outil = identifiants(admin, ids["entite"], "outil", {"import_lecture", "connecteurs_lecture"}, usage="outil")
         id_assistant, assistant = identifiants(admin, ids["entite"], "assistant", DROITS | {"revues_lecture"},
                                                roles=("informatique", "rh", "lecture"))
         cookies = {role: compte(admin, role, ids["entite"]) for role in ("informatique", "rh", "lecture")}

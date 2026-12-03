@@ -64,7 +64,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 
 | Méthode et chemin | Droit | Rôle |
 |---|---|---|
-| `GET /v1/me` | tout jeton | Nom, système, droits, expiration et périmètre du jeton (effectifs pour un assistant), version du contrat (`api_version`), `usage` (`outil` ou `assistant`) |
+| `GET /v1/me` | tout jeton | Nom, système, droits effectifs (hors droits réservés à l'assistant pour un outil ; intersection avec le rôle pour un assistant), expiration et périmètre du jeton, version du contrat (`api_version`), `usage` (`outil` ou `assistant`) |
 | `GET /v1/confirmations/{confirmation_id}` | tout jeton (assistant) | Statut d'une confirmation proposée par ce jeton dans cette conversation : `en_attente`, `validee` (avec `reference`), `refusee`, `expiree`, `annulee` (voir [Jeton assistant](#jeton-assistant-et-confirmation-humaine-contrat-150-lot-0c-1)) |
 | `GET /v1/assets?limit=100&offset=0` | `assets_lecture` | Matériel du périmètre (500 par page au plus) |
 | `PUT /v1/assets/{id_externe}` | `assets_ecriture` | Crée, lie ou met à jour un matériel |
@@ -226,7 +226,7 @@ Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide ja
 
 **Usage du jeton** (`usage` dans la liste des jetons et dans `GET /v1/me`) :
 
-- `outil` (tous les jetons existants, défaut) : comportement inchangé, il écrit directement dans ses droits et son périmètre ;
+- `outil` (défaut) : écrit directement dans ses droits compatibles outil et son périmètre. Les **22 droits réservés à l'assistant** (`applications_ecriture`, `remises_ecriture`, `chartes_ecriture`, `tickets_securite_ecriture`, `postes_validation`, `postes_code_ecriture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion`, `exploitation_action`, `emails_action`, `import_action`, `connecteurs_action`, `revues_action`, `rgpd_action`, `entites_action`, `jetons_action`, `comptes_action`, `salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`) sont **refusés à la création** d'un jeton outil (`422`) et **retirés des droits effectifs à l'usage** (`403` uniforme, y compris sur `GET /v1/me`). Un jeton outil créé avant ce durcissement qui détiendrait encore l'un de ces droits reste lisible sans erreur dans la liste des jetons (`GET /integrations/tokens`, `GET /v1/jetons`), conserve ses droits de lecture et d'écriture compatibles outil, et réactive ces droits sous validation humaine s'il est converti en `assistant` ;
 - `assistant` : choisi à la création (`"usage": "assistant", "roles_delegants": ["rh"]` dans `POST /integrations/tokens`) ou par
   passage d'un outil existant (`PUT /integrations/tokens/{token_id}/usage`, corps `{"usage": "assistant", "roles_delegants": [...]}`,
   rôle `informatique`, tracé `jeton_api_usage_modifie`). **Sens unique** : un assistant ne redevient jamais outil (`422`), ses rôles

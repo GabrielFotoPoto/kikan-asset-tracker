@@ -25,7 +25,7 @@ from sqlmodel import Session, func, select
 
 from .. import jetons_duree, jetons_reseau
 from ..apitoken import DROITS, digest, new_token
-from ..confirmation_regles import ROLE_DROITS, ROLES_DELEGANTS, roles_de
+from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, ROLE_DROITS, ROLES_DELEGANTS, roles_de
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
@@ -85,13 +85,17 @@ def _reseaux(hebergement: str, entrees: list[str]) -> tuple[str, ...]:
 
 
 SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne crée jamais de valeur de liste"
+DROITS_ASSISTANT_SEULEMENT = "Ces droits exigent un jeton assistant avec validation humaine"
 
 
 def _verifier_usage(usage: str, roles: list[str], mode_strict: bool, droits: list[str]) -> str | None:
-    """Roles delegants normalises (texte), ou 422 si l'usage et les roles ou le mode ne vont pas ensemble."""
+    """Roles delegants normalises (texte), ou 422 si l'usage et les roles, les droits ou le mode ne vont pas ensemble."""
     if usage == "outil":
         if roles:
             raise HTTPException(422, "Un jeton outil n'a pas de rôles délégants")
+        interdits = sorted(DROITS_RESERVES_ASSISTANT.intersection(droits))
+        if interdits:
+            raise HTTPException(422, f"{DROITS_ASSISTANT_SEULEMENT} : {', '.join(interdits)}")
         return None
     if not roles:
         raise HTTPException(422, "Un assistant exige au moins un rôle autorisé à lui confier une conversation")

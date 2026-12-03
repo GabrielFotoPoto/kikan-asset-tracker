@@ -369,7 +369,8 @@ def main():
         cook_rh = creer_compte(adm, f"{TAG.lower()}_rh", "rh")
         cook_lec = creer_compte(adm, f"{TAG.lower()}_lec", "lecture")
 
-        _, tok_outil = creer_jeton(adm, f"{TAG}_outil", f"{TAG.lower()}_out", DROITS_1B, assistant=False)
+        _, tok_outil = creer_jeton(adm, f"{TAG}_outil", f"{TAG.lower()}_out",
+                                   ["assets_lecture", "users_lecture", "tickets_lecture"], assistant=False)
         id_it_all, tok_it_all = creer_jeton(
             adm, f"{TAG}_it_all", f"{TAG.lower()}_it", DROITS_1B, assistant=True, roles=["informatique"]
         )
