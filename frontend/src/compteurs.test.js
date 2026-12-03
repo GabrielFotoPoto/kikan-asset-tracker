@@ -20,7 +20,7 @@
 // Tests de la regle de rechargement des compteurs : node --test frontend/src/compteurs.test.js (aucune dependance).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DELAI_MIN_MS, fautRecharger } from "./compteurs.js";
+import { DELAI_MIN_MS, appliquerCompteursAccueil, fautRecharger } from "./compteurs.js";
 
 test("premier chargement : toujours autorise", () => {
   assert.equal(fautRecharger(null, 1000), true);
@@ -51,4 +51,23 @@ test("seul `true` force : l'evenement focus ou un autre argument ne contourne pa
   assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, { type: "focus" }), false);
   assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, 1), false);
   assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, "true"), false);
+});
+
+test("appliquerCompteursAccueil : met a jour besoins et retard en gardant les autres compteurs", () => {
+  const res = appliquerCompteursAccueil({ anomalies: 3, tickets: 2 }, { besoins: 5, retard: 1 });
+  assert.deepEqual(res, { anomalies: 3, tickets: 2, besoins: 5, retard: 1 });
+});
+
+test("appliquerCompteursAccueil : role rh sans cle besoins laisse besoins absent", () => {
+  const res = appliquerCompteursAccueil({ anomalies: 1 }, { retard: 4 });
+  assert.deepEqual(res, { anomalies: 1, retard: 4 });
+  assert.equal("besoins" in res, false);
+});
+
+test("appliquerCompteursAccueil : conserve les valeurs nulles (0) et ignore une reponse invalide", () => {
+  const zero = appliquerCompteursAccueil({ besoins: 3, retard: 2 }, { besoins: 0, retard: 0 });
+  assert.deepEqual(zero, { besoins: 0, retard: 0 });
+  const etat = { anomalies: 2 };
+  assert.equal(appliquerCompteursAccueil(etat, null), etat);
+  assert.deepEqual(appliquerCompteursAccueil(etat, { besoins: "3", retard: Number.NaN }), { anomalies: 2 });
 });

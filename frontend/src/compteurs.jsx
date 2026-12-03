@@ -19,7 +19,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
-import { DELAI_MIN_MS, fautRecharger } from "./compteurs.js";
+import { DELAI_MIN_MS, appliquerCompteursAccueil, fautRecharger } from "./compteurs.js";
 
 const CompteursContext = createContext({ valeurs: {}, recharger: () => {} });
 
@@ -37,11 +37,12 @@ export function CompteursProvider({ role, children }) {
     if (!fautRecharger(dernier.current, maintenant, DELAI_MIN_MS, forcer)) return;
     dernier.current = maintenant;
     const mettre = (cle) => (valeur) => { if (vivant.current) setValeurs((o) => ({ ...o, [cle]: valeur })); };
-    if (role !== "rh") api.get("/stats").then((s) => mettre("besoins")(s.besoins_a_traiter || 0)).catch(() => {});
+    api.get("/accueil/compteurs")
+      .then((c) => { if (vivant.current) setValeurs((o) => appliquerCompteursAccueil(o, c)); })
+      .catch(() => {});
     api.get("/revues/anomalies").then((r) => mettre("anomalies")(r.count || 0)).catch(() => {});
     api.get("/confirmations/compteur").then(mettre("confirmations")).catch(() => {});
     if (role === "informatique") {
-      api.get("/renouvellements?horizon_mois=0").then((r) => mettre("retard")(r.totaux.en_retard)).catch(() => {});
       api.get("/tickets/compteurs").then((r) => mettre("tickets")(r.nouveaux || 0)).catch(() => {});
     }
   }, [role]);

@@ -28,3 +28,13 @@ export const DELAI_MIN_MS = 5000;
 export function fautRecharger(dernier, maintenant, delai = DELAI_MIN_MS, forcer = false) {
   return forcer === true || dernier == null || maintenant - dernier >= delai;
 }
+
+// Fusionne la reponse de GET /accueil/compteurs dans l'etat courant sans inventer les cles omises par le serveur
+// (par exemple `besoins`, absent pour le role rh).
+export function appliquerCompteursAccueil(courant, reponse) {
+  if (!reponse || typeof reponse !== "object") return courant;
+  const suivant = { ...courant };
+  if (typeof reponse.besoins === "number" && Number.isFinite(reponse.besoins)) suivant.besoins = reponse.besoins;
+  if (typeof reponse.retard === "number" && Number.isFinite(reponse.retard)) suivant.retard = reponse.retard;
+  return suivant;
+}
