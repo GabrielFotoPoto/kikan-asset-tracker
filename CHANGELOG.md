@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Documentation et méthode
+- **Sobriété en code et en tokens (`AGENTS.md`)** : nouvelle section commune à tous les bots (plus petite modification complète, réutiliser l'existant, ne jamais économiser sur la sécurité ni les tests, lectures ciblées, suite complète une seule fois, comptes rendus courts, vérifier l'état de `main` avant de commencer). RGPD : aucune donnée collectée ni traitée.
+
 ### Amélioré
 - **Journal d'audit : panneau « Reçus » des demandes d'assistant (refonte Nuit, lot E3)** :
   - le journal d'audit chaîné se relit comme des **reçus lisibles** en haut de la page *Journal d'audit* (`frontend/src/components/PanneauRecus.jsx`) : une ligne par demande d'assistant (type de demande, action et cible, compte technique `api:<nom>`, résultat en toutes lettres, date, **empreinte du journal** tronquée à 8 caractères et empreinte de l'entrée précédente), avec la pagination du journal ;

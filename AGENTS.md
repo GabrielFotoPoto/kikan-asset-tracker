@@ -64,6 +64,14 @@ Hooks Claude Code (scripts Python stdlib du depot, sans reseau, Windows et Linux
 - avant `git commit` et `gh pr create` (PreToolUse, outil Bash) : `scripts/hook_claude_avant_commit.py` lance la revue mecanique (contenu a commiter, ou `--base origin/main` pour la PR) et bloque la commande si elle retourne 1 (tiret long ou secret evident), ou si le texte de la commande contient un tiret long ; silencieux sinon, y compris si le controle ne peut pas s'executer (la CI reste le filet bloquant) ;
 - apres chaque ecriture de fichier (PostToolUse, outils Edit et Write) : `scripts/hook_claude_tirets_longs.py` signale U+2013 et U+2014 avec le numero de ligne. Sous Claude Code, `permissions.deny` refuse l'ecriture de `.env`, `*.pem`, `*.key`, `backups/`, `docker compose down` sur les piles `kikan` et `kiktest`, et `git push --force`.
 
+## Sobriete (code et tokens)
+- Ecrire la plus petite modification complete : reutiliser l'existant (composants charte, helpers, bibliotheque standard) avant d'ecrire du code neuf ; pas de dependance, d'abstraction ni de configuration "pour plus tard" ; pas de code mort.
+- Ne jamais economiser sur la securite, la validation aux frontieres, la gestion d'erreurs, l'accessibilite ni les tests : toute fonction nouvelle garde ses tests (les tests securite/droits restent obligatoires).
+- Lire seulement les fichiers necessaires : `grep` ou lecture partielle plutot que fichier entier ; ne pas lire une maquette HTML en entier (police en base64) ni les captures ; ne pas relire un fichier que l'on vient d'editer.
+- Lancer d'abord les tests cibles, la suite complete une seule fois avant la PR ; ne pas rejouer ce que la CI rejouera de toute facon.
+- Compte rendu court : fait / non fait / reste, sans recopier le diff ni les journaux.
+- Ne pas refaire un travail deja livre : verifier l'etat de `main` et des PR ouvertes avant de commencer, et attendre la confirmation d'arret quand un lot est annule.
+
 ## Definition de fini
 - Tests qui echouent avant le changement et passent apres (fonctionnels, securite/droits, verrous si concurrence).
 - `CHANGELOG.md` mis a jour, documentation et captures a jour si l'interface change, `tests/hygiene_check.py` et CI verts.
