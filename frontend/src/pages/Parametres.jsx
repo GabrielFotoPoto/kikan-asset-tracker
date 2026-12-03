@@ -24,6 +24,7 @@ import { Feedback } from "../components/Notifications.jsx";
 import Onglets from "../components/charte/Onglets.jsx";
 import { FournisseurCartesModifiees } from "../components/parametres/CarteParametre.jsx";
 import { adresseSection, adresseTheme, libelleSection, vueDeAdresse } from "../parametrage.js";
+import { estSurSentinelle, useGardeModifications } from "../useGardeModifications.js";
 import { THEMES_PARAMETRAGE, libelleTheme, resumeTheme, sectionsDuTheme, themeDeSection } from "../parametrageThemes.js";
 import ThemeConnexion from "./parametres/ThemeConnexion.jsx";
 import ThemeJetons from "./parametres/ThemeJetons.jsx";
@@ -66,17 +67,25 @@ export default function Parametres() {
     else cartesModifiees.current.delete(cle);
     setModifie(cartesModifiees.current.size > 0);
   }, []);
+  const confirmation = () => confirm({
+    title: "Modifications non enregistrées",
+    message: "Quitter sans enregistrer ? Les modifications de cette section seront perdues.",
+    confirmLabel: "Quitter",
+  });
+  // Garde des saisies aussi contre les sorties du navigateur lui-meme (F5, fermeture, boutons precedent / suivant) :
+  // la meme confirmation que pour les clics internes (useGardeModifications).
+  useGardeModifications({ modifie, confirmer: confirmation });
   const quitter = async (adresse) => {
-    if (modifie) {
-      const ok = await confirm({
-        title: "Modifications non enregistrées",
-        message: "Quitter sans enregistrer ? Les modifications de cette section seront perdues.",
-        confirmLabel: "Quitter",
-      });
-      if (!ok) return;
-    }
+    if (modifie && !(await confirmation())) return;
     effacer();
-    naviguer(adresse);
+    // Deja sur la section visee : rien a empiler ni remplacer. vueDeAdresse lit une requete ("?..."), pas une
+    // adresse complete : la partie apres "?" de l'adresse visee.
+    const interrogation = adresse.indexOf("?");
+    const sectionVisee = vueDeAdresse(interrogation === -1 ? "" : adresse.slice(interrogation)).section;
+    if (sectionVisee === section) return;
+    // Sortie interne pendant la garde : remplacer la sentinelle d'historique au lieu d'empiler, sinon le bouton
+    // precedent resterait deux fois sur la meme adresse.
+    naviguer(adresse, { replace: estSurSentinelle() });
   };
   // Ctrl clic, clic du milieu, etc. : le navigateur ouvre le lien comme d'habitude, sans quitter la page.
   const suivre = (e, adresse) => {
