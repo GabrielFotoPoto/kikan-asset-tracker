@@ -273,6 +273,7 @@ test("Autre compte : meme page 404 que pour une demande inexistante, pas d'entre
 
 test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant par la fenetre de confirmation", async ({ page }) => {
   await page.goto("/parametres");
+  await page.getByRole("tab", { name: "Jetons et assistant" }).click();
   await page.getByRole("navigation", { name: "Sections du paramétrage" }).getByRole("link", { name: "Intégrations", exact: true }).click();
   const nomAssistant = `Assistant ecran ${PASSAGE}`;
 

@@ -20,6 +20,7 @@ const NOM_JETON = `Inventaire essai ${PASSAGE}`;
 
 test("Jeton d'API en 5 questions : profils, 3 cartes, score, simulation, secret unique, modes et revocation", async ({ page, playwright }) => {
   await page.goto("/parametres");
+  await page.getByRole("tab", { name: "Jetons et assistant" }).click();
   await page.getByRole("navigation", { name: "Sections du paramétrage" }).getByRole("link", { name: "Intégrations", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Jetons d'accès à l'API" })).toBeVisible();
   await expect(page.locator(".k-etat-chip", { hasText: "Nécessite votre confirmation" })).toBeVisible();
