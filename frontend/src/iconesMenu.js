@@ -26,10 +26,26 @@ const TICKET = [
 
 export const ICONES_MENU = {
   "/": [
-    ["rect", { x: "3", y: "3", width: "7", height: "9", rx: "1.5" }],
-    ["rect", { x: "14", y: "3", width: "7", height: "5", rx: "1.5" }],
-    ["rect", { x: "14", y: "12", width: "7", height: "9", rx: "1.5" }],
-    ["rect", { x: "3", y: "16", width: "7", height: "5", rx: "1.5" }],
+    ["path", { d: "M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M10 19.5v-5h4v5" }],
+  ],
+  "espace:parc": [
+    ["path", { d: "M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4M12 11v10" }],
+  ],
+  "espace:personnes": [
+    ["circle", { cx: "9", cy: "8", r: "3.2" }],
+    ["path", { d: "M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" }],
+    ["circle", { cx: "17.5", cy: "9", r: "2.4" }],
+    ["path", { d: "M17 14.2c2.4.2 4 1.9 4 4.8" }],
+  ],
+  "espace:support": [
+    ["circle", { cx: "12", cy: "12", r: "8.5" }],
+    ["circle", { cx: "12", cy: "12", r: "3.5" }],
+    ["path", { d: "M6 6l3.5 3.5M14.5 14.5 18 18M18 6l-3.5 3.5M9.5 14.5 6 18" }],
+  ],
+  "espace:admin": [
+    ["path", { d: "M4 7h9M17 7h3M4 17h3M11 17h9" }],
+    ["circle", { cx: "15", cy: "7", r: "2" }],
+    ["circle", { cx: "9", cy: "17", r: "2" }],
   ],
   "/a-valider": [
     ["circle", { cx: "12", cy: "12", r: "9" }],
@@ -37,9 +53,8 @@ export const ICONES_MENU = {
   ],
   "/tickets": TICKET,
   "/materiel": [
-    ["path", { d: "M3 8l9-4 9 4-9 4-9-4z" }],
-    ["path", { d: "M3 8v8l9 4 9-4V8" }],
-    ["path", { d: "M12 12v8" }],
+    ["rect", { x: "5", y: "5.5", width: "14", height: "10", rx: "1.8" }],
+    ["path", { d: "M3 19h18" }],
   ],
   "/besoins": [
     ["path", { d: "M9 18h6M10 21h4" }],

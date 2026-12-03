@@ -29,12 +29,15 @@ export function fautRecharger(dernier, maintenant, delai = DELAI_MIN_MS, forcer 
   return forcer === true || dernier == null || maintenant - dernier >= delai;
 }
 
+const CLES_ACCUEIL = ["besoins", "retard", "arrivees", "departs"];
+
 // Fusionne la reponse de GET /accueil/compteurs dans l'etat courant sans inventer les cles omises par le serveur
-// (`besoins` absent pour le role rh ; `retard` absent pour rh et lecture).
+// (`besoins` absent pour rh ; `retard` absent pour rh et lecture ; `arrivees` et `departs` absents pour lecture).
 export function appliquerCompteursAccueil(courant, reponse) {
   if (!reponse || typeof reponse !== "object") return courant;
   const suivant = { ...courant };
-  if (typeof reponse.besoins === "number" && Number.isFinite(reponse.besoins)) suivant.besoins = reponse.besoins;
-  if (typeof reponse.retard === "number" && Number.isFinite(reponse.retard)) suivant.retard = reponse.retard;
+  for (const cle of CLES_ACCUEIL) {
+    if (typeof reponse[cle] === "number" && Number.isFinite(reponse[cle])) suivant[cle] = reponse[cle];
+  }
   return suivant;
 }

@@ -319,7 +319,8 @@ s, r = j("GET", "/stats", token=IT)
 show("statistiques informatique : tout", r["actifs_total"] >= 3)
 
 print("== Compteurs accueil (GET /accueil/compteurs) ==")
-# Actifs en retard (A, A1, B, N) + un futur en A, et besoins a traiter (A, A1, B, N) + un besoin annule (non compte)
+# Actifs en retard (A, A1, B, N) + un futur en A, besoins a traiter (A, A1, B, N) + un besoin annule (non compte),
+# et salaries prevus / en_depart repartis sur A, A1, B et N pour verifier le cloisonnement de arrivees/departs.
 from datetime import timedelta  # noqa: E402
 if "/app" not in sys.path:
     sys.path.insert(0, "/app")
@@ -337,50 +338,74 @@ for _k in ("A", "A1", "B", "N"):
 _s_ba, _ba = j("POST", "/besoins", {"user_id": users["A"]["id"], "type": "ZZSC PC"})
 if _s_ba == 201 and isinstance(_ba, dict) and "id" in _ba:
     j("POST", "/besoins/%d/statut" % _ba["id"], {"statut": "annule"})
+for _mk, _st, _eid in (
+    ("PA", "prevu", EA),
+    ("DA1", "en_depart", EA1),
+    ("PB", "prevu", EB),
+    ("DB", "en_depart", EB),
+    ("DN", "en_depart", None),
+):
+    j("POST", "/users", {"matricule": "ZZSC-" + _mk, "nom": "ZZSC" + _mk, "prenom": "ZZSC-" + _mk,
+                         "entite_id": _eid, "statut": _st})
 
 s_la, c_la = j("GET", "/accueil/compteurs", token=LA)
 _, st_la = j("GET", "/stats", token=LA)
-show("compteurs lecture A : besoins borne a A + A1 (pas B ni N), retard absent",
-     s_la == 200 and c_la == {"besoins": 2} and "retard" not in c_la and c_la["besoins"] == st_la["besoins_a_traiter"], c_la)
+show("compteurs lecture A : besoins borne a A + A1 (pas B ni N), retard/arrivees/departs absents",
+     s_la == 200 and c_la == {"besoins": 2}
+     and "retard" not in c_la and "arrivees" not in c_la and "departs" not in c_la
+     and c_la["besoins"] == st_la["besoins_a_traiter"], c_la)
 s_ra, c_ra = j("GET", "/accueil/compteurs", token=RA)
-show("compteurs RH A : besoins et retard absents",
-     s_ra == 200 and c_ra == {} and "besoins" not in c_ra and "retard" not in c_ra, c_ra)
+# users["A1"] a deja ete passe en_depart en section Sorties, plus DA1 cree ci-dessus -> 2 departs dans A + A1.
+show("compteurs RH A : arrivees/departs bornes a A + A1, besoins et retard absents",
+     s_ra == 200 and c_ra == {"arrivees": 1, "departs": 2} and "besoins" not in c_ra and "retard" not in c_ra, c_ra)
 s_rb, c_rb = j("GET", "/accueil/compteurs", token=RB)
-show("compteurs RH B : besoins et retard absents",
-     s_rb == 200 and c_rb == {} and "besoins" not in c_rb and "retard" not in c_rb, c_rb)
+show("compteurs RH B : arrivees/departs bornes a B, besoins et retard absents",
+     s_rb == 200 and c_rb == {"arrivees": 1, "departs": 1} and "besoins" not in c_rb and "retard" not in c_rb, c_rb)
 s_r0, c_r0 = j("GET", "/accueil/compteurs", token=R0)
-show("compteurs RH sans portee : besoins et retard absents",
-     s_r0 == 200 and c_r0 == {} and "besoins" not in c_r0 and "retard" not in c_r0, c_r0)
+show("compteurs RH sans portee : arrivees=0, departs=0, besoins et retard absents",
+     s_r0 == 200 and c_r0 == {"arrivees": 0, "departs": 0} and "besoins" not in c_r0 and "retard" not in c_r0, c_r0)
 s_rg, c_rg = j("GET", "/accueil/compteurs", token=RG)
-show("compteurs RH global : besoins et retard absents",
-     s_rg == 200 and c_rg == {} and "besoins" not in c_rg and "retard" not in c_rg, c_rg)
+_, u_rg = j("GET", "/users", token=RG)
+show("compteurs RH global : arrivees/departs globaux, besoins et retard absents",
+     s_rg == 200 and set(c_rg.keys()) == {"arrivees", "departs"}
+     and c_rg["arrivees"] == sum(1 for u in u_rg if u["statut"] == "prevu")
+     and c_rg["departs"] == sum(1 for u in u_rg if u["statut"] == "en_depart")
+     and c_rg["arrivees"] >= 2 and c_rg["departs"] >= 3
+     and "besoins" not in c_rg and "retard" not in c_rg, c_rg)
 s_it, c_it = j("GET", "/accueil/compteurs", token=IT)
 _, st_it = j("GET", "/stats", token=IT)
 _, rn_it = j("GET", "/renouvellements?horizon_mois=0", token=IT)
-show("compteurs informatique : parite exacte avec /stats et /renouvellements",
-     s_it == 200 and c_it["besoins"] == st_it["besoins_a_traiter"]
+show("compteurs informatique : parite exacte avec /stats, /renouvellements et /users",
+     s_it == 200 and set(c_it.keys()) == {"besoins", "retard", "arrivees", "departs"}
+     and c_it["besoins"] == st_it["besoins_a_traiter"]
      and c_it["retard"] == rn_it["totaux"]["en_retard"]
+     and c_it["arrivees"] == c_rg["arrivees"]
+     and c_it["departs"] == c_rg["departs"]
      and c_it["besoins"] >= 4 and c_it["retard"] >= 4,
      (c_it, st_it.get("besoins_a_traiter"), rn_it.get("totaux")))
 
 print("== Tableau de bord agrege (GET /accueil) ==")
 for _who, _tok, _cles_c, _avec_sortis in (
     ("lecture A", LA, {"besoins", "anomalies"}, False),
-    ("RH A", RA, {"anomalies"}, True),
-    ("RH B", RB, {"anomalies"}, True),
-    ("RH sans portee", R0, {"anomalies"}, True),
-    ("RH global", RG, {"anomalies"}, True),
-    ("informatique", IT, {"besoins", "retard", "anomalies"}, True),
+    ("RH A", RA, {"arrivees", "departs", "anomalies"}, True),
+    ("RH B", RB, {"arrivees", "departs", "anomalies"}, True),
+    ("RH sans portee", R0, {"arrivees", "departs", "anomalies"}, True),
+    ("RH global", RG, {"arrivees", "departs", "anomalies"}, True),
+    ("informatique", IT, {"besoins", "retard", "arrivees", "departs", "anomalies"}, True),
 ):
     _s_ac, _ac = j("GET", "/accueil", token=_tok)
     _, _us = j("GET", "/users", token=_tok)
     _, _as = j("GET", "/assets", token=_tok)
     _exp_u = {"total": len(_us), "en_depart": sum(1 for u in _us if u["statut"] == "en_depart")}
+    _exp_prev = sum(1 for u in _us if u["statut"] == "prevu")
     _exp_a = {
         "total": len(_as),
         "affecte": sum(1 for a in _as if a["statut"] == "affecte"),
         "stock": sum(1 for a in _as if a["statut"] == "stock"),
     }
+    _ok_mouv = True
+    if "arrivees" in _cles_c:
+        _ok_mouv = (_ac["compteurs"].get("arrivees") == _exp_prev and _ac["compteurs"].get("departs") == _exp_u["en_depart"])
     _ok_base = (
         _s_ac == 200
         and isinstance(_ac, dict)
@@ -388,6 +413,7 @@ for _who, _tok, _cles_c, _avec_sortis in (
         and _ac["utilisateurs"] == _exp_u
         and _ac["actifs"] == _exp_a
         and set(_ac["compteurs"].keys()) == _cles_c
+        and _ok_mouv
         and _ac["departs"]["en_depart_total"] == _exp_u["en_depart"]
     )
     if _avec_sortis:
@@ -406,7 +432,7 @@ _, _ac_0 = j("GET", "/accueil", token=R0)
 show("accueil RH sans portee : 0 utilisateur, 0 actif, 0 anomalie, aucune fuite par soustraction",
      _ac_0["utilisateurs"] == {"total": 0, "en_depart": 0}
      and _ac_0["actifs"] == {"total": 0, "affecte": 0, "stock": 0}
-     and _ac_0["compteurs"] == {"anomalies": 0}
+     and _ac_0["compteurs"] == {"arrivees": 0, "departs": 0, "anomalies": 0}
      and _ac_a["utilisateurs"]["total"] >= 2
      and _ac_b["utilisateurs"]["total"] >= 1,
      (_ac_0, _ac_a["utilisateurs"], _ac_b["utilisateurs"]))

@@ -53,28 +53,39 @@ test("seul `true` force : l'evenement focus ou un autre argument ne contourne pa
   assert.equal(fautRecharger(1000, 1001, DELAI_MIN_MS, "true"), false);
 });
 
-test("appliquerCompteursAccueil : met a jour besoins et retard en gardant les autres compteurs", () => {
-  const res = appliquerCompteursAccueil({ anomalies: 3, tickets: 2 }, { besoins: 5, retard: 1 });
-  assert.deepEqual(res, { anomalies: 3, tickets: 2, besoins: 5, retard: 1 });
+test("appliquerCompteursAccueil : met a jour besoins, retard, arrivees et departs en gardant les autres compteurs", () => {
+  const res = appliquerCompteursAccueil(
+    { anomalies: 3, tickets: 2 },
+    { besoins: 5, retard: 1, arrivees: 4, departs: 2 },
+  );
+  assert.deepEqual(res, { anomalies: 3, tickets: 2, besoins: 5, retard: 1, arrivees: 4, departs: 2 });
 });
 
-test("appliquerCompteursAccueil : role lecture sans cle retard laisse retard absent", () => {
+test("appliquerCompteursAccueil : role lecture laisse retard, arrivees et departs absents", () => {
   const res = appliquerCompteursAccueil({ anomalies: 1 }, { besoins: 4 });
   assert.deepEqual(res, { anomalies: 1, besoins: 4 });
   assert.equal("retard" in res, false);
+  assert.equal("arrivees" in res, false);
+  assert.equal("departs" in res, false);
 });
 
-test("appliquerCompteursAccueil : role rh avec reponse vide laisse besoins et retard absents", () => {
-  const res = appliquerCompteursAccueil({ anomalies: 1 }, {});
-  assert.deepEqual(res, { anomalies: 1 });
+test("appliquerCompteursAccueil : role rh recoit arrivees et departs et laisse besoins et retard absents", () => {
+  const res = appliquerCompteursAccueil({ anomalies: 1 }, { arrivees: 3, departs: 2 });
+  assert.deepEqual(res, { anomalies: 1, arrivees: 3, departs: 2 });
   assert.equal("besoins" in res, false);
   assert.equal("retard" in res, false);
 });
 
 test("appliquerCompteursAccueil : conserve les valeurs nulles (0) et ignore une reponse invalide", () => {
-  const zero = appliquerCompteursAccueil({ besoins: 3, retard: 2 }, { besoins: 0, retard: 0 });
-  assert.deepEqual(zero, { besoins: 0, retard: 0 });
+  const zero = appliquerCompteursAccueil(
+    { besoins: 3, retard: 2, arrivees: 1, departs: 1 },
+    { besoins: 0, retard: 0, arrivees: 0, departs: 0 },
+  );
+  assert.deepEqual(zero, { besoins: 0, retard: 0, arrivees: 0, departs: 0 });
   const etat = { anomalies: 2 };
   assert.equal(appliquerCompteursAccueil(etat, null), etat);
-  assert.deepEqual(appliquerCompteursAccueil(etat, { besoins: "3", retard: Number.NaN }), { anomalies: 2 });
+  assert.deepEqual(
+    appliquerCompteursAccueil(etat, { besoins: "3", retard: Number.NaN, arrivees: null, departs: undefined }),
+    { anomalies: 2 },
+  );
 });

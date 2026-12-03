@@ -193,10 +193,12 @@ test("palette : annonce des resultats et parcours en boucle", () => {
   assert.equal(optionSuivante(0, 0, 1), 0);
 });
 
-test("icones de menu : chaque entree de nav.js et du portail salarie possede un trace SVG valide", () => {
+test("icones de menu : chaque entree et chaque espace de nav.js possede un trace SVG valide", () => {
   const cheminsNav = [ACCUEIL.to, ...SECTIONS.flatMap((s) => s.items.map((i) => i.to))];
+  const espacesNav = SECTIONS.map((s) => `espace:${s.id}`);
   assert.equal(cheminsNav.length, 22);
-  for (const chemin of [...cheminsNav, A_VALIDER.to, "/compte", "/mes-tickets", "/mon-materiel"]) {
+  assert.equal(espacesNav.length, 4);
+  for (const chemin of [...cheminsNav, ...espacesNav, A_VALIDER.to, "/compte", "/mes-tickets", "/mon-materiel"]) {
     const formes = formesIconeMenu(chemin);
     assert.ok(Array.isArray(formes) && formes.length > 0, `icone manquante pour ${chemin}`);
     for (const [balise, attrs] of formes) {
@@ -205,7 +207,7 @@ test("icones de menu : chaque entree de nav.js et du portail salarie possede un 
     }
   }
   assert.equal(formesIconeMenu("/route-inconnue"), null);
-  assert.ok(Object.keys(ICONES_MENU).length >= 26);
+  assert.ok(Object.keys(ICONES_MENU).length >= 30);
 });
 
 test("anneau SVG de ratio : pourcentage entier borne entre 0 et 100 pour les classes CSS .k-arc-N", () => {

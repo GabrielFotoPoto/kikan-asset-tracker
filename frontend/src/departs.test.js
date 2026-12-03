@@ -53,7 +53,7 @@ test("normaliserAccueil : reponse informatique/rh complete avec totaux superieur
   const res = normaliserAccueil({
     utilisateurs: { total: 420, en_depart: 65 },
     actifs: { total: 900, affecte: 720, stock: 120 },
-    compteurs: { besoins: 12, anomalies: 3, retard: 7 },
+    compteurs: { besoins: 12, anomalies: 3, retard: 7, arrivees: 4, departs: 65 },
     departs: {
       limite: 50,
       en_depart: [{ id: 1, nom: "Martin", prenom: "Alice", matricule: "M1", statut: "en_depart", date_sortie: "2026-12-10" }],
@@ -64,14 +64,14 @@ test("normaliserAccueil : reponse informatique/rh complete avec totaux superieur
   }, { avecDate: true });
   assert.deepEqual(res.utilisateurs, { total: 420, enDepart: 65 });
   assert.deepEqual(res.actifs, { total: 900, affecte: 720, stock: 120 });
-  assert.deepEqual(res.compteurs, { besoins: 12, anomalies: 3, retard: 7 });
+  assert.deepEqual(res.compteurs, { besoins: 12, anomalies: 3, retard: 7, arrivees: 4, departs: 65 });
   assert.equal(res.departs.enDepart.length, 1);
   assert.equal(res.departs.enDepartTotal, 65);
   assert.equal(res.departs.sortisRecents.length, 1);
   assert.equal(res.departs.sortisRecentsTotal, 58);
 });
 
-test("normaliserAccueil : role lecture (avecDate=false) tolere l'absence de sortis_recents et retard", () => {
+test("normaliserAccueil : role lecture (avecDate=false) tolere l'absence de sortis_recents, retard, arrivees et departs", () => {
   const res = normaliserAccueil({
     utilisateurs: { total: 40, en_depart: 2 },
     actifs: { total: 80, affecte: 60, stock: 15 },
@@ -85,6 +85,8 @@ test("normaliserAccueil : role lecture (avecDate=false) tolere l'absence de sort
   assert.equal(res.compteurs.besoins, 4);
   assert.equal(res.compteurs.anomalies, 1);
   assert.equal(res.compteurs.retard, undefined);
+  assert.equal(res.compteurs.arrivees, undefined);
+  assert.equal(res.compteurs.departs, undefined);
   assert.equal(res.departs.enDepartTotal, 2);
   assert.deepEqual(res.departs.sortisRecents, []);
   assert.equal(res.departs.sortisRecentsTotal, 0);

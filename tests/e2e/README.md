@@ -52,7 +52,7 @@ contexte de chaque test en échec).
 | `14-lecture-routes.spec.js` | rôle `lecture` : besoins, rapports, revue des accès, statistiques et parcours de départ minimisés |
 | `15-support.spec.js` | domaine Support et portail : création et fiche ticket, confirmation d'annulation, note interne, pièce jointe, portail salarié, cloisonnement des rôles, absence de style en ligne et vue `320 px` |
 | `16-pilotage.spec.js` | domaine Pilotage et administration : comptes, statistiques Parc/Tickets, journal d'audit, cloisonnement des rôles, absence de style en ligne et vue `320 px` |
-| `17-accessibilite-clavier.spec.js` | accessibilité transversale (#166) : lien d'évitement *Aller au contenu*, titres d'onglets distincts et repères `<main>` sur les écrans connectés et hors session, menu mobile (`390 px`, fermeture par `Échap` et retour du focus), sous-modale imbriquée `DemandePoste` (`Échap` et retour du focus), régions défilables accessibles au clavier à `320 px` |
+| `17-accessibilite-clavier.spec.js` | accessibilité transversale (#166) : lien d'évitement *Aller au contenu*, titres d'onglets distincts et repères `<main>` sur les écrans connectés et hors session, menu mobile (`390 px`, fermeture par `Échap` et retour du focus), menu en 5 espaces (droits des 3 rôles `informatique`/`rh`/`lecture`, pastille agrégée sur espace replié, audit `axe-core` clair et sombre), sous-modale imbriquée `DemandePoste` (`Échap` et retour du focus), régions défilables accessibles au clavier à `320 px` |
 
 Une seule connexion par l'interface (`lib/session.setup.js`) ; son cookie sert aux autres parcours. Les tests de connexion et
 de droits ouvrent un navigateur vierge. Les données créées portent un suffixe propre au passage, des adresses en `@exemple.test`

@@ -62,11 +62,17 @@ def test_filtre_ignore_casse_et_accents_et_exige_tous_les_termes():
     assert cles(entrees_autorisees("informatique", ["journal", "audit"]), "pages") == {"page-journal"}
     assert cles(entrees_autorisees("informatique", ["journal", "zzz"]), "pages") == set()
     assert "action-salarie" in cles(entrees_autorisees("rh", ["embauche"]), "actions")
+    assert "page-accueil" in cles(entrees_autorisees("informatique", ["tableau", "bord"]), "pages")
+    assert "page-accueil" in cles(entrees_autorisees("informatique", ["aujourd"]), "pages")
+    assert "page-utilisateurs" in cles(entrees_autorisees("rh", ["utilisateurs"]), "pages")
+    assert "page-sorties" in cles(entrees_autorisees("rh", ["sorties"]), "pages")
 
 
 def test_reponse_sans_les_roles_ni_les_synonymes():
     entree = entrees_autorisees("informatique", [])["pages"][0]
     assert set(entree) == {"cle", "libelle", "vers", "section"}
+    assert entree["cle"] == "page-accueil"
+    assert entree["libelle"] == "Aujourd'hui"
 
 
 def test_cles_uniques_et_chemins_internes():
@@ -77,16 +83,21 @@ def test_cles_uniques_et_chemins_internes():
 
 
 def _pages_de_la_barre_laterale():
-    """(chemin, libelle, reservee a l'informatique) pour chaque entree de SECTIONS dans nav.js."""
+    """(chemin, libelle, section, reservee a l'informatique) pour chaque entree de SECTIONS dans nav.js."""
     source = NAV_JS.read_text(encoding="utf-8")
     sections = source[source.index("export const SECTIONS"):source.index("export const visible")]
-    motif = re.compile(r'\{ to: "([^"]+)", label: "([^"]+)"([^}]*)\}')
-    return {(to, label, "roles: IT" in reste) for to, label, reste in motif.findall(sections)}
+    bloc_re = re.compile(r'label: "([^"]+)",.*?items: \[(.*?)\]\s*\}', re.S)
+    item_re = re.compile(r'\{ to: "([^"]+)", label: "([^"]+)"([^}]*)\}')
+    resultat = set()
+    for section, corps in bloc_re.findall(sections):
+        for to, label, reste in item_re.findall(corps):
+            resultat.add((to, label, section, "roles: IT" in reste))
+    return resultat
 
 
 @pytest.mark.skipif(not NAV_JS.exists(), reason="depot partiel : nav.js absent")
 def test_contrat_pages_alignees_sur_la_barre_laterale():
     barre = _pages_de_la_barre_laterale()
     assert len(barre) > 15
-    registre = {(e.vers, e.libelle, e.roles == INFORMATIQUE) for e in PAGES if e.section}
+    registre = {(e.vers, e.libelle, e.section, e.roles == INFORMATIQUE) for e in PAGES if e.section}
     assert registre == barre

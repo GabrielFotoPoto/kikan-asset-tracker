@@ -480,15 +480,19 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 .k-laterale nav { display: flex; flex-direction: column; gap: 2px; }
 .k-laterale nav a { display: flex; justify-content: flex-start; align-items: center; gap: var(--sp-2); min-height: 34px;
   padding: var(--sp-1) var(--sp-3); border-radius: var(--r-1); color: var(--menu-ink); text-decoration: none; }
+.k-laterale nav a.k-espace-lien { min-height: 36px; font-weight: 600; }
 .k-laterale nav a:hover { background: var(--menu-survol); }
 .k-laterale nav a.active { background: var(--menu-actif-bg); color: var(--menu-actif-ink); font-weight: 600; }
 .k-ico-menu { flex: none; width: 17px; height: 17px; }
 .k-libelle-menu { flex: 1; min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
-.k-section { margin-top: var(--sp-3); display: flex; flex-direction: column; gap: 2px; }
-.k-section-titre { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 0 var(--sp-3);
-  background: none; border: 0; border-radius: var(--r-1); color: var(--menu-ink-2); font: inherit; font-size: var(--fs-1); font-weight: 600; cursor: pointer; }
+.k-section { margin-top: var(--sp-1); display: flex; flex-direction: column; gap: 2px; }
+.k-section-titre { width: 100%; display: flex; justify-content: flex-start; align-items: center; gap: var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-3);
+  background: none; border: 0; border-radius: var(--r-1); color: var(--menu-ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .k-section-titre:hover { background: var(--menu-survol); opacity: 1; }
-.k-chevron { display: inline-block; transition: transform var(--duree-courte) var(--courbe); }
+.k-section-titre.k-espace-courant { background: var(--menu-survol); font-weight: 700; }
+.k-section-items { display: flex; flex-direction: column; gap: 2px; margin-left: var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--line); }
+.k-section-items a { padding: var(--sp-1) var(--sp-2); }
+.k-chevron { flex: none; display: inline-block; color: var(--menu-ink-2); transition: transform var(--duree-courte) var(--courbe); }
 .k-section-titre[aria-expanded="false"] .k-chevron { transform: rotate(-90deg); }
 .k-nb-menu { flex: none; margin-left: auto; min-width: 24px; padding: 0 var(--sp-2); border-radius: var(--r-pilule); background: var(--menu-badge-bg); color: var(--menu-badge-ink);
   font-size: var(--fs-1); font-weight: 700; text-align: center; line-height: 20px; font-variant-numeric: tabular-nums; }
