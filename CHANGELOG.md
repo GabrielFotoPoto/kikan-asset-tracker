@@ -5,6 +5,26 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.11.0-rc.2] - 2026-12-03
+
+**Pré-version 0.11.0-rc.2 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0-rc.1` (charte Nuit) avec l'accueil « Aujourd'hui », la liste des salariés refondue et un accueil beaucoup plus léger. La navigation par espaces, la fiche 360° et les jetons en cinq questions viendront ensuite.
+
+### Ce que change cette pré-version
+- **Accueil « Aujourd'hui »** : champ « Que voulez-vous faire ? », actions fréquentes selon le rôle, état « Tout est à jour ».
+- **Liste des salariés** : trois tuiles cliquables avec ratio, filtres en feuille sur mobile, colonne **Dernière activité Kikan** (visible de l'informatique et des RH seulement, date du dernier événement sans son contenu).
+- **Densité des listes** : *Confortable* (60 px, par défaut) ou *Compact* (40 px), mémorisée dans le navigateur uniquement.
+- **États vides illustrés** et **pages hors droits** qui répondent comme une page introuvable.
+- **Plus rapide** : l'accueil ne charge plus tout le parc (environ 1 Mo en moins à l'ouverture) et les compteurs du menu sont calculés côté serveur ; le texte est compressé (gzip) par le serveur web.
+- **Corrections** : jour local pour toutes les échéances, purge périodique des jetons révoqués, déconnexions simultanées.
+
+### À savoir avant la mise à jour
+- **Depuis la `0.11.0-rc.1`** : aucune migration de base (elles restent jusqu'à `0040`) et aucune variable d'environnement nouvelle ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.11.0-rc.2` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre la version précédente et `docker compose up -d` (aucune migration à défaire).
+- **Compression gzip** : si un reverse-proxy d'entreprise se trouve devant Kikan, voir le paragraphe *Compression HTTP* de [INSTALLATION.md](docs/INSTALLATION.md). Les routes qui renvoient un secret en clair ne sont jamais compressées.
+- Les images `latest` ne bougent pas : elles restent sur la `0.10.0`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; rendu vérifié seulement sous Chromium (Firefox et Safari non essayés) ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu.
+
 ### Ajouté
 - **Dernière activité des salariés (Nuit, lot D1)** : `GET /users` renvoie `derniere_activite` aux rôles informatique et RH, dans leur périmètre d'entités. RGPD : la donnée est une date locale, calculée à la lecture par une requête groupée à partir du dernier événement métier conservé (`null` en l'absence d'événement). Elle sert à repérer les fiches dormantes. Le calcul inclut les constats de non-restitution, les accès applicatifs même avec `acces = false` et les besoins même annulés. Lorsque le dernier ticket (y compris de sécurité) ou la dernière connexion du compte portail est l'événement le plus récent, le RH en voit la date dans ce champ malgré l'absence de droit de lecture des tickets. Le champ est absent pour le rôle lecture, le portail salarié et `/v1`. Il n'a aucune durée de conservation propre : il est recalculé quand une source disparaît et disparaît avec la fiche lors de sa suppression ou de sa purge. Voir [Purge RGPD](docs/RGPD.md#dernière-activité-des-salariés).
 
