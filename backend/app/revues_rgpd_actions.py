@@ -38,6 +38,7 @@ from . import arrivees, depot_verrou, revue_acces, revue_periode
 from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
+from .docname import jour_local
 from .models import Account, Application, Entite, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
@@ -88,7 +89,7 @@ def _situation_revue(session: Session, item: dict) -> tuple[dict, dict]:
     lignes = revue_acces.acces_a_revoir(session, entites, applications)
     if not lignes:
         raise arrivees.Refus(409, "Aucun accès actif à revoir pour ce périmètre.")
-    today = date.today()
+    today = jour_local()
     anomalies = sum(1 for ua, u, a in lignes if revue_acces._anomalie(u, a, today))
     contenu = {"titre": regles.titre_revue(today), "echeance": item.get("echeance"),
                "entites": _noms(session, Entite, entites) or "toutes", "applications": _noms(session, Application, applications)

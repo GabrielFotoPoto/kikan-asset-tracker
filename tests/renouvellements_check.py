@@ -81,7 +81,8 @@ from datetime import date, timedelta
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, "/app")
-TODAY = date.today()
+from app.docname import jour_local  # noqa: E402
+TODAY = jour_local()
 FIN_DU_MOIS = date(TODAY.year, TODAY.month, calendar.monthrange(TODAY.year, TODAY.month)[1])
 
 

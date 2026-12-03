@@ -17,7 +17,7 @@
 
 """Controle HTTP et PostgreSQL de GET /accueil/compteurs sur volume synthetique (audit UX E9, lot 2)."""
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import timedelta
 import json
 import os
 import secrets
@@ -31,6 +31,7 @@ from sqlmodel import Session, select
 
 from app.accueil_service import compteurs_accueil
 from app.db import engine
+from app.docname import jour_local
 from app.models import Account, AccountScope, Asset, AssetStatus, Besoin, Entite, Role, User
 from app.scope import GLOBAL, expand_scope
 
@@ -87,7 +88,7 @@ def capturer_sql():
 
 
 def preparer_donnees():
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     hier = aujourd_hui - timedelta(days=1)
     vieux = aujourd_hui - timedelta(days=90)
     demain = aujourd_hui + timedelta(days=1)

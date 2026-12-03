@@ -35,7 +35,7 @@ from sqlmodel import Session, select
 from . import appsettings, journal_securise, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
-from .docname import fuseau, heure_locale
+from .docname import fuseau, heure_locale, jour_local
 from .mailer import MailConfig, MailError
 from .models import (Account, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, EmployeeStatus,
                      ReminderSent, Role, User)
@@ -189,7 +189,7 @@ def _ligne_applications(dues: list[dict], today: date) -> dict:
 def _allongement_application_recent(session: Session, today: date) -> dict | None:
     """Allongement recent de la periode de revue d'une application : comme _allongement_recent, avec le nom de l'application."""
     a = revue_periode.lire_allongement_application(appsettings.get(session, revue_periode.CLE_ALLONGEMENT_APPLICATION))
-    if a is None or (today - a["le"].date()).days > ALLONGEMENT_SIGNALE_JOURS:
+    if a is None or (today - jour_local(a["le"])).days > ALLONGEMENT_SIGNALE_JOURS:
         return None
     app = session.get(Application, a["application_id"])
     if app is None:
@@ -198,19 +198,19 @@ def _allongement_application_recent(session: Session, today: date) -> dict | Non
     return {"cle": ALLONGEMENT_CLE + "application:" + a["le"].isoformat(timespec="seconds"), "entite_id": None,
             "exclure": (compte.email or "").strip().lower() if compte else None,
             "ligne": "- période de revue des droits d'accès de l'application %s allongée le %s : %d mois -> %d mois (journal d'audit)" % (
-                clean(app.nom), _fmt(a["le"].date()), a["ancienne"], a["nouvelle"])}
+                clean(app.nom), _fmt(jour_local(a["le"])), a["ancienne"], a["nouvelle"])}
 
 
 def _allongement_recent(session: Session, today: date) -> dict | None:
     """Allongement recent de la periode de revue : une ligne, une seule fois, pour les autres comptes informatique (pas son auteur)."""
     a = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
-    if a is None or (today - a["le"].date()).days > ALLONGEMENT_SIGNALE_JOURS:
+    if a is None or (today - jour_local(a["le"])).days > ALLONGEMENT_SIGNALE_JOURS:
         return None
     compte = session.exec(select(Account).where(Account.username == a["auteur"])).first()
     return {"cle": ALLONGEMENT_CLE + a["le"].isoformat(timespec="seconds"), "entite_id": None,
             "exclure": (compte.email or "").strip().lower() if compte else None,
             "ligne": "- période de revue des droits d'accès allongée le %s : %d mois -> %d mois (journal d'audit)" % (
-                _fmt(a["le"].date()), a["ancienne"], a["nouvelle"])}
+                _fmt(jour_local(a["le"])), a["ancienne"], a["nouvelle"])}
 
 
 def collect(session: Session, cfg: MailConfig, today: date) -> dict[str, list[dict]]:
@@ -293,7 +293,7 @@ TITRES = {
 
 
 def digests(session: Session, cfg: MailConfig, now: datetime) -> list[Digest]:
-    items = collect(session, cfg, now.date())
+    items = collect(session, cfg, jour_local(now))
     if not any(items.values()):
         return []
     sent: dict[tuple, datetime] = {}
@@ -360,10 +360,11 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
     restitutions = len(session.exec(select(Assignment).where(Assignment.date_restitution >= month_start)).all())
     held = _holdings(session)
     holders = session.exec(select(User).where(User.id.in_(list(held)))).all() if held else []
-    non_restitues = sum(len(held[u.id]) for u in holders if overdue(u, now.date()))
-    horizon = now.date() + timedelta(days=365)
+    today = jour_local(now)
+    non_restitues = sum(len(held[u.id]) for u in holders if overdue(u, today))
+    horizon = today + timedelta(days=365)
     renouv = len([a for a in assets if a.statut != AssetStatus.non_restitue
-                  and a.echeance_renouvellement and now.date() <= a.echeance_renouvellement <= horizon])
+                  and a.echeance_renouvellement and today <= a.echeance_renouvellement <= horizon])
     # Trois chiffres globaux tickets du mois ecoule (IT uniquement, sans KPI securite ni PII)
     tkt_ouverts = len(session.exec(select(Ticket).where(Ticket.cree_le >= month_start)).all())
     tkt_resolus_rows = session.exec(select(Ticket).where(Ticket.resolu_le >= month_start)).all()
@@ -391,7 +392,7 @@ def build_report(session: Session, cfg: MailConfig, now: datetime) -> tuple[str,
     attachments = []
     if cfg.rapport_pj != "aucune":
         rows = reports.lignes_detention(session, None, None, GLOBAL)
-        jour = now.date().isoformat()
+        jour = today.isoformat()
         if cfg.rapport_pj == "xlsx":
             from . import xlsx_io
             cols = reports.COLUMNS

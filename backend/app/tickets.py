@@ -39,6 +39,7 @@ from .audit import audit
 from .auth import audit_actor
 from .db import engine_annexe
 from .detentions import detenteur_actuel_actif
+from .docname import heure_locale, jour_local
 from .models import (
     Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketNature, TicketSecurityDetail, User, utcnow,
 )
@@ -995,8 +996,8 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
         return False
     from . import attachments as att_svc, integration as integ_svc, purge as purge_svc
 
+    echeance = jour_local(now) + timedelta(days=purge_svc.delai_grace(session))
     now = now or utcnow()
-    echeance = date.today() + timedelta(days=purge_svc.delai_grace(session))
     att_svc.planifier_purge_attachments(session, "ticket", ticket.id, echeance)
     integ_svc.retirer_liens(session, "ticket", ticket.id)
 
@@ -1071,7 +1072,7 @@ def candidats_tickets_clos(session: Session, today: date | None = None) -> list[
     """Tickets clos/annules non anonymises dont ferme_le + retention_tickets_clos_mois <= today."""
     from .purge import add_months
 
-    today = today or date.today()
+    today = today or jour_local()
     retention = retention_tickets_clos_mois(session)
     rows = session.exec(
         select(Ticket).where(
@@ -1080,14 +1081,14 @@ def candidats_tickets_clos(session: Session, today: date | None = None) -> list[
             Ticket.ferme_le != None,  # noqa: E711
         ).order_by(Ticket.ferme_le, Ticket.id)
     ).all()
-    return [t for t in rows if t.ferme_le and add_months(t.ferme_le.date(), retention) <= today]
+    return [t for t in rows if t.ferme_le and add_months(heure_locale(t.ferme_le).date(), retention) <= today]
 
 
 def purger_violations_echues(session: Session, actor: str, today: date | None = None) -> int:
     """Efface cause_racine/actions_correctives et ramene les dates au mois sur les dossiers violation echus."""
     from .purge import add_months
 
-    today = today or date.today()
+    today = today or jour_local()
     retention = retention_violations_mois(session)
     rows = session.exec(
         select(TicketSecurityDetail)
@@ -1109,7 +1110,7 @@ def purger_violations_echues(session: Session, actor: str, today: date | None = 
         if sec.cause_racine is None and sec.actions_correctives is None and deja_arrondies:
             continue
         ref_dt = sec.date_decouverte_violation or sec.signale_le
-        if ref_dt and add_months(ref_dt.date(), retention) <= today:
+        if ref_dt and add_months(heure_locale(ref_dt).date(), retention) <= today:
             sec.cause_racine = None
             sec.actions_correctives = None
             sec.signale_le = _debut_mois(sec.signale_le)
@@ -1158,7 +1159,7 @@ def candidats_stats_tickets(session: Session, today: date | None = None) -> list
     """Tickets anonymises dont la conservation statistique est echue (et la conservation violation si applicable)."""
     from .purge import add_months
 
-    today = today or date.today()
+    today = today or jour_local()
     ret_stats = retention_stats_tickets_mois(session)
     ret_viol = retention_violations_mois(session)
     rows = session.exec(
@@ -1179,11 +1180,11 @@ def candidats_stats_tickets(session: Session, today: date | None = None) -> list
     for t in rows:
         if not t.cree_le:
             continue
-        echeance = add_months(t.cree_le.date(), ret_stats)
+        echeance = add_months(heure_locale(t.cree_le).date(), ret_stats)
         sec = secs.get(t.id)
         if sec and sec.violation_donnees_potentielle:
             ref_dt = sec.date_decouverte_violation or sec.signale_le or t.cree_le
-            echeance_viol = add_months(ref_dt.date(), ret_viol)
+            echeance_viol = add_months(heure_locale(ref_dt).date(), ret_viol)
             if echeance_viol > echeance:
                 echeance = echeance_viol
         if echeance <= today:

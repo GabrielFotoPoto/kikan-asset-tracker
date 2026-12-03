@@ -28,7 +28,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 fails = 0
@@ -85,6 +85,7 @@ def j(method, path, body=None):
 from sqlmodel import Session, select  # noqa: E402
 from app import filestore, mailer, reminders  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import PurgeDocument, Signature  # noqa: E402
 
 n_user = [0]
@@ -145,7 +146,7 @@ show("les changements de reglage sont journalises", any(x.get("action") == "rgpd
 
 print("== Previsualisation et purge selective ==")
 user_a, refs_a, hash_a = salarie_sorti("2019-01-01")
-user_b, refs_b, hash_b = salarie_sorti(date.today().isoformat())
+user_b, refs_b, hash_b = salarie_sorti(jour_local().isoformat())
 s, pv = j("GET", "/rgpd/purge-preview")
 ids = {c["id"] for c in pv["candidats"]}
 show("le salarie ancien est candidat, le recent non", user_a["id"] in ids and user_b["id"] not in ids)
@@ -168,7 +169,7 @@ show("les PDF sont dans le dossier A_PURGER, intacts", all(existe(x) for x in qu
 s, d = j("GET", "/rgpd/documents")
 mine = [x for x in d["documents"] if x["statut"] == "quarantaine"]
 show("deux documents suivis en quarantaine", len(mine) == 2, len(mine))
-show("echeance = aujourd'hui + delai de grace", all(x["echeance"] == str(date.today() + timedelta(days=7)) and not x["echu"] for x in mine))
+show("echeance = aujourd'hui + delai de grace", all(x["echeance"] == str(jour_local() + timedelta(days=7)) and not x["echu"] for x in mine))
 show("l'empreinte du PDF est conservee", sorted(x["empreinte"] for x in mine) == sorted(hash_a))
 with Session(engine) as ss:
     show("plus aucune signature du salarie en base", not ss.exec(select(Signature).where(Signature.ged_reference.in_(refs_a))).all())
@@ -185,7 +186,7 @@ show("avant l'echeance rien n'est supprime", s == 200 and r["supprimes"] == 0 an
 show("les PDF sont toujours en quarantaine", all(existe(x) for x in quar))
 with Session(engine) as ss:
     for dd in ss.exec(select(PurgeDocument)).all():
-        dd.echeance = date.today() - timedelta(days=1)
+        dd.echeance = jour_local() - timedelta(days=1)
         ss.add(dd)
     ss.commit()
 s, st = j("GET", "/rgpd/etat")
@@ -212,8 +213,8 @@ show("plus de suivi apres restauration", d["documents"] == [])
 
 print("== PDF absent ou partage indisponible ==")
 with Session(engine) as ss:
-    ss.add(PurgeDocument(reference="local:ZZPG/absent.pdf", moteur="local", statut="a_deplacer", empreinte="e" * 64, echeance=date.today()))
-    ss.add(PurgeDocument(reference="smb:ZZPG/indisponible.pdf", moteur="smb", statut="a_deplacer", empreinte="f" * 64, echeance=date.today()))
+    ss.add(PurgeDocument(reference="local:ZZPG/absent.pdf", moteur="local", statut="a_deplacer", empreinte="e" * 64, echeance=jour_local()))
+    ss.add(PurgeDocument(reference="smb:ZZPG/indisponible.pdf", moteur="smb", statut="a_deplacer", empreinte="f" * 64, echeance=jour_local()))
     ss.commit()
 s, r = j("POST", "/rgpd/purge", {"ids": []})
 s, d = j("GET", "/rgpd/documents")
@@ -246,17 +247,17 @@ with Session(engine) as ss:
     show("le rappel de purge est actif par defaut, relance chaque semaine", cfg.purge is True and cfg.purge_sem == 1, (cfg.purge, cfg.purge_sem))
     with Session(engine) as s2:
         for dd in s2.exec(select(PurgeDocument).where(PurgeDocument.statut == "ged_a_supprimer")).all():
-            dd.echeance = date.today() - timedelta(days=1)
+            dd.echeance = jour_local() - timedelta(days=1)
             s2.add(dd)
         s2.commit()
-    items = reminders.collect(ss, cfg, date.today())["purge"]
+    items = reminders.collect(ss, cfg, jour_local())["purge"]
     texte = " | ".join(x["ligne"] for x in items)
     show("rappel : salarie a purger", any(x["cle"] == "purge:candidats" for x in items), texte)
     show("rappel : documents de la GED echus", any(x["cle"] == "purge:ged" for x in items), texte)
     show("rappel : partage indisponible", any(x["cle"] == "purge:deplacement" for x in items), texte)
     show("le rappel ne contient ni nom ni matricule", "ZZPG" not in texte and "Sorti" not in texte)
     cfg.purge = False
-    show("rappel desactivable", reminders.collect(ss, cfg, date.today())["purge"] == [])
+    show("rappel desactivable", reminders.collect(ss, cfg, jour_local())["purge"] == [])
 s, mc = j("GET", "/mail/config")
 show("reglage du rappel visible dans la configuration des e-mails", mc["config"].get("purge") is True and mc["config"].get("purge_sem") == 1, mc.get("config", {}).get("purge"))
 

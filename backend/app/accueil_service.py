@@ -21,6 +21,7 @@ from datetime import date
 from sqlalchemy import func
 from sqlmodel import Session, select
 
+from .docname import jour_local
 from .echeance_regles import A_RENOUVELER
 from .models import Asset, AssetStatus, Besoin, Role, User
 from .scope import Scope
@@ -43,7 +44,7 @@ def compter_besoins(session: Session, scope: Scope) -> int:
 
 def compter_retard(session: Session, scope: Scope, aujourd_hui: date | None = None) -> int:
     """Nombre de materiels a renouveler dont l'echeance est strictement depassee, dans la portee du compte."""
-    jour = aujourd_hui or date.today()
+    jour = aujourd_hui or jour_local()
     return int(session.exec(
         scope.where(
             select(func.count())
