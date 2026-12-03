@@ -47,12 +47,11 @@ import Import from "./pages/Import.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
 import Parametres from "./pages/Parametres.jsx";
 import Departures from "./pages/Departures.jsx";
-import Reports from "./pages/Reports.jsx";
+import RapportsStatistiques from "./pages/RapportsStatistiques.jsx";
 import Rgpd from "./pages/Rgpd.jsx";
 import AccesRevues from "./pages/AccesRevues.jsx";
 import AValider from "./pages/AValider.jsx";
 import Confirmation from "./pages/Confirmation.jsx";
-import Stats from "./pages/Stats.jsx";
 import APropos from "./pages/APropos.jsx";
 import { useBranding } from "./branding.js";
 import PageIntrouvable from "./components/PageIntrouvable.jsx";
@@ -96,8 +95,9 @@ const ROUTES_GESTION = [
   { path: "/signer/:mode/:id", element: <Sign /> },
   { path: "/arrivee/:id", element: <Arrivant /> },
   { path: "/depart/:id", element: <DepartParcours /> },
-  { path: "/rapports", element: <Reports /> },
-  { path: "/statistiques", element: <Stats /> },
+  // Page jumelle fusionnee en vue (lot B3) : l'ancienne adresse ouvre la vue Rapports de la page Rapports et statistiques.
+  { path: "/rapports", element: <Navigate to="/statistiques?vue=rapports" replace /> },
+  { path: "/statistiques", element: <RapportsStatistiques /> },
   // Pages jumelles fusionnees en vues (lot B2) : les anciennes adresses ouvrent la bonne vue de la page Matériel.
   { path: "/renouvellements", element: <Navigate to="/materiel?vue=renouvellements" replace /> },
   { path: "/previsions", element: <Navigate to="/materiel?vue=previsions" replace /> },

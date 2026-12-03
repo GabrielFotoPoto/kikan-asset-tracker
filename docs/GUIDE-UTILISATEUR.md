@@ -44,7 +44,7 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 Le menu de gauche est organisé en **5 espaces** selon votre rôle :
 
 - **Aujourd'hui** : écran d'accueil opérationnel (anciennement *Tableau de bord*) ;
-- **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports*, *Statistiques* ;
+- **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports et statistiques* ;
 - **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
 - **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
 - **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage et sauvegarde*.
@@ -362,10 +362,9 @@ et les refus signalés portent un badge rouge **Alerte**.
 
 | Page | Pour quoi faire |
 |---|---|
-| **Rapports** | la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) |
-| **Statistiques** | répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; vue **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
-| **Matériel, vue À renouveler** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
-| **Matériel, vue Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
+| **Rapports et statistiques** | deux vues d'une même page (bascule en haut, l'adresse garde la vue : `/statistiques?vue=rapports`, l'ancienne adresse `/rapports` y redirige) : vue **Rapports**, la photo des **détentions à l'instant T** (qui détient quoi), filtrable par entité et service, exportable en **CSV, Excel ou PDF** ; pour un compte **lecture**, sans la colonne Service (écran et exports) ; vue **Statistiques**, répartition du parc par entité, service, modèle ; **renouvellements à venir** ; filtres par **entité** et par **période** ; vue **Tickets** (informatique uniquement : backlog, MTTA/MTTR, fiabilité par modèle, sécurité) ; export **CSV, Excel et PDF** (section 6.3) ; pour un compte **lecture**, chaque ligne de la répartition par service compte au moins 5 salariés (les petits services sont regroupés dans « Autres services (regroupés) »), et cette répartition n'est pas donnée avec un filtre par entité |
+| **Matériel, vue À renouveler** (informatique) | matériel **à renouveler** (échéance dépassée ou proche) avec son détenteur ; boutons **Renouveler** et **Reporter** (section 6.4) |
+| **Matériel, vue Prévisions** | **échéances de renouvellement** et **budget estimé** par mois, année, type et entité, sur la période de votre choix (12 mois par défaut) ; export **CSV, Excel et PDF** (section 6.2) |
 | **Accès et revues** | une page, deux vues (bascule en haut de page, l'adresse garde la vue ouverte) : *Accès applicatifs* - accès d'un salarié et catalogue des applications (section 5.6) ; *Revue des accès* - anomalies d'accès, rapport « qui a accès à quoi » (sans le service pour un compte **lecture**) et **campagnes de revue** (section 6.1) |
 | **À propos** (lien en bas du menu, tous les comptes) | version de Kikan et date de publication, licence, auteur, composants et licences tierces |
 | **Journal d'audit** (informatique) | qui a fait quoi et quand : connexions, écritures, refus. Jamais de mot de passe ni de contenu personnel inutile : pour un compte inconnu, seule une empreinte est gardée, pas ce qui a été saisi. Liste paginée et triable (section 4.3), filtres **Compte**, **Confirmé par** et **Action** ; sur téléphone, chaque entrée devient une carte et le tri se choisit dans *Trier par* |
@@ -413,9 +412,11 @@ dépassées** avant la période (matériel non renouvelé) sont signalées à pa
 
 ![Coûts de remplacement dans le Paramétrage](captures/couts-remplacement.png)
 
-### 6.3 Statistiques : filtrer et exporter
+### 6.3 Rapports et statistiques : filtrer et exporter
 
-Sur la page **Statistiques**, choisissez une **entité** (ses sous-entités sont comprises) et, si vous le souhaitez, une **période**. Les répartitions (modèles, entités, services,
+La destination **Rapports et statistiques** (espace Parc) réunit deux vues : **Rapports** (détentions à l'instant T) et **Statistiques** (chiffres du parc), basculées par le contrôle segmenté en haut de page ; l'adresse garde la vue ouverte (`?vue=rapports`), et l'ancienne adresse `/rapports` redirige vers la vue Rapports.
+
+Sur la vue **Statistiques**, choisissez une **entité** (ses sous-entités sont comprises) et, si vous le souhaitez, une **période**. Les répartitions (modèles, entités, services,
 âge moyen) décrivent toujours le parc **à ce jour** ; la période sert aux **mouvements** (matériels remis, restitués et achetés, mois par mois) et à la fenêtre des
 renouvellements. Les boutons **Exporter CSV, Excel ou PDF** reprennent ce qui est affiché. Un compte limité à certaines entités ne voit et n'exporte que son périmètre.
 Les chiffres clés sont en cartes ; chaque répartition est un tableau (libellé, nombre et une barre proportionnelle au plus grand nombre), lisible aussi sans la barre.
@@ -561,14 +562,14 @@ L'icône de la page de connexion est lisible **sans être connecté** : n'y mett
 | récupérer le matériel d'un partant | Sorties, Restituer et signer | RH, informatique |
 | constater du matériel non restitué (perte, vol, refus, injoignable) | Parcours de départ | informatique |
 | clôturer le départ d'un salarié sans matériel | Parcours de départ | RH, informatique |
-| savoir qui détient quoi aujourd'hui | Rapports | tous |
-| connaître les matériels à renouveler | vue À renouveler de Matériel, Statistiques, vue Prévisions de Matériel ou rappels e-mail | informatique |
-| chiffrer le budget de renouvellement | vue Prévisions de Matériel (coûts à renseigner dans Paramétrage, Coûts de remplacement) | tous (coûts : informatique) |
-| donner ou retirer un accès applicatif | Accès et revues, vue Accès applicatifs | RH, informatique |
+| savoir qui détient quoi aujourd'hui | Rapports et statistiques, vue Rapports | tous |
+| connaître les matériels à renouveler | vue À renouveler de Matériel, Rapports et statistiques (vue Statistiques), vue Prévisions de Matériel ou rappels e-mail | informatique |
+| chiffrer le budget de renouvellement | vue Prévisions de Matériel (coûts à renseigner dans Paramétrage, Coûts de remplacement) | tous (coûts : informatique) |
+| donner ou retirer un accès applicatif | Accès et revues, vue Accès applicatifs | RH, informatique |
 | repérer les accès à retirer | Accès et revues, vue Revue des accès, onglet Anomalies | tous |
 | ouvrir ou suivre un ticket de support (salarié) | Portail salarié : Mes tickets / Mon matériel | demandeur |
 | créer ou traiter un ticket IT (avec filtrage matériel / sécurité) | Tickets (Support) | informatique |
-| consulter les KPI des tickets (MTTA, MTTR, fiabilité, sécurité) | Statistiques, vue Tickets | informatique |
+| consulter les KPI des tickets (MTTA, MTTR, fiabilité, sécurité) | Rapports et statistiques, vue Statistiques puis vue Tickets | informatique |
 | donner accès au portail salarié (compte local, SSO ou AD/LDAP) | Utilisateurs (compte local) ou Paramétrage, Authentification | informatique |
 | configurer les natures, délais cibles ou jetons API tickets | Paramétrage, sections Tickets et Intégrations | informatique |
 | reprendre mon parc existant | Import (simulation puis import réel) | informatique |

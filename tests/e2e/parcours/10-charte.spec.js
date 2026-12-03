@@ -51,7 +51,7 @@ test("palette : ouverture par Ctrl K, combobox et listbox, flèches, Entrée et 
   await champ.fill("rapports");
   await expect(liste.getByRole("option", { name: /Rapports/ })).toBeVisible();
   await champ.press("Enter");
-  await expect(page).toHaveURL(/\/rapports$/);
+  await expect(page).toHaveURL(/\/statistiques$/);
   await expect(page.locator("dialog.palette")).toHaveCount(0);
 
   // Entree tapee aussitot apres la saisie, avant la reponse : elle vaut pour le terme tape, pas pour l'ancienne liste.
@@ -232,7 +232,7 @@ test("accueil Aujourd'hui : champ central « Que voulez-vous faire ? » en POST 
   await expect(liste.getByRole("option", { name: /Rapports/ })).toBeVisible();
   await expect(page.locator(".k-hero [role=status]")).toHaveText(/résultats?, flèches/);
   await champ.press("Enter");
-  await expect(page).toHaveURL(/\/rapports$/);
+  await expect(page).toHaveURL(/\/statistiques$/);
 });
 
 test("accueil Aujourd'hui : état « Tout est à jour » et phrase de résumé sans élément à traiter", async ({ page }) => {

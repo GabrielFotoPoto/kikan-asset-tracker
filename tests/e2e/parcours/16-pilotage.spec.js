@@ -104,6 +104,13 @@ test("Droits : les rôles rh et lecture n'ont aucune page d'administration ni la
       await vue.goto("/statistiques?tab=tickets");
       await expect(vue.getByRole("heading", { name: "Statistiques du parc", level: 1 })).toBeVisible();
       await expect(vue.getByRole("group", { name: "Statistiques affichées" })).toHaveCount(0);
+      // Lot B3 : les deux vues de la destination Rapports et statistiques restent accessibles a ces roles.
+      const vues = vue.getByRole("group", { name: "Vue des rapports et statistiques" });
+      await expect(vues.getByRole("button", { name: "Rapports" })).toBeVisible();
+      await expect(vues.getByRole("button", { name: "Statistiques" })).toBeVisible();
+      await vues.getByRole("button", { name: "Rapports" }).click();
+      await expect(vue).toHaveURL(/vue=rapports/);
+      await expect(vue.getByRole("heading", { name: "Rapports - détentions à l'instant T", level: 1 })).toBeVisible();
     } finally {
       await contexte.close();
     }
@@ -133,7 +140,7 @@ test("Parc : pages jumelles fusionnées en vues, /renouvellements et /previsions
   await expect(page).toHaveURL(/\/materiel\?vue=renouvellements$/);
   await expect(page.getByRole("heading", { name: "Renouvellements", level: 1 })).toBeVisible();
 });
-
+
 
 test("Stockage et sauvegarde : pages jumelles fusionnées, /sauvegarde redirige vers la vue Sauvegarde", async ({ page }) => {
   await page.goto("/sauvegarde");
@@ -149,10 +156,30 @@ test("Stockage et sauvegarde : pages jumelles fusionnées, /sauvegarde redirige 
   await expect(page.getByRole("heading", { name: /Stockage actif/, level: 2 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Dernière sauvegarde", level: 2 })).toHaveCount(0);
 });
-
+
+
+test("Rapports et statistiques : pages jumelles fusionnées, /rapports redirige vers la vue Rapports", async ({ page }) => {
+  await page.goto("/rapports");
+  await expect(page).toHaveURL(/\/statistiques\?vue=rapports$/);
+  await expect(page.getByRole("heading", { name: "Rapports - détentions à l'instant T", level: 1 })).toBeVisible();
+  const vues = page.getByRole("group", { name: "Vue des rapports et statistiques" });
+  await expect(vues.getByRole("button", { name: "Rapports" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Détentions", level: 2 })).toBeVisible();
+
+  await vues.getByRole("button", { name: "Statistiques" }).click();
+  await expect(page).toHaveURL(/\/statistiques$/);
+  await expect(vues.getByRole("button", { name: "Statistiques" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Statistiques du parc", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Détentions", level: 2 })).toHaveCount(0);
+
+  // La vue Tickets des statistiques (informatique) vit toujours dans l'adresse, a cote de la vue Rapports.
+  await page.goto("/statistiques?tab=tickets");
+  await expect(page.getByRole("heading", { name: "1. Activité et backlog", level: 2 })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Vue des rapports et statistiques" })).toBeVisible();
+});
 
 test("Pilotage et administration : aucun style en ligne, pas de défilement horizontal à 320 px", async ({ page }) => {
-  const chemins = ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/rapports", "/statistiques", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/stockage?vue=sauvegarde", "/journal"];
+  const chemins = ["/materiel", "/materiel?vue=renouvellements", "/materiel?vue=previsions", "/rapports", "/statistiques", "/statistiques?vue=rapports", "/statistiques?tab=tickets", "/rgpd", "/import", "/comptes", "/stockage", "/stockage?vue=sauvegarde", "/journal"];
   for (const chemin of chemins) {
     await page.goto(chemin);
     await expect(page.locator("h1")).toHaveCount(1);

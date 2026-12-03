@@ -103,10 +103,12 @@ def _pages_de_la_barre_laterale():
     """(chemin, libelle, section, reservee a l'informatique) pour chaque entree de SECTIONS dans nav.js."""
     source = NAV_JS.read_text(encoding="utf-8")
     sections = source[source.index("export const SECTIONS"):source.index("export const visible")]
-    bloc_re = re.compile(r'label: "([^"]+)",.*?items: \[(.*?)\]\s*\}', re.S)
+    # Decoupe par entete d'espace (`{ id: ..., label: ...`) : le corps d'un espace peut contenir des tableaux
+    # imbriques (vues: [...]), qu'un findall borne aux seuls crochets tronquerait a la premiere fermeture.
+    morceaux = re.split(r'\{ id: "[^"]+", label: "([^"]+)"', sections)
     item_re = re.compile(r'\{ to: "([^"]+)", label: "([^"]+)"([^}]*)\}')
     resultat = set()
-    for section, corps in bloc_re.findall(sections):
+    for section, corps in zip(morceaux[1::2], morceaux[2::2]):
         for to, label, reste in item_re.findall(corps):
             resultat.add((to, label, section, "roles: IT" in reste))
     return resultat
