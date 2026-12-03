@@ -27,13 +27,13 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
-from datetime import date
 
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
 from app import appsettings, purge, reminders, revue_periode
 from app.db import engine
+from app.docname import jour_local
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Application, AuditLog, Entite,
                         RevueAcces, RevueLigne, User, UserApplication)
 from app.revues_rgpd_actions_regles import DROITS
@@ -260,7 +260,7 @@ def verifier_signalement_allongement(ids, cookie_it, profil_it, periode):
         session.add(compte)
         session.commit()
         allongement = revue_periode.lire_allongement(appsettings.get(session, revue_periode.CLE_ALLONGEMENT))
-        ligne = reminders._allongement_recent(session, date.today())
+        ligne = reminders._allongement_recent(session, jour_local())
     verifier("allongement de la periode globale par /v1 : enregistre au nom de la personne qui a clique",
              allongement is not None and allongement["auteur"] == auteur and allongement["nouvelle"] == periode
              and allongement["ancienne"] < periode)
@@ -272,7 +272,7 @@ def verifier_signalement_allongement(ids, cookie_it, profil_it, periode):
     with Session(engine) as session:
         allongement = revue_periode.lire_allongement_application(
             appsettings.get(session, revue_periode.CLE_ALLONGEMENT_APPLICATION))
-        ligne = reminders._allongement_application_recent(session, date.today())
+        ligne = reminders._allongement_application_recent(session, jour_local())
     verifier("allongement de la periode d'une application par /v1 : enregistre et signale, auteur exclu",
              statut == 200 and allongement is not None and allongement["auteur"] == auteur
              and allongement["application_id"] == ids["application"] and allongement["nouvelle"] == 12

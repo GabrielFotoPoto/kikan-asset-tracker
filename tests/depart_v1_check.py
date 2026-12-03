@@ -45,6 +45,7 @@ from app.arrivees import INTROUVABLE  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.depart_regles import CLOTURE_HUMAINE, DEJA_SORTI, PAS_EN_DEPART, materiel_restant  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Account, AuditLog, EmployeeStatus, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -52,10 +53,10 @@ ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 SRC = "zzde"
-ARRIVEE = (date.today() - timedelta(days=60)).isoformat()
-SORTIE = (date.today() + timedelta(days=10)).isoformat()
-SORTIE_2 = (date.today() + timedelta(days=20)).isoformat()
-SORTIE_3 = (date.today() + timedelta(days=30)).isoformat()
+ARRIVEE = (jour_local() - timedelta(days=60)).isoformat()
+SORTIE = (jour_local() + timedelta(days=10)).isoformat()
+SORTIE_2 = (jour_local() + timedelta(days=20)).isoformat()
+SORTIE_3 = (jour_local() + timedelta(days=30)).isoformat()
 fails = 0
 
 

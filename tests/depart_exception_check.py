@@ -31,12 +31,13 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, "/app")
 from PIL import Image, ImageDraw  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Asset, AssetStatus, Assignment, AssignmentAsset, AuditLog, User  # noqa: E402
 from app.purge import purger  # noqa: E402
 from alembic import command  # noqa: E402
@@ -156,7 +157,7 @@ if not (RH_A and LEC_A and IT_GL):
     sys.exit("Connexion d'un compte de test impossible")
 
 # Creation de salaries de test
-sortie_future = (date.today() + timedelta(days=5)).isoformat()
+sortie_future = (jour_local() + timedelta(days=5)).isoformat()
 s, u1 = j("POST", "/users", {"matricule": "ZZEX-U1", "nom": "ZZEXU1", "prenom": "Alice", "entite_id": EA, "statut": "actif"})
 s, u2 = j("POST", "/users", {"matricule": "ZZEX-U2", "nom": "ZZEXU2", "prenom": "Bob", "entite_id": EB, "statut": "actif"})
 s, u_sans = j("POST", "/users", {"matricule": "ZZEX-US", "nom": "ZZEXUS", "prenom": "SansMat", "entite_id": EA, "statut": "actif"})
@@ -425,7 +426,7 @@ s, u_pg = j("POST", "/users", {"matricule": "ZZEX-UPG", "nom": "ZZEXUPG", "preno
 s, a_pg = j("POST", "/assets", {"type": "PC", "marque": "ZZEX", "numero_serie": "ZZEX-SN-PG", "entite_id": EA})
 j("POST", "/assignments", {"user_id": u_pg["id"], "asset_ids": [a_pg["id"]], "sans_charte": True})
 # Sortie passee pour que le salarie soit candidat a la purge
-date_old = (date.today() - timedelta(days=400)).isoformat()
+date_old = (jour_local() - timedelta(days=400)).isoformat()
 j("POST", f"/lifecycle/depart/{u_pg['id']}", {"date_sortie": date_old})
 j("POST", "/lifecycle/non-restitue", {"user_id": u_pg["id"], "asset_ids": [a_pg["id"]], "motif": "refus_de_restituer"}, token=IT_GL)
 
@@ -450,7 +451,7 @@ show(
 from datetime import datetime  # noqa: E402
 from app import mailer, reminders  # noqa: E402
 
-ech_10j = (date.today() + timedelta(days=10)).isoformat()
+ech_10j = (jour_local() + timedelta(days=10)).isoformat()
 s, a_rep_nr = j("POST", "/assets", {"type": "PC", "marque": "ZZEX", "numero_serie": "ZZEX-SN-REPNR", "entite_id": EA, "echeance_renouvellement": ech_10j})
 s, a_rep_st = j("POST", "/assets", {"type": "PC", "marque": "ZZEX", "numero_serie": "ZZEX-SN-REPST", "entite_id": EA, "echeance_renouvellement": ech_10j})
 s, u_rep = j("POST", "/users", {"matricule": "ZZEX-UREP", "nom": "ZZEXUREP", "prenom": "Rapport", "entite_id": EA, "statut": "actif"})

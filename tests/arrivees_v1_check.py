@@ -34,7 +34,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, "/app")
 
@@ -43,6 +43,7 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app.arrivees import ID_EXTERNE_PRIS, IDENTIFIANT_DE_COMPTE  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.integration import DEJA_UTILISE  # noqa: E402
 from app.models import Account, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
 
@@ -52,8 +53,8 @@ ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 SRC = "zzav"
 E_AIGU = chr(233)
-DEMAIN = (date.today() + timedelta(days=10)).isoformat()
-AUJOURDHUI = date.today().isoformat()
+DEMAIN = (jour_local() + timedelta(days=10)).isoformat()
+AUJOURDHUI = jour_local().isoformat()
 fails = 0
 
 

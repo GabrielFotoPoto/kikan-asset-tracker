@@ -54,6 +54,7 @@ from sqlmodel import Session, select  # noqa: E402
 from app import purge as purge_mod  # noqa: E402
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import (Account, ApiDelegation, Asset, AssetStatus, Assignment, AssignmentAsset, AuditLog, Besoin,  # noqa: E402
                         Confirmation, EmployeeStatus, ExternalLink, User)
 from app.remise_api import INTROUVABLE  # noqa: E402
@@ -65,8 +66,8 @@ ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
 SRC = "zzrm"
-ARRIVEE = (date.today() - timedelta(days=60)).isoformat()
-SORTIE = (date.today() + timedelta(days=10)).isoformat()
+ARRIVEE = (jour_local() - timedelta(days=60)).isoformat()
+SORTIE = (jour_local() + timedelta(days=10)).isoformat()
 NOMS = ("FICTIF", "ZZRM zzrm")
 fails = 0
 
@@ -698,7 +699,7 @@ for champ, valeur in (("type", "ZZRM ecran"), ("marque", "ZZRMX"), ("modele", "M
     changer(Asset, M["12"], **avant)
 BA4 = besoin("zzrm-b-a4", "zzrm-a4")
 for champ, valeur in (("type", "ZZRM Autre"), ("gamme", "ZZRM gamme"), ("quantite", 3),
-                      ("date_souhaitee", date.today() + timedelta(days=40)), ("commentaire", "ZZRM commentaire change")):
+                      ("date_souhaitee", jour_local() + timedelta(days=40)), ("commentaire", "ZZRM commentaire change")):
     CONF = simuler_remise("zzrm-r-bes-" + champ, [M["12"]], [BA4])
     avant = changer(Besoin, BA4, **{champ: valeur})
     show(f"besoin modifie avant le clic ({champ}) -> 409 situation_modifiee, rien ecrit, besoin ouvert",

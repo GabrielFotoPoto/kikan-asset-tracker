@@ -23,19 +23,21 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
 from app import filestore
 from app.db import engine
+from app.docname import jour_local
 from app.lectures_regles import DROITS_COMMUNS, DROITS_LECTURES
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetStatus, Assignment,
                         AssignmentAsset, Attachment, AuditLog, Entite, Ticket, TicketNature, User, utcnow)
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 MARQUEUR = "ZZ1D" + secrets.token_hex(4).upper()
+AUJOURDHUI = jour_local()
 PJ = b"Contenu fictif du lot 1d"
 SECRET_TEST = secrets.token_urlsafe(24)
 ABSENT = 2_147_483_647
@@ -85,11 +87,11 @@ def donnees(session, stockage):
     dehors = Entite(code=MARQUEUR + "B", nom=MARQUEUR + "B")
     inserer(session, dedans, dehors)
     interne = User(nom=MARQUEUR, prenom="Dedans", matricule=MARQUEUR + "MI", entite_id=dedans.id,
-                   service=MARQUEUR + " Service", date_arrivee=date.today())
+                   service=MARQUEUR + " Service", date_arrivee=AUJOURDHUI)
     externe = User(nom=MARQUEUR, prenom="Dehors", entite_id=dehors.id)
     actif = Asset(identifiant_interne=MARQUEUR + "A", type="Portable", entite_id=dedans.id,
-                  statut=AssetStatus.affecte, date_achat=date.today(), notes=MARQUEUR + " Note",
-                  echeance_renouvellement=date.today() + timedelta(days=5))
+                  statut=AssetStatus.affecte, date_achat=AUJOURDHUI, notes=MARQUEUR + " Note",
+                  echeance_renouvellement=AUJOURDHUI + timedelta(days=5))
     stock = Asset(identifiant_interne=MARQUEUR + "S", entite_id=dedans.id)
     hors = Asset(identifiant_interne=MARQUEUR + "B", entite_id=dehors.id, statut=AssetStatus.affecte)
     inserer(session, interne, externe, actif, stock, hors)
@@ -206,7 +208,7 @@ def verifier_routes(ids, profils):
         verifier(f"ventilation service absente ({role})", "par_service" not in corps)
     for role in ("informatique", "rh"):
         corps, _ = resultats[role, "fiche_materiel_lecture"]
-        verifier(f"dates du materiel visibles ({role})", corps["date_achat"] == date.today().isoformat()
+        verifier(f"dates du materiel visibles ({role})", corps["date_achat"] == AUJOURDHUI.isoformat()
                  and "notes" not in corps)
         stock, _ = resultats[role, "retours_stock_lecture"]
         verifier(f"dernier retour visible ({role})", len(stock) == 1 and bool(stock[0]["retour_le"]))

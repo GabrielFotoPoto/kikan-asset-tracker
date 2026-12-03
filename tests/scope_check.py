@@ -320,9 +320,12 @@ show("statistiques informatique : tout", r["actifs_total"] >= 3)
 
 print("== Compteurs accueil (GET /accueil/compteurs) ==")
 # Actifs en retard (A, A1, B, N) + un futur en A, et besoins a traiter (A, A1, B, N) + un besoin annule (non compte)
-from datetime import date, timedelta  # noqa: E402
-_hier = (date.today() - timedelta(days=1)).isoformat()
-_demain = (date.today() + timedelta(days=10)).isoformat()
+from datetime import timedelta  # noqa: E402
+if "/app" not in sys.path:
+    sys.path.insert(0, "/app")
+from app.docname import jour_local  # noqa: E402
+_hier = (jour_local() - timedelta(days=1)).isoformat()
+_demain = (jour_local() + timedelta(days=10)).isoformat()
 j("POST", "/parametres/categories-besoin", {"nom": "ZZSC PC"})
 for _k, _eid in (("A", EA), ("A1", EA1), ("B", EB), ("N", None)):
     j("POST", "/assets", {"type": "ZZSC type", "marque": "ZZSC", "modele": "MR-" + _k, "numero_serie": "ZZSC-SNR-" + _k,

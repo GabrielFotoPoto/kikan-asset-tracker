@@ -31,7 +31,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 sys.path.insert(0, "/app")
@@ -41,13 +41,14 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app import glpi  # noqa: E402
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 SRC = "zzvl"
-DEMAIN = (date.today() + timedelta(days=10)).isoformat()
+DEMAIN = (jour_local() + timedelta(days=10)).isoformat()
 SIMULTANES = 6
 fails = 0
 
