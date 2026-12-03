@@ -1,6 +1,6 @@
 # Methode de developpement et revue des PR
 
-Cette page complete [AGENTS.md](../AGENTS.md) : elle fixe les niveaux de risque, le format de brief court pour les agents, la repartition des roles et la premiere passe mecanique automatisee.
+Cette page complete [AGENTS.md](../AGENTS.md) (lu par tous les bots : voir son tableau *Quel bot lit quel fichier*) : elle fixe les niveaux de risque, le format de brief court pour les agents, la repartition des roles et la premiere passe mecanique automatisee.
 
 ## 1. Les trois niveaux de risque
 
@@ -27,6 +27,7 @@ Fini quand :
 
 - **Bots de developpement** : travaillent sur un clone frais dans leur espace de travail et une pile Docker jetable a nom unique (detruite par `down -v`). Ecrivent les tests avant/avec le code, verifient `tests/hygiene_check.py` et `scripts/revue_mecanique.py`, ouvrent une PR par sujet sans fusionner, suivent la CI jusqu'au vert et rendent compte factuellement (fait / non verifie).
 - **Relecteur de premiere passe** : la passe mecanique (`scripts/revue_mecanique.py` + CI) filtre les erreurs reproductibles. Pour une PR **T2**, un second avis independant (autre agent ou autre modele) relit la securite, l'ordre des verrous, les cas limites et le RGPD.
+- **Fusion sous controle du bot principal** : un bot de developpement peut fusionner sa PR au besoin, mais seulement apres un feu vert explicite du bot principal (Codync) pour cette PR, en squash, CI verte, sans `--admin` ni push sur `main`. Meme regle pour les tags et les publications (voir [AGENTS.md](../AGENTS.md), *Interdits*).
 - **Relecteur final** : arbitre les signalements, valide la coherence d'ensemble et les choix DPO/RGPD, puis fusionne en squash et gere les tags/releases.
 
 ## 4. Premiere passe mecanique (`scripts/revue_mecanique.py`)

@@ -34,9 +34,25 @@ Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les 
 - Fichiers `tests/*.py` et `backend/tests/*.py` en ASCII strict. Actions GitHub epinglees par SHA (40 hex) avec `persist-credentials: false`.
 
 ## Interdits
-- Ne jamais pousser sur `main`, fusionner, tagger ni publier sans demande explicite.
+- Ne jamais pousser sur `main` (jamais de push sur cette branche, jamais de `--force`).
+- Fusion, tag et publication sous controle du bot principal (Codync) : tout bot peut fusionner une PR au besoin, mais aucun bot ne fusionne, ne tague ni ne publie sans feu vert explicite du bot principal pour cette PR (le feu vert d'une PR ne vaut pas pour une autre). Fusion en squash (`gh pr merge N --squash`), CI verte, jamais `--admin`. Sans feu vert : ouvrir la PR, suivre la CI, rendre compte et s'arreter.
 - Ne jamais toucher aux piles Docker `kikan` ni `kiktest` en parallele (utiliser une pile jetable a nom unique, detruite par `docker compose down -v`), ni travailler dans une copie partagee hors de son espace de travail.
 - Ne jamais versionner de secret, `.env`, cle ou donnee reelle de salarie, ni desactiver un controle de securite pour faire passer un scan.
+
+## Quel bot lit quel fichier
+`AGENTS.md` est la source unique : ne jamais recopier ses regles dans un autre fichier de consignes.
+
+| Backend du bot | Outil | Fichier de consignes lu | Mise en place dans le depot |
+|---|---|---|---|
+| `claude` | Claude Code | `CLAUDE.md` (pas `AGENTS.md` seul des qu'un `CLAUDE.md` existe) | `CLAUDE.md` importe `@AGENTS.md` |
+| `antigravity` | Antigravity (Google) | `AGENTS.md` et `GEMINI.md` | rien (natif) |
+| `antigravity` | Gemini CLI (Google) | `GEMINI.md` par defaut | `.gemini/settings.json` : `context.fileName` = `AGENTS.md`, `GEMINI.md` |
+| `codex` | Codex CLI (OpenAI) | `AGENTS.md` | rien (natif) |
+| `qwen` | Qwen Code | `QWEN.md` et `AGENTS.md` (documentation en desaccord selon la version) | rien ; si un bot ne suit pas ces consignes, verifier sa version |
+| `vibe` | Mistral Vibe | `AGENTS.md` (dossier de confiance) | rien (natif) |
+| `opencode-v2` | opencode | `AGENTS.md` (repli sur `CLAUDE.md` si absent) | rien (natif) |
+
+Les reglages de `.claude/settings.json` ne s'appliquent qu'a Claude Code : pour tous les bots le filet commun reste la CI et `scripts/revue_mecanique.py`. Sous Claude Code, `permissions.deny` refuse l'ecriture de `.env`, `*.pem`, `*.key`, `backups/`, `docker compose down` sur les piles `kikan` et `kiktest`, et `git push --force`.
 
 ## Definition de fini
 - Tests qui echouent avant le changement et passent apres (fonctionnels, securite/droits, verrous si concurrence).
