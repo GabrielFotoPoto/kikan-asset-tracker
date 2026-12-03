@@ -41,7 +41,7 @@ def lire_accueil(
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
 ):
-    """Tableau de bord agrege (audit UX E9, lot 1) : comptages SQL et departs bornes a 50 lignes, minimises par role."""
+    """Page Aujourd'hui agregee (audit UX E9, lot 1) : comptages SQL et departs bornes a 50 lignes, minimises par role."""
     role = getattr(account.role, "value", account.role)
     return tableau_de_bord_accueil(session, scope, role)
 
@@ -54,7 +54,9 @@ def lire_compteurs(
 ):
     """Compteurs legers des badges du menu, filtres par portee et minimises par role.
 
-    `informatique` recoit `besoins` et `retard`, `lecture` recoit `besoins` seul, `rh` recoit `{}` sans requete SQL.
+    `informatique` recoit `besoins`, `retard`, `arrivees` et `departs` ;
+    `rh` recoit `arrivees` et `departs` (`besoins` et `retard` absents) ;
+    `lecture` recoit `besoins` seul (`retard`, `arrivees` et `departs` absents).
     """
     role = getattr(account.role, "value", account.role)
     return compteurs_accueil(session, scope, role)

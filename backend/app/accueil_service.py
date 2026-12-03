@@ -65,27 +65,61 @@ def compter_retard(session: Session, scope: Scope, aujourd_hui: date | None = No
     ).one())
 
 
-def compteurs_accueil(session: Session, scope: Scope, role: str, *, aujourd_hui: date | None = None) -> dict[str, int]:
-    """Compteurs des badges du menu, calcules par count SQL dans la portee effective du compte.
+def _compter_utilisateurs_par_statut(session: Session, scope: Scope) -> dict[str, int]:
+    """Agrege les salaries de la portee par statut en un seul GROUP BY SQL."""
+    lignes = session.exec(
+        scope.users(select(User.statut, func.count()).group_by(User.statut))
+    ).all()
+    return {getattr(statut, "value", statut): int(nb) for statut, nb in lignes}
+
+
+def compter_mouvements(session: Session, scope: Scope) -> tuple[int, int]:
+    """Nombre d'arrivees a preparer (`prevu`) et de departs a suivre (`en_depart`) en un seul GROUP BY SQL."""
+    lignes = session.exec(
+        scope.users(
+            select(User.statut, func.count())
+            .where(User.statut.in_((EmployeeStatus.prevu, EmployeeStatus.en_depart)))
+            .group_by(User.statut)
+        )
+    ).all()
+    par_statut = {getattr(statut, "value", statut): int(nb) for statut, nb in lignes}
+    return (
+        par_statut.get(EmployeeStatus.prevu.value, 0),
+        par_statut.get(EmployeeStatus.en_depart.value, 0),
+    )
+
+
+def compteurs_accueil(
+    session: Session,
+    scope: Scope,
+    role: str,
+    *,
+    aujourd_hui: date | None = None,
+    mouvements: tuple[int, int] | None = None,
+) -> dict[str, int]:
+    """Compteurs des badges du menu, calcules par count/group by SQL dans la portee effective du compte.
 
     - `besoins` : renvoye aux roles `informatique` et `lecture` (absent pour `rh`).
     - `retard` : renvoye uniquement au role `informatique` (absent pour `rh` et `lecture`,
       comme `GET /renouvellements`, pour eviter un COUNT inutile et minimiser les donnees).
+    - `arrivees` (`prevu`) et `departs` (`en_depart`) : renvoyes aux roles `informatique` et `rh`
+      (absents pour `lecture`, qui n'a ni action ni acces aux dates d'arrivee et de sortie).
     """
     resultat: dict[str, int] = {}
     if role != Role.rh.value:
         resultat["besoins"] = compter_besoins(session, scope)
     if role == Role.informatique.value:
         resultat["retard"] = compter_retard(session, scope, aujourd_hui)
+    if voit_service_et_dates(role):
+        arrivees, departs = mouvements if mouvements is not None else compter_mouvements(session, scope)
+        resultat["arrivees"] = arrivees
+        resultat["departs"] = departs
     return resultat
 
 
 def compter_utilisateurs(session: Session, scope: Scope) -> dict[str, int]:
     """Agrege les salaries de la portee (tous statuts pour `total`, et `en_depart`) par un seul GROUP BY SQL."""
-    lignes = session.exec(
-        scope.users(select(User.statut, func.count()).group_by(User.statut))
-    ).all()
-    par_statut = {getattr(statut, "value", statut): int(nb) for statut, nb in lignes}
+    par_statut = _compter_utilisateurs_par_statut(session, scope)
     return {
         "total": sum(par_statut.values()),
         "en_depart": par_statut.get(EmployeeStatus.en_depart.value, 0),
@@ -173,12 +207,20 @@ def tableau_de_bord_accueil(
     aujourd_hui: date | None = None,
     limite: int = LIMITE_DEPARTS_ACCUEIL,
 ) -> dict:
-    """Donnees agregees du tableau de bord (audit UX E9, lot 1) : chiffres cles, compteurs et departs bornes."""
+    """Donnees agregees de la page Aujourd'hui (audit UX E9, lot 1) : chiffres cles, compteurs et departs bornes."""
     jour = aujourd_hui or jour_local()
-    utilisateurs = compter_utilisateurs(session, scope)
+    par_statut = _compter_utilisateurs_par_statut(session, scope)
+    utilisateurs = {
+        "total": sum(par_statut.values()),
+        "en_depart": par_statut.get(EmployeeStatus.en_depart.value, 0),
+    }
+    mouvements = (
+        par_statut.get(EmployeeStatus.prevu.value, 0),
+        utilisateurs["en_depart"],
+    )
     actifs = compter_actifs(session, scope)
     compteurs = {
-        **compteurs_accueil(session, scope, role, aujourd_hui=jour),
+        **compteurs_accueil(session, scope, role, aujourd_hui=jour, mouvements=mouvements),
         "anomalies": compter_anomalies(session, scope, today=jour),
     }
     departs = lister_departs_accueil(

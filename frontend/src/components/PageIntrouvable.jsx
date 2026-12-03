@@ -29,7 +29,7 @@ export default function PageIntrouvable() {
       <p className="code">404</p>
       <h1>Page introuvable</h1>
       <p className="muted">Cette adresse n'existe pas ou n'est plus disponible.</p>
-      <Link to={portail ? "/mes-tickets" : "/"}>{portail ? "Retour à mes tickets" : "Retour au tableau de bord"}</Link>
+      <Link to={portail ? "/mes-tickets" : "/"}>{portail ? "Retour à mes tickets" : "Retour à Aujourd'hui"}</Link>
     </div>
   );
 }

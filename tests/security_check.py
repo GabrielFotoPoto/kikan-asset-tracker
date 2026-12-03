@@ -178,11 +178,11 @@ s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)
 show("lecture: POST /lifecycle/restituer -> 403", s == 403, f"HTTP {s}")
-# Compteurs accueil : informatique recoit besoins et retard ; lecture recoit besoins seul ; rh recoit un objet vide.
+# Compteurs accueil : informatique recoit besoins, retard, arrivees et departs ; lecture recoit besoins seul ; rh recoit arrivees et departs.
 for _label, _tok, _cles in (
-    ("informatique", adm, {"besoins", "retard"}),
+    ("informatique", adm, {"besoins", "retard", "arrivees", "departs"}),
     ("lecture", lect, {"besoins"}),
-    ("rh", rh, set()),
+    ("rh", rh, {"arrivees", "departs"}),
 ):
     _s_ac, _b_ac, _ = call("GET", "/accueil/compteurs", token=_tok)
     _j_ac = json.loads(_b_ac) if _s_ac == 200 else {}
@@ -191,9 +191,9 @@ for _label, _tok, _cles in (
          f"HTTP {_s_ac} {_j_ac}")
 # Tableau de bord agrege : cles compteurs et departs minimisees par role (absentes si non autorisees).
 for _label, _tok, _cles_c, _avec_sortis in (
-    ("informatique", adm, {"besoins", "retard", "anomalies"}, True),
+    ("informatique", adm, {"besoins", "retard", "arrivees", "departs", "anomalies"}, True),
     ("lecture", lect, {"besoins", "anomalies"}, False),
-    ("rh", rh, {"anomalies"}, True),
+    ("rh", rh, {"arrivees", "departs", "anomalies"}, True),
 ):
     _s_tb, _b_tb, _ = call("GET", "/accueil", token=_tok)
     _j_tb = json.loads(_b_tb) if _s_tb == 200 else {}

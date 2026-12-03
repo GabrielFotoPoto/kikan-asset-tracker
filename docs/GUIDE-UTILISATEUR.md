@@ -41,7 +41,15 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 
 ## 4. Se repérer
 
-Le menu de gauche liste les pages selon votre rôle, regroupées en sections que vous pouvez replier. En haut de chaque écran, la **barre d'outils** rappelle où vous êtes (fil d'Ariane) et porte le bouton **Rechercher ou aller à…** (palette de commande, voir 4.2). Pour un salarié (`demandeur`), l'interface se réduit au portail (*Mes tickets*, *Mon matériel*, *Mon compte*, *À propos*). Pour les autres rôles, l'écran d'accueil **Aujourd'hui** résume la situation :
+Le menu de gauche est organisé en **5 espaces** selon votre rôle :
+
+- **Aujourd'hui** : écran d'accueil opérationnel (anciennement *Tableau de bord*) ;
+- **Parc** : *Matériel*, *Renouvellements* (informatique, avec compteur de retard), *Prévisions*, *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports*, *Statistiques* ;
+- **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès applicatifs*, *Revue des accès* (compteur d'anomalies), *Arrivées et départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
+- **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
+- **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage*, *Sauvegarde*.
+
+Lorsque vous repliez un espace (*Parc*, *Personnes* ou *Administration*), une pastille sur son titre agrège les compteurs actifs de ses pages (en rouge si l'une d'elles porte une alerte). En haut de chaque écran, la **barre d'outils** rappelle où vous êtes (fil d'Ariane) et porte le bouton **Rechercher ou aller à…** (palette de commande, voir 4.2). Pour un salarié (`demandeur`), l'interface se réduit au portail (*Mes tickets*, *Mon matériel*, *Mon compte*, *À propos*). Pour les autres rôles, l'écran d'accueil **Aujourd'hui** résume la situation :
 
 ![Écran d'accueil Aujourd'hui](captures/interface-tableau-de-bord.png)
 

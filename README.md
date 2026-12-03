@@ -174,11 +174,11 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 ## Interface
 
-![Tableau de bord et navigation par sections](docs/captures/interface-tableau-de-bord.png)
+![Écran Aujourd'hui et navigation en 5 espaces](docs/captures/interface-tableau-de-bord.png)
 
-- **Navigation** : six sections repliables (Support en tête pour l'informatique, Parc, Personnes, Cycle de vie, Pilotage, Administration repliée par défaut), compteurs à côté des entrées qui demandent
-  une action (nouveaux tickets, besoins à traiter, anomalies d'accès, renouvellements en retard) et fil d'Ariane. Le repli est mémorisé par navigateur ; arriver sur une page d'une section
-  repliée l'ouvre. Chaque tuile du tableau de bord mène à la liste déjà filtrée.
+- **Navigation** : cinq espaces (Aujourd'hui, Parc, Personnes, Support en accès direct pour l'informatique, Administration repliée par défaut pour l'informatique), compteurs à côté des entrées qui demandent
+  une action (besoins à traiter, renouvellements en retard, arrivées prévues, départs en cours, anomalies d'accès, tickets ouverts), pastille agrégée sur les espaces repliés et fil d'Ariane. Le repli est mémorisé par navigateur ; arriver sur une page d'un espace
+  replié l'ouvre. Chaque tuile de l'écran Aujourd'hui mène à la liste déjà filtrée.
 - **Palette de commande (Ctrl K, Cmd K sur Mac)** : pages, actions, matériel, salariés et tickets (pour le rôle `informatique`). **Tout est filtré par le serveur** (`POST /palette`, route interne) :
   seules les pages et actions permises au rôle sont envoyées, la recherche **respecte le périmètre d'entités du compte** et ne renvoie ni notes ni e-mails ; le terme cherché voyage dans le corps
   de la requête, jamais dans l'adresse. Champ en *combobox*, liste en *listbox*, nombre de résultats annoncé aux lecteurs d'écran.

@@ -7,13 +7,36 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SECTIONS, routeVisible, titreDocument, titreEcran } from "./nav.js";
+import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, titreDocument, titreEcran } from "./nav.js";
 
 test("titre de l'onglet : page puis Kikan", () => {
-  assert.equal(titreDocument("/"), "Tableau de bord - Kikan");
+  assert.equal(titreDocument("/"), "Aujourd'hui - Kikan");
   assert.equal(titreDocument("/materiel"), "Matériel - Kikan");
+  assert.equal(titreDocument("/utilisateurs"), "Salariés - Kikan");
+  assert.equal(titreDocument("/sorties"), "Arrivées et départs - Kikan");
   assert.equal(titreDocument("/parametres"), "Paramétrage - Kikan");
   assert.equal(titreDocument("/journal"), "Journal d'audit - Kikan");
+});
+
+test("menu en 5 espaces : Aujourd'hui + Parc, Personnes, Support, Administration", () => {
+  assert.equal(ACCUEIL.label, "Aujourd'hui");
+  assert.deepEqual(SECTIONS.map((s) => s.label), ["Parc", "Personnes", "Support", "Administration"]);
+  assert.equal(SECTIONS.find((s) => s.id === "support").direct, true);
+  assert.equal(SECTIONS.find((s) => s.id === "admin").replie, true);
+});
+
+test("badgeSection : somme les compteurs positifs presents et propage l'alerte sans inventer de cles absentes", () => {
+  const parc = SECTIONS.find((s) => s.id === "parc").items;
+  const personnes = SECTIONS.find((s) => s.id === "personnes").items;
+  assert.equal(badgeSection(parc, {}), null);
+  assert.equal(badgeSection(parc, { besoins: 0, retard: 0 }), null);
+  assert.deepEqual(badgeSection(parc, { besoins: 4 }), { total: 4, alerte: false });
+  assert.deepEqual(badgeSection(parc, { besoins: 4, retard: 2 }), { total: 6, alerte: true });
+  // Role lecture : arrivees et departs absents, seule anomalies compte
+  assert.deepEqual(badgeSection(personnes, { anomalies: 3 }), { total: 3, alerte: true });
+  // Role rh : arrivees et departs presents sans alerte
+  assert.deepEqual(badgeSection(personnes, { arrivees: 2, departs: 1 }), { total: 3, alerte: false });
+  assert.deepEqual(badgeSection(personnes, { arrivees: 2, departs: 1, anomalies: 4 }), { total: 7, alerte: true });
 });
 
 test("pages hors menu et fiches", () => {
@@ -24,6 +47,11 @@ test("pages hors menu et fiches", () => {
   assert.equal(titreDocument("/compte"), "Mon compte - Kikan");
   assert.equal(titreDocument("/a-valider"), "À valider - Kikan");
   assert.equal(titreDocument("/confirmations/9"), "Confirmation - Kikan");
+  assert.deepEqual(fil("/signer/remise/3"), [
+    { label: "Parc" },
+    { label: "Remises", to: "/remises" },
+    { label: "Signature" },
+  ]);
 });
 
 test("portail salarie", () => {

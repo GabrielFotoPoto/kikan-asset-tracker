@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 from app.accueil_service import compteurs_accueil
 from app.db import engine
 from app.docname import jour_local
-from app.models import Account, AccountScope, Asset, AssetStatus, Besoin, Entite, Role, User
+from app.models import Account, AccountScope, Asset, AssetStatus, Besoin, EmployeeStatus, Entite, Role, User
 from app.scope import GLOBAL, expand_scope
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -98,6 +98,7 @@ def preparer_donnees():
         session.add_all([ent_a, ent_b])
         session.flush()
 
+        statuts_user = (EmployeeStatus.actif, EmployeeStatus.prevu, EmployeeStatus.en_depart, EmployeeStatus.sorti)
         users = []
         for i in range(VOL_SALARIES):
             eid = ent_a.id if i % 3 != 0 else ent_b.id
@@ -106,6 +107,7 @@ def preparer_donnees():
                 prenom="Test",
                 matricule=f"{MARQUEUR}{i:05d}",
                 entite_id=eid,
+                statut=statuts_user[i % len(statuts_user)],
             ))
         session.add_all(users)
         session.flush()
@@ -174,52 +176,62 @@ def main():
         cookie_lec = connexion(nom_lec, PW)
         cookie_rh = connexion(nom_rh, PW)
 
-        # 1. Comparaison HTTP avec l'ancien calcul (/stats + /renouvellements?horizon_mois=0) et volume de reponse
+        # 1. Comparaison HTTP avec l'ancien calcul (/stats + /renouvellements?horizon_mois=0 + /users) et volume de reponse
         t0 = time.monotonic()
         st_c_it, c_it, taille_c_it = appel("GET", "/accueil/compteurs", cookie=cookie_it)
         duree_c_it = time.monotonic() - t0
         st_s_it, s_it, taille_s_it = appel("GET", "/stats", cookie=cookie_it)
         st_r_it, r_it, taille_r_it = appel("GET", "/renouvellements?horizon_mois=0", cookie=cookie_it)
+        st_u_it, u_it, _ = appel("GET", "/users", cookie=cookie_it)
 
         verifier(
-            f"IT : parite exacte avec /stats et /renouvellements ({taille_c_it} o vs {taille_s_it + taille_r_it} o, {duree_c_it:.3f}s)",
-            st_c_it == 200 and st_s_it == 200 and st_r_it == 200
-            and set(c_it.keys()) == {"besoins", "retard"}
+            f"IT : parite exacte avec /stats, /renouvellements et /users ({taille_c_it} o vs {taille_s_it + taille_r_it} o, {duree_c_it:.3f}s)",
+            st_c_it == 200 and st_s_it == 200 and st_r_it == 200 and st_u_it == 200
+            and set(c_it.keys()) == {"besoins", "retard", "arrivees", "departs"}
             and c_it["besoins"] == s_it["besoins_a_traiter"]
             and c_it["retard"] == r_it["totaux"]["en_retard"]
+            and c_it["arrivees"] == sum(1 for u in u_it if u["statut"] == "prevu")
+            and c_it["departs"] == sum(1 for u in u_it if u["statut"] == "en_depart")
             and taille_c_it < 200
             and taille_s_it + taille_r_it > 50_000,
             f"compteurs={c_it} stats={s_it.get('besoins_a_traiter')} renouv={r_it.get('totaux', {}).get('en_retard')}",
         )
 
-        # 2. Role lecture cloisonne : parite avec /stats dans sa portee, cle retard absente, aucun leakage d'entite B
+        # 2. Role lecture cloisonne : parite avec /stats dans sa portee, cles retard/arrivees/departs absentes
         st_c_lec, c_lec, taille_c_lec = appel("GET", "/accueil/compteurs", cookie=cookie_lec)
         st_s_lec, s_lec, _ = appel("GET", "/stats", cookie=cookie_lec)
 
         verifier(
-            "lecture cloisonne entite A : parite stricte avec /stats sur entite A uniquement, retard absent",
+            "lecture cloisonne entite A : parite stricte avec /stats sur entite A uniquement, retard/arrivees/departs absents",
             st_c_lec == 200 and st_s_lec == 200
             and set(c_lec.keys()) == {"besoins"}
             and "retard" not in c_lec
+            and "arrivees" not in c_lec
+            and "departs" not in c_lec
             and c_lec["besoins"] == s_lec["besoins_a_traiter"]
             and c_lec["besoins"] < c_it["besoins"]
             and taille_c_lec < 200,
             f"lec={c_lec} it={c_it} stats_lec={s_lec.get('besoins_a_traiter')}",
         )
 
-        # 3. Role rh cloisonne : besoins et retard absents (objet vide)
+        # 3. Role rh cloisonne : besoins et retard absents, arrivees et departs bornes a entite A
         st_c_rh, c_rh, taille_c_rh = appel("GET", "/accueil/compteurs", cookie=cookie_rh)
+        st_u_rh, u_rh, _ = appel("GET", "/users", cookie=cookie_rh)
         verifier(
-            "rh cloisonne entite A : cles besoins et retard absentes (objet vide)",
-            st_c_rh == 200
-            and c_rh == {}
+            "rh cloisonne entite A : arrivees/departs bornes a A, besoins et retard absents",
+            st_c_rh == 200 and st_u_rh == 200
+            and set(c_rh.keys()) == {"arrivees", "departs"}
             and "besoins" not in c_rh
             and "retard" not in c_rh
+            and c_rh["arrivees"] == sum(1 for u in u_rh if u["statut"] == "prevu")
+            and c_rh["departs"] == sum(1 for u in u_rh if u["statut"] == "en_depart")
+            and 0 < c_rh["arrivees"] < c_it["arrivees"]
+            and 0 < c_rh["departs"] < c_it["departs"]
             and taille_c_rh < 200,
-            f"rh={c_rh}",
+            f"rh={c_rh} it={c_it}",
         )
 
-        # 4. Controle SQL PostgreSQL : uniquement des COUNT(*), jamais de chargement de lignes, 0 requete pour rh
+        # 4. Controle SQL PostgreSQL : uniquement des COUNT(*), jamais de chargement de lignes
         with Session(engine) as session:
             scope_a = expand_scope(session, {ids["ent_a"]})
             with capturer_sql() as sql_it:
@@ -230,9 +242,9 @@ def main():
                 res_sql_rh = compteurs_accueil(session, scope_a, Role.rh.value)
 
         verifier(
-            f"PostgreSQL IT : 2 requetes COUNT(*) uniquement ({len(sql_it)} requetes)",
+            f"PostgreSQL IT : 3 requetes COUNT(*) uniquement ({len(sql_it)} requetes)",
             res_sql_it == c_it
-            and len(sql_it) == 2
+            and len(sql_it) == 3
             and all("count(" in q.lower() for q in sql_it)
             and not any(q.upper().startswith("SELECT ASSETS.ID") or q.upper().startswith("SELECT BESOINS.ID") for q in sql_it),
             str(sql_it),
@@ -245,9 +257,10 @@ def main():
             str(sql_lec),
         )
         verifier(
-            f"PostgreSQL RH : 0 requete SQL ({len(sql_rh)} requete)",
+            f"PostgreSQL RH : 1 requete COUNT(*) uniquement ({len(sql_rh)} requete)",
             res_sql_rh == c_rh
-            and len(sql_rh) == 0,
+            and len(sql_rh) == 1
+            and "count(" in sql_rh[0].lower(),
             str(sql_rh),
         )
     finally:

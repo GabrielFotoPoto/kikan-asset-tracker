@@ -133,13 +133,13 @@ test("formaterQuand : accepte une date ISO sans fuseau ou vide", () => {
 
 test("fil d'Ariane : /depart/:id et /arrivee/:id sont reconnus", () => {
   assert.deepEqual(fil("/depart/42"), [
-    { label: "Cycle de vie" },
-    { label: "Sorties", to: "/sorties" },
+    { label: "Personnes" },
+    { label: "Arrivées et départs", to: "/sorties" },
     { label: "Parcours de départ" },
   ]);
   assert.deepEqual(fil("/arrivee/42"), [
     { label: "Personnes" },
-    { label: "Utilisateurs", to: "/utilisateurs" },
+    { label: "Salariés", to: "/utilisateurs" },
     { label: "Parcours d'arrivée" },
   ]);
 });

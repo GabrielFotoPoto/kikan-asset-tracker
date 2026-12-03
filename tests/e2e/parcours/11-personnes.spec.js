@@ -47,7 +47,7 @@ async function chercher(page, texte) {
 
 test("Utilisateurs : titre d'onglet, un seul h1 et un seul bouton principal", async ({ page }) => {
   await page.goto("/utilisateurs");
-  await expect(page).toHaveTitle("Utilisateurs - Kikan");
+  await expect(page).toHaveTitle("Salariés - Kikan");
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.locator("h1")).toHaveText("Utilisateurs");
   await expect(page.locator("#contenu .k-btn-principal")).toHaveCount(1);

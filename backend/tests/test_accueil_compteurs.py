@@ -28,10 +28,10 @@ from fastapi import HTTPException
 from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.accueil_service import compter_besoins, compter_retard, compteurs_accueil
+from app.accueil_service import compter_besoins, compter_mouvements, compter_retard, compteurs_accueil
 from app.auth import require_roles_or_404
 from app.docname import jour_local
-from app.models import Account, Asset, AssetStatus, Besoin, Entite, Role, User
+from app.models import Account, Asset, AssetStatus, Besoin, EmployeeStatus, Entite, Role, User
 from app.routers import accueil as accueil_router, renouvellements as renouvellements_router, stats as stats_router
 from app.scope import GLOBAL, Scope, expand_scope
 
@@ -64,11 +64,14 @@ def _peupler(session: Session, aujourd_hui: date) -> dict[str, int]:
     session.add_all([ea, ea1, eb])
     session.flush()
 
-    ua = User(nom="Dupont", prenom="Alice", matricule="M-A", entite_id=ea.id)
-    ua1 = User(nom="Martin", prenom="Bruno", matricule="M-A1", entite_id=ea1.id)
-    ub = User(nom="Durand", prenom="Claire", matricule="M-B", entite_id=eb.id)
-    un = User(nom="SansEntite", prenom="Denis", matricule="M-N", entite_id=None)
-    session.add_all([ua, ua1, ub, un])
+    ua = User(nom="Dupont", prenom="Alice", matricule="M-A", entite_id=ea.id, statut=EmployeeStatus.actif)
+    ua_prev = User(nom="PrevuA", prenom="Anne", matricule="M-A-P", entite_id=ea.id, statut=EmployeeStatus.prevu)
+    ua1 = User(nom="Martin", prenom="Bruno", matricule="M-A1", entite_id=ea1.id, statut=EmployeeStatus.en_depart)
+    ub = User(nom="Durand", prenom="Claire", matricule="M-B", entite_id=eb.id, statut=EmployeeStatus.prevu)
+    ub_dep = User(nom="DepartB", prenom="Benoit", matricule="M-B-D", entite_id=eb.id, statut=EmployeeStatus.en_depart)
+    ub_sorti = User(nom="SortiB", prenom="Bastien", matricule="M-B-S", entite_id=eb.id, statut=EmployeeStatus.sorti)
+    un = User(nom="SansEntite", prenom="Denis", matricule="M-N", entite_id=None, statut=EmployeeStatus.en_depart)
+    session.add_all([ua, ua_prev, ua1, ub, ub_dep, ub_sorti, un])
     session.flush()
 
     # Besoins : seuls demande et en_preparation comptent (pas satisfait ni annule).
@@ -115,10 +118,11 @@ def test_parite_avec_stats_et_renouvellements_par_portee(engine_memoire):
             "vide": Scope(False),
         }
         attendus = {
-            "global": (5, 5),      # besoins: A(1) + A1(1) + B(2) + N(1) ; retard: A(1) + A1(1) + B(2) + N(1)
-            "entite_a": (2, 2),    # A + sous-entite A1 seulement
-            "entite_b": (2, 2),    # B seulement
-            "vide": (0, 0),
+            # (besoins, retard, arrivees, departs)
+            "global": (5, 5, 2, 3),    # A+A1+B+N
+            "entite_a": (2, 2, 1, 1),  # A + sous-entite A1 seulement
+            "entite_b": (2, 2, 1, 1),  # B seulement
+            "vide": (0, 0, 0, 0),
         }
         for nom, scope in portees.items():
             ancien_besoins = stats_router.calculer(session, scope)["besoins_a_traiter"]
@@ -127,7 +131,8 @@ def test_parite_avec_stats_et_renouvellements_par_portee(engine_memoire):
             )["totaux"]["en_retard"]
             nb_besoins = compter_besoins(session, scope)
             nb_retard = compter_retard(session, scope, aujourd_hui)
-            assert (nb_besoins, nb_retard) == attendus[nom], nom
+            nb_arrivees, nb_departs = compter_mouvements(session, scope)
+            assert (nb_besoins, nb_retard, nb_arrivees, nb_departs) == attendus[nom], nom
             assert nb_besoins == ancien_besoins, nom
             assert nb_retard == ancien_retard, nom
 
@@ -140,23 +145,26 @@ def test_roles_payload_et_sql_count_uniquement(engine_memoire):
 
         with capturer_sql(engine_memoire) as sql_it:
             res_it = compteurs_accueil(session, GLOBAL, Role.informatique.value, aujourd_hui=aujourd_hui)
-        assert res_it == {"besoins": 5, "retard": 5}
-        assert len(sql_it) == 2
+        assert res_it == {"besoins": 5, "retard": 5, "arrivees": 2, "departs": 3}
+        assert len(sql_it) == 3
         assert all("count(" in q.lower() for q in sql_it)
 
         with capturer_sql(engine_memoire) as sql_lec:
             res_lec = compteurs_accueil(session, scope_a, Role.lecture.value, aujourd_hui=aujourd_hui)
         assert res_lec == {"besoins": 2}
         assert "retard" not in res_lec
+        assert "arrivees" not in res_lec
+        assert "departs" not in res_lec
         assert len(sql_lec) == 1
         assert "count(" in sql_lec[0].lower()
 
         with capturer_sql(engine_memoire) as sql_rh:
             res_rh = compteurs_accueil(session, scope_a, Role.rh.value, aujourd_hui=aujourd_hui)
-        assert res_rh == {}
+        assert res_rh == {"arrivees": 1, "departs": 1}
         assert "besoins" not in res_rh
         assert "retard" not in res_rh
-        assert len(sql_rh) == 0
+        assert len(sql_rh) == 1
+        assert "count(" in sql_rh[0].lower()
 
 
 def test_garde_role_refuse_autre_role_en_404():
