@@ -100,10 +100,6 @@ export const ICONES_MENU = {
     ["path", { d: "M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" }],
     ["path", { d: "M14 3v5h5M8 12h8M8 16h6" }],
   ],
-  "/rapports": [
-    ["rect", { x: "5", y: "4", width: "14", height: "17", rx: "2" }],
-    ["path", { d: "M9 4V2.5h6V4M8 10h8M8 14h8M8 18h5" }],
-  ],
   "/statistiques": [
     ["path", { d: "M4 20V10m6 10V4m6 16v-7m4 7H2" }],
   ],

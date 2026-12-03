@@ -93,6 +93,24 @@ test("pages jumelles fusionnees en vues (lot B5) : /sauvegarde ouvre la destinat
   assert.equal(admin.filter((i) => i.to === "/stockage" || (i.vues || []).includes("/sauvegarde")).length, 1);
 });
 
+test("pages jumelles fusionnees en vues (lot B3) : /rapports ouvre la destination Rapports et statistiques", () => {
+  const trouve = sectionDe("/rapports");
+  assert.equal(trouve.section.label, "Parc");
+  assert.equal(trouve.item.label, "Rapports et statistiques");
+  assert.equal(trouve.item.to, "/statistiques");
+  // Fil d'Ariane et titre de la destination, pour l'ancienne adresse comme pour la nouvelle.
+  assert.deepEqual(fil("/statistiques"), [{ label: "Parc" }, { label: "Rapports et statistiques" }]);
+  assert.deepEqual(fil("/rapports"), [{ label: "Parc" }, { label: "Rapports et statistiques" }]);
+  assert.equal(titreDocument("/statistiques"), "Rapports et statistiques - Kikan");
+  // Une seule destination dans le menu Parc, et les droits des deux pages restent ceux d'aujourd'hui.
+  const parc = SECTIONS.find((s) => s.id === "parc").items;
+  assert.equal(parc.filter((i) => i.to === "/statistiques" || (i.vues || []).includes("/rapports")).length, 1);
+  for (const role of ["informatique", "rh", "lecture"]) {
+    assert.equal(routeVisible("/rapports", role), true, role);
+    assert.equal(routeVisible("/statistiques", role), true, role);
+  }
+});
+
 test("routes réservées à l'informatique, y compris les fiches hors menu", () => {
   for (const chemin of ["/tickets", "/tickets/:id", "/renouveler", "/renouvellements", "/rgpd", "/import", "/parametres", "/comptes", "/stockage", "/sauvegarde", "/journal"]) {
     assert.equal(routeVisible(chemin, "informatique"), true, chemin);

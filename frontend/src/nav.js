@@ -30,7 +30,8 @@ export const A_VALIDER = { to: "/a-valider", label: "À valider" };
 
 // 5 espaces (refonte Nuit, lot B1) : Aujourd'hui (ACCUEIL) + Parc, Personnes, Support (direct), Administration.
 // Aucune page supprimee ni URL perdue : les pages jumelles fusionnent en vues d'une meme destination (lots B2 a B5 ;
-// lot B5 : Stockage et Sauvegarde). `vues` liste les chemins jumeaux qui ouvrent la meme destination (rediriges vers la vue).
+// lot B5 : Stockage et Sauvegarde ; lot B3 : Rapports et Statistiques). `vues` liste les chemins jumeaux qui ouvrent
+// la meme destination (rediriges vers la vue).
 export const SECTIONS = [
   { id: "parc", label: "Parc", items: [
     { to: "/materiel", label: "Matériel" },
@@ -38,8 +39,7 @@ export const SECTIONS = [
     { to: "/previsions", label: "Prévisions" },
     { to: "/besoins", label: "Besoins", badge: "besoins" },
     { to: "/remises", label: "Remises" },
-    { to: "/rapports", label: "Rapports" },
-    { to: "/statistiques", label: "Statistiques" },
+    { to: "/statistiques", label: "Rapports et statistiques", vues: ["/rapports"] },
   ] },
   { id: "personnes", label: "Personnes", items: [
     { to: "/utilisateurs", label: "Salariés", badge: "arrivees" },
