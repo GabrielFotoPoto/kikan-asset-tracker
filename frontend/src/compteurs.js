@@ -30,7 +30,7 @@ export function fautRecharger(dernier, maintenant, delai = DELAI_MIN_MS, forcer 
 }
 
 // Fusionne la reponse de GET /accueil/compteurs dans l'etat courant sans inventer les cles omises par le serveur
-// (par exemple `besoins`, absent pour le role rh).
+// (`besoins` absent pour le role rh ; `retard` absent pour rh et lecture).
 export function appliquerCompteursAccueil(courant, reponse) {
   if (!reponse || typeof reponse !== "object") return courant;
   const suivant = { ...courant };

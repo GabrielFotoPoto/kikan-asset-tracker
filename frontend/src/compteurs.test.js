@@ -58,10 +58,17 @@ test("appliquerCompteursAccueil : met a jour besoins et retard en gardant les au
   assert.deepEqual(res, { anomalies: 3, tickets: 2, besoins: 5, retard: 1 });
 });
 
-test("appliquerCompteursAccueil : role rh sans cle besoins laisse besoins absent", () => {
-  const res = appliquerCompteursAccueil({ anomalies: 1 }, { retard: 4 });
-  assert.deepEqual(res, { anomalies: 1, retard: 4 });
+test("appliquerCompteursAccueil : role lecture sans cle retard laisse retard absent", () => {
+  const res = appliquerCompteursAccueil({ anomalies: 1 }, { besoins: 4 });
+  assert.deepEqual(res, { anomalies: 1, besoins: 4 });
+  assert.equal("retard" in res, false);
+});
+
+test("appliquerCompteursAccueil : role rh avec reponse vide laisse besoins et retard absents", () => {
+  const res = appliquerCompteursAccueil({ anomalies: 1 }, {});
+  assert.deepEqual(res, { anomalies: 1 });
   assert.equal("besoins" in res, false);
+  assert.equal("retard" in res, false);
 });
 
 test("appliquerCompteursAccueil : conserve les valeurs nulles (0) et ignore une reponse invalide", () => {

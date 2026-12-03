@@ -29,6 +29,7 @@ from ..db import get_session
 from ..models import Account
 from ..scope import Scope, scope_dep
 
+# Roles admis sur /accueil/compteurs (minimisation par cle : informatique -> besoins+retard, lecture -> besoins, rh -> {}).
 ROLES_ACCUEIL = ("informatique", "rh", "lecture")
 
 router = APIRouter(prefix="/accueil", tags=["accueil"])
@@ -40,6 +41,9 @@ def lire_compteurs(
     session: Session = Depends(get_session),
     scope: Scope = Depends(scope_dep),
 ):
-    """Compteurs legers des badges du menu (besoins a traiter, renouvellements en retard), filtres par portee."""
+    """Compteurs legers des badges du menu, filtres par portee et minimises par role.
+
+    `informatique` recoit `besoins` et `retard`, `lecture` recoit `besoins` seul, `rh` recoit `{}` sans requete SQL.
+    """
     role = getattr(account.role, "value", account.role)
     return compteurs_accueil(session, scope, role)

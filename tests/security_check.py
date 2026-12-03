@@ -177,11 +177,11 @@ s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)
 show("lecture: POST /lifecycle/restituer -> 403", s == 403, f"HTTP {s}")
-# Compteurs accueil : informatique et lecture recoivent besoins et retard ; rh ne recoit pas besoins.
+# Compteurs accueil : informatique recoit besoins et retard ; lecture recoit besoins seul ; rh recoit un objet vide.
 for _label, _tok, _cles in (
     ("informatique", adm, {"besoins", "retard"}),
-    ("lecture", lect, {"besoins", "retard"}),
-    ("rh", rh, {"retard"}),
+    ("lecture", lect, {"besoins"}),
+    ("rh", rh, set()),
 ):
     _s_ac, _b_ac, _ = call("GET", "/accueil/compteurs", token=_tok)
     _j_ac = json.loads(_b_ac) if _s_ac == 200 else {}

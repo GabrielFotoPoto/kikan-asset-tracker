@@ -32,7 +32,6 @@ from sqlmodel import Session, select
 from app.accueil_service import compteurs_accueil
 from app.db import engine
 from app.models import Account, AccountScope, Asset, AssetStatus, Besoin, Entite, Role, User
-from app.routers import renouvellements as renouvellements_router
 from app.scope import GLOBAL, expand_scope
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -192,44 +191,40 @@ def main():
             f"compteurs={c_it} stats={s_it.get('besoins_a_traiter')} renouv={r_it.get('totaux', {}).get('en_retard')}",
         )
 
-        # 2. Role lecture cloisonne : parite avec /stats dans sa portee, aucun leakage d'entite B
+        # 2. Role lecture cloisonne : parite avec /stats dans sa portee, cle retard absente, aucun leakage d'entite B
         st_c_lec, c_lec, taille_c_lec = appel("GET", "/accueil/compteurs", cookie=cookie_lec)
         st_s_lec, s_lec, _ = appel("GET", "/stats", cookie=cookie_lec)
-        with Session(engine) as session:
-            scope_a = expand_scope(session, {ids["ent_a"]})
-            ref_retard_a = renouvellements_router.lire_renouvellements(
-                session, scope_a, horizon_mois=0, entite_id=None, avec_historique=False
-            )["totaux"]["en_retard"]
 
         verifier(
-            "lecture cloisonne entite A : parite stricte avec /stats et retard sur entite A uniquement",
+            "lecture cloisonne entite A : parite stricte avec /stats sur entite A uniquement, retard absent",
             st_c_lec == 200 and st_s_lec == 200
-            and set(c_lec.keys()) == {"besoins", "retard"}
+            and set(c_lec.keys()) == {"besoins"}
+            and "retard" not in c_lec
             and c_lec["besoins"] == s_lec["besoins_a_traiter"]
-            and c_lec["retard"] == ref_retard_a
             and c_lec["besoins"] < c_it["besoins"]
-            and c_lec["retard"] < c_it["retard"]
             and taille_c_lec < 200,
-            f"lec={c_lec} it={c_it} ref_retard_a={ref_retard_a}",
+            f"lec={c_lec} it={c_it} stats_lec={s_lec.get('besoins_a_traiter')}",
         )
 
-        # 3. Role rh cloisonne : besoins absent, retard strictement sur entite A
+        # 3. Role rh cloisonne : besoins et retard absents (objet vide)
         st_c_rh, c_rh, taille_c_rh = appel("GET", "/accueil/compteurs", cookie=cookie_rh)
         verifier(
-            "rh cloisonne entite A : cle besoins absente et retard identique a la portee A",
+            "rh cloisonne entite A : cles besoins et retard absentes (objet vide)",
             st_c_rh == 200
+            and c_rh == {}
             and "besoins" not in c_rh
-            and set(c_rh.keys()) == {"retard"}
-            and c_rh["retard"] == ref_retard_a
+            and "retard" not in c_rh
             and taille_c_rh < 200,
             f"rh={c_rh}",
         )
 
-        # 4. Controle SQL PostgreSQL : uniquement des COUNT(*), jamais de chargement de lignes
+        # 4. Controle SQL PostgreSQL : uniquement des COUNT(*), jamais de chargement de lignes, 0 requete pour rh
         with Session(engine) as session:
             scope_a = expand_scope(session, {ids["ent_a"]})
             with capturer_sql() as sql_it:
                 res_sql_it = compteurs_accueil(session, GLOBAL, Role.informatique.value)
+            with capturer_sql() as sql_lec:
+                res_sql_lec = compteurs_accueil(session, scope_a, Role.lecture.value)
             with capturer_sql() as sql_rh:
                 res_sql_rh = compteurs_accueil(session, scope_a, Role.rh.value)
 
@@ -242,10 +237,16 @@ def main():
             str(sql_it),
         )
         verifier(
-            f"PostgreSQL RH : 1 requete COUNT(*) uniquement ({len(sql_rh)} requete)",
+            f"PostgreSQL lecture : 1 requete COUNT(*) uniquement ({len(sql_lec)} requete)",
+            res_sql_lec == c_lec
+            and len(sql_lec) == 1
+            and "count(" in sql_lec[0].lower(),
+            str(sql_lec),
+        )
+        verifier(
+            f"PostgreSQL RH : 0 requete SQL ({len(sql_rh)} requete)",
             res_sql_rh == c_rh
-            and len(sql_rh) == 1
-            and "count(" in sql_rh[0].lower(),
+            and len(sql_rh) == 0,
             str(sql_rh),
         )
     finally:

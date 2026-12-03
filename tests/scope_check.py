@@ -327,20 +327,20 @@ if _s_ba == 201 and isinstance(_ba, dict) and "id" in _ba:
 
 s_la, c_la = j("GET", "/accueil/compteurs", token=LA)
 _, st_la = j("GET", "/stats", token=LA)
-show("compteurs lecture A : besoins et retard bornes a A + A1 (pas B ni N)",
-     s_la == 200 and c_la == {"besoins": 2, "retard": 2} and c_la["besoins"] == st_la["besoins_a_traiter"], c_la)
+show("compteurs lecture A : besoins borne a A + A1 (pas B ni N), retard absent",
+     s_la == 200 and c_la == {"besoins": 2} and "retard" not in c_la and c_la["besoins"] == st_la["besoins_a_traiter"], c_la)
 s_ra, c_ra = j("GET", "/accueil/compteurs", token=RA)
-show("compteurs RH A : besoins absent, retard borne a A + A1",
-     s_ra == 200 and "besoins" not in c_ra and c_ra == {"retard": 2}, c_ra)
+show("compteurs RH A : besoins et retard absents",
+     s_ra == 200 and c_ra == {} and "besoins" not in c_ra and "retard" not in c_ra, c_ra)
 s_rb, c_rb = j("GET", "/accueil/compteurs", token=RB)
-show("compteurs RH B : besoins absent, retard borne a B uniquement",
-     s_rb == 200 and "besoins" not in c_rb and c_rb == {"retard": 1}, c_rb)
+show("compteurs RH B : besoins et retard absents",
+     s_rb == 200 and c_rb == {} and "besoins" not in c_rb and "retard" not in c_rb, c_rb)
 s_r0, c_r0 = j("GET", "/accueil/compteurs", token=R0)
-show("compteurs RH sans portee : besoins absent, retard a zero",
-     s_r0 == 200 and "besoins" not in c_r0 and c_r0 == {"retard": 0}, c_r0)
+show("compteurs RH sans portee : besoins et retard absents",
+     s_r0 == 200 and c_r0 == {} and "besoins" not in c_r0 and "retard" not in c_r0, c_r0)
 s_rg, c_rg = j("GET", "/accueil/compteurs", token=RG)
-show("compteurs RH global : besoins absent, retard global (>= 4)",
-     s_rg == 200 and "besoins" not in c_rg and c_rg.get("retard", 0) >= 4, c_rg)
+show("compteurs RH global : besoins et retard absents",
+     s_rg == 200 and c_rg == {} and "besoins" not in c_rg and "retard" not in c_rg, c_rg)
 s_it, c_it = j("GET", "/accueil/compteurs", token=IT)
 _, st_it = j("GET", "/stats", token=IT)
 _, rn_it = j("GET", "/renouvellements?horizon_mois=0", token=IT)

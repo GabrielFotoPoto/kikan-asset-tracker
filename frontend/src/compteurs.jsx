@@ -37,9 +37,11 @@ export function CompteursProvider({ role, children }) {
     if (!fautRecharger(dernier.current, maintenant, DELAI_MIN_MS, forcer)) return;
     dernier.current = maintenant;
     const mettre = (cle) => (valeur) => { if (vivant.current) setValeurs((o) => ({ ...o, [cle]: valeur })); };
-    api.get("/accueil/compteurs")
-      .then((c) => { if (vivant.current) setValeurs((o) => appliquerCompteursAccueil(o, c)); })
-      .catch(() => {});
+    if (role !== "rh") {
+      api.get("/accueil/compteurs")
+        .then((c) => { if (vivant.current) setValeurs((o) => appliquerCompteursAccueil(o, c)); })
+        .catch(() => {});
+    }
     api.get("/revues/anomalies").then((r) => mettre("anomalies")(r.count || 0)).catch(() => {});
     api.get("/confirmations/compteur").then(mettre("confirmations")).catch(() => {});
     if (role === "informatique") {

@@ -145,16 +145,17 @@ def test_roles_payload_et_sql_count_uniquement(engine_memoire):
 
         with capturer_sql(engine_memoire) as sql_lec:
             res_lec = compteurs_accueil(session, scope_a, Role.lecture.value, aujourd_hui=aujourd_hui)
-        assert res_lec == {"besoins": 2, "retard": 2}
-        assert len(sql_lec) == 2
-        assert all("count(" in q.lower() for q in sql_lec)
+        assert res_lec == {"besoins": 2}
+        assert "retard" not in res_lec
+        assert len(sql_lec) == 1
+        assert "count(" in sql_lec[0].lower()
 
         with capturer_sql(engine_memoire) as sql_rh:
             res_rh = compteurs_accueil(session, scope_a, Role.rh.value, aujourd_hui=aujourd_hui)
-        assert res_rh == {"retard": 2}
+        assert res_rh == {}
         assert "besoins" not in res_rh
-        assert len(sql_rh) == 1
-        assert "count(" in sql_rh[0].lower()
+        assert "retard" not in res_rh
+        assert len(sql_rh) == 0
 
 
 def test_garde_role_refuse_autre_role_en_404():

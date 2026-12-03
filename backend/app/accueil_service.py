@@ -61,9 +61,13 @@ def compter_retard(session: Session, scope: Scope, aujourd_hui: date | None = No
 def compteurs_accueil(session: Session, scope: Scope, role: str, *, aujourd_hui: date | None = None) -> dict[str, int]:
     """Compteurs des badges du menu, calcules par count SQL dans la portee effective du compte.
 
-    Le role rh ne recoit pas la cle `besoins` (comme avant le passage sur GET /accueil/compteurs).
+    - `besoins` : renvoye aux roles `informatique` et `lecture` (absent pour `rh`).
+    - `retard` : renvoye uniquement au role `informatique` (absent pour `rh` et `lecture`,
+      comme `GET /renouvellements`, pour eviter un COUNT inutile et minimiser les donnees).
     """
-    resultat: dict[str, int] = {"retard": compter_retard(session, scope, aujourd_hui)}
+    resultat: dict[str, int] = {}
     if role != Role.rh.value:
         resultat["besoins"] = compter_besoins(session, scope)
+    if role == Role.informatique.value:
+        resultat["retard"] = compter_retard(session, scope, aujourd_hui)
     return resultat
