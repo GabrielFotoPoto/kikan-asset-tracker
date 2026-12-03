@@ -66,7 +66,7 @@ Classes préfixées `k-` : elles ne se mélangent pas aux classes d'avant, que l
 | `BarreLaterale` / `IconeMenu` | coque seulement | sections repliables (`NavPrincipale`), icônes SVG au trait maison (`iconesMenu.js`, 1,7 px, `currentColor`, `aria-hidden`), compteurs `k-nb-menu`, libellés `.k-libelle-menu` sans troncature, devient une barre du haut sous 760 px |
 | `BarreOutils` | coque seulement | fil d'Ariane + bouton « Rechercher ou aller à… » (Ctrl K) |
 | `CarteAttention` | point d'attention de l'accueil avec action directe | dans `<ul className="k-attention">` ; tons `info`, `attention`, `danger`, `ok`, `neutre` ; le libellé et l'aide disent toujours l'état en mots |
-| `CarteChiffre` | chiffre clé du tableau de bord | dans `<ul className="k-chiffres">` ; `alerte` = rouge **et** texte qui le dit ; `anneau={{ pct, ton }}` dessine un anneau SVG piloté par classes `.k-arc-0`..`.k-arc-100` (aucun `style` en ligne) |
+| `CarteChiffre` | chiffre clé du tableau de bord ou d'une liste | dans `<ul className="k-chiffres">` ; `alerte` = rouge **et** texte qui le dit ; `anneau={{ pct, ton }}` dessine un anneau SVG piloté par classes `.k-arc-0`..`.k-arc-100` (aucun `style` en ligne) ; `denominateur` ajoute `/ N` ; `onClick` + `actif` rendent la tuile cliquable (`<button aria-pressed>`) |
 | `Empty` / `IllustrationVide` | liste ou bloc sans élément | dans `State.jsx` ; illustration SVG en ligne (`illustrationsVide.js`, `aria-hidden="true"`, `focusable="false"`, `currentColor`), titre (`.k-vide-titre` sans balise `h1..h6` pour préserver la hiérarchie), phrase explicative facultative et **au plus une action** de sortie (`action` ou `children`) ; variante `compact` (`.k-vide-petit`) ; classes `.k-vide*` |
 | `useDialogueSuppression` | toute suppression définitive | « Supprimer … ? », focus de départ sur Annuler, liste des éléments, mot à taper pour une suppression de masse ; **Ctrl Entrée ne confirme pas** |
 
@@ -134,11 +134,13 @@ un `style`. Modèle de liste avec inspecteur et feuille : `pages/Assets.jsx` (do
 4. Retirer les classes d'avant devenues inutiles de `styles.css` dans la même PR.
 5. Captures du domaine régénérées (`run_e2e.sh --captures`, données fictives), relues avant commit.
 
-Domaine Personnes (deuxième migré) : même modèle que le Parc pour *Utilisateurs* (inspecteur, feuille, cartes sous 760 px) ;
-logique d'affichage et minimisation par rôle dans `frontend/src/personnes.js` (ce qu'un rôle en lecture voit dans la fiche,
+Domaine Personnes (deuxième migré, refonte Nuit lot D2) : même modèle que le Parc pour *Utilisateurs* (inspecteur, feuille, cartes sous 760 px) ;
+logique d'affichage, agrégation des tuiles et minimisation par rôle dans `frontend/src/personnes.js` (ce qu'un rôle en lecture voit dans la fiche,
 actions offertes à chaque rôle). Classes ajoutées : `k-encadre` (message en encadré, tons `info`, `attention`, `danger`,
 mêmes paires de couleurs que les badges), `k-liste-puces`, `k-serre` (pile à petit écart), `k-vues` (contrôle segmenté de
-vues sous le titre). Une recherche sur des personnes ne passe jamais dans une adresse : filtrer la liste déjà chargée, ou
+vues sous le titre), `k-chiffres-salaries` (3 tuiles cliquables, 3 colonnes sous 640 px sans anneau ni aide), `k-outils-salaries`,
+`k-defile-puces`, `k-btn.k-puce`, `k-puces-liste`, `k-compteur-filtre`, `k-panneau-filtres`, `k-filtres-feuille`, `k-bureau-seulement` ;
+les colonnes de `Tableau` acceptent `infoBulle` pour le `title` de l'en-tête. Une recherche ou un filtre sur des personnes ne passe jamais dans une adresse : filtrer la liste déjà chargée, ou
 envoyer le terme dans le corps d'une requête (comme la palette).
 
 Domaine Cycle de vie (troisième migré) : *Remises*, *Sorties* et *Chartes* sur le modèle d'*Entités* (bouton principal qui
