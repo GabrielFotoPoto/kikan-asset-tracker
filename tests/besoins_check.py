@@ -33,11 +33,13 @@ from datetime import date, timedelta
 
 sys.path.insert(0, "/app")
 
+from app.docname import jour_local  # noqa: E402
+
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
 ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 PW = "Sec-Test-Passw0rd-2026"
-TODAY = date.today()
+TODAY = jour_local()
 fails = 0
 
 

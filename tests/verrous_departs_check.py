@@ -36,7 +36,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 sys.path.insert(0, "/app")
 
@@ -45,6 +45,7 @@ from sqlalchemy.exc import DBAPIError  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import Account, Confirmation, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -138,8 +139,8 @@ s, r = call("POST", "/delegations", {"token_id": TID}, cookie=RH)
 DEL = r["delegation"] if s == 201 else None
 show("compte RH, jeton outil, assistant et delegation", all([RH, OUTIL, ASSIST, DEL]), (RH is not None, OUTIL is not None))
 
-ARRIVEE = (date.today() - timedelta(days=60)).isoformat()
-SORTIE = (date.today() + timedelta(days=10)).isoformat()
+ARRIVEE = (jour_local() - timedelta(days=60)).isoformat()
+SORTIE = (jour_local() + timedelta(days=10)).isoformat()
 s, r = call("POST", "/v1/arrivees", {"id_externe": "zzvd-1", "nom": "FICTIF", "prenom": "ZZVD un", "date_arrivee": ARRIVEE,
                                        "entite_code": "ZZVD"}, bearer=OUTIL)
 SAL = r.get("id") if s == 200 else None

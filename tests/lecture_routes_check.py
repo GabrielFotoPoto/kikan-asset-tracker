@@ -46,13 +46,14 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import timedelta
 
 import openpyxl
 from pypdf import PdfReader
 from sqlmodel import Session
 
 from app.db import engine
+from app.docname import jour_local
 from app.models import Asset, AssetStatus, User
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -61,7 +62,7 @@ ADMIN_PW = os.environ.get("TEST_ADMIN_PASSWORD", "")
 TEST_PW = "Zz-" + secrets.token_urlsafe(18) + "-9a"
 SERVICE, GRAND, MOYEN, PETIT, PARTIS = "ZZLR Tresorerie", "ZZLR Grand", "ZZLR Moyen", "ZZLR Petit", "ZZLR Partis"
 ARRIVEE = "2025-02-03"
-SORTIE = date.today() - timedelta(days=3)
+SORTIE = jour_local() - timedelta(days=3)
 SORTIE_ISO, SORTIE_FR = SORTIE.isoformat(), SORTIE.strftime("%d/%m/%Y")
 AUTRES = "Autres services (regroup\u00e9s)"
 MASQUE = "R\u00e9partition par service disponible sans filtre par entit\u00e9"
@@ -219,7 +220,7 @@ for uid, souhait in ((U["id"], "2027-01-02"), (V["id"], "2027-03-01"), (W["id"],
 s, app = j("POST", "/applications", {"nom": "ZZLR-App", "description": "essai", "actif": True}, ADM)
 s2, _ = j("POST", f"/users/{U['id']}/applications", {"application_id": app["id"], "acces": True, "note": "profil fictif"}, ADM)
 show("acces applicatif fictif de U", s in (200, 201) and s2 in (200, 201), f"HTTP {s} {s2}")
-s, _ = j("POST", f"/lifecycle/depart/{U['id']}", {"date_sortie": (date.today() + timedelta(days=30)).isoformat()}, ADM)
+s, _ = j("POST", f"/lifecycle/depart/{U['id']}", {"date_sortie": (jour_local() + timedelta(days=30)).isoformat()}, ADM)
 show("depart declare pour U", s in (200, 201), f"HTTP {s}")
 en_base(U["id"], date_sortie=SORTIE)  # date passee, materiel non rendu : etape de restitution en retard
 # Statistiques (materiel de l'entite A) : 5 detenteurs dans GRAND et dans MOYEN, 1 dans PETIT et 1 dans SERVICE ; 4
