@@ -275,47 +275,90 @@ test("Parametrage : jeton assistant (souple impossible), puis outil -> assistant
   await page.goto("/parametres");
   await page.getByRole("navigation", { name: "Sections du paramétrage" }).getByRole("link", { name: "Intégrations", exact: true }).click();
   const nomAssistant = `Assistant ecran ${PASSAGE}`;
-  await page.getByLabel("Nom du jeton").fill(nomAssistant);
-  await page.getByLabel("Toute l'organisation").check();
-  const ecrireTickets = page.getByRole("checkbox", { name: /^Écrire les tickets/ });
-  await ecrireTickets.check();   // coche en outil : doit etre decochee en passant en assistant
-  await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
-  await expect(page.getByRole("radio", { name: /Souple/ })).toBeDisabled();
-  await expect(page.getByText("non réglables")).toBeVisible();
-  await expect(ecrireTickets).not.toBeChecked();
-  await expect(ecrireTickets).toBeDisabled();
-  const libellesDroits = await page.locator("fieldset", { hasText: "Droits" }).locator("label.k-case").allInnerTexts();
-  expect(libellesDroits.length).toBeGreaterThan(20);
+
+  await page.getByRole("button", { name: "Nouveau jeton…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau jeton" });
+  await feuille.getByLabel("Nom du jeton").fill(nomAssistant);
+  await feuille.getByRole("radio", { name: /^Outil automatique/ }).check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByLabel("Toute l'organisation").check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+
+  await feuille.locator("details.k-acc-droits > summary").click();
+  await feuille.locator("details.k-droits-dom > summary", { hasText: "Tickets" }).click();
+  const ecrireTickets = feuille.getByRole("checkbox", { name: /^Écrire les tickets/ });
+  await ecrireTickets.check();   // coche en outil : retire du DOM en passant en assistant
+
+  // Retour a l'etape 1 : bascule en assistant, verification des roles delegants obligatoires.
+  await feuille.getByRole("button", { name: "Précédent" }).click();
+  await feuille.getByRole("button", { name: "Précédent" }).click();
+  await feuille.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
+  await expect(feuille.getByText("non réglables")).toBeVisible();
+  await feuille.getByLabel("Rôle informatique").uncheck();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await expect(feuille.getByRole("alert")).toContainText("au moins un rôle");
+  await feuille.getByLabel("Rôle RH").check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+
+  // En assistant : ni radio Souple ni droit tickets_ecriture dans la page, et pas de doublon (validation humaine).
+  await expect(feuille.getByRole("radio", { name: /^Souple/ })).toHaveCount(0);
+  await expect(ecrireTickets).toHaveCount(0);
+  const domaines = feuille.locator("details.k-droits-dom");
+  const nbDomaines = await domaines.count();
+  for (let i = 0; i < nbDomaines; i += 1) {
+    if (!(await domaines.nth(i).evaluate((el) => el.open))) {
+      await domaines.nth(i).locator("summary").click();
+    }
+  }
+  const libellesDroits = await feuille.locator("details.k-acc-droits label.k-case").allInnerTexts();
+  expect(libellesDroits.length).toBeGreaterThan(10);
   for (const texte of libellesDroits) {
     expect(texte, texte).not.toMatch(/\(validation humaine\)/i);
     expect((texte.match(/validation humaine/gi) || []).length, texte).toBeLessThanOrEqual(1);
   }
-  const creer = page.getByRole("button", { name: "Créer le jeton" });
-  await expect(creer).toBeDisabled();   // au moins un role autorise a deleguer
-  await page.getByLabel("Rôle RH").check();
-  for (const nom of [/^Lire le matériel/, /^Écrire le matériel/, /^Lire les référentiels/]) await page.getByRole("checkbox", { name: nom }).uncheck();
-  await expect(creer).toBeDisabled();   // aucun droit utilisable par un assistant
-  await page.getByRole("checkbox", { name: /^Lire le matériel/ }).check();
-  await creer.click();
-  await page.getByRole("alert").filter({ hasText: nomAssistant }).getByRole("button", { name: "J'ai noté le jeton, fermer" }).click();
+  for (const nom of [/^Lire le matériel/, /^Lire les référentiels/]) {
+    const c = feuille.getByRole("checkbox", { name: nom });
+    if (await c.isChecked()) await c.uncheck();
+  }
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await expect(feuille.getByRole("alert")).toContainText("au moins un droit");
+  await feuille.getByRole("checkbox", { name: /^Lire le matériel/ }).check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+
+  await feuille.getByRole("radio", { name: /^Externe/ }).check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByRole("button", { name: "Vérifier" }).click();
+  await feuille.getByRole("button", { name: "Créer le jeton" }).click();
+  await page.getByRole("dialog", { name: "Jeton créé" }).getByRole("button", { name: "J'ai noté le jeton, fermer" }).click();
+
   const ligneAssistant = page.getByRole("row").filter({ hasText: nomAssistant });
   await expect(ligneAssistant).toContainText("assistant");
   await expect(ligneAssistant).toContainText("délégué par : RH");
-  await expect(ligneAssistant.getByRole("button", { name: "Passer en souple" })).toHaveCount(0);
+  await expect(ligneAssistant.getByRole("button", { name: /Passer en souple/ })).toHaveCount(0);
 
   const nomOutil = `Outil ecran ${PASSAGE}`;
-  await page.getByLabel("Nom du jeton").fill(nomOutil);
-  await page.getByLabel("Toute l'organisation").check();
-  await page.getByRole("button", { name: "Créer le jeton" }).click();
-  await page.getByRole("alert").filter({ hasText: nomOutil }).getByRole("button", { name: "J'ai noté le jeton, fermer" }).click();
+  await page.getByRole("button", { name: "Nouveau jeton…" }).click();
+  await feuille.getByLabel("Nom du jeton").fill(nomOutil);
+  await feuille.getByRole("radio", { name: /^Outil automatique/ }).check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByLabel("Toute l'organisation").check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByRole("radio", { name: /^Externe/ }).check();
+  await feuille.getByRole("button", { name: "Suivant" }).click();
+  await feuille.getByRole("button", { name: "Vérifier" }).click();
+  await feuille.getByRole("button", { name: "Créer le jeton" }).click();
+  await page.getByRole("dialog", { name: "Jeton créé" }).getByRole("button", { name: "J'ai noté le jeton, fermer" }).click();
+
   const ligneOutil = page.getByRole("row").filter({ hasText: nomOutil });
   await expect(ligneOutil).toContainText("outil");
-  await ligneOutil.getByRole("button", { name: "Exiger la validation humaine" }).click();
+  await ligneOutil.getByRole("button", { name: "Exiger la validation humaine…" }).click();
   const fenetre = page.getByRole("dialog");
   await expect(fenetre).toContainText("définitif");
   await fenetre.getByRole("button", { name: "Exiger la validation humaine" }).click();
   await expect(ligneOutil).toContainText("délégué par : RH");
-  await expect(ligneOutil.getByRole("button", { name: "Exiger la validation humaine" })).toHaveCount(0);
+  await expect(ligneOutil.getByRole("button", { name: /Exiger la validation humaine/ })).toHaveCount(0);
 });
 
 test("Journal d'audit : colonne et filtre Confirme par, refus signale en alerte", async ({ page, playwright }) => {

@@ -449,14 +449,18 @@ export const CAPTURES = [
     },
   },
   {
-    nom: "parametrage-jeton-assistant", chemin: "/parametres?onglet=integrations", hauteur: 1500,
-    cadre: ".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))",
+    nom: "parametrage-jeton-assistant", chemin: "/parametres?onglet=integrations", hauteur: 1180,
     preparer: async (page) => {
-      await page.getByLabel("Nom du jeton").fill("Assistant informatique fictif");
-      await page.getByRole("radio", { name: /Assistant qui agit pour une personne connectée/ }).check();
-      await page.getByLabel("Rôle informatique").check();
-      await page.getByRole("radio", { name: /^Local/ }).check();
-      await page.getByLabel("Adresses autorisées (obligatoire)").fill("192.0.2.10");
+      await page.getByRole("button", { name: "Nouveau jeton…" }).click();
+      const feuille = page.getByRole("dialog", { name: "Nouveau jeton" });
+      await feuille.waitFor();
+      await feuille.getByLabel("Nom du jeton").fill("Assistant parc - atelier");
+      await feuille.getByLabel("Système d'origine (identifiant court)").fill("ia-locale");
+      await feuille.getByRole("button", { name: "Suivant" }).click();
+      await feuille.getByLabel("Toute l'organisation").check();
+      await feuille.getByRole("button", { name: "Suivant" }).click();
+      await feuille.getByRole("heading", { name: "3. Que peut-il faire ?" }).waitFor();
+      await page.waitForTimeout(300);  // fin de l'animation d'ouverture de la feuille
     },
   },
   {
@@ -467,7 +471,7 @@ export const CAPTURES = [
     cadre: ".k-groupe:has(h3:text-is(\"Jetons existants\"))",
     preparer: async (page) => {
       await page.getByRole("row", { name: /Assistant RH fictif/ }).first().waitFor();
-      if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
+      if (await page.locator(".k-carte-secret, .k-secret-affiche").count()) throw new Error("un secret de jeton est affiche a l'ecran");
     },
   },
   {
@@ -478,7 +482,7 @@ export const CAPTURES = [
     preparer: async (page) => {
       const ligne = page.getByRole("row", { name: /Assistant RH fictif/ }).first();
       await ligne.waitFor();
-      if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
+      if (await page.locator(".k-carte-secret, .k-secret-affiche").count()) throw new Error("un secret de jeton est affiche a l'ecran");
       await ligne.getByRole("button", { name: /Révoquer le jeton Assistant RH fictif/ }).click();
       await page.getByRole("alertdialog", { name: /Révoquer le jeton/ }).waitFor();
       await page.locator(".k-defile").evaluate((el) => el.scrollTo(0, 0));
@@ -493,11 +497,11 @@ export const CAPTURES = [
     preparer: async (page) => {
       const ligne = page.getByRole("row", { name: /Assistant RH fictif/ }).first();
       await ligne.waitFor();
-      if (await page.locator(".k-carte-secret").count()) throw new Error("un secret de jeton est affiche a l'ecran");
+      if (await page.locator(".k-carte-secret, .k-secret-affiche").count()) throw new Error("un secret de jeton est affiche a l'ecran");
       await ligne.getByRole("button", { name: "Restreindre…" }).click();
       const fenetre = page.getByRole("dialog", { name: /Restreindre l'accès réseau du jeton/ });
       await fenetre.waitFor();
-      await fenetre.getByRole("radio", { name: /^Local/ }).check();
+      await fenetre.getByRole("radio", { name: /^En local/ }).check();
       await fenetre.getByLabel("Adresses autorisées").fill("192.0.2.10, 192.0.2.0/28");
       await page.locator(".k-defile").evaluate((el) => el.scrollTo(0, 0));
       await page.waitForTimeout(300);  // fin de l'animation d'ouverture du dialogue
@@ -514,13 +518,25 @@ export const CAPTURES = [
   {
     nom: "api-jetons",
     chemin: "/parametres?onglet=integrations",
-    hauteur: 1600,
-    cadre: ".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))",
+    theme: "dark",
+    hauteur: 1220,
     preparer: async (page) => {
-      const bloc = page.locator(".k-groupe:has(h3:text-is(\"Jetons d'accès à l'API\"))");
-      await bloc.getByLabel("Nom du jeton").fill("Inventaire GLPI");
-      await bloc.getByLabel("Exemple Nord").check();
-      await bloc.getByLabel("Exemple Ouest").check();
+      await page.getByRole("button", { name: "Nouveau jeton…" }).click();
+      const feuille = page.getByRole("dialog", { name: "Nouveau jeton" });
+      await feuille.waitFor();
+      await feuille.getByLabel("Nom du jeton").fill("Inventaire GLPI");
+      await feuille.getByLabel("Système d'origine (identifiant court)").fill("glpi");
+      await feuille.getByRole("button", { name: "Suivant" }).click();
+      await feuille.getByLabel("Exemple Nord").check();
+      await feuille.getByLabel("Exemple Ouest").check();
+      await feuille.getByRole("button", { name: "Suivant" }).click();
+      await feuille.getByRole("button", { name: "Suivant" }).click();
+      await feuille.getByLabel("Adresses autorisées (CIDR, obligatoire)").fill("192.0.2.10");
+      await feuille.getByRole("button", { name: "Suivant" }).click();
+      await feuille.getByRole("button", { name: "Vérifier" }).click();
+      await feuille.getByRole("button", { name: /Simuler une action permise/ }).click();
+      await feuille.getByRole("region", { name: "Résultat de la simulation" }).waitFor();
+      await page.waitForTimeout(300);
     },
   },
   {

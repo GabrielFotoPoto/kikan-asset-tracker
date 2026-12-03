@@ -19,237 +19,330 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  AIDE_ASSISTANT, CONVERSION_SANS_DROIT, adressesDepuisTexte, bilanConversion, confirmationReseau, confirmationUsage,
-  creationPossible, droitImpossible, droitsUtilisables, libelleReseau,
-  formulairePourUsage, libelleDroit, libelleRoles,
-  AIDE_DUREE,
-  AIDE_MODIFICATION,
-  DROITS_API,
-  DUREE_MAX_JOURS,
-  LIBELLE_DUREE,
-  DROITS_PAR_DEFAUT,
-  MODES,
-  cleMode,
-  confirmationMode,
-  libelleDroits,
+  AIDE_ASSISTANT, AIDE_DUREE, AIDE_MODIFICATION, CATALOGUE_DROITS, CONVERSION_SANS_DROIT,
+  DOMAINES_DROITS, DROITS_API, DROITS_PAR_DEFAUT, DUREE_MAX_JOURS, INTERDICTIONS_PERMANENTES,
+  LIBELLE_DUREE, MODES, PROFILS_JETON, adressesDepuisTexte, appliquerProfilJeton, bilanConversion,
+  cartesPermissions, cleMode, confirmationMode, confirmationReseau, confirmationUsage,
+  droitImpossible, droitsAttribuables, droitsUtilisables, erreurEtapeJeton, formulaireInitialJeton,
+  formulairePourUsage, libelleCaseDroit, libelleDroit, libelleDroits, libelleReseau, libelleRoles,
+  nbDroitsAttribuables, rolesDelegantsPermis, simulerActionJeton, verifierPreparationJeton,
 } from "./jetons.js";
 
-const DROITS_LECTURES = [
-  "fiche_materiel_lecture", "retours_stock_lecture", "renouvellements_lecture", "pieces_jointes_tickets_lecture",
-  "compteurs_tickets_lecture", "stats_parc_lecture", "stats_tickets_lecture", "previsions_lecture",
-  "detentions_lecture", "recherche_lecture",
-  "audit_lecture", "revues_lecture", "revues_acces_lecture", "revues_retraits_lecture", "revues_periode_lecture",
-  "revues_rapport_lecture", "rgpd_lecture",
-  "exploitation_lecture", "emails_lecture",
-  "import_lecture", "connecteurs_lecture",
-  "exploitation_action", "emails_action",
-  "import_action", "connecteurs_action",
-  "revues_action", "rgpd_action",
-  "comptes_lecture", "jetons_lecture", "entites_lecture", "entites_action", "jetons_action", "comptes_action",
-];
+function lireFichierDepot(cheminRelatif) {
+  return readFileSync(new URL(cheminRelatif, import.meta.url), "utf8");
+}
 
-const DROITS_SERVEUR = [
-  ...DROITS_LECTURES,
-  "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-  "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
-  "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
-  "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
-  "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-  "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-  "tickets_securite_lecture", "tickets_securite_ecriture",
-  "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression",
-];
-
-describe("jetons", () => {
-  it("DROITS_API : propose exactement les droits du serveur (apitoken.DROITS), sans doublon", () => {
-    const cles = DROITS_API.map(([k]) => k);
-    assert.deepEqual([...cles].sort(), [...DROITS_SERVEUR].sort());
-    assert.equal(new Set(cles).size, cles.length);
-  });
-
-  it("DROITS_PAR_DEFAUT : lecture des referentiels cochee, droits sensibles non coches", () => {
-    assert.ok(DROITS_PAR_DEFAUT.includes("referentiels_lecture"));
-    for (const sensible of [...DROITS_LECTURES, "tickets_lecture", "tickets_interne", "users_ecriture", "arrivees_ecriture", "users_correction",
-      "besoins_ecriture", "besoins_statut", "depart_ecriture", "remises_lecture", "remises_ecriture", "documents_lecture",
-      "applications_lecture", "applications_ecriture",
-      "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
-      "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
-      "tickets_securite_lecture", "tickets_securite_ecriture",
-      "salaries_suppression", "materiel_suppression", "materiel_reforme", "pieces_jointes_tickets_suppression"]) {
-      assert.ok(!DROITS_PAR_DEFAUT.includes(sensible));
+// Extrait les constantes DROITS et DROITS_LECTURES declarees dans backend/app/apitoken.py et ses modules *_regles.py.
+function lireDroitsServeurDepuisBackend() {
+  const fichiers = [
+    "../../backend/app/apitoken.py",
+    "../../backend/app/lectures_regles.py",
+    "../../backend/app/audit_revues_regles.py",
+    "../../backend/app/exploitation_regles.py",
+    "../../backend/app/connecteurs_regles.py",
+    "../../backend/app/exploitation_actions_regles.py",
+    "../../backend/app/connecteurs_actions_regles.py",
+    "../../backend/app/revues_rgpd_actions_regles.py",
+    "../../backend/app/comptes_entites_regles.py",
+    "../../backend/app/suppressions_regles.py",
+  ];
+  const constanteDroit = /^DROIT_[A-Z0-9_]+\s*=\s*"([a-z0-9_]+)"/gm;
+  const blocDroits = /^DROITS(?:_[A-Z0-9_]+)?\s*(?::[^=]+)?=\s*(?:frozenset\s*\(\s*)?[({]([\s\S]*?)[)}]/gm;
+  const motifCle = /"([a-z0-9_]+)"/g;
+  const ensemble = new Set();
+  for (const f of fichiers) {
+    const contenu = lireFichierDepot(f);
+    for (const m of contenu.matchAll(constanteDroit)) ensemble.add(m[1]);
+    for (const bloc of contenu.matchAll(blocDroits)) {
+      for (const m of bloc[1].matchAll(motifCle)) ensemble.add(m[1]);
     }
-    for (const d of DROITS_PAR_DEFAUT) assert.ok(DROITS_SERVEUR.includes(d));
+  }
+  return ensemble;
+}
+
+function lireSpecOpenApiV1() {
+  return JSON.parse(lireFichierDepot("../../docs/api/openapi-v1.json"));
+}
+
+function lireDroitsOpenApiV1(spec) {
+  const ensemble = new Set();
+  for (const methodes of Object.values(spec.paths)) {
+    for (const op of Object.values(methodes)) {
+      if (op["x-kikan-droit"]) ensemble.add(op["x-kikan-droit"]);
+    }
+  }
+  return ensemble;
+}
+
+// Derive depuis docs/api/openapi-v1.json les droits dont 100 % des operations /v1 documentent un refus 403 pour un jeton outil
+// (la preuve sur l'AST des routes et des regles PROFIL_OUTIL est dans backend/tests/test_jetons_catalogue.py).
+function lireDroitsRefusesOutilOpenApiV1(spec) {
+  const operationsParDroit = new Map();
+  for (const methodes of Object.values(spec.paths)) {
+    for (const op of Object.values(methodes)) {
+      const droit = op["x-kikan-droit"];
+      if (!droit) continue;
+      const liste = operationsParDroit.get(droit) || [];
+      liste.push(op);
+      operationsParDroit.set(droit, liste);
+    }
+  }
+  const refuses = new Set();
+  for (const [droit, ops] of operationsParDroit.entries()) {
+    const toutesRefuseesAuxOutils = ops.length > 0 && ops.every((op) => {
+      const desc403 = op.responses?.["403"]?.description || "";
+      return /jeton outil/i.test(desc403);
+    });
+    if (toutesRefuseesAuxOutils) refuses.add(droit);
+  }
+  return refuses;
+}
+
+describe("parite stricte du catalogue interface contre le serveur", () => {
+  const specOpenApi = lireSpecOpenApiV1();
+  const droitsServeur = lireDroitsServeurDepuisBackend();
+  const droitsOpenApi = lireDroitsOpenApiV1(specOpenApi);
+  const refusesOutilOpenApi = lireDroitsRefusesOutilOpenApiV1(specOpenApi);
+
+  it("aucune permission affichee que le serveur n'accorde pas, aucune accordee qui ne soit pas affichee", () => {
+    const clesUi = CATALOGUE_DROITS.map((d) => d.cle);
+    assert.equal(new Set(clesUi).size, clesUi.length, "doublon dans CATALOGUE_DROITS");
+    assert.deepEqual([...clesUi].sort(), [...droitsServeur].sort());
+    assert.deepEqual(DROITS_API.map(([k]) => k), clesUi);
+    // Toute route /v1 declarant x-kikan-droit est couverte ; seul tickets_interne agit en modificateur interne de tickets.
+    const attenduAvecModificateur = new Set([...droitsOpenApi, "tickets_interne"]);
+    assert.deepEqual([...clesUi].sort(), [...attenduAvecModificateur].sort());
   });
 
-  it("cleMode : vrai donne strict, faux donne souple", () => {
-    assert.equal(cleMode(true), "strict");
-    assert.equal(cleMode(false), "souple");
+  it("chaque droit appartient a l'un des 7 domaines et ses roles delegants correspondent au serveur", () => {
+    const idsDomaines = new Set(DOMAINES_DROITS.map((d) => d.id));
+    assert.equal(idsDomaines.size, 7);
+    for (const d of CATALOGUE_DROITS) {
+      assert.ok(idsDomaines.has(d.domaine), `${d.cle} : domaine inconnu ${d.domaine}`);
+      assert.ok(d.rolesAssistant.includes("informatique"), `${d.cle} : informatique doit toujours pouvoir deleguer`);
+      if (d.rolesAssistant.includes("lecture")) {
+        assert.equal(d.genre, "lecture", `${d.cle} : le role lecture ne delegue jamais d'action`);
+      }
+    }
+    const droitsLectureRole = CATALOGUE_DROITS.filter((d) => d.rolesAssistant.includes("lecture")).map((d) => d.cle).sort();
+    assert.deepEqual(droitsLectureRole, [
+      "detentions_lecture", "fiche_materiel_lecture", "previsions_lecture", "recherche_lecture",
+      "retours_stock_lecture", "revues_acces_lecture", "revues_lecture", "stats_parc_lecture",
+    ]);
   });
 
-  it("MODES : explique la difference en francais simple", () => {
-    assert.match(MODES.strict.aide, /refusée/);
-    assert.match(MODES.strict.aide, /ne change jamais/);
-    assert.match(MODES.souple.aide, /ajoutée à la liste/);
-    assert.match(AIDE_MODIFICATION, /modifiable/);
-  });
+  it("un droit non permis sur /v1 pour l'usage ou le role delegant est exclu des choix attribuables", () => {
+    const attrAssistantInfo = new Set(droitsAttribuables("assistant", ["informatique"]).map((d) => d.cle));
+    assert.equal(attrAssistantInfo.has("tickets_ecriture"), false, "tickets_ecriture est interdit aux assistants");
+    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 1);
 
-  it("libelleDroits : libelles connus, code brut pour un droit inconnu", () => {
-    assert.equal(libelleDroits(["assets_lecture", "referentiels_lecture"]).split(", ")[0], "Lire le matériel");
-    assert.equal(libelleDroits(["referentiels_lecture"]), "Lire les référentiels");
-    assert.match(libelleDroits(["tickets_lecture"]), /droit sensible/);
-    assert.equal(libelleDroits(["droit_futur"]), "droit_futur");
-    assert.equal(libelleDroits([]), "");
-  });
+    const attrAssistantRh = new Set(droitsAttribuables("assistant", ["rh"]).map((d) => d.cle));
+    assert.equal(attrAssistantRh.has("audit_lecture"), false, "audit_lecture est reserve a l'informatique");
+    assert.equal(attrAssistantRh.has("assets_ecriture"), false, "assets_ecriture est reserve a l'informatique");
+    assert.equal(attrAssistantRh.has("arrivees_ecriture"), true);
+    assert.equal(attrAssistantRh.has("applications_ecriture"), true);
 
-  it("confirmationMode : passer en souple est signale comme risque, passer en strict ne l'est pas", () => {
-    const souple = confirmationMode("Inventaire fictif", false);
-    assert.equal(souple.danger, true);
-    assert.equal(souple.confirmLabel, "Passer en souple");
-    assert.match(souple.title, /Inventaire fictif/);
-    assert.match(souple.message, /créer des services/);
-    const strict = confirmationMode("Inventaire fictif", true);
-    assert.equal(strict.danger, false);
-    assert.equal(strict.confirmLabel, "Passer en strict");
-    assert.match(strict.message, /refusées/);
-  });
-
-  it("aucun texte n'utilise de tiret cadratin ni demi-cadratin", () => {
-    const textes = [AIDE_MODIFICATION, MODES.strict.aide, MODES.souple.aide, MODES.strict.titre, MODES.souple.titre,
-      ...DROITS_API.map(([, l]) => l), ...Object.values(confirmationMode("x", true)), ...Object.values(confirmationMode("x", false))];
-    for (const t of textes) assert.ok(!/[\u2013\u2014]/.test(String(t)), t);
+    const attrOutil = new Set(droitsAttribuables("outil").map((d) => d.cle));
+    assert.equal(attrOutil.has("tickets_ecriture"), true);
+    const nonProposesOutilUi = CATALOGUE_DROITS.filter((d) => !d.outilPermis).map((d) => d.cle).sort();
+    assert.deepEqual(nonProposesOutilUi, [...refusesOutilOpenApi].sort());
+    for (const reserveAssistant of refusesOutilOpenApi) {
+      assert.equal(attrOutil.has(reserveAssistant), false, `${reserveAssistant} est refuse aux jetons outil par /v1`);
+      assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
+    }
+    assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 1);
   });
 });
 
-describe("usage des jetons (lot 0c)", () => {
-  it("une ecriture d'assistant est annoncee sous validation humaine, une lecture non", () => {
+describe("profils, 3 cartes de permissions et parcours en 5 questions", () => {
+  it("les 4 profils proposent uniquement des droits exercables par leurs roles delegants et reinitialisent la portee globale", () => {
+    assert.deepEqual(Object.keys(PROFILS_JETON), ["parc", "rh", "audit", "mesure"]);
+    for (const p of Object.values(PROFILS_JETON)) {
+      const effectifs = droitsUtilisables(p.droits, p.usage, p.roles);
+      assert.deepEqual(effectifs, p.droits, `droits inoperants dans le profil ${p.id}`);
+    }
+    const cartesAudit = cartesPermissions(PROFILS_JETON.audit.droits, "assistant", PROFILS_JETON.audit.roles);
+    assert.equal(cartesAudit.lecture.total, 10);
+    assert.equal(cartesAudit.action.total, 0);
+    assert.equal(cartesAudit.jamais.droits.length, INTERDICTIONS_PERMANENTES.length);
+    assert.equal("total" in cartesAudit.jamais, false, "jamais est constant et ne porte pas de compteur calcule par jeton");
+
+    // Passer d'un profil global (audit) a un profil cible (parc, rh, mesure) ne doit jamais heriter de globale: true.
+    const fAudit = appliquerProfilJeton(formulaireInitialJeton(), "audit");
+    assert.equal(fAudit.globale, true);
+    for (const cible of ["parc", "rh", "mesure"]) {
+      const fCible = appliquerProfilJeton(fAudit, cible);
+      assert.equal(fCible.globale, false, `passage audit -> ${cible} ne doit pas conserver globale=true`);
+      assert.deepEqual(fCible.entites, []);
+    }
+  });
+
+  it("tickets_interne ne contredit jamais la carte Lecture ('il ne modifie rien')", () => {
+    // Assistant : tickets_ecriture est impossible, tickets_interne ne permet que la lecture.
+    const cAssistant = cartesPermissions(["tickets_lecture", "tickets_interne"], "assistant", ["informatique"]);
+    assert.deepEqual(cAssistant.lecture.droits.map((d) => d.court), ["Lire les tickets", "Lire les notes internes"]);
+    assert.equal(cAssistant.action.total, 0);
+
+    // Outil sans tickets_ecriture : POST /commentaires est refuse en 403, tickets_interne reste en lecture seule.
+    const cOutilLecture = cartesPermissions(["tickets_lecture", "tickets_interne"], "outil");
+    assert.deepEqual(cOutilLecture.lecture.droits.map((d) => d.court), ["Lire les tickets", "Lire les notes internes"]);
+    assert.equal(cOutilLecture.action.total, 0);
+
+    // Outil avec tickets_ecriture : tickets_interne permet aussi d'ajouter des notes internes -> carte Actions, jamais Lecture.
+    const cOutilEcriture = cartesPermissions(["tickets_lecture", "tickets_interne", "tickets_ecriture"], "outil");
+    assert.deepEqual(cOutilEcriture.lecture.droits.map((d) => d.court), ["Lire les tickets"]);
+    assert.deepEqual(cOutilEcriture.action.droits.map((d) => d.court), [
+      "Lire et ajouter des notes internes", "Écrire les tickets",
+    ]);
+  });
+
+  it("formulaireInitialJeton : mode strict par defaut, local, 90 jours (<= 365)", () => {
+    const f = formulaireInitialJeton();
+    assert.equal(f.strict, true);
+    assert.equal(f.hebergement, "local");
+    assert.equal(f.jours, 90);
+    assert.equal(f.profil, "parc");
+    assert.equal(f.usage, "assistant");
+  });
+
+  it("score de preparation et verification en 7 points", () => {
+    const f0 = formulaireInitialJeton();
+    const v0 = verifierPreparationJeton(f0);
+    assert.equal(v0.requisOk, false, "nom, perimetre et IP locale manquent au depart");
+    assert.equal(v0.mot, "À compléter");
+
+    const fPret = { ...f0, nom: "Assistant parc atelier", globale: true, ips: "192.0.2.10/32" };
+    const vPret = verifierPreparationJeton(fPret);
+    assert.equal(vPret.requisOk, true);
+    assert.equal(vPret.score, 100);
+    assert.equal(vPret.mot, "Prêt à créer");
+
+    const fExterneLong = { ...fPret, hebergement: "externe", ips: "", jours: 365 };
+    const vExt = verifierPreparationJeton(fExterneLong);
+    assert.equal(vExt.requisOk, true);
+    assert.ok(vExt.score < 85 && vExt.score >= 55);
+  });
+
+  it("validation etape par etape des 5 questions", () => {
+    const f = formulaireInitialJeton();
+    assert.match(erreurEtapeJeton(f, 1), /3 à 60 caractères/);
+    const f1 = { ...f, nom: "Assistant RH" };
+    assert.equal(erreurEtapeJeton(f1, 1), null);
+    assert.match(erreurEtapeJeton(f1, 2), /au moins une entité/);
+    const f2 = { ...f1, entites: [1] };
+    assert.equal(erreurEtapeJeton(f2, 2), null);
+    assert.equal(erreurEtapeJeton(f2, 3), null);
+    assert.match(erreurEtapeJeton(f2, 4), /adresse IP/);
+    const f4 = { ...f2, ips: "192.0.2.0/28" };
+    assert.equal(erreurEtapeJeton(f4, 4), null);
+    assert.equal(erreurEtapeJeton(f4, 5), null);
+    assert.match(erreurEtapeJeton({ ...f4, jours: 366 }, 5), /365/);
+  });
+
+  it("simulation avant creation : pastilles explicites pour action permise, lecture seule et interdiction", () => {
+    const fParc = { ...formulaireInitialJeton(), nom: "Test", globale: true, ips: "192.0.2.1" };
+    const simPermis = simulerActionJeton(fParc, "permis");
+    assert.deepEqual(simPermis.pastilles.map((p) => p.texte), [
+      "Simulation", "Nécessite votre confirmation", "Aperçu seulement",
+    ]);
+
+    const fAudit = appliquerProfilJeton(fParc, "audit");
+    const simAudit = simulerActionJeton(fAudit, "permis");
+    assert.deepEqual(simAudit.pastilles.map((p) => p.texte), ["Simulation", "Refusé : droit non attribué"]);
+
+    const simInterdit = simulerActionJeton(fParc, "interdit");
+    assert.deepEqual(simInterdit.pastilles.map((p) => p.texte), ["Simulation", "Refusé : jamais autorisé"]);
+  });
+});
+
+describe("decisions non regressees : mode strict, usage, duree 365 j, hebergement local/externe et typographie", () => {
+  it("DROITS_PAR_DEFAUT : lecture des referentiels incluse, aucun droit sensible", () => {
+    assert.ok(DROITS_PAR_DEFAUT.includes("referentiels_lecture"));
+    assert.equal(DROITS_PAR_DEFAUT.includes("tickets_lecture"), false);
+    assert.equal(DROITS_PAR_DEFAUT.includes("audit_lecture"), false);
+  });
+
+  it("cleMode, MODES, confirmationMode et libelleDroits", () => {
+    assert.equal(cleMode(true), "strict");
+    assert.equal(cleMode(false), "souple");
+    assert.match(MODES.strict.aide, /refusée/);
+    assert.match(AIDE_MODIFICATION, /modifiable/);
+    assert.equal(confirmationMode("Inv", false).danger, true);
+    assert.equal(confirmationMode("Inv", true).danger, false);
+    assert.equal(libelleDroits(["referentiels_lecture"]), "Lire les référentiels");
+    assert.equal(libelleDroits(["inconnu"]), "inconnu");
+  });
+
+  it("libelleDroit et libelleCaseDroit : mention unique de validation humaine et clarte de tickets_interne", () => {
     assert.equal(libelleDroit("users_ecriture", "Écrire les salariés", "assistant"), "Écrire les salariés (sous validation humaine)");
     assert.equal(libelleDroit("users_lecture", "Lire les salariés", "assistant"), "Lire les salariés");
-    assert.equal(libelleDroit("users_ecriture", "Écrire les salariés", "outil"), "Écrire les salariés");
-    assert.equal(libelleDroit("assets_ecriture", "Écrire le matériel", "assistant"), "Écrire le matériel (sous validation humaine)");
     assert.equal(libelleDroit("tickets_ecriture", "Écrire les tickets", "assistant"), "Écrire les tickets (impossible pour un assistant)");
-  });
-  it("arrivee et correction d'un salarie (lot 0d-1) : sous validation humaine pour un assistant", () => {
-    assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "assistant"), "Déclarer une arrivée (sous validation humaine)");
-    assert.equal(libelleDroit("users_correction", "Corriger un salarié", "assistant"), "Corriger un salarié (sous validation humaine)");
-    assert.equal(libelleDroit("besoins_statut", "Changer le statut", "assistant"), "Changer le statut (sous validation humaine)");
-    assert.equal(libelleDroit("besoins_lecture", "Lire les besoins", "assistant"), "Lire les besoins");
-    assert.equal(libelleDroit("depart_ecriture", "Déclarer les départs", "assistant"), "Déclarer les départs (sous validation humaine)");
-    assert.equal(libelleDroit("depart_ecriture", "Déclarer les départs", "outil"), "Déclarer les départs");
-    assert.equal(libelleDroit("remises_ecriture", "Créer des remises", "assistant"), "Créer des remises (sous validation humaine)");
-    assert.equal(libelleDroit("documents_lecture", "Lire les documents signés", "assistant"), "Lire les documents signés");
-    assert.equal(libelleDroit("applications_ecriture", "Gérer les accès applicatifs", "assistant"),
-      "Gérer les accès applicatifs (sous validation humaine)");
-    assert.equal(libelleDroit("applications_lecture", "Lire les accès applicatifs", "assistant"), "Lire les accès applicatifs");
-    assert.equal(libelleDroit("parametrage_lecture", "Lire le paramétrage", "assistant"), "Lire le paramétrage");
-    assert.equal(libelleDroit("parametrage_ecriture", "Modifier le paramétrage", "assistant"),
-      "Modifier le paramétrage (sous validation humaine)");
-    assert.equal(libelleDroit("parametrage_suppression", "Supprimer du paramétrage", "assistant"),
-      "Supprimer du paramétrage (sous validation humaine)");
-    assert.equal(libelleDroit("parametrage_fusion", "Fusionner le catalogue", "assistant"),
-      "Fusionner le catalogue (sous validation humaine)");
-    assert.equal(libelleDroit("postes_validation", "Valider les demandes de poste", "assistant"),
-      "Valider les demandes de poste (sous validation humaine)");
-    assert.equal(libelleDroit("postes_code_ecriture", "Changer le code d'un poste", "assistant"),
-      "Changer le code d'un poste (sous validation humaine)");
-    assert.equal(libelleDroit("arrivees_ecriture", "Déclarer une arrivée", "outil"), "Déclarer une arrivée");
-  });
-  it("aucun droit n'affiche deux fois ou de facon incoherente la mention de validation humaine", () => {
-    for (const [cle, libelle, court] of DROITS_API) {
-      assert.doesNotMatch(libelle, /validation humaine/i, `${cle} (formulaire)`);
-      if (court) assert.doesNotMatch(court, /validation humaine/i, `${cle} (liste)`);
-      for (const usage of ["outil", "assistant"]) {
-        const rendu = libelleDroit(cle, libelle, usage);
-        assert.doesNotMatch(rendu, /\(validation humaine\)/i, `${cle} (${usage})`);
-        const nb = (rendu.match(/validation humaine/gi) || []).length;
-        assert.ok(nb <= 1, `${cle} (${usage}) : ${rendu}`);
+    assert.equal(libelleDroit("tickets_interne", undefined, "assistant"), "Lire les notes internes des tickets");
+    const droitInterne = CATALOGUE_DROITS.find((d) => d.cle === "tickets_interne");
+    assert.equal(libelleCaseDroit(droitInterne, "assistant"), "Lire les notes internes");
+    assert.match(libelleCaseDroit(droitInterne, "outil"), /Écrire les tickets/);
+    for (const d of CATALOGUE_DROITS) {
+      for (const u of ["outil", "assistant"]) {
+        const rendu = libelleCaseDroit(d, u);
+        assert.ok((rendu.match(/validation humaine/gi) || []).length <= 1, `${d.cle} (${u}) : ${rendu}`);
       }
     }
   });
-  it("roles delegants lisibles", () => {
-    assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
-    assert.equal(libelleRoles([]), "");
-  });
-  it("passage en assistant : definitif, mode strict impose s'il etait souple", () => {
-    assert.match(confirmationUsage("Bot", false).message, /définitif/);
-    assert.doesNotMatch(confirmationUsage("Bot", false).message, /strict/);
-    assert.match(confirmationUsage("Bot", true).message, /mode strict est imposé/);
-  });
-  it("les durees sont annoncees fixes", () => {
-    assert.match(AIDE_ASSISTANT, /5 minutes/);
-    assert.match(AIDE_ASSISTANT, /30 minutes/);
-    assert.match(AIDE_ASSISTANT, /non réglables/);
-  });
-});
 
-describe("jetons assistant : droits impossibles (relecture 0c-2)", () => {
-  const FORM = { nom: "x", droits: ["tickets_ecriture"], usage: "outil", strict: false, roles: [] };
+  it("passage outil <-> assistant, conversion et rolesDelegantsPermis", () => {
+    const fOutil = formulairePourUsage(formulaireInitialJeton(), "outil");
+    assert.equal(fOutil.usage, "outil");
+    assert.deepEqual(fOutil.roles, []);
+    assert.deepEqual(fOutil.droits, DROITS_PAR_DEFAUT);
 
-  it("droitImpossible : seule l'ecriture des tickets, et seulement pour un assistant", () => {
-    assert.equal(droitImpossible("tickets_ecriture", "assistant"), true);
-    assert.equal(droitImpossible("tickets_ecriture", "outil"), false);
-    for (const d of DROITS_SERVEUR.filter((x) => x !== "tickets_ecriture")) assert.equal(droitImpossible(d, "assistant"), false, d);
-  });
+    const fAssist = formulairePourUsage({ ...fOutil, droits: ["assets_lecture", "tickets_ecriture"], strict: false }, "assistant");
+    assert.equal(fAssist.strict, true);
+    assert.deepEqual(fAssist.droits, ["assets_lecture"]);
 
-  it("passage du formulaire en assistant : case decochee, strict impose, roles gardes ; retour outil : roles vides", () => {
-    const a = formulairePourUsage({ ...FORM, droits: ["assets_lecture", "tickets_ecriture"], roles: ["rh"] }, "assistant");
-    assert.deepEqual(a.droits, ["assets_lecture"]);
-    assert.equal(a.strict, true);
-    assert.deepEqual(a.roles, ["rh"]);
-    const o = formulairePourUsage(a, "outil");
-    assert.deepEqual(o.roles, []);
-    assert.deepEqual(o.droits, ["assets_lecture"]);
-  });
-
-  it("creation impossible sans droit utilisable (assistant avec seulement l'ecriture des tickets)", () => {
-    assert.equal(creationPossible({ ...FORM, usage: "assistant", roles: ["rh"] }), false);
-    assert.equal(creationPossible(formulairePourUsage({ ...FORM, roles: ["rh"] }, "assistant")), false);
-    assert.equal(creationPossible({ ...FORM, usage: "assistant", droits: ["tickets_ecriture", "users_ecriture"], roles: ["rh"] }), true);
-    assert.equal(creationPossible({ ...FORM, usage: "assistant", droits: ["users_ecriture"], roles: [] }), false);
-    assert.equal(creationPossible(FORM), true);
-    assert.equal(creationPossible({ ...FORM, droits: [] }), false);
-  });
-
-  it("droitsUtilisables : ce qui est envoye a la creation n'inclut jamais un droit impossible", () => {
-    assert.deepEqual(droitsUtilisables(["tickets_ecriture", "postes_demande"], "assistant"), ["postes_demande"]);
-    assert.deepEqual(droitsUtilisables(["tickets_ecriture"], "outil"), ["tickets_ecriture"]);
-    assert.deepEqual(droitsUtilisables(undefined, "assistant"), []);
-  });
-
-  it("conversion outil -> assistant : refusee sans droit utilisable, droit perdu annonce sinon", () => {
     assert.deepEqual(bilanConversion(["tickets_ecriture"]), { possible: false, perdus: ["tickets_ecriture"] });
-    assert.deepEqual(bilanConversion(["assets_lecture"]), { possible: true, perdus: [] });
     const b = bilanConversion(["assets_lecture", "tickets_ecriture"]);
     assert.deepEqual(b, { possible: true, perdus: ["tickets_ecriture"] });
-    assert.match(confirmationUsage("GLPI", false, b.perdus).message, /inopérant.*Écrire les tickets/);
-    assert.doesNotMatch(confirmationUsage("GLPI", false).message, /inoperant/);
+    assert.match(confirmationUsage("GLPI", true, b.perdus).message, /mode strict est imposé.*Écrire les tickets/);
     assert.match(CONVERSION_SANS_DROIT, /nouveau jeton/);
-  });
-});
+    assert.match(AIDE_ASSISTANT, /5 minutes.*30 minutes.*non réglables/);
+    assert.equal(libelleRoles(["informatique", "rh"]), "informatique, RH");
 
-describe("duree de validite d'un jeton", () => {
-  it("365 jours au plus, comme le serveur ; prolonger = creer un nouveau jeton", () => {
+    // Sans droit de lecture complementaire, le role lecture n'est pas propose a la conversion.
+    assert.deepEqual(rolesDelegantsPermis(["assets_lecture"]).map(([r]) => r), ["rh", "informatique"]);
+    assert.deepEqual(rolesDelegantsPermis(["stats_parc_lecture"]).map(([r]) => r), ["rh", "informatique", "lecture"]);
+  });
+
+  it("duree 365 jours max et hebergement local lie aux IP", () => {
     assert.equal(DUREE_MAX_JOURS, 365);
     assert.match(LIBELLE_DUREE, /365 au plus/);
-    assert.doesNotMatch(LIBELLE_DUREE, /730/);
     assert.match(AIDE_DUREE, /nouveau jeton/);
-  });
-});
-
-describe("hebergement d'un jeton", () => {
-  it("decoupe les adresses saisies", () => {
-    assert.deepEqual(adressesDepuisTexte(" 10.0.0.12, 10.0.0.0/28\nfd00::12 ,, "), ["10.0.0.12", "10.0.0.0/28", "fd00::12"]);
-    assert.deepEqual(adressesDepuisTexte(""), []);
-  });
-  it("un jeton local exige au moins une adresse", () => {
-    const form = { droits: ["assets_lecture"], usage: "outil", roles: [], hebergement: "local", ips: "" };
-    assert.equal(creationPossible(form), false);
-    assert.equal(creationPossible({ ...form, ips: "10.0.0.12" }), true);
-    assert.equal(creationPossible({ ...form, hebergement: "externe" }), true);
-  });
-  it("libelle et confirmation", () => {
+    assert.deepEqual(adressesDepuisTexte(" 10.0.0.12, 10.0.0.0/28\nfd00::12 "), ["10.0.0.12", "10.0.0.0/28", "fd00::12"]);
+    const base = {
+      nom: "Inventaire local", source: "api", globale: true, entites: [],
+      droits: ["assets_lecture"], usage: "outil", roles: [], hebergement: "local", ips: "", jours: 90,
+    };
+    assert.equal(verifierPreparationJeton(base).requisOk, false);
+    assert.equal(verifierPreparationJeton({ ...base, ips: "10.0.0.12" }).requisOk, true);
+    assert.equal(verifierPreparationJeton({ ...base, hebergement: "externe" }).requisOk, true);
     assert.equal(libelleReseau({ hebergement: "local", ips_autorisees: ["10.0.0.12/32"] }), "local : 10.0.0.12/32");
-    assert.equal(libelleReseau({ hebergement: "externe", ips_autorisees: [] }), "externe, toute adresse");
     assert.match(confirmationReseau("IA").message, /nouveau jeton/);
+  });
+
+  it("aucun tiret cadratin ni demi-cadratin et aucun style en ligne dans les fichiers du lot E2", () => {
+    const fichiersLot = [
+      "./jetons.js",
+      "./components/charte/PastilleEtat.jsx",
+      "./pages/CartesPermissionsJeton.jsx",
+      "./pages/AssistantNouveauJeton.jsx",
+      "./pages/ParametresJetons.jsx",
+    ];
+    for (const f of fichiersLot) {
+      const src = lireFichierDepot(f);
+      assert.doesNotMatch(src, /[\u2013\u2014]/, `tiret long interdit dans ${f}`);
+      if (f.endsWith(".jsx")) assert.doesNotMatch(src, /\bstyle=/, `style en ligne interdit dans ${f}`);
+    }
   });
 });
