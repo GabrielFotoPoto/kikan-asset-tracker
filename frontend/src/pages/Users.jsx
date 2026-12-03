@@ -599,6 +599,7 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
       .catch((e) => { if (vivant) { setErrMateriel(errorText(e)); setMateriel([]); } });
     return () => { vivant = false; };
   }, [onglet, materiel, u.id]);
+  const reessayerMateriel = () => { setErrMateriel(null); setMateriel(null); };
   const action = actionPrincipaleFiche(u, role);
   const ecrit = role === "rh" || role === "informatique";
   const pied = action || ecrit ? (
@@ -633,7 +634,12 @@ function Fiche360({ u, role, onFermer, onModifier, onSupprimer }) {
         )}
         {onglet === "materiel" && (
           materiel === null ? <Loading label="Chargement du matériel" />
-            : errMateriel ? <p className="k-msg-erreur" role="alert">{`! ${errMateriel}`}</p>
+            : errMateriel ? (
+              <div>
+                <p className="k-msg-erreur" role="alert">{`! ${errMateriel}`}</p>
+                <div className="k-rangee"><Bouton onClick={reessayerMateriel}>Réessayer</Bouton></div>
+              </div>
+            )
             : materiel.length === 0 ? <Empty title="Aucun matériel remis" hint="Ce salarié n'a pas encore de matériel." />
             : (
               <ul className="k-liste-fiche">

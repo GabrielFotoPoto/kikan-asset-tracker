@@ -70,8 +70,7 @@ export function chargeurDeFiche(lire) {
 const LIBELLES_ONGLETS = { resume: "Résumé", materiel: "Matériel" };
 
 export function ongletsFiche(role) {
-  if (role === "informatique" || role === "rh" || role === "lecture") return ["resume", "materiel"];
-  return ["resume", "materiel"];  // refus par defaut : le strict minimum
+  return ["resume", "materiel"];  // le role servira en PR 2 (Accès, Parcours, Tickets)
 }
 
 export function libelleOngletFiche(cle) {

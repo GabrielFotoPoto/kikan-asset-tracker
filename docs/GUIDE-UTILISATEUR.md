@@ -252,7 +252,7 @@ propres à une entité. Une application sans accès peut être supprimée ; sino
 L'informatique décide du renouvellement, **avant ou après l'échéance** : la date de renouvellement n'est qu'un repère (vue *À renouveler* de la page Matériel, section 6.4, et vue *Prévisions* ; rappels). Pour renouveler, un seul geste remet le nouveau
 matériel **et** récupère l'ancien, avec **un seul document signé**.
 
-1. Lancez l'opération depuis la vue **À renouveler** de la page **Matériel** (bouton **Renouveler**), la vue *Inventaire* de la même page (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement) ou la page **Renouveler** (`/renouveler?user=…` depuis la fiche 360° d'un salarié en poste, action *Remettre du matériel* puis renouvellement).
+1. Lancez l'opération depuis la vue **À renouveler** de la page **Matériel** (bouton **Renouveler**) ou la vue *Inventaire* de la même page (bouton **Renouveler** de l'inspecteur d'un matériel affecté : le salarié est reconnu automatiquement).
 2. À gauche, **cochez le matériel à récupérer** et choisissez son **devenir** : *Rendu* (à traiter ensuite), *Retour en stock* ou *À réformer*. À droite, **cochez le nouveau matériel** en stock (recherche par type, marque, modèle ou série).
 3. Au besoin : soldez les **besoins ouverts** du salarié, **joignez la charte** (case décochée par défaut : le salarié l'a déjà signée à son arrivée) et indiquez un **motif** (facultatif).
 
