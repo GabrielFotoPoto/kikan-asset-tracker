@@ -11,7 +11,7 @@
 // - presence d'un repere <main id="contenu"> sur chaque ecran autonome hors coque ;
 // - zones defilables en lecture seule (.k-exemple, .confirm-list, .k-visionneuse, .k-texte-charte, .apercu-lot)
 //   accessibles au clavier via tabIndex={0} et nommees via aria-label (WCAG 2.1.1).
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -155,4 +155,22 @@ test("les ecrans autonomes hors coque exposent un repere <main id=\"contenu\">",
     const source = readFileSync(join(RACINE, rel), "utf8");
     assert.match(source, /<main\b[^>]*\bid="contenu"/, `${rel} doit exposer <main id="contenu">`);
   }
+});
+
+// Texte de la charte (lot P5-1, RGAA 1.1 et 1.8) : la visionneuse garde ses zones defilables nommees et focusables, le texte
+// extrait est un bloc natif <details> (aucun script de remplacement) et rien n'y est injecte comme HTML.
+describe("PolicyViewer : texte de la charte", () => {
+  const source = readFileSync(join(RACINE, "components/PolicyViewer.jsx"), "utf8");
+
+  test("zones defilables k-visionneuse et k-texte-charte nommees et focusables", () => {
+    assert.deepEqual(zonesDefilablesSansClavier(source), []);
+    assert.match(source, /className="k-visionneuse"[^>]*tabIndex=\{0\}[^>]*role="region"[^>]*aria-label=/);
+    assert.match(source, /className="k-texte-charte"[^>]*tabIndex=\{0\}[^>]*role="region"[^>]*aria-label=/);
+  });
+
+  test("bloc natif details/summary, texte echappe, aucun HTML injecte", () => {
+    assert.match(source, /<details\b[^>]*onToggle=/);
+    assert.match(source, /<summary>/);
+    assert.doesNotMatch(source, /dangerouslySetInnerHTML|innerHTML/);
+  });
 });

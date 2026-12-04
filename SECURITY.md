@@ -113,6 +113,37 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
 
 ## Risques acceptés et limites connues
 
+- **Texte de la charte (aide à la lecture, `GET /policies/{id}/texte`) et PDFium** : PDFium ouvre un PDF déposé et n'est pas
+  thread-safe. Mesures : (1) l'**extraction du texte tourne dans un sous-processus** (`backend/app/charte_texte_worker.py`,
+  `python -I`) à **délai dur de 10 s de bout en bout** (horloge, démarrage compris, puis arrêt effectif du processus ; même limite de temps
+  processeur sous Linux), **espace d'adressage limité à 1 Go** (Linux), **environnement réduit** (aucun secret de l'API), PDF sur
+  l'entrée standard, **sortie lue par blocs et refusée au-delà de 16 Mo** (processus tué, sortie d'erreur jetée), puis **revalidée
+  par le parent** (nombre de pages cohérent, une entrée par page, bornes par page et au total) ; **deux traitements au plus** à la
+  fois, attente d'une place bornée à 2 s puis **503 neutre avec `Retry-After`** sur toutes les routes (gestionnaire global de
+  `ServiceSature` : jamais un 400/422 de dépôt ni un 500) ; le **contrôle de rendu au dépôt** (`check_renders`) tourne dans le même
+  sous-processus et sous les mêmes places : chaque étape occupe un fil **13 s au plus** (2 s d'attente d'une place + 10 s d'échéance + **une seule
+  seconde** partagée pour récolter le processus tué et fermer sa sortie) et jamais plus de deux places de traitement. Sous Linux le
+  sous-processus a son **propre groupe de processus**, tué en entier à l'arrêt (aucun fils orphelin). **La place n'est rendue que
+  lorsque le processus est confirmé mort (`poll()` non nul), en un seul point du code (`_PlaceTraitement.rendre_si_mort`), quelle que soit la sortie (normale, délai, exception de kill, wait, poll, lecture ou de fil)** : s'il reste bloqué après le kill, un fil de fond le récolte puis rend la place, et
+  entre-temps les requêtes suivantes reçoivent le 503 neutre (pas d'accumulation de processus). Un échec de l'arrêt (kill qui lève) ne court-circuite pas la récolte ; si le fil de fond ne peut pas démarrer, une dernière récolte directe de 1 s est tentée (jusqu'à 14 s pour cette étape dans ce cas extrême) et, si le processus reste vivant, **la place n'est jamais rendue** (fail-closed : l'extraction reste en 503 jusqu'au redémarrage de l'API plutôt que d'accumuler des processus) ; **Limites connues (disponibilité, pas sécurité)** : deux doubles défaillances restent possibles, toutes deux fail-closed (extraction en 503 jusqu'au redémarrage de l'API, aucune fuite de processus ni d'accès) et exigent une défaillance système préalable : (a) le fil de récolte ne peut pas démarrer ET le dernier `poll()` précède la mort du worker, la place est alors perdue ; (b) une `BaseException` (par exemple une interruption) levée dans le `poll()` final empêche de rendre la place. Elles ne sont pas recodées (décision de méthode) ; Un dépôt par l'écran enchaîne
+  **deux étapes** (contrôle de rendu, puis, après l'enregistrement, extraction pour l'avertissement, abandonnée sans erreur si les
+  places sont saturées) : **26 s au plus** de traitement PDFium par dépôt écran, 13 s pour un dépôt `/v1` (sans avertissement) ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
+  aperçus du modèle) passe par un **verrou unique** à attente bornée de 5 s (503) ; (3) fichier source limité à `KIKAN_MAX_CHARTE_MB` (10 Mo par défaut) ; PDF normalisé
+  (celui du contrôle de rendu et de l'extraction, qu'un petit Word peut rendre plus gros) refusé au-delà de **60 Mo**, la limite du
+  convertisseur ; 60 pages, 20 000 caractères par page, 400 000 au total. **Limite connue (non recodée)** : le PDF entier est
+  lu en mémoire par la requête **avant** qu'elle obtienne une place de traitement (la lecture sert aussi à vérifier son empreinte) :
+  jusqu'à 60 Mo par requête en attente, soit au plus quelques centaines de Mo pour les requêtes simultanées de l'API (places HTTP
+  bornées, `db.py`) pendant au plus 2 s d'attente ; ces routes sont réservées au rôle informatique (texte, dépôt) ou aux comptes
+  autorisés à voir la charte (pages) et le PDF vient d'un dépôt de ce rôle ; (4) la connexion à la base est rendue au pool avant
+  la lecture du stockage et l'extraction. **Modèle de menace** : le PDF vient d'un dépôt réservé au rôle informatique, reconstruit
+  (pages seules) puis contrôlé à l'entrée ; l'attaquant visé est un PDF piégé déposé par erreur ou par un compte informatique
+  compromis, qui chercherait à saturer le serveur (temps, mémoire, places de traitement). **Limites** : la durée d'un rendu de page
+  dans le processus de l'API n'est pas interruptible (seule l'attente du verrou est bornée ; ce rendu existait avant ce lot) ; la limite mémoire et le
+  temps processeur du sous-processus ne s'appliquent pas sous Windows (seul le délai dur s'applique) ; sans isolation par
+  conteneur ou profil seccomp dédié, un défaut de mémoire de PDFium dans ce sous-processus s'exécuterait avec les droits de
+  l'API (sans ses secrets d'environnement) ; le **texte extrait peut différer de ce que voit la personne** (texte blanc sur blanc,
+  texte masqué ou superposé dans la zone visible, police mal encodée) : il n'est qu'une aide à la lecture, le PDF signé fait foi, et
+  l'interface et la documentation le disent ; le texte est rendu échappé, jamais en HTML.
 - **Révocation des jetons de session** : la **déconnexion révoque le jeton** (identifiant `jti` conservé dans la table
   `revoked_tokens` jusqu'à l'expiration du jeton, puis purgé) : une copie faite avant ne sert plus. Désactiver le compte,
   changer son mot de passe ou son rôle invalide tous ses jetons (le compte est revérifié à chaque requête). Limite : les

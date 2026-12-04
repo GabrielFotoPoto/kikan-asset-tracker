@@ -113,6 +113,13 @@ def make_pdf(pages=2, text="Charte ZZPOL"):
     return buf.getvalue()
 
 
+def make_image_pdf():
+    """PDF d'une page ne contenant qu'une image : aucune couche texte (cas du scan)."""
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 200), (180, 60, 60)).save(buf, "PDF")
+    return buf.getvalue()
+
+
 def hostile_pdf():
     """PDF avec JavaScript a l'ouverture, action sur la page et lien externe (annotation)."""
     base = PdfReader(io.BytesIO(make_pdf(1)))
@@ -328,6 +335,50 @@ show("lecture : apercu autorise", call("GET", f"/policies/{g2['id']}/page/1", to
 s, pdf2, _ = call("GET", f"/policies/{g2['id']}/fichier", token=ADM)
 show("PDF normalise : empreinte enregistree correcte", hashlib.sha256(pdf2).hexdigest() == g2["sha256"] and len(PdfReader(io.BytesIO(pdf2)).pages) == 3)
 
+print("== Texte extrait (aide a la lecture, lot P5-1) ==")
+s, f_avant, _ = call("GET", f"/policies/{g2['id']}/fichier", token=ADM)
+s, lst_avant = j("GET", "/policies")
+vue_avant = next(p for p in lst_avant if p["id"] == g2["id"])
+s, t, h = call("GET", f"/policies/{g2['id']}/texte", token=ADM)
+t = json.loads(t) if s == 200 else {}
+show("texte de la charte : 200, 3 pages, statut complet", s == 200 and t.get("statut") == "complet" and t.get("nb_pages") == 3
+     and [p["page"] for p in t.get("pages", [])] == [1, 2, 3], f"HTTP {s}")
+show("texte : la phrase de chaque page est retrouvee, dans l'ordre",
+     all(f"Charte globale v2 - page {i}" in t.get("pages", [{}] * 3)[i - 1].get("texte", "") for i in (1, 2, 3)))
+show("texte : empreinte annoncee = empreinte du PDF de la charte", t.get("sha256") == g2["sha256"] and t.get("policy_id") == g2["id"])
+show("texte : Cache-Control private, no-store", "no-store" in h.get("Cache-Control", "") and "private" in h.get("Cache-Control", ""), h.get("Cache-Control"))
+show("texte : lecture autorisee au role lecture", call("GET", f"/policies/{g2['id']}/texte", token=LECT)[0] == 200)
+show("texte : charte inconnue -> 404", call("GET", "/policies/999999/texte", token=ADM)[0] == 404)
+s, f_apres, _ = call("GET", f"/policies/{g2['id']}/fichier", token=ADM)
+s, lst_apres = j("GET", "/policies")
+show("texte : PDF stocke, empreinte et fiche de la charte inchanges apres lecture",
+     f_apres == f_avant and next(p for p in lst_apres if p["id"] == g2["id"]) == vue_avant)
+s, tw, _ = call("GET", f"/policies/{p_w['id']}/texte", token=ADM)
+tw = json.loads(tw) if s == 200 else {}
+tw_texte = " ".join(p["texte"] for p in tw.get("pages", []))
+show("texte d'une charte Word : present dans la reponse", s == 200 and "Charte Word ZZPOL" in tw_texte and "poste de travail" in tw_texte,
+     f"HTTP {s} {tw_texte[:60]}")
+s, ent_img = j("POST", "/entites", {"code": "ZZPOL-I", "nom": "ZZPOL Scan"})
+s, p_img = upload("scan.pdf", make_image_pdf(), titre="ZZPOL Scan", entite_id=ent_img["id"])
+show("depot d'un PDF sans couche texte : accepte, avec avertissement", s == 201 and "texte s\u00e9lectionnable" in (p_img.get("avertissement") or ""),
+     f"HTTP {s} {p_img.get('avertissement') if s == 201 else p_img}")
+s, ti, _ = call("GET", f"/policies/{p_img['id']}/texte", token=ADM)
+ti = json.loads(ti) if s == 200 else {}
+show("texte d'un PDF sans couche texte : statut absent, pas d'erreur", s == 200 and ti.get("statut") == "absent" and ti.get("pages", [{}])[0].get("texte") == "", f"HTTP {s}")
+show("depot d'un PDF normal : pas d'avertissement", "avertissement" in g2 and g2["avertissement"] is None)
+j("POST", f"/policies/{p_img['id']}/archiver")
+
+s, ent_60 = j("POST", "/entites", {"code": "ZZPOL-60", "nom": "ZZPOL 60 pages"})
+s, p_60 = upload("soixante.pdf", make_pdf(60, "Charte soixante"), titre="ZZPOL 60 pages", entite_id=ent_60["id"])
+t0 = time.time()
+s, t60, _ = call("GET", f"/policies/{p_60['id']}/texte", token=ADM)
+t60 = json.loads(t60) if s == 200 else {}
+show("texte d'une charte de 60 pages : 200, 60 pages, non tronque, moins de 5 s",
+     s == 200 and t60.get("nb_pages") == 60 and len(t60.get("pages", [])) == 60 and t60.get("tronque") is False and time.time() - t0 < 5,
+     f"HTTP {s} {time.time() - t0:.2f} s")
+show("texte de 60 pages : la derniere page est retrouvee", "Charte soixante - page 60" in t60.get("pages", [{}] * 60)[59].get("texte", ""))
+j("POST", f"/policies/{p_60['id']}/archiver")
+
 print("== Rattachement automatique a la remise ==")
 def new_user_asset(entite_id, tag):
     s, u = j("POST", "/users", {"prenom": "Pol", "nom": tag, "matricule": "ZZPOL-" + tag, "statut": "actif", "entite_id": entite_id})
@@ -395,6 +446,8 @@ orig = open(path, "rb").read()
 open(path, "wb").write(orig + b"\n%altere")
 s, _, _ = call("GET", f"/policies/{f2['id']}/page/1", token=ADM)
 show("apercu d'une charte alteree -> refuse (500)", s == 500, f"HTTP {s}")
+s, _, _ = call("GET", f"/policies/{f2['id']}/texte", token=ADM)
+show("texte d'une charte alteree -> refuse (500), comme l'apercu", s == 500, f"HTTP {s}")
 s, r = j("POST", f"/assignments/{asg6['id']}/sign", SIGN)
 show("signature avec une charte alteree -> refusee", s == 500 and "Int\u00e9grit\u00e9" in str(r), f"HTTP {s}")
 open(path, "wb").write(orig)
