@@ -26,7 +26,7 @@ export default function ThTri({ cle, children, tri, sens, onTri, infoBulle, clas
     ? (descend ? "Tri décroissant : cliquer pour revenir à l'ordre par défaut" : "Tri croissant : cliquer pour inverser")
     : "Trier par cette colonne";
   return (
-    <th className={classe || undefined} aria-sort={actif ? (descend ? "descending" : "ascending") : "none"} title={infoBulle || undefined}>
+    <th scope="col" className={classe || undefined} aria-sort={actif ? (descend ? "descending" : "ascending") : "none"} title={infoBulle || undefined}>
       <button type="button" className="th-tri" onClick={() => onTri(cle)}
               title={infoBulle ? `${infoBulle} - ${aideTri}` : aideTri}>
         {children}

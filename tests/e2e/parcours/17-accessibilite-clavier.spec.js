@@ -393,3 +393,28 @@ test("espacements 1.4.12 injectés (WCAG 1.4.12) : les états transitoires ne d�
     }
   }
 });
+
+// Lot P5-c (fiche P5-7, #166, RGAA 11.11) : un 422 affiche un message lisible nommant le champ
+// (sans JSON brut ni « Value error »), et le focus va sur le champ en erreur, pas sur <body>.
+test("erreur 422 « Nouveau compte » avec identifiant invalide : message lisible et focus sur le champ", async ({ page }) => {
+  await page.goto("/comptes");
+  await page.getByRole("button", { name: "Nouveau compte…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau compte" });
+  await expect(feuille).toBeVisible();
+
+  const identifiant = feuille.getByLabel("Identifiant");
+  await identifiant.fill("INVALIDE avec espaces");
+  await feuille.getByLabel("Nom de la personne").fill("Compte fictif 422");
+  await feuille.getByLabel("Rôle").selectOption("lecture");
+  await feuille.getByLabel("Toute l'organisation").check();
+  await feuille.getByRole("button", { name: "Créer le compte" }).click();
+
+  const alerte = feuille.getByRole("alert");
+  await expect(alerte).toBeVisible();
+  const texte = await alerte.innerText();
+  expect(texte).toContain("Identifiant");
+  expect(texte).not.toContain("{");
+  expect(texte).not.toContain('"detail"');
+  expect(texte).not.toMatch(/Value error/);
+  await expect(identifiant).toBeFocused();
+});

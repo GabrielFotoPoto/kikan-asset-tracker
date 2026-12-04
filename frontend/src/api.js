@@ -132,11 +132,107 @@ export async function fetchDataUrl(path) {
 }
 
 // Message lisible a partir d'une erreur de l'API ({"detail": "..."}).
+// Un 422 porte une liste d'erreurs Pydantic : chaque entree devient une phrase en francais nommant le champ
+// quand son libelle est connu. L'entree "input" d'une erreur Pydantic peut contenir une donnee saisie (mot de
+// passe, donnee personnelle) : elle n'est jamais lue ni affichee. Un detail ni chaine ni liste connue donne un
+// message generique, jamais un objet rendu tel quel (qui ferait planter le rendu React).
+
+export const LIBELLES_CHAMPS = {
+  username: "Identifiant",
+  password: "Mot de passe",
+  ancien_mot_de_passe: "Ancien mot de passe",
+  nouveau_mot_de_passe: "Nouveau mot de passe",
+  confirmation: "Confirmation du mot de passe",
+  email: "E-mail",
+  nom_affiche: "Nom de la personne",
+  matricule: "Matricule",
+  prenom: "Prénom",
+  nom: "Nom",
+  service: "Service",
+  entite: "Filiale / entité",
+  numero_serie: "N° de série",
+  identifiant_interne: "Id interne",
+  type: "Type",
+  marque: "Marque",
+  modele: "Modèle",
+  titre: "Titre",
+  description: "Description",
+  criticite: "Criticité",
+  securite: "Sécurité",
+  application: "Application",
+  niveau: "Niveau / précision",
+  code: "Code",
+  libelle: "Libellé",
+  date_sortie: "Date de sortie",
+  upn: "Compte Microsoft 365",
+};
+
+const ERREUR_GENERIQUE = "La saisie est refusée, vérifiez les champs.";
+
+// loc d'une erreur Pydantic vaut par ex. ["body", "username"] : le champ est le dernier element,
+// sauf quand il ne designe que le conteneur ("body", "query"...).
+function champDepuisLoc(loc) {
+  if (!Array.isArray(loc) || loc.length === 0) return null;
+  const dernier = loc[loc.length - 1];
+  if (typeof dernier !== "string") return null;
+  return ["body", "query", "path", "header", "cookie"].includes(dernier) ? null : dernier;
+}
+
+// Phrase en francais pour un type Pydantic courant ; null sinon (retombe sur le message generique).
+// Seuls msg, type et le contexte numerique (ctx) sont lus : jamais "input", jamais le pattern brut.
+// Un ctx absent ou non numérique ne doit jamais produire « undefined » dans la phrase.
+function phraseErreur(e) {
+  const ctx = e.ctx && typeof e.ctx === "object" ? e.ctx : {};
+  const nombre = (v) => (typeof v === "number" && Number.isFinite(v) ? String(v) : null);
+  switch (e.type) {
+    case "missing": return "champ obligatoire.";
+    case "string_too_short": { const n = nombre(ctx.min_length); return n === null ? "est trop court." : `doit contenir au moins ${n} caractères.`; }
+    case "string_too_long": { const n = nombre(ctx.max_length); return n === null ? "est trop long." : `doit contenir au plus ${n} caractères.`; }
+    case "string_pattern_mismatch": return "n'est pas au format attendu.";
+    case "int_parsing": return "doit être un nombre entier.";
+    case "greater_than_equal": { const n = nombre(ctx.ge); return n === null ? "doit être supérieur ou égal à un nombre." : `doit être supérieur ou égal à ${n}.`; }
+    case "greater_than": { const n = nombre(ctx.gt); return n === null ? "doit être supérieur à un nombre." : `doit être supérieur à ${n}.`; }
+    case "less_than_equal": { const n = nombre(ctx.le); return n === null ? "doit être inférieur ou égal à un nombre." : `doit être inférieur ou égal à ${n}.`; }
+    case "less_than": { const n = nombre(ctx.lt); return n === null ? "doit être inférieur à un nombre." : `doit être inférieur à ${n}.`; }
+    case "bool_parsing": return "doit être vrai ou faux.";
+    case "literal_error": return "n'est pas une valeur autorisée.";
+    case "value_error": {
+      // Les validateurs metier du serveur levent des ValueError en francais : "Value error, ...".
+      const m = String(e.msg || "").replace(/^Value error,\s*/i, "").trim();
+      return m ? (m.endsWith(".") ? m : m + ".") : null;
+    }
+    default: return null;
+  }
+}
+
 export function errorText(ex) {
+  let d;
+  try { d = JSON.parse(ex.message).detail; } catch { return ex.message; }
+  if (typeof d === "string") return d;
+  if (!Array.isArray(d)) return ERREUR_GENERIQUE;
+  const phrases = [];
+  for (const e of d) {
+    if (!e || typeof e !== "object") continue;
+    const champ = champDepuisLoc(e.loc);
+    const libelle = champ ? LIBELLES_CHAMPS[champ] : undefined;
+    const phrase = phraseErreur(e);
+    if (!phrase) continue;
+    phrases.push(libelle ? `${libelle} : ${phrase}` : phrase.charAt(0).toUpperCase() + phrase.slice(1));
+  }
+  return phrases.length ? phrases.join(" ") : ERREUR_GENERIQUE;
+}
+
+// Premier champ identifiable d'une erreur 422, pour y poser le focus apres un envoi refuse.
+export function champErreur(ex) {
   try {
     const d = JSON.parse(ex.message).detail;
-    return typeof d === "string" ? d : ex.message;
-  } catch { return ex.message; }
+    if (!Array.isArray(d)) return null;
+    for (const e of d) {
+      const champ = e && typeof e === "object" ? champDepuisLoc(e.loc) : null;
+      if (champ) return champ;
+    }
+    return null;
+  } catch { return null; }
 }
 
 export const api = {

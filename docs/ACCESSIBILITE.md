@@ -40,7 +40,8 @@ Les contrôles suivants sont intégrés au dépôt et exécutés automatiquement
    - Palette de commande `Ctrl+K` (`role="combobox"`, `role="listbox"`, `aria-activedescendant`, annonce du nombre de résultats via `role="status"`).
    - Raccourcis clavier d'une seule lettre dans les listes (`j`, `k`, `e`, `r`) limités aux listes ayant le focus et désactivables dans *Mon compte* (conformité WCAG 2.1.4).
    - Fenêtres modales natives `<dialog>` (`Feuille`, `ConfirmDialog`, `DialogueSuppression`, `DemandePoste`), inspecteur latéral (`PanneauDetail`) et menu mobile (`390 px`) : fermeture par `Échap` (y compris pour une sous-modale imbriquée sans fermer la feuille parente) et restitution du focus au bouton déclencheur.
-   - Refusion responsive jusqu'à `320 px` de large (WCAG 1.4.10) sans défilement horizontal de la page : bascule des tableaux principaux en cartes empilées (`.k-empilable`, en-têtes de tri retirés lorsqu'ils ne sont pas affichés).
+   - Refusion responsive jusqu'à `320 px` de large (WCAG 1.4.10) sans défilement horizontal de la page : bascule des tableaux principaux en cartes empilées (`.k-empilable`). Les en-têtes de colonne ne sont plus retirés de l'arbre d'accessibilité : le `<thead>` est masqué visuellement (`position: absolute` + `clip`), redevient visible tant qu'un bouton de tri a le focus au clavier, et le titre de colonne répété devant chaque valeur (`::before`) porte un texte de remplacement vide (`content: attr(data-titre) / ""`) pour ne pas être lu en double ; les `<th>` triables portent `scope="col"` (RGAA 5.6 et 5.7, vérifié sous Chromium seulement, `tests/e2e/parcours/20-tableaux-empiles.spec.js`).
+   - Erreur de validation 422 (lot P5-c, RGAA 11.11) : le message est une phrase en français qui nomme le champ en erreur quand il est identifiable (sans JSON brut ni préfixe « Value error », et sans jamais réafficher la valeur saisie), annoncé par `role="alert"`, et le focus est posé sur le premier champ en erreur, sinon sur le message (`tests/e2e/parcours/17-accessibilite-clavier.spec.js`, `frontend/src/erreursApi.test.js`).
 5. **Mesures automatisées du zoom 200 % et des espacements 1.4.12 sur les états transitoires (lot P4a, WCAG 1.4.4 et 1.4.12)** :
    - Zoom 200 % émulé par une fenêtre de `640 x 450` px CSS (équivalent `1280 x 900` px à 200 %), et espacements WCAG 1.4.12 injectés par une feuille de style de test (`CSS_ESPACEMENTS_1412` dans `tests/e2e/accessibilite/rapport.js`), appliqués à trois états transitoires - feuille « Ajouter un salarié », carte de confirmation, erreur de connexion - chacun en **thème clair et sombre** (`tests/e2e/parcours/17-accessibilite-clavier.spec.js`).
    - Contrôles mesurés : aucun défilement horizontal de la page, aucun texte tronqué, la feuille reste contenue dans la fenêtre et se ferme par `Échap` avec restitution du focus, l’alerte d’erreur reste visible, les mentions clés de la carte restent présentes.
@@ -54,7 +55,7 @@ Par transparence, voici la liste précise de ce qui **n'est pas vérifié** à c
 
 ### 1. Ce qui n'a pas été vérifié
 
-- **Tests manuels avec lecteurs d'écran (non réalisés)** : l'application **n'a pas été testée manuellement** avec NVDA, JAWS, VoiceOver, Orca ou TalkBack. Le comportement réel de lecture vocale et braille (restitution des tableaux empilés sur mobile, enchaînement des annonces `role="status"` / `role="alert"`, lecture des cartes de confirmation) reste à valider avec ces outils.
+- **Tests manuels avec lecteurs d'écran (non réalisés)** : l'application **n'a pas été testée manuellement** avec NVDA, JAWS, VoiceOver, Orca ou TalkBack. Le comportement réel de lecture vocale et braille (restitution des tableaux empilés sur mobile, y compris le texte de remplacement vide du `::before` et le bandeau d'en-têtes masqué, non vérifiés sous VoiceOver / Safari ; enchaînement des annonces `role="status"` / `role="alert"`, lecture des cartes de confirmation) reste à valider avec ces outils.
 - **Audit manuel complet des 106 critères RGAA 4.1.2 (non réalisé)** : la pertinence contextuelle de chaque intitulé, l'ordre de lecture complet dans tous les scénarios métier complexes, la lisibilité humaine au zoom 200 % et avec les espacements personnalisés (WCAG 1.4.4 et 1.4.12) sur chaque état transitoire (depuis le lot P4a, seuls trois états transitoires sont mesurés automatiquement : feuille, carte de confirmation, erreur de connexion ; la vérification visuelle humaine n’a pas été faite) et les tests utilisateurs en situation de handicap n'ont pas fait l'objet d'une campagne formelle. **Audit manuel : protocole prêt, non exécuté.** Le protocole d'exécution est disponible : [AUDIT-RGAA-PROTOCOLE.md](AUDIT-RGAA-PROTOCOLE.md) (grille des 106 critères avec couverture automatique vérifiée, échantillon d'écrans et de parcours, scénarios NVDA / VoiceOver / TalkBack, checklist zoom 200 % / reflow 320 px / espacements 1.4.12, mode d'emploi sur pile jetable) ; rapport vierge et modèle de déclaration : [AUDIT-RGAA-RAPPORT-MODELE.md](AUDIT-RGAA-RAPPORT-MODELE.md) ; processus : [processus/audit-rgaa-01-protocole.drawio](processus/audit-rgaa-01-protocole.drawio). Aucun résultat d'audit n'est prérempli ; tous les statuts sont vierges. Les trois rapports d'audit réalisés par des bots (sans lecteur d'écran réel) sont consolidés, avec le plan de correctifs P5 et la fiche de ce qui reste à l'humain, dans [AUDIT-RGAA-SYNTHESE.md](AUDIT-RGAA-SYNTHESE.md) : cela ne change pas l'état de conformité déclaré ci-dessus (non conforme).
 - **Documents PDF et classeurs Excel générés (non audités)** : les bons de remise et de restitution PDF générés par ReportLab et scellés par pyHanko (PAdES), ainsi que les exports `.xlsx`, n'ont pas été audités selon PDF/UA ou les critères bureautiques du RGAA. Les informations correspondantes (matériel remis, salarié, dates, accès, statistiques) restent consultables directement dans les écrans HTML de Kikan.
 - **Fournisseurs d'identité externes (hors périmètre applicatif)** : lorsque l'authentification unique Microsoft 365 / Entra ID est activée, les pages de connexion hébergées par Microsoft relèvent de l'éditeur tiers et du paramétrage du tenant de l'organisation.
@@ -73,6 +74,37 @@ Aucune règle d'axe-core n'est désactivée ni ignorée. Deux vérifications que
 |---|---|---|
 | `color-contrast` | Barres translucides (`.k-laterale`, `.k-outils`) et halos radiaux décoratifs (`--halo` sur la connexion et l'en-tête du tableau de bord) | Axe-core ne résout pas la couleur effective issue d'une superposition translucide ou d'un `radial-gradient` ; les ratios minimaux sont vérifiés mathématiquement par `frontend/src/contrastes.test.js` (`>= 4,5:1` pour le texte sur le pire fond sous les barres translucides et sur les halos cyan/orange composés sur `--bg`, `>= 3:1` pour les bordures et composants, en clair comme en Nuit). |
 | `color-contrast` | *Signature d'une remise* (`cycle-signature`, `.sigpad-hint`) | Le filigrane centré sur le canevas vierge est purement décoratif (`aria-hidden="true"`, non lu par les technologies d'assistance) et répète l'étiquette visible ainsi que l'état textuel situés immédiatement au-dessus du cadre. |
+
+### 4. Dérogations assumées (non-conformités connues et justifiées, décidées le 2026-12-04)
+
+Ces dérogations ne sont pas des conformités : les critères concernés **restent comptés non conformes, ou à vérifier**, dans l'état de conformité ci-dessus et dans la déclaration publiée par l'organisme. Elles sont écrites pour que l'écart soit connu et justifié, pas pour le retirer du bilan.
+
+#### 4.1 Infobulles `title` natives (critère 12.11 **non conforme**, critère 10.13 **à vérifier**)
+
+- *Limite* : une infobulle d'attribut `title` ne s'affiche qu'au survol de la souris ; elle n'est pas atteignable au clavier et n'est pas restituée de façon fiable par les technologies d'assistance.
+- *Justification* : l'infobulle ne porte qu'un complément (aide à l'usage, par exemple « Trier par cette colonne », ou le sens d'une colonne) ; le même contrôle garde son nom accessible et son libellé visible ; aucune fonction ne dépend de l'infobulle.
+- *Condition tenue (lot P5-15)* : aucune information essentielle ne tient seulement dans un `title`. Les quatre informations qui l'étaient sont désormais affichées en texte visible : aide d'usage et de mode du tableau des jetons (`ParametresJetons.jsx`), libellé complet d'un droit sous son libellé court dans « Personnaliser » (`AssistantNouveauJeton.jsx`), sens de la colonne « Dernière activité Kikan » (`Users.jsx`). Les infobulles sont conservées en complément et aucun composant d'infobulle n'a été créé.
+
+*Liste des attributs `title` porteurs d'information dans le frontend (relevé du 2026-12-04)*
+
+| Fichier:ligne | Élément | Information portée | Classement | Suite donnée |
+|---|---|---|---|---|
+| `components/charte/Tableau.jsx:115` | en-tête `<th>` non triable | aide de colonne (`c.infoBulle`) | complément d'usage | conservé |
+| `components/ThTri.jsx:29` | en-tête `<th>` triable | même aide de colonne | complément d'usage | conservé |
+| `components/ThTri.jsx:31` | bouton de tri de l'en-tête | « Trier par cette colonne » et sens du tri courant ; le nom accessible du bouton est le libellé de la colonne | complément d'usage | conservé |
+| `pages/Users.jsx:365` | valeur de la colonne « Dernière activité Kikan » | date du dernier événement, sans contenu | information essentielle | rendue visible au-dessus du tableau, `title` conservé |
+| `pages/ParametresJetons.jsx:196` | badge d'usage d'un jeton | assistant : validation humaine de chaque écriture ; outil : écriture directe | information essentielle | rendue visible en légende du tableau, `title` conservé |
+| `pages/ParametresJetons.jsx:229` | badge de mode d'un jeton | strict : une valeur absente des listes est refusée ; souple : elle est ajoutée | information essentielle | rendue visible en légende du tableau, `title` conservé |
+| `pages/AssistantNouveauJeton.jsx:383` | case d'un droit, dans « Personnaliser » | libellé complet du droit (sensibilité, journalisation, portée) | information essentielle | rendu visible sous le libellé court, `title` conservé |
+
+Sept attributs examinés, quatre informations rendues visibles sur trois écrans. Les numéros de ligne datent du 2026-12-04 ; `frontend/src/infobulles.test.js` fige la liste par fichier et par élément, donc un nouvel attribut `title` fait échouer la chaîne d'intégration tant qu'il n'est pas classé ici.
+
+#### 4.2 Canevas de signature manuscrite (`SignaturePad.jsx`, `/signer/{token}`, `/signer/remise/{id}`) non pilotable au clavier
+
+- *Limite* : décrite en section 2 (le tracé au canevas demande un pointeur).
+- *Critères* : 7.3 **reste non conforme** (défaut S04) ; 1.1 **à confirmer** et 13.10 **à vérifier** restent comme dans la synthèse de l'audit.
+- *Décision (utilisateur, 2026-12-04)* : aucun développement ; le canevas ne sera pas rendu pilotable au clavier (lot P5-4 abandonné).
+- *Justification, reprise mot pour mot* : « la signature manuscrite a déjà une alternative clavier validée par le DPO (confirmation, décision du 02/12/2026) ».
 
 ---
 

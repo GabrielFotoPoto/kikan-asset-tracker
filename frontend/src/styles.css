@@ -596,8 +596,10 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 }
 /* Tableau empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant la valeur), sans defilement lateral. */
 @media (max-width: 760px) {
-  /* En-tetes retires (et non seulement masques) : leurs boutons de tri ne doivent pas rester atteignables sans etre vus. */
-  .k-tableau.k-empilable thead { display: none; }
+  /* En-tetes masques visuellement (et non retires) : les <th> restent dans l'arbre d'accessibilite (RGAA 5.6 et 5.7). Si un
+     bouton de tri prend le focus (clavier, mais aussi clic souris : :focus-within), le bandeau redevient visible pour que le focus ne se perde pas. */
+  .k-tableau.k-empilable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .k-tableau.k-empilable thead:focus-within { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
   .k-tableau.k-empilable, .k-empilable tbody, .k-empilable tr, .k-empilable td { display: block; width: auto; }
   .k-empilable tbody { display: flex; flex-direction: column; gap: var(--sp-2); }
   .k-empilable tr { padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
@@ -605,7 +607,8 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
   .k-empilable td { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); height: auto; min-height: 36px;
     padding: var(--sp-1) 0; border-bottom: 0; text-align: right; overflow-wrap: anywhere; }
   .k-empilable.k-tableau-compact td { min-height: 28px; }
-  .k-empilable td[data-titre]::before { content: attr(data-titre); flex: none; max-width: 45%; color: var(--muted); font-weight: 600; text-align: left; }
+  /* Texte de remplacement vide : le titre est affiche mais pas lu une seconde fois (repli : navigateur sans cette syntaxe). */
+  .k-empilable td[data-titre]::before { content: attr(data-titre); content: attr(data-titre) / ""; flex: none; max-width: 45%; color: var(--muted); font-weight: 600; text-align: left; }
   .k-empilable .k-valeur { min-width: 0; }
   .k-empilable .k-badges { justify-content: flex-end; }
   .k-empilable .k-id, .k-empilable .k-badge { white-space: normal; overflow-wrap: anywhere; }
