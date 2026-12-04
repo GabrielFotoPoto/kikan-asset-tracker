@@ -26,6 +26,7 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -63,7 +64,7 @@ TEXTE_SEUIL_ILLISIBLE = 0.10     # plus de 10 % de U+FFFD ou de zone d'usage pri
 TEXTE_DELAI_S = 10               # delai dur de bout en bout du sous-processus (demarrage compris), puis arret effectif ; meme limite de temps processeur
 TEXTE_MEMOIRE_MO = 1024          # espace d'adressage maximal du sous-processus (Linux)
 TEXTE_CONCURRENCE = 2            # extractions simultanees
-TEXTE_RECOLTE_S = 1              # delai maximal, apres l'arret du processus, pour le recolter (en plus de TEXTE_DELAI_S)
+TEXTE_RECOLTE_S = 1              # une seule seconde, apres l'arret du processus, pour le recolter et fermer sa sortie (en plus de TEXTE_DELAI_S)
 TEXTE_ATTENTE_S = 2              # attente d'une place de traitement (texte ou controle de rendu) avant de repondre 503
 TEXTE_SORTIE_MAX = 16 * 1024 * 1024  # octets de sortie du sous-processus acceptes au plus
 PDFIUM_ATTENTE_S = 5             # attente du verrou PDFium pour un rendu de page avant de repondre 503
@@ -213,68 +214,99 @@ def _executer_worker(mode: str, pdf: bytes) -> bytes:
         raise CharteError("Texte de la charte indisponible.")
     if not _PLACES_EXTRACTION.acquire(timeout=TEXTE_ATTENTE_S):
         raise ServiceSature("places de traitement PDFium saturees")
+    # La place n'est rendue que lorsque le processus est confirme mort (recolte) : voir _recolter.
     try:
         commande = [sys.executable, "-I", str(_WORKER), mode, str(MAX_PAGES), str(TEXTE_MAX_CARS_PAGE * 2),
                     str(TEXTE_MAX_CARS_TOTAL * 2), str(TEXTE_DELAI_S), str(TEXTE_MEMOIRE_MO * 1024 * 1024)]
         env = {k: v for k, v in os.environ.items() if k in _ENV_WORKER}
         echeance = time.monotonic() + TEXTE_DELAI_S
-        processus = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
-        sortie, trop_long = bytearray(), []
-
-        def ecrire():
-            try:
-                processus.stdin.write(pdf)
-            except (OSError, ValueError):   # processus deja arrete
-                pass
-            finally:
-                try:
-                    processus.stdin.close()
-                except (OSError, ValueError):
-                    pass
-
-        def lire():
-            while True:
-                bloc = processus.stdout.read1(65536)
-                if not bloc:
-                    return
-                sortie.extend(bloc)
-                if len(sortie) > TEXTE_SORTIE_MAX:
-                    trop_long.append(True)
-                    processus.kill()
-                    return
-
-        fils = [threading.Thread(target=ecrire, daemon=True), threading.Thread(target=lire, daemon=True)]
-        code = None
-        try:
-            for fil in fils:
-                fil.start()
-            for fil in fils:
-                fil.join(max(echeance - time.monotonic(), 0))
-            restant = echeance - time.monotonic()
-            if any(fil.is_alive() for fil in fils) or restant <= 0:
-                raise CharteError("Texte de la charte indisponible.")
-            try:
-                code = processus.wait(timeout=restant)
-            except subprocess.TimeoutExpired as exc:
-                raise CharteError("Texte de la charte indisponible.") from exc
-        finally:
-            _recolter(processus, fils[1])
-        if trop_long or code != 0:
-            raise CharteError("Texte de la charte indisponible.")
-        return bytes(sortie)
-    finally:
+        groupe = {"start_new_session": True} if os.name == "posix" else {}   # son propre groupe : tue avec ses eventuels fils
+        processus = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     env=env, **groupe)
+    except BaseException:
         _PLACES_EXTRACTION.release()
+        raise
+    sortie, trop_long = bytearray(), []
+
+    def ecrire():
+        try:
+            processus.stdin.write(pdf)
+        except (OSError, ValueError):   # processus deja arrete
+            pass
+        finally:
+            try:
+                processus.stdin.close()
+            except (OSError, ValueError):
+                pass
+
+    def lire():
+        while True:
+            bloc = processus.stdout.read1(65536)
+            if not bloc:
+                return
+            sortie.extend(bloc)
+            if len(sortie) > TEXTE_SORTIE_MAX:
+                trop_long.append(True)
+                _tuer(processus)
+                return
+
+    fils = [threading.Thread(target=ecrire, daemon=True), threading.Thread(target=lire, daemon=True)]
+    code = None
+    try:
+        for fil in fils:
+            fil.start()
+        for fil in fils:
+            fil.join(max(echeance - time.monotonic(), 0))
+        restant = echeance - time.monotonic()
+        if any(fil.is_alive() for fil in fils) or restant <= 0:
+            raise CharteError("Texte de la charte indisponible.")
+        try:
+            code = processus.wait(timeout=restant)
+        except subprocess.TimeoutExpired as exc:
+            raise CharteError("Texte de la charte indisponible.") from exc
+    finally:
+        _recolter(processus, fils[1], _PLACES_EXTRACTION.release)
+    if trop_long or code != 0:
+        raise CharteError("Texte de la charte indisponible.")
+    return bytes(sortie)
 
 
-def _recolter(processus, lecteur) -> None:
-    """Arret effectif du processus puis recolte sans attente sans borne (TEXTE_RECOLTE_S au plus)."""
+def _tuer(processus) -> None:
+    """SIGKILL au groupe de processus du sous-processus (Linux : ses fils meurent avec lui), sinon au processus seul."""
+    pid = getattr(processus, "pid", None)
+    if os.name == "posix" and pid:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+            return
+        except OSError:   # groupe deja disparu ou non autorise : repli sur le processus
+            pass
+    processus.kill()
+
+
+def _recolter(processus, lecteur, rendre_la_place) -> None:
+    """Arrete le processus et le recolte en TEXTE_RECOLTE_S au plus (une seule seconde pour wait et la fermeture).
+
+    La place de traitement n'est rendue (`rendre_la_place`) qu'une fois le processus confirme mort : s'il ne l'est pas dans le
+    delai, un fil de fond le recolte puis rend la place ; entre-temps les requetes suivantes recoivent le 503 neutre.
+    """
+    fin = time.monotonic() + TEXTE_RECOLTE_S
     if processus.poll() is None:
-        processus.kill()
+        _tuer(processus)
     try:
         processus.wait(timeout=TEXTE_RECOLTE_S)
-    except subprocess.TimeoutExpired:   # processus non recoltable (etat ininterruptible) : un fil le recoltera plus tard
-        threading.Thread(target=processus.wait, daemon=True).start()
-    lecteur.join(TEXTE_RECOLTE_S)
+    except subprocess.TimeoutExpired:   # processus non recoltable (etat ininterruptible) : la place reste prise
+        def recolter_plus_tard():
+            try:
+                processus.wait()
+            finally:
+                rendre_la_place()
+        threading.Thread(target=recolter_plus_tard, daemon=True).start()
+    else:
+        rendre_la_place()
+    try:
+        lecteur.join(max(fin - time.monotonic(), 0))
+    except RuntimeError:   # lecteur jamais demarre
+        return
     if not lecteur.is_alive():   # fermer pendant une lecture en cours bloquerait
         processus.stdout.close()
 

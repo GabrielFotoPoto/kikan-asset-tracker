@@ -683,36 +683,56 @@ def test_pdf_au_dela_de_la_limite_du_pdf_normalise_refuse_au_controle_et_a_l_ext
 # --- recolte du processus : aucune attente sans borne apres l'echeance ---
 
 class _FauxProcessus:
-    """Processus qui ne rend jamais la main et que kill() n'arrive pas a recolter : toute attente sans delai est un defaut."""
+    """Processus factice. `mort` : evenement qui le fait mourir (wait() sans delai rend alors la main, la place peut etre rendue).
 
-    def __init__(self):
+    mort_a_l_arret : kill() le fait mourir aussitot ; lecteur_bloque : la lecture de la sortie ne rend jamais la main.
+    """
+
+    def __init__(self, mort_a_l_arret=False, lecteur_bloque=False):
         self.attentes = []
         self.libere = threading.Event()
+        self.mort = threading.Event()
         self.tue = 0
+        self.mort_a_l_arret = mort_a_l_arret
+        self.lecteur_bloque = lecteur_bloque
         self.stdin = io.BytesIO()
         self.stdout = self
 
     def read1(self, _n):
-        self.libere.wait(30)
+        (threading.Event() if self.lecteur_bloque else self.libere).wait(30)
         return b""
 
     def close(self):
         pass
 
     def poll(self):
-        return None
+        return 0 if self.mort.is_set() else None
 
     def kill(self):
         self.tue += 1
         self.libere.set()
+        if self.mort_a_l_arret:
+            self.mort.set()
 
     def wait(self, timeout=None):
         if timeout is None:   # seul le fil de recolte (hors requete) peut attendre sans delai
             assert threading.current_thread() is not threading.main_thread(), "wait() sans delai dans la requete"
-            threading.Event().wait(0.3)
+            self.mort.wait(30)
             return 0
         self.attentes.append(timeout)
+        if self.mort.wait(0 if self.mort_a_l_arret else timeout):
+            return 0
         raise subprocess.TimeoutExpired("faux", timeout)
+
+
+def _places_libres():
+    """Nombre de places de traitement obtenables tout de suite (puis rendues)."""
+    prises = 0
+    while charte._PLACES_EXTRACTION.acquire(timeout=0.05):
+        prises += 1
+    for _ in range(prises):
+        charte._PLACES_EXTRACTION.release()
+    return prises
 
 
 def test_recolte_du_processus_bornee_apres_l_echeance(monkeypatch):
@@ -726,8 +746,63 @@ def test_recolte_du_processus_bornee_apres_l_echeance(monkeypatch):
     ecoule = time.monotonic() - debut
     assert 0.9 <= ecoule < 3, ecoule   # echeance + recolte bornee, jamais d'attente sans fin
     assert faux.tue >= 1 and faux.attentes and all(t is not None and t <= 1 for t in faux.attentes)
-    assert charte._PLACES_EXTRACTION.acquire(timeout=0.1)   # la place est rendue meme si le processus n'est pas recolte
-    charte._PLACES_EXTRACTION.release()
+    faux.mort.set()   # nettoyage : le fil de recolte se termine
+
+
+def test_une_seule_seconde_de_recolte_partagee_entre_wait_et_join(monkeypatch):
+    faux = _FauxProcessus(mort_a_l_arret=True, lecteur_bloque=True)   # mort confirmee, mais la lecture ne se termine pas
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 1)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.6)
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    ecoule = time.monotonic() - debut
+    assert 1.0 <= ecoule < 1.0 + 0.6 + 0.5, ecoule   # echeance + UNE recolte (pas wait + join)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE   # processus mort : la place est rendue
+
+
+def test_la_seconde_de_recolte_n_est_pas_comptee_deux_fois_si_ni_wait_ni_join_n_aboutissent(monkeypatch):
+    faux = _FauxProcessus(lecteur_bloque=True)   # ni la mort ni la fin de la lecture ne sont confirmees
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 1)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.6)
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    ecoule = time.monotonic() - debut
+    assert 1.5 <= ecoule < 1.0 + 0.6 + 0.35, ecoule   # une seule recolte de 0,6 s (wait + join : 1,2 s sinon)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1   # pas confirme mort : la place reste prise
+    faux.mort.set()
+
+
+def test_place_gardee_tant_que_le_processus_n_est_pas_confirme_mort(monkeypatch):
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 0.3)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.2)
+    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 0.2)
+    zombies = [_FauxProcessus() for _ in range(charte.TEXTE_CONCURRENCE)]
+    suite = iter(zombies)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: next(suite))
+    for _ in zombies:
+        with pytest.raises(charte.CharteError):
+            charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert _places_libres() == 0   # aucun processus recolte : aucune place rendue
+    debut = time.monotonic()
+    with pytest.raises(charte.ServiceSature):   # les requetes suivantes recoivent le 503 neutre, sans attente infinie
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert time.monotonic() - debut < 3
+    zombies[0].mort.set()   # la recolte de fond aboutit : la place revient
+    for _ in range(50):
+        if _places_libres() == 1:
+            break
+        time.sleep(0.1)
+    assert _places_libres() == 1
+    zombies[1].mort.set()
+    for _ in range(50):
+        if _places_libres() == charte.TEXTE_CONCURRENCE:
+            break
+        time.sleep(0.1)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
 
 
 def test_aucune_attente_apres_l_echeance_deja_passee(monkeypatch):
@@ -740,3 +815,22 @@ def test_aucune_attente_apres_l_echeance_deja_passee(monkeypatch):
     with pytest.raises(charte.CharteError):
         charte.extraire_texte(_pdf([["DEMO page"]]))
     assert all(t is not None and t <= 0.2 for t in faux.attentes)   # seule la recolte (bornee) attend
+    faux.mort.set()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="groupes de processus : Linux")
+def test_le_groupe_de_processus_est_tue_avec_le_sous_processus(monkeypatch, dossier):
+    """Un petit-fils du sous-processus ne survit pas a l'arret (killpg)."""
+    pidfile = dossier / "petit_fils.txt"
+    faux = _script(dossier, (
+        "import subprocess, sys, time\n"
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "open(%r, 'w').write(str(p.pid))\ntime.sleep(60)\n") % str(pidfile))
+    monkeypatch.setattr(charte, "_WORKER", faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 2)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    pid = int(pidfile.read_text())
+    time.sleep(0.5)
+    with pytest.raises(OSError):
+        os.kill(pid, 0)

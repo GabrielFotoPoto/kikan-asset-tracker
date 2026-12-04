@@ -119,13 +119,20 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   par le parent** (nombre de pages cohérent, une entrée par page, bornes par page et au total) ; **deux traitements au plus** à la
   fois, attente d'une place bornée à 2 s puis **503 neutre avec `Retry-After`** sur toutes les routes (gestionnaire global de
   `ServiceSature` : jamais un 400/422 de dépôt ni un 500) ; le **contrôle de rendu au dépôt** (`check_renders`) tourne dans le même
-  sous-processus et sous les mêmes places : chaque étape occupe un fil 12 s au plus (2 s d'attente + 10 s, puis
-  au plus 1 s pour récolter le processus tué) et jamais plus de deux places de traitement. Un dépôt par l'écran enchaîne **deux
-  étapes** (contrôle de rendu, puis, après l'enregistrement, extraction pour l'avertissement, abandonnée sans erreur si les places
-  sont saturées) : **24 s au plus** de traitement PDFium par dépôt écran, 12 s pour un dépôt `/v1` (sans avertissement) ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
+  sous-processus et sous les mêmes places : chaque étape occupe un fil **13 s au plus** (2 s d'attente d'une place + 10 s d'échéance + **une seule
+  seconde** partagée pour récolter le processus tué et fermer sa sortie) et jamais plus de deux places de traitement. Sous Linux le
+  sous-processus a son **propre groupe de processus**, tué en entier à l'arrêt (aucun fils orphelin). **La place n'est rendue que
+  lorsque le processus est confirmé mort** : s'il reste bloqué après le kill, un fil de fond le récolte puis rend la place, et
+  entre-temps les requêtes suivantes reçoivent le 503 neutre (pas d'accumulation de processus). Un dépôt par l'écran enchaîne
+  **deux étapes** (contrôle de rendu, puis, après l'enregistrement, extraction pour l'avertissement, abandonnée sans erreur si les
+  places sont saturées) : **26 s au plus** de traitement PDFium par dépôt écran, 13 s pour un dépôt `/v1` (sans avertissement) ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
   aperçus du modèle) passe par un **verrou unique** à attente bornée de 5 s (503) ; (3) fichier source limité à `KIKAN_MAX_CHARTE_MB` (10 Mo par défaut) ; PDF normalisé
   (celui du contrôle de rendu et de l'extraction, qu'un petit Word peut rendre plus gros) refusé au-delà de **60 Mo**, la limite du
-  convertisseur ; 60 pages, 20 000 caractères par page, 400 000 au total ; (4) la connexion à la base est rendue au pool avant
+  convertisseur ; 60 pages, 20 000 caractères par page, 400 000 au total. **Limite connue (non recodée)** : le PDF entier est
+  lu en mémoire par la requête **avant** qu'elle obtienne une place de traitement (la lecture sert aussi à vérifier son empreinte) :
+  jusqu'à 60 Mo par requête en attente, soit au plus quelques centaines de Mo pour les requêtes simultanées de l'API (places HTTP
+  bornées, `db.py`) pendant au plus 2 s d'attente ; ces routes sont réservées au rôle informatique (texte, dépôt) ou aux comptes
+  autorisés à voir la charte (pages) et le PDF vient d'un dépôt de ce rôle ; (4) la connexion à la base est rendue au pool avant
   la lecture du stockage et l'extraction. **Modèle de menace** : le PDF vient d'un dépôt réservé au rôle informatique, reconstruit
   (pages seules) puis contrôlé à l'entrée ; l'attaquant visé est un PDF piégé déposé par erreur ou par un compte informatique
   compromis, qui chercherait à saturer le serveur (temps, mémoire, places de traitement). **Limites** : la durée d'un rendu de page
