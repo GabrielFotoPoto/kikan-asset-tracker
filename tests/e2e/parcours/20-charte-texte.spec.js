@@ -54,7 +54,7 @@ async function ouvrirBlocTexte(page) {
   const resume = page.locator("details.k-bloc-texte-charte summary", { hasText: "Texte de la charte" });
   await resume.focus();
   await page.keyboard.press("Enter");
-  await expect(resume).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("details.k-bloc-texte-charte[open]")).toHaveCount(1);
   return page.locator("details.k-bloc-texte-charte");
 }
 
