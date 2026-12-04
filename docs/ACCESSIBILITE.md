@@ -116,6 +116,7 @@ Sept attributs examinés, quatre informations rendues visibles sur trois écrans
 - **Raccourcis clavier maîtrisables** : palette `Ctrl+K` (`Cmd+K` sur macOS), validation de formulaire par `Ctrl+Entrée`, fermeture par `Échap`, et interrupteur dans *Mon compte* permettant de désactiver les raccourcis d'une seule lettre dans les listes.
 - **Non-dépendance à la couleur seule** : liens autonomes soulignés, états des badges, des notes internes IT, des refus d'audit (**Alerte**) et des comptes à rebours imminents (`(imminent)` sous 60 secondes) systématiquement accompagnés d'un libellé textuel explicite.
 - **Tailles de cibles** : hauteur minimale de `40 px` à la souris et `44 px` sur écran tactile (`@media (pointer: coarse)`), mode tablette dédié sur l'écran de signature (`56 px`).
+- **Journal d'audit lisible (critère 13.5)** : la colonne « Détail » du journal (`/journal`) reformate à l'affichage les chaînes techniques en phrases lisibles (`nouveau->en_cours` devient « de nouveau à en cours », `cle=valeur` devient « clé : valeur ») ; une chaîne non reconnue s'affiche telle quelle et le format stocké, la chaîne d'audit (`audit_chaine`) et l'export restent inchangés (`frontend/src/formatAudit.js`).
 
 ---
 
