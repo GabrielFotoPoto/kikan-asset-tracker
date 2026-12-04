@@ -19,11 +19,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, downloadFile } from "../api.js";
+import { api, champErreur, downloadFile, errorText } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SelectionMateriel from "../components/SelectionMateriel.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
@@ -31,10 +32,6 @@ import { compter, formaterDate } from "../format.js";
 import { identifiantMateriel } from "../parc.js";
 
 const DEVENIRS = { rendu: "Rendu (à traiter ensuite)", stock: "Retour en stock", reforme: "À réformer" };
-
-const message = (ex) => {
-  try { return JSON.parse(ex.message).detail || ex.message; } catch { return ex.message; }
-};
 
 const COLONNES_MATERIEL = [
   { cle: "type", titre: "Type", rendu: (a) => a.type || "-" },
@@ -68,14 +65,16 @@ export default function Renouveler() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [err, setErr] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(err, champErr);
 
   useEffect(() => {
-    api.get("/users").then((u) => setUsers(u.filter((x) => x.statut === "actif"))).catch((e) => setErr(message(e)));
-    api.get("/assets?statut=stock").then(setStock).catch((e) => setErr(message(e)));
+    api.get("/users").then((u) => setUsers(u.filter((x) => x.statut === "actif"))).catch((e) => setErr(errorText(e)));
+    api.get("/assets?statut=stock").then(setStock).catch((e) => setErr(errorText(e)));
     const asset = params.get("asset");
     if (asset && !params.get("user")) {
       api.get(`/assignments/detenteur/${asset}`).then((d) => { setUserId(String(d.user_id)); setAnciens({ [Number(asset)]: "rendu" }); })
-        .catch((e) => setErr(message(e)));
+        .catch((e) => setErr(errorText(e)));
     } else if (asset) {
       setAnciens({ [Number(asset)]: "rendu" });
     }
@@ -87,7 +86,7 @@ export default function Renouveler() {
       setRecap(r);
       setBesoinIds(r.besoins.map((b) => b.id));
       setAnciens((cur) => Object.fromEntries(Object.entries(cur).filter(([id]) => r.detenus.some((d) => d.id === Number(id)))));
-    }).catch((e) => { setRecap(null); setErr(message(e)); });
+    }).catch((e) => { setRecap(null); setErr(errorText(e)); });
   };
   useEffect(() => { setErr(null); setEtape("preparer"); chargerRecap(); }, [userId]);
 
@@ -120,8 +119,9 @@ export default function Renouveler() {
       });
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
-      const m = message(ex);
+      const m = errorText(ex);
       setErr(m);
+      setChampErr(champErreur(ex));
       if (/ont change/.test(m)) chargerRecap();   // acces modifies pendant l'affichage : on recharge
     } finally {
       setBusy(false);

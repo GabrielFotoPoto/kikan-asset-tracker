@@ -19,10 +19,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api, downloadFile } from "../api.js";
+import { api, champErreur, downloadFile, errorText } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
-import { Loading, MessageErreur } from "../components/State.jsx";
+import { Loading, MessageErreur, useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { declarationSignature } from "../cycle.js";
@@ -53,6 +53,8 @@ export default function Sign() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [err, setErr] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(err, champErr);
 
   const isRestitution = mode === "restitution";
   const retour = isRestitution ? "/sorties" : "/remises";
@@ -62,10 +64,6 @@ export default function Sign() {
     return api.get(path).then(setRecap).catch((e) => setErr(e.message));
   };
   useEffect(() => { loadRecap(); }, [mode, id]);
-
-  const message = (ex) => {
-    try { return JSON.parse(ex.message).detail || ex.message; } catch { return ex.message; }
-  };
 
   const submit = async () => {
     setErr(null);
@@ -86,8 +84,9 @@ export default function Sign() {
         : await api.post(`/assignments/${id}/sign`, payload);
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
-      const m = message(ex);
+      const m = errorText(ex);
       setErr(m);
+      setChampErr(champErreur(ex));
       if (/ont change/.test(m)) loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
     } finally {
       setBusy(false);

@@ -18,8 +18,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import { useFocusErreur } from "../components/State.jsx";
 import { GroupeReglages } from "../components/Reglages.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
@@ -47,6 +48,8 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const [edition, setEdition] = useState(null);         // { poste, libelle, alias }
   const [nouveauCode, setNouveauCode] = useState(null); // { poste, code }
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
 
   const charger = () => api.get("/parametres/postes").then(setPostes).catch((e) => setErr(errorText(e)));
   useEffect(() => { charger(); }, []);
@@ -74,12 +77,12 @@ export default function ParametresPostes({ setErr, setMsg }) {
       else setMsg(`Poste modifié : ${r.libelle}.`);
       charger();
       return null;
-    } catch (ex) { return errorText(ex); }
+    } catch (ex) { return { texte: errorText(ex), champ: champErreur(ex) }; }
   };
 
   const basculerActif = async (p) => {
     const erreur = await enregistrer(p, { actif: !p.actif });
-    if (erreur) setErr(erreur);
+    if (erreur) setErr(erreur.texte);
   };
 
   const ouvrirEdition = (p) => { setErrFeuille(null); setNouveauCode(null); setEdition({ poste: p, libelle: p.libelle, alias: ecrireAlias(p.alias) }); };
@@ -88,7 +91,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
   const validerEdition = async (e) => {
     e.preventDefault();
     const erreur = await enregistrer(edition.poste, { libelle: edition.libelle, alias: lireAlias(edition.alias) });
-    if (erreur) setErrFeuille(erreur); else setEdition(null);
+    if (erreur) { setErrFeuille(erreur.texte); setChampErr(erreur.champ); } else setEdition(null);
   };
 
   const changerCode = async (e) => {
@@ -96,7 +99,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
     const p = nouveauCode.poste;
     setErr(null); setMsg(null); setErrFeuille(null);
     const saisi = (nouveauCode.code || "").trim().toUpperCase();
-    if (!codeValide(saisi)) { setErrFeuille(CODE_INVALIDE); return; }
+    if (!codeValide(saisi)) { setErrFeuille(CODE_INVALIDE); setChampErr(null); return; }
     try {
       const apercu = await api.put(`/parametres/postes/${p.id}/code`, { code: saisi, apercu: true });
       const ok = await confirm({
@@ -110,7 +113,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
       setNouveauCode(null);
       setMsg(`Code changé : ${r.ancien} -> ${r.nouveau} ; ${compter(r.salaries, "salarié")} mis à jour, ancien code gardé en alias.`);
       charger();
-    } catch (ex) { setErrFeuille(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); }
   };
 
   const visibles = filtrerPostes(postes, recherche, avecDesactives);

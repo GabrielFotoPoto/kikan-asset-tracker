@@ -17,9 +17,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Children } from "react";
+import { Children, useEffect } from "react";
 import IllustrationVide from "./charte/IllustrationVide.jsx";
 import { actionUniqueEtatVide } from "../illustrationsVide.js";
+import { LIBELLES_CHAMPS } from "../api.js";
 
 // Les trois etats d'une liste : chargement, vide, erreur.
 
@@ -63,4 +64,25 @@ export function ErrorState({ title = "Impossible de charger les données", messa
 export function MessageErreur({ children, className = "" }) {
   if (!children) return null;
   return <p className={("err " + className).trim()} role="alert">{children}</p>;
+}
+
+// Apres un envoi refuse (erreur affichée) : le focus va au premier champ en erreur quand il est identifiable
+// (attribut name, ou libelle du Champ retrouve par sa table de libelles), sinon sur le message d'erreur
+// annonce (role="alert"). Le conteneur est la derniere feuille (dialog) ouverte, sinon la page.
+export function useFocusErreur(erreur, champ) {
+  useEffect(() => {
+    if (!erreur) return;
+    const dialogs = document.querySelectorAll("dialog[open]");
+    const conteneur = dialogs.length ? dialogs[dialogs.length - 1] : document;
+    let cible = champ ? conteneur.querySelector(`[name="${champ}"]`) : null;
+    const libelle = champ ? LIBELLES_CHAMPS[champ] : undefined;
+    if (!cible && libelle) {
+      const label = [...conteneur.querySelectorAll("label")].find((l) => l.textContent.trim() === libelle);
+      if (label && label.control) cible = label.control;
+    }
+    if (!cible && champ) cible = conteneur.querySelector(`#${CSS.escape(champ)}`);
+    if (cible && !cible.disabled) { cible.focus(); return; }
+    const alerte = conteneur.querySelector('[role="alert"]');
+    if (alerte) { alerte.setAttribute("tabindex", "-1"); alerte.focus(); }
+  }, [erreur, champ]);
 }
