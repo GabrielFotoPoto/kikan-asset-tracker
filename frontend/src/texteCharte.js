@@ -23,7 +23,8 @@
 export const TITRE_BLOC = "Texte de la charte (aide à la lecture)";
 
 export const PHRASE_AIDE = "Ce texte est extrait automatiquement du document pour en faciliter la lecture. "
-  + "Le document signé est le PDF de la charte, affiché en pages ci-dessus ; en cas de différence, c'est lui qui fait foi.";
+  + "Le document signé est le PDF de la charte, affiché en pages ci-dessus ; en cas de différence, c'est lui qui fait foi. "
+  + "Le texte extrait peut contenir du texte masqué (invisible à l'écran) ou omettre du texte visible.";
 
 const MESSAGE_ABSENT = "Le texte n'est pas disponible : ce document ne contient pas de texte sélectionnable. Lisez les pages en images.";
 const MESSAGE_ILLISIBLE = "Le texte n'est pas lisible : l'encodage des caractères de ce document est défectueux. Lisez les pages en images.";

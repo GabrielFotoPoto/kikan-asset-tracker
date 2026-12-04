@@ -22,6 +22,11 @@ scelle restent identiques. Sans base ni stockage reel ; chartes fictives DEMO-*.
 import io
 import os
 import secrets
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -166,6 +171,7 @@ class SessionFactice:
     def __init__(self, *policies):
         self.policies = {p.id: p for p in policies}
         self.ecritures = []
+        self.fermee = False
 
     def get(self, _modele, ident):
         return self.policies.get(ident)
@@ -174,6 +180,9 @@ class SessionFactice:
         self.ecritures.append(obj)
 
     commit = flush = delete = add
+
+    def close(self):
+        self.fermee = True
 
 
 def _policy(pdf: bytes, ident=7, entite_id=None, fichier_ref="local:chartes/7/charte.pdf") -> Policy:
@@ -297,3 +306,189 @@ def test_avertissement_de_depot_pour_pdf_sans_texte_et_pas_pour_un_pdf_normal():
 
 def test_avertissement_de_depot_ne_bloque_jamais():
     assert charte.avertissement_depot(b"pas un pdf") is None
+
+
+# --- caracteres directionnels implicites, substituts isoles (U+061C, U+200E, U+200F) ---
+
+def test_marques_directionnelles_implicites_retirees():
+    marques = chr(0x061c) + chr(0x200e) + chr(0x200f)
+    assert charte.assainir_texte("a" + marques + "b" + marques) == "ab"
+
+
+def test_substituts_isoles_retires_pour_que_le_json_reste_encodable():
+    texte = charte.assainir_texte("a" + chr(0xd800) + "b" + chr(0xdfff))
+    assert texte == "ab"
+    texte.encode("utf-8")
+
+
+# --- zone visible : le texte hors du cadre de recadrage est ignore ---
+
+def test_texte_hors_du_cadre_de_recadrage_ignore():
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setCropBox((0, 0, 300, 842))
+    c.drawString(72, 700, "DEMO-DANS-LE-CADRE visible.")
+    c.drawString(400, 700, "DEMO-HORS-CADRE masque.")
+    c.showPage()
+    c.save()
+    texte = charte.extraire_texte(buf.getvalue())["pages"][0]["texte"]
+    assert "DEMO-DANS-LE-CADRE" in texte and "DEMO-HORS-CADRE" not in texte
+
+
+# --- budget : taille, delai, saturation, environnement, verrou PDFium ---
+
+@pytest.fixture
+def dossier():
+    """Dossier temporaire du systeme (le dossier temporaire de pytest n'est pas toujours accessible en ecriture)."""
+    with tempfile.TemporaryDirectory() as d:
+        yield Path(d)
+
+
+def _script(dossier, code):
+    chemin = dossier / "faux_worker.py"
+    chemin.write_text(code, encoding="ascii")
+    return chemin
+
+
+def test_pdf_volumineux_refuse_avant_toute_extraction(monkeypatch):
+    monkeypatch.setattr(charte, "MAX_BYTES", 100)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("sous-processus lance pour un PDF trop gros"))
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]) + b"x" * 200)
+
+
+def test_delai_depasse_arrete_le_sous_processus(monkeypatch, dossier):
+    pidfile = dossier / "pid.txt"
+    faux = _script(dossier, "import os, time\nopen(%r, 'w').write(str(os.getpid()))\ntime.sleep(60)\n" % str(pidfile))
+    monkeypatch.setattr(charte, "_WORKER", faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 1)
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert time.monotonic() - debut < 15
+    if os.name == "posix":   # arret effectif : le processus n'existe plus
+        pid = int(pidfile.read_text())
+        with pytest.raises(OSError):
+            os.kill(pid, 0)
+
+
+def test_sous_processus_en_echec_ou_sortie_invalide_donne_une_erreur_neutre(monkeypatch, dossier):
+    for code in ("import sys\nsys.exit(2)\n", "print('pas du json')\n", "print('{\"nb_pages\": 1, \"textes\": [3]}')\n",
+                 "print('{\"nb_pages\": \"x\", \"textes\": []}')\n"):
+        monkeypatch.setattr(charte, "_WORKER", _script(dossier, code))
+        with pytest.raises(charte.CharteError) as e:
+            charte.extraire_texte(_pdf([["DEMO page"]]))
+        assert str(e.value) == "Texte de la charte indisponible."
+
+
+def test_sortie_trop_volumineuse_refusee(monkeypatch, dossier):
+    monkeypatch.setattr(charte, "TEXTE_SORTIE_MAX", 10)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page avec du texte."]]))
+
+
+def test_saturation_des_places_d_extraction_donne_service_sature(monkeypatch):
+    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 0.2)
+    pris = [charte._PLACES_EXTRACTION.acquire() for _ in range(charte.TEXTE_CONCURRENCE)]
+    try:
+        debut = time.monotonic()
+        with pytest.raises(charte.ServiceSature):
+            charte.extraire_texte(_pdf([["DEMO page"]]))
+        assert time.monotonic() - debut < 5   # jamais d'attente infinie
+        assert charte.avertissement_depot(_pdf([["DEMO page"]])) is None   # le depot n'est jamais bloque
+    finally:
+        for _ in pris:
+            charte._PLACES_EXTRACTION.release()
+    assert charte.extraire_texte(_pdf([["DEMO page, texte assez long."]]))["statut"] == "complet"   # places rendues
+
+
+def test_au_plus_deux_extractions_simultanees(monkeypatch, dossier):
+    faux = _script(dossier, (
+        "import os, time\nd = %r\nopen(os.path.join(d, 'p%%d' %% os.getpid()), 'w').close()\n"
+        "time.sleep(1.0)\nn = len([f for f in os.listdir(d) if f.startswith('p')])\n"
+        "print('{\"nb_pages\": 1, \"textes\": [\"%%d\"]}' %% n)\n") % str(dossier))
+    monkeypatch.setattr(charte, "_WORKER", faux)
+    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 10)
+    resultats = []
+    fils = [threading.Thread(target=lambda: resultats.append(charte._textes_pages(b"%PDF"))) for _ in range(4)]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join(30)
+    assert len(resultats) == 4
+    # le deuxieme lot ne demarre qu'apres la fin du premier : au plus 2 fichiers presents quand le premier lot termine
+    assert min(int(r[0][0]) for r in resultats) <= charte.TEXTE_CONCURRENCE
+
+
+def test_environnement_du_sous_processus_sans_secret(monkeypatch):
+    vus = []
+    vrai = subprocess.run
+
+    def espion(*args, **kwargs):
+        vus.append(kwargs["env"])
+        return vrai(*args, **kwargs)
+    monkeypatch.setenv("KIKAN_SECRET_KEY", "ZZ-SECRET-DEMO")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "ZZ-SECRET-DEMO")
+    monkeypatch.setattr(subprocess, "run", espion)
+    charte.extraire_texte(_pdf([["DEMO page, texte assez long."]]))
+    assert vus and not any("SECRET" in k or "PASSWORD" in k or "ZZ-SECRET" in v for k, v in vus[0].items())
+
+
+def test_rendu_de_page_et_extraction_ne_se_chevauchent_pas_dans_le_processus(monkeypatch):
+    pdf = _normalise(_pdf([["DEMO page, texte assez long."]]))
+    monkeypatch.setattr(charte, "PDFIUM_ATTENTE_S", 0.2)
+    assert charte._VERROU_PDFIUM.acquire(timeout=1)
+    try:
+        debut = time.monotonic()
+        with pytest.raises(charte.ServiceSature):
+            charte.render_page_png(pdf, 0)
+        assert time.monotonic() - debut < 5
+    finally:
+        charte._VERROU_PDFIUM.release()
+    assert charte.render_page_png(pdf, 0)[:4] == b"\x89PNG"   # verrou rendu : le rendu fonctionne a nouveau
+
+
+def test_controle_de_rendu_au_depot_utilise_le_meme_verrou(monkeypatch):
+    monkeypatch.setattr(charte, "PDFIUM_ATTENTE_DEPOT_S", 0.2)
+    assert charte._VERROU_PDFIUM.acquire(timeout=1)
+    try:
+        with pytest.raises(charte.CharteError) as e:
+            charte.check_renders(_pdf([["DEMO page"]]), 1)
+        assert "satur" in str(e.value)
+    finally:
+        charte._VERROU_PDFIUM.release()
+
+
+def test_routes_repondent_503_neutre_si_service_sature(monkeypatch):
+    pdf = _normalise(_pdf([["DEMO texte de la charte, assez long."]]))
+    p = _policy(pdf)
+    _lire(monkeypatch, pdf)
+    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 0.1)
+    monkeypatch.setattr(charte, "PDFIUM_ATTENTE_S", 0.1)
+    pris = [charte._PLACES_EXTRACTION.acquire() for _ in range(charte.TEXTE_CONCURRENCE)]
+    try:
+        with pytest.raises(HTTPException) as e:
+            _appel(SessionFactice(p))
+    finally:
+        for _ in pris:
+            charte._PLACES_EXTRACTION.release()
+    assert e.value.status_code == 503 and e.value.headers == {"Retry-After": "2"}
+    assert "Service" in e.value.detail and "pdfium" not in e.value.detail.lower()
+    assert charte._VERROU_PDFIUM.acquire(timeout=1)
+    try:
+        with pytest.raises(HTTPException) as e2:
+            route_policies.page_image(7, 1, SessionFactice(p), GLOBAL)
+    finally:
+        charte._VERROU_PDFIUM.release()
+    assert (e2.value.status_code, e2.value.detail) == (503, e.value.detail)
+
+
+def test_connexion_rendue_au_pool_avant_l_extraction(monkeypatch):
+    pdf = _normalise(_pdf([["DEMO texte de la charte, assez long."]]))
+    session = SessionFactice(_policy(pdf))
+    _lire(monkeypatch, pdf)
+    etat = []
+    vrai = charte.extraire_texte
+    monkeypatch.setattr(route_policies.charte, "extraire_texte", lambda b: (etat.append(session.fermee), vrai(b))[1])
+    _appel(session)
+    assert etat == [True]

@@ -49,6 +49,7 @@ test("la phrase d'aide dit que le document signe est le PDF et qu'il fait foi", 
   assert.match(PHRASE_AIDE, /extrait automatiquement/);
   assert.match(PHRASE_AIDE, /Le document signé est le PDF de la charte/);
   assert.match(PHRASE_AIDE, /c'est lui qui fait foi/);
+  assert.match(PHRASE_AIDE, /texte masqué \(invisible à l'écran\) ou omettre du texte visible/);
   assert.equal(TITRE_BLOC, "Texte de la charte (aide à la lecture)");
 });
 

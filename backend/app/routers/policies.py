@@ -56,6 +56,11 @@ def _get(session: Session, policy_id: int, scope: Scope) -> Policy:
     return p
 
 
+def _saturation() -> HTTPException:
+    """503 neutre quand PDFium est occupe (verrou ou places d'extraction) : on ne fait jamais attendre sans fin."""
+    return HTTPException(503, "Service momentanément saturé, réessayez dans un instant.", headers={"Retry-After": "2"})
+
+
 def read_pdf(p: Policy) -> bytes:
     """PDF normalise de la charte, avec controle d'integrite (empreinte enregistree au depot)."""
     try:
@@ -143,7 +148,11 @@ def page_image(policy_id: int, page: int, session: Session = Depends(get_session
     p = _get(session, policy_id, scope)
     if page < 1 or page > (p.nb_pages or 0):
         raise HTTPException(404, "Page introuvable")
-    return Response(charte.render_page_png(read_pdf(p), page - 1), media_type="image/png")
+    session.close()   # la connexion retourne au pool avant l'attente du verrou PDFium et le rendu
+    try:
+        return Response(charte.render_page_png(read_pdf(p), page - 1), media_type="image/png")
+    except charte.ServiceSature as exc:
+        raise _saturation() from exc
 
 
 @router.get("/{policy_id}/texte")
@@ -153,9 +162,12 @@ def texte_charte(policy_id: int, response: Response, session: Session = Depends(
     Memes droits et meme controle d'empreinte que page_image. Le document signe reste le PDF.
     """
     p = _get(session, policy_id, scope)
+    session.close()   # la connexion retourne au pool avant la lecture du stockage et l'extraction (p reste lisible)
     pdf = read_pdf(p)
     try:
         extrait = charte.extraire_texte(pdf)
+    except charte.ServiceSature as exc:
+        raise _saturation() from exc
     except charte.CharteError as exc:
         raise HTTPException(500, "Texte de la charte indisponible") from exc
     response.headers["Cache-Control"] = "private, no-store"

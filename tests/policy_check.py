@@ -368,6 +368,17 @@ show("texte d'un PDF sans couche texte : statut absent, pas d'erreur", s == 200 
 show("depot d'un PDF normal : pas d'avertissement", "avertissement" in g2 and g2["avertissement"] is None)
 j("POST", f"/policies/{p_img['id']}/archiver")
 
+s, ent_60 = j("POST", "/entites", {"code": "ZZPOL-60", "nom": "ZZPOL 60 pages"})
+s, p_60 = upload("soixante.pdf", make_pdf(60, "Charte soixante"), titre="ZZPOL 60 pages", entite_id=ent_60["id"])
+t0 = time.time()
+s, t60, _ = call("GET", f"/policies/{p_60['id']}/texte", token=ADM)
+t60 = json.loads(t60) if s == 200 else {}
+show("texte d'une charte de 60 pages : 200, 60 pages, non tronque, moins de 5 s",
+     s == 200 and t60.get("nb_pages") == 60 and len(t60.get("pages", [])) == 60 and t60.get("tronque") is False and time.time() - t0 < 5,
+     f"HTTP {s} {time.time() - t0:.2f} s")
+show("texte de 60 pages : la derniere page est retrouvee", "Charte soixante - page 60" in t60.get("pages", [{}] * 60)[59].get("texte", ""))
+j("POST", f"/policies/{p_60['id']}/archiver")
+
 print("== Rattachement automatique a la remise ==")
 def new_user_asset(entite_id, tag):
     s, u = j("POST", "/users", {"prenom": "Pol", "nom": tag, "matricule": "ZZPOL-" + tag, "statut": "actif", "entite_id": entite_id})
