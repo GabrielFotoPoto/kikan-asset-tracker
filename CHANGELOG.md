@@ -29,6 +29,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 - **Webhooks (lot P15a)** : dix variables `KIKAN_WEBHOOK_*` facultatives (désactivées par défaut, aucune donnée envoyée tant que `KIKAN_WEBHOOK_ACTIF` reste `false`) ; aucune migration de base, aucune route ni aucun droit nouveau ; le contrat `/v1` ne bouge pas.
 
+### Corrigé
+- **Accessibilité, mineurs de la feuille de styles (lot P5-g1, issue #166, T1, CSS et tests seuls)** : texte indicatif des champs en `--muted` opaque (4,11:1 en sombre avec le défaut du navigateur, désormais >= 7,8:1 sombre et >= 5,3:1 clair) ; flèche de tri inactive sans opacité (1,96:1 clair et 2,49:1 sombre, désormais >= 3:1) ; liens d'intitulé de « Mes tickets » soulignés (règle CSS, `MesTickets.jsx` intact) ; `/a-valider` à 320 px ne défile plus horizontalement (`.k-defile` positionné) et les boutons `.k-btn` passent à la ligne jusqu'à 480 px au lieu de déborder avec les espacements 1.4.12. `.k-aide`, `.k-assist-sous` et `.k-btn-discret` mesurés sur les jetons : déjà >= 5,11:1, aucun jeton modifié. Tests : `contrastes.test.js` étendu (règles de `styles.css`) et un parcours à 320 px dans `17-accessibilite-clavier.spec.js`. Aucune donnée ni traitement nouveau (cinq questions RGPD sans objet).
+
 ### À savoir avant la mise à jour
 - Aucune migration de base ; quatorze variables d'environnement facultatives nouvelles : quatre `KIKAN_HORLOGE_*` (voir `.env.example`) et dix `KIKAN_WEBHOOK_*` (lot P15a, déclarées dans `docker-compose.yml`) ; aucune route ni aucun droit nouveau ; le contrat `/v1` passe à `1.34.0` (champ ajouté).
 - Rien ne change tant que `KIKAN_HORLOGE_SERVEURS` est vide et `KIKAN_WEBHOOK_ACTIF` reste `false` : aucun trafic sortant nouveau.

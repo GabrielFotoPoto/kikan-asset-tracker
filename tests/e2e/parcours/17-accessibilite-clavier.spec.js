@@ -17,7 +17,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { CSS_ESPACEMENTS_1412, FENETRE_ZOOM_200, REGLES_WCAG, mesurerDebordementEtTroncature } from "../accessibilite/rapport.js";
 
-import { ID_CONFIRMATION_SIMULEE, simulerCarteConfirmation } from "../accessibilite/simulations.js";
+import { ID_CONFIRMATION_SIMULEE, simulerAValider, simulerCarteConfirmation } from "../accessibilite/simulations.js";
 import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
 
 test("lien d'evitement : premier arret Tab, visible au focus, deplace le focus sur le contenu principal", async ({ page }) => {
@@ -372,6 +372,35 @@ test("espacements 1.4.12 injectés (WCAG 1.4.12) : les états transitoires ne d�
       } finally {
         await contexte.close();
       }
+    }
+  }
+});
+
+// Lot P5-g1 (S30, criteres 10.11 et 10.12) : a 320 px, sans puis avec les espacements 1.4.12, la page ne defile pas
+// horizontalement. /a-valider : le texte masque des en-tetes (position absolue) restait hors du conteneur defilant ;
+// les boutons .k-btn (white-space: nowrap) debordaient avec les espacements.
+const ECRANS_320_ESPACES = ["/a-valider", "/materiel", "/utilisateurs", "/tickets", "/besoins", "/journal", "/compte"];
+
+test("320 px : /a-valider et les ecrans de liste ne defilent pas horizontalement, avec et sans espacements 1.4.12", async ({ browser }) => {
+  const { baseURL, storageState } = test.info().project.use;
+  for (const theme of ["light", "dark"]) {
+    const contexte = await browser.newContext({
+      baseURL, ignoreHTTPSErrors: true, colorScheme: theme, viewport: { width: 320, height: 700 }, storageState,
+    });
+    try {
+      const vue = await contexte.newPage();
+      for (const chemin of ECRANS_320_ESPACES) {
+        if (chemin === "/a-valider") await simulerAValider(vue);
+        await vue.goto(chemin);
+        await expect(vue.getByRole("heading", { level: 1 })).toBeVisible();
+        for (const espaces of [false, true]) {
+          if (espaces) await vue.addStyleTag({ content: CSS_ESPACEMENTS_1412 });
+          const { debordementHorizontal } = await mesurerDebordementEtTroncature(vue);
+          expect(debordementHorizontal, `${chemin} (${theme}${espaces ? ", espacements 1.4.12" : ""}) : defilement horizontal de la page`).toBe(false);
+        }
+      }
+    } finally {
+      await contexte.close();
     }
   }
 });
