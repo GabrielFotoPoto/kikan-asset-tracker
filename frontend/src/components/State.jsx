@@ -69,15 +69,13 @@ export function MessageErreur({ children, className = "" }) {
 // Apres un envoi refuse (erreur affichée) : le focus va au premier champ en erreur quand il est identifiable
 // (attribut name, ou libelle du Champ retrouve par sa table de libelles), sinon sur le message d'erreur
 // annonce (role="alert"). Le conteneur est la derniere feuille (dialog) ouverte, sinon la page.
-// Le focus n'est deplace que si aucun element du conteneur ne l'a deja pris : un focus cible pose par
-// l'appelant (ex. premier champ manquant d'une validation locale) est prioritaire, jamais ecrase.
+// Sans champ identifiable, le focus n'est deplace que si aucun element du conteneur ne l'a deja pris :
+// un focus cible pose par l'appelant (ex. premier champ manquant d'une validation locale) est prioritaire.
 export function useFocusErreur(erreur, champ) {
   useEffect(() => {
     if (!erreur) return;
     const dialogs = document.querySelectorAll("dialog[open]");
     const conteneur = dialogs.length ? dialogs[dialogs.length - 1] : document;
-    const actif = document.activeElement;
-    if (actif && actif !== document.body && actif !== document.documentElement && conteneur.contains(actif)) return;
     let cible = null;
     if (champ) {
       // champ vient du loc renvoye par le serveur : echappe pour le selecteur, avec garde sur SyntaxError.
@@ -90,10 +88,10 @@ export function useFocusErreur(erreur, champ) {
     }
     if (!cible && champ) cible = conteneur.querySelector(`#${CSS.escape(champ)}`);
     if (cible && !cible.disabled) { cible.focus(); return; }
-    // Pas de champ identifiable : si une saisie a deja le focus (validation front qui le pose elle-meme,
-    // ex. Assets), on ne le bouge pas ; sinon le focus va au message d'erreur.
+    // Pas de champ identifiable : si un element du conteneur a deja le focus (validation front qui le pose
+    // elle-meme, ex. Assets), on ne le bouge pas ; sinon le focus va au message d'erreur.
     const actif = document.activeElement;
-    if (actif && ["INPUT", "SELECT", "TEXTAREA"].includes(actif.tagName)) return;
+    if (actif && actif !== document.body && actif !== document.documentElement && conteneur.contains(actif)) return;
     const alerte = conteneur.querySelector('[role="alert"]');
     if (alerte) { alerte.setAttribute("tabindex", "-1"); alerte.focus(); }
   }, [erreur, champ]);
