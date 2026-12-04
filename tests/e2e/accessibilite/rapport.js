@@ -119,3 +119,60 @@ export function consoliderRapport(dossier, regles) {
   writeFileSync(join(dossier, "resume.md"), resumeMarkdown(rapport));
   return rapport;
 }
+
+// Lot P4a : mesures automatisables sans humain de WCAG 1.4.4 (zoom 200 %) et 1.4.12 (espacements du texte)
+// sur les etats transitoires (feuilles, cartes de confirmation, erreurs), complement du protocole manuel
+// docs/AUDIT-RGAA-PROTOCOLE.md (section 5). La lisibilite et la perte de sens restent a verifier a la main.
+
+// Zoom navigateur 200 % sur une fenetre de 1280 x 900 px : 640 x 450 px CSS (WCAG 1.4.4 se mesure en px CSS).
+export const FENETRE_ZOOM_200 = { width: 640, height: 450 };
+
+// Feuille de style de test du protocole (section 5.3), a injecter avec page.addStyleTag apres chargement,
+// sans modifier le code de l'application (l'injection par l'outil de test est hors perimetre de la CSP).
+export const CSS_ESPACEMENTS_1412 = `
+* {
+  line-height: 1.5 !important;
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.16em !important;
+}
+p {
+  margin-bottom: 2em !important;
+}
+`;
+
+// Mesure dans la page : debordement horizontal de la page (reflow) et troncature de texte (element visible
+// dont le contenu depasse sa propre boite avec overflow hidden, ou libelle de controle tronque).
+export async function mesurerDebordementEtTroncature(page) {
+  return page.evaluate(() => {
+    const racine = document.documentElement;
+    const debordementHorizontal =
+      racine.scrollWidth > racine.clientWidth + 1 || document.body.scrollWidth > document.body.clientWidth + 1;
+    const tronques = [];
+    const vus = new Set();
+    const ajouter = (el, texte) => {
+      if (vus.has(el)) return;
+      vus.add(el);
+      const classes = typeof el.className === "string" && el.className ? `.${el.className.trim().split(/\\s+/).join(".")}` : "";
+      tronques.push({ cible: `${el.tagName.toLowerCase()}${classes}`.slice(0, 120), texte: texte.slice(0, 80) });
+    };
+    for (const el of document.querySelectorAll("body *")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      // .visually-hidden (clip: rect(...), 1 px) : tronque volontairement, le texte reste destine aux lecteurs d'ecran.
+      if (style.clip !== "auto") continue;
+      let texteDirect = "";
+      for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE) texteDirect += n.textContent;
+      const estControle = /^(BUTTON|A|INPUT|SELECT|TEXTAREA|TH)$/.test(el.tagName);
+      if (!texteDirect.trim() && !estControle) continue;
+      const tronqueX = el.scrollWidth > el.clientWidth + 1 && (style.overflowX === "hidden" || estControle);
+      const tronqueY = el.scrollHeight > el.clientHeight + 1 && style.overflowY === "hidden";
+      if (tronqueX || tronqueY) {
+        ajouter(el, (estControle ? el.value || el.innerText : texteDirect).trim());
+        if (tronques.length >= 20) break;
+      }
+    }
+    return { debordementHorizontal, tronques };
+  });
+}

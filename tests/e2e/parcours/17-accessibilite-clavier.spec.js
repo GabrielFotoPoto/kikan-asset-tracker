@@ -15,7 +15,9 @@
 import { randomBytes } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { REGLES_WCAG } from "../accessibilite/rapport.js";
+import { CSS_ESPACEMENTS_1412, FENETRE_ZOOM_200, REGLES_WCAG, mesurerDebordementEtTroncature } from "../accessibilite/rapport.js";
+
+import { ID_CONFIRMATION_SIMULEE, simulerCarteConfirmation } from "../accessibilite/simulations.js";
 import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
 
 test("lien d'evitement : premier arret Tab, visible au focus, deplace le focus sur le contenu principal", async ({ page }) => {
@@ -279,4 +281,97 @@ test("ecrans etroits 320 px : les zones defilables en lecture seule sont atteign
   await expect(exemple).toHaveAttribute("tabindex", "0");
   await exemple.focus();
   await expect(exemple).toBeFocused();
+});
+
+// Lot P4a : zoom 200 % (WCAG 1.4.4) et espacements 1.4.12 (WCAG 1.4.12) mesures automatiquement sur les
+// etats transitoires (feuille, carte de confirmation, erreur de connexion), en theme clair et sombre.
+// Seules les mesures le sont (debordement, troncature, perte de fonction) : la lisibilite et la pertinence
+// restent a verifier a la main (docs/AUDIT-RGAA-PROTOCOLE.md, section 5).
+
+const ETATS_TRANSITOIRES = ["feuille", "carte-confirmation", "erreur-connexion"];
+
+async function ouvrirEtatTransitoire(vue, etat) {
+  if (etat === "feuille") {
+    await vue.goto("/utilisateurs");
+    await vue.getByRole("button", { name: "Ajouter un salarié…" }).click();
+    await expect(vue.getByRole("dialog", { name: "Ajouter un salarié" })).toBeVisible();
+  } else if (etat === "carte-confirmation") {
+    await simulerCarteConfirmation(vue);
+    await vue.goto(`/confirmations/${ID_CONFIRMATION_SIMULEE}`);
+    await expect(vue.getByRole("heading", { name: "Confirmation CF-0001" })).toBeVisible();
+    await expect(vue.locator("section.carte-kikan")).toBeVisible();
+  } else {
+    await seConnecter(vue, { username: "inconnu.e2e@exemple.test", password: "pas-le-bon-mot-de-passe" });
+    await expect(vue.getByRole("alert")).toHaveText("Identifiant ou mot de passe incorrect.");
+  }
+}
+
+async function verifierSansDebordementNiTroncature(vue, etat, theme, mode) {
+  const { debordementHorizontal, tronques } = await mesurerDebordementEtTroncature(vue);
+  expect(debordementHorizontal, `${mode} ${etat} (${theme}) : défilement horizontal de la page`).toBe(false);
+  expect(tronques, `${mode} ${etat} (${theme}) : textes tronqués`).toEqual([]);
+}
+
+test("zoom 200 % (fenêtre 1280 px ramenée à 640 px CSS, WCAG 1.4.4) : les états transitoires refluent et restent utilisables", async ({ browser }) => {
+  const { baseURL, storageState } = test.info().project.use;
+  for (const theme of ["light", "dark"]) {
+    for (const etat of ETATS_TRANSITOIRES) {
+      const contexte = await browser.newContext({
+        baseURL,
+        ignoreHTTPSErrors: true,
+        colorScheme: theme,
+        viewport: FENETRE_ZOOM_200,
+        storageState: etat === "erreur-connexion" ? { cookies: [], origins: [] } : storageState,
+      });
+      try {
+        const vue = await contexte.newPage();
+        await ouvrirEtatTransitoire(vue, etat);
+        await verifierSansDebordementNiTroncature(vue, etat, theme, "zoom 200 %");
+        if (etat === "feuille") {
+          const feuille = vue.getByRole("dialog", { name: "Ajouter un salarié" });
+          const boite = await feuille.boundingBox();
+          expect(boite.x).toBeGreaterThanOrEqual(0);
+          expect(boite.y).toBeGreaterThanOrEqual(0);
+          expect(boite.x + boite.width).toBeLessThanOrEqual(FENETRE_ZOOM_200.width + 1);
+          expect(boite.y + boite.height).toBeLessThanOrEqual(FENETRE_ZOOM_200.height + 1);
+          await vue.keyboard.press("Escape");
+          await expect(feuille).toHaveCount(0);
+        }
+        if (etat === "erreur-connexion") {
+          await expect(vue.getByRole("alert")).toBeVisible();
+        }
+      } finally {
+        await contexte.close();
+      }
+    }
+  }
+});
+
+test("espacements 1.4.12 injectés (WCAG 1.4.12) : les états transitoires ne débordent pas et aucun texte n'est tronqué", async ({ browser }) => {
+  const { baseURL, storageState } = test.info().project.use;
+  for (const theme of ["light", "dark"]) {
+    for (const etat of ETATS_TRANSITOIRES) {
+      const contexte = await browser.newContext({
+        baseURL,
+        ignoreHTTPSErrors: true,
+        colorScheme: theme,
+        viewport: { width: 1440, height: 900 },
+        storageState: etat === "erreur-connexion" ? { cookies: [], origins: [] } : storageState,
+      });
+      try {
+        const vue = await contexte.newPage();
+        await ouvrirEtatTransitoire(vue, etat);
+        await vue.addStyleTag({ content: CSS_ESPACEMENTS_1412 });
+        await verifierSansDebordementNiTroncature(vue, etat, theme, "espacements 1.4.12");
+        if (etat === "carte-confirmation") {
+          await expect(vue.locator("section.carte-kikan")).toContainText("Expire dans");
+        }
+        if (etat === "erreur-connexion") {
+          await expect(vue.getByRole("alert")).toBeVisible();
+        }
+      } finally {
+        await contexte.close();
+      }
+    }
+  }
 });
