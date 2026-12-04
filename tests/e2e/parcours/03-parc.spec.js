@@ -188,7 +188,7 @@ test("Materiel : a 320 px, la liste passe en cartes sans defilement horizontal, 
   await page.getByRole("searchbox", { name: "Rechercher" }).fill(longue);
   await expect(page.getByRole("row").filter({ hasText: longue })).toHaveCount(1);
   await expect(page.getByLabel("Trier par")).toBeVisible();  // les en-tetes de colonnes sont retires : tri par liste
-  await expect(page.getByRole("button", { name: "Id interne" })).toBeHidden();  // bouton de tri ni visible ni atteignable
+  await expect(page.locator("table thead").first()).toHaveCSS("position", "absolute");  // en-tetes masques visuellement (1 px), toujours dans l'arbre d'accessibilite (20-tableaux-empiles)
   const mesures = await page.evaluate(() => {
     const zone = document.querySelector(".k-defile");
     return { page: document.documentElement.scrollWidth > document.documentElement.clientWidth, liste: zone.scrollWidth > zone.clientWidth };

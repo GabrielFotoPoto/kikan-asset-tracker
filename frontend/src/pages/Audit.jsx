@@ -31,6 +31,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { compter } from "../format.js";
+import { detailAudit } from "../formatAudit.js";
 import { horodatageAudit } from "../pilotage.js";
 import { pagination } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
@@ -53,7 +54,8 @@ const colonnesTableau = [
     ),
   },
   { cle: "ip", titre: "IP", triable: true, rendu: (r) => (r.ip ? <span className="k-id">{r.ip}</span> : "-") },
-  { cle: "detail", titre: "Détail", rendu: (r) => <span className="k-coupe">{r.detail || ""}</span> },
+  // Libelle lisible a l'affichage seulement (critere RGAA 13.5) : le format stocke reste brut (chaine d'audit inchangee).
+  { cle: "detail", titre: "Détail", rendu: (r) => <span className="k-coupe">{detailAudit(r.detail)}</span> },
 ];
 
 export default function Audit() {

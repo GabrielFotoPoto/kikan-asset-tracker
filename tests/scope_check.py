@@ -285,11 +285,19 @@ for key, eid in [("G", None), ("A", EA), ("B", EB)]:
 s, rows = j("GET", "/policies", token=RA)
 got = ids_of(rows)
 show("chartes RH A : globale et A, pas B", pol["G"]["id"] in got and pol["A"]["id"] in got and pol["B"]["id"] not in got)
-for suffix in ("/fichier", "/source", "/page/1"):
+for suffix in ("/fichier", "/source", "/page/1", "/texte"):
     s, r = j("GET", "/policies/%d%s" % (pol["B"]["id"], suffix), token=RA)
     show("charte d'une autre filiale %s -> 404" % suffix, s == 404, s)
 s, r = j("GET", "/policies/%d/fichier" % pol["G"]["id"], token=RA)
 show("charte globale lisible", s == 200)
+# Texte extrait (lot P5-1) : memes droits que les images ; hors perimetre = meme reponse qu'une charte absente.
+s, r = j("GET", "/policies/%d/texte" % pol["G"]["id"], token=RA)
+show("texte de la charte globale lisible", s == 200 and r.get("sha256") == pol["G"]["sha256"] and r.get("statut") in ("complet", "absent", "partiel"), s)
+s, r = j("GET", "/policies/%d/texte" % pol["A"]["id"], token=RA)
+show("texte de la charte de son entite lisible", s == 200, s)
+s_hors, r_hors = j("GET", "/policies/%d/texte" % pol["B"]["id"], token=RA)
+s_abs, r_abs = j("GET", "/policies/999999/texte", token=RA)
+show("texte d'une charte hors perimetre : reponse identique a une charte inexistante", s_hors == s_abs == 404 and r_hors == r_abs, (s_hors, r_hors, r_abs))
 s, r = j("GET", "/policies/applicable?entite_id=%d" % EB, token=RA)
 show("charte applicable d'une entite hors portee : rien", s == 200 and r is None, r)
 s, r = j("GET", "/policies/applicable?entite_id=%d" % EA1, token=RA)

@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, matchRoutes, useRoutes, useLocation } from "react-router-dom";
 import { api, endSession, hasSession, setSession } from "./api.js";
 import { AuthContext } from "./auth.jsx";
+import AvertissementSession from "./components/AvertissementSession.jsx";
 import { NotificationsProvider } from "./components/Notifications.jsx";
 import AvisDemandesPoste from "./components/AvisDemandesPoste.jsx";
 import { ConfirmProvider } from "./components/ConfirmDialog.jsx";
@@ -213,11 +214,14 @@ export default function App() {
         <ConfirmProvider>
         <div className="k-app">
           <a className="skip-link" href="#contenu">Aller au contenu</a>
+          <AvertissementSession onDeconnexion={logout} deconnexion={deconnexion} />
           <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
             <nav aria-label="Navigation principale">
-              <NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink>
-              <NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">Mon matériel</span></NavLink>
-              <NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">Mon compte</span></NavLink>
+              <ul>
+                <li><NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink></li>
+                <li><NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">Mon matériel</span></NavLink></li>
+                <li><NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">Mon compte</span></NavLink></li>
+              </ul>
             </nav>
             <div className="k-compte">
               <div className="qui">{user.username}</div>
@@ -245,6 +249,7 @@ export default function App() {
       <PaletteProvider>
       <div className={enSignature ? "k-app mode-signature" : "k-app"}>
         <a className="skip-link" href="#contenu">Aller au contenu</a>
+          <AvertissementSession onDeconnexion={logout} deconnexion={deconnexion} />
         {enSignature && (
           <header className="barre-signature">
             <div className="brand">

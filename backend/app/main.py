@@ -38,6 +38,7 @@ from . import auth as auth_mod, horloge, journal_securise, proxies_confiance, re
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
+from .charte import MESSAGE_SATURATION, RETRY_AFTER_S, ServiceSature
 from .audit_revues_regles import RECHERCHE_LIGNES_V1
 from .connecteurs_actions_regles import APERCUS_GLPI_V1
 from .lectures_regles import RECHERCHE_V1
@@ -195,6 +196,14 @@ async def pool_timeout_handler(request: Request, exc: PoolTimeoutError):
                 getattr(request.scope.get("route"), "path", "route inconnue"))
     return JSONResponse(status_code=503, headers={"Retry-After": str(SURCHARGE_RETRY_AFTER_SEC)},
                         content={"detail": "Service momentanément surchargé : réessayez dans quelques secondes"})
+
+
+# PDFium occupe (places de traitement ou verrou de rendu) : meme reponse que la surcharge, jamais un refus de fichier (400, 422)
+# ni un 500 opaque, sur toutes les routes (depot de charte ecran et /v1, aperçus, pages de charte, texte).
+@app.exception_handler(ServiceSature)
+async def service_sature_handler(request: Request, exc: ServiceSature):
+    log.warning("PDFium occupe : 503 renvoye (%s)", getattr(getattr(request, "scope", {}).get("route"), "path", "route inconnue"))
+    return JSONResponse(status_code=503, headers={"Retry-After": RETRY_AFTER_S}, content={"detail": MESSAGE_SATURATION})
 
 
 @app.exception_handler(IntegrityError)
