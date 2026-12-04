@@ -173,6 +173,17 @@ bash tests/e2e/run_e2e.sh --accessibilite
 
 Le rapport consolidé est généré dans `tests/e2e/sortie/accessibilite/resume.md` et `rapport.json` (non versionnés).
 
+### PDF de remise, d'échange et de restitution (balisage PDF/UA-1, lot P5-5b)
+
+Ces PDF sont balisés **avant** le scellement (`backend/app/pdf_balise.py`) : langue `fr-FR`, titre affiché, titres, tableaux avec cellules d'en-tête, alternative de la signature manuscrite, pied de page et fonds en artefacts. Contrôle automatique : `pytest` (clés `/StructTreeRoot`, `/MarkInfo`, `/Lang`, `/DisplayDocTitle`, arbre de structure, scellement, rendu identique) et veraPDF en CI. Contrôle manuel :
+
+```bash
+cd backend && python ../scripts/pdf_ua_echantillons.py /tmp/pdf-ua      # PDF fictifs DEMO-*
+docker run --rm -v /tmp/pdf-ua:/data:ro verapdf/cli --flavour ua1 /data/remise.pdf
+```
+
+veraPDF vérifie les règles machine, pas la pertinence de l'ordre de lecture ni la qualité des alternatives : une lecture au lecteur d'écran (NVDA, Acrobat) reste à faire par une personne. **Limites** : les PDF **déjà scellés** ne sont pas balisés (une retouche après signature invalide la preuve) ; tant que le lot P5-5b-2 n'est pas livré, les remises avec **charte en annexe** perdent la structure à la fusion des pages (comportement inchangé).
+
 ---
 
 ## Retour d'information et contact (modèle à compléter par l'organisme)

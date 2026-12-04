@@ -29,11 +29,10 @@ from reportlab.platypus import (
     Image,
     KeepTogether,
     Paragraph,
-    SimpleDocTemplate,
     Spacer,
-    Table,
 )
 
+from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, mentions_flowables
 from .theme import BLEU_MARQUE
 from .polices_pdf import feuille_de_styles, style_tableau
@@ -57,11 +56,11 @@ def build_receipt(
     restitues: list[dict] | None = None,   # kind="echange" : materiel ancien restitue en meme temps
 ) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, title=title)
+    doc = DocBalise(buf, pagesize=A4, title=title)
     styles = feuille_de_styles()
     story = list(header_flowables(template, styles))
 
-    story.append(Paragraph(title, styles["Title"]))
+    story.append(Paragraph(escape(title), styles["Title"]))
     story.append(Spacer(1, 6 * mm))
 
     ligne = f"Salarié : {user.get('prenom', '')} {user.get('nom', '')}"
@@ -73,7 +72,7 @@ def build_receipt(
     story.append(Paragraph(f"Date : {(signed_at or datetime.utcnow()):%Y-%m-%d %H:%M} UTC", styles["Normal"]))
     story.append(Spacer(1, 6 * mm))
 
-    def tableau_materiel(items: list[dict]) -> Table:
+    def tableau_materiel(items: list[dict]) -> TableBalisee:
         data = [["Type", "Marque", "Modèle", "N de série", "Id interne"]]
         for a in items:
             data.append([
@@ -83,7 +82,7 @@ def build_receipt(
                 a.get("numero_serie") or "",
                 a.get("identifiant_interne") or "",
             ])
-        table = Table(data, repeatRows=1)
+        table = TableBalisee(data, repeatRows=1)
         table.setStyle(style_tableau([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -110,7 +109,7 @@ def build_receipt(
             rows = [["Application", "Niveau / précision"]] + [[a["application"], a.get("niveau") or "-"] for a in acces]
             cell = ParagraphStyle("cell", parent=styles["Normal"], fontSize=9, leading=11)
             rows = [rows[0]] + [[Paragraph(escape(c), cell) for c in r] for r in rows[1:]]
-            acc_table = Table(rows, repeatRows=1, colWidths=[70 * mm, 95 * mm], hAlign="LEFT")
+            acc_table = TableBalisee(rows, repeatRows=1, colWidths=[70 * mm, 95 * mm], hAlign="LEFT")
             acc_table.setStyle(style_tableau([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -159,7 +158,9 @@ def build_receipt(
             w_px, h_px = im.size
         max_w, max_h = 70 * mm, 28 * mm
         scale = min(max_w / w_px, max_h / h_px)
-        block.append(Image(io.BytesIO(signature_png), width=w_px * scale, height=h_px * scale, hAlign="LEFT"))
+        image = Image(io.BytesIO(signature_png), width=w_px * scale, height=h_px * scale, hAlign="LEFT")
+        image.alt = "Signature manuscrite de l'employé"
+        block.append(image)
     else:
         block.append(Spacer(1, 18 * mm))
     when = signed_at or datetime.utcnow()
@@ -177,4 +178,4 @@ def build_receipt(
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return buf.getvalue()
+    return ajouter_structure(buf.getvalue(), doc.etat.racine, title)
