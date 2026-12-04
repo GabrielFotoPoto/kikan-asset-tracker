@@ -732,7 +732,7 @@ contient de secret, d'adresse e-mail, de serveur, de compte, de chemin ni de mes
 
 | Route | Droit du jeton | Données |
 |---|---|---|
-| `GET /v1/parametres/etat` | `exploitation_lecture` | Certificat de scellement (`certificat_etat` : `present` ou `absent`, jamais créé par la lecture ; auto-signé, validité, jours restants, empreinte), état et nombre de certificats de la chaîne, autorité de temps configurée (booléen), signature manuscrite obligatoire, moteur de stockage, limites |
+| `GET /v1/parametres/etat` | `exploitation_lecture` | Certificat de scellement (`certificat_etat` : `present` ou `absent`, jamais créé par la lecture ; auto-signé, validité, jours restants, empreinte), état et nombre de certificats de la chaîne, autorité de temps configurée (booléen), horloge du serveur (`horloge` : état du contrôle de dérive, écart, seuil, date), horodatage RFC 3161 (`horodatage` : `desactive`, `invalide`, `non_verifie`, `ok` ou `repli`, motif court, date de la dernière tentative, nombre de PDF scellés sans horodatage ; sans adresse), signature manuscrite obligatoire, moteur de stockage, limites |
 | `GET /v1/stockage/etat` | `exploitation_lecture` | Moteurs actifs et comptes de documents et de pièces jointes, volume, plafond, espace libre |
 | `GET /v1/sauvegardes/etat` | `exploitation_lecture` | Dernier succès, âge, taille, conservation, durée, dernier échec, alerte |
 | `GET /v1/emails/config` | `emails_lecture` | Réglages des e-mails et des rappels sans serveur, compte, expéditeur ni adresse de liste ; mot de passe et lien seulement signalés comme définis ; dernière erreur seulement signalée |
@@ -787,6 +787,7 @@ même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi
 | Route | Droit du jeton | Action au clic |
 |---|---|---|
 | `POST /v1/stockage/test` | `exploitation_action` | Écrit, relit et supprime un fichier de test sur le stockage des documents |
+| `POST /v1/parametres/horodatage/essai` | `exploitation_action` | Horodate une empreinte aléatoire (aucun document) chez l'autorité de temps configurée, **après le clic** (le reçu dit « lancé », le bilan se lit dans l'état et la trace `api_horodatage_test_termine`) ; la simulation répond `409` si aucune autorité n'est configurée ; `429` si un essai a eu lieu depuis moins de 10 s ; l'adresse de l'autorité n'est jamais rendue |
 | `POST /v1/stockage/pieces-jointes/test` | `exploitation_action` | Idem sur le stockage des pièces jointes |
 | `POST /v1/stockage/sync` | `exploitation_action` | Dépose les documents et pièces jointes en attente (lancé après le clic) |
 | `POST /v1/stockage/pieces-jointes/sync` | `exploitation_action` | Dépose les pièces jointes en attente (lancé après le clic) |

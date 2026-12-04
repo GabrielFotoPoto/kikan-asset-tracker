@@ -73,6 +73,7 @@ const BOUTONS = {
   "ticket_securite_dossier.modifier": "Valider et mettre à jour le dossier sécurité",
   "stockage_test.tester": "Valider et tester le stockage",
   "stockage_pj_test.tester": "Valider et tester le stockage des pièces jointes",
+  "horodatage_test.lancer": "Valider et lancer le test de l'autorité de temps",
   "stockage_sync.lancer": "Valider et déposer les documents en attente",
   "stockage_pj_sync.lancer": "Valider et déposer les pièces jointes en attente",
   "emails_reglages.modifier": "Valider et modifier les rappels",
@@ -217,7 +218,7 @@ export function empreinteLisible(hex) {
 }
 
 const GENRES_CONNECTEURS = new Set(["glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test"]);
-const GENRES_EXPLOITATION = new Set(["stockage_test", "stockage_pj_test", "stockage_sync", "stockage_pj_sync",
+const GENRES_EXPLOITATION = new Set(["stockage_test", "horodatage_test", "stockage_pj_test", "stockage_sync", "stockage_pj_sync",
   "emails_reglages", "emails_test", "emails_cycle"]);
 const GENRES_LOTS_SUPPRESSION = new Set(["salaries_suppression_lot", "materiel_suppression_lot", "materiel_reforme_lot"]);
 const GENRES_PARAMETRAGE = new Set(["application_creation", "application_modification", "application_suppression",
@@ -267,7 +268,7 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   poste_demande_acceptation: "Demande de poste", poste_demande_refus: "Demande de poste",
   poste_creation: "Poste", poste_modification: "Poste", poste_code: "Code du poste", postes_import: "Import de postes",
   ticket_securite_niveau: "Sécurité du ticket", ticket_securite_dossier: "Dossier de sécurité du ticket",
-  stockage_test: "Stockage", stockage_pj_test: "Stockage des pièces jointes", stockage_sync: "Stockage",
+  stockage_test: "Stockage", stockage_pj_test: "Stockage des pièces jointes", horodatage_test: "Autorité de temps", stockage_sync: "Stockage",
   stockage_pj_sync: "Stockage des pièces jointes", emails_reglages: "Rappels par e-mail", emails_test: "E-mail de test",
   emails_cycle: "Envoi des e-mails", import_fichier: "Import", import_annulation: "Import", glpi_reglages: "Connecteur GLPI",
   glpi_test: "Connecteur GLPI", glpi_import: "Import GLPI", glpi_export: "Export GLPI", ldap_test: "Annuaire LDAP",
@@ -296,6 +297,7 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "ticket_securite_dossier.modifier": "Dossier de sécurité du ticket modifié",
   "stockage_test.tester": "Stockage testé avec succès",
   "stockage_pj_test.tester": "Stockage des pièces jointes testé avec succès",
+  "horodatage_test.lancer": "Test de l'autorité de temps lancé (résultat dans l'état du scellement)",
   "stockage_sync.lancer": "Dépôt des documents lancé",
   "stockage_pj_sync.lancer": "Dépôt des pièces jointes lancé",
   "emails_reglages.modifier": "Réglages des rappels modifiés",
