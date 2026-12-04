@@ -448,3 +448,9 @@ export async function simulerRevueEcheancesApps(page) {
       ],
     }));
 }
+
+// Fin de session proche (lot P5-e) : le serveur annonce 2 minutes restantes, donc la boite d'avertissement s'ouvre tout de suite.
+export async function simulerFinDeSession(page) {
+  await page.route(/\/api\/auth\/session$/, (route) =>
+    json(route, { restant_s: 119, plafond_restant_s: 40000, duree_s: 14400, avertir_avant_s: 120, peut_prolonger: true }));
+}

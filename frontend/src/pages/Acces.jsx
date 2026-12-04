@@ -18,10 +18,11 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -57,6 +58,8 @@ export default function Acces() {
   const [appEditing, setAppEditing] = useState(null);  // application en modification dans la feuille (null : ajout)
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [periodeGlobale, setPeriodeGlobale] = useState(null);
   const [userId, setUserId] = useState("");
   const [state, setState] = useState({}); // application_id -> {acces, note, id}
@@ -106,7 +109,7 @@ export default function Acces() {
       setMsg(`Application ${appForm.nom} ${appEditing ? "modifiée" : "ajoutée"}.`);
       fermerFeuille();
       await reloadApps();
-    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
   };
   const supprimerApp = async (a) => {
     setErr(null); setMsg(null);

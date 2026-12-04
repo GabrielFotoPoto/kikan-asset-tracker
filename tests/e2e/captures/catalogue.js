@@ -27,7 +27,7 @@ import { apiGet, apiPost } from "../lib/session.js";
 import {
   cheminEtSimulationBesoinsRh, simulerBackupAlerte, simulerEtatScellement, simulerGlpiCapture, simulerMailApercu,
   simulerNotificationDemandePoste, simulerPostesDemandes, simulerPostesVides, simulerRevueAccesParametres,
-  simulerRevueEcheancesApps, simulerRhGlobal, simulerRhLimite, simulerSansPerimetre, simulerStockage,
+  simulerFinDeSession, simulerRevueEcheancesApps, simulerRhGlobal, simulerRhLimite, simulerSansPerimetre, simulerStockage,
 } from "./simulations.js";
 
 export async function ticketIncident(page) {
@@ -844,4 +844,12 @@ export const CAPTURES = [
       await page.locator('[role="status"]').first().waitFor();
     },
   },
+  // Avertissement avant la fin de session (lot P5-e) : boite modale a 2 minutes de la fin, clair puis Nuit
+  ...["light", "dark"].map((theme) => ({
+    nom: theme === "dark" ? "session-fin-avertissement-nuit" : "session-fin-avertissement", chemin: "/", theme, hauteur: 700,
+    simuler: simulerFinDeSession,
+    preparer: async (page) => {
+      await page.getByRole("alertdialog", { name: "Votre session va se terminer" }).waitFor();
+    },
+  })),
 ];

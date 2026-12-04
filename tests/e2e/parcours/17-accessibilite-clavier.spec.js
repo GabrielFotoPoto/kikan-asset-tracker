@@ -120,6 +120,24 @@ test("menu mobile : ouverture, fermeture par Echap et retour du focus au bouton 
   await expect(boutonMenu).toBeFocused();
 });
 
+test("menu principal : compteur lu avec son sens et menu expose en liste (ariaSnapshot)", async ({ page }) => {
+  // Donnee fictive : un ticket ouvert pour garantir une pastille "a traiter" non nulle sur Support.
+  await apiPost(page.request, "/tickets", {
+    nature_code: "panne_materiel", criticite: "moyenne",
+    titre: `Ticket aria ${PASSAGE}`, description: "Donnee fictive de test.",
+  });
+
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Navigation principale" });
+  await expect(nav.getByRole("list").first()).toBeVisible();
+
+  const itemSupport = nav.getByRole("listitem").filter({ has: page.getByRole("link", { name: /^Support/ }) });
+  await expect(itemSupport).toMatchAriaSnapshot(`
+    - listitem:
+      - link /^Support \\d+ à traiter$/
+  `);
+});
+
 test("accueil : champ central au clavier (combobox, fleches, Echap, Entree a vide vers la palette)", async ({ page }) => {
   await page.goto("/");
   const champ = page.getByRole("combobox", { name: /Que voulez-vous faire/ });
@@ -403,4 +421,29 @@ test("320 px : /a-valider et les ecrans de liste ne defilent pas horizontalement
       await contexte.close();
     }
   }
+});
+
+// Lot P5-c (fiche P5-7, #166, RGAA 11.11) : un 422 affiche un message lisible nommant le champ
+// (sans JSON brut ni « Value error »), et le focus va sur le champ en erreur, pas sur <body>.
+test("erreur 422 « Nouveau compte » avec identifiant invalide : message lisible et focus sur le champ", async ({ page }) => {
+  await page.goto("/comptes");
+  await page.getByRole("button", { name: "Nouveau compte…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau compte" });
+  await expect(feuille).toBeVisible();
+
+  const identifiant = feuille.getByLabel("Identifiant");
+  await identifiant.fill("INVALIDE avec espaces");
+  await feuille.getByLabel("Nom de la personne").fill("Compte fictif 422");
+  await feuille.getByLabel("Rôle").selectOption("lecture");
+  await feuille.getByLabel("Toute l'organisation").check();
+  await feuille.getByRole("button", { name: "Créer le compte" }).click();
+
+  const alerte = feuille.getByRole("alert");
+  await expect(alerte).toBeVisible();
+  const texte = await alerte.innerText();
+  expect(texte).toContain("Identifiant");
+  expect(texte).not.toContain("{");
+  expect(texte).not.toContain('"detail"');
+  expect(texte).not.toMatch(/Value error/);
+  await expect(identifiant).toBeFocused();
 });

@@ -480,7 +480,7 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 .k-marque-sous { display: block; font-size: var(--fs-1); color: var(--menu-ink-2); }
 .k-laterale-corps { display: flex; flex-direction: column; gap: 2px; margin-top: var(--sp-4); }
 .k-laterale :focus-visible { outline-color: var(--menu-focus); }
-.k-laterale nav { display: flex; flex-direction: column; gap: 2px; }
+.k-laterale nav > ul { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; }
 .k-laterale nav a { display: flex; justify-content: flex-start; align-items: center; gap: var(--sp-2); min-height: 34px;
   padding: var(--sp-1) var(--sp-3); border-radius: var(--r-1); color: var(--menu-ink); text-decoration: none; }
 .k-laterale nav a.k-espace-lien { min-height: 36px; font-weight: 600; }
@@ -493,7 +493,7 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
   background: none; border: 0; border-radius: var(--r-1); color: var(--menu-ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .k-section-titre:hover { background: var(--menu-survol); opacity: 1; }
 .k-section-titre.k-espace-courant { background: var(--menu-survol); font-weight: 700; }
-.k-section-items { display: flex; flex-direction: column; gap: 2px; margin-left: var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--line); }
+.k-section-items { display: flex; flex-direction: column; gap: 2px; margin: 0 0 0 var(--sp-2); padding: 0 0 0 var(--sp-2); border-left: 1px solid var(--line); list-style: none; }
 .k-section-items a { padding: var(--sp-1) var(--sp-2); }
 .k-chevron { flex: none; display: inline-block; color: var(--menu-ink-2); transition: transform var(--duree-courte) var(--courbe); }
 .k-section-titre[aria-expanded="false"] .k-chevron { transform: rotate(-90deg); }
@@ -606,8 +606,10 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 }
 /* Tableau empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant la valeur), sans defilement lateral. */
 @media (max-width: 760px) {
-  /* En-tetes retires (et non seulement masques) : leurs boutons de tri ne doivent pas rester atteignables sans etre vus. */
-  .k-tableau.k-empilable thead { display: none; }
+  /* En-tetes masques visuellement (et non retires) : les <th> restent dans l'arbre d'accessibilite (RGAA 5.6 et 5.7). Si un
+     bouton de tri prend le focus (clavier, mais aussi clic souris : :focus-within), le bandeau redevient visible pour que le focus ne se perde pas. */
+  .k-tableau.k-empilable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .k-tableau.k-empilable thead:focus-within { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
   .k-tableau.k-empilable, .k-empilable tbody, .k-empilable tr, .k-empilable td { display: block; width: auto; }
   .k-empilable tbody { display: flex; flex-direction: column; gap: var(--sp-2); }
   .k-empilable tr { padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--card); }
@@ -615,7 +617,8 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
   .k-empilable td { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); height: auto; min-height: 36px;
     padding: var(--sp-1) 0; border-bottom: 0; text-align: right; overflow-wrap: anywhere; }
   .k-empilable.k-tableau-compact td { min-height: 28px; }
-  .k-empilable td[data-titre]::before { content: attr(data-titre); flex: none; max-width: 45%; color: var(--muted); font-weight: 600; text-align: left; }
+  /* Texte de remplacement vide : le titre est affiche mais pas lu une seconde fois (repli : navigateur sans cette syntaxe). */
+  .k-empilable td[data-titre]::before { content: attr(data-titre); content: attr(data-titre) / ""; flex: none; max-width: 45%; color: var(--muted); font-weight: 600; text-align: left; }
   .k-empilable .k-valeur { min-width: 0; }
   .k-empilable .k-badges { justify-content: flex-end; }
   .k-empilable .k-id, .k-empilable .k-badge { white-space: normal; overflow-wrap: anywhere; }
@@ -1209,3 +1212,10 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* --- Avertissement de fin de session (components/AvertissementSession.jsx, lot P5-e) --- */
+.k-session-corps { padding: var(--sp-5) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
+.k-session-corps h2 { margin: 0; font-size: var(--fs-4); }
+.k-session-corps p { margin: 0; }
+.k-session-restant { font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.k-session-restant strong { color: var(--ink); }
