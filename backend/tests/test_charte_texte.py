@@ -40,7 +40,7 @@ from reportlab.lib.pagesizes import A4  # noqa: E402
 from reportlab.lib.utils import ImageReader  # noqa: E402
 from reportlab.pdfgen import canvas  # noqa: E402
 
-from app import charte, filestore  # noqa: E402
+from app import charte, filestore, pdf_balise  # noqa: E402
 from app.models import Policy  # noqa: E402
 from app.routers import policies as route_policies  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
@@ -289,10 +289,10 @@ def test_pdf_annexe_identique_octet_pour_octet_apres_extraction():
     charte_pdf = _normalise(_pdf([["DEMO-ALPHA Verrouiller le poste."], ["DEMO-BETA Ranger le materiel."]]))
     recu = _pdf([["DEMO recu de remise"]])
     avant_charte = bytes(charte_pdf)
-    annexe_avant = charte.append_annex(recu, charte_pdf)
+    annexe_avant = pdf_balise.fusionner(recu, charte_pdf)
     charte.extraire_texte(charte_pdf)
     assert charte_pdf == avant_charte
-    assert charte.append_annex(recu, charte_pdf) == annexe_avant
+    assert pdf_balise.fusionner(recu, charte_pdf)[0] == annexe_avant[0]
 
 
 # --- avertissement de depot ---

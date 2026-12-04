@@ -182,7 +182,7 @@ cd backend && python ../scripts/pdf_ua_echantillons.py /tmp/pdf-ua      # PDF fi
 docker run --rm -v /tmp/pdf-ua:/data:ro verapdf/cli --flavour ua1 /data/remise.pdf
 ```
 
-veraPDF vérifie les règles machine, pas la pertinence de l'ordre de lecture ni la qualité des alternatives : une lecture au lecteur d'écran (NVDA, Acrobat) reste à faire par une personne. **Limites** : les PDF **déjà scellés** ne sont pas balisés (une retouche après signature invalide la preuve) ; tant que le lot P5-5b-2 n'est pas livré, les remises avec **charte en annexe** perdent la structure à la fusion des pages (comportement inchangé).
+veraPDF vérifie les règles machine, pas la pertinence de l'ordre de lecture ni la qualité des alternatives : une lecture au lecteur d'écran (NVDA, Acrobat) reste à faire par une personne. **Limites** : les PDF **déjà scellés** ne sont pas balisés (une retouche après signature invalide la preuve) ; la **charte annexée** n'est pas balisable (PDF source non balisé) : chacune de ses pages est une figure dont l'alternative renvoie vers l'écran de la charte (texte intégral : lot P5-1) ; une charte à polices non incorporées peut faire échouer le contrôle PDF/UA.
 
 ---
 

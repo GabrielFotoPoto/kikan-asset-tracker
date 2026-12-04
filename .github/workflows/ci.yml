@@ -184,7 +184,7 @@ jobs:
         working-directory: backend
         run: |
           python ../scripts/pdf_ua_echantillons.py "$RUNNER_TEMP/pdf-ua"
-          docker run --rm -v "$RUNNER_TEMP/pdf-ua:/data:ro" verapdf/cli@sha256:33c75662a7e35b4984b1debb67b6be92aaa7831137d3b78f555f67662f8e2733 --flavour ua1 /data/remise.pdf /data/echange.pdf /data/restitution.pdf
+          docker run --rm -v "$RUNNER_TEMP/pdf-ua:/data:ro" verapdf/cli@sha256:33c75662a7e35b4984b1debb67b6be92aaa7831137d3b78f555f67662f8e2733 --flavour ua1 /data/remise.pdf /data/echange.pdf /data/restitution.pdf /data/remise_annexe.pdf /data/remise_annexe_scellee.pdf
 
   tests:
     name: Suites de tests (pile complete)

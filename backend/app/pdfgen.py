@@ -32,10 +32,17 @@ from reportlab.platypus import (
     Spacer,
 )
 
-from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
+from .pdf_balise import DocBalise, TableBalisee, ajouter_structure, fusionner
 from .pdf_template import footer_callback, header_flowables, mentions_flowables
 from .theme import BLEU_MARQUE
 from .polices_pdf import feuille_de_styles, style_tableau
+
+
+def _alternatives_annexe(charte_info: dict) -> list[str]:
+    """Alternative de chaque page d'annexe : le texte de la charte n'est pas balisable, il reste consultable dans l'application."""
+    n = charte_info["nb_pages"]
+    return [f"Charte informatique {charte_info['titre']}, version {charte_info['version']}, page {i} sur {n}, annexée au document. "
+            "Texte à lire dans l'application, écran de la charte." for i in range(1, n + 1)]
 
 
 def build_receipt(
@@ -45,6 +52,7 @@ def build_receipt(
     assets: list[dict],
     policy_text: str | None = None,
     charte_info: dict | None = None,
+    charte_pdf: bytes | None = None,   # PDF de la charte, annexe apres le recu (avec charte_info) ; fusion avant balisage
     title: str = "Accusé de remise de matériel",
     kind: str = "remise",
     signature_png: bytes | None = None,
@@ -178,4 +186,8 @@ def build_receipt(
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return ajouter_structure(buf.getvalue(), doc.etat.racine, title)
+    pdf, annexe = buf.getvalue(), None
+    if charte_pdf and charte_info:
+        pdf, pages_recu = fusionner(pdf, charte_pdf)
+        annexe = (pages_recu, _alternatives_annexe(charte_info))
+    return ajouter_structure(pdf, doc.etat.racine, title, annexe)

@@ -57,7 +57,7 @@ from ..signature_image import (
 )
 from .. import acces_remise, remise_service, webhooks
 from ..arrivees import Refus
-from ..charte import append_annex, resolve_policy
+from ..charte import resolve_policy
 from ..signing import seal_pdf
 from ..filestore import meta_for, store_document
 from ..scope import Scope, scope_dep, visible_assignment, visible_user
@@ -323,12 +323,11 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         policy_text=policy.texte if policy and not charte_pdf else None,
         charte_info={"titre": policy.titre, "version": policy.version, "sha256": policy.sha256,
                      "nb_pages": policy.nb_pages} if charte_pdf else None,
+        charte_pdf=charte_pdf,
         title="Accusé d'échange de matériel", kind="echange",
         signature_png=signature_png, signataire=signataire, temoin=account.username, signed_at=now,
         template=template, acces=acces_items,
     )
-    if charte_pdf:
-        pdf = append_annex(pdf, charte_pdf)
     sealed = seal_pdf(pdf, reason="Échange de matériel", name=signataire)
     reference = store_document(nom_document(session, user, now), sealed,
                                meta_for("Echange", heure_locale(now).year, assignment.id, entite, user, now))
@@ -509,6 +508,7 @@ def sign_assignment(
         policy_text=policy.texte if policy and not charte_pdf else None,
         charte_info={"titre": policy.titre, "version": policy.version, "sha256": policy.sha256,
                      "nb_pages": policy.nb_pages} if charte_pdf else None,
+        charte_pdf=charte_pdf,
         kind="remise",
         signature_png=signature_png,
         signataire=signataire,
@@ -517,8 +517,6 @@ def sign_assignment(
         template=template,
         acces=acces_items,
     )
-    if charte_pdf:
-        pdf = append_annex(pdf, charte_pdf)
     sealed = seal_pdf(pdf, reason="Remise de matériel", name=signataire)
     empreinte = hashlib.sha256(sealed).hexdigest()
 
