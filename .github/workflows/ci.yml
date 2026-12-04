@@ -179,6 +179,12 @@ jobs:
       - name: pytest
         working-directory: backend
         run: python -m pytest
+      # PDF de remise, d'echange et de restitution : conformite PDF/UA-1 (donnees DEMO-*), image veraPDF epinglee par empreinte.
+      - name: PDF/UA-1 (veraPDF)
+        working-directory: backend
+        run: |
+          python ../scripts/pdf_ua_echantillons.py "$RUNNER_TEMP/pdf-ua"
+          docker run --rm -v "$RUNNER_TEMP/pdf-ua:/data:ro" verapdf/cli@sha256:33c75662a7e35b4984b1debb67b6be92aaa7831137d3b78f555f67662f8e2733 --flavour ua1 /data/remise.pdf /data/echange.pdf /data/restitution.pdf
 
   tests:
     name: Suites de tests (pile complete)

@@ -35,10 +35,11 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Image as RLImage
-from reportlab.platypus import Paragraph, Spacer, Table
+from reportlab.platypus import Paragraph, Spacer
 from sqlmodel import Session
 
 from .models import Setting
+from .pdf_balise import TableBalisee
 from .polices_pdf import POLICE, style_tableau
 
 TEXT_KEYS = {"organisation": "pdf_organisation", "mentions": "pdf_mentions", "pied": "pdf_pied"}
@@ -136,7 +137,7 @@ def header_flowables(template: dict | None, styles) -> list:
     org_style = ParagraphStyle("org", parent=styles["Normal"], fontSize=11, leading=14)
     if template.get("organisation"):
         cells.append(Paragraph("<b>" + escape(template["organisation"]) + "</b>", org_style))
-    table = Table([cells], colWidths=[None] * len(cells), hAlign="LEFT")
+    table = TableBalisee([cells], colWidths=[None] * len(cells), hAlign="LEFT")
     table.setStyle(style_tableau([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
                                ("RIGHTPADDING", (0, 0), (-1, -1), 10)]))
     return [table, Spacer(1, 4 * mm)]
