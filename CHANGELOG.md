@@ -6,6 +6,8 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 ## [Non publié]
 
 ### Ajouté
+- **Horodatage RFC 3161 : repli propre, état et essai (lot P12)** - toujours **facultatif et désactivé par défaut** (aucune `KIKAN_TSA_URL` = aucun envoi). Constat de sécurité : le client d'horodatage de pyHanko (aiohttp) **ne passait pas par `netguard`** (adresses internes ou de métadonnées cloud joignables, redirections suivies, pas d'épinglage DNS) ; il y passe désormais (`backend/app/horodatage.py` : adresse IP littérale et noms contrôlés, adresse épinglée, TLS vérifié, ni redirection ni proxy d'environnement, réponse bornée à 256 Kio, délai de 5 s). Avant ce lot, une autorité en panne **bloquait le scellement** ; maintenant le PDF est scellé **sans horodatage** (repli), signalé dans l'écran *État du scellement* (ligne *Horodatage RFC 3161*) et dans `GET /parametres/etat` ; après un échec, l'autorité n'est pas recontactée pendant 60 s. Essai de joignabilité à la demande (`POST /parametres/horodatage/essai`, informatique, empreinte aléatoire, tracé `horodatage_essai`) et `POST /v1/parametres/horodatage/essai` (droit `exploitation_action`, jeton assistant sous confirmation prouvée). Documentation : [INSTALLATION.md](docs/INSTALLATION.md) (quand l'activer, ce qui est transmis, comparaison avec le contrôle de dérive), [RGPD.md](docs/RGPD.md), [SECURITY.md](SECURITY.md), registre des traitements.
+- **Contrat `/v1` 1.35.0** (additif) : champ `horodatage` (`statut`, `derniere_tentative`, `motif`, `scelles_sans_horodatage`, sans adresse) dans `GET /v1/parametres/etat` et route `POST /v1/parametres/horodatage/essai`.
 - **Contrôle de dérive de l'horloge du serveur par SNTP (lot P22)** - facultatif, **désactivé par défaut et sans serveur préconfiguré**. Kikan compare l'heure de son serveur à celle de serveurs de temps indiqués par l'organisme (`KIKAN_HORLOGE_SERVEURS`, `KIKAN_HORLOGE_SEUIL_MS`, `KIKAN_HORLOGE_INTERVALLE_SEC`, `KIKAN_HORLOGE_TIMEOUT_SEC`) et affiche l'écart, l'état (désactivé, ok, dérive, injoignable) et la date de la dernière mesure dans *Paramétrage*, rubrique *État du scellement*, et dans `GET /parametres/etat`. **Ne règle jamais l'horloge, ne bloque ni remise ni scellement.** Ne remplace pas une preuve de date opposable (horodatage RFC 3161, facultatif et désactivé par défaut). Client SNTP en bibliothèque standard, via `netguard` (nouvel échange UDP épinglé `echanger_udp_epingle`) ; réponse refusée si usurpée, non synchronisée, en alarme, en refus (« kiss-o'-death ») ou hors délai ; médiane des mesures valides avec plusieurs serveurs. Documentation : [INSTALLATION.md](docs/INSTALLATION.md), [RGPD.md](docs/RGPD.md), [SECURITY.md](SECURITY.md). Un datagramme par serveur, au plus 3 si le nom correspond à plusieurs adresses dont les premières restent muettes (requête et origine t0 reconstruites à chaque adresse) ; le contrôle suppose un seul worker de l'API.
 - **Contrat `/v1` 1.34.0** (additif) : `GET /v1/parametres/etat` renvoie un champ `horloge` (`statut`, `ecart_ms`, `seuil_ms`, `mesure_le`), sans nom ni adresse de serveur. Rien dans `/health` (public).
 
@@ -19,6 +21,18 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 3. **Qui la voit** : l'informatique (écran, `GET /parametres/etat`) et les jetons d'API à portée globale et droit d'exploitation en lecture (sans nom de serveur) ; jamais `/health`. Le serveur de temps voit l'adresse IP source du serveur Kikan (une machine, pas une personne ; avec un pool public, l'IP publique de l'organisme) ; le paquet NTP standard ne contient aucune donnée de Kikan.
 4. **Combien de temps** : dernière mesure seulement, en mémoire, perdue au redémarrage ; aucune table, aucune entrée de journal d'audit.
 5. **Effacement** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
+
+
+### À savoir (lot P12)
+- Aucune migration de base ni variable nouvelle (`KIKAN_TSA_URL` existait) ; le contrat `/v1` passe à `1.35.0` (ajouts seulement). Rien ne change tant que `KIKAN_TSA_URL` est vide.
+- Si `KIKAN_TSA_URL` était déjà renseignée : le comportement en cas de panne change (repli au lieu d'un scellement en erreur), et une adresse interne ou de métadonnées cloud est désormais refusée par la garde réseau (motif « adresse refusee »).
+
+### RGPD du lot P12 (cinq questions)
+1. **Donnée** : l'empreinte SHA-256 du PDF (ni le document, ni donnée personnelle directe) et l'adresse IP du serveur Kikan, vues par l'autorité ; côté Kikan, un état en mémoire (statut, motif court, date, nombre de PDF sans horodatage).
+2. **Pourquoi** : preuve de date opposable d'un tiers sur les documents scellés, si l'organisme la veut.
+3. **Qui la voit** : l'autorité choisie par l'organisme ; l'état, l'informatique et les jetons à portée globale (sans adresse de l'autorité) ; jamais `/health`.
+4. **Combien de temps** : état perdu au redémarrage ; l'essai laisse une entrée du journal d'audit sans adresse (conservation du journal) ; côté autorité, selon sa politique ; les jetons déjà incorporés aux PDF suivent la vie des documents.
+5. **Effacement** : vider `KIKAN_TSA_URL` arrête tout envoi.
 
 ## [0.12.0-rc.2] - 2026-12-04
 

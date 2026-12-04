@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, update
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, horloge, pdf_template, signature_image, signing
+from .. import acces_remise, charte, horloge, horodatage, pdf_template, signature_image, signing
 from ..audit import audit
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
@@ -410,13 +410,24 @@ def preview(format: str = Query("png", pattern="^(png|pdf)$"), session: Session 
     return Response(charte.render_page_png(pdf, 0), media_type="image/png")
 
 
-# --- Etat du scellement et des limites (lecture seule) ---
+# --- Etat du scellement et des limites (lecture), essai de l'autorite de temps (a la demande) ---
 
 @router.get("/etat")
 def state():
     """Ecran Parametrage : cree le certificat auto-signe au premier affichage s'il manque (comportement historique)."""
     signing.ensure_self_signed_cert()
     return etat_scellement()
+
+
+@router.post("/horodatage/essai")
+def essayer_horodatage(admin: Account = Depends(require_roles("informatique"))):
+    """Essai a la demande de l'informatique : horodate une empreinte aleatoire (aucun document) chez l'autorite configuree."""
+    if not (signing.TSA_URL or "").strip():
+        raise HTTPException(409, "Aucune autorité de temps n'est configurée (KIKAN_TSA_URL)")
+    etat = horodatage.essayer(signing.TSA_URL)
+    audit(admin.username, "horodatage_essai", status=200 if etat["statut"] == "ok" else 502,
+          detail=None if etat["statut"] == "ok" else "echec")
+    return etat
 
 
 def _certificat(cert: x509.Certificate) -> dict:
@@ -452,6 +463,7 @@ def etat_scellement() -> dict:
             "message": chaine.message,
         },
         "autorite_de_temps": tsa,
+        "horodatage": horodatage.etat(signing.TSA_URL),
         "horloge": horloge.etat(),
         "signature_manuscrite_obligatoire": signature_image.HANDWRITTEN_REQUIRED,
         "stockage": active_name(),

@@ -143,6 +143,19 @@ Chaque opération est tracée dans le journal d'audit (`rgpd_purge`, `rgpd_purge
 
 **Recherche dans les tickets** : le terme cherché (souvent le nom d'un salarié) part dans le corps de `POST /tickets/recherche`, jamais dans l'adresse : il n'apparaît ni dans les journaux d'accès (Nginx, uvicorn) ni dans l'historique du navigateur, et n'est pas inscrit au journal d'audit (une lecture). `GET /tickets?q=` est refusé (`400`). Le contrat `/v1` n'a pas de recherche de tickets par terme (`GET /v1/tickets` filtre par statut, nature, criticité et date de modification).
 
+## Horodatage RFC 3161 des PDF scellés (facultatif)
+
+Désactivé par défaut : sans `KIKAN_TSA_URL`, aucun envoi (voir [INSTALLATION.md](INSTALLATION.md)). Activé, chaque PDF scellé envoie son empreinte à l'autorité d'horodatage choisie par l'organisme.
+
+Les cinq questions :
+1. **Quelle donnée** : l'empreinte SHA-256 du PDF (ni le document, ni donnée personnelle directe) et l'adresse IP du serveur Kikan, vues par l'autorité ; côté Kikan, l'état (statut, motif court, date de la dernière tentative, nombre de PDF scellés sans horodatage).
+2. **Pourquoi** : obtenir une preuve de date opposable d'un tiers sur les documents scellés (remises, restitutions).
+3. **Qui la voit** : l'autorité d'horodatage (empreinte et IP du serveur) ; l'état est visible de l'informatique (écran, `GET /parametres/etat`) et des jetons d'API à portée globale (`GET /v1/parametres/etat`, sans adresse de l'autorité). Rien dans `/health`.
+4. **Combien de temps** : côté Kikan, l'état est en mémoire, perdu au redémarrage ; l'essai à la demande laisse une entrée du journal d'audit (`horodatage_essai`, sans adresse) soumise à la conservation du journal. Côté autorité : selon sa politique (à vérifier par l'organisme avec son DPO).
+5. **Comment l'effacer** : vider `KIKAN_TSA_URL` et redémarrer l'API arrête tout envoi ; les jetons déjà incorporés aux PDF font partie des documents scellés et ne s'effacent pas sans les supprimer (durées de la section *Purge*).
+
+En cas d'indisponibilité de l'autorité, le PDF est scellé sans horodatage (repli) et rien n'est envoyé pendant 60 secondes après un échec.
+
 ## Horloge du serveur : contrôle de dérive SNTP
 
 Kikan peut comparer l'horloge de son serveur à celle de serveurs de temps (SNTP, voir [INSTALLATION.md](INSTALLATION.md)). **Désactivé par défaut, aucun serveur préconfiguré** : tant que `KIKAN_HORLOGE_SERVEURS` est vide, aucun paquet n'est envoyé. Ce contrôle ne remplace pas une preuve de date opposable (horodatage RFC 3161, facultatif).

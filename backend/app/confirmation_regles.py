@@ -123,6 +123,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PUT", "/v1/tickets/{reference}/securite"): "ticket_securite_dossier",
                 ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
                 ("POST", "/v1/stockage/test"): exploitation.STOCKAGE_TEST,
+                ("POST", "/v1/parametres/horodatage/essai"): exploitation.HORODATAGE_TEST,
                 ("POST", "/v1/stockage/pieces-jointes/test"): exploitation.STOCKAGE_PJ_TEST,
                 ("POST", "/v1/stockage/sync"): exploitation.STOCKAGE_SYNC,
                 ("POST", "/v1/stockage/pieces-jointes/sync"): exploitation.STOCKAGE_PJ_SYNC,

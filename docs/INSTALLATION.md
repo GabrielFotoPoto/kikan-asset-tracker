@@ -205,6 +205,22 @@ embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine 
 
 Retour arrière : restaurer le volume `kikan_certs` depuis la sauvegarde, ou recopier les anciens fichiers de la même façon.
 
+### Horodatage RFC 3161 des PDF scellés (facultatif)
+
+Par défaut, le scellement PAdES n'est **pas** horodaté par un tiers : la date de signature est celle de l'horloge du serveur. Une autorité d'horodatage (RFC 3161) atteste à un tiers qu'un PDF existait à une date donnée ; c'est ce qui donne une preuve de date opposable et permet la validation à long terme (PAdES-B-T).
+
+**Quand l'activer** : seulement si l'organisme a besoin de cette preuve (exigence juridique ou contractuelle, litige possible sur la date d'une remise). Sinon, laissez-le désactivé : aucun envoi, aucune dépendance à un service tiers.
+
+**Ce qui est transmis, et à qui** : pour chaque PDF scellé, l'**empreinte SHA-256 du document** (jamais le document ni une donnée personnelle directe) et, par la connexion, l'**adresse IP du serveur Kikan** (celle d'une machine ; avec une autorité publique, l'adresse IP publique de l'organisme). À inscrire au registre des traitements de l'organisme.
+
+**Activation** : `KIKAN_TSA_URL=https://autorite.exemple.test/tsr` dans `.env` (une seule autorité ; `http` ou `https`, sans identifiant dans l'adresse), puis `docker compose up -d`. Sans cette variable, rien ne part. Même garde réseau que les autres connecteurs (`netguard`) : les adresses link-local, multicast et de métadonnées cloud sont refusées, les adresses privées sont autorisées par défaut (`KIKAN_CONNECTEURS_RESEAU_PRIVE`), l'adresse validée est celle utilisée, les redirections et les proxys d'environnement ne sont pas suivis, et le certificat TLS est vérifié.
+
+**Repli propre** : si l'autorité est injoignable, trop lente (5 s) ou répond mal, le PDF est scellé **sans horodatage** : une autorité en panne ne bloque jamais une remise. Le repli est signalé dans *Paramétrage*, rubrique *État du scellement* (ligne *Horodatage RFC 3161* : état, motif, date de la dernière tentative, nombre de PDF scellés sans horodatage depuis le démarrage) et dans `GET /v1/parametres/etat` (champ `horodatage`, sans adresse). Après un échec, l'autorité n'est pas recontactée pendant 60 secondes (pour ne pas attendre le délai à chaque remise), puis réessayée. États : *désactivé*, *configuré, pas encore utilisé*, *actif*, *repli*, *adresse invalide*. Les compteurs sont en mémoire seulement (perdus au redémarrage).
+
+**Essai à la demande** : le bouton *Tester l'autorité de temps* (informatique) horodate une **empreinte aléatoire** (aucun document) et met l'état à jour ; l'essai est tracé dans le journal d'audit (`horodatage_essai`). Par l'API, `POST /v1/parametres/horodatage/essai` suit le même cycle que les autres actions (simulation, puis validation humaine dans Kikan).
+
+**Limites** : Kikan ne valide pas le certificat de l'autorité au moment du scellement (c'est le lecteur du PDF qui le fait) ; l'authentification par identifiants auprès de l'autorité n'est pas prise en charge ; **un PDF scellé pendant un repli n'est jamais horodaté après coup**. **Comparaison avec le contrôle de dérive de l'horloge** (section suivante) : le contrôle de dérive détecte une horloge du serveur fausse, sans rien attester à un tiers ; l'horodatage tiers atteste une date à un tiers, sans dire si l'horloge du serveur est juste. Ils se complètent.
+
 ### Surveiller la dérive de l'horloge du serveur (facultatif)
 
 Les dates des remises, du journal d'audit et du certificat de scellement reposent sur l'heure du serveur. Kikan peut la comparer à celle de serveurs de temps que vous indiquez, et afficher l'écart dans *Paramétrage*, rubrique *État du scellement* (ligne *Horloge du serveur*) et dans `GET /v1/parametres/etat` (champ `horloge`, sans nom de serveur).
