@@ -18,8 +18,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { GroupeReglages } from "../components/Reglages.jsx";
+import { useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -40,6 +41,8 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
   const [demandes, setDemandes] = useState(null);
   const [action, setAction] = useState(null);   // { demande, type: "accepter" | "refuser", libelle, code, codeSaisi, alias, commentaire }
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
 
   const charger = () => api.get("/parametres/postes/demandes").then(setDemandes).catch((e) => setErr(errorText(e)));
   useEffect(() => { charger(); }, []);
@@ -56,7 +59,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
     setErr(null); setMsg(null); setErrFeuille(null);
     try {
       if (action.type === "accepter") {
-        if (!codeValide(code)) { setErrFeuille("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); return; }
+        if (!codeValide(code)) { setErrFeuille("Code invalide : majuscules, chiffres et - seulement, 30 caractères au plus."); setChampErr(null); return; }
         const r = await api.post(`/parametres/postes/demandes/${d.id}/accepter`, {
           libelle: action.libelle, code, alias: lireAlias(action.alias), commentaire: action.commentaire || null,
         });
@@ -68,7 +71,7 @@ export default function DemandesPostes({ setErr, setMsg, onPosteCree }) {
       }
       setAction(null);
       charger();
-    } catch (ex) { setErrFeuille(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); }
   };
 
   if (!demandes) return null;

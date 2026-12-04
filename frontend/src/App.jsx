@@ -217,9 +217,11 @@ export default function App() {
           <AvertissementSession onDeconnexion={logout} deconnexion={deconnexion} />
           <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
             <nav aria-label="Navigation principale">
-              <NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink>
-              <NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">Mon matériel</span></NavLink>
-              <NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">Mon compte</span></NavLink>
+              <ul>
+                <li><NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink></li>
+                <li><NavLink to="/mon-materiel"><IconeMenu to="/mon-materiel" /><span className="k-libelle-menu">Mon matériel</span></NavLink></li>
+                <li><NavLink to="/compte"><IconeMenu to="/compte" /><span className="k-libelle-menu">Mon compte</span></NavLink></li>
+              </ul>
             </nav>
             <div className="k-compte">
               <div className="qui">{user.username}</div>

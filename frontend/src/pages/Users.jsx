@@ -19,7 +19,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { acronymePropose } from "../translitteration.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
@@ -28,7 +28,7 @@ import DemandePoste from "../components/DemandePoste.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import Pagination from "../components/Pagination.jsx";
-import { Empty, Loading } from "../components/State.jsx";
+import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
@@ -98,6 +98,8 @@ export default function Users() {
   const [editing, setEditing] = useState(null);       // salarie en modification dans la feuille (null : ajout)
   const [form, setForm] = useState(VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [besoins, setBesoins] = useState({});         // souhaits coches : { categorie: gamme choisie ("" = non precisee) }
   const [choix, setChoix] = useState([]);             // categories de besoin actives, avec leurs gammes
   const [portailRes, setPortailRes] = useState(null); // comptes portail crees : mots de passe montres une seule fois
@@ -279,7 +281,7 @@ export default function Users() {
         if (echecs.length) setErr(`Souhait non enregistré (${echecs.join(", ")}) : signalez-le à l'informatique.`);
       }
       load();
-    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
   };
 
   // ---- Suppression d'une fiche (fiche 360°, informatique seulement) ----

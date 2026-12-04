@@ -55,7 +55,7 @@ from ..signature_image import (
     SignatureImageError,
     prepare_signature,
 )
-from .. import acces_remise, remise_service
+from .. import acces_remise, remise_service, webhooks
 from ..arrivees import Refus
 from ..charte import append_annex, resolve_policy
 from ..signing import seal_pdf
@@ -350,6 +350,10 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         ged_reference=reference,
     )
     session.add(signature)
+    # Evenements sortants : la nouvelle remise, puis chaque ancienne remise restituee ; depose apres commit seulement.
+    webhooks.declarer(session, "remise.signee", assignment.id)
+    for ancienne_id in sorted(ouvertes):
+        webhooks.declarer(session, "restitution.signee", ancienne_id)
     session.commit()
     session.refresh(signature)
     audit(account.username, "echange", target=str(assignment.id), detail=f"{len(nouveaux)} remis, {len(anciens)} restitues")
@@ -542,6 +546,8 @@ def sign_assignment(
         ged_reference=reference,
     )
     session.add(signature)
+    # Evenement sortant : depose seulement apres le commit ci-dessous (jamais si la transaction echoue).
+    webhooks.declarer(session, "remise.signee", assignment_id)
     session.commit()
     session.refresh(signature)
     return signature

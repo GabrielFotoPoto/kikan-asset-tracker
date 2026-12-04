@@ -56,8 +56,12 @@ import socket
 import ssl
 import threading
 import time
+import traceback
 import urllib.parse
 import uuid
+
+from sqlalchemy import event
+from sqlalchemy.orm import Session as SASession
 
 from . import netguard
 from .audit import audit
@@ -76,6 +80,7 @@ _PLAFOND_RETRY_AFTER_SEC = 60.0
 _DUREE_MAX_EVENEMENT_SEC = 300.0    # plafond total d'un événement, nouvelles tentatives comprises
 _INTERVALLE_LOG_SEC = 60.0
 _ECHECS_CONSECUTIFS_ETAT_ECHEC = 3
+_PLAFOND_EVENEMENTS_PAR_ACTION = 50  # une action massive (restitution générale) émet au plus 50 événements
 ETATS = frozenset({"desactive", "normal", "en_echec", "configuration_refusee"})
 
 
@@ -375,6 +380,7 @@ class ExpediteurWebhook:
         self._dernier_log_plein = 0.0
         self._dernier_log_echec = 0.0
         self._derniere_audit: dict[str, list] = {}  # action -> [monotonic, supprimées]
+        self._audit_en_attente: tuple[str, str | None, str] | None = None  # écrit par le fil d'envoi, jamais la requête
 
     @property
     def config(self) -> ConfigWebhook:
@@ -444,6 +450,13 @@ class ExpediteurWebhook:
                 self._refuses += 1
             log.warning("Webhook : reference d'evenement invalide, evenement non envoye (type=%s)", evenement.type)
             return False
+        if evenement.survenu_le is None or evenement.survenu_le.tzinfo is None:
+            # Refuse au depot (et pas seulement a l'envoi) : un horodatage sans fuseau horaire
+            # serait signe en pretendant "Z" (UTC), il ne doit jamais atteindre la file.
+            with self._lock:
+                self._refuses += 1
+            log.warning("Webhook : evenement refuse, survenu_le sans fuseau horaire (type=%s)", evenement.type)
+            return False
         with self._lock:
             self._assurer_fil()
         try:
@@ -460,7 +473,8 @@ class ExpediteurWebhook:
             if signaler:
                 log.warning("Webhook : file pleine (%d), %d evenement(s) abandonne(s)",
                             self._cfg.queue_max, total)
-                self._audit_plafonne("webhook_abandon", detail=f"abandonnes={total}")
+                # l'entrée d'audit part dans le fil d'envoi : jamais d'écriture en base dans le fil de la requête
+                self._audit_differe("webhook_abandon", detail=f"abandonnes={total}")
             return False
 
     def etat(self) -> dict:
@@ -534,12 +548,17 @@ class ExpediteurWebhook:
                 reponse = conn.getresponse()
                 statut = reponse.status
                 retry_after = reponse.getheader("Retry-After")
-                lus = 0
-                while lus < _LECTURE_REPONSE_MAX:
-                    morceau = reponse.read1(min(_BLOC_LECTURE, _LECTURE_REPONSE_MAX - lus))
-                    if not morceau:
-                        break
-                    lus += len(morceau)
+                try:
+                    lus = 0
+                    while lus < _LECTURE_REPONSE_MAX:
+                        morceau = reponse.read1(min(_BLOC_LECTURE, _LECTURE_REPONSE_MAX - lus))
+                        if not morceau:
+                            break
+                        lus += len(morceau)
+                except ReponseTropGrandeError:
+                    # Le statut est deja recu : une reponse trop grande pendant la lecture du corps
+                    # n'annule pas une livraison reussie (le corps est de toute facon jete).
+                    pass
                 return statut, retry_after
             finally:
                 conn.close()
@@ -632,7 +651,11 @@ class ExpediteurWebhook:
                     except Exception:  # noqa: BLE001 (le filet lui-même ne doit jamais tuer le fil)
                         log.warning("Webhook : incident du fil d'envoi non comptabilise")
             finally:
+                # l'audit différé (file pleine) part avant task_done : vider() couvre aussi son écriture
+                self._vider_audit_en_attente()
                 self._queue.task_done()
+        # sortie du fil : dernière chance pour un audit différé survenu après le dernier envoi
+        self._vider_audit_en_attente()
 
     # ------------------------------------------------------------------ résultats
 
@@ -686,6 +709,25 @@ class ExpediteurWebhook:
             detail = f"{detail} +{supprimees}"
         audit("systeme", action, target=target, detail=detail)
 
+    def _audit_differe(self, action: str, *, target: str | None = None, detail: str = "") -> None:
+        """Programme une écriture d'audit depuis le fil d'envoi : jamais d'écriture en base dans le fil
+        de la requête métier, même quand la file est pleine (le fil est alors garanti actif et vide la
+        demande à son prochain passage ; toutes ses sorties passent par un vidage final). Seule la
+        dernière demande est gardée : le détail porte le total cumulé, le plafonnement agrège le reste."""
+        with self._lock:
+            self._audit_en_attente = (action, target, detail)
+
+    def _vider_audit_en_attente(self) -> None:
+        """Écrit l'audit différé (toujours appelé depuis le fil d'envoi) ; le filet ne doit jamais tuer le fil."""
+        with self._lock:
+            en_attente = self._audit_en_attente
+            self._audit_en_attente = None
+        if en_attente is not None:
+            try:
+                self._audit_plafonne(en_attente[0], target=en_attente[1], detail=en_attente[2])
+            except Exception:  # noqa: BLE001 (le filet ne doit jamais tuer le fil d'envoi)
+                log.warning("Webhook : entree d'audit differee non ecrite")
+
 
 _expediteur: ExpediteurWebhook | None = None
 _init_lock = threading.Lock()
@@ -724,4 +766,127 @@ def enfiler(evenement: EvenementWebhook) -> bool:
 
 
 def etat() -> dict:
-    return obtenir_expediteur().etat()
+    etat_expediteur = obtenir_expediteur().etat()
+    etat_expediteur["incidents_depot"] = incidents_depot()
+    return etat_expediteur
+
+
+# ------------------------------------------------------------------ déclaration après commit (métier)
+
+def _actif() -> bool:
+    """Porte d'entrée : la configuration chargée fait foi ; sans expéditeur encore créé (scripts sans
+    démarrage applicatif), l'environnement seul décide, sans jamais allouer de file."""
+    if _expediteur is not None:
+        return _expediteur.config.actif and not _expediteur.config.refus
+    return (os.environ.get("KIKAN_WEBHOOK_ACTIF") or "").strip().lower() in ("1", "true", "oui", "yes")
+
+
+def alias_depart(user_id: int) -> str:
+    """Alias HMAC non résoluble de l'identifiant interne d'un salarié (décision D8 du cadrage des webhooks).
+
+    La clé est KIKAN_SECRET_KEY (celle de l'authentification), pas le secret des webhooks : l'alias
+    reste stable pour un même salarié même si le secret du destinataire tourne, et le destinataire
+    (qui connaît son propre secret de signature) ne peut pas retrouver l'identifiant interne par
+    force brute. Rien à retrouver sans accès à Kikan : l'alias ne désigne personne seul.
+    """
+    from .auth import SECRET  # import tardif : le socle (P15a) reste testable sans charger l'auth
+    return hmac.new(SECRET.encode("utf-8"), f"webhook.alias.depart:{user_id}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def declarer(session, type_evenement: str, reference) -> None:
+    """Déclare un événement sortant pour dépôt seulement APRÈS le commit de la transaction en cours.
+
+    Aucun appel réseau, aucune attente, aucun verrou : la déclaration est une mise en attente dans
+    `session.info` ; le dépôt réel (`enfiler`, non bloquant) a lieu dans l'écouteur `after_commit`.
+    Une transaction annulée n'envoie jamais rien ; un point de sauvegarde annulé n'annule que les
+    événements déclarés DANS ce point (chaque événement porte le point courant comme marqueur),
+    les faits déclarés avant lui restent commités et partent. Une simulation (dry_run) se termine
+    par un rollback, donc n'envoie rien.
+    Au-delà du plafond par action, l'événement est journalisé, pas envoyé.
+    """
+    if type_evenement not in TYPES_EVENEMENTS:
+        return
+    if not session.in_transaction():
+        session.begin()  # l'annulation doit toujours déclencher ses écouteurs, sinon l'événement survit
+    en_attente = session.info.setdefault("_webhooks_en_attente", [])
+    if len(en_attente) >= _PLAFOND_EVENEMENTS_PAR_ACTION:
+        non_envoyes = session.info.get("_webhooks_non_envoyes", 0) + 1
+        session.info["_webhooks_non_envoyes"] = non_envoyes
+        if non_envoyes == 1:
+            log.warning(
+                "Webhook : plafond de %d evenements par action atteint, les suivants ne sont pas envoyes",
+                _PLAFOND_EVENEMENTS_PAR_ACTION,
+            )
+        return
+    en_attente.append((type_evenement, str(reference), session.get_nested_transaction()))
+
+
+_incidents_depot = 0
+_incidents_depot_verrou = threading.Lock()
+
+
+def incidents_depot() -> int:
+    """Nombre de dépôts après commit tombés en incident (filet de l'écouteur, jamais une erreur métier)."""
+    with _incidents_depot_verrou:
+        return _incidents_depot
+
+
+@event.listens_for(SASession, "after_commit")
+def _apres_commit_webhooks(session) -> None:
+    global _incidents_depot
+    if session.in_nested_transaction():
+        return
+    en_attente = session.info.pop("_webhooks_en_attente", None)
+    if not en_attente or not _actif():
+        return
+    expediteur = None
+    for type_evenement, reference, _point in en_attente:
+        try:
+            if expediteur is None:  # y compris la construction de l'expéditeur : tout est sous le filet
+                expediteur = obtenir_expediteur()
+            expediteur.enfiler(EvenementWebhook(type=type_evenement, reference=reference))
+        except Exception as exc:  # noqa: BLE001 (le dépôt ne doit jamais transformer un commit réussi en erreur)
+            with _incidents_depot_verrou:
+                _incidents_depot += 1
+                total = _incidents_depot
+            # type d'exception et origine (fichier:ligne du code, jamais la charge) pour diagnostiquer
+            cadre = traceback.extract_tb(exc.__traceback__)[-1]
+            log.warning(
+                "Webhook : incident au depot apres commit (%s, %s:%d, total=%d)",
+                type(exc).__name__, os.path.basename(cadre.filename), cadre.lineno, total,
+            )
+
+
+@event.listens_for(SASession, "after_rollback")
+def _apres_rollback_webhooks(session) -> None:
+    # Une transaction annulée n'envoie jamais l'événement déclaré (même règle que l'export SIEM).
+    # `after_rollback` se déclenche AUSSI pour l'annulation d'un point de sauvegarde (avant
+    # `after_soft_rollback`, transaction externe toujours ouverte) : dans ce cas seul le point
+    # concerné est retiré, par l'écouteur soft qui connaît son identité.
+    if session.in_nested_transaction():
+        return
+    session.info.pop("_webhooks_en_attente", None)
+
+
+def _dans_point_annule(marqueur, annule) -> bool:
+    while marqueur is not None:
+        if marqueur is annule:
+            return True
+        marqueur = marqueur.parent
+    return False
+
+
+@event.listens_for(SASession, "after_soft_rollback")
+def _apres_soft_rollback_webhooks(session, ancien_point) -> None:
+    if ancien_point.nested is False:
+        # Annulation de la transaction externe déclenchée alors qu'un point était ouvert :
+        # tout est perdu, événements déclarés hors point compris.
+        session.info.pop("_webhooks_en_attente", None)
+        return
+    # Un point de sauvegarde annulé ne retire que les événements déclarés dans ce point
+    # (ou dans ses sous-points) : ceux déclarés avant lui partent au commit (revue #437).
+    en_attente = session.info.get("_webhooks_en_attente")
+    if en_attente:
+        session.info["_webhooks_en_attente"] = [
+            (t, r, p) for t, r, p in en_attente if not _dans_point_annule(p, ancien_point)
+        ]

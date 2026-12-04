@@ -18,10 +18,10 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
-import { Empty, Loading } from "../components/State.jsx";
+import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -43,6 +43,8 @@ export default function Entites() {
   const [editing, setEditing] = useState(null);       // entite en modification dans la feuille (null : ajout)
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const titreListe = useRef(null);
@@ -71,7 +73,7 @@ export default function Entites() {
       setMsg(`Entité ${form.code} ${editing ? "modifiée" : "ajoutée"}.`);
       fermerFeuille();
       load();
-    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
   };
 
   const supprimer = async (x) => {
