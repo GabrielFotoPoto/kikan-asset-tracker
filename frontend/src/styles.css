@@ -193,6 +193,8 @@ h1, h2 { font-family: var(--affiche); }
 a { color: var(--link); text-decoration: none; }
 /* Lien place dans une phrase : souligne, il ne se distingue pas par la seule couleur (WCAG 1.4.1). */
 .main p a, a.lien-texte { text-decoration: underline; text-underline-offset: 2px; }
+/* Intitule de ticket du portail, sans autre repere que la couleur : souligne aussi (WCAG 1.4.1), sans toucher a MesTickets.jsx. */
+.k-tableau td a[href^="/mes-tickets/"] { text-decoration: underline; text-underline-offset: 2px; }
 .main { flex: 1; padding: var(--sp-5) var(--sp-6) var(--sp-6); max-width: 1180px; width: 100%; }
 /* Un h1 par page (le titre de la page, plus le logo) : grand titre de la charte ; h2 et h3 gardent leurs tailles d'avant. */
 .main h1 { font-size: var(--fs-5); line-height: var(--lh-titre); font-weight: 700; letter-spacing: -0.02em; margin: 0 0 var(--sp-5); overflow-wrap: anywhere; }
@@ -368,7 +370,8 @@ dialog.confirm h2 { margin: 0; font-size: 19px; }
 /* Tri par colonne : l'en-tete est un bouton discret, la fleche indique le sens (aria-sort porte la meme information). */
 .th-tri { background: none; color: inherit; min-height: var(--cible-min); min-width: var(--cible-min); padding: 2px 4px; margin: -2px -4px; border-radius: 6px; font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .th-tri:hover { opacity: 1; background: var(--soft); color: var(--soft-ink); }
-.th-fleche { font-size: 11px; opacity: 0.45; }
+/* Fleche inactive en --muted opaque (l'opacite .45 la ramenait a 1,96:1 en clair) : au moins 3:1, WCAG 1.4.11. */
+.th-fleche { font-size: 11px; color: var(--muted); }
 th[aria-sort="ascending"] .th-fleche, th[aria-sort="descending"] .th-fleche { opacity: 1; color: var(--brand); }
 th[aria-sort="ascending"], th[aria-sort="descending"] { color: var(--ink); }
 
@@ -550,6 +553,10 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 .k-btn-discret { background: none; border: 0; padding: 0 var(--sp-1); min-height: var(--cible-min); min-width: var(--cible-min); color: var(--link); font-weight: 400;
   text-decoration: underline; text-underline-offset: 2px; }
 .k-btn-petit { min-height: 28px; padding: 0 var(--sp-3); }
+/* Petit ecran ou espacement de texte WCAG 1.4.12 : un libelle long passe a la ligne au lieu de deborder (rendu normal inchange). */
+@media (max-width: 480px) {
+  .k-btn { white-space: normal; padding-block: var(--sp-1); }
+}
 .k-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .k-btn .k-touche { background: transparent; border-color: currentColor; color: inherit; }
 .k-rangee { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -560,6 +567,8 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 .k-libelle { font-size: inherit; font-weight: 600; color: var(--ink); }
 .k-formulaire { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 420px; }
 .k-aide { color: var(--muted); font-size: var(--fs-1); }
+/* Texte indicatif : couleur du jeton, opaque (le defaut du navigateur, #757575, donne 4,11:1 sur le fond sombre des champs). */
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .k-saisie { width: 100%; min-height: var(--btn-h); padding: 0 var(--sp-3); border: 1px solid var(--field); border-radius: var(--r-1);
   background: var(--input-bg); color: var(--ink); font: inherit; font-size: var(--fs-2); }
 textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: vertical; }
@@ -570,7 +579,8 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 
 /* ---- Tableau ---- */
 .k-outils-tableau { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-.k-defile { overflow-x: auto; max-width: 100%; }
+/* position: relative contient le texte masque (.visually-hidden est absolu) des en-tetes dans la zone defilante. */
+.k-defile { position: relative; overflow-x: auto; max-width: 100%; }
 .k-defile:focus-visible { outline-offset: -3px; }
 .k-tableau { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
 :root[data-densite="compact"], .k-tableau-compact { --ligne-tableau: var(--ligne-tableau-compacte); }

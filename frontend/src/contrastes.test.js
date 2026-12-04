@@ -174,3 +174,72 @@ test("light-dark et alias var() sont resolus ; une couleur inconnue est refusee"
   assert.throws(() => analyser("hsl(0 0% 0%)"));
   assert.throws(() => contraste(j, "--a", "--b", "sombre"), /translucide/);
 });
+
+// ---- Mineurs P5-g1 (audit RGAA, defauts S21, S22, S23, S29) : regles de la feuille de styles, pas seulement les jetons ----
+
+// Declarations de la premiere regle dont le selecteur est exactement `selecteur` (hors @media), en objet propriete -> valeur.
+function declarations(selecteur) {
+  const echappe = selecteur.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`(?:^|\\n)${echappe}\\s*\\{([^}]*)\\}`).exec(CSS);
+  assert.ok(m, `regle ${selecteur} absente de styles.css`);
+  return Object.fromEntries(
+    m[1].split(";").map((d) => d.split(/:(.*)/s)).filter((p) => p[1] !== undefined).map(([k, v]) => [k.trim(), v.trim()]),
+  );
+}
+const jeton = (valeur) => /^var\((--[a-z0-9-]+)\)$/.exec(valeur)?.[1];
+
+test("S21 : tout champ a un texte indicatif en --muted opaque (le defaut du navigateur #757575 donne 4,11:1 en sombre)", () => {
+  const regle = declarations("input::placeholder, textarea::placeholder");
+  assert.equal(regle.color, "var(--muted)");
+  assert.equal(regle.opacity, "1");
+  assert.equal(declarations(".k-hero-champ input::placeholder").opacity, "1");
+  for (const theme of ["clair", "sombre"]) {
+    for (const fond of ["--input-bg", "--card", "--surface-2"]) {
+      const r = contraste(JETONS, "--muted", fond, theme);
+      assert.ok(r >= TEXTE, `${theme}, texte indicatif sur ${fond} : ${r.toFixed(2)}:1`);
+    }
+  }
+  // Mesure du defaut du navigateur, pour garder la raison de la regle : sous le seuil en sombre.
+  assert.ok(ratio(analyser("#757575"), couleur(JETONS, "--input-bg", "sombre")) < TEXTE);
+});
+
+test("S22 : l'indicateur de tri inactif n'est plus attenue par l'opacite et atteint 3:1 dans les deux themes", () => {
+  const fleche = declarations(".th-fleche");
+  assert.ok(!("opacity" in fleche) || Number(fleche.opacity) === 1, `opacity ${fleche.opacity} sur .th-fleche`);
+  const nom = jeton(fleche.color);
+  assert.ok(nom, "la fleche prend sa couleur d'un jeton (var(--...))");
+  for (const theme of ["clair", "sombre"]) {
+    for (const fond of ["--bg", "--card", "--surface-2"]) {
+      const r = contraste(JETONS, nom, fond, theme);
+      assert.ok(r >= GRAPHIQUE, `${theme}, fleche de tri ${nom} sur ${fond} : ${r.toFixed(2)}:1`);
+    }
+  }
+});
+
+test("S23 : aide, sous-titre d'assistant et bouton discret restent au-dessus de 4,5:1 sur toutes leurs surfaces (mesure sur jetons)", () => {
+  const usages = [[".k-aide", "color"], [".k-assist-sous", "color"], [".k-btn-discret", "color"]];
+  for (const [selecteur, propriete] of usages) {
+    const nom = jeton(declarations(selecteur)[propriete]);
+    assert.ok(nom, `${selecteur} : couleur par jeton`);
+    for (const theme of ["clair", "sombre"]) {
+      for (const fond of ["--bg", "--card", "--surface-2", "--soft", "--input-bg"]) {
+        const r = contraste(JETONS, nom, fond, theme);
+        assert.ok(r >= TEXTE, `${theme}, ${selecteur} (${nom}) sur ${fond} : ${r.toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test("S29 : les liens d'intitule de « Mes tickets » sont soulignes par une regle CSS portee sur le lien du portail", () => {
+  const regle = declarations('.k-tableau td a[href^="/mes-tickets/"]');
+  assert.equal(regle["text-decoration"], "underline");
+});
+
+test("S30 : les boutons .k-btn peuvent passer a la ligne quand le texte est espace (WCAG 1.4.12) sans changer le rendu normal", () => {
+  assert.equal(declarations(".k-btn")["white-space"], "nowrap");
+  assert.match(CSS, /@media \(max-width: 480px\)\s*\{[^@]*?\.k-btn\s*\{[^}]*white-space:\s*normal/s);
+});
+
+test("S30 : le conteneur defilant contient le texte masque des en-tetes (position: relative), /a-valider a 320 px", () => {
+  assert.equal(declarations(".k-defile").position, "relative");
+});
