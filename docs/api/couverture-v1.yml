@@ -462,6 +462,14 @@ routes:
     exclusion:
       categorie: authentification
       motif: "Compte humain de la session web ; l'équivalent pour un jeton est GET /v1/me."
+  "GET /auth/session":
+    exclusion:
+      categorie: authentification
+      motif: "Temps restant de la session web d'un compte humain (compte à rebours de l'avertissement de fin de session) ; un jeton n'a pas de session."
+  "POST /auth/session/prolonger":
+    exclusion:
+      categorie: authentification
+      motif: "Prolongation, sur clic de la personne, de la session web d'un compte humain (plafond de 12 h) ; un jeton n'a pas de session."
   "POST /auth/change-password":
     exclusion:
       categorie: authentification

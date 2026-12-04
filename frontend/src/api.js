@@ -18,6 +18,7 @@
  */
 
 import { nomServi } from "./fichiers.js";
+import { marquerSessionExpiree } from "./sessionChrono.js";
 
 const BASE = "/api";
 
@@ -62,14 +63,27 @@ function erreurApi(status, text) {
 const ROUTES_SANS_SESSION = ["/auth/login"];
 
 // avecTotal : renvoie aussi le nombre total d'elements (en-tete X-Total-Count) pour les listes paginees par le serveur.
+// Un 401 peut etre tardif : la requete est partie avec l'ancien cookie, puis une prolongation reussie dans un autre onglet a
+// pose le nouveau (le cookie est partage). On relit la session avant de deconnecter ; si elle est ouverte, la requete est
+// rejouee une fois avec le cookie courant (un 401 ne s'execute jamais cote serveur), sauf la prolongation elle-meme.
+const SANS_REJEU = ["/auth/session/prolonger"];
+async function sessionToujoursOuverte() {
+  try { return (await fetch(BASE + "/auth/session", { headers: CSRF })).ok; } catch { return false; }
+}
+
 async function req(path, opts = {}) {
-  const { avecTotal, ...init } = opts;
+  const { avecTotal, rejoue, ...init } = opts;
   const headers = { "Content-Type": "application/json", ...CSRF, ...(init.headers || {}) };
 
   const res = await fetch(BASE + path, { ...init, headers });
 
   if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
+    if (path !== "/auth/session" && !rejoue && await sessionToujoursOuverte()) {
+      if (SANS_REJEU.includes(path)) throw Object.assign(erreurApi(401, "Session déjà prolongée."), { sessionOuverte: true });
+      return req(path, { ...opts, rejoue: true });
+    }
     setSession(false);
+    marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
     window.dispatchEvent(new Event("kikan-unauth"));
     throw erreurApi(401, "Session expirée, reconnectez-vous.");
   }
