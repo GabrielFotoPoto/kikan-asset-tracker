@@ -299,6 +299,13 @@ export default function ParametresJetons({ setErr, setMsg }) {
       </GroupeReglages>
 
       <GroupeReglages titre="Jetons existants">
+        {tokens.length > 0 && (
+          <p className="k-aide">
+            Usage : un assistant agit pour une personne connectée et toute écriture attend sa validation ; un outil
+            écrit directement, dans ses droits et son périmètre. Mode : strict refuse une valeur absente des listes,
+            souple l'ajoute.
+          </p>
+        )}
         <Tableau legende="Jetons d'accès à l'API" legendeMasquee colonnes={colonnes} lignes={tokens} empilable vide="Aucun jeton." />
         <p className="k-aide">{AIDE_SENS_UNIQUE}</p>
       </GroupeReglages>
