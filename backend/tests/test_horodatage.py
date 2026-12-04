@@ -536,14 +536,38 @@ def test_budget_total_borne_la_requete_de_dimensionnement_et_la_requete_reelle(a
 
 # --- TSTInfo signe : decodage strict, champs verifies dans le jeton, identifiant du certificat (RFC 3161, 2.4.2 ; RFC 5035) ---
 
+class _AvecChampEnPlus:
+    """TSTInfo DER valide dont la sequence signee porte un champ inconnu de plus (que asn1crypto charge sans protester)."""
+
+    def __init__(self, info):
+        self.info = info
+
+    def dump(self):
+        corps = self.info.dump() and self.info.contents + b"\x05\x00"
+        taille = len(corps)
+        entete = bytes([taille]) if taille < 0x80 else bytes([0x81, taille]) if taille < 0x100 else bytes([0x82, taille >> 8, taille & 0xFF])
+        return b"\x30" + entete + corps
+
+
+def _heure_brute(dt, forme):
+    """genTime GeneralizedTime dont le TEXTE n'est pas celui de RFC 3161 2.4.2 (UTC avec Z), pour le meme instant."""
+    from asn1crypto import core
+    local = dt + datetime.timedelta(hours=1)
+    texte = {"decalage": f"{local:%Y%m%d%H%M%S}+0100",
+             "sans_suffixe": f"{dt:%Y%m%d%H%M%S}",
+             "zero_final": f"{dt:%Y%m%d%H%M%S}.50Z"}[forme].encode()
+    return core.GeneralizedTime.load(b"\x18" + bytes([len(texte)]) + texte)
+
+
 class FabriqueAlteree(DummyTimeStamper):
     """Autorite fictive qui fabrique des jetons correctement signes mais dont le TSTInfo ou l'identifiant de certificat est defectueux."""
 
-    def __init__(self, base, *, octets_en_trop=False, version=1, ecart_sec=0, numero=None, identifiant="v1", autre_cert=None):
+    def __init__(self, base, *, octets_en_trop=False, version=1, ecart_sec=0, numero=None, identifiant="v1", autre_cert=None,
+                 champ_en_plus=False, heure=None):
         dt = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=ecart_sec)
         super().__init__(base.tsa_cert, base.tsa_key, fixed_dt=dt)
         self.octets_en_trop, self.version, self.numero = octets_en_trop, version, numero
-        self.identifiant, self.autre_cert = identifiant, autre_cert
+        self.identifiant, self.autre_cert, self.champ_en_plus, self.heure = identifiant, autre_cert, champ_en_plus, heure
 
     def _build_tst_info(self, message_imprint, dt, req):
         info = super()._build_tst_info(message_imprint, dt, req)
@@ -551,7 +575,11 @@ class FabriqueAlteree(DummyTimeStamper):
         champs["version"] = self.version
         if self.numero is not None:
             champs["serial_number"] = self.numero
+        if self.heure:
+            champs["gen_time"] = _heure_brute(dt, self.heure)
         info = tsp.TSTInfo(champs)
+        if self.champ_en_plus:
+            return _AvecChampEnPlus(info)
         if not self.octets_en_trop:
             return info
 
@@ -567,10 +595,9 @@ class FabriqueAlteree(DummyTimeStamper):
         signe = self.autre_cert or self.tsa_cert
         attributs = [simple_cms_attribute("content_type", "tst_info"),
                      simple_cms_attribute("signing_time", cms.Time({"utc_time": core.UTCTime(dt)}))]
-        if self.identifiant == "v1":
-            attributs.append(simple_cms_attribute("signing_certificate", general.as_signing_certificate(signe)))
-        elif self.identifiant == "v2":
-            attributs.append(simple_cms_attribute("signing_certificate_v2", general.as_signing_certificate_v2(signe)))
+        v1 = simple_cms_attribute("signing_certificate", general.as_signing_certificate(signe))
+        v2 = simple_cms_attribute("signing_certificate_v2", general.as_signing_certificate_v2(signe))
+        attributs += {"v1": [v1], "v2": [v2], "v1_v1": [v1, v1], "v1_v2": [v1, v2], "v2_v2": [v2, v2], None: []}[self.identifiant]
         attributs.append(simple_cms_attribute("message_digest", hashlib.sha256(tst_info_data).digest()))
         attrs = cms.CMSAttributes(attributs)
         cle = serialization.load_der_private_key(self.tsa_key.dump(), password=None)
@@ -602,8 +629,17 @@ def _autre_certificat_asn1():
     {"identifiant": None},
     {"identifiant": "v1", "autre_cert": "autre"},
     {"identifiant": "v2", "autre_cert": "autre"},
+    {"champ_en_plus": True},
+    {"heure": "decalage"},
+    {"heure": "sans_suffixe"},
+    {"heure": "zero_final"},
+    {"identifiant": "v1_v1"},
+    {"identifiant": "v2_v2"},
+    {"identifiant": "v1_v2"},
 ], ids=["octets_en_trop", "version_2", "date_future", "date_passee", "numero_negatif", "sans_identifiant_certificat",
-        "identifiant_v1_autre_certificat", "identifiant_v2_autre_certificat"])
+        "identifiant_v1_autre_certificat", "identifiant_v2_autre_certificat", "champ_inconnu_dans_le_tstinfo",
+        "heure_avec_decalage_au_lieu_de_Z", "heure_sans_suffixe_Z", "heure_a_zero_final", "deux_attributs_v1_identiques",
+        "deux_attributs_v2", "attributs_v1_et_v2"])
 def test_jeton_au_tstinfo_ou_a_l_identifiant_defectueux_rejete_et_repli(autorite, fabrique_alteree, monkeypatch, options):
     if options.get("autre_cert") == "autre":
         options = {**options, "autre_cert": _autre_certificat_asn1()}
@@ -630,6 +666,66 @@ def test_nonce_du_tstinfo_signe_different_de_celui_envoye_rejete(jeton_factory):
         asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", nonce + 1))
     with pytest.raises(horodatage.EchecHorodatage):
         asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", None))        # un jeton sans nonce attendu n'est pas accepte
+
+
+def _jeton_pour(jeton_factory):
+    empreinte = hashlib.sha256(b"ZZ").digest()
+    nonce, requete = jeton_factory.request_cms(empreinte, "sha256")
+    return asyncio.run(jeton_factory.async_request_tsa_response(requete))["time_stamp_token"], empreinte, nonce
+
+
+def test_lecture_des_ancres_et_attente_du_verrou_sous_l_echeance(jeton_factory, monkeypatch, tmp_path):
+    jeton, empreinte, nonce = _jeton_pour(jeton_factory)
+    fichier = tmp_path / "ancres.pem"
+    fichier.write_bytes(jeton_factory.pem)
+    monkeypatch.setenv("KIKAN_TSA_CA_BUNDLE", str(fichier))
+    monkeypatch.setattr(horodatage, "BUDGET_TOTAL_SEC", 0.3)
+    reelle = horodatage._charger_ancres
+    monkeypatch.setattr(horodatage, "_charger_ancres", lambda chemin: time.sleep(1.5) or reelle(chemin))   # lecture lente du fichier
+
+    def validation_sous_budget():
+        with horodatage.budget():
+            return asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", nonce))
+    debut = time.monotonic()
+    with pytest.raises(horodatage.EchecHorodatage) as erreur:
+        validation_sous_budget()
+    assert erreur.value.motif == horodatage.MOTIF_DELAI and time.monotonic() - debut < 1.0
+
+    horodatage.reinitialiser()
+    monkeypatch.setattr(horodatage, "_charger_ancres", reelle)
+    verrou_pris = threading.Event()
+    liberer = threading.Event()
+
+    def tenir_le_verrou():
+        with horodatage._verrou_ancres:
+            verrou_pris.set()
+            liberer.wait(5)
+    fil = threading.Thread(target=tenir_le_verrou)
+    fil.start()
+    verrou_pris.wait(2)
+    debut = time.monotonic()
+    try:
+        with pytest.raises(horodatage.EchecHorodatage) as erreur:
+            validation_sous_budget()                                   # l'attente du verrou des ancres est sous l'echeance
+        assert erreur.value.motif == horodatage.MOTIF_DELAI and time.monotonic() - debut < 1.0
+    finally:
+        liberer.set()
+        fil.join()
+
+
+def test_traitement_synchrone_qui_depasse_l_echeance_est_rejete_a_la_fin(jeton_factory, monkeypatch):
+    jeton, empreinte, nonce = _jeton_pour(jeton_factory)
+    from pyhanko.sign.validation import generic_cms
+    reelle = generic_cms.validate_tst_signed_data
+
+    async def validation_lente(*args, **kwargs):
+        time.sleep(0.6)                                                # calcul sans point d'attente : rien ne l'interrompt
+        return await reelle(*args, **kwargs)
+    monkeypatch.setattr(generic_cms, "validate_tst_signed_data", validation_lente)
+    monkeypatch.setattr(horodatage, "BUDGET_TOTAL_SEC", 0.3)
+    with horodatage.budget(), pytest.raises(horodatage.EchecHorodatage) as erreur:
+        asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", nonce))
+    assert erreur.value.motif == horodatage.MOTIF_DELAI
 
 
 def test_validation_hors_budget_refusee_sans_travail(jeton_factory):

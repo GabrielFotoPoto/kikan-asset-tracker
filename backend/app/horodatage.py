@@ -26,14 +26,16 @@ l'attribut signature-time-stamp de PAdES-B-T) ; l'autorite voit aussi l'adresse 
   (TIMEOUT_SEC) couvre la resolution, la connexion et la lecture ; BUDGET_TOTAL_SEC borne l'ensemble d'un scellement ou d'un essai
   (pyHanko fait une requete de dimensionnement puis la requete reelle).
 - Validation du jeton AVANT incorporation (RFC 3161, 2.2 et 2.3 ; RFC 5035). Verifie : statut accorde et nonce (pyHanko) ; puis,
-  dans le TSTInfo SIGNE, decode strictement (aucun octet en trop) : version, algorithme ET valeur de l'empreinte, nonce, numero de
-  serie, heure presente et a moins d'un jour de celle du serveur ; un seul signataire, dont le certificat est DESIGNE par le jeton
-  (identifiant signing-certificate / ESSCertID, exige : son absence est un rejet) avec une empreinte et un emetteur/serie qui
+  dans le TSTInfo SIGNE, decode strictement (aucun octet en trop, aucun champ inconnu : le re-encodage DER doit etre identique a
+  l'encodage recu) : version, algorithme ET valeur de l'empreinte, nonce, numero de serie, heure presente (texte GeneralizedTime en
+  UTC avec Z, sans decalage, RFC 3161 2.4.2) et a moins d'un jour de celle du serveur ; un seul signataire, dont le certificat est
+  DESIGNE par le jeton (UN SEUL attribut signing-certificate v1 ou v2, RFC 5035 5 ; absence ou pluralite = rejet) avec une empreinte et un emetteur/serie qui
   correspondent ; signature du jeton par le certificat qu'il embarque ; usage etendu « horodatage » (critique). Verifie SEULEMENT
   si KIKAN_TSA_CA_BUNDLE est renseigne : chaine de ce certificat vers ces ancres de confiance. NON verifie : revocation (CRL,
   OCSP), politique de l'autorite, ecart fin entre l'heure du jeton et celle du serveur. Sans ancres, un jeton bien forme mais emis
   par n'importe quel certificat « horodatage » est accepte : la confiance dans l'autorite reste a la charge du lecteur du PDF. La
-  validation est sous l'echeance du scellement ou de l'essai (une partie du calcul, sans reseau, n'est pas interruptible) ; les
+  validation, la lecture des ancres et l'attente de leur verrou sont sous l'echeance du scellement ou de l'essai ; une partie du
+  calcul, sans reseau, n'est pas interruptible : l'echeance est donc aussi controlee a la fin (jeton valide trop tard = rejet). Les
   ancres sont lues une fois par version du fichier.
 - Repli propre : si l'autorite est injoignable, repond mal ou emet un jeton invalide, le PDF est scelle SANS horodatage (jamais de
   remise bloquee) ; le repli est signale (etat) et une pause de PAUSE_APRES_ECHEC_SEC suit un echec.
@@ -49,6 +51,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -88,6 +91,10 @@ MOTIF_ANCRES_ILLISIBLES = "ancres de confiance illisibles"
 
 # Resolutions DNS hors du pool par defaut de asyncio : asyncio.run n'attend pas un getaddrinfo bloque apres l'echeance.
 _POOL_DNS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kikan-tsa-dns")
+# Lecture des ancres (fichier, verrou) : hors de la boucle, pour que l'echeance puisse la couper (le fil, lui, finit sa lecture).
+_POOL_ANCRES = ThreadPoolExecutor(max_workers=2, thread_name_prefix="kikan-tsa-ancres")
+# RFC 3161, 2.4.2 : genTime en GeneralizedTime UTC (suffixe Z, aucun decalage), fraction de seconde sans zero final.
+_GEN_TIME_UTC = re.compile(rb"\d{14}(\.\d*[1-9])?Z")
 _echeance: contextvars.ContextVar[float | None] = contextvars.ContextVar("kikan_horodatage_echeance", default=None)
 
 
@@ -271,21 +278,30 @@ def _ancres_de_confiance() -> list[asn1_x509.Certificate] | None:
 
 
 def _tst_info_strict(contenu) -> tsp.TSTInfo:
-    """TSTInfo encapsule, decode strictement : aucun octet apres la structure (comme pour la reponse)."""
+    """TSTInfo encapsule, decode strictement : aucun octet apres la structure ni champ en trop dans la sequence signee.
+
+    asn1crypto charge sans protester une sequence qui porte des champs inconnus : la structure re-encodee en DER doit donc etre
+    identique, octet pour octet, a celle recue (RFC 3161 impose le DER).
+    """
     if not isinstance(contenu, asn1_core.ParsableOctetString):
         raise EchecHorodatage(MOTIF_JETON_INVALIDE)
     try:
-        return tsp.TSTInfo.load(contenu.contents, strict=True)
+        info = tsp.TSTInfo.load(contenu.contents, strict=True)
+        identique = info.dump(force=True) == contenu.contents
     except ValueError:
         raise EchecHorodatage(MOTIF_JETON_INVALIDE) from None
+    if not identique:
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    return info
 
 
 def _verifier_tst_info(info: tsp.TSTInfo, message_digest: bytes, md_algorithm: str, nonce: int | None) -> None:
     """Champs du TSTInfo SIGNE (et non de la reponse qui l'enveloppe) : version, empreinte, nonce, numero de serie, heure."""
     imprint = info["message_imprint"]
     numero = info["serial_number"].native
-    heure = info["gen_time"].native
-    ecart = abs((datetime.now(timezone.utc) - heure).total_seconds())
+    if not _GEN_TIME_UTC.fullmatch(info["gen_time"].contents):    # le texte, avant toute conversion en date
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    ecart = abs((datetime.now(timezone.utc) - info["gen_time"].native).total_seconds())
     valide = (info["version"].native == "v1"
               and imprint["hash_algorithm"]["algorithm"].native == md_algorithm
               and imprint["hashed_message"].native == message_digest
@@ -302,22 +318,22 @@ def _verifier_identifiant_certificat(signer_info, certificat: asn1_x509.Certific
     Sans lui, rien ne lie la signature au certificat embarque. pyHanko accepte son absence : Kikan l'exige.
     """
     trouves = [a for a in (signer_info["signed_attrs"] or []) if a["type"].native in ("signing_certificate", "signing_certificate_v2")]
-    if not trouves:
+    if len(trouves) != 1:       # RFC 5035, 5 : un seul attribut, v1 OU v2 (pyHanko prefere la v2 et ignore la v1 qui l'accompagne)
         raise EchecHorodatage(MOTIF_JETON_INVALIDE)
-    for attribut in trouves:
-        if len(attribut["values"]) != 1 or not len(attribut["values"][0]["certs"]):
-            raise EchecHorodatage(MOTIF_JETON_INVALIDE)
-        identifiant = attribut["values"][0]["certs"][0]       # le premier identifie le certificat de signature
-        algorithme = "sha1" if attribut["type"].native == "signing_certificate" else identifiant["hash_algorithm"]["algorithm"].native
-        if algorithme not in ("sha1", "sha256", "sha384", "sha512"):
-            raise EchecHorodatage(MOTIF_JETON_INVALIDE)
-        if not hmac.compare_digest(hashlib.new(algorithme, certificat.dump()).digest(), identifiant["cert_hash"].native):
-            raise EchecHorodatage(MOTIF_JETON_INVALIDE)
-        emetteur_serie = identifiant["issuer_serial"]
-        if emetteur_serie.native is not None and (
-                emetteur_serie["serial_number"].native != certificat.serial_number
-                or not any(g.name == "directory_name" and g.chosen == certificat.issuer for g in emetteur_serie["issuer"])):
-            raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    attribut = trouves[0]
+    if len(attribut["values"]) != 1 or not len(attribut["values"][0]["certs"]):
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    identifiant = attribut["values"][0]["certs"][0]           # le premier identifie le certificat de signature
+    algorithme = "sha1" if attribut["type"].native == "signing_certificate" else identifiant["hash_algorithm"]["algorithm"].native
+    if algorithme not in ("sha1", "sha256", "sha384", "sha512"):
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    if not hmac.compare_digest(hashlib.new(algorithme, certificat.dump()).digest(), identifiant["cert_hash"].native):
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    emetteur_serie = identifiant["issuer_serial"]
+    if emetteur_serie.native is not None and (
+            emetteur_serie["serial_number"].native != certificat.serial_number
+            or not any(g.name == "directory_name" and g.chosen == certificat.issuer for g in emetteur_serie["issuer"])):
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE)
 
 
 async def _verifier_jeton(jeton, message_digest: bytes, md_algorithm: str, nonce: int | None) -> None:
@@ -329,11 +345,13 @@ async def _verifier_jeton(jeton, message_digest: bytes, md_algorithm: str, nonce
     from pyhanko.sign.validation.generic_cms import validate_tst_signed_data
     from pyhanko_certvalidator import ValidationContext
 
-    if _temps_alloue() <= 0:
+    alloue = _temps_alloue()
+    if alloue <= 0:
         raise EchecHorodatage(MOTIF_DELAI)
-    ancres = _ancres_de_confiance()
+    echeance = time.monotonic() + alloue
     try:
-        async with asyncio.timeout(_temps_alloue()):
+        async with asyncio.timeout(alloue):
+            ancres = await asyncio.get_running_loop().run_in_executor(_POOL_ANCRES, _ancres_de_confiance)   # fichier et verrou
             signed_data = jeton["content"]
             encapsule = signed_data["encap_content_info"]
             if jeton["content_type"].native != "signed_data" or encapsule["content_type"].native != "tst_info" \
@@ -348,6 +366,8 @@ async def _verifier_jeton(jeton, message_digest: bytes, md_algorithm: str, nonce
             if not (statut["intact"] and statut["valid"] and usage_horodatage) or (ancres and statut["trust_problem_indic"] is not None):
                 raise EchecHorodatage(MOTIF_JETON_INVALIDE)
             _verifier_identifiant_certificat(signed_data["signer_infos"][0], certificat)
+        if time.monotonic() > echeance:     # un calcul sans point d'attente n'est pas interrompu par l'echeance : controle final
+            raise EchecHorodatage(MOTIF_DELAI)
     except EchecHorodatage:
         raise
     except TimeoutError:
