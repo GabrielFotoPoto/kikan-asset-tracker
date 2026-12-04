@@ -82,6 +82,10 @@ export function useFocusErreur(erreur, champ) {
     }
     if (!cible && champ) cible = conteneur.querySelector(`#${CSS.escape(champ)}`);
     if (cible && !cible.disabled) { cible.focus(); return; }
+    // Pas de champ identifiable : si une saisie a deja le focus (validation front qui le pose elle-meme,
+    // ex. Assets), on ne le bouge pas ; sinon le focus va au message d'erreur.
+    const actif = document.activeElement;
+    if (actif && ["INPUT", "SELECT", "TEXTAREA"].includes(actif.tagName)) return;
     const alerte = conteneur.querySelector('[role="alert"]');
     if (alerte) { alerte.setAttribute("tabindex", "-1"); alerte.focus(); }
   }, [erreur, champ]);
