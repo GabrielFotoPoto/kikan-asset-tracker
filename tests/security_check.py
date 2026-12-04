@@ -1065,7 +1065,9 @@ _sr, _br, _hr = _prolonge(_dernier)
 show("plafond atteint : refus 409 sans nouveau jeton, le jeton courant reste valable",
      _sr == 409 and not _jeton_du_set_cookie(_hr) and call("GET", "/auth/me", headers=_cookie_session(_dernier))[0] == 200, f"HTTP {_sr}")
 _ancien_fmt = _jeton_session("sec_lecture", "lecture", age_s=13 * 3600, avec_oiat=False, exp=int(_time.time()) + 600)
-show("plafond : un jeton emis il y a plus de 12 h ne se prolonge pas (409)", _prolonge(_ancien_fmt)[0] == 409)
+_sa, _, _ha = _prolonge(_ancien_fmt)
+show("plafond : un jeton emis il y a plus de 12 h est refuse par la garde (401), sans nouveau jeton",
+     _sa == 401 and not _jeton_du_set_cookie(_ha), f"HTTP {_sa}")
 
 _t = _jeton_session(ADMIN_USER, "informatique", avec_oiat=False)
 _sp, _, _hp = _prolonge(_t)
