@@ -169,6 +169,25 @@ Les cinq questions :
 
 Flux sortant : UDP, port 123 par défaut (modifiable par serveur, `hôte[:port]`), un datagramme par serveur et par intervalle, **au plus 3 par serveur** (un par adresse résolue essayée, la suivante seulement si la précédente reste muette), via la garde réseau (`netguard`). À inscrire dans le registre des traitements de l'organisme si elle active la fonction.
 
+## Événements sortants (webhooks)
+
+> **Événements sortants (webhooks).** Désactivés par défaut, ils se règlent seulement par variables d'environnement (`KIKAN_WEBHOOK_*`), jamais depuis l'interface. Quand ils sont actifs, Kikan envoie à une seule adresse HTTPS choisie par l'informatique, et située dans une liste blanche d'hôtes, un message signé qui contient uniquement : le type d'événement (remise signée, restitution signée, départ déclaré ou clôturé), un identifiant de référence, l'heure et un identifiant aléatoire. **Aucun nom, e-mail, matricule, texte libre ni statut n'est envoyé.** L'identifiant de référence est pseudonyme, pas anonyme : il permet de retrouver la personne à qui dispose d'un accès à l'API `/v1`. Kikan ne conserve rien : les messages restent en mémoire au plus cinq minutes (nouvelles tentatives comprises) et sont perdus à l'arrêt ; seuls les échecs sont inscrits au journal d'audit, sans le message ni l'adresse. L'outil destinataire (par exemple n8n) devient un destinataire de données personnelles : l'organisme l'inscrit à son registre des traitements et règle la durée de conservation de ses propres journaux d'exécution. Pour ne plus rien envoyer : `KIKAN_WEBHOOK_ACTIF=false`, puis redémarrer.
+
+Les cinq questions :
+1. **Quelle donnée** : le type d'événement ; l'identifiant de référence (identifiant Kikan d'une remise ou d'une restitution, ou, pour un départ, un alias HMAC non résoluble de l'identifiant interne du salarié, stable pour un même salarié tant que `KIKAN_SECRET_KEY` ne change pas) ; l'horodatage ; un identifiant aléatoire d'événement. Pas de nom, prénom, e-mail, matricule, entité, titre, description ni statut. La référence est pseudonyme, pas anonyme.
+2. **Pourquoi** : faire réagir un autre outil de l'organisme (automatisation, messagerie d'équipe, outil de gestion) sans qu'il interroge Kikan en boucle. Finalité unique : automatisation des opérations d'exploitation.
+3. **Qui la voit** : le seul destinataire désigné par l'informatique (une URL, liste blanche d'hôtes, TLS obligatoire), les personnes qui administrent cet outil et ses journaux d'exécution, et les équipements réseau sur le chemin. Dans Kikan, l'audit des ruptures ne contient ni la charge ni l'adresse.
+4. **Combien de temps** : rien en base ; en mémoire au plus cinq minutes par événement (nouvelles tentatives comprises), perdu à l'arrêt ; compteurs remis à zéro au redémarrage. Les entrées d'audit d'échec suivent la conservation du journal d'audit. Côté destinataire : à fixer par l'organisme (pour n8n : purge des exécutions, variables `EXECUTIONS_DATA_PRUNE` et `EXECUTIONS_DATA_MAX_AGE`, à vérifier dans la version utilisée).
+5. **Comment l'effacer** : `KIKAN_WEBHOOK_ACTIF=false` (ou retirer la variable) et redémarrer : plus aucun envoi et mémoire vidée ; la purge d'un salarié ne fait rien de plus (aucune donnée conservée côté Kikan) ; les événements déjà reçus par le destinataire ne sont pas rappelables.
+
+Processus de bout en bout (livré en liste numérotée, le diagramme BPMN dessiné `.drawio` n'étant pas disponible ici) :
+1. Événement métier : signature de remise, restitution (une par remise concernée, plafond de 50 par action), échange (remise et restitution), déclaration ou clôture de départ (résultat modifié seulement, jamais une simulation).
+2. Mise en attente dans la transaction (`session.info`) : aucun appel réseau, aucune attente, aucun verrou ; une transaction annulée (rollback ou point de sauvegarde annulé) ou une simulation (`dry_run`) oublie tout.
+3. Au `after_commit` seulement : dépôt dans la file mémoire bornée (file pleine : abandon compté, jamais d'exception ni d'attente).
+4. Fil d'envoi dédié : POST signé (HMAC-SHA256, horodatage recalculé à chaque tentative), réponse 2xx = succès.
+5. Échec reprenable (réseau, délai, 5xx, 408, 429) : nouvelles tentatives 5 s, 30 s, 120 s, durée totale plafonnée à 5 minutes ; échec définitif (3xx, autres 4xx, refus réseau, événement invalide) : compté.
+6. Ruptures seulement au journal d'audit (`webhook_echec_definitif`, `webhook_abandon`, `webhook_reprise`, `webhook_config_refusee`), plafonnées à une entrée par minute et par action, sans la charge, l'URL ni le secret ; l'organisme inscrit le destinataire à son registre.
+
 ## Tests
 
 `tests/purge_check.py` (réglages, quarantaine, suppression, restauration, GED, rappels), `tests/tickets_check.py` (anonymisation, purge tickets clos, violations et statistiques), `tests/attachments_check.py` (quarantaine et suppression des pièces jointes) et `tests/verrous_check.py` (double clic) ; voir

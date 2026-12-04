@@ -59,6 +59,9 @@ import time
 import urllib.parse
 import uuid
 
+from sqlalchemy import event
+from sqlalchemy.orm import Session as SASession
+
 from . import netguard
 from .audit import audit
 
@@ -76,6 +79,7 @@ _PLAFOND_RETRY_AFTER_SEC = 60.0
 _DUREE_MAX_EVENEMENT_SEC = 300.0    # plafond total d'un événement, nouvelles tentatives comprises
 _INTERVALLE_LOG_SEC = 60.0
 _ECHECS_CONSECUTIFS_ETAT_ECHEC = 3
+_PLAFOND_EVENEMENTS_PAR_ACTION = 50  # une action massive (restitution générale) émet au plus 50 événements
 ETATS = frozenset({"desactive", "normal", "en_echec", "configuration_refusee"})
 
 
@@ -725,3 +729,73 @@ def enfiler(evenement: EvenementWebhook) -> bool:
 
 def etat() -> dict:
     return obtenir_expediteur().etat()
+
+
+# ------------------------------------------------------------------ déclaration après commit (métier)
+
+def _actif() -> bool:
+    """Porte d'entrée : la configuration chargée fait foi ; sans expéditeur encore créé (scripts sans
+    démarrage applicatif), l'environnement seul décide, sans jamais allouer de file."""
+    if _expediteur is not None:
+        return _expediteur.config.actif and not _expediteur.config.refus
+    return (os.environ.get("KIKAN_WEBHOOK_ACTIF") or "").strip().lower() in ("1", "true", "oui", "yes")
+
+
+def alias_depart(user_id: int) -> str:
+    """Alias HMAC non résoluble de l'identifiant interne d'un salarié (décision D8 du cadrage des webhooks).
+
+    La clé est KIKAN_SECRET_KEY (celle de l'authentification), pas le secret des webhooks : l'alias
+    reste stable pour un même salarié même si le secret du destinataire tourne, et le destinataire
+    (qui connaît son propre secret de signature) ne peut pas retrouver l'identifiant interne par
+    force brute. Rien à retrouver sans accès à Kikan : l'alias ne désigne personne seul.
+    """
+    from .auth import SECRET  # import tardif : le socle (P15a) reste testable sans charger l'auth
+    return hmac.new(SECRET.encode("utf-8"), f"webhook.alias.depart:{user_id}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def declarer(session, type_evenement: str, reference) -> None:
+    """Déclare un événement sortant pour dépôt seulement APRÈS le commit de la transaction en cours.
+
+    Aucun appel réseau, aucune attente, aucun verrou : la déclaration est une mise en attente dans
+    `session.info` ; le dépôt réel (`enfiler`, non bloquant) a lieu dans l'écouteur `after_commit`.
+    Une transaction annulée (rollback ou point de sauvegarde annulé) n'envoie jamais rien, une
+    simulation (dry_run) non plus puisqu'elle se termine par un rollback.
+    Au-delà du plafond par action, l'événement est journalisé, pas envoyé.
+    """
+    if type_evenement not in TYPES_EVENEMENTS:
+        return
+    en_attente = session.info.setdefault("_webhooks_en_attente", [])
+    if len(en_attente) >= _PLAFOND_EVENEMENTS_PAR_ACTION:
+        non_envoyes = session.info.get("_webhooks_non_envoyes", 0) + 1
+        session.info["_webhooks_non_envoyes"] = non_envoyes
+        if non_envoyes == 1:
+            log.warning(
+                "Webhook : plafond de %d evenements par action atteint, les suivants ne sont pas envoyes",
+                _PLAFOND_EVENEMENTS_PAR_ACTION,
+            )
+        return
+    en_attente.append((type_evenement, str(reference)))
+
+
+@event.listens_for(SASession, "after_commit")
+def _apres_commit_webhooks(session) -> None:
+    if session.in_nested_transaction():
+        return
+    en_attente = session.info.pop("_webhooks_en_attente", None)
+    if not en_attente or not _actif():
+        return
+    expediteur = obtenir_expediteur()
+    for type_evenement, reference in en_attente:
+        expediteur.enfiler(EvenementWebhook(type=type_evenement, reference=reference))
+
+
+@event.listens_for(SASession, "after_rollback")
+def _apres_rollback_webhooks(session) -> None:
+    # Une transaction annulée n'envoie jamais l'événement déclaré (même règle que l'export SIEM).
+    session.info.pop("_webhooks_en_attente", None)
+
+
+@event.listens_for(SASession, "after_soft_rollback")
+def _apres_soft_rollback_webhooks(session, _previous_transaction) -> None:
+    # Un point de sauvegarde annulé n'envoie pas non plus les événements déclarés dedans.
+    session.info.pop("_webhooks_en_attente", None)

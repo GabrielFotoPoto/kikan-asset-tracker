@@ -1,0 +1,644 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Mistral AI).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Tests du branchement des evenements sortants (webhooks, lot P15b, issue #161).
+
+Recepteur d'essai local sur 127.0.0.1 uniquement (aucun acces Internet) :
+- depot apres commit seulement : rollback, point de sauvegarde annule, simulation -> rien ;
+- exactement un evenement par fait et par chemin d'appel (interface et /v1 pour le depart),
+  avec la bonne reference (decision D8 : alias HMAC non resoluble pour les departs) ;
+- plafond de 50 evenements par action (restitution massive) ;
+- desactive ou configuration refusee : aucun depot, aucune allocation de file ;
+- requete metier jamais ralentie par un destinataire en panne ;
+- cloisonnement : cinq champs fermes, aucune donnee nominative dans la charge ;
+- non-fuite : ni l'URL (chemin secret), ni le secret, ni la charge dans les journaux ni l'audit.
+"""
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import socket
+import threading
+import time
+from datetime import date, datetime, timezone
+
+os.environ.setdefault("KIKAN_ENV", "development")
+
+import pytest
+from sqlalchemy import event as sa_event
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from app import depart_api, depart_service, webhooks
+from app.models import (
+    Account,
+    Asset,
+    AssetStatus,
+    Assignment,
+    AssignmentAsset,
+    EmployeeStatus,
+    ExternalLink,
+    Role,
+    User,
+)
+from app.routers import assignments, lifecycle
+from app.scope import Scope
+
+SECRET_ESSAI = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+CHEMIN_SECRET = "/webhook/essai-p15b-secret"
+ALIAS = re.compile(r"^[0-9a-f]{64}$")
+
+
+class RecepteurEssai:
+    """Recepteur HTTP d'essai sur 127.0.0.1 : enregistre chaque requete puis repond 200.
+
+    mode "muet" : accepte la connexion mais ne repond jamais (destinataire en panne).
+    """
+
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.sock.settimeout(0.2)
+        self.port = self.sock.getsockname()[1]
+        self.requetes = []
+        self.muet = threading.Event()
+        self._arret = threading.Event()
+        self._fil = threading.Thread(target=self._boucle, daemon=True)
+        self._fil.start()
+
+    def _boucle(self):
+        while not self._arret.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            try:
+                self._traite(conn)
+            except Exception:  # noqa: BLE001 (le recepteur d'essai ne doit jamais tuer le test)
+                pass
+
+    def _traite(self, conn):
+        with conn:
+            brut = b""
+            while b"\r\n\r\n" not in brut:
+                morceau = conn.recv(4096)
+                if not morceau:
+                    return
+                brut += morceau
+            tete, corps = brut.split(b"\r\n\r\n", 1)
+            lignes = tete.decode("latin-1").split("\r\n")
+            longueur = 0
+            en_tetes = {}
+            for ligne in lignes[1:]:
+                if ":" in ligne:
+                    cle, valeur = ligne.split(":", 1)
+                    en_tetes[cle.strip().lower()] = valeur.strip()
+                    if cle.strip().lower() == "content-length":
+                        longueur = int(valeur.strip())
+            while len(corps) < longueur:
+                morceau = conn.recv(4096)
+                if not morceau:
+                    break
+                corps += morceau
+            self.requetes.append({"chemin": lignes[0].split(" ")[1], "en_tetes": en_tetes, "corps": corps})
+            if not self.muet.is_set():
+                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
+
+    def attendre(self, nombre, delai=6.0):
+        limite = time.monotonic() + delai
+        while len(self.requetes) < nombre and time.monotonic() < limite:
+            time.sleep(0.05)
+        return list(self.requetes)
+
+    def fermer(self):
+        self._arret.set()
+        self.sock.close()
+
+
+@pytest.fixture(autouse=True)
+def _env_propre(monkeypatch):
+    for cle in (
+        "KIKAN_WEBHOOK_ACTIF", "KIKAN_WEBHOOK_URL", "KIKAN_WEBHOOK_SECRET",
+        "KIKAN_WEBHOOK_HOTES_AUTORISES", "KIKAN_WEBHOOK_EVENEMENTS", "KIKAN_WEBHOOK_CA_BUNDLE",
+        "KIKAN_WEBHOOK_TIMEOUT_SEC", "KIKAN_WEBHOOK_QUEUE_MAX", "KIKAN_WEBHOOK_TENTATIVES",
+        "KIKAN_WEBHOOK_ALLOW_HTTP", "KIKAN_ENV",
+    ):
+        monkeypatch.delenv(cle, raising=False)
+    monkeypatch.setenv("KIKAN_ENV", "development")
+    webhooks.recharger(webhooks.ConfigWebhook())
+    yield
+    webhooks.recharger(webhooks.ConfigWebhook())
+
+
+def _moteur_memoire():
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+    @sa_event.listens_for(moteur, "connect")
+    def _sqlite_translate(dbapi_conn, _rec):
+        dbapi_conn.create_function("translate", 3, lambda s, src, dst: None if s is None else s.translate(str.maketrans(src, dst)))
+
+    SQLModel.metadata.create_all(moteur)
+    return moteur
+
+
+@pytest.fixture
+def rec():
+    recepteur = RecepteurEssai()
+    yield recepteur
+    recepteur.fermer()
+
+
+def _activer(rec, **surcharge):
+    champs = dict(
+        actif=True, refus="", hote="127.0.0.1", port=rec.port, chemin=CHEMIN_SECRET,
+        https=False, secret=SECRET_ESSAI, evenements=frozenset(webhooks.TYPES_EVENEMENTS),
+        ca_bundle="", timeout_sec=5.0, queue_max=500, tentatives=4,
+    )
+    champs.update(surcharge)
+    return webhooks.recharger(webhooks.ConfigWebhook(**champs))
+
+
+def _sans_delais(monkeypatch):
+    monkeypatch.setattr(webhooks, "_dormir", lambda s: None)
+    monkeypatch.setattr(webhooks, "_variation", lambda: 1.0)
+
+
+def _verifier_signature(requete):
+    """Verification du cadrage (4.4) : fenetre 300 s, HMAC sur le corps brut, comparaison en temps constant."""
+    ts = int(requete["en_tetes"]["x-kikan-timestamp"])
+    assert abs(time.time() - ts) <= 300
+    attendu = "v1=" + hmac.new(SECRET_ESSAI.encode(), str(ts).encode("ascii") + b"." + requete["corps"], hashlib.sha256).hexdigest()
+    assert hmac.compare_digest(attendu, requete["en_tetes"].get("x-kikan-signature", ""))
+
+
+def _charge(requete):
+    return json.loads(requete["corps"])
+
+
+class _Requete:
+    """Request factice : seul client_ip et l'en-tete user-agent sont lus."""
+
+    headers = {"user-agent": "zz-test"}
+
+    @property
+    def client(self):
+        return None
+
+
+def _compte():
+    return Account(username="ZZ-TEST-admin", role=Role.informatique)
+
+
+def _salarie(session, matricule="ZZ-TEST-M1", statut=EmployeeStatus.actif):
+    user = User(nom="ZZTEST-Nom", prenom="ZZTEST-Prenom", matricule=matricule,
+                email=f"{matricule.lower()}@exemple.test", statut=statut,
+                date_sortie=date(2026, 12, 31) if statut == EmployeeStatus.en_depart else None)
+    session.add(user)
+    session.flush()
+    return user
+
+
+def _remise(session, user, nb_actifs=1):
+    """Affectation en cours avec nb_actifs actifs affectes : une remise signable (ou restituable)."""
+    assignment = Assignment(user_id=user.id, statut="en_cours", type="remise", cree_par="ZZ-TEST-admin")
+    session.add(assignment)
+    session.flush()
+    for _ in range(nb_actifs):
+        asset = Asset(identifiant_interne=f"ZZ-TEST-A{assignment.id}-{_}", statut=AssetStatus.affecte)
+        session.add(asset)
+        session.flush()
+        session.add(AssignmentAsset(assignment_id=assignment.id, asset_id=asset.id))
+    session.flush()
+    return assignment
+
+
+def _recus_factices(monkeypatch):
+    """PDF, scellement et rangement factices : le test vise le depot d'evenement, pas la generation de recu."""
+    for module in (assignments, lifecycle):
+        monkeypatch.setattr(module, "prepare_signature", lambda consent, image: (None, {}, "confirmation"))
+        monkeypatch.setattr(module, "build_receipt", lambda **kw: b"%PDF-1.4 zz")
+        monkeypatch.setattr(module, "seal_pdf", lambda pdf, reason=None, name=None: b"%PDF-1.4 scelle")
+        monkeypatch.setattr(module, "store_document", lambda *a, **kw: "ZZ-TEST/2026/zz.pdf")
+
+
+# --------------------------------------------------------------------------- depot apres commit
+
+
+def test_depot_apres_commit_un_evenement_signe(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", 1234)
+        s.commit()
+    requetes = rec.attendre(1)
+    assert len(requetes) == 1
+    r = requetes[0]
+    assert r["chemin"] == CHEMIN_SECRET
+    assert r["en_tetes"]["x-kikan-event"] == "remise.signee"
+    assert r["en_tetes"]["x-kikan-delivery"] == _charge(r)["id"]
+    _verifier_signature(r)
+    charge = _charge(r)
+    assert set(charge) == {"version", "id", "type", "reference", "survenu_le"}
+    assert charge["version"] == 1 and charge["type"] == "remise.signee" and charge["reference"] == "1234"
+    assert charge["survenu_le"].endswith("Z")
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_rollback_savepoint_et_simulation_nenvoient_rien(rec, monkeypatch):
+    _activer(rec)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", 1)
+        s.rollback()
+        assert rec.attendre(1, delai=0.5) == []
+
+        sp = s.begin_nested()
+        webhooks.declarer(s, "restitution.signee", 2)
+        sp.rollback()
+        assert rec.attendre(1, delai=0.5) == []
+        s.commit()
+        assert rec.attendre(1, delai=0.5) == []
+
+        sp2 = s.begin_nested()
+        webhooks.declarer(s, "restitution.signee", 3)
+        sp2.commit()
+        s.commit()
+    requetes = rec.attendre(1)
+    assert [ _charge(r)["reference"] for r in requetes ] == ["3"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_plafond_de_50_evenements_par_action(rec, monkeypatch, caplog):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        for i in range(55):
+            webhooks.declarer(s, "restitution.signee", i)
+        s.commit()
+    requetes = rec.attendre(50)
+    assert len(requetes) == 50
+    assert "plafond" in " ".join(r.message for r in caplog.records).lower()
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_desactive_aucun_depot_ni_file():
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", 1)
+        webhooks.declarer(s, "depart.declare", webhooks.alias_depart(1))
+        s.commit()
+    exp = webhooks.obtenir_expediteur()
+    etat = exp.etat()
+    assert etat["actif"] is False and etat["file"] == 0  # aucun depot, la file reste vide
+    assert exp._worker is None  # aucun fil d'envoi demarre
+    exp.arreter()
+
+
+def test_configuration_refusee_nenvoie_rien(rec):
+    _activer(rec, refus="hote_hors_liste_blanche")
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", 1)
+        s.commit()
+    assert rec.attendre(1, delai=1.0) == []
+    assert webhooks.etat()["etat"] == "configuration_refusee"
+
+
+def test_reference_invalide_nest_pas_envoyee(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", "ab cd")  # espace : hors expression
+        s.commit()
+    assert rec.attendre(1, delai=1.0) == []
+    assert webhooks.etat()["refuses"] >= 1
+    webhooks.obtenir_expediteur().arreter()
+
+
+# --------------------------------------------------------------------------- departs (interface et /v1)
+
+
+def test_depart_declare_un_evenement_par_chemin(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    moteur = _moteur_memoire()
+    # chemin interface : routers/lifecycle.py appelle depart_service.declarer puis commit
+    with Session(moteur) as s:
+        user = _salarie(s, "ZZ-TEST-D1")
+        depart_service.declarer(s, user, date(2026, 12, 24), "informatique")
+        user_id = user.id
+        s.commit()
+    # chemin /v1 : depart_api.declarer_depart (le commit de _appliquer suit)
+    with Session(moteur) as s:
+        user = s.get(User, user_id)
+        s.add(ExternalLink(systeme="kikan", objet="user", externe_id="ZZ-TEST-EXT1", kikan_id=user_id))
+        s.commit()
+        depart_api.declarer_depart(s, "kikan", Scope(globale=True), "ZZ-TEST-EXT1", date(2026, 12, 24), profil="informatique")
+        s.commit()
+    requetes = rec.attendre(1)
+    charges = [ _charge(r) for r in requetes ]
+    assert len(charges) == 1  # la declaration /v1 a la meme date : "inchange", aucun evenement
+    assert charges[0]["type"] == "depart.declare"
+    assert ALIAS.fullmatch(charges[0]["reference"])
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_depart_alias_stable_pour_un_meme_salarie_et_distinct_entre_salaries(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    moteur = _moteur_memoire()
+    with Session(moteur) as s:
+        u1 = _salarie(s, "ZZ-TEST-D2")
+        u2 = _salarie(s, "ZZ-TEST-D3")
+        s.commit()
+        u1_id, u2_id = u1.id, u2.id
+        a1 = webhooks.alias_depart(u1_id)
+        assert webhooks.alias_depart(u1_id) == a1
+        assert webhooks.alias_depart(u2_id) != a1
+        assert a1 != str(u1_id) and ALIAS.fullmatch(a1)
+    # correction de la date de sortie : deux evenements, meme alias (correlation D8)
+    with Session(moteur) as s:
+        u1 = s.get(User, u1_id)
+        depart_service.declarer(s, u1, date(2027, 1, 15), "informatique")
+        s.commit()
+    with Session(moteur) as s:
+        u1 = s.get(User, u1_id)
+        depart_service.declarer(s, u1, date(2027, 2, 1), "informatique")
+        s.commit()
+    requetes = rec.attendre(2)
+    charges = [ _charge(r) for r in requetes ]
+    assert [ c["type"] for c in charges ] == ["depart.declare", "depart.declare"]
+    assert charges[0]["reference"] == charges[1]["reference"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_depart_inchange_ou_refus_nenvoie_rien(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-D4")
+        depart_service.declarer(s, user, date(2026, 12, 24), "informatique")
+        s.commit()
+        # meme date : inchange, aucun evenement supplementaire
+        assert depart_service.declarer(s, user, date(2026, 12, 24), "informatique") == "inchange"
+        s.commit()
+        user.statut = EmployeeStatus.sorti
+        s.add(user)
+        s.commit()
+        with pytest.raises(Exception):
+            depart_service.declarer(s, user, date(2026, 12, 25), "informatique")
+        s.rollback()
+    requetes = rec.attendre(1)
+    assert [ _charge(r)["type"] for r in requetes ] == ["depart.declare"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_depart_cloture_manuelle_et_automatique(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    moteur = _moteur_memoire()
+    # cloture manuelle (interface : lifecycle.cloturer_depart ; /v1 : depart_api.cloturer_depart)
+    with Session(moteur) as s:
+        u1 = _salarie(s, "ZZ-TEST-D5", statut=EmployeeStatus.en_depart)
+        depart_service.cloturer(s, u1, "informatique")
+        s.commit()
+    # cloture automatique : cloturer_si_vide apres restitution complete
+    with Session(moteur) as s:
+        u2 = _salarie(s, "ZZ-TEST-D6", statut=EmployeeStatus.en_depart)
+        s.commit()
+        assert depart_service.cloturer_si_vide(s, u2) is True
+        s.commit()
+        assert depart_service.cloturer_si_vide(s, u2) is False  # deja sorti : pas de nouvel evenement
+        s.commit()
+    requetes = rec.attendre(2)
+    charges = [ _charge(r) for r in requetes ]
+    assert [ c["type"] for c in charges ] == ["depart.cloture", "depart.cloture"]
+    assert charges[0]["reference"] != charges[1]["reference"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_depart_simulation_annulee_nenvoie_rien(rec, monkeypatch):
+    """Le dry_run de /v1 annule toute la transaction : meme chemin que _appliquer(..., dry_run=True)."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    moteur = _moteur_memoire()
+    with Session(moteur) as s:
+        user = _salarie(s, "ZZ-TEST-D7")
+        s.add(ExternalLink(systeme="kikan", objet="user", externe_id="ZZ-TEST-EXT7", kikan_id=user.id))
+        s.commit()
+    with Session(moteur) as s:
+        depart_api.declarer_depart(s, "kikan", Scope(globale=True), "ZZ-TEST-EXT7", date(2026, 12, 24), profil="informatique")
+        s.rollback()
+    assert rec.attendre(1, delai=1.0) == []
+
+
+# --------------------------------------------------------------------------- remise, restitution, echange
+
+
+def test_remise_signee_un_seul_evenement(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-R1")
+        assignment = _remise(s, user)
+        s.commit()
+        assignments.sign_assignment(
+            assignment.id, assignments.SignRequest(consent=True), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+        assignment_id = assignment.id
+    requetes = rec.attendre(1)
+    charges = [ _charge(r) for r in requetes ]
+    assert len(charges) == 1
+    assert charges[0]["type"] == "remise.signee"
+    assert charges[0]["reference"] == str(assignment_id)
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_restitution_un_evenement_par_remise_concernee(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-R2")
+        ids = sorted(a.id for a in (_remise(s, user), _remise(s, user)))
+        s.commit()
+        lifecycle.restituer(
+            lifecycle.RestitutionRequest(user_id=user.id), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+    requetes = rec.attendre(2)
+    charges = [ _charge(r) for r in requetes ]
+    assert sorted(c["reference"] for c in charges) == [str(i) for i in ids]
+    assert all(c["type"] == "restitution.signee" for c in charges)
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_restitution_partielle_puis_cloture_automatique(rec, monkeypatch):
+    """Restitution partielle : une seule remise concernee ; le salarie en depart repasse vide -> cloture."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-R3", statut=EmployeeStatus.en_depart)
+        a1 = _remise(s, user, nb_actifs=2)
+        a1_id = a1.id
+        s.commit()
+        asset = s.get(AssignmentAsset, (a1_id, _premier_actif(s, a1_id)))
+        lifecycle.restituer(
+            lifecycle.RestitutionRequest(user_id=user.id, asset_ids=[asset.asset_id]), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+        requetes = rec.attendre(1)
+        charges = [ _charge(r) for r in requetes ]
+        assert [ c["type"] for c in charges ] == ["restitution.signee"]
+        assert charges[0]["reference"] == str(a1_id)
+    # un actif reste detenu : pas de cloture automatique, aucun autre evenement
+    assert rec.attendre(1, delai=1.0) == [] or _charge(rec.requetes[-1])["type"] == "restitution.signee"
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_echange_remise_et_restitution(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-R4")
+        ancienne = _remise(s, user)
+        ancienne_id = ancienne.id
+        s.commit()
+        neuf = Asset(identifiant_interne="ZZ-TEST-A-NEUF", statut=AssetStatus.stock)
+        s.add(neuf)
+        s.commit()
+        assignments.echange(
+            assignments.EchangeRequest(
+                user_id=user.id, nouveaux_ids=[neuf.id],
+                anciens=[{"asset_id": _premier_actif(s, ancienne.id), "destination": "rendu"}],
+            ),
+            _Requete(), session=s, account=_compte(), scope=Scope(globale=True),
+        )
+    requetes = rec.attendre(2)
+    charges = [ _charge(r) for r in requetes ]
+    assert sorted(c["type"] for c in charges) == ["remise.signee", "restitution.signee"]
+    par_type = {c["type"]: c["reference"] for c in charges}
+    assert par_type["restitution.signee"] == str(ancienne_id)
+    assert par_type["remise.signee"] != str(ancienne_id)
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_restitution_massive_plafonnee_a_50(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-R5")
+        for _ in range(55):
+            _remise(s, user)
+        s.commit()
+        lifecycle.restituer(
+            lifecycle.RestitutionRequest(user_id=user.id), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+    requetes = rec.attendre(50)
+    charges = [ _charge(r) for r in requetes ]
+    assert len(charges) == 50
+    assert all(c["type"] == "restitution.signee" for c in charges)
+    assert len({c["reference"] for c in charges}) == 50
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_requete_rapide_malgre_destinataire_en_panne(rec, monkeypatch):
+    """Le depot ne doit jamais dependre du destinataire : la requete metier reste rapide."""
+    expediteur = _activer(rec, timeout_sec=2.0, tentatives=1)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    rec.muet.set()
+    debut = time.monotonic()
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-R6")
+        assignment = _remise(s, user)
+        s.commit()
+        assignments.sign_assignment(
+            assignment.id, assignments.SignRequest(consent=True), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+    duree = time.monotonic() - debut
+    assert duree < 1.5, f"la requete metier a attendu le destinataire ({duree:.2f} s)"
+    webhooks.obtenir_expediteur().arreter()
+
+
+def _premier_actif(session, assignment_id):
+    lien = session.exec(
+        select(AssignmentAsset).where(AssignmentAsset.assignment_id == assignment_id)
+    ).first()
+    return lien.asset_id
+
+
+# --------------------------------------------------------------------------- cloisonnement et non-fuite
+
+
+def test_charge_fermee_sans_donnee_nominative(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    moteur = _moteur_memoire()
+    with Session(moteur) as s:
+        user = _salarie(s, "ZZ-TEST-C1", statut=EmployeeStatus.en_depart)
+        _remise(s, user)
+        user_id = user.id
+        s.commit()
+        lifecycle.restituer(
+            lifecycle.RestitutionRequest(user_id=user.id), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+    requetes = rec.attendre(2)
+    assert len(requetes) == 2  # restitution.signee + depart.cloture (cloture automatique)
+    for r in requetes:
+        charge = _charge(r)
+        assert set(charge) == {"version", "id", "type", "reference", "survenu_le"}
+        brut = r["corps"].decode("utf-8")
+        for interdit in ("ZZTEST", "ZZ-TEST", "exemple.test"):
+            assert interdit not in brut
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_aucune_fuite_url_secret_ni_charge(rec, monkeypatch, caplog):
+    """Ni l'URL (chemin secret), ni le secret, ni la charge ne passent dans les journaux ou l'audit."""
+    audits = []
+
+    def _audit(actor, action, target=None, status=None, ip=None, detail=None, confirme_par=None):
+        audits.append({"actor": actor, "action": action, "target": target, "detail": detail})
+
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    monkeypatch.setattr(webhooks, "audit", _audit)
+    with caplog.at_level(logging.WARNING, logger="kikan.webhook"):
+        with Session(_moteur_memoire()) as s:
+            webhooks.declarer(s, "remise.signee", 1234)
+            s.commit()
+        requetes = rec.attendre(1)
+        assert len(requetes) == 1
+    plats = json.dumps([ {k: str(v) for k, v in a.items()} for a in audits ]) + " ".join(r.message for r in caplog.records)
+    assert SECRET_ESSAI not in plats
+    assert CHEMIN_SECRET not in plats
+    assert '"type":"remise.signee"' not in plats  # la charge utile elle-meme
+    assert "1234" not in plats
+    webhooks.obtenir_expediteur().arreter()

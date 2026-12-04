@@ -30,6 +30,7 @@ from sqlmodel import Session, select
 
 from ..arrivees import Refus
 from ..audit import audit
+from .. import webhooks
 from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus, verrouiller
 from ..detentions import ligne_soldee
 from ..remise_service import constater_non_restitution
@@ -232,6 +233,11 @@ def restituer(
 
     session.flush()
     cloturer_si_vide(session, user)
+
+    # Evenements sortants : une remise concernee par restitution, depose apres commit seulement
+    # (la cloture automatique d'un depart, elle, est declaree par depart_service.cloturer_si_vide).
+    for ancienne_id in sorted(assignment_ids):
+        webhooks.declarer(session, "restitution.signee", ancienne_id)
 
     session.commit()
     session.refresh(signature)
