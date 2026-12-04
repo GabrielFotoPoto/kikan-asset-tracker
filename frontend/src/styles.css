@@ -597,7 +597,7 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 /* Tableau empilable : sous 760 px, chaque ligne devient une carte (titre de colonne devant la valeur), sans defilement lateral. */
 @media (max-width: 760px) {
   /* En-tetes masques visuellement (et non retires) : les <th> restent dans l'arbre d'accessibilite (RGAA 5.6 et 5.7). Si un
-     bouton de tri prend le focus au clavier, le bandeau redevient visible pour que le focus ne se perde pas. */
+     bouton de tri prend le focus (clavier, mais aussi clic souris : :focus-within), le bandeau redevient visible pour que le focus ne se perde pas. */
   .k-tableau.k-empilable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .k-tableau.k-empilable thead:focus-within { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
   .k-tableau.k-empilable, .k-empilable tbody, .k-empilable tr, .k-empilable td { display: block; width: auto; }
