@@ -31,6 +31,7 @@ import ipaddress
 import logging
 import os
 import socket
+from collections.abc import Callable
 
 log = logging.getLogger("kikan.netguard")
 
@@ -140,14 +141,27 @@ def resoudre_cible(
     return cibles
 
 
-def connecter_epingle(cibles: list[tuple[int, int, int, tuple]], timeout: float | None = None) -> socket.socket:
-    """Ouvre une socket TCP directement vers l'une des adresses deja resolues et validees (sans re-resolution DNS)."""
+def connecter_epingle(
+    cibles: list[tuple[int, int, int, tuple]],
+    timeout: float | None = None,
+    *,
+    echeance: Callable[[], float] | None = None,
+) -> socket.socket:
+    """Ouvre une socket TCP directement vers l'une des adresses deja resolues et validees (sans re-resolution DNS).
+
+    `timeout` s'applique a chaque adresse tentee. `echeance`, prioritaire, est une fonction
+    renvoyant le delai restant avant une echeance globale (levant socket.timeout une fois
+    depassee) : chaque adresse tentee recoit le temps restant, pas le delai initial - un nom
+    a N adresses muettes dure au plus l'echeance, pas N x timeout. Sans `echeance`, le
+    comportement des autres appelants (glpi, mailer, siem) est inchange.
+    """
     derniere_erreur: OSError | None = None
     for family, socktype, proto, sockaddr in cibles:
+        delai_adresse = echeance() if echeance is not None else timeout
         sock = socket.socket(family, socktype, proto)
         try:
-            if timeout is not None:
-                sock.settimeout(timeout)
+            if delai_adresse is not None:
+                sock.settimeout(delai_adresse)
             sock.connect(sockaddr)
             return sock
         except OSError as exc:
