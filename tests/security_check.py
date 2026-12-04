@@ -973,6 +973,126 @@ finally:
         if _tid is not None:
             call("POST", f"/integrations/tokens/{_tid}/revoquer", token=adm)
 
+print("== 22. Prolongation de session : plafond de 12 h, revocation, rejeu, debit (lot P5-e) ==")
+import threading as _thr  # noqa: E402
+import time as _time  # noqa: E402
+from app.auth import ALGO as _ALGO, SECRET as _SECRET_S  # noqa: E402
+from app.db import engine as _eng_s  # noqa: E402
+from app.models import Account as _Acc_s  # noqa: E402
+from sqlmodel import Session as _Ses_s, select as _sel_s  # noqa: E402
+
+_PLAFOND_S = 12 * 3600
+
+
+def _epoch_de(nom):
+    with _Ses_s(_eng_s) as _ses:
+        return _ses.exec(_sel_s(_Acc_s).where(_Acc_s.username == nom)).first().token_epoch
+
+
+def _jeton_session(nom, role, age_s=3600, origine_age_s=None, avec_oiat=True, epoch=None, secret=None, exp=None):
+    """Jeton de session signe comme le serveur, emis il y a `age_s` secondes (une prolongation immediate ne gagne rien)."""
+    maintenant = int(_time.time())
+    iat = maintenant - age_s
+    oiat = maintenant - (age_s if origine_age_s is None else origine_age_s)
+    charge = {"sub": nom, "act": nom, "role": role, "te": _epoch_de(nom) if epoch is None else epoch,
+              "jti": "zz-p5e-" + secrets.token_urlsafe(8), "iat": iat, "exp": exp or min(iat + 4 * 3600, oiat + _PLAFOND_S)}
+    if avec_oiat:
+        charge["oiat"] = oiat
+    return jwt.encode(charge, secret or _SECRET_S, algorithm=_ALGO)
+
+
+def _cookie_session(jeton):
+    return {"Cookie": "kikan_session=" + jeton, "X-Kikan-Request": "1"}
+
+
+def _jeton_du_set_cookie(hdrs):
+    sc = next((v for k, v in hdrs.items() if k.lower() == "set-cookie" and v.startswith("kikan_session=")), "")
+    return sc.split("kikan_session=", 1)[1].split(";", 1)[0] if sc else ""
+
+
+def _prolonge(jeton, par_cookie=True):
+    if par_cookie:
+        return call("POST", "/auth/session/prolonger", headers=_cookie_session(jeton))
+    return call("POST", "/auth/session/prolonger", token=jeton)
+
+
+_P = "/auth/session/prolonger"
+show("prolongation sans jeton -> 401", call("POST", _P)[0] == 401)
+show("lecture du temps restant sans jeton -> 401", call("GET", "/auth/session")[0] == 401)
+show("prolongation avec un jeton d'integration (kik_) -> 401", call("POST", _P, token="kik_zz-p5e-faux")[0] == 401)
+_t = _jeton_session("sec_lecture", "lecture")
+show("prolongation par cookie sans en-tete anti-CSRF -> 403",
+     call("POST", _P, headers={"Cookie": "kikan_session=" + _t})[0] == 403)
+show("prolongation avec un jeton signe d'une mauvaise cle -> 401", _prolonge(_jeton_session("sec_lecture", "lecture", secret="x" * 40))[0] == 401)
+show("prolongation avec un jeton expire -> 401",
+     _prolonge(_jeton_session("sec_lecture", "lecture", exp=int(_time.time()) - 600))[0] == 401)
+show("prolongation avec une version de session perimee (token_epoch) -> 401",
+     _prolonge(_jeton_session("sec_lecture", "lecture", epoch=_epoch_de("sec_lecture") - 1))[0] == 401)
+_t = _jeton_session("sec_lecture", "lecture")
+call("POST", "/auth/logout", headers=_cookie_session(_t))
+show("prolongation avec un jeton revoque (deconnexion) -> 401", _prolonge(_t)[0] == 401)
+
+_t = _jeton_session("sec_lecture", "lecture")
+_s1, _b1, _h1 = call("GET", "/auth/session", headers=_cookie_session(_t))
+_s2, _, _h2 = call("GET", "/auth/session", headers=_cookie_session(_t))
+_info1 = json.loads(_b1) if _s1 == 200 else {}
+show("lecture du temps restant : 200, aucun cookie emis, rien n'est prolonge par la lecture",
+     _s1 == 200 and _s2 == 200 and not _jeton_du_set_cookie(_h1) and not _jeton_du_set_cookie(_h2)
+     and 0 < _info1.get("restant_s", 0) <= 3 * 3600 + 5 and call("GET", "/auth/me", headers=_cookie_session(_t))[0] == 200, str(_info1))
+show("lecture du temps restant : le plafond est le meme avant et apres une lecture ordinaire (/auth/me)",
+     json.loads(call("GET", "/auth/session", headers=_cookie_session(_t))[1]).get("plafond_restant_s", 0) <= _PLAFOND_S - 3600 + 5)
+
+_sp, _bp, _hp = _prolonge(_t)
+_neuf = _jeton_du_set_cookie(_hp)
+_a, _n = (jwt.decode(x, _SECRET_S, algorithms=[_ALGO], leeway=10) for x in (_t, _neuf)) if _neuf else ({}, {})
+show("prolongation : 200, cookie neuf (nouveau jti, meme origine, echeance reculee)",
+     _sp == 200 and bool(_neuf) and _n["jti"] != _a["jti"] and _n["oiat"] == _a["oiat"] and _n["exp"] > _a["exp"], f"HTTP {_sp}")
+show("prolongation : l'ancien jeton est refuse (401), le nouveau est accepte (200)",
+     call("GET", "/auth/me", headers=_cookie_session(_t))[0] == 401 and call("GET", "/auth/me", headers=_cookie_session(_neuf))[0] == 200)
+show("prolongation : rejeu de l'ancien jeton -> 401", _prolonge(_t)[0] == 401)
+show("prolongation : le successeur garde la version de session du jeton remplace (une revocation globale reste effective)",
+     bool(_n) and _n.get("te") == _a.get("te"))
+_t = _jeton_session(ADMIN_USER, "informatique", age_s=_PLAFOND_S + 5, exp=int(_time.time()) - 5)
+show("plafond de 12 h : aucune tolerance d'horloge au-dela (jeton echu depuis 5 s apres 12 h -> 401)",
+     call("GET", "/auth/me", headers=_cookie_session(_t))[0] == 401 and _prolonge(_t)[0] == 401)
+
+_t = _jeton_session("sec_lecture", "lecture", age_s=3 * 3600 + 50 * 60, origine_age_s=10 * 3600)
+_sp, _, _hp = _prolonge(_t)
+_dernier = _jeton_du_set_cookie(_hp)
+_d = jwt.decode(_dernier, _SECRET_S, algorithms=[_ALGO], leeway=10) if _dernier else {}
+show("plafond : le dernier jeton est tronque a origine + 12 h", _sp == 200 and _d.get("exp") == _d.get("oiat", 0) + _PLAFOND_S, f"HTTP {_sp}")
+_sr, _br, _hr = _prolonge(_dernier)
+show("plafond atteint : refus 409 sans nouveau jeton, le jeton courant reste valable",
+     _sr == 409 and not _jeton_du_set_cookie(_hr) and call("GET", "/auth/me", headers=_cookie_session(_dernier))[0] == 200, f"HTTP {_sr}")
+_ancien_fmt = _jeton_session("sec_lecture", "lecture", age_s=13 * 3600, avec_oiat=False, exp=int(_time.time()) + 600)
+_sa, _, _ha = _prolonge(_ancien_fmt)
+show("plafond : un jeton emis il y a plus de 12 h est refuse par la garde (401), sans nouveau jeton",
+     _sa == 401 and not _jeton_du_set_cookie(_ha), f"HTTP {_sa}")
+
+_t = _jeton_session(ADMIN_USER, "informatique", avec_oiat=False)
+_sp, _, _hp = _prolonge(_t)
+_n = jwt.decode(_jeton_du_set_cookie(_hp), _SECRET_S, algorithms=[_ALGO], leeway=10) if _sp == 200 else {}
+show("jeton emis avant le claim d'origine : son iat sert d'origine (documente)",
+     _sp == 200 and _n.get("oiat") == jwt.decode(_t, _SECRET_S, algorithms=[_ALGO], leeway=10)["iat"], f"HTTP {_sp}")
+
+_t = _jeton_session(ADMIN_USER, "informatique")
+_codes = []
+_ths = [_thr.Thread(target=lambda: _codes.append(_prolonge(_t)[0])) for _ in range(2)]
+[x.start() for x in _ths]
+[x.join() for x in _ths]
+show("prolongations simultanees du meme jeton : un seul successeur (200 + 401)", sorted(_codes) == [200, 401], str(_codes))
+
+_rep_rh = [_prolonge(_jeton_session("sec_rh", "rh", age_s=3600 + i)) for i in range(9)]
+_codes_rh = [r[0] for r in _rep_rh]
+show("limitation de debit : 429 apres quelques demandes rapprochees, avec Retry-After",
+     429 in _codes_rh and set(_codes_rh) <= {200, 429}
+     and all(any(k.lower() == "retry-after" and v.isdigit() for k, v in r[2].items()) for r in _rep_rh if r[0] == 429), str(_codes_rh))
+_j = json.loads(call("GET", "/audit?limit=200", token=adm)[1])
+_prol = [e for e in _j if e.get("action") in ("session_prolongee", "session_prolongation_refusee")]
+show("journal : prolongations tracees sans jeton, sans identifiant de jeton, sans adresse",
+     bool(_prol) and all(not e.get("ip") and "zz-p5e" not in json.dumps(e) and "kikan_session" not in json.dumps(e) for e in _prol),
+     str(len(_prol)))
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)

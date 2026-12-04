@@ -262,6 +262,8 @@ def test_revoquer_jeton_sql_postgresql_et_ordre_verrous(auth_mod):
     journal = []
 
     class _Res:
+        rowcount = 1   # insertion du jti : une ligne ecrite (revoque par cet appel)
+
         def __init__(self, items):
             self._items = items
 
