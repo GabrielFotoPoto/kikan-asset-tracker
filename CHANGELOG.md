@@ -22,6 +22,24 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 4. **Combien de temps** : dernière mesure seulement, en mémoire, perdue au redémarrage ; aucune table, aucune entrée de journal d'audit.
 5. **Effacement** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
 
+## [0.12.0] - 2026-12-04
+
+**Version 0.12.0 : première version finale depuis la `0.11.0`.** Elle est **identique à la `0.12.0-rc.2`** (installée et essayée en préproduction, garde du paramétrage vérifiée) : seul ce journal change. Les pré-versions `0.12.0-rc.1` et `rc.2` restent décrites plus bas.
+
+### Ce que la 0.12.0 apporte depuis la 0.11.0
+- **Statistiques** : l'évolution mensuelle des tickets créés et résolus s'affiche en courbe, avec bascule Graphique / Tableau (le tableau reste l'équivalent accessible complet).
+- **Paramétrage rangé en quatre thèmes** (*Référentiels métier*, *Support et conformité*, *Connexion et annuaire*, *Jetons et assistant*) en onglets, avec un enregistrement **carte par carte** (état, Annuler, Enregistrer) ; l'adresse accepte `?theme=` en plus de `?onglet=`.
+- **Garde des modifications non enregistrées** : une confirmation apparaît au rechargement (F5), à la fermeture de l'onglet, au bouton précédent du navigateur et au changement d'onglet ou de section quand une carte est modifiée ; rien n'est demandé sans modification.
+- **Documentation** : protocole d'audit manuel RGAA 4.1.2 et lecteurs d'écran (protocole prêt, audit non exécuté) et procédure des deux captures hors interface web.
+
+### À savoir avant la mise à jour depuis la 0.11.0
+- **Sauvegarde recommandée** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Aucune migration de base** (elles restent jusqu'à `0040`), **aucune variable d'environnement nouvelle**, aucune route ni aucun droit modifié ; le contrat `/v1` reste à `1.33.0`.
+- **Procédure** : `KIKAN_VERSION=0.12.0` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre `KIKAN_VERSION=0.11.0` et `docker compose up -d` (aucune migration à défaire).
+- Les images `latest` pointent désormais sur la `0.12.0`.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; l'audit RGAA manuel n'a pas été exécuté ; rendu vérifié seulement sous Chromium ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu. Les 2 captures `echange-document.png` et `emails-recapitulatif-recu.png` (issue #165) restent à produire à la main.
+
 ## [0.12.0-rc.2] - 2026-12-04
 
 **Pré-version 0.12.0-rc.2 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.12.0-rc.1` (validée en préproduction) avec un seul changement fonctionnel : la **garde des modifications non enregistrées du paramétrage** couvre désormais F5, la fermeture de l'onglet et le bouton précédent du navigateur ; le reste est de la documentation (protocole d'audit RGAA, procédure de captures). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.
