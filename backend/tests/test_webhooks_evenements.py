@@ -589,6 +589,25 @@ def test_requete_rapide_malgre_destinataire_en_panne(rec, monkeypatch):
     webhooks.obtenir_expediteur().arreter()
 
 
+def test_panne_du_depot_apres_commit_sans_effet_metier(rec, monkeypatch):
+    """Une exception dans le depot apres commit (ex. Thread.start de _assurer_fil) est avalee,
+    comptee et journalisee par type seulement : un commit reussi ne devient jamais une erreur metier."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    avant = webhooks.incidents_depot()
+
+    def _enfiler_brisse(evenement):
+        raise RuntimeError("panne simulee du depot")
+
+    monkeypatch.setattr(webhooks.obtenir_expediteur(), "enfiler", _enfiler_brisse)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "depart.declare", "ZZ-TEST-P9")
+        s.commit()  # ne doit pas lever malgre la panne du depot
+    assert webhooks.incidents_depot() == avant + 1
+    assert rec.attendre(1, delai=1.0) == []
+    webhooks.obtenir_expediteur().arreter()
+
+
 def test_evenement_perdu_file_pleine_compte_sans_effet_metier(rec, monkeypatch):
     """File pleine : l'evenement perdu est compte (abandon, audit), la requete metier suivante
     reussit quand meme, et le fil d'envoi ne survit pas a la vidange."""

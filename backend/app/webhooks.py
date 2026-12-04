@@ -789,8 +789,19 @@ def declarer(session, type_evenement: str, reference) -> None:
     en_attente.append((type_evenement, str(reference)))
 
 
+_incidents_depot = 0
+_incidents_depot_verrou = threading.Lock()
+
+
+def incidents_depot() -> int:
+    """Nombre de dépôts après commit tombés en incident (filet de l'écouteur, jamais une erreur métier)."""
+    with _incidents_depot_verrou:
+        return _incidents_depot
+
+
 @event.listens_for(SASession, "after_commit")
 def _apres_commit_webhooks(session) -> None:
+    global _incidents_depot
     if session.in_nested_transaction():
         return
     en_attente = session.info.pop("_webhooks_en_attente", None)
@@ -798,7 +809,14 @@ def _apres_commit_webhooks(session) -> None:
         return
     expediteur = obtenir_expediteur()
     for type_evenement, reference in en_attente:
-        expediteur.enfiler(EvenementWebhook(type=type_evenement, reference=reference))
+        try:
+            expediteur.enfiler(EvenementWebhook(type=type_evenement, reference=reference))
+        except Exception as exc:  # noqa: BLE001 (le dépôt ne doit jamais transformer un commit réussi en erreur)
+            with _incidents_depot_verrou:
+                _incidents_depot += 1
+                total = _incidents_depot
+            # type d'exception seulement : ni la référence ni le contenu ne doivent finir dans un journal
+            log.warning("Webhook : incident au depot apres commit (%s, total=%d)", type(exc).__name__, total)
 
 
 @event.listens_for(SASession, "after_rollback")
