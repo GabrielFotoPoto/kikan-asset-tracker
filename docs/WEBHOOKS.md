@@ -10,10 +10,12 @@ Mise en place : voir [INSTALLATION.md](INSTALLATION.md), section *Envoyer les é
 |---|---|---|
 | `remise.signee` | le salarié a signé le procès-verbal de remise (signature d'une remise, ou remise du nouveau matériel d'un échange) | identifiant Kikan de la remise (celui de `GET /v1/remises/{id}`), en chaîne : `"1234"` |
 | `restitution.signee` | restitution signée, totale ou partielle (restitution, ou partie « ancien matériel » d'un échange) | identifiant de **chaque** remise concernée : un événement par remise touchée, plafonné à 50 par action (au-delà : journalisé, pas envoyé) |
-| `depart.declare` | départ déclaré ou date de sortie corrigée (résultat *modifié* seulement ; jamais *inchangé*, jamais en simulation) | **alias non résoluble** de l'identifiant interne du salarié (décision D8) : HMAC-SHA256 de la clé `KIKAN_SECRET_KEY` (celle de l'authentification, pas le secret des webhooks) ; stable pour un même salarié tant que cette clé ne change pas ; ni l'identifiant interne, ni le matricule |
+| `depart.declare` | départ déclaré ou date de sortie corrigée (résultat *modifié* seulement ; jamais *inchangé*, jamais en simulation) | **alias non résoluble** de l'identifiant interne du salarié (décision D8) : HMAC-SHA256 de la clé `KIKAN_SECRET_KEY` (celle de l'authentification, pas le secret des webhooks) ; stable pour un même salarié tant que cette clé ne change pas (**absente ou trop courte hors production : une clé aléatoire est générée à chaque démarrage, les alias changent à chaque redémarrage** ; en production, le démarrage est refusé) ; ni l'identifiant interne, ni le matricule |
 | `depart.cloture` | salarié passé *sorti* (clôture manuelle, constat de non-restitution compris, ou clôture automatique quand il ne détient plus rien) | idem |
 
 Sont exclus (v1) : création d'une remise non signée, événements d'audit génériques, connexions et échecs d'authentification (ils vont au SIEM). L'outil destinataire retrouve le détail en appelant l'API `/v1` avec **son propre jeton**, dans le cloisonnement de ce jeton.
+
+**Rotation de `KIKAN_SECRET_KEY` et alias D8** : tourner cette clé change tous les alias ; les événements antérieurs restent vérifiables côté destinataire, mais ne se rattachent plus aux nouveaux. À planifier en connaissance de cause et en prévenant le destinataire. Hors production, une clé absente ou trop courte (moins de 32 caractères) est régénérée aléatoirement à chaque démarrage : les alias changent alors à chaque redémarrage (en production, l'API refuse de démarrer sans clé solide).
 
 ## 2. Processus d'émission (liste numérotée)
 
