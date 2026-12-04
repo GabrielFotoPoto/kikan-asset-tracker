@@ -75,6 +75,37 @@ Aucune règle d'axe-core n'est désactivée ni ignorée. Deux vérifications que
 | `color-contrast` | Barres translucides (`.k-laterale`, `.k-outils`) et halos radiaux décoratifs (`--halo` sur la connexion et l'en-tête du tableau de bord) | Axe-core ne résout pas la couleur effective issue d'une superposition translucide ou d'un `radial-gradient` ; les ratios minimaux sont vérifiés mathématiquement par `frontend/src/contrastes.test.js` (`>= 4,5:1` pour le texte sur le pire fond sous les barres translucides et sur les halos cyan/orange composés sur `--bg`, `>= 3:1` pour les bordures et composants, en clair comme en Nuit). |
 | `color-contrast` | *Signature d'une remise* (`cycle-signature`, `.sigpad-hint`) | Le filigrane centré sur le canevas vierge est purement décoratif (`aria-hidden="true"`, non lu par les technologies d'assistance) et répète l'étiquette visible ainsi que l'état textuel situés immédiatement au-dessus du cadre. |
 
+### 4. Dérogations assumées (non-conformités connues et justifiées, décidées le 2026-12-04)
+
+Ces dérogations ne sont pas des conformités : les critères concernés **restent comptés non conformes, ou à vérifier**, dans l'état de conformité ci-dessus et dans la déclaration publiée par l'organisme. Elles sont écrites pour que l'écart soit connu et justifié, pas pour le retirer du bilan.
+
+#### 4.1 Infobulles `title` natives (critère 12.11 **non conforme**, critère 10.13 **à vérifier**)
+
+- *Limite* : une infobulle d'attribut `title` ne s'affiche qu'au survol de la souris ; elle n'est pas atteignable au clavier et n'est pas restituée de façon fiable par les technologies d'assistance.
+- *Justification* : l'infobulle ne porte qu'un complément (aide à l'usage, par exemple « Trier par cette colonne », ou le sens d'une colonne) ; le même contrôle garde son nom accessible et son libellé visible ; aucune fonction ne dépend de l'infobulle.
+- *Condition tenue (lot P5-15)* : aucune information essentielle ne tient seulement dans un `title`. Les quatre informations qui l'étaient sont désormais affichées en texte visible : aide d'usage et de mode du tableau des jetons (`ParametresJetons.jsx`), libellé complet d'un droit sous son libellé court dans « Personnaliser » (`AssistantNouveauJeton.jsx`), sens de la colonne « Dernière activité Kikan » (`Users.jsx`). Les infobulles sont conservées en complément et aucun composant d'infobulle n'a été créé.
+
+*Liste des attributs `title` porteurs d'information dans le frontend (relevé du 2026-12-04)*
+
+| Fichier:ligne | Élément | Information portée | Classement | Suite donnée |
+|---|---|---|---|---|
+| `components/charte/Tableau.jsx:115` | en-tête `<th>` non triable | aide de colonne (`c.infoBulle`) | complément d'usage | conservé |
+| `components/ThTri.jsx:29` | en-tête `<th>` triable | même aide de colonne | complément d'usage | conservé |
+| `components/ThTri.jsx:31` | bouton de tri de l'en-tête | « Trier par cette colonne » et sens du tri courant ; le nom accessible du bouton est le libellé de la colonne | complément d'usage | conservé |
+| `pages/Users.jsx:365` | valeur de la colonne « Dernière activité Kikan » | date du dernier événement, sans contenu | information essentielle | rendue visible au-dessus du tableau, `title` conservé |
+| `pages/ParametresJetons.jsx:196` | badge d'usage d'un jeton | assistant : validation humaine de chaque écriture ; outil : écriture directe | information essentielle | rendue visible en légende du tableau, `title` conservé |
+| `pages/ParametresJetons.jsx:229` | badge de mode d'un jeton | strict : une valeur absente des listes est refusée ; souple : elle est ajoutée | information essentielle | rendue visible en légende du tableau, `title` conservé |
+| `pages/AssistantNouveauJeton.jsx:383` | case d'un droit, dans « Personnaliser » | libellé complet du droit (sensibilité, journalisation, portée) | information essentielle | rendu visible sous le libellé court, `title` conservé |
+
+Sept attributs examinés, quatre informations rendues visibles sur trois écrans. Les numéros de ligne datent du 2026-12-04 ; `frontend/src/infobulles.test.js` fige la liste par fichier et par élément, donc un nouvel attribut `title` fait échouer la chaîne d'intégration tant qu'il n'est pas classé ici.
+
+#### 4.2 Canevas de signature manuscrite (`SignaturePad.jsx`, `/signer/{token}`, `/signer/remise/{id}`) non pilotable au clavier
+
+- *Limite* : décrite en section 2 (le tracé au canevas demande un pointeur).
+- *Critères* : 7.3 **reste non conforme** (défaut S04) ; 1.1 **à confirmer** et 13.10 **à vérifier** restent comme dans la synthèse de l'audit.
+- *Décision (utilisateur, 2026-12-04)* : aucun développement ; le canevas ne sera pas rendu pilotable au clavier (lot P5-4 abandonné).
+- *Justification, reprise mot pour mot* : « la signature manuscrite a déjà une alternative clavier validée par le DPO (confirmation, décision du 02/12/2026) ».
+
 ---
 
 ## Fonctionnalités d'accessibilité disponibles dans l'interface

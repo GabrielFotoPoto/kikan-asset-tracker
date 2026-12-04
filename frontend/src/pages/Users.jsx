@@ -489,6 +489,9 @@ export default function Users() {
             ) : (
               <>
                 <p className="muted">Entrée ou un clic ouvre la fiche d'une ligne.</p>
+                {voitActivite && (
+                  <p className="muted">Dernière activité Kikan : la date du dernier événement, jamais son contenu.</p>
+                )}
                 {/* Sur petit ecran, les en-tetes de colonnes sont masques : le tri se choisit ici. */}
                 <div className="k-tri-mobile">
                   <Champ libelle="Trier par" element="select" value={tri} onChange={(e) => choisirTri(e.target.value)}>
