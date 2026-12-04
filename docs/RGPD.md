@@ -95,6 +95,7 @@ Kikan fournit des valeurs par défaut raisonnables mais n'impose pas de politiqu
   le registre des traitements. Après une restauration, relancer la purge.
 - Pendant le délai de grace, le nom du fichier en quarantaine contient encore le nom du salarié (il est identique à celui d'origine).
 - Les chartes d'usage et les autres documents de l'organisation ne sont pas concernés.
+- Le texte de la charte lu à l'écran (aide à la lecture) est dérivé du PDF de la charte à chaque lecture et n'est jamais conservé : il disparaît avec la charte (sauvegardes et purge comprises), sans aucune donnée personnelle de la personne qui le lit.
 
 ## Notes libres du matériel
 

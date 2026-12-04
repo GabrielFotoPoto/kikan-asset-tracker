@@ -42,6 +42,11 @@ from .polices_pdf import feuille_de_styles
 MAX_BYTES = int(os.environ.get("KIKAN_MAX_CHARTE_MB", "10")) * 1024 * 1024
 MAX_PAGES = 60
 MAX_MARKDOWN_CHARS = 200_000
+# Texte extrait pour la lecture assistee (RGAA 1.1 et 1.8) : bornes de volume de la reponse.
+TEXTE_MAX_CARS_PAGE = 20_000
+TEXTE_MAX_CARS_TOTAL = 400_000
+TEXTE_SEUIL_ABSENT = 20          # moins de 20 caracteres non blancs sur tout le document : pas de couche texte utile
+TEXTE_SEUIL_ILLISIBLE = 0.10     # plus de 10 % de U+FFFD ou de zone d'usage prive : police mal encodee
 FORMAT_HELP = "déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md)."
 
 
@@ -134,6 +139,98 @@ def render_page_png(pdf: bytes, index: int, max_side: int = 1100) -> bytes:
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+# --- Texte extrait (aide a la lecture, jamais le document signe) ---
+
+_CONTROLES = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]")
+_LIGNES_VIDES = re.compile(r"\n{4,}")
+_ILLISIBLE = re.compile("[�-\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
+_BLANCS = re.compile(r"\s")
+
+
+def assainir_texte(texte: str) -> str:
+    """Retire les controles (sauf retour a la ligne et tabulation) et les controles bidirectionnels explicites."""
+    texte = texte.replace("\r\n", "\n").replace("\r", "\n")
+    texte = _CONTROLES.sub("", texte)
+    return _LIGNES_VIDES.sub("\n\n\n", texte).strip()
+
+
+def _textes_pages(pdf: bytes) -> tuple[list[str], int]:
+    """Texte brut des pages (rectangle de la page : le texte hors page est ignore), au plus MAX_PAGES, et nombre de pages."""
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        textes = []
+        for index in range(min(len(doc), MAX_PAGES)):
+            page = doc[index]
+            textpage = page.get_textpage()
+            textes.append(textpage.get_text_bounded())
+            textpage.close()
+            page.close()
+        return textes, len(doc)
+    finally:
+        doc.close()
+
+
+def analyser_texte(textes: list[str], nb_pages: int | None = None) -> dict:
+    """Statut et pages bornees a partir du texte brut de chaque page (fonction pure).
+
+    absent : moins de TEXTE_SEUIL_ABSENT caracteres non blancs sur l'ensemble ; illisible : plus de 10 % de caracteres
+    de remplacement ou d'usage prive ; partiel : certaines pages seulement sont vides ; complet sinon.
+    """
+    propres = [assainir_texte(t) for t in textes]
+    utiles = sum(len(_BLANCS.sub("", t)) for t in propres)
+    illisibles = sum(len(_ILLISIBLE.findall(t)) for t in propres)
+    sans_texte = [i + 1 for i, t in enumerate(propres) if not _BLANCS.sub("", t)]
+    if utiles < TEXTE_SEUIL_ABSENT:
+        statut = "absent"
+    elif illisibles / utiles > TEXTE_SEUIL_ILLISIBLE:
+        statut = "illisible"
+    elif sans_texte:
+        statut = "partiel"
+    else:
+        statut = "complet"
+    total = nb_pages if nb_pages is not None else len(propres)
+    tronque = total > len(propres)
+    pages, reste = [], TEXTE_MAX_CARS_TOTAL
+    for i, texte in enumerate(propres):
+        if len(texte) > TEXTE_MAX_CARS_PAGE:
+            texte, tronque = texte[:TEXTE_MAX_CARS_PAGE], True
+        if len(texte) > reste:
+            texte, tronque = texte[:reste], True
+        reste -= len(texte)
+        pages.append({"page": i + 1, "texte": texte})
+    return {"nb_pages": total, "statut": statut, "pages_sans_texte": sans_texte if statut != "absent" else [],
+            "tronque": tronque, "pages": pages}
+
+
+def extraire_texte(pdf: bytes) -> dict:
+    """Texte du PDF normalise de la charte (meme moteur que l'image des pages), recalcule a chaque lecture.
+
+    Ne lit jamais le fichier d'origine et ne modifie rien : le PDF signe reste celui dont l'empreinte est enregistree.
+    """
+    try:
+        textes, total = _textes_pages(pdf)
+        return analyser_texte(textes, total)
+    except Exception as exc:  # noqa: BLE001  (pdfium leve plusieurs types d'erreurs)
+        raise CharteError("Texte de la charte indisponible.") from exc
+
+
+AVERTISSEMENT_SANS_TEXTE = (
+    "Ce PDF ne contient pas de texte sélectionnable : une personne qui utilise un lecteur d'écran ne pourra pas le lire. "
+    "Déposez de préférence un export PDF depuis Word, ou un fichier Markdown.")
+
+
+def avertissement_depot(pdf: bytes) -> str | None:
+    """Message a montrer a la personne qui depose une charte dont le texte n'est pas (tout) lisible ; None sinon.
+
+    Ne bloque jamais le depot : toute erreur d'extraction donne None.
+    """
+    try:
+        resultat = extraire_texte(pdf)
+    except CharteError:
+        return None
+    return None if resultat["statut"] == "complet" else AVERTISSEMENT_SANS_TEXTE
 
 
 # --- Markdown ---

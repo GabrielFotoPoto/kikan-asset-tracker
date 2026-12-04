@@ -213,6 +213,12 @@ Page **Remises**, bouton **Nouvelle remise…** en haut à droite : le formulair
 3. Kikan produit le **PDF**, y insère la signature, la date et l'heure, le salarié et le compte qui conduit la remise, puis le **scelle**. Une remise ne se signe **qu'une seule fois**.
 4. Le bouton **PDF scellé** de la liste affiche ou télécharge le document.
 
+**Lire la charte avec un lecteur d'écran** : sous les pages de la charte (écran de signature, renouvellement, aperçu de *Chartes*), le bloc **Texte de la charte (aide à la lecture)** s'ouvre au clavier (Entrée ou Espace) et donne le texte de la charte page par page. Ce texte est **extrait automatiquement** du PDF pour faciliter la lecture : **le document signé est le PDF de la charte** (pages affichées au-dessus, jointes au document signé), et c'est lui qui fait foi en cas de différence. Limites : l'ordre des tableaux et des colonnes suit celui du PDF ; un PDF numérisé (image) n'a pas de texte, l'écran le dit et il faut alors lire les pages en images. Pour qu'une charte soit lisible, déposez de préférence un export PDF depuis Word ou un fichier Markdown : à l'envoi d'un PDF sans texte sélectionnable, Kikan affiche un avertissement (le dépôt n'est pas bloqué).
+
+![Aperçu d'une charte avec le bloc « Texte de la charte » ouvert](captures/cycle-chartes-texte.png)
+
+En thème **Nuit** : ![Même écran en thème Nuit](captures/cycle-chartes-texte-sombre.png)
+
 Le nom du fichier suit toujours le même modèle, sans hasard : **`AAAA_MM_JJ_NOM_PRENOM_ACR_NNN.pdf`** (date de signature, nom, prénom, acronyme, compteur propre au salarié), rangé dans le dossier de l'année.
 
 ### 5.5 Un salarié part (RH ou informatique)

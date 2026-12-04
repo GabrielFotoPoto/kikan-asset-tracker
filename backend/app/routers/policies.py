@@ -134,7 +134,8 @@ def upload_policy(
             raise HTTPException(503, f"Dépôt de la charte impossible : {exc}") from exc
         raise   # autre erreur (SQL...) : gestionnaires globaux (409 sur doublon, sinon 500 sans le texte de l'exception)
     session.refresh(p)
-    return view(session, p)
+    # Information pour la personne qui depose, jamais bloquante ni enregistree (le texte n'est pas conserve).
+    return {**view(session, p), "avertissement": charte.avertissement_depot(pdf)}
 
 
 @router.get("/{policy_id}/page/{page}")
@@ -143,6 +144,22 @@ def page_image(policy_id: int, page: int, session: Session = Depends(get_session
     if page < 1 or page > (p.nb_pages or 0):
         raise HTTPException(404, "Page introuvable")
     return Response(charte.render_page_png(read_pdf(p), page - 1), media_type="image/png")
+
+
+@router.get("/{policy_id}/texte")
+def texte_charte(policy_id: int, response: Response, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Texte extrait du PDF normalise de la charte (aide a la lecture), en plus des images : lecture seule, rien n'est stocke.
+
+    Memes droits et meme controle d'empreinte que page_image. Le document signe reste le PDF.
+    """
+    p = _get(session, policy_id, scope)
+    pdf = read_pdf(p)
+    try:
+        extrait = charte.extraire_texte(pdf)
+    except charte.CharteError as exc:
+        raise HTTPException(500, "Texte de la charte indisponible") from exc
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"policy_id": p.id, "sha256": p.sha256, **extrait}
 
 
 @router.get("/{policy_id}/fichier")

@@ -92,7 +92,7 @@ export default function Policies() {
       if (entiteId) form.append("entite_id", entiteId);
       form.append("file", file);
       const p = await postForm("/policies", form);
-      setMsg(`Charte déposée : ${p.titre}, version ${p.version} (${p.portee}), ${compter(p.nb_pages, "page")}. Elle est maintenant jointe aux nouvelles remises.`);
+      setMsg(`Charte déposée : ${p.titre}, version ${p.version} (${p.portee}), ${compter(p.nb_pages, "page")}. Elle est maintenant jointe aux nouvelles remises.${p.avertissement ? ` Attention : ${p.avertissement}` : ""}`);
       setFeuilleOuverte(false);
       setPreview(p.id);
       await load();
