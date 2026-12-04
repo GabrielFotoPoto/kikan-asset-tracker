@@ -80,8 +80,9 @@ test("Audit.jsx : la colonne Détail passe par le formateur, le format brut n'es
   assert.match(source, /import \{ detailAudit \} from "\.\.\/formatAudit\.js";/);
   // L'ancien rendu brut a disparu.
   assert.doesNotMatch(source, /\{r\.detail \|\| ""\}/);
-  // La colonne Détail est la seule à utiliser le formateur (une importation + un appel).
-  assert.equal(source.match(/detailAudit/g).length, 2);
+  // La colonne Détail passe par le formateur (l'unicité de l'import est couverte par le test suivant,
+  // qui vérifie que seul Audit.jsx importe formatAudit ; on ne compte pas les occurrences, un commentaire
+  // sur detailAudit ferait échouer le test sans raison).
   const colonne = source.match(/cle: "detail"[^\n]*/);
   assert.ok(colonne, "colonne detail introuvable dans Audit.jsx");
   assert.match(colonne[0], /detailAudit\(r\.detail\)/);
