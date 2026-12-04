@@ -29,6 +29,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -53,16 +54,15 @@ TEXTE_MAX_CARS_PAGE = 20_000
 TEXTE_MAX_CARS_TOTAL = 400_000
 TEXTE_SEUIL_ABSENT = 20          # moins de 20 caracteres non blancs sur tout le document : pas de couche texte utile
 TEXTE_SEUIL_ILLISIBLE = 0.10     # plus de 10 % de U+FFFD ou de zone d'usage prive : police mal encodee
-# Budget de l'extraction (PDFium traite un PDF depose) : sous-processus a delai dur et a limites de processus, deux a la fois
-# au plus, attente bornee (503 sinon). Les usages de PDFium dans ce processus (rendu des pages, controle au depot) passent
-# par un verrou unique : PDFium n'est pas thread-safe.
-TEXTE_DELAI_S = 10               # delai dur du sous-processus (processeur et horloge), puis arret effectif
+# Budget de PDFium sur un PDF depose : l'extraction du texte et le controle de rendu au depot tournent dans un sous-processus
+# a delai dur (horloge) et a limites de processus, deux a la fois au plus, attente bornee (503 sinon). Le seul usage de PDFium
+# qui reste dans le processus de l'API (rendu des pages en image) passe par un verrou unique : PDFium n'est pas thread-safe.
+TEXTE_DELAI_S = 10               # delai dur de bout en bout du sous-processus (demarrage compris), puis arret effectif ; meme limite de temps processeur
 TEXTE_MEMOIRE_MO = 1024          # espace d'adressage maximal du sous-processus (Linux)
 TEXTE_CONCURRENCE = 2            # extractions simultanees
-TEXTE_ATTENTE_S = 2              # attente d'une place d'extraction avant de repondre 503
+TEXTE_ATTENTE_S = 2              # attente d'une place de traitement (texte ou controle de rendu) avant de repondre 503
 TEXTE_SORTIE_MAX = 16 * 1024 * 1024  # octets de sortie du sous-processus acceptes au plus
 PDFIUM_ATTENTE_S = 5             # attente du verrou PDFium pour un rendu de page avant de repondre 503
-PDFIUM_ATTENTE_DEPOT_S = 60      # idem au depot (controle de rendu), plus patient
 _WORKER = Path(__file__).with_name("charte_texte_worker.py")
 _ENV_WORKER = ("PATH", "SYSTEMROOT", "LANG", "LC_ALL")   # rien d'autre : jamais les secrets de l'API
 _PLACES_EXTRACTION = threading.BoundedSemaphore(TEXTE_CONCURRENCE)
@@ -70,8 +70,15 @@ _VERROU_PDFIUM = threading.Lock()
 FORMAT_HELP = "déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md)."
 
 
+MESSAGE_SATURATION = "Service momentanément saturé, réessayez dans un instant."
+RETRY_AFTER_S = "2"
+
+
 class ServiceSature(Exception):
-    """PDFium est occupe (verrou ou places d'extraction) : repondre 503, jamais attendre sans fin."""
+    """PDFium est occupe (verrou ou places de traitement) : repondre 503 avec Retry-After, jamais attendre sans fin.
+
+    Le gestionnaire global (main.py) la transforme en 503 neutre ; elle n'est jamais un refus de fichier (400 ou 422).
+    """
 
 
 class CharteError(ValueError):
@@ -141,29 +148,18 @@ def _pdfium_exclusif(attente_s: float):
 
 
 def check_renders(pdf: bytes, expected_pages: int) -> None:
-    """Controle independant : un second moteur doit ouvrir le PDF et en dessiner la premiere page."""
-    try:
-        with _pdfium_exclusif(PDFIUM_ATTENTE_DEPOT_S):
-            _controler_rendu(pdf, expected_pages)
-    except ServiceSature as exc:
-        raise CharteError("Service momentanément saturé : réessayez dans un instant.") from exc
+    """Controle independant : un second moteur doit ouvrir le PDF et en dessiner la premiere page.
 
-
-def _controler_rendu(pdf: bytes, expected_pages: int) -> None:
+    Il tourne dans le sous-processus a delai dur (comme l'extraction du texte), pas dans le processus de l'API.
+    ServiceSature si aucune place ne se libere dans TEXTE_ATTENTE_S.
+    """
     try:
-        doc = pdfium.PdfDocument(pdf)
-        try:
-            if len(doc) != expected_pages:
-                raise CharteError("PDF incohérent (nombre de pages).")
-            page = doc[0]
-            page.render(scale=0.2).to_pil().close()
-            page.close()
-        finally:
-            doc.close()
-    except CharteError:
-        raise
-    except Exception as exc:  # noqa: BLE001  (pdfium leve plusieurs types d'erreurs)
+        sortie = _executer_worker("controle", pdf)
+        nb_pages = json.loads(sortie)["nb_pages"]
+    except (CharteError, ValueError, KeyError, TypeError, RecursionError) as exc:
         raise CharteError("PDF illisible ou corrompu.") from exc
+    if nb_pages != expected_pages:
+        raise CharteError("PDF incohérent (nombre de pages).")
 
 
 def render_page_png(pdf: bytes, index: int, max_side: int = 1100) -> bytes:
@@ -201,44 +197,91 @@ def assainir_texte(texte: str) -> str:
     return _LIGNES_VIDES.sub("\n\n\n", texte).strip()
 
 
-def _lancer_extraction(pdf: bytes) -> bytes:
-    """Sortie du sous-processus d'extraction (delai dur, limites de processus, environnement sans secret)."""
-    commande = [sys.executable, "-I", str(_WORKER), str(MAX_PAGES), str(TEXTE_MAX_CARS_PAGE * 2),
-                str(TEXTE_MAX_CARS_TOTAL * 2), str(TEXTE_DELAI_S), str(TEXTE_MEMOIRE_MO * 1024 * 1024)]
-    env = {k: v for k, v in os.environ.items() if k in _ENV_WORKER}
-    try:
-        # subprocess.run tue le sous-processus et attend sa fin si le delai est depasse : arret effectif.
-        resultat = subprocess.run(commande, input=pdf, capture_output=True, timeout=TEXTE_DELAI_S + 2, env=env, check=False)
-    except subprocess.TimeoutExpired as exc:
-        raise CharteError("Texte de la charte indisponible.") from exc
-    if resultat.returncode != 0 or len(resultat.stdout) > TEXTE_SORTIE_MAX:
+def _executer_worker(mode: str, pdf: bytes) -> bytes:
+    """Sortie du sous-processus PDFium (`texte` ou `controle`) : une place de traitement, delai dur de bout en bout, lecture bornee.
+
+    Le PDF part sur l'entree standard, la sortie est lue par blocs et refusee (processus tue) au-dela de TEXTE_SORTIE_MAX,
+    la sortie d'erreur est jetee (jamais lue en memoire). A l'echeance TEXTE_DELAI_S le processus est tue puis recolte.
+    ServiceSature si aucune place ne se libere dans TEXTE_ATTENTE_S ; CharteError si le PDF depasse la taille maximale, si
+    l'echeance est depassee, si la sortie est trop longue ou si le processus echoue.
+    """
+    if len(pdf) > MAX_BYTES:
         raise CharteError("Texte de la charte indisponible.")
-    return resultat.stdout
+    if not _PLACES_EXTRACTION.acquire(timeout=TEXTE_ATTENTE_S):
+        raise ServiceSature("places de traitement PDFium saturees")
+    try:
+        commande = [sys.executable, "-I", str(_WORKER), mode, str(MAX_PAGES), str(TEXTE_MAX_CARS_PAGE * 2),
+                    str(TEXTE_MAX_CARS_TOTAL * 2), str(TEXTE_DELAI_S), str(TEXTE_MEMOIRE_MO * 1024 * 1024)]
+        env = {k: v for k, v in os.environ.items() if k in _ENV_WORKER}
+        echeance = time.monotonic() + TEXTE_DELAI_S
+        processus = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+        sortie, trop_long = bytearray(), []
+
+        def ecrire():
+            try:
+                processus.stdin.write(pdf)
+            except (OSError, ValueError):   # processus deja arrete
+                pass
+            finally:
+                try:
+                    processus.stdin.close()
+                except (OSError, ValueError):
+                    pass
+
+        def lire():
+            while True:
+                bloc = processus.stdout.read1(65536)
+                if not bloc:
+                    return
+                sortie.extend(bloc)
+                if len(sortie) > TEXTE_SORTIE_MAX:
+                    trop_long.append(True)
+                    processus.kill()
+                    return
+
+        fils = [threading.Thread(target=ecrire, daemon=True), threading.Thread(target=lire, daemon=True)]
+        try:
+            for fil in fils:
+                fil.start()
+            for fil in fils:
+                fil.join(max(echeance - time.monotonic(), 0))
+            if any(fil.is_alive() for fil in fils):
+                raise CharteError("Texte de la charte indisponible.")
+            try:
+                code = processus.wait(timeout=max(echeance - time.monotonic(), 0.01))
+            except subprocess.TimeoutExpired as exc:
+                raise CharteError("Texte de la charte indisponible.") from exc
+        finally:
+            if processus.poll() is None:
+                processus.kill()   # arret effectif a l'echeance ou en cas d'erreur
+            processus.wait()
+            processus.stdout.close()
+        if trop_long or code != 0:
+            raise CharteError("Texte de la charte indisponible.")
+        return bytes(sortie)
+    finally:
+        _PLACES_EXTRACTION.release()
 
 
 def _textes_pages(pdf: bytes) -> tuple[list[str], int]:
     """Texte brut des pages (zone visible de la page, cadre de recadrage), au plus MAX_PAGES, et nombre de pages.
 
-    PDFium tourne dans un sous-processus (voir charte_texte_worker.py) : delai dur, memoire et processeur limites, deux
-    extractions au plus. ServiceSature si aucune place ne se libere dans TEXTE_ATTENTE_S ; CharteError si le PDF depasse
-    la taille maximale, si le delai est depasse ou si l'extraction echoue.
+    La sortie du sous-processus est une entree non fiable : nombre de pages, pages (une par page, au plus MAX_PAGES) et
+    longueurs (par page et au total) sont revalides ici.
     """
-    if len(pdf) > MAX_BYTES:
-        raise CharteError("Texte de la charte indisponible.")
-    if not _PLACES_EXTRACTION.acquire(timeout=TEXTE_ATTENTE_S):
-        raise ServiceSature("extractions de texte saturees")
+    erreur = CharteError("Texte de la charte indisponible.")
     try:
-        sortie = _lancer_extraction(pdf)
-    finally:
-        _PLACES_EXTRACTION.release()
-    try:
-        donnees = json.loads(sortie)
+        donnees = json.loads(_executer_worker("texte", pdf))
         textes, total = donnees["textes"], donnees["nb_pages"]
-    except (ValueError, KeyError, TypeError) as exc:
-        raise CharteError("Texte de la charte indisponible.") from exc
-    if (not isinstance(total, int) or isinstance(total, bool) or not isinstance(textes, list) or len(textes) > MAX_PAGES
-            or any(not isinstance(t, str) for t in textes)):
-        raise CharteError("Texte de la charte indisponible.")
+    except CharteError:
+        raise
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise erreur from exc
+    borne_page, borne_total = TEXTE_MAX_CARS_PAGE * 2, TEXTE_MAX_CARS_TOTAL * 2
+    if (not isinstance(total, int) or isinstance(total, bool) or total < 0 or not isinstance(textes, list)
+            or len(textes) != min(total, MAX_PAGES) or any(not isinstance(t, str) or len(t) > borne_page for t in textes)
+            or sum(len(t) for t in textes) > borne_total):
+        raise erreur
     return textes, total
 
 

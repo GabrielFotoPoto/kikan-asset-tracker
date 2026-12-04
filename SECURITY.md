@@ -113,15 +113,20 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
 
 - **Texte de la charte (aide à la lecture, `GET /policies/{id}/texte`) et PDFium** : PDFium ouvre un PDF déposé et n'est pas
   thread-safe. Mesures : (1) l'**extraction du texte tourne dans un sous-processus** (`backend/app/charte_texte_worker.py`,
-  `python -I`) à **délai dur** de 10 s (processeur et horloge, arrêt effectif du processus), **espace d'adressage limité à
-  1 Go** et temps processeur limité (Linux), **environnement réduit** (aucun secret de l'API), entrée standard seule, sortie JSON
-  ASCII bornée, **deux extractions au plus** à la fois, attente d'une place bornée à 2 s puis **503 neutre** (`Retry-After`) ;
-  (2) **tous les usages de PDFium dans le processus de l'API** (rendu des pages en image, contrôle de rendu au dépôt) passent par
-  un **verrou unique** à attente bornée (503 au rendu, 60 s au dépôt) ; (3) PDF refusé avant extraction au-delà de
+  `python -I`) à **délai dur de 10 s de bout en bout** (horloge, démarrage compris, puis arrêt effectif du processus ; même limite de temps
+  processeur sous Linux), **espace d'adressage limité à 1 Go** (Linux), **environnement réduit** (aucun secret de l'API), PDF sur
+  l'entrée standard, **sortie lue par blocs et refusée au-delà de 16 Mo** (processus tué, sortie d'erreur jetée), puis **revalidée
+  par le parent** (nombre de pages cohérent, une entrée par page, bornes par page et au total) ; **deux traitements au plus** à la
+  fois, attente d'une place bornée à 2 s puis **503 neutre avec `Retry-After`** sur toutes les routes (gestionnaire global de
+  `ServiceSature` : jamais un 400/422 de dépôt ni un 500) ; le **contrôle de rendu au dépôt** (`check_renders`) tourne dans le même
+  sous-processus et sous les mêmes places : un dépôt ne peut ni occuper un fil plus de 12 s (2 s d'attente + 10 s) ni occuper plus de
+  deux places de traitement ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
+  aperçus du modèle) passe par un **verrou unique** à attente bornée de 5 s (503) ; (3) PDF refusé avant extraction au-delà de
   `KIKAN_MAX_CHARTE_MB` ; 60 pages, 20 000 caractères par page, 400 000 au total ; (4) la connexion à la base est rendue au pool avant
   la lecture du stockage et l'extraction. **Modèle de menace** : le PDF vient d'un dépôt réservé au rôle informatique, reconstruit
   (pages seules) puis contrôlé à l'entrée ; l'attaquant visé est un PDF piégé déposé par erreur ou par un compte informatique
-  compromis, qui chercherait à saturer le serveur (temps, mémoire, places de traitement). **Limites** : la limite mémoire et le
+  compromis, qui chercherait à saturer le serveur (temps, mémoire, places de traitement). **Limites** : la durée d'un rendu de page
+  dans le processus de l'API n'est pas interruptible (seule l'attente du verrou est bornée ; ce rendu existait avant ce lot) ; la limite mémoire et le
   temps processeur du sous-processus ne s'appliquent pas sous Windows (seul le délai dur s'applique) ; sans isolation par
   conteneur ou profil seccomp dédié, un défaut de mémoire de PDFium dans ce sous-processus s'exécuterait avec les droits de
   l'API (sans ses secrets d'environnement) ; le **texte extrait peut différer de ce que voit la personne** (texte blanc sur blanc,

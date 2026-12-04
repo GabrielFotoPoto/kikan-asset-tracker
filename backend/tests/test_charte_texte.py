@@ -34,7 +34,7 @@ from types import SimpleNamespace
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
 import pytest  # noqa: E402
-from fastapi import HTTPException, Response  # noqa: E402
+from fastapi import HTTPException, Response, UploadFile  # noqa: E402
 from PIL import Image  # noqa: E402
 from reportlab.lib.pagesizes import A4  # noqa: E402
 from reportlab.lib.utils import ImageReader  # noqa: E402
@@ -403,34 +403,18 @@ def test_saturation_des_places_d_extraction_donne_service_sature(monkeypatch):
     assert charte.extraire_texte(_pdf([["DEMO page, texte assez long."]]))["statut"] == "complet"   # places rendues
 
 
-def test_au_plus_deux_extractions_simultanees(monkeypatch, dossier):
-    faux = _script(dossier, (
-        "import os, time\nd = %r\nopen(os.path.join(d, 'p%%d' %% os.getpid()), 'w').close()\n"
-        "time.sleep(1.0)\nn = len([f for f in os.listdir(d) if f.startswith('p')])\n"
-        "print('{\"nb_pages\": 1, \"textes\": [\"%%d\"]}' %% n)\n") % str(dossier))
-    monkeypatch.setattr(charte, "_WORKER", faux)
-    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 10)
-    resultats = []
-    fils = [threading.Thread(target=lambda: resultats.append(charte._textes_pages(b"%PDF"))) for _ in range(4)]
-    for f in fils:
-        f.start()
-    for f in fils:
-        f.join(30)
-    assert len(resultats) == 4
-    # le deuxieme lot ne demarre qu'apres la fin du premier : au plus 2 fichiers presents quand le premier lot termine
-    assert min(int(r[0][0]) for r in resultats) <= charte.TEXTE_CONCURRENCE
 
 
 def test_environnement_du_sous_processus_sans_secret(monkeypatch):
     vus = []
-    vrai = subprocess.run
+    vrai = subprocess.Popen
 
     def espion(*args, **kwargs):
         vus.append(kwargs["env"])
         return vrai(*args, **kwargs)
     monkeypatch.setenv("KIKAN_SECRET_KEY", "ZZ-SECRET-DEMO")
     monkeypatch.setenv("POSTGRES_PASSWORD", "ZZ-SECRET-DEMO")
-    monkeypatch.setattr(subprocess, "run", espion)
+    monkeypatch.setattr(subprocess, "Popen", espion)
     charte.extraire_texte(_pdf([["DEMO page, texte assez long."]]))
     assert vus and not any("SECRET" in k or "PASSWORD" in k or "ZZ-SECRET" in v for k, v in vus[0].items())
 
@@ -449,15 +433,6 @@ def test_rendu_de_page_et_extraction_ne_se_chevauchent_pas_dans_le_processus(mon
     assert charte.render_page_png(pdf, 0)[:4] == b"\x89PNG"   # verrou rendu : le rendu fonctionne a nouveau
 
 
-def test_controle_de_rendu_au_depot_utilise_le_meme_verrou(monkeypatch):
-    monkeypatch.setattr(charte, "PDFIUM_ATTENTE_DEPOT_S", 0.2)
-    assert charte._VERROU_PDFIUM.acquire(timeout=1)
-    try:
-        with pytest.raises(charte.CharteError) as e:
-            charte.check_renders(_pdf([["DEMO page"]]), 1)
-        assert "satur" in str(e.value)
-    finally:
-        charte._VERROU_PDFIUM.release()
 
 
 def test_routes_repondent_503_neutre_si_service_sature(monkeypatch):
@@ -510,3 +485,160 @@ def test_limites_memoire_et_processeur_du_sous_processus_effectives():
     ) % str(charte._WORKER.parent)
     sortie = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=30)
     assert sortie.stdout.strip() == "limite"
+
+
+# --- echeance exacte, lecture bornee, validation de la sortie, concurrence maximale, controle de rendu hors processus ---
+
+def _json_worker(dossier, objet):
+    return _script(dossier, "import json\nprint(json.dumps(%r))\n" % (objet,))
+
+
+def test_delai_dur_aligne_sur_la_constante_sans_marge_cachee(monkeypatch, dossier):
+    assert charte.TEXTE_DELAI_S == 10
+    monkeypatch.setattr(charte, "_WORKER", _script(dossier, "import time\ntime.sleep(60)\n"))
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 2)
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    ecoule = time.monotonic() - debut
+    assert 1.8 <= ecoule < 3.5, ecoule   # l'echeance est TEXTE_DELAI_S (pas TEXTE_DELAI_S + 2)
+
+
+def test_lecture_bornee_la_sortie_n_est_jamais_lue_en_entier(monkeypatch, dossier):
+    fini = dossier / "fini.txt"
+    faux = _script(dossier, (
+        "import sys, time\nbloc = b'x' * 65536\n"
+        "for _ in range(4000):\n    sys.stdout.buffer.write(bloc); sys.stdout.buffer.flush(); time.sleep(0.002)\n"
+        "open(%r, 'w').write('fini')\n") % str(fini))
+    monkeypatch.setattr(charte, "_WORKER", faux)
+    monkeypatch.setattr(charte, "TEXTE_SORTIE_MAX", 200_000)
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert time.monotonic() - debut < 5
+    time.sleep(0.5)
+    assert not fini.exists()   # le sous-processus est arrete des que la borne est depassee (250 Mo non produits)
+
+
+def test_sortie_incoherente_refusee_par_le_parent(monkeypatch, dossier):
+    max_page = charte.TEXTE_MAX_CARS_PAGE * 2
+    cas = {
+        "nombre de pages incoherent": {"nb_pages": 5, "textes": ["a"]},
+        "page trop longue": {"nb_pages": 1, "textes": ["x" * (max_page + 1)]},
+        "total trop long": {"nb_pages": 60, "textes": ["x" * max_page] * 60},
+        "plus de pages que le maximum": {"nb_pages": 61, "textes": ["a"] * 61},
+        "nb_pages negatif": {"nb_pages": -1, "textes": []},
+        "nb_pages booleen": {"nb_pages": True, "textes": ["a"]},
+        "racine non objet": ["a"],
+    }
+    for nom, objet in cas.items():
+        monkeypatch.setattr(charte, "_WORKER", _json_worker(dossier, objet))
+        with pytest.raises(charte.CharteError, match="indisponible"):
+            charte._textes_pages(b"%PDF")
+        assert nom
+
+
+def test_sortie_coherente_acceptee(monkeypatch, dossier):
+    monkeypatch.setattr(charte, "_WORKER", _json_worker(dossier, {"nb_pages": 61, "textes": ["a"] * 60}))
+    textes, total = charte._textes_pages(b"%PDF")
+    assert total == 61 and len(textes) == 60
+
+
+def test_concurrence_maximale_jamais_depassee(monkeypatch, dossier):
+    faux = _script(dossier, (
+        "import os, time\nd = %r\nt0 = time.time()\nopen(os.path.join(d, 'deb%%d' %% os.getpid()), 'w').write(repr(t0))\n"
+        "time.sleep(0.6)\nopen(os.path.join(d, 'fin%%d' %% os.getpid()), 'w').write(repr(time.time()))\n"
+        "print('{\"nb_pages\": 1, \"textes\": [\"a\"]}')\n") % str(dossier))
+    monkeypatch.setattr(charte, "_WORKER", faux)
+    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 30)
+    fils = [threading.Thread(target=lambda: charte._textes_pages(b"%PDF")) for _ in range(6)]
+    for f in fils:
+        f.start()
+    for f in fils:
+        f.join(60)
+    intervalles = []
+    for deb in dossier.glob("deb*"):
+        fin = dossier / ("fin" + deb.name[3:])
+        intervalles.append((float(deb.read_text()), float(fin.read_text())))
+    assert len(intervalles) == 6
+    plus_grand = max(sum(1 for (a, b) in intervalles if a <= t < b) for (t, _) in intervalles)
+    assert plus_grand == charte.TEXTE_CONCURRENCE   # le maximum est atteint et jamais depasse
+
+
+def test_controle_de_rendu_accepte_un_pdf_sain_et_refuse_les_autres():
+    charte.check_renders(_pdf([["DEMO page"], ["DEMO page deux"]]), 2)
+    with pytest.raises(charte.CharteError, match="incoh"):
+        charte.check_renders(_pdf([["DEMO page"]]), 2)
+    with pytest.raises(charte.CharteError, match="illisible"):
+        charte.check_renders(b"%PDF-1.4 pas un vrai pdf", 1)
+
+
+def test_controle_de_rendu_est_hors_processus_et_a_delai_dur(monkeypatch, dossier):
+    monkeypatch.setattr(charte, "_WORKER", _script(dossier, "import time\ntime.sleep(60)\n"))
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 1)
+    monkeypatch.setattr(charte.pdfium, "PdfDocument", lambda *_a, **_k: pytest.fail("PDFium appele dans le processus de l'API"))
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError, match="illisible"):
+        charte.check_renders(_pdf([["DEMO page"]]), 1)
+    assert time.monotonic() - debut < 4
+
+
+def test_controle_de_rendu_sature_leve_service_sature_et_pas_une_erreur_de_fichier(monkeypatch):
+    monkeypatch.setattr(charte, "TEXTE_ATTENTE_S", 0.2)
+    pris = [charte._PLACES_EXTRACTION.acquire() for _ in range(charte.TEXTE_CONCURRENCE)]
+    try:
+        with pytest.raises(charte.ServiceSature):
+            charte.check_renders(_pdf([["DEMO page"]]), 1)
+        with pytest.raises(charte.ServiceSature):
+            charte.normalize("demo.md", b"# DEMO charte\n\ntexte\n", "DEMO")
+    finally:
+        for _ in pris:
+            charte._PLACES_EXTRACTION.release()
+
+
+def test_depot_ecran_laisse_passer_la_saturation_sans_la_prendre_pour_un_fichier_invalide(monkeypatch):
+    def sature(*_a, **_k):
+        raise charte.ServiceSature("saturation de test")
+    monkeypatch.setattr(route_policies.charte, "normalize", sature)
+    with pytest.raises(charte.ServiceSature):   # le gestionnaire global la transforme en 503, jamais en 400
+        route_policies.upload_policy(file=UploadFile(filename="c.md", file=io.BytesIO(b"# DEMO\n")), titre="DEMO",
+                                     entite_id=None, session=SessionFactice(), account=SimpleNamespace(username="zz"), scope=GLOBAL)
+
+
+def test_depot_v1_laisse_passer_la_saturation_sans_la_prendre_pour_un_fichier_invalide(monkeypatch):
+    import base64
+    from app import apparence_chartes_api, arrivees
+
+    def sature(*_a, **_k):
+        raise charte.ServiceSature("saturation de test")
+    monkeypatch.setattr(apparence_chartes_api.charte, "normalize", sature)
+    item = {"titre": "DEMO", "nom_fichier": "c.md", "contenu_base64": base64.b64encode(b"# DEMO\n").decode()}
+    with pytest.raises(charte.ServiceSature) as e:
+        apparence_chartes_api.deposer_charte(SessionFactice(), GLOBAL, item, profil="informatique", account=None,
+                                             acteur="zz", simulation=True)
+    assert not isinstance(e.value, arrivees.Refus)
+
+
+def test_gestionnaire_global_503_neutre_avec_retry_after():
+    import asyncio
+    from app import main
+    reponse = asyncio.run(main.service_sature_handler(None, charte.ServiceSature("detail interne pdfium")))
+    assert reponse.status_code == 503 and reponse.headers["retry-after"] == charte.RETRY_AFTER_S
+    corps = reponse.body.decode()
+    assert "pdfium" not in corps.lower() and "interne" not in corps and "satur" in corps
+
+
+@pytest.mark.skipif(os.name != "posix", reason="limites de processus : Linux")
+def test_limite_de_temps_processeur_effective():
+    code = (
+        "import sys\n"
+        "sys.path.insert(0, %r)\n"
+        "import charte_texte_worker as w\n"
+        "w._limiter(1, 1024 * 1024 * 1024)\n"
+        "while True:\n"
+        "    pass\n"
+    ) % str(charte._WORKER.parent)
+    debut = time.monotonic()
+    sortie = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, timeout=30)
+    assert sortie.returncode in (-9, -24)   # SIGKILL ou SIGXCPU (RLIMIT_CPU)
+    assert time.monotonic() - debut < 10

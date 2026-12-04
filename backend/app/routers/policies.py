@@ -58,7 +58,7 @@ def _get(session: Session, policy_id: int, scope: Scope) -> Policy:
 
 def _saturation() -> HTTPException:
     """503 neutre quand PDFium est occupe (verrou ou places d'extraction) : on ne fait jamais attendre sans fin."""
-    return HTTPException(503, "Service momentanément saturé, réessayez dans un instant.", headers={"Retry-After": "2"})
+    return HTTPException(503, charte.MESSAGE_SATURATION, headers={"Retry-After": charte.RETRY_AFTER_S})
 
 
 def read_pdf(p: Policy) -> bytes:

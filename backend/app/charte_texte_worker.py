@@ -21,9 +21,10 @@ limites de processeur et de memoire fixees avant l'ouverture du document, sans v
 lit que le PDF recu sur l'entree standard et n'ecrit que du JSON ASCII borne sur la sortie standard ; aucun detail
 d'erreur n'est ecrit (code de sortie 2).
 
-Arguments : pages_max, car_page_max, car_total_max, cpu_s, memoire_octets.
-Sortie : {"nb_pages": N, "textes": [texte de la page 1, ...]} ; au plus pages_max pages, texte de la zone visible de
-la page (cadre de recadrage), coupe aux bornes.
+Arguments : mode, pages_max, car_page_max, car_total_max, cpu_s, memoire_octets.
+Mode `texte` : {"nb_pages": N, "textes": [texte de la page 1, ...]} ; au plus pages_max pages, texte de la zone visible
+de la page (cadre de recadrage), coupe aux bornes.
+Mode `controle` (controle de rendu au depot) : {"nb_pages": N} apres avoir dessine la premiere page.
 """
 import json
 import sys
@@ -39,13 +40,20 @@ def _limiter(cpu_s: int, memoire_octets: int) -> None:
 
 
 def main() -> int:
-    pages_max, car_page_max, car_total_max, cpu_s, memoire_octets = (int(a) for a in sys.argv[1:6])
+    mode = sys.argv[1]
+    pages_max, car_page_max, car_total_max, cpu_s, memoire_octets = (int(a) for a in sys.argv[2:7])
     _limiter(cpu_s, memoire_octets)
     pdf = sys.stdin.buffer.read()
     import pypdfium2 as pdfium
 
     doc = pdfium.PdfDocument(pdf)
     try:
+        if mode == "controle":
+            page = doc[0]
+            page.render(scale=0.2).to_pil().close()
+            page.close()
+            sys.stdout.buffer.write(json.dumps({"nb_pages": len(doc)}).encode("ascii"))
+            return 0
         textes, reste = [], car_total_max
         for index in range(min(len(doc), pages_max)):
             page = doc[index]
