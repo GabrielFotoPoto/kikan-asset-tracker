@@ -150,6 +150,7 @@ for name, tok in (("RH", RH), ("lecture", LECT)):
     show(f"{name} : creation de type refusee (403)", call("POST", "/parametres/types", {"nom": "ZZPA-x"}, tok)[0] == 403)
     show(f"{name} : fusion refusee (403)", call("POST", "/parametres/marques/fusion", {"sources": ["a"], "cible": "b"}, tok)[0] == 403)
 show("sans jeton : refuse (401)", call("GET", "/parametres/types")[0] == 401)
+show("sans jeton : etat du scellement et horloge refuses (401)", call("GET", "/parametres/etat")[0] == 401)
 show("menus : types lisibles par tous les roles", call("GET", "/assets/catalogue/types", token=LECT)[0] == 200)
 show("menus : services lisibles par rh", call("GET", "/users/catalogue/services", token=RH)[0] == 200)
 show("menus : services refuses au role lecture (403, il ne recoit plus le service)",
@@ -403,6 +404,10 @@ show("certificat : sujet, validite, empreinte", s == 200 and c.get("sujet") and 
 show("etat : signature manuscrite, stockage, limites", et["signature_manuscrite_obligatoire"] is True and et["stockage"] in ("local", "smb", "webdav")
      and et["limites"]["import_mo"] >= 1 and et["limites"]["charte_pages"] == 60, et)
 show("la cle privee n'est jamais exposee", "PRIVATE" not in json.dumps(et) and "key" not in json.dumps(et).lower())
+horloge = et.get("horloge") or {}
+show("horloge : desactivee par defaut, sans serveur ni ecart", horloge.get("statut") == "desactive" and horloge.get("serveurs") == []
+     and horloge.get("ecart_ms") is None and horloge.get("mesure_le") is None, horloge)
+show("horloge : jamais dans /health (public)", b"horloge" not in call("GET", "/health")[1].lower())
 
 print("== Journal d'audit ==")
 s, log = j("GET", "/audit?limit=500")

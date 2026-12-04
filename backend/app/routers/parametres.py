@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, update
 from sqlmodel import Session, select
 
-from .. import acces_remise, charte, pdf_template, signature_image, signing
+from .. import acces_remise, charte, horloge, pdf_template, signature_image, signing
 from ..audit import audit
 from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
@@ -452,6 +452,7 @@ def etat_scellement() -> dict:
             "message": chaine.message,
         },
         "autorite_de_temps": tsa,
+        "horloge": horloge.etat(),
         "signature_manuscrite_obligatoire": signature_image.HANDWRITTEN_REQUIRED,
         "stockage": active_name(),
         "limites": {

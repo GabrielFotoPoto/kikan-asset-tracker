@@ -179,3 +179,31 @@ def envoyer_udp_epingle(
     if derniere_erreur is not None:
         raise derniere_erreur
     raise OSError("Aucune adresse cible disponible")
+
+
+def echanger_udp_epingle(
+    cibles: list[tuple[int, int, int, tuple]],
+    donnees: bytes,
+    timeout: float,
+    taille_max: int = 512,
+) -> bytes:
+    """Envoie un datagramme UDP a l'une des adresses deja resolues et validees, puis lit la reponse sur le meme socket.
+
+    Le socket UDP est « connecte » a l'adresse epinglee : le noyau ecarte tout datagramme venant d'une autre adresse.
+    Une seule reponse est lue, tronquee a taille_max octets. Leve OSError (dont TimeoutError) si aucune adresse ne repond.
+    """
+    derniere_erreur: OSError | None = None
+    for family, socktype, proto, sockaddr in cibles:
+        sock = socket.socket(family, socktype, proto)
+        try:
+            sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            sock.send(donnees)
+            return sock.recv(taille_max)
+        except OSError as exc:
+            derniere_erreur = exc
+        finally:
+            sock.close()
+    if derniere_erreur is not None:
+        raise derniere_erreur
+    raise OSError("Aucune adresse cible disponible")

@@ -73,6 +73,11 @@ services:
       KIKAN_SIEM_QUEUE_MAX: ${KIKAN_SIEM_QUEUE_MAX:-1000}
       KIKAN_SIEM_APP_NAME: ${KIKAN_SIEM_APP_NAME:-kikan}
       KIKAN_SIEM_HOSTNAME: ${KIKAN_SIEM_HOSTNAME:-}
+      # Controle de derive de l'horloge du serveur par SNTP (lecture seule, desactive tant qu'aucun serveur n'est indique).
+      KIKAN_HORLOGE_SERVEURS: ${KIKAN_HORLOGE_SERVEURS:-}
+      KIKAN_HORLOGE_SEUIL_MS: ${KIKAN_HORLOGE_SEUIL_MS:-1000}
+      KIKAN_HORLOGE_INTERVALLE_SEC: ${KIKAN_HORLOGE_INTERVALLE_SEC:-3600}
+      KIKAN_HORLOGE_TIMEOUT_SEC: ${KIKAN_HORLOGE_TIMEOUT_SEC:-3}
       KIKAN_BACKUP_STATUS_DIR: /backupstatus
       KIKAN_BACKUP_ALERT_HOURS: ${KIKAN_BACKUP_ALERT_HOURS:-36}
       # Connecteur GLPI (facultatif) : adresse et reglages dans Parametrage > Integrations ; seuls les jetons se mettent ici.

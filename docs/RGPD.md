@@ -143,6 +143,19 @@ Chaque opération est tracée dans le journal d'audit (`rgpd_purge`, `rgpd_purge
 
 **Recherche dans les tickets** : le terme cherché (souvent le nom d'un salarié) part dans le corps de `POST /tickets/recherche`, jamais dans l'adresse : il n'apparaît ni dans les journaux d'accès (Nginx, uvicorn) ni dans l'historique du navigateur, et n'est pas inscrit au journal d'audit (une lecture). `GET /tickets?q=` est refusé (`400`). Le contrat `/v1` n'a pas de recherche de tickets par terme (`GET /v1/tickets` filtre par statut, nature, criticité et date de modification).
 
+## Horloge du serveur : contrôle de dérive SNTP
+
+Kikan peut comparer l'horloge de son serveur à celle de serveurs de temps (SNTP, voir [INSTALLATION.md](INSTALLATION.md)). **Désactivé par défaut, aucun serveur préconfiguré** : tant que `KIKAN_HORLOGE_SERVEURS` est vide, aucun paquet n'est envoyé. Ce contrôle ne remplace pas une preuve de date opposable (horodatage RFC 3161, facultatif).
+
+Les cinq questions :
+1. **Quelle donnée** : l'écart mesuré (en ms), l'état, la date de la mesure et le nom des serveurs interrogés (configuration de l'administrateur). Aucune donnée de salarié.
+2. **Pourquoi** : détecter une horloge fausse, qui fausserait les dates des remises, du journal d'audit et du scellement.
+3. **Qui la voit** : l'informatique (onglet *Scellement* de *Paramétrage*, `GET /parametres/etat`) et les jetons d'API à portée globale avec le droit d'exploitation en lecture (`GET /v1/parametres/etat`, sans nom de serveur). Rien dans `/health`, ni pour les rôles rh, lecture et demandeur. Côté serveur de temps : l'adresse IP source du serveur Kikan (adresse d'une machine, non d'une personne ; avec un serveur public, l'adresse IP publique de l'organisme). Le paquet NTP standard de 48 octets ne contient aucune donnée de Kikan.
+4. **Combien de temps** : la dernière mesure seulement, en mémoire (aucune table), perdue au redémarrage. La mesure n'écrit aucune entrée dans le journal d'audit.
+5. **Comment l'effacer** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
+
+Flux sortant : UDP, port 123 par défaut, un datagramme par serveur et par intervalle, via la garde réseau (`netguard`). À inscrire dans le registre des traitements de l'organisme si elle active la fonction.
+
 ## Tests
 
 `tests/purge_check.py` (réglages, quarantaine, suppression, restauration, GED, rappels), `tests/tickets_check.py` (anonymisation, purge tickets clos, violations et statistiques), `tests/attachments_check.py` (quarantaine et suppression des pièces jointes) et `tests/verrous_check.py` (double clic) ; voir

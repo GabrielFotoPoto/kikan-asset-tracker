@@ -110,7 +110,7 @@ def _nettoyer_msg(valeur: str) -> str:
     return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in valeur)
 
 
-def _entier_borne(nom: str, defaut: int, mini: int, maxi: int) -> int:
+def entier_borne_env(nom: str, defaut: int, mini: int, maxi: int) -> int:
     brut = (os.environ.get(nom) or "").strip()
     if not brut:
         return defaut
@@ -132,9 +132,9 @@ def charger_config() -> ConfigSiem:
         log.warning("KIKAN_SIEM_PROTOCOLE invalide (%r) : export SIEM desactive", proto)
         return ConfigSiem(actif=False)
     port_defaut = 6514 if proto == "tls" else 514
-    port = _entier_borne("KIKAN_SIEM_PORT", port_defaut, 1, 65535)
-    timeout_sec = float(_entier_borne("KIKAN_SIEM_TIMEOUT_SEC", 3, 1, 15))
-    queue_max = _entier_borne("KIKAN_SIEM_QUEUE_MAX", 1000, 10, 10000)
+    port = entier_borne_env("KIKAN_SIEM_PORT", port_defaut, 1, 65535)
+    timeout_sec = float(entier_borne_env("KIKAN_SIEM_TIMEOUT_SEC", 3, 1, 15))
+    queue_max = entier_borne_env("KIKAN_SIEM_QUEUE_MAX", 1000, 10, 10000)
     ca_bundle = (os.environ.get("KIKAN_SIEM_CA_BUNDLE") or "").strip()
     app_name = _nettoyer_printusascii(os.environ.get("KIKAN_SIEM_APP_NAME"), 48, "kikan")
     hote_local = (os.environ.get("KIKAN_SIEM_HOSTNAME") or "").strip() or socket.gethostname()

@@ -30,7 +30,7 @@ import { useDialogueSuppression } from "../../components/charte/DialogueSuppress
 import Tableau from "../../components/charte/Tableau.jsx";
 import { compter, pluriel } from "../../format.js";
 import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
-import { ligneChaine } from "../../scellement.js";
+import { ligneChaine, ligneHorloge } from "../../scellement.js";
 import ParametresRevue from "../ParametresRevue.jsx";
 
 // Theme « Support et conformite » : delais et natures des tickets, revue des acces, e-mails et rappels, modele des
@@ -134,6 +134,7 @@ function Etat({ setErr }) {
   if (!etat) return <Loading label="Chargement de l'état du scellement" />;
   const c = etat.certificat;
   const chaine = ligneChaine(etat.chaine);
+  const horloge = ligneHorloge(etat.horloge);
   return (
     <>
       <CarteParametre titre="Certificat de scellement">
@@ -144,6 +145,8 @@ function Etat({ setErr }) {
           ["Validité", `du ${c.valide_du} au ${c.valide_au} (${c.jours_restants} jours restants)`],
           ["Empreinte SHA-256", <span className="k-id k-coupe">{c.empreinte_sha256}</span>],
           ["Autorité de temps", etat.autorite_de_temps || "non configurée"],
+          ["Horloge du serveur", horloge && <>{horloge.alerte && <BadgeStatut ton="danger">{horloge.etiquette}</BadgeStatut>} {horloge.texte}</>],
+          ["Serveurs de temps interrogés", horloge && horloge.serveurs.length > 0 && horloge.serveurs.join(" ; ")],
         ]} />
       </CarteParametre>
       <CarteParametre titre="Réglages de déploiement">

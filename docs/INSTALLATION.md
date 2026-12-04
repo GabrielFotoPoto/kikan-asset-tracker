@@ -205,6 +205,23 @@ embarquée dans chaque PDF scellé, et un poste qui fait confiance à la racine 
 
 Retour arrière : restaurer le volume `kikan_certs` depuis la sauvegarde, ou recopier les anciens fichiers de la même façon.
 
+### Surveiller la dérive de l'horloge du serveur (facultatif)
+
+Les dates des remises, du journal d'audit et du certificat de scellement reposent sur l'heure du serveur. Kikan peut la comparer à celle de serveurs de temps que vous indiquez, et afficher l'écart dans *Paramétrage*, onglet *Scellement* (ligne *Horloge du serveur*) et dans `GET /v1/parametres/etat` (champ `horloge`, sans nom de serveur).
+
+> **Limite à connaître** : ce contrôle **ne remplace pas une preuve de date opposable**. Il détecte une horloge fausse ; il n'atteste rien à un tiers. Une preuve opposable exige une autorité d'horodatage tierce (RFC 3161, `KIKAN_TSA_URL`, facultative et désactivée par défaut). Kikan **ne règle jamais l'horloge du serveur** et ne bloque ni remise ni scellement : il signale seulement.
+
+**Désactivé par défaut, aucun serveur préconfiguré** : tant que `KIKAN_HORLOGE_SERVEURS` est vide, Kikan n'envoie aucun paquet. Indiquez de préférence le serveur NTP interne de l'organisme ou celui de votre fournisseur d'accès ; un pool public n'est à choisir que par décision de l'organisme (il verra l'adresse IP publique du serveur Kikan).
+
+| Variable (`.env`) | Rôle | Défaut |
+|---|---|---|
+| `KIKAN_HORLOGE_SERVEURS` | Serveurs `hôte[:port]` séparés par des virgules (5 au plus ; IPv6 entre crochets) | vide = désactivé |
+| `KIKAN_HORLOGE_SEUIL_MS` | Écart au-delà duquel l'état devient *dérive* (10 à 3 600 000) | `1000` |
+| `KIKAN_HORLOGE_INTERVALLE_SEC` | Intervalle entre deux mesures (60 à 86 400) | `3600` |
+| `KIKAN_HORLOGE_TIMEOUT_SEC` | Délai maximal d'attente par serveur (1 à 10) | `3` |
+
+États affichés : *désactivé*, *première mesure en cours*, *ok* (écart sous le seuil), *dérive*, *injoignable* (aucune réponse valable). Avec plusieurs serveurs, l'écart retenu est la médiane des mesures valides. Un serveur NTP interne a le plus souvent une adresse privée : elle est **autorisée par défaut** (`KIKAN_CONNECTEURS_RESEAU_PRIVE=autoriser`) et refusée seulement avec `refuser` ; les adresses link-local, multicast et de métadonnées cloud sont toujours refusées. Le port UDP 123 sortant du serveur doit être ouvert vers ces serveurs. Après modification de `.env`, `docker compose up -d` recrée le conteneur de l'API ; la dernière mesure est conservée en mémoire seulement (perdue au redémarrage). Pour désactiver : vider `KIKAN_HORLOGE_SERVEURS`.
+
 ## 9. Sauvegarde (à faire dès le premier jour)
 
 Kikan fournit une sauvegarde **chiffrée** (base, PDF scellés locaux, clés, certificat, `.env`). Elle se met en place en quatre commandes ; le détail,
