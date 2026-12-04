@@ -78,6 +78,18 @@ services:
       KIKAN_HORLOGE_SEUIL_MS: ${KIKAN_HORLOGE_SEUIL_MS:-1000}
       KIKAN_HORLOGE_INTERVALLE_SEC: ${KIKAN_HORLOGE_INTERVALLE_SEC:-3600}
       KIKAN_HORLOGE_TIMEOUT_SEC: ${KIKAN_HORLOGE_TIMEOUT_SEC:-3}
+      # Envoi sortant des evenements (webhooks, issue #161) : desactive par defaut, un seul destinataire,
+      # regle uniquement ici (jamais dans l'interface). Le chemin de l'URL est un secret : le proteger dans .env.
+      KIKAN_WEBHOOK_ACTIF: ${KIKAN_WEBHOOK_ACTIF:-false}
+      KIKAN_WEBHOOK_URL: ${KIKAN_WEBHOOK_URL:-}
+      KIKAN_WEBHOOK_HOTES_AUTORISES: ${KIKAN_WEBHOOK_HOTES_AUTORISES:-}
+      KIKAN_WEBHOOK_SECRET: ${KIKAN_WEBHOOK_SECRET:-}
+      KIKAN_WEBHOOK_EVENEMENTS: ${KIKAN_WEBHOOK_EVENEMENTS:-}
+      KIKAN_WEBHOOK_CA_BUNDLE: ${KIKAN_WEBHOOK_CA_BUNDLE:-}
+      KIKAN_WEBHOOK_TIMEOUT_SEC: ${KIKAN_WEBHOOK_TIMEOUT_SEC:-5}
+      KIKAN_WEBHOOK_QUEUE_MAX: ${KIKAN_WEBHOOK_QUEUE_MAX:-500}
+      KIKAN_WEBHOOK_TENTATIVES: ${KIKAN_WEBHOOK_TENTATIVES:-4}
+      KIKAN_WEBHOOK_ALLOW_HTTP: ${KIKAN_WEBHOOK_ALLOW_HTTP:-}
       KIKAN_BACKUP_STATUS_DIR: /backupstatus
       KIKAN_BACKUP_ALERT_HOURS: ${KIKAN_BACKUP_ALERT_HOURS:-36}
       # Connecteur GLPI (facultatif) : adresse et reglages dans Parametrage > Integrations ; seuls les jetons se mettent ici.
