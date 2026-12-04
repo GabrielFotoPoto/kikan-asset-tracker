@@ -352,7 +352,7 @@ def _script(dossier, code):
 
 
 def test_pdf_volumineux_refuse_avant_toute_extraction(monkeypatch):
-    monkeypatch.setattr(charte, "MAX_BYTES", 100)
+    monkeypatch.setattr(charte, "MAX_PDF_NORMALISE_BYTES", 100)
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("sous-processus lance pour un PDF trop gros"))
     with pytest.raises(charte.CharteError):
         charte.extraire_texte(_pdf([["DEMO page"]]) + b"x" * 200)
@@ -642,3 +642,101 @@ def test_limite_de_temps_processeur_effective():
     sortie = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, timeout=30)
     assert sortie.returncode in (-9, -24)   # SIGKILL ou SIGXCPU (RLIMIT_CPU)
     assert time.monotonic() - debut < 10
+
+
+# --- limite du PDF normalise (celle du convertisseur, 60 Mio), pas celle du fichier source (10 Mio) ---
+
+def _pdf_lourd():
+    """PDF valide d'une page de plus de MAX_BYTES (image de bruit, incompressible) : ce que peut produire un petit DOCX."""
+    cote = 2200
+    image = Image.frombytes("RGB", (cote, cote), os.urandom(cote * cote * 3))
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.drawString(72, 800, "DEMO-LOURD texte de la page.")
+    c.drawImage(ImageReader(image), 72, 100, 400, 400)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def test_pdf_normalise_plus_gros_que_la_limite_du_fichier_source_est_controle_et_lu(monkeypatch):
+    from app import docx_convert
+    lourd = _pdf_lourd()
+    assert len(lourd) > charte.MAX_BYTES
+    assert charte.MAX_PDF_NORMALISE_BYTES == 60 * 1024 * 1024   # limite du convertisseur (docx_convert.py)
+    monkeypatch.setattr(docx_convert, "docx_to_pdf", lambda _raw: lourd)
+    fmt, pdf, pages = charte.normalize("petit.docx", b"PK" + b"x" * 100, "DEMO charte")   # source de 104 octets
+    assert fmt == "docx" and pages == 1 and len(pdf) > charte.MAX_BYTES
+    charte.check_renders(pdf, 1)
+    assert "DEMO-LOURD" in charte.extraire_texte(pdf)["pages"][0]["texte"]
+
+
+def test_pdf_au_dela_de_la_limite_du_pdf_normalise_refuse_au_controle_et_a_l_extraction(monkeypatch):
+    monkeypatch.setattr(charte, "MAX_PDF_NORMALISE_BYTES", 1000)
+    gros = _pdf([["DEMO page"]]) + b"%" + b"x" * 2000
+    with pytest.raises(charte.CharteError, match="illisible"):
+        charte.check_renders(gros, 1)
+    with pytest.raises(charte.CharteError, match="indisponible"):
+        charte.extraire_texte(gros)
+
+
+# --- recolte du processus : aucune attente sans borne apres l'echeance ---
+
+class _FauxProcessus:
+    """Processus qui ne rend jamais la main et que kill() n'arrive pas a recolter : toute attente sans delai est un defaut."""
+
+    def __init__(self):
+        self.attentes = []
+        self.libere = threading.Event()
+        self.tue = 0
+        self.stdin = io.BytesIO()
+        self.stdout = self
+
+    def read1(self, _n):
+        self.libere.wait(30)
+        return b""
+
+    def close(self):
+        pass
+
+    def poll(self):
+        return None
+
+    def kill(self):
+        self.tue += 1
+        self.libere.set()
+
+    def wait(self, timeout=None):
+        if timeout is None:   # seul le fil de recolte (hors requete) peut attendre sans delai
+            assert threading.current_thread() is not threading.main_thread(), "wait() sans delai dans la requete"
+            threading.Event().wait(0.3)
+            return 0
+        self.attentes.append(timeout)
+        raise subprocess.TimeoutExpired("faux", timeout)
+
+
+def test_recolte_du_processus_bornee_apres_l_echeance(monkeypatch):
+    faux = _FauxProcessus()
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 1)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.5)
+    debut = time.monotonic()
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    ecoule = time.monotonic() - debut
+    assert 0.9 <= ecoule < 3, ecoule   # echeance + recolte bornee, jamais d'attente sans fin
+    assert faux.tue >= 1 and faux.attentes and all(t is not None and t <= 1 for t in faux.attentes)
+    assert charte._PLACES_EXTRACTION.acquire(timeout=0.1)   # la place est rendue meme si le processus n'est pas recolte
+    charte._PLACES_EXTRACTION.release()
+
+
+def test_aucune_attente_apres_l_echeance_deja_passee(monkeypatch):
+    """Le lecteur rend la main apres l'echeance : le parent ne redonne pas de delai minimal avant de tuer."""
+    faux = _FauxProcessus()
+    faux.libere.set()   # EOF immediat : les threads se terminent, l'echeance est depassee avant wait()
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 0)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.2)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert all(t is not None and t <= 0.2 for t in faux.attentes)   # seule la recolte (bornee) attend

@@ -119,10 +119,13 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   par le parent** (nombre de pages cohérent, une entrée par page, bornes par page et au total) ; **deux traitements au plus** à la
   fois, attente d'une place bornée à 2 s puis **503 neutre avec `Retry-After`** sur toutes les routes (gestionnaire global de
   `ServiceSature` : jamais un 400/422 de dépôt ni un 500) ; le **contrôle de rendu au dépôt** (`check_renders`) tourne dans le même
-  sous-processus et sous les mêmes places : un dépôt ne peut ni occuper un fil plus de 12 s (2 s d'attente + 10 s) ni occuper plus de
-  deux places de traitement ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
-  aperçus du modèle) passe par un **verrou unique** à attente bornée de 5 s (503) ; (3) PDF refusé avant extraction au-delà de
-  `KIKAN_MAX_CHARTE_MB` ; 60 pages, 20 000 caractères par page, 400 000 au total ; (4) la connexion à la base est rendue au pool avant
+  sous-processus et sous les mêmes places : chaque étape occupe un fil 12 s au plus (2 s d'attente + 10 s, puis
+  au plus 1 s pour récolter le processus tué) et jamais plus de deux places de traitement. Un dépôt par l'écran enchaîne **deux
+  étapes** (contrôle de rendu, puis, après l'enregistrement, extraction pour l'avertissement, abandonnée sans erreur si les places
+  sont saturées) : **24 s au plus** de traitement PDFium par dépôt écran, 12 s pour un dépôt `/v1` (sans avertissement) ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
+  aperçus du modèle) passe par un **verrou unique** à attente bornée de 5 s (503) ; (3) fichier source limité à `KIKAN_MAX_CHARTE_MB` (10 Mo par défaut) ; PDF normalisé
+  (celui du contrôle de rendu et de l'extraction, qu'un petit Word peut rendre plus gros) refusé au-delà de **60 Mo**, la limite du
+  convertisseur ; 60 pages, 20 000 caractères par page, 400 000 au total ; (4) la connexion à la base est rendue au pool avant
   la lecture du stockage et l'extraction. **Modèle de menace** : le PDF vient d'un dépôt réservé au rôle informatique, reconstruit
   (pages seules) puis contrôlé à l'entrée ; l'attaquant visé est un PDF piégé déposé par erreur ou par un compte informatique
   compromis, qui chercherait à saturer le serveur (temps, mémoire, places de traitement). **Limites** : la durée d'un rendu de page

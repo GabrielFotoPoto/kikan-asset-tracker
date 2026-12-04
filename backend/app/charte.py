@@ -48,6 +48,9 @@ from .polices_pdf import feuille_de_styles
 
 MAX_BYTES = int(os.environ.get("KIKAN_MAX_CHARTE_MB", "10")) * 1024 * 1024
 MAX_PAGES = 60
+# PDF normalise : jusqu'a la limite du convertisseur (docx_convert.py), pas celle du fichier source (MAX_BYTES) : un petit DOCX
+# peut donner un PDF bien plus gros.
+MAX_PDF_NORMALISE_BYTES = 60 * 1024 * 1024
 MAX_MARKDOWN_CHARS = 200_000
 # Texte extrait pour la lecture assistee (RGAA 1.1 et 1.8) : bornes de volume de la reponse.
 TEXTE_MAX_CARS_PAGE = 20_000
@@ -60,6 +63,7 @@ TEXTE_SEUIL_ILLISIBLE = 0.10     # plus de 10 % de U+FFFD ou de zone d'usage pri
 TEXTE_DELAI_S = 10               # delai dur de bout en bout du sous-processus (demarrage compris), puis arret effectif ; meme limite de temps processeur
 TEXTE_MEMOIRE_MO = 1024          # espace d'adressage maximal du sous-processus (Linux)
 TEXTE_CONCURRENCE = 2            # extractions simultanees
+TEXTE_RECOLTE_S = 1              # delai maximal, apres l'arret du processus, pour le recolter (en plus de TEXTE_DELAI_S)
 TEXTE_ATTENTE_S = 2              # attente d'une place de traitement (texte ou controle de rendu) avant de repondre 503
 TEXTE_SORTIE_MAX = 16 * 1024 * 1024  # octets de sortie du sous-processus acceptes au plus
 PDFIUM_ATTENTE_S = 5             # attente du verrou PDFium pour un rendu de page avant de repondre 503
@@ -201,11 +205,11 @@ def _executer_worker(mode: str, pdf: bytes) -> bytes:
     """Sortie du sous-processus PDFium (`texte` ou `controle`) : une place de traitement, delai dur de bout en bout, lecture bornee.
 
     Le PDF part sur l'entree standard, la sortie est lue par blocs et refusee (processus tue) au-dela de TEXTE_SORTIE_MAX,
-    la sortie d'erreur est jetee (jamais lue en memoire). A l'echeance TEXTE_DELAI_S le processus est tue puis recolte.
-    ServiceSature si aucune place ne se libere dans TEXTE_ATTENTE_S ; CharteError si le PDF depasse la taille maximale, si
+    la sortie d'erreur est jetee (jamais lue en memoire). A l'echeance TEXTE_DELAI_S le processus est tue puis recolte (au plus TEXTE_RECOLTE_S).
+    ServiceSature si aucune place ne se libere dans TEXTE_ATTENTE_S ; CharteError si le PDF depasse la taille maximale du PDF normalise, si
     l'echeance est depassee, si la sortie est trop longue ou si le processus echoue.
     """
-    if len(pdf) > MAX_BYTES:
+    if len(pdf) > MAX_PDF_NORMALISE_BYTES:
         raise CharteError("Texte de la charte indisponible.")
     if not _PLACES_EXTRACTION.acquire(timeout=TEXTE_ATTENTE_S):
         raise ServiceSature("places de traitement PDFium saturees")
@@ -240,27 +244,39 @@ def _executer_worker(mode: str, pdf: bytes) -> bytes:
                     return
 
         fils = [threading.Thread(target=ecrire, daemon=True), threading.Thread(target=lire, daemon=True)]
+        code = None
         try:
             for fil in fils:
                 fil.start()
             for fil in fils:
                 fil.join(max(echeance - time.monotonic(), 0))
-            if any(fil.is_alive() for fil in fils):
+            restant = echeance - time.monotonic()
+            if any(fil.is_alive() for fil in fils) or restant <= 0:
                 raise CharteError("Texte de la charte indisponible.")
             try:
-                code = processus.wait(timeout=max(echeance - time.monotonic(), 0.01))
+                code = processus.wait(timeout=restant)
             except subprocess.TimeoutExpired as exc:
                 raise CharteError("Texte de la charte indisponible.") from exc
         finally:
-            if processus.poll() is None:
-                processus.kill()   # arret effectif a l'echeance ou en cas d'erreur
-            processus.wait()
-            processus.stdout.close()
+            _recolter(processus, fils[1])
         if trop_long or code != 0:
             raise CharteError("Texte de la charte indisponible.")
         return bytes(sortie)
     finally:
         _PLACES_EXTRACTION.release()
+
+
+def _recolter(processus, lecteur) -> None:
+    """Arret effectif du processus puis recolte sans attente sans borne (TEXTE_RECOLTE_S au plus)."""
+    if processus.poll() is None:
+        processus.kill()
+    try:
+        processus.wait(timeout=TEXTE_RECOLTE_S)
+    except subprocess.TimeoutExpired:   # processus non recoltable (etat ininterruptible) : un fil le recoltera plus tard
+        threading.Thread(target=processus.wait, daemon=True).start()
+    lecteur.join(TEXTE_RECOLTE_S)
+    if not lecteur.is_alive():   # fermer pendant une lecture en cours bloquerait
+        processus.stdout.close()
 
 
 def _textes_pages(pdf: bytes) -> tuple[list[str], int]:
