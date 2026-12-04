@@ -24,6 +24,7 @@ import {
   consommerSessionExpiree,
   decompte,
   delaiAvantProchaineLectureMs,
+  delaiReessaiMs,
   heureFin,
   marquerSessionExpiree,
   phaseSession,
@@ -89,5 +90,16 @@ describe("indicateur de session expiree", () => {
   });
   it("ne plante pas sans stockage", () => {
     assert.equal(consommerSessionExpiree({ getItem() { throw new Error("refuse"); }, removeItem() { throw new Error("refuse"); } }), false);
+  });
+});
+
+describe("delaiReessaiMs", () => {
+  it("reessaie vite puis double l'attente, bornee a 30 secondes", () => {
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 20].map(delaiReessaiMs), [2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  });
+  it("tolere un compteur nul ou absurde", () => {
+    assert.equal(delaiReessaiMs(0), 2000);
+    assert.equal(delaiReessaiMs(-4), 2000);
+    assert.equal(delaiReessaiMs(Number.NaN), 2000);
   });
 });

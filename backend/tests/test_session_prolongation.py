@@ -332,3 +332,81 @@ def test_routes_accessibles_au_demandeur_mais_pas_pendant_un_mot_de_passe_provis
     for chemin in ("/auth/session", "/auth/session/prolonger"):
         assert chemin in auth.ALLOWED_FOR_DEMANDEUR
         assert chemin not in auth.ALLOWED_WHEN_PASSWORD_MUST_CHANGE
+
+
+# --- Revue securite : le successeur n'est emis qu'apres une revocation CONFIRMEE ---
+
+def _jeton_sans_jti(auth):
+    maintenant = int(time.time())
+    charge = {"sub": "zz-test-admin", "act": "zz-test-admin", "role": "informatique", "te": 3,
+              "iat": maintenant - H, "oiat": maintenant - H, "exp": maintenant + 3 * H}
+    return jwt.encode(charge, auth.SECRET, algorithm=auth.ALGO)
+
+
+def test_revoquer_jeton_dit_ce_qui_s_est_passe(auth_mod, base):
+    auth, _ = auth_mod
+    jeton = _jeton(auth)
+    with Session(base) as s:
+        assert auth.revoquer_jeton(s, jeton) is auth.ResultatRevocation.REVOQUE
+        assert auth.revoquer_jeton(s, jeton) is auth.ResultatRevocation.DEJA_REVOQUE
+        assert auth.revoquer_jeton(s, None) is auth.ResultatRevocation.INVALIDE
+        assert auth.revoquer_jeton(s, "pas-un-jeton") is auth.ResultatRevocation.INVALIDE
+        assert auth.revoquer_jeton(s, _jeton_sans_jti(auth)) is auth.ResultatRevocation.INVALIDE
+    expire = jwt.encode({"sub": "x", "jti": "zz-expire", "iat": 1, "exp": 2}, auth.SECRET, algorithm=auth.ALGO)
+    with Session(base) as s:
+        assert auth.revoquer_jeton(s, expire) is auth.ResultatRevocation.EXPIRE
+    assert _revoques(base) == {auth.decoder_jeton(jeton)["jti"]}
+
+
+def test_jeton_expire_entre_la_lecture_et_le_verrou_n_emet_aucun_successeur(auth_mod, base, journal, monkeypatch):
+    auth, auth_router = auth_mod
+    vrai = auth.jeton_session.decoder
+    appels = []
+
+    def decoder_puis_expire(jeton, secret):
+        appels.append(1)
+        if len(appels) > 1:  # la lecture de la route passe, la relecture sous verrou trouve le jeton expire
+            raise jwt.ExpiredSignatureError("expire")
+        return vrai(jeton, secret)
+
+    monkeypatch.setattr(auth.jeton_session, "decoder", decoder_puis_expire)
+    with pytest.raises(HTTPException) as refus:
+        _prolonger(auth, auth_router, base, _jeton(auth))
+    assert refus.value.status_code == 401
+    assert _revoques(base) == set()
+    assert [a[1] for a, _ in journal] == []  # ni session_prolongee ni jeton emis
+
+
+def test_jeton_sans_jti_ne_se_prolonge_pas(auth_mod, base, journal):
+    auth, auth_router = auth_mod
+    resp = Response()
+    with Session(base) as s:
+        compte = s.exec(select(Account)).first()
+        with pytest.raises(HTTPException) as refus:
+            auth_router.prolonger_session(_requete(auth, _jeton_sans_jti(auth)), resp, cred=None, account=compte, session=s)
+    assert refus.value.status_code == 401
+    assert not [1 for k, _ in resp.raw_headers if k.lower() == b"set-cookie"]
+    assert _revoques(base) == set()
+
+
+def test_jeton_revoque_par_une_autre_requete_apres_la_garde_n_emet_aucun_successeur(auth_mod, base, journal, monkeypatch):
+    """Double POST : l'autre requete revoque le jti entre notre verification et notre insertion (revoquer_jeton dit
+    DEJA_REVOQUE) : un seul successeur existe, pas deux."""
+    auth, auth_router = auth_mod
+    ancien = _jeton(auth)
+    vrai = auth_router.revoquer_jeton
+
+    def concurrent_d_abord(session, jeton):
+        with Session(base) as autre:
+            vrai(autre, jeton)
+        return vrai(session, jeton)
+
+    monkeypatch.setattr(auth_router, "revoquer_jeton", concurrent_d_abord)
+    resp = Response()
+    with Session(base) as s:
+        compte = s.exec(select(Account)).first()
+        with pytest.raises(HTTPException) as refus:
+            auth_router.prolonger_session(_requete(auth, ancien), resp, cred=None, account=compte, session=s)
+    assert refus.value.status_code == 401
+    assert not [1 for k, _ in resp.raw_headers if k.lower() == b"set-cookie"]
+    assert len(_revoques(base)) == 1

@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, setSession } from "../api.js";
-import { decompte, delaiAvantProchaineLectureMs, heureFin, marquerSessionExpiree, phaseSession } from "../sessionChrono.js";
+import { decompte, delaiAvantProchaineLectureMs, delaiReessaiMs, heureFin, marquerSessionExpiree, phaseSession } from "../sessionChrono.js";
 import Bouton from "./charte/Bouton.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { useNotify } from "./Notifications.jsx";
@@ -42,9 +42,11 @@ export default function AvertissementSession({ onDeconnexion, deconnexion = fals
   const [fermee, setFermee] = useState(false);       // fermee par Echap : pas rouverte pour cette echeance
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState(null);
+  const [echecs, setEchecs] = useState(0);          // lectures consecutives en echec : arme le reessai
 
   const appliquer = useCallback((lecture) => {
     const instant = performance.now();
+    setEchecs(0);
     setEtat(lecture);
     setLueA(instant);
     setMaintenant(instant);
@@ -56,10 +58,19 @@ export default function AvertissementSession({ onDeconnexion, deconnexion = fals
     }
   }, []);
 
-  // Une lecture refusee (401) est deja traitee par api.js (retour a la connexion) ; toute autre erreur reessaie a la lecture suivante.
-  const relire = useCallback(() => api.get("/auth/session").then(appliquer).catch(() => {}), [appliquer]);
+  // Une lecture refusee (401) est deja traitee par api.js (retour a la connexion). Toute autre erreur (reseau, 5xx) est
+  // comptee : le minuteur ci-dessous reessaie avec une attente bornee, la boite ne reste pas figee sur un temps depasse.
+  const relire = useCallback(() => api.get("/auth/session").then(appliquer).catch((ex) => {
+    if (ex?.status !== 401) setEchecs((n) => n + 1);
+  }), [appliquer]);
 
   useEffect(() => { relire(); }, [relire]);
+
+  useEffect(() => {
+    if (!echecs) return undefined;
+    const minuteur = setTimeout(relire, delaiReessaiMs(echecs));
+    return () => clearTimeout(minuteur);
+  }, [echecs, relire]);
 
   // Prochaine lecture : au moment de l'avertissement, puis a l'echeance ; au plus 5 minutes d'ecart.
   useEffect(() => {
@@ -112,6 +123,7 @@ export default function AvertissementSession({ onDeconnexion, deconnexion = fals
     } catch (ex) {
       if (ex.status === 409) { setErreur("La session ne peut plus être prolongée."); relire(); }
       else if (ex.status === 429) setErreur("Trop de demandes, réessayez dans un instant.");
+      else if (ex.sessionOuverte) relire();   // prolongee dans un autre onglet : on relit, on ne deconnecte pas
       else if (ex.status !== 401) setErreur("La prolongation a échoué, réessayez.");
     } finally {
       setOccupe(false);

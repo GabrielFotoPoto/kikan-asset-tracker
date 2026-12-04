@@ -36,6 +36,13 @@ export function delaiAvantProchaineLectureMs(etat) {
   return Math.max(etat.restant_s, 0) * 1000;
 }
 
+// Attente avant de relire la session apres un echec (reseau coupe, erreur 5xx) : 2 s, doublee a chaque echec, bornee a 30 s,
+// pour que la boite ne reste jamais figee sur un temps depasse.
+export function delaiReessaiMs(echecs) {
+  const n = Number.isFinite(echecs) && echecs > 0 ? Math.floor(echecs) : 1;
+  return Math.min(2000 * 2 ** (n - 1), 30_000);
+}
+
 export function decompte(secondes) {
   const s = Math.max(0, Math.floor(secondes));
   return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;

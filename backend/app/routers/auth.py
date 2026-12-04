@@ -47,6 +47,7 @@ from ..auth import (
     login_limiter,
     _bearer,
     require_roles,
+    ResultatRevocation,
     revoquer_jeton,
     token_de_la_requete,
     set_session_cookie,
@@ -340,10 +341,6 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
     prolongation_limiter.fail(ip, account.username)
     ancien = token_de_la_requete(request, cred)
     charge = decoder_jeton(ancien or "")
-    maintenant = int(time.time())
-    if jeton_session.echeance_prolongee(charge, maintenant, duree_session_s()) is None:
-        audit(audit_actor(account), "session_prolongation_refusee", status=409, detail="plafond de 12 h atteint")
-        raise HTTPException(409, SESSION_TERMINEE)
     for essai in (1, 2):
         try:
             # Verrou de ligne du compte (rang 4) : deux prolongations simultanees du meme jeton n'emettent qu'un successeur.
@@ -352,7 +349,16 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
                     or session.get(RevokedToken, str(charge.get("jti")))):
                 session.rollback()
                 raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
-            revoquer_jeton(session, ancien)
+            # Plafond verifie sous le verrou, avec l'heure de ce moment : l'attente du verrou peut avoir duree.
+            if jeton_session.echeance_prolongee(charge, int(time.time()), duree_session_s()) is None:
+                session.rollback()
+                audit(audit_actor(account), "session_prolongation_refusee", status=409, detail="plafond de 12 h atteint")
+                raise HTTPException(409, SESSION_TERMINEE)
+            # Un successeur n'est emis que si CETTE requete a ferme l'ancien jeton : expire, sans jti ou deja revoque
+            # (autre requete concurrente) = 401, aucun jeton neuf.
+            if revoquer_jeton(session, ancien) is not ResultatRevocation.REVOQUE:
+                session.rollback()
+                raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
             break
         except DBAPIError as erreur:
             session.rollback()
