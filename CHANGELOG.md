@@ -14,6 +14,14 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - **aucun code applicatif, aucun test exécuté par ce lot, aucun résultat d'audit inventé** : tous les statuts de la grille sont `non testé` ; l'application reste déclarée non conforme au RGAA tant que l'audit manuel complet n'a pas eu lieu ;
   - RGPD du lot P3. Donnée nouvelle : aucune (documentation seule ; les scénarios n'utilisent que le jeu de démonstration fictif `DEMO-*`, `@exemple.test`). Finalité : préparer l'audit d'accessibilité. Destinataires : exécutant de l'audit (utilisateur ou bots) et organismes déployant Kikan. Conservation : sans objet (aucun stockage nouveau). Effacement : sans objet. Le rapport d'audit et ses preuves ne doivent contenir aucune donnée réelle.
 
+### Amélioré
+
+- **Paramétrage : la garde des modifications non enregistrées couvre aussi les sorties du navigateur** :
+  - recharger la page (F5), fermer l'onglet ou la fenêtre demande confirmation au moment de partir quand au moins une carte est modifiée : le navigateur pose lui-même sa question (texte non personnalisable) ; hier, seuls les clics sur les onglets et les sections du paramétrage étaient gardés ;
+  - le bouton **précédent** du navigateur ouvre la même confirmation que les clics internes (*Modifications non enregistrées : quitter sans enregistrer ?*) : **Annuler** garde la page et la saisie sur place, **Quitter** revient à l'écran d'avant ; sans modification, le bouton précédent sort directement, sans aucune question ; le bouton **suivant** ne peut plus perdre de saisies non enregistrées ;
+  - technique : `beforeunload` posé seulement quand une carte est modifiée, et entrée d'historique sentinelle + écoute de `popstate` sans changer de routeur (`useBlocker` de React Router 7 exige un routeur de données, l'application utilise `BrowserRouter`) ; hook réutilisable `frontend/src/useGardeModifications.js` testé (`frontend/src/useGardeModifications.test.js`) et parcours e2e étendu (`tests/e2e/parcours/19-parametres-cartes.spec.js`) ; cliquer sur la section ou le thème déjà ouverts n'empile plus d'entrée d'historique en double ;
+  - RGPD du lot. Donnée nouvelle : aucune (aucun champ, appel réseau ou stockage ajouté ; l'état des cartes reste en mémoire de la page). Finalité : éviter la perte de saisies. Qui la voit : personne (rien ne quitte la page). Conservation : aucune (mémoire de la page seulement, perdue à la fermeture). Effacement : fermer ou recharger la page.
+
 ## [0.12.0-rc.1] - 2026-12-03
 
 **Pré-version 0.12.0-rc.1 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0` avec la **courbe des tickets créés et résolus** dans les statistiques et le **paramétrage rangé en quatre thèmes** (onglets, enregistrement carte par carte). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.
