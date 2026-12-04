@@ -18,10 +18,11 @@
  */
 
 import { useEffect, useId, useState } from "react";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import { useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -52,6 +53,7 @@ export default function Comptes() {
   const [copied, setCopied] = useState(false);
   const [detailId, setDetailId] = useState(null);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
   const [envoi, setEnvoi] = useState(false);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -59,7 +61,8 @@ export default function Comptes() {
   const load = () => api.get("/auth/accounts").then(setItems).catch((e) => setErr(errorText(e)));
   useEffect(() => { load(); api.get("/entites").then(setEntites).catch(() => {}); }, []);
 
-  const clear = () => { setErr(null); setMsg(null); setErrFeuille(null); };
+  const clear = () => { setErr(null); setMsg(null); setErrFeuille(null); setChampErr(null); };
+  useFocusErreur(errFeuille, champErr);
   const showSecret = (username, pwd) => { setSecret({ username, pwd }); setCopied(false); };
   const detail = items.find((a) => a.id === detailId) || null;
 
@@ -67,7 +70,7 @@ export default function Comptes() {
   const envoyer = async (action) => {
     if (envoi) return;
     clear(); setEnvoi(true);
-    try { await action(); } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+    try { await action(); } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
   };
 
   const create = (e) => {
