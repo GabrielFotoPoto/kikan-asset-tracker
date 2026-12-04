@@ -61,6 +61,24 @@ test("les types Pydantic courants sont traduits avec leur contexte numérique", 
   );
 });
 
+test("un ctx absent ou incomplet ne produit jamais « undefined » dans la phrase", () => {
+  // Sans ctx (ou ctx non numérique), la phrase reste lisible : jamais « au moins undefined caractères ».
+  for (const [type, attendu] of [
+    ["string_too_short", "Mot de passe : est trop court."],
+    ["string_too_long", "Mot de passe : est trop long."],
+    ["greater_than_equal", "Mot de passe : doit être supérieur ou égal à un nombre."],
+    ["greater_than", "Mot de passe : doit être supérieur à un nombre."],
+    ["less_than_equal", "Mot de passe : doit être inférieur ou égal à un nombre."],
+    ["less_than", "Mot de passe : doit être inférieur à un nombre."],
+  ]) {
+    const sansCtx = errorText(exJson([{ loc: ["body", "password"], msg: "x", type }]));
+    assert.equal(sansCtx, attendu);
+    assert.doesNotMatch(sansCtx, /undefined/);
+    const ctxInerte = errorText(exJson([{ loc: ["body", "password"], msg: "x", type, ctx: { min_length: "12" } }]));
+    assert.doesNotMatch(ctxInerte, /undefined/);
+  }
+});
+
 test("la valeur saisie (input) n'est jamais restituee, meme avec un faux mot de passe", () => {
   const ex = exJson([{
     loc: ["body", "password"],

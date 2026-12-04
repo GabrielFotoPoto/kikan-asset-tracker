@@ -69,12 +69,20 @@ export function MessageErreur({ children, className = "" }) {
 // Apres un envoi refuse (erreur affichée) : le focus va au premier champ en erreur quand il est identifiable
 // (attribut name, ou libelle du Champ retrouve par sa table de libelles), sinon sur le message d'erreur
 // annonce (role="alert"). Le conteneur est la derniere feuille (dialog) ouverte, sinon la page.
+// Le focus n'est deplace que si aucun element du conteneur ne l'a deja pris : un focus cible pose par
+// l'appelant (ex. premier champ manquant d'une validation locale) est prioritaire, jamais ecrase.
 export function useFocusErreur(erreur, champ) {
   useEffect(() => {
     if (!erreur) return;
     const dialogs = document.querySelectorAll("dialog[open]");
     const conteneur = dialogs.length ? dialogs[dialogs.length - 1] : document;
-    let cible = champ ? conteneur.querySelector(`[name="${champ}"]`) : null;
+    const actif = document.activeElement;
+    if (actif && actif !== document.body && actif !== document.documentElement && conteneur.contains(actif)) return;
+    let cible = null;
+    if (champ) {
+      // champ vient du loc renvoye par le serveur : echappe pour le selecteur, avec garde sur SyntaxError.
+      try { cible = conteneur.querySelector(`[name="${CSS.escape(champ)}"]`); } catch { cible = null; }
+    }
     const libelle = champ ? LIBELLES_CHAMPS[champ] : undefined;
     if (!cible && libelle) {
       const label = [...conteneur.querySelectorAll("label")].find((l) => l.textContent.trim() === libelle);

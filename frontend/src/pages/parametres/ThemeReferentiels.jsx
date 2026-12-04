@@ -59,7 +59,7 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  // Renvoie le message d'erreur, ou null si l'enregistrement a reussi.
+  // Renvoie { texte, champ } en cas d'erreur, ou null si l'enregistrement a reussi.
   const save = async (item, patch) => {
     setErr(null); setMsg(null);
     try {

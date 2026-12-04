@@ -65,8 +65,9 @@ export default function Renouveler() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [err, setErr] = useState(null);
+  const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
-  useFocusErreur(err, champErr);
+  useFocusErreur(errEnvoi, champErr);
 
   useEffect(() => {
     api.get("/users").then((u) => setUsers(u.filter((x) => x.statut === "actif"))).catch((e) => setErr(errorText(e)));
@@ -88,7 +89,7 @@ export default function Renouveler() {
       setAnciens((cur) => Object.fromEntries(Object.entries(cur).filter(([id]) => r.detenus.some((d) => d.id === Number(id)))));
     }).catch((e) => { setRecap(null); setErr(errorText(e)); });
   };
-  useEffect(() => { setErr(null); setEtape("preparer"); chargerRecap(); }, [userId]);
+  useEffect(() => { setErr(null); setErrEnvoi(null); setChampErr(null); setEtape("preparer"); chargerRecap(); }, [userId]);
 
   const basculerAncien = (id) => setAnciens((cur) => {
     if (id in cur) { const { [id]: _retire, ...reste } = cur; return reste; }
@@ -99,7 +100,7 @@ export default function Renouveler() {
   const prets = Object.keys(anciens).length > 0 && nouveaux.length > 0;
 
   const valider = async () => {
-    setErr(null);
+    setErr(null); setErrEnvoi(null); setChampErr(null);
     setBusy(true);
     try {
       if (recap.signature_obligatoire && vide) throw new Error("Veuillez signer dans le cadre.");
@@ -120,7 +121,7 @@ export default function Renouveler() {
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
-      setErr(m);
+      setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
       if (/ont change/.test(m)) chargerRecap();   // acces modifies pendant l'affichage : on recharge
     } finally {

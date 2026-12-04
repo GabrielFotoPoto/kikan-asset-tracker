@@ -180,18 +180,20 @@ function champDepuisLoc(loc) {
 
 // Phrase en francais pour un type Pydantic courant ; null sinon (retombe sur le message generique).
 // Seuls msg, type et le contexte numerique (ctx) sont lus : jamais "input", jamais le pattern brut.
+// Un ctx absent ou non numérique ne doit jamais produire « undefined » dans la phrase.
 function phraseErreur(e) {
   const ctx = e.ctx && typeof e.ctx === "object" ? e.ctx : {};
+  const nombre = (v) => (typeof v === "number" && Number.isFinite(v) ? String(v) : null);
   switch (e.type) {
     case "missing": return "champ obligatoire.";
-    case "string_too_short": return `doit contenir au moins ${ctx.min_length} caractères.`;
-    case "string_too_long": return `doit contenir au plus ${ctx.max_length} caractères.`;
+    case "string_too_short": { const n = nombre(ctx.min_length); return n === null ? "est trop court." : `doit contenir au moins ${n} caractères.`; }
+    case "string_too_long": { const n = nombre(ctx.max_length); return n === null ? "est trop long." : `doit contenir au plus ${n} caractères.`; }
     case "string_pattern_mismatch": return "n'est pas au format attendu.";
     case "int_parsing": return "doit être un nombre entier.";
-    case "greater_than_equal": return `doit être supérieur ou égal à ${ctx.ge}.`;
-    case "greater_than": return `doit être supérieur à ${ctx.gt}.`;
-    case "less_than_equal": return `doit être inférieur ou égal à ${ctx.le}.`;
-    case "less_than": return `doit être inférieur à ${ctx.lt}.`;
+    case "greater_than_equal": { const n = nombre(ctx.ge); return n === null ? "doit être supérieur ou égal à un nombre." : `doit être supérieur ou égal à ${n}.`; }
+    case "greater_than": { const n = nombre(ctx.gt); return n === null ? "doit être supérieur à un nombre." : `doit être supérieur à ${n}.`; }
+    case "less_than_equal": { const n = nombre(ctx.le); return n === null ? "doit être inférieur ou égal à un nombre." : `doit être inférieur ou égal à ${n}.`; }
+    case "less_than": { const n = nombre(ctx.lt); return n === null ? "doit être inférieur à un nombre." : `doit être inférieur à ${n}.`; }
     case "bool_parsing": return "doit être vrai ou faux.";
     case "literal_error": return "n'est pas une valeur autorisée.";
     case "value_error": {

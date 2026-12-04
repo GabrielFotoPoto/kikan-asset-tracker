@@ -68,7 +68,7 @@ export default function ParametresPostes({ setErr, setMsg }) {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  // Renvoie le message d'erreur, ou null si l'enregistrement a reussi.
+  // Renvoie { texte, champ } en cas d'erreur, ou null si l'enregistrement a reussi.
   const enregistrer = async (p, patch) => {
     setErr(null); setMsg(null);
     try {

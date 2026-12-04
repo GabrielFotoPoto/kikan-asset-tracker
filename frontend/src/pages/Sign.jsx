@@ -53,8 +53,9 @@ export default function Sign() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
   const [err, setErr] = useState(null);
+  const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
-  useFocusErreur(err, champErr);
+  useFocusErreur(errEnvoi, champErr);
 
   const isRestitution = mode === "restitution";
   const retour = isRestitution ? "/sorties" : "/remises";
@@ -66,7 +67,7 @@ export default function Sign() {
   useEffect(() => { loadRecap(); }, [mode, id]);
 
   const submit = async () => {
-    setErr(null);
+    setErr(null); setErrEnvoi(null); setChampErr(null);
     setBusy(true);
     try {
       const needDraw = recap.signature_obligatoire;
@@ -85,7 +86,7 @@ export default function Sign() {
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
-      setErr(m);
+      setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
       if (/ont change/.test(m)) loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
     } finally {
