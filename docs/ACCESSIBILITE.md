@@ -34,6 +34,7 @@ Les contrôles suivants sont intégrés au dépôt et exécutés automatiquement
    - Tous les écrans autonomes hors coque (`Login`, `ForcePassword`, `ResetPassword`, `SsoReturn`) exposent un repère principal `<main id="contenu">`.
    - Toutes les régions défilables en lecture seule (`.k-exemple`, `.confirm-list`, `.k-visionneuse`, `.k-texte-charte`, `.apercu-lot` et conteneurs `.k-defile` de tableaux non interactifs) sont atteignables et défilables au clavier (`tabIndex={0}` et `aria-label`).
    - Chaque route possède un titre de document (`document.title`) distinct et explicite (`<Écran> - Kikan`).
+   - Aucun `aria-label` sur un `<span>` sans rôle (lot P5-b) et menu principal structuré en `<ul>`/`<li>` (`NavPrincipale.jsx`) : les pastilles de compteur portent un texte réellement présent dans le DOM, masqué visuellement.
 4. **Tests navigateur de navigation au clavier et de gestion du focus (`tests/e2e/parcours/10-charte.spec.js`, `tests/e2e/parcours/17-accessibilite-clavier.spec.js` et parcours métier)** :
    - Lien d'évitement *Aller au contenu* en premier arrêt `Tab`, visible à la prise de focus et déplaçant le focus sur `<main id="contenu">`.
    - Palette de commande `Ctrl+K` (`role="combobox"`, `role="listbox"`, `aria-activedescendant`, annonce du nombre de résultats via `role="status"`).
