@@ -202,6 +202,34 @@ def assainir_texte(texte: str) -> str:
     return _LIGNES_VIDES.sub("\n\n\n", texte).strip()
 
 
+class _PlaceTraitement:
+    """Une place de traitement PDFium, rendue en UN SEUL point : `rendre_si_mort`.
+
+    Elle n'est rendue que si le processus est confirme mort (`poll()` non nul a cet instant, ou aucun processus n'existe), et
+    une seule fois. Toute autre sortie (normale, delai, echec de kill, wait, poll, lecture ou de fil) passe par la : tant que la
+    mort n'est pas confirmee la place reste prise (fail-closed) et le fil de fond ou l'essai suivant reprend.
+    """
+
+    def __init__(self, processus=None):
+        self._processus = processus
+        self._rendue = False
+        self._verrou = threading.Lock()
+
+    def rendre_si_mort(self) -> bool:
+        with self._verrou:
+            if self._rendue:
+                return True
+            if self._processus is not None:
+                try:
+                    if self._processus.poll() is None:
+                        return False
+                except Exception:  # noqa: BLE001  (poll en echec : mort non confirmee)
+                    return False
+            self._rendue = True
+        _PLACES_EXTRACTION.release()
+        return True
+
+
 def _executer_worker(mode: str, pdf: bytes) -> bytes:
     """Sortie du sous-processus PDFium (`texte` ou `controle`) : une place de traitement, delai dur de bout en bout, lecture bornee.
 
@@ -209,12 +237,12 @@ def _executer_worker(mode: str, pdf: bytes) -> bytes:
     la sortie d'erreur est jetee (jamais lue en memoire). A l'echeance TEXTE_DELAI_S le processus est tue puis recolte (au plus TEXTE_RECOLTE_S).
     ServiceSature si aucune place ne se libere dans TEXTE_ATTENTE_S ; CharteError si le PDF depasse la taille maximale du PDF normalise, si
     l'echeance est depassee, si la sortie est trop longue ou si le processus echoue.
+    La place n'est rendue que par `_PlaceTraitement.rendre_si_mort` (voir _recolter).
     """
     if len(pdf) > MAX_PDF_NORMALISE_BYTES:
         raise CharteError("Texte de la charte indisponible.")
     if not _PLACES_EXTRACTION.acquire(timeout=TEXTE_ATTENTE_S):
         raise ServiceSature("places de traitement PDFium saturees")
-    # La place n'est rendue que lorsque le processus est confirme mort (recolte) : voir _recolter.
     try:
         commande = [sys.executable, "-I", str(_WORKER), mode, str(MAX_PAGES), str(TEXTE_MAX_CARS_PAGE * 2),
                     str(TEXTE_MAX_CARS_TOTAL * 2), str(TEXTE_DELAI_S), str(TEXTE_MEMOIRE_MO * 1024 * 1024)]
@@ -224,35 +252,35 @@ def _executer_worker(mode: str, pdf: bytes) -> bytes:
         processus = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      env=env, **groupe)
     except BaseException:
-        _PLACES_EXTRACTION.release()
+        _PlaceTraitement().rendre_si_mort()   # aucun processus n'a ete cree : la place peut revenir
         raise
-    sortie, trop_long = bytearray(), []
-
-    def ecrire():
-        try:
-            processus.stdin.write(pdf)
-        except (OSError, ValueError):   # processus deja arrete
-            pass
-        finally:
-            try:
-                processus.stdin.close()
-            except (OSError, ValueError):
-                pass
-
-    def lire():
-        while True:
-            bloc = processus.stdout.read1(65536)
-            if not bloc:
-                return
-            sortie.extend(bloc)
-            if len(sortie) > TEXTE_SORTIE_MAX:
-                trop_long.append(True)
-                _tuer(processus)
-                return
-
-    fils = [threading.Thread(target=ecrire, daemon=True), threading.Thread(target=lire, daemon=True)]
+    place = _PlaceTraitement(processus)
+    sortie, trop_long, fils = bytearray(), [], []
     code = None
     try:
+        def ecrire():
+            try:
+                processus.stdin.write(pdf)
+            except (OSError, ValueError):   # processus deja arrete
+                pass
+            finally:
+                try:
+                    processus.stdin.close()
+                except (OSError, ValueError):
+                    pass
+
+        def lire():
+            while True:
+                bloc = processus.stdout.read1(65536)
+                if not bloc:
+                    return
+                sortie.extend(bloc)
+                if len(sortie) > TEXTE_SORTIE_MAX:
+                    trop_long.append(True)
+                    _tuer(processus)
+                    return
+
+        fils.extend([threading.Thread(target=ecrire, daemon=True), threading.Thread(target=lire, daemon=True)])
         for fil in fils:
             fil.start()
         for fil in fils:
@@ -265,7 +293,7 @@ def _executer_worker(mode: str, pdf: bytes) -> bytes:
         except subprocess.TimeoutExpired as exc:
             raise CharteError("Texte de la charte indisponible.") from exc
     finally:
-        _recolter(processus, fils[1], _PLACES_EXTRACTION.release)
+        _recolter(processus, fils[1] if len(fils) > 1 else None, place)
     if trop_long or code != 0:
         raise CharteError("Texte de la charte indisponible.")
     return bytes(sortie)
@@ -283,48 +311,53 @@ def _tuer(processus) -> None:
     processus.kill()
 
 
-def _confirmer_mort(processus, delai_s: float) -> bool:
-    """Recolte directe du processus en `delai_s` au plus : True s'il est confirme mort."""
+def _attendre(processus, delai_s: float) -> None:
+    """wait borne dont toute exception (delai compris) est ignoree : seul `poll()` confirme la mort (voir _PlaceTraitement)."""
     try:
         processus.wait(timeout=delai_s)
-    except subprocess.TimeoutExpired:
-        return False
-    return True
+    except Exception:  # noqa: BLE001
+        pass
 
 
-def _recolter(processus, lecteur, rendre_la_place) -> None:
+def _recolte_de_fond(processus, place: _PlaceTraitement) -> None:
+    """Fil de fond : attend la mort (wait borne puis rendre_si_mort) jusqu'a ce que la place soit rendue.
+
+    Si ce fil ne peut pas demarrer : une derniere recolte directe bornee, a defaut la place reste prise (fail-closed).
+    """
+    def recolter_plus_tard():
+        while not place.rendre_si_mort():
+            _attendre(processus, TEXTE_RECOLTE_S)
+            time.sleep(0.1)   # pas d'attente active si wait() rend la main sans que poll() confirme la mort
+    try:
+        threading.Thread(target=recolter_plus_tard, daemon=True).start()
+    except Exception:  # noqa: BLE001  (plus de fil disponible)
+        _attendre(processus, TEXTE_RECOLTE_S)
+        place.rendre_si_mort()
+
+
+def _recolter(processus, lecteur, place: _PlaceTraitement) -> None:
     """Arrete le processus et le recolte en TEXTE_RECOLTE_S au plus (une seule seconde pour wait et la fermeture).
 
-    La place de traitement n'est rendue (`rendre_la_place`) qu'une fois le processus confirme mort ; sinon elle reste prise
-    (fail-closed : les requetes suivantes recoivent le 503 neutre plutot que de laisser un processus vivant s'accumuler).
-    - un echec de l'arret (poll ou kill qui levent) ne court-circuite pas la recolte ;
-    - processus non mort dans le delai : un fil de fond le recolte puis rend la place ;
-    - fil de fond impossible a demarrer : une derniere recolte directe bornee (TEXTE_RECOLTE_S) ; si le processus reste vivant, la
-      place n'est jamais rendue (limite connue, documentee dans SECURITY.md).
+    Aucun chemin ne rend la place autrement que par `place.rendre_si_mort()` : un echec de l'arret (poll ou kill qui levent), de
+    wait, de la lecture ou d'un fil ne rend rien tant que la mort n'est pas confirmee, et toute sortie (exception de toute nature
+    comprise) lance la recolte de fond si la mort n'est pas confirmee (voir _recolte_de_fond).
     """
     fin = time.monotonic() + TEXTE_RECOLTE_S
     try:
-        if processus.poll() is None:
-            _tuer(processus)
-    except Exception:  # noqa: BLE001  (l'arret a echoue : on tente quand meme la recolte)
-        pass
-    if _confirmer_mort(processus, TEXTE_RECOLTE_S):
-        rendre_la_place()
-    else:
-        def recolter_plus_tard():
-            try:
-                processus.wait()
-            finally:
-                rendre_la_place()
         try:
-            threading.Thread(target=recolter_plus_tard, daemon=True).start()
-        except Exception:  # noqa: BLE001  (plus de fil disponible)
-            if _confirmer_mort(processus, TEXTE_RECOLTE_S):
-                rendre_la_place()
+            if processus.poll() is None:
+                _tuer(processus)
+        except Exception:  # noqa: BLE001  (l'arret a echoue : on tente quand meme la recolte)
+            pass
+        _attendre(processus, TEXTE_RECOLTE_S)
+    finally:
+        if not place.rendre_si_mort():
+            _recolte_de_fond(processus, place)
     try:
-        lecteur.join(max(fin - time.monotonic(), 0))
-        if not lecteur.is_alive():   # fermer pendant une lecture en cours bloquerait
-            processus.stdout.close()
+        if lecteur is not None:
+            lecteur.join(max(fin - time.monotonic(), 0))
+            if not lecteur.is_alive():   # fermer pendant une lecture en cours bloquerait
+                processus.stdout.close()
     except Exception:  # noqa: BLE001  (lecteur jamais demarre, sortie deja fermee)
         pass
 

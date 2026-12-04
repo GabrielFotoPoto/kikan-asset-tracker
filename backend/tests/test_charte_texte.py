@@ -688,9 +688,12 @@ class _FauxProcessus:
     mort_a_l_arret : kill() le fait mourir aussitot ; lecteur_bloque : la lecture de la sortie ne rend jamais la main.
     """
 
-    def __init__(self, mort_a_l_arret=False, lecteur_bloque=False, kill_leve=False, mort_au_wait=None):
+    def __init__(self, mort_a_l_arret=False, lecteur_bloque=False, kill_leve=False, mort_au_wait=None, wait_leve=False,
+                 poll_leve_n=None, read1_leve=False, close_leve=False):
         self.attentes = []
         self.kill_leve = kill_leve
+        self.wait_leve, self.poll_leve_n, self.read1_leve, self.close_leve = wait_leve, poll_leve_n, read1_leve, close_leve
+        self.polls = 0
         self.mort_au_wait = mort_au_wait   # numero du wait(timeout) qui trouve enfin le processus mort
         self.libere = threading.Event()
         self.mort = threading.Event()
@@ -701,13 +704,19 @@ class _FauxProcessus:
         self.stdout = self
 
     def read1(self, _n):
+        if self.read1_leve:
+            raise OSError("lecture impossible")
         (threading.Event() if self.lecteur_bloque else self.libere).wait(30)
         return b""
 
     def close(self):
-        pass
+        if self.close_leve:
+            raise OSError("fermeture impossible")
 
     def poll(self):
+        self.polls += 1
+        if self.poll_leve_n is not None and self.polls <= self.poll_leve_n:
+            raise OSError("poll impossible")
         return 0 if self.mort.is_set() else None
 
     def kill(self):
@@ -724,6 +733,8 @@ class _FauxProcessus:
             self.mort.wait(30)
             return 0
         self.attentes.append(timeout)
+        if self.wait_leve:
+            raise OSError("wait impossible")
         if self.mort_au_wait is not None and len(self.attentes) >= self.mort_au_wait:
             self.mort.set()
         if self.mort.wait(0 if self.mort_a_l_arret else timeout):
@@ -899,11 +910,139 @@ def test_kill_qui_leve_et_processus_vivant_la_place_reste_prise_puis_revient_a_s
     assert _places_libres() == charte.TEXTE_CONCURRENCE
 
 
-def test_poll_qui_leve_est_traite_comme_un_arret_echoue(monkeypatch):
-    faux = _FauxProcessus(mort_au_wait=1)
+def test_poll_qui_leve_ne_confirme_pas_la_mort_place_gardee_puis_rendue_quand_poll_remarche(monkeypatch):
+    faux = _FauxProcessus(mort_au_wait=1, poll_leve_n=12)   # poll leve 12 fois (arret, rendu, puis les essais du fil de fond)
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1   # mort non confirmee par poll() : place gardee
+    assert _attendre_places(charte.TEXTE_CONCURRENCE, essais=120)   # le fil de fond reprend et rend a la mort confirmee
 
-    def poll_casse():
-        raise OSError("poll impossible")
-    faux.poll = poll_casse
+
+# --- audit des chemins de sortie : la place n'est rendue qu'au poll() confirme, en un seul point ---
+
+def _attendre_places(attendu, essais=80):
+    for _ in range(essais):
+        if _places_libres() == attendu:
+            return True
+        time.sleep(0.1)
+    return _places_libres() == attendu
+
+
+def test_point_unique_de_liberation_idempotent_et_conditionne_a_poll():
+    class Proc:
+        etat = None
+
+        def poll(self):
+            return self.etat
+    proc = Proc()
+    assert charte._PLACES_EXTRACTION.acquire(timeout=1)
+    place = charte._PlaceTraitement(proc)
+    assert place.rendre_si_mort() is False and _places_libres() == charte.TEXTE_CONCURRENCE - 1   # vivant : gardee
+    proc.etat = 0
+    assert place.rendre_si_mort() is True and _places_libres() == charte.TEXTE_CONCURRENCE
+    assert place.rendre_si_mort() is True and _places_libres() == charte.TEXTE_CONCURRENCE   # jamais deux fois (pas de sur-liberation)
+
+
+def test_chemin_popen_qui_echoue_aucun_processus_la_place_est_rendue(monkeypatch):
+    def popen_en_echec(*_a, **_k):
+        raise OSError("fork impossible")
+    monkeypatch.setattr(subprocess, "Popen", popen_en_echec)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_chemin_wait_qui_leve_processus_vivant_place_gardee_puis_rendue_a_sa_mort(monkeypatch):
+    faux = _FauxProcessus(wait_leve=True)
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1   # wait() leve : la mort n'est pas confirmee
+    faux.mort.set()
+    assert _attendre_places(charte.TEXTE_CONCURRENCE)   # le fil de fond confirme par poll() puis rend
+
+
+def test_chemin_wait_qui_leve_mais_poll_confirme_la_mort_place_rendue(monkeypatch):
+    faux = _FauxProcessus(wait_leve=True)
+    faux.mort.set()   # le processus est mort (poll() le dit) meme si wait() est en panne
     _extraire_en_echec(monkeypatch, faux)
     assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_chemin_lecture_qui_leve_processus_mort_place_rendue(monkeypatch):
+    faux = _FauxProcessus(read1_leve=True)
+    faux.mort.set()
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_chemin_lecture_qui_leve_processus_vivant_place_gardee(monkeypatch):
+    faux = _FauxProcessus(read1_leve=True)
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1
+    faux.mort.set()
+    assert _attendre_places(charte.TEXTE_CONCURRENCE)
+
+
+@pytest.mark.parametrize("fil", ["lire", "ecrire"])
+def test_chemin_demarrage_d_un_fil_d_entree_sortie_qui_echoue_le_processus_est_arrete_et_la_place_suit_sa_mort(monkeypatch, fil):
+    vrai = threading.Thread
+
+    class FilFaillible(vrai):
+        def start(self):
+            if getattr(self._target, "__name__", "") == fil:
+                raise RuntimeError("can't start new thread")
+            super().start()
+    monkeypatch.setattr(threading, "Thread", FilFaillible)
+    faux = _FauxProcessus(mort_a_l_arret=True)
+    _extraire_en_echec(monkeypatch, faux)
+    assert faux.tue >= 1 and _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_chemin_fermeture_de_la_sortie_qui_leve_ne_change_pas_la_place(monkeypatch):
+    faux = _FauxProcessus(mort_a_l_arret=True, close_leve=True)
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_chemin_sortie_trop_longue_processus_tue_place_rendue(monkeypatch, dossier):
+    monkeypatch.setattr(charte, "TEXTE_SORTIE_MAX", 10)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page, texte assez long."]]))
+    assert _attendre_places(charte.TEXTE_CONCURRENCE)
+
+
+def test_chemin_normal_et_code_de_sortie_non_nul_place_rendue(monkeypatch, dossier):
+    assert charte.extraire_texte(_pdf([["DEMO page, texte assez long."]]))["statut"] == "complet"
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+    monkeypatch.setattr(charte, "_WORKER", _script(dossier, "import sys\nsys.exit(3)\n"))
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_chemin_exception_de_toute_nature_dans_wait_ne_fuit_pas_la_place(monkeypatch):
+    class Arret(BaseException):
+        pass
+
+    faux = _FauxProcessus()
+    vrai_wait = faux.wait
+
+    def wait_qui_arrete(timeout=None):
+        if threading.current_thread() is threading.main_thread():
+            raise Arret()
+        return vrai_wait(timeout)
+    faux.wait = wait_qui_arrete
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 0.3)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.3)
+    with pytest.raises(Arret):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1   # processus vivant : place gardee, recolte de fond lancee
+    faux.mort.set()
+    assert _attendre_places(charte.TEXTE_CONCURRENCE)
+
+
+def test_chemin_delai_depasse_processus_reel_tue_place_rendue(monkeypatch, dossier):
+    monkeypatch.setattr(charte, "_WORKER", _script(dossier, "import time\ntime.sleep(60)\n"))
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 1)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+    assert _attendre_places(charte.TEXTE_CONCURRENCE)
