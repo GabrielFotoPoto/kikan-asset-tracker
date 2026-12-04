@@ -688,8 +688,10 @@ class _FauxProcessus:
     mort_a_l_arret : kill() le fait mourir aussitot ; lecteur_bloque : la lecture de la sortie ne rend jamais la main.
     """
 
-    def __init__(self, mort_a_l_arret=False, lecteur_bloque=False):
+    def __init__(self, mort_a_l_arret=False, lecteur_bloque=False, kill_leve=False, mort_au_wait=None):
         self.attentes = []
+        self.kill_leve = kill_leve
+        self.mort_au_wait = mort_au_wait   # numero du wait(timeout) qui trouve enfin le processus mort
         self.libere = threading.Event()
         self.mort = threading.Event()
         self.tue = 0
@@ -711,6 +713,8 @@ class _FauxProcessus:
     def kill(self):
         self.tue += 1
         self.libere.set()
+        if self.kill_leve:
+            raise OSError("kill impossible")
         if self.mort_a_l_arret:
             self.mort.set()
 
@@ -720,6 +724,8 @@ class _FauxProcessus:
             self.mort.wait(30)
             return 0
         self.attentes.append(timeout)
+        if self.mort_au_wait is not None and len(self.attentes) >= self.mort_au_wait:
+            self.mort.set()
         if self.mort.wait(0 if self.mort_a_l_arret else timeout):
             return 0
         raise subprocess.TimeoutExpired("faux", timeout)
@@ -834,3 +840,70 @@ def test_le_groupe_de_processus_est_tue_avec_le_sous_processus(monkeypatch, doss
     time.sleep(0.5)
     with pytest.raises(OSError):
         os.kill(pid, 0)
+
+
+# --- recolte : echec du demarrage du fil de recolte, kill qui leve (fail-closed) ---
+
+@pytest.fixture
+def fil_de_recolte_impossible(monkeypatch):
+    """threading.Thread dont le demarrage echoue pour le seul fil de recolte (plus de fil disponible)."""
+    vrai = threading.Thread
+
+    class FilFaillible(vrai):
+        def start(self):
+            if getattr(self._target, "__name__", "") == "recolter_plus_tard":
+                raise RuntimeError("can't start new thread")
+            super().start()
+    monkeypatch.setattr(threading, "Thread", FilFaillible)
+
+
+def _extraire_en_echec(monkeypatch, faux):
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: faux)
+    monkeypatch.setattr(charte, "TEXTE_DELAI_S", 0.3)
+    monkeypatch.setattr(charte, "TEXTE_RECOLTE_S", 0.3)
+    with pytest.raises(charte.CharteError):
+        charte.extraire_texte(_pdf([["DEMO page"]]))
+
+
+def test_fil_de_recolte_impossible_recolte_directe_et_place_rendue_si_le_processus_est_mort(monkeypatch, fil_de_recolte_impossible):
+    faux = _FauxProcessus(mort_au_wait=2)   # le premier wait echoue, la recolte directe trouve le processus mort
+    _extraire_en_echec(monkeypatch, faux)
+    assert len(faux.attentes) == 2 and all(t <= 0.3 for t in faux.attentes)   # une recolte directe bornee de plus
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_fil_de_recolte_impossible_et_processus_vivant_la_place_reste_prise(monkeypatch, fil_de_recolte_impossible):
+    faux = _FauxProcessus()   # ne meurt pas
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1   # fail-closed : jamais de place rendue pour un processus vivant
+    charte._PLACES_EXTRACTION.release()   # nettoyage du test : personne d'autre ne rendra cette place
+    faux.mort.set()
+
+
+def test_kill_qui_leve_ne_court_pas_circuit_la_recolte_place_rendue_si_mort(monkeypatch):
+    faux = _FauxProcessus(kill_leve=True, mort_au_wait=1)   # le kill echoue, mais le processus est bien mort au wait
+    _extraire_en_echec(monkeypatch, faux)
+    assert faux.tue >= 1 and faux.attentes   # la recolte a bien eu lieu malgre l'exception du kill
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_kill_qui_leve_et_processus_vivant_la_place_reste_prise_puis_revient_a_sa_mort(monkeypatch):
+    faux = _FauxProcessus(kill_leve=True)
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE - 1   # pas confirme mort : place gardee
+    faux.mort.set()   # le fil de fond le recolte alors et rend la place
+    for _ in range(50):
+        if _places_libres() == charte.TEXTE_CONCURRENCE:
+            break
+        time.sleep(0.1)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE
+
+
+def test_poll_qui_leve_est_traite_comme_un_arret_echoue(monkeypatch):
+    faux = _FauxProcessus(mort_au_wait=1)
+
+    def poll_casse():
+        raise OSError("poll impossible")
+    faux.poll = poll_casse
+    _extraire_en_echec(monkeypatch, faux)
+    assert _places_libres() == charte.TEXTE_CONCURRENCE

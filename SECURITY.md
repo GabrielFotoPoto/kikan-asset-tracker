@@ -124,7 +124,7 @@ Les verrous de rang 1 à 4 sont pris **avant** la ligne `Confirmation` au clic (
   seconde** partagée pour récolter le processus tué et fermer sa sortie) et jamais plus de deux places de traitement. Sous Linux le
   sous-processus a son **propre groupe de processus**, tué en entier à l'arrêt (aucun fils orphelin). **La place n'est rendue que
   lorsque le processus est confirmé mort** : s'il reste bloqué après le kill, un fil de fond le récolte puis rend la place, et
-  entre-temps les requêtes suivantes reçoivent le 503 neutre (pas d'accumulation de processus). Un dépôt par l'écran enchaîne
+  entre-temps les requêtes suivantes reçoivent le 503 neutre (pas d'accumulation de processus). Un échec de l'arrêt (kill qui lève) ne court-circuite pas la récolte ; si le fil de fond ne peut pas démarrer, une dernière récolte directe de 1 s est tentée (jusqu'à 14 s pour cette étape dans ce cas extrême) et, si le processus reste vivant, **la place n'est jamais rendue** (fail-closed : l'extraction reste en 503 jusqu'au redémarrage de l'API plutôt que d'accumuler des processus) ; Un dépôt par l'écran enchaîne
   **deux étapes** (contrôle de rendu, puis, après l'enregistrement, extraction pour l'avertissement, abandonnée sans erreur si les
   places sont saturées) : **26 s au plus** de traitement PDFium par dépôt écran, 13 s pour un dépôt `/v1` (sans avertissement) ; (2) le **seul usage de PDFium qui reste dans le processus de l'API** (rendu des pages en image,
   aperçus du modèle) passe par un **verrou unique** à attente bornée de 5 s (503) ; (3) fichier source limité à `KIKAN_MAX_CHARTE_MB` (10 Mo par défaut) ; PDF normalisé

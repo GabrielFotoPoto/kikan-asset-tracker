@@ -283,32 +283,50 @@ def _tuer(processus) -> None:
     processus.kill()
 
 
+def _confirmer_mort(processus, delai_s: float) -> bool:
+    """Recolte directe du processus en `delai_s` au plus : True s'il est confirme mort."""
+    try:
+        processus.wait(timeout=delai_s)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
 def _recolter(processus, lecteur, rendre_la_place) -> None:
     """Arrete le processus et le recolte en TEXTE_RECOLTE_S au plus (une seule seconde pour wait et la fermeture).
 
-    La place de traitement n'est rendue (`rendre_la_place`) qu'une fois le processus confirme mort : s'il ne l'est pas dans le
-    delai, un fil de fond le recolte puis rend la place ; entre-temps les requetes suivantes recoivent le 503 neutre.
+    La place de traitement n'est rendue (`rendre_la_place`) qu'une fois le processus confirme mort ; sinon elle reste prise
+    (fail-closed : les requetes suivantes recoivent le 503 neutre plutot que de laisser un processus vivant s'accumuler).
+    - un echec de l'arret (poll ou kill qui levent) ne court-circuite pas la recolte ;
+    - processus non mort dans le delai : un fil de fond le recolte puis rend la place ;
+    - fil de fond impossible a demarrer : une derniere recolte directe bornee (TEXTE_RECOLTE_S) ; si le processus reste vivant, la
+      place n'est jamais rendue (limite connue, documentee dans SECURITY.md).
     """
     fin = time.monotonic() + TEXTE_RECOLTE_S
-    if processus.poll() is None:
-        _tuer(processus)
     try:
-        processus.wait(timeout=TEXTE_RECOLTE_S)
-    except subprocess.TimeoutExpired:   # processus non recoltable (etat ininterruptible) : la place reste prise
+        if processus.poll() is None:
+            _tuer(processus)
+    except Exception:  # noqa: BLE001  (l'arret a echoue : on tente quand meme la recolte)
+        pass
+    if _confirmer_mort(processus, TEXTE_RECOLTE_S):
+        rendre_la_place()
+    else:
         def recolter_plus_tard():
             try:
                 processus.wait()
             finally:
                 rendre_la_place()
-        threading.Thread(target=recolter_plus_tard, daemon=True).start()
-    else:
-        rendre_la_place()
+        try:
+            threading.Thread(target=recolter_plus_tard, daemon=True).start()
+        except Exception:  # noqa: BLE001  (plus de fil disponible)
+            if _confirmer_mort(processus, TEXTE_RECOLTE_S):
+                rendre_la_place()
     try:
         lecteur.join(max(fin - time.monotonic(), 0))
-    except RuntimeError:   # lecteur jamais demarre
-        return
-    if not lecteur.is_alive():   # fermer pendant une lecture en cours bloquerait
-        processus.stdout.close()
+        if not lecteur.is_alive():   # fermer pendant une lecture en cours bloquerait
+            processus.stdout.close()
+    except Exception:  # noqa: BLE001  (lecteur jamais demarre, sortie deja fermee)
+        pass
 
 
 def _textes_pages(pdf: bytes) -> tuple[list[str], int]:
