@@ -30,7 +30,7 @@ import { useDialogueSuppression } from "../../components/charte/DialogueSuppress
 import Tableau from "../../components/charte/Tableau.jsx";
 import { compter, pluriel } from "../../format.js";
 import { empreinte, estModifie, fusionnerCles } from "../../parametrage.js";
-import { ligneChaine, ligneHorloge } from "../../scellement.js";
+import { ligneChaine, ligneHorloge, ligneHorodatage } from "../../scellement.js";
 import ParametresRevue from "../ParametresRevue.jsx";
 
 // Theme « Support et conformite » : delais et natures des tickets, revue des acces, e-mails et rappels, modele des
@@ -130,11 +130,27 @@ function PdfTemplate({ setErr, setMsg }) {
 
 function Etat({ setErr }) {
   const [etat, setEtat] = useState(null);
+  const [occupe, setOccupe] = useState(false);
+  const [message, setMessage] = useState("");
   useEffect(() => { api.get("/parametres/etat").then(setEtat).catch((e) => setErr(errorText(e))); }, []);
+  const essayer = async () => {
+    setOccupe(true);
+    setMessage("");
+    try {
+      const horodatage = await api.post("/parametres/horodatage/essai", {});
+      setEtat((precedent) => ({ ...precedent, horodatage }));
+      setMessage(horodatage.statut === "ok" ? "Essai réussi : l'autorité a répondu." : `Essai échoué : ${ligneHorodatage(horodatage).texte}`);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setOccupe(false);
+    }
+  };
   if (!etat) return <Loading label="Chargement de l'état du scellement" />;
   const c = etat.certificat;
   const chaine = ligneChaine(etat.chaine);
   const horloge = ligneHorloge(etat.horloge);
+  const horodatage = ligneHorodatage(etat.horodatage);
   return (
     <>
       <CarteParametre titre="Certificat de scellement">
@@ -145,9 +161,17 @@ function Etat({ setErr }) {
           ["Validité", `du ${c.valide_du} au ${c.valide_au} (${c.jours_restants} jours restants)`],
           ["Empreinte SHA-256", <span className="k-id k-coupe">{c.empreinte_sha256}</span>],
           ["Autorité de temps", etat.autorite_de_temps || "non configurée"],
+          ["Horodatage RFC 3161", horodatage && <>{horodatage.alerte && <BadgeStatut ton="danger">{horodatage.etiquette}</BadgeStatut>} {horodatage.texte}</>],
           ["Horloge du serveur", horloge && <>{horloge.alerte && <BadgeStatut ton="danger">{horloge.etiquette}</BadgeStatut>} {horloge.texte}</>],
           ["Serveurs de temps interrogés", horloge && horloge.serveurs.length > 0 && horloge.serveurs.join(" ; ")],
         ]} />
+        {etat.autorite_de_temps && (
+          <div className="k-rangee">
+            <Bouton onClick={essayer} disabled={occupe}>Tester l'autorité de temps</Bouton>
+            <span className="muted">Horodate une empreinte aléatoire : aucun document n'est envoyé.</span>
+          </div>
+        )}
+        <p role="status" className="muted">{message}</p>
       </CarteParametre>
       <CarteParametre titre="Réglages de déploiement">
         <ListeProprietes lignes={[

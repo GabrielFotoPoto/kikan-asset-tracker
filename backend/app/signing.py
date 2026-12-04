@@ -36,6 +36,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
+from . import horodatage
+
 log = logging.getLogger("kikan.signing")
 
 CERT_DIR = os.environ.get("KIKAN_CERT_DIR", "/certs")
@@ -204,18 +206,29 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
     chaine = [CHAIN_PATH] if etat_chaine().etat == "valide" else None
     signer = signers.SimpleSigner.load(KEY_PATH, CERT_PATH, ca_chain_files=chaine)
 
-    timestamper = None
-    if TSA_URL:
-        from pyhanko.sign.timestamps import HTTPTimeStamper
-
-        timestamper = HTTPTimeStamper(TSA_URL)
-
-    writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
     meta = signers.PdfSignatureMetadata(
         field_name="SignatureKikan",
         subfilter=SigSeedSubFilter.PADES,
         reason=reason,
         name=name,
     )
-    out = signers.sign_pdf(writer, meta, signer=signer, timestamper=timestamper)
-    return out.getvalue()
+
+    def sceller(timestamper) -> bytes:
+        writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
+        return signers.sign_pdf(writer, meta, signer=signer, timestamper=timestamper).getvalue()
+
+    tentative = horodatage.demarrer_tentative(TSA_URL)
+    if tentative is None:
+        return sceller(None)
+    try:
+        try:
+            with horodatage.budget():
+                pdf = sceller(tentative.autorite)
+        except Exception as exc:  # noqa: BLE001  (repli : une autorite en panne ne bloque jamais une remise)
+            pdf = sceller(None)  # si le scellement seul echoue aussi, c'est lui l'erreur : elle remonte
+            horodatage.terminer_tentative(tentative, False, exc)
+            return pdf
+        horodatage.terminer_tentative(tentative, True)
+        return pdf
+    finally:
+        horodatage.abandonner_tentative(tentative)  # sans effet si la tentative est terminee

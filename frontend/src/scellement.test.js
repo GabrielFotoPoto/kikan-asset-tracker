@@ -19,7 +19,9 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ligneChaine, ligneHorloge } from "./scellement.js";
+import { ligneChaine, ligneHorloge, ligneHorodatage } from "./scellement.js";
+
+const LIMITE_ANCRES = " - sans ancres de confiance (KIKAN_TSA_CA_BUNDLE) la chaîne n'est pas vérifiée";
 
 describe("ligneChaine", () => {
   it("absente : texte simple, sans alerte", () => {
@@ -95,5 +97,46 @@ describe("ligneHorloge", () => {
 
   it("statut inconnu : alerte, jamais ok", () => {
     assert.equal(ligneHorloge({ ...base, statut: "autre" }).alerte, true);
+  });
+});
+
+describe("ligneHorodatage", () => {
+  const base = { derniere_tentative: null, motif: null, scelles_sans_horodatage: 0 };
+
+  it("champ absent : aucune ligne", () => {
+    assert.equal(ligneHorodatage(undefined), null);
+  });
+
+  it("desactive et configure sans usage : sans alerte", () => {
+    assert.equal(ligneHorodatage({ ...base, statut: "desactive" }).alerte, false);
+    assert.equal(ligneHorodatage({ ...base, statut: "non_verifie" }).alerte, false);
+  });
+
+  it("ok : date de la derniere tentative, sans alerte", () => {
+    const l = ligneHorodatage({ ...base, statut: "ok", derniere_tentative: "2026-12-04T10:05:00+00:00" });
+    assert.equal(l.alerte, false);
+    assert.equal(l.texte, "actif (dernière tentative le 2026-12-04 10:05 UTC)" + LIMITE_ANCRES);
+  });
+
+  it("ok : rappelle que sans ancres de confiance la chaine du certificat n'est pas verifiee", () => {
+    const l = ligneHorodatage({ ...base, statut: "ok" });
+    assert.match(l.texte, /sans ancres de confiance \(KIKAN_TSA_CA_BUNDLE\) la chaîne n'est pas vérifiée/);
+  });
+
+  it("repli : alerte, motif et nombre de PDF sans horodatage (singulier et pluriel)", () => {
+    const un = ligneHorodatage({ ...base, statut: "repli", motif: "autorite injoignable", scelles_sans_horodatage: 1 });
+    assert.equal(un.alerte, true);
+    assert.equal(un.etiquette, "repli");
+    assert.match(un.texte, /autorite injoignable/);
+    assert.match(un.texte, /1 PDF scellé sans horodatage/);
+    assert.match(ligneHorodatage({ ...base, statut: "repli", scelles_sans_horodatage: 3 }).texte, /3 PDF scellés sans horodatage/);
+  });
+
+  it("adresse invalide : alerte", () => {
+    assert.equal(ligneHorodatage({ ...base, statut: "invalide", motif: "adresse de l'autorite invalide" }).alerte, true);
+  });
+
+  it("statut inconnu : alerte, jamais ok", () => {
+    assert.equal(ligneHorodatage({ ...base, statut: "autre" }).alerte, true);
   });
 });

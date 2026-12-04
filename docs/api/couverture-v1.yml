@@ -379,7 +379,10 @@ routes:
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."
   "GET /parametres/etat":
     v1: "GET /v1/parametres/etat"
-    note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse (1h)."
+    note: "Droit exploitation_lecture, portee globale, tracee ; certificat sans sujet ni emetteurs, autorite de temps sans adresse, horloge et horodatage sans nom de serveur (1h, P12, P22)."
+  "POST /parametres/horodatage/essai":
+    v1: "POST /v1/parametres/horodatage/essai"
+    note: "Droit exploitation_action. Jeton assistant sous confirmation prouvee (0c), informatique, portee globale ; jeton outil 403 ; simulation : 409 sans autorite configuree ; une empreinte aleatoire est horodatee APRES le clic, hors verrou (tache de fond, bilan trace api_horodatage_test_termine), adresse de l'autorite jamais rendue ; 429 si essai trop rapproche (P12)."
   "PUT /parametres/icone":
     v1: "PUT /v1/parametres/icone"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."

@@ -148,9 +148,11 @@ for name, tok in (("RH", RH), ("lecture", LECT)):
     for path in ("/parametres/types", "/parametres/services", "/parametres/marques", "/parametres/pdf", "/parametres/etat"):
         show(f"{name} : GET {path} refuse (403)", call("GET", path, token=tok)[0] == 403)
     show(f"{name} : creation de type refusee (403)", call("POST", "/parametres/types", {"nom": "ZZPA-x"}, tok)[0] == 403)
+    show(f"{name} : essai de l'autorite de temps refuse (403)", call("POST", "/parametres/horodatage/essai", {}, tok)[0] == 403)
     show(f"{name} : fusion refusee (403)", call("POST", "/parametres/marques/fusion", {"sources": ["a"], "cible": "b"}, tok)[0] == 403)
 show("sans jeton : refuse (401)", call("GET", "/parametres/types")[0] == 401)
 show("sans jeton : etat du scellement et horloge refuses (401)", call("GET", "/parametres/etat")[0] == 401)
+show("sans jeton : essai de l'autorite de temps refuse (401)", call("POST", "/parametres/horodatage/essai", {})[0] == 401)
 show("menus : types lisibles par tous les roles", call("GET", "/assets/catalogue/types", token=LECT)[0] == 200)
 show("menus : services lisibles par rh", call("GET", "/users/catalogue/services", token=RH)[0] == 200)
 show("menus : services refuses au role lecture (403, il ne recoit plus le service)",
@@ -408,6 +410,12 @@ horloge = et.get("horloge") or {}
 show("horloge : desactivee par defaut, sans serveur ni ecart", horloge.get("statut") == "desactive" and horloge.get("serveurs") == []
      and horloge.get("ecart_ms") is None and horloge.get("mesure_le") is None, horloge)
 show("horloge : jamais dans /health (public)", b"horloge" not in call("GET", "/health")[1].lower())
+horodatage = et.get("horodatage") or {}
+show("horodatage : desactive par defaut, aucune tentative", horodatage.get("statut") == "desactive" and horodatage.get("derniere_tentative") is None
+     and horodatage.get("scelles_sans_horodatage") == 0, horodatage)
+s, essai = j("POST", "/parametres/horodatage/essai", {})
+show("essai sans autorite configuree : 409 clair, aucun envoi", s == 409 and "KIKAN_TSA_URL" in json.dumps(essai), essai)
+show("horodatage : jamais dans /health (public)", b"horodatage" not in call("GET", "/health")[1].lower())
 
 print("== Journal d'audit ==")
 s, log = j("GET", "/audit?limit=500")

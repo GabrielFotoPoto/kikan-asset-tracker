@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.34.0"
+API_V1_VERSION = "1.35.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4303,6 +4303,18 @@ def tester_stockage_v1(request: Request, dry_run: bool = False, auth: ApiAuth = 
                        session: Session = Depends(get_session)):
     auth.need("exploitation_action")
     return _preparer_action(request, session, auth, actions_regles.STOCKAGE_TEST, {}, dry_run)
+
+
+@router.post("/parametres/horodatage/essai", response_model=ActionExploitationOut, response_model_exclude_unset=True,
+             summary="Tester l'autorite de temps (horodater une empreinte aleatoire), apres validation",
+             description=("Jeton assistant, ?dry_run=true (409 sans autorite configuree) puis validation humaine. Aucun effet avant le clic ; l'essai part apres, en tache de fond. Aucun document "
+                          "n'est envoye : une empreinte aleatoire est horodatee ; l'adresse de l'autorite n'est jamais rendue."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: "Simulation : aucune autorite de temps configuree (rien a tester)",
+                                 429: TROP_EN_ATTENTE}), openapi_extra=_droit("exploitation_action"))
+def tester_horodatage_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("exploitation_action")
+    return _preparer_action(request, session, auth, actions_regles.HORODATAGE_TEST, {}, dry_run)
 
 
 @router.post("/stockage/pieces-jointes/test", response_model=ActionExploitationOut, response_model_exclude_unset=True,

@@ -171,6 +171,7 @@ services:
       KIKAN_ATTACHMENTS_DOCUWARE_CA_BUNDLE: ${KIKAN_ATTACHMENTS_DOCUWARE_CA_BUNDLE:-}
       KIKAN_ATTACHMENTS_DOCUWARE_PROXY: ${KIKAN_ATTACHMENTS_DOCUWARE_PROXY:-}
       KIKAN_TSA_URL: ${KIKAN_TSA_URL:-}   # optionnel : horodatage RFC 3161 des PDF scelles (PAdES-B-T)
+      KIKAN_TSA_CA_BUNDLE: ${KIKAN_TSA_CA_BUNDLE:-}   # optionnel : ancres de confiance (PEM, sous /ca) pour verifier la chaine du certificat de l'autorite
       KIKAN_UPDATE_CHECK: ${KIKAN_UPDATE_CHECK:-true}
       KIKAN_UPDATE_CHECK_URL: ${KIKAN_UPDATE_CHECK_URL:-}
       KIKAN_UPDATE_PROXY: ${KIKAN_UPDATE_PROXY:-}

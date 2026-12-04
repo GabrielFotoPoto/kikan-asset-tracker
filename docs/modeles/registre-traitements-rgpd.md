@@ -321,7 +321,7 @@ Par conception, Kikan fonctionne en **circuit fermé (*on-premise*)** sans tél�
 | **Relais SMTP** *(si activé)* | Envoi des rappels et du rapport mensuel | E-mail des opérateurs Kikan, compteurs d'alertes | `[Serveur de messagerie de l'organisation]` |
 | **Microsoft Entra ID (Microsoft 365)** *(si SSO ou SharePoint activé)* | Authentification OIDC des opérateurs RH/IT et/ou dépôt des PDF scellés sur SharePoint Online | Identité des comptes opérateurs (`oid`, `upn`, nom, e-mail) ; PDF scellés si moteur SharePoint actif | Hébergement selon la région du tenant Microsoft 365 de l'organisation (clauses contractuelles types / DPA Microsoft) |
 | **DocuWare** *(si activé)* | Archivage GED des PDF scellés | PDF scellés + métadonnées techniques (aucun index nominatif sans configuration explicite) | Selon l'hébergement DocuWare de l'organisation (On-premise ou Cloud UE) |
-| **Autorité d'horodatage RFC 3161 (TSA)** *(si configurée)* | Horodatage cryptographique des PDF scellés | **Aucune donnée personnelle** : seule l'empreinte SHA-256 (hash non réversible) du PDF est envoyée au serveur TSA | Aucune donnée à caractère personnel transmise |
+| **Autorité d'horodatage RFC 3161 (TSA)** *(si configurée, désactivée par défaut)* | Horodatage cryptographique des PDF scellés (preuve de date opposable) | L'empreinte SHA-256 de la signature CMS du PDF (hash non réversible ; ni le document ni donnée personnelle directe) et l'adresse IP du serveur Kikan (une machine) ; repli : si l'autorité est injoignable, le PDF est scellé sans horodatage | Autorité choisie par l'organisme (voir INSTALLATION.md et RGPD.md) |
 
 ---
 
