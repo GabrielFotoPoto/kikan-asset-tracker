@@ -5,6 +5,19 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.12.0-rc.2] - 2026-12-04
+
+**Pré-version 0.12.0-rc.2 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.12.0-rc.1` (validée en préproduction) avec un seul changement fonctionnel : la **garde des modifications non enregistrées du paramétrage** couvre désormais F5, la fermeture de l'onglet et le bouton précédent du navigateur ; le reste est de la documentation (protocole d'audit RGAA, procédure de captures). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.
+
+### À savoir avant la mise à jour
+- **Depuis la `0.12.0-rc.1`** : aucune migration de base (elles restent jusqu'à `0040`), aucune variable d'environnement nouvelle, aucune route ni aucun droit modifié ; le contrat `/v1` reste à `1.33.0`. Sauvegarde recommandée comme pour toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Procédure** : `KIKAN_VERSION=0.12.0-rc.2` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre `KIKAN_VERSION=0.12.0-rc.1` et `docker compose up -d` (aucune migration à défaire).
+- Les images `latest` ne bougent pas : elles restent sur la `0.11.0`.
+
+**À tester** : dans *Paramétrage*, modifier une carte sans l'enregistrer puis recharger (F5), fermer l'onglet, cliquer sur le bouton précédent du navigateur, changer d'onglet ou de section : une confirmation doit apparaître à chaque fois, et rien quand aucune carte n'est modifiée.
+
+**Non vérifié en conditions réelles** : aucun essai de lecteur d'écran réel ; l'audit RGAA manuel n'a pas été exécuté (protocole prêt seulement) ; rendu vérifié seulement sous Chromium ; accessibilité toujours **non conforme** RGAA tant qu'un audit manuel complet n'a pas eu lieu. Les 2 captures `echange-document.png` et `emails-recapitulatif-recu.png` (issue #165) restent à produire à la main.
+
 ### Ajouté
 - **Protocole d'audit manuel RGAA 4.1.2 et lecteurs d'écran (lot P3, issue #166, T0 documentation seule)** :
   - nouveau `docs/AUDIT-RGAA-PROTOCOLE.md` : grille des **106 critères** (13 thèmes, intitulés repris de la page officielle DINUM `accessibilite.numerique.gouv.fr/methode/criteres-et-tests/`, version 4.1.2, consultée le 2026-12-03), chaque couverture automatique citant un fichier vérifié présent dans le dépôt ; échantillon de 24 écrans et 6 parcours (4 rôles, deux thèmes, 1440/390/320 px, états transitoires dont la mention `(imminent)` et les cartes de confirmation) ; scénarios NVDA+Firefox, NVDA+Chrome, VoiceOver iOS (Safari), TalkBack (Chrome Android) ; checklist zoom 200 %, reflow 320 px / 256 px et espacements 1.4.12 avec la feuille de style à injecter ; mode d'emploi sur pile jetable `kike2e` (`bash tests/e2e/run_e2e.sh --accessibilite --garder`, comptes fictifs, `reset_admin`, durée estimée par thème, consignation des preuves) ; séparation explicite bot / humain (décision D1) ;
