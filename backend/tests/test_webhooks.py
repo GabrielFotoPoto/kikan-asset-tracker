@@ -142,6 +142,13 @@ class RecepteurEssai:
                 tete = "HTTP/1.1 200 OK\r\nX-Piege: " + "a" * 20000 + "\r\n\r\n"
                 conn.sendall(tete.encode("ascii"))
                 return
+            if mode == "grosse_tete_200":
+                # statut 200 deja recu, en-tetes sous le plafond de 16 Kio, puis un corps dont la
+                # lecture le fait franchir : la livraison a reussi, elle ne doit pas devenir un echec
+                tete = "HTTP/1.1 200 OK\r\nX-Piege: " + "a" * 15500 + "\r\nContent-Length: 8192\r\n\r\n"
+                conn.sendall(tete.encode("ascii"))
+                conn.sendall(b"b" * 8192)
+                return
             entetes = [(k, v) for k, v in spec.get("entetes", [])]
             corps = spec.get("corps", b"")
             if corps and not any(k.lower() == "content-length" for k, _ in entetes):
@@ -307,7 +314,7 @@ def test_serialiser_cinq_champs_exacts():
 
 
 def test_survenu_le_sans_fuseau_rejete(monkeypatch):
-    # un horodatage naive (sans fuseau) serait signe en pretendant "Z" : refuse a la serialization
+    # un horodatage naive (sans fuseau) serait signe en pretendant "Z" : refuse a la serialization...
     with pytest.raises(ValueError):
         webhooks.serialiser(_evenement(survenu_le=datetime(2026, 12, 4, 9, 15, 30)))
     rec = RecepteurEssai()
@@ -317,15 +324,18 @@ def test_survenu_le_sans_fuseau_rejete(monkeypatch):
         exp = webhooks.ExpediteurWebhook(_config(port=rec.port))
         exp.demarrer()
         try:
-            assert exp.enfiler(_evenement(survenu_le=datetime(2026, 12, 4, 9, 15, 30))) is True
+            # ... et depuis le complement P15b refuse AU DEPOT dans enfiler : jamais mis en file,
+            # jamais envoye, jamais compte en echec (ce n'est pas une panne du destinataire).
+            assert exp.enfiler(_evenement(survenu_le=datetime(2026, 12, 4, 9, 15, 30))) is False
             assert exp.vider(5.0)
             assert rec.requetes == []  # jamais envoye, jamais signe en faux UTC
-            assert dormis == []  # reessaye un evenement invalide ne servirait a rien
+            assert dormis == []  # aucun evenement en file : aucune nouvelle tentative
             etat = exp.etat()
-            assert etat["echecs_definitifs"] == 1
-            assert etat["derniere_erreur"] == "evenement_invalide"
+            assert etat["refuses"] == 1
+            assert etat["echecs_definitifs"] == 0
+            assert etat["derniere_erreur"] == ""
             echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
-            assert "motif=evenement_invalide" in echecs[0]["detail"]
+            assert echecs == []
         finally:
             exp.arreter()
     finally:
@@ -1089,6 +1099,34 @@ def test_reponse_tetes_enormes_coupee_au_plafond(monkeypatch):
             assert etat["derniere_erreur"] == "reponse_trop_grande"
             echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
             assert "motif=reponse_trop_grande" in echecs[0]["detail"]
+        finally:
+            exp.arreter()
+    finally:
+        rec.arreter()
+
+
+def test_reponse_trop_grande_apres_2xx_succes_conserve(monkeypatch):
+    # le plafond de 16 Kio est franchi pendant la lecture du corps, APRES un statut 200 recu :
+    # la livraison a reussi, l'evenement ne doit pas etre compte en echec definitif (correctif du
+    # complement P15b) ; seule la lecture du corps, de toute facon jetee, est interrompue
+    rec = RecepteurEssai()
+    rec.reponses = [{"mode": "grosse_tete_200"}]
+    try:
+        dormis = _sans_dormir(monkeypatch)
+        audits = _enregistrer_audit(monkeypatch)
+        exp = webhooks.ExpediteurWebhook(_config(port=rec.port, tentatives=4))
+        exp.demarrer()
+        try:
+            assert exp.enfiler(_evenement()) is True
+            assert exp.vider(10.0)
+            assert len(rec.requetes) == 1
+            assert dormis == []  # aucune reprise : le statut 200 a suffit
+            etat = exp.etat()
+            assert etat["envoyes"] == 1
+            assert etat["echecs_definitifs"] == 0
+            assert etat["derniere_erreur"] == ""
+            echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
+            assert echecs == []
         finally:
             exp.arreter()
     finally:

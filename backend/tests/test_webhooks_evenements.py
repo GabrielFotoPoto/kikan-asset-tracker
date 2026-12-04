@@ -585,6 +585,60 @@ def test_requete_rapide_malgre_destinataire_en_panne(rec, monkeypatch):
     webhooks.obtenir_expediteur().arreter()
 
 
+def test_evenement_perdu_file_pleine_compte_sans_effet_metier(rec, monkeypatch):
+    """File pleine : l'evenement perdu est compte (abandon, audit), la requete metier suivante
+    reussit quand meme, et le fil d'envoi ne survit pas a la vidange."""
+    audits = []
+
+    def _audit(actor, action, target=None, status=None, ip=None, detail=None, confirme_par=None):
+        audits.append({"actor": actor, "action": action, "target": target, "detail": detail})
+
+    _activer(rec, queue_max=10)
+    _sans_delais(monkeypatch)
+    _recus_factices(monkeypatch)
+    monkeypatch.setattr(webhooks, "audit", _audit)
+    # fil d'envoi bloque sur un envoi long (deterministe) : la file se remplit derriere lui
+    occupe = threading.Event()
+    liberer = threading.Event()
+
+    def _envoyer_long(self, corps, en_tetes):
+        occupe.set()
+        liberer.wait(10.0)
+        return 200, None
+
+    monkeypatch.setattr(webhooks.ExpediteurWebhook, "_envoyer", _envoyer_long)
+    with Session(_moteur_memoire()) as s:
+        user = _salarie(s, "ZZ-TEST-F1")
+        assignment = _remise(s, user)
+        s.commit()
+        assignments.sign_assignment(
+            assignment.id, assignments.SignRequest(consent=True), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+        assert occupe.wait(5.0)  # le fil d'envoi tient le premier evenement
+        for _ in range(11):  # file de 10 : le 11e depasse la borne
+            webhooks.enfiler(webhooks.EvenementWebhook(type="remise.signee", reference="1234"))
+        assert webhooks.etat()["abandonnes"] == 1  # l'evenement perdu est compte
+
+        # la requete metier suivante reussit malgre la file pleine, son evenement est perdu et compte
+        assignment2 = _remise(s, user)
+        signature = assignments.sign_assignment(
+            assignment2.id, assignments.SignRequest(consent=True), _Requete(), session=s,
+            account=_compte(), scope=Scope(globale=True),
+        )
+        assert signature.assignment_id == assignment2.id
+        etat = webhooks.etat()
+        assert etat["abandonnes"] == 2
+        assert etat["file"] == 10  # rien n'a ete retire : le fil est toujours occupe
+        abandons = [a for a in audits if a["action"] == "webhook_abandon"]
+        assert len(abandons) == 1  # plafonne a une entree par minute, la suivante comptee en +N
+        assert "abandonnes=" in str(abandons[0]["detail"])
+    liberer.set()
+    expediteur = webhooks.obtenir_expediteur()
+    assert expediteur.vider(10.0)  # le fil d'envoi ne doit pas survivre avec une file non vide
+    expediteur.arreter()
+
+
 def _premier_actif(session, assignment_id):
     lien = session.exec(
         select(AssignmentAsset).where(AssignmentAsset.assignment_id == assignment_id)

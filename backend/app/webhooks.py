@@ -448,6 +448,13 @@ class ExpediteurWebhook:
                 self._refuses += 1
             log.warning("Webhook : reference d'evenement invalide, evenement non envoye (type=%s)", evenement.type)
             return False
+        if evenement.survenu_le is None or evenement.survenu_le.tzinfo is None:
+            # Refuse au depot (et pas seulement a l'envoi) : un horodatage sans fuseau horaire
+            # serait signe en pretendant "Z" (UTC), il ne doit jamais atteindre la file.
+            with self._lock:
+                self._refuses += 1
+            log.warning("Webhook : evenement refuse, survenu_le sans fuseau horaire (type=%s)", evenement.type)
+            return False
         with self._lock:
             self._assurer_fil()
         try:
@@ -538,12 +545,17 @@ class ExpediteurWebhook:
                 reponse = conn.getresponse()
                 statut = reponse.status
                 retry_after = reponse.getheader("Retry-After")
-                lus = 0
-                while lus < _LECTURE_REPONSE_MAX:
-                    morceau = reponse.read1(min(_BLOC_LECTURE, _LECTURE_REPONSE_MAX - lus))
-                    if not morceau:
-                        break
-                    lus += len(morceau)
+                try:
+                    lus = 0
+                    while lus < _LECTURE_REPONSE_MAX:
+                        morceau = reponse.read1(min(_BLOC_LECTURE, _LECTURE_REPONSE_MAX - lus))
+                        if not morceau:
+                            break
+                        lus += len(morceau)
+                except ReponseTropGrandeError:
+                    # Le statut est deja recu : une reponse trop grande pendant la lecture du corps
+                    # n'annule pas une livraison reussie (le corps est de toute facon jete).
+                    pass
                 return statut, retry_after
             finally:
                 conn.close()
