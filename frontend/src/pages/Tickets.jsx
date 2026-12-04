@@ -19,9 +19,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
-import { Empty, Loading } from "../components/State.jsx";
+import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
@@ -59,6 +59,8 @@ export default function Tickets() {
   const [feuilleOuverte, setFeuilleOuverte] = useState(() => searchParams.get("nouveau") === "1");
   const [form, setForm] = useState(FORMULAIRE_VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
 
   useEffect(() => { if (searchParams.get("nouveau") === "1") setFeuilleOuverte(true); }, [searchParams]);
@@ -157,6 +159,7 @@ export default function Tickets() {
       navigate(`/tickets/${cree.id}`);
     } catch (ex) {
       setErrFeuille(errorText(ex));
+      setChampErr(champErreur(ex));
     } finally {
       setEnvoi(false);
     }

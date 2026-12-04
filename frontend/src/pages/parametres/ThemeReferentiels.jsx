@@ -18,8 +18,9 @@
  */
 
 import { useEffect, useState } from "react";
-import { api, errorText } from "../../api.js";
+import { api, champErreur, errorText } from "../../api.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
+import { useFocusErreur } from "../../components/State.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
 import { useDialogueSuppression } from "../../components/charte/DialogueSuppression.jsx";
 import Bouton from "../../components/charte/Bouton.jsx";
@@ -41,6 +42,8 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
   const [nom, setNom] = useState("");
   const [renomme, setRenomme] = useState(null);   // { item, nom } : element renomme dans la feuille
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
 
   const load = () => api.get(`/parametres/${kind}`).then(setItems).catch((e) => setErr(errorText(e)));
   useEffect(() => { load(); }, [kind]);
@@ -56,7 +59,7 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
-  // Renvoie le message d'erreur, ou null si l'enregistrement a reussi.
+  // Renvoie { texte, champ } en cas d'erreur, ou null si l'enregistrement a reussi.
   const save = async (item, patch) => {
     setErr(null); setMsg(null);
     try {
@@ -64,18 +67,18 @@ function ListEditor({ kind, label, help, setErr, setMsg }) {
       if (r.mis_a_jour) setMsg(`Renommé : ${compter(r.mis_a_jour, "fiche")} ${pluriel(r.mis_a_jour, "mise")} à jour.`);
       load();
       return null;
-    } catch (ex) { return errorText(ex); }
+    } catch (ex) { return { texte: errorText(ex), champ: champErreur(ex) }; }
   };
 
   const basculerActif = async (item, actif) => {
     const erreur = await save(item, { actif });
-    if (erreur) setErr(erreur);
+    if (erreur) setErr(erreur.texte);
   };
 
   const renommer = async (e) => {
     e.preventDefault();
     const erreur = await save(renomme.item, { nom: renomme.nom });
-    if (erreur) setErrFeuille(erreur); else setRenomme(null);
+    if (erreur) { setErrFeuille(erreur.texte); setChampErr(erreur.champ); } else setRenomme(null);
   };
 
   const remove = async (item) => {

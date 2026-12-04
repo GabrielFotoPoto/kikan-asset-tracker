@@ -1,0 +1,108 @@
+/*
+ * Kikan - suivi des actifs et remise de materiel signee
+ * Copyright (C) 2026 Gabriel Chollet
+ * Developpe avec l'assistance d'une IA (Claude, Anthropic).
+ * Licence GPLv3 (voir LICENSE).
+ */
+
+// Erreurs 422 rendues lisibles et reliees au champ (lot P5-c, fiche P5-7 #166, RGAA 11.11) :
+// errorText transforme une liste d'erreurs Pydantic en phrases en francais nommant le champ,
+// sans jamais relire l'entree "input" (donnee saisie, mot de passe) ; champErreur renvoie le
+// premier champ identifiable pour le focus. Aucun objet n'est jamais retourne tel quel.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { champErreur, errorText } from "./api.js";
+
+const exJson = (detail) => new Error(JSON.stringify({ detail }));
+
+test("un detail chaine (message serveur en francais) est repris tel quel", () => {
+  assert.equal(errorText(exJson("Session expirée, reconnectez-vous.")), "Session expirée, reconnectez-vous.");
+  assert.equal(errorText(new Error("Erreur 500")), "Erreur 500");
+});
+
+test("un 422 value_error perd son préfixe anglais et nomme le champ", () => {
+  const ex = exJson([{
+    loc: ["body", "username"],
+    msg: "Value error, Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @",
+    type: "value_error",
+  }]);
+  const m = errorText(ex);
+  assert.match(m, /^Identifiant : /);
+  assert.match(m, /Identifiant invalide : 3 à 64 caractères/);
+  assert.doesNotMatch(m, /Value error/);
+  assert.doesNotMatch(m, /[{}]/);
+});
+
+test("les types Pydantic courants sont traduits avec leur contexte numérique", () => {
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "username"], msg: "Field required", type: "missing" }])),
+    "Identifiant : champ obligatoire.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "password"], msg: "String should have at least 12 characters", type: "string_too_short", ctx: { min_length: 12 } }])),
+    "Mot de passe : doit contenir au moins 12 caractères.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "nom_affiche"], msg: "String should have at most 120 characters", type: "string_too_long", ctx: { max_length: 120 } }])),
+    "Nom de la personne : doit contenir au plus 120 caractères.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "email"], msg: "String should match pattern", type: "string_pattern_mismatch", ctx: { pattern: "^[^@]+@[^@]+$" } }])),
+    "E-mail : n'est pas au format attendu.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "limit"], msg: "Input should be a valid integer", type: "int_parsing" }])),
+    "Doit être un nombre entier.",
+  );
+  assert.equal(
+    errorText(exJson([{ loc: ["body", "limit"], msg: "Input should be greater than or equal to 1", type: "greater_than_equal", ctx: { ge: 1 } }])),
+    "Doit être supérieur ou égal à 1.",
+  );
+});
+
+test("un ctx absent ou incomplet ne produit jamais « undefined » dans la phrase", () => {
+  // Sans ctx (ou ctx non numérique), la phrase reste lisible : jamais « au moins undefined caractères ».
+  for (const [type, attendu] of [
+    ["string_too_short", "Mot de passe : est trop court."],
+    ["string_too_long", "Mot de passe : est trop long."],
+    ["greater_than_equal", "Mot de passe : doit être supérieur ou égal à un nombre."],
+    ["greater_than", "Mot de passe : doit être supérieur à un nombre."],
+    ["less_than_equal", "Mot de passe : doit être inférieur ou égal à un nombre."],
+    ["less_than", "Mot de passe : doit être inférieur à un nombre."],
+  ]) {
+    const sansCtx = errorText(exJson([{ loc: ["body", "password"], msg: "x", type }]));
+    assert.equal(sansCtx, attendu);
+    assert.doesNotMatch(sansCtx, /undefined/);
+    const ctxInerte = errorText(exJson([{ loc: ["body", "password"], msg: "x", type, ctx: { min_length: "12" } }]));
+    assert.doesNotMatch(ctxInerte, /undefined/);
+  }
+});
+
+test("la valeur saisie (input) n'est jamais restituee, meme avec un faux mot de passe", () => {
+  const ex = exJson([{
+    loc: ["body", "password"],
+    msg: "Value error, Mot de passe trop faible",
+    type: "value_error",
+    input: "FAUX-MOT-DE-PASSE-123",
+  }]);
+  const m = errorText(ex);
+  assert.doesNotMatch(m, /FAUX-MOT-DE-PASSE-123/);
+  assert.match(m, /Mot de passe : Mot de passe trop faible/);
+});
+
+test("un detail ni chaine ni liste connue donne le message générique, jamais un objet", () => {
+  for (const detail of [{ code: "interne" }, 42, null, [{ loc: ["body"], msg: "?", type: "type_inconnu_xyz" }]]) {
+    const m = errorText(exJson(detail));
+    assert.equal(typeof m, "string");
+    assert.equal(m, "La saisie est refusée, vérifiez les champs.");
+  }
+});
+
+test("champErreur renvoie le premier champ identifiable de la liste", () => {
+  assert.equal(champErreur(exJson([{ loc: ["body", "username"], msg: "x", type: "value_error" }])), "username");
+  assert.equal(champErreur(exJson([{ loc: ["body"], msg: "x", type: "value_error" }, { loc: ["body", "email"], msg: "y", type: "missing" }])), "email");
+  assert.equal(champErreur(exJson("texte")), null);
+  assert.equal(champErreur(exJson([{ loc: ["body"], msg: "x", type: "value_error" }])), null);
+  assert.equal(champErreur(new Error("pas du JSON")), null);
+});

@@ -19,9 +19,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
-import { Empty, Loading } from "../components/State.jsx";
+import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -45,6 +45,8 @@ export default function MesTickets() {
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [form, setForm] = useState(FORMULAIRE_VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
 
   const load = useCallback(async () => {
@@ -102,6 +104,7 @@ export default function MesTickets() {
       navigate(`/mes-tickets/${cree.id}`);
     } catch (ex) {
       setErrFeuille(errorText(ex));
+      setChampErr(champErreur(ex));
     } finally {
       setEnvoi(false);
     }

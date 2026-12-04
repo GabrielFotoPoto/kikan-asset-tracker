@@ -19,10 +19,10 @@
 
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
-import { Empty, Loading } from "../components/State.jsx";
+import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Feuille from "../components/charte/Feuille.jsx";
@@ -45,6 +45,8 @@ export default function Departures() {
   const [depDate, setDepDate] = useState("");
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -72,14 +74,14 @@ export default function Departures() {
     e.preventDefault();
     if (envoi) return;
     setErrFeuille(null); setErr(null); setMsg(null);
-    if (!depId || !depDate) { setErrFeuille("Choisissez un salarié et une date de sortie."); return; }
+    if (!depId || !depDate) { setErrFeuille("Choisissez un salarié et une date de sortie."); setChampErr(null); return; }
     setEnvoi(true);
     try {
       const r = await api.post(`/lifecycle/depart/${depId}`, { date_sortie: depDate });
       setMsg(`Départ enregistré. Matériel à récupérer : ${r.materiel_a_recuperer.length}.`);
       fermer();
       await load();
-    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
   };
 
   const colonnes = [
