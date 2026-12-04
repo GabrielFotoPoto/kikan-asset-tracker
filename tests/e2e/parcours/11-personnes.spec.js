@@ -355,7 +355,7 @@ test("Utilisateurs : a 320 px, la liste passe en cartes sans defilement horizont
   await page.goto("/utilisateurs");
   await chercher(page, MATRICULE);
   await expect(page.getByLabel("Trier par")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Matricule" })).toBeHidden();  // en-tetes retires
+  await expect(page.locator("table thead").first()).toHaveCSS("position", "absolute");  // en-tetes masques visuellement (1 px), toujours dans l'arbre d'accessibilite (20-tableaux-empiles)
   const mesures = await page.evaluate(() => {
     const zone = document.querySelector(".k-defile");
     return { page: document.documentElement.scrollWidth > document.documentElement.clientWidth, liste: zone.scrollWidth > zone.clientWidth };
