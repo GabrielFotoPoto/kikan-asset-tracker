@@ -19,12 +19,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, downloadFile, errorText } from "../api.js";
+import { api, champErreur, downloadFile, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import SelectionMateriel from "../components/SelectionMateriel.jsx";
-import { Loading } from "../components/State.jsx";
+import { Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -58,6 +58,8 @@ export default function Assignments() {
   const [picked, setPicked] = useState([]);
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [envoi, setEnvoi] = useState(false);
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
@@ -122,7 +124,7 @@ export default function Assignments() {
     e.preventDefault();
     if (envoi) return;
     setErrFeuille(null); setErr(null); setMsg(null);
-    if (!userId || picked.length === 0) { setErrFeuille("Choisissez un salarié et au moins un matériel."); return; }
+    if (!userId || picked.length === 0) { setErrFeuille("Choisissez un salarié et au moins un matériel."); setChampErr(null); return; }
     setEnvoi(true);
     try {
       await api.post("/assignments", {
@@ -132,7 +134,7 @@ export default function Assignments() {
       fermer();
       await load();
       requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
-    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setEnvoi(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setEnvoi(false); }
   };
 
   const colonnes = [

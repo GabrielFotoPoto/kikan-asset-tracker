@@ -19,13 +19,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, errorText } from "../api.js";
+import { api, champErreur, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback, useNotify } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
-import { Empty, Loading } from "../components/State.jsx";
+import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -85,6 +85,8 @@ export default function Assets() {
   const [editing, setEditing] = useState(null);       // materiel en modification dans la feuille (null : ajout)
   const [form, setForm] = useState(VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const titreListe = useRef(null);
 
   const load = () => api.get("/assets").then(setItems).catch((e) => setErr(errorText(e)));
@@ -113,7 +115,7 @@ export default function Assets() {
     setErrFeuille(null); setErr(null); setMsg(null);
     const manque = messageMateriel({ ...form, id_externe: editing?.id_externe });
     if (manque) {
-      setErrFeuille(manque);
+      setErrFeuille(manque); setChampErr(null);
       // Premier champ manquant dans l'ordre du formulaire : le type, sinon l'id interne.
       document.getElementById(form.type.trim() ? "materiel-id-interne" : "materiel-type")?.focus();
       return;
@@ -128,7 +130,7 @@ export default function Assets() {
       setMsg(editing ? "Matériel modifié." : "Matériel ajouté.");
       fermerFeuille();
       load();
-    } catch (ex) { setErrFeuille(errorText(ex)); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); }
   };
 
   // ---- Suppression d'un materiel (inspecteur) ----

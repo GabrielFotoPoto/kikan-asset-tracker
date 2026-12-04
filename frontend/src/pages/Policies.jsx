@@ -18,12 +18,12 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, downloadFile, errorText, postForm } from "../api.js";
+import { api, champErreur, downloadFile, errorText, postForm } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import PolicyViewer from "../components/PolicyViewer.jsx";
-import { Loading } from "../components/State.jsx";
+import { Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -50,6 +50,8 @@ export default function Policies() {
   const [remplace, setRemplace] = useState(null);   // charte active de la portee, a confirmer avant remplacement
   const [feuilleOuverte, setFeuilleOuverte] = useState(false);
   const [errFeuille, setErrFeuille] = useState(null);
+  const [champErr, setChampErr] = useState(null);
+  useFocusErreur(errFeuille, champErr);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -82,7 +84,7 @@ export default function Policies() {
     e.preventDefault();
     if (busy) return;
     setErrFeuille(null); setErr(null); setMsg(null);
-    if (!file) { setErrFeuille("Choisissez un fichier (PDF, Word ou Markdown)."); return; }
+    if (!file) { setErrFeuille("Choisissez un fichier (PDF, Word ou Markdown)."); setChampErr(null); return; }
     const ancienne = activeDeLaPortee();
     if (ancienne && !remplace) { setRemplace(ancienne); return; }  // premier envoi : annoncer le remplacement
     setBusy(true);
@@ -96,7 +98,7 @@ export default function Policies() {
       setFeuilleOuverte(false);
       setPreview(p.id);
       await load();
-    } catch (ex) { setErrFeuille(errorText(ex)); } finally { setBusy(false); }
+    } catch (ex) { setErrFeuille(errorText(ex)); setChampErr(champErreur(ex)); } finally { setBusy(false); }
   };
 
   const archiver = async (p) => {
