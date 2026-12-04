@@ -29,10 +29,14 @@ l'attribut signature-time-stamp de PAdES-B-T) ; l'autorite voit aussi l'adresse 
   dans le TSTInfo SIGNE, decode strictement (aucun octet en trop, aucun champ inconnu : le re-encodage DER doit etre identique a
   l'encodage recu) : version, algorithme ET valeur de l'empreinte, nonce, numero de serie, heure presente (texte GeneralizedTime en
   UTC avec Z, sans decalage, RFC 3161 2.4.2) et a moins d'un jour de celle du serveur ; un seul signataire, dont le certificat est
-  DESIGNE par le jeton (UN SEUL attribut signing-certificate v1 ou v2, RFC 5035 5 ; absence ou pluralite = rejet) avec une empreinte et un emetteur/serie qui
+  DESIGNE par le jeton (UN SEUL attribut signing-certificate v1 ou v2 : prudence propre a Kikan, le RFC 5035 admet leur coexistence ; absence ou pluralite = rejet) avec une empreinte et un emetteur/serie qui
   correspondent ; signature du jeton par le certificat qu'il embarque ; usage etendu « horodatage » (critique). Verifie SEULEMENT
   si KIKAN_TSA_CA_BUNDLE est renseigne : chaine de ce certificat vers ces ancres de confiance. NON verifie : revocation (CRL,
-  OCSP), politique de l'autorite, ecart fin entre l'heure du jeton et celle du serveur. Sans ancres, un jeton bien forme mais emis
+  OCSP), politique de l'autorite, ecart fin entre l'heure du jeton et celle du serveur. LIMITES CONNUES du controle structurel,
+  acceptees (decision du 2026-12-04, aucun changement de comportement) : (1) le re-encodage DER du TSTInfo ne detecte pas du BER
+  imbrique dans les champs de type ANY, dont asn1crypto conserve le contenu tel quel ; (2) la precision accuracy (secondes, millis,
+  micros) n'est pas controlee, millis et micros ne sont pas verifies dans 1..999 ; (3) le champ facultatif tsa n'est pas compare au
+  nom du certificat signataire. Sans ancres, un jeton bien forme mais emis
   par n'importe quel certificat « horodatage » est accepte : la confiance dans l'autorite reste a la charge du lecteur du PDF. La
   validation, la lecture des ancres et l'attente de leur verrou sont sous l'echeance du scellement ou de l'essai ; une partie du
   calcul, sans reseau, n'est pas interruptible : l'echeance est donc aussi controlee a la fin (jeton valide trop tard = rejet). Les
@@ -318,7 +322,7 @@ def _verifier_identifiant_certificat(signer_info, certificat: asn1_x509.Certific
     Sans lui, rien ne lie la signature au certificat embarque. pyHanko accepte son absence : Kikan l'exige.
     """
     trouves = [a for a in (signer_info["signed_attrs"] or []) if a["type"].native in ("signing_certificate", "signing_certificate_v2")]
-    if len(trouves) != 1:       # RFC 5035, 5 : un seul attribut, v1 OU v2 (pyHanko prefere la v2 et ignore la v1 qui l'accompagne)
+    if len(trouves) != 1:       # un seul attribut, v1 OU v2 : choix de prudence de Kikan (le RFC 5035 admet leur coexistence ; pyHanko prefere la v2 et ignore la v1)
         raise EchecHorodatage(MOTIF_JETON_INVALIDE)
     attribut = trouves[0]
     if len(attribut["values"]) != 1 or not len(attribut["values"][0]["certs"]):
