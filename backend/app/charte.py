@@ -42,7 +42,14 @@ from .polices_pdf import feuille_de_styles
 MAX_BYTES = int(os.environ.get("KIKAN_MAX_CHARTE_MB", "10")) * 1024 * 1024
 MAX_PAGES = 60
 MAX_MARKDOWN_CHARS = 200_000
+MAX_CHARS_PAGE = 20_000
+MAX_CHARS_TOTAL = 400_000
+MIN_TEXTE_UTILE = 20
+SEUIL_ILLISIBLE = 0.10
 FORMAT_HELP = "déposez un PDF, un document Word (.docx) ou un fichier Markdown (.md)."
+AVERTISSEMENT_SANS_TEXTE = ("Ce PDF ne contient pas de texte sélectionnable : une personne qui utilise un lecteur "
+                            "d'écran ne pourra pas le lire. Déposez de préférence un export PDF depuis Word, "
+                            "ou un fichier Markdown.")
 
 
 class CharteError(ValueError):
@@ -134,6 +141,88 @@ def render_page_png(pdf: bytes, index: int, max_side: int = 1100) -> bytes:
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+# --- Texte extrait (aide a la lecture, lot P5-1) ---
+
+# Controles bidirectionnels explicites : retires du texte servi (la zone d'usage prive n'est pas nettoyee :
+# elle signale un encodage de police casse, statut "illisible").
+_CTRL_INTERDITS = frozenset(range(0x202A, 0x202F)) | frozenset(range(0x2066, 0x206A))
+
+
+def _assainir(texte: str) -> str:
+    """Retire les caracteres de controle (sauf \\n et \\t) et les controles bidi ; normalise les fins de ligne."""
+    t = texte.replace("\r\n", "\n").replace("\r", "\n")
+    t = "".join(c for c in t if c in ("\n", "\t") or (c >= " " and ord(c) not in _CTRL_INTERDITS))
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
+def _resultat_depuis_pages(textes: list[str]) -> dict:
+    """Statut et pages assainies a partir des textes bruts par page (fonction pure, testable)."""
+    tronque = len(textes) > MAX_PAGES
+    if tronque:
+        textes = textes[:MAX_PAGES]
+    pages = []
+    pages_sans_texte = []
+    total = 0
+    for i, brut in enumerate(textes, 1):
+        t = _assainir(brut)
+        if len(t) > MAX_CHARS_PAGE:
+            t = t[:MAX_CHARS_PAGE]
+            tronque = True
+        if total + len(t) > MAX_CHARS_TOTAL:
+            t = t[: max(0, MAX_CHARS_TOTAL - total)]
+            tronque = True
+        total += len(t)
+        if not t:
+            pages_sans_texte.append(i)
+        pages.append({"page": i, "texte": t})
+    brut_total = "".join(p["texte"] for p in pages)
+    suspects = sum(1 for c in brut_total if c == "�" or 0xE000 <= ord(c) <= 0xF8FF)
+    if len(brut_total.strip()) < MIN_TEXTE_UTILE:
+        statut = "absent"
+    elif brut_total and suspects / len(brut_total) > SEUIL_ILLISIBLE:
+        statut = "illisible"
+    elif pages_sans_texte:
+        statut = "partiel"
+    else:
+        statut = "complet"
+    return {
+        "statut": statut, "nb_pages": len(pages), "pages_sans_texte": pages_sans_texte,
+        "tronque": tronque, "pages": pages,
+    }
+
+
+def extraire_texte(pdf: bytes) -> dict:
+    """Texte du PDF normalise de la charte, page par page (meme moteur pypdfium2 que le rendu des images).
+
+    Le texte est derive a la lecture : rien n'est stocke, le PDF d'entree n'est pas modifie.
+    """
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        n = len(doc)
+        textes = []
+        for i in range(min(n, MAX_PAGES)):
+            page = doc[i]
+            try:
+                w, h = page.get_size()
+                tp = page.get_textpage()
+                try:
+                    textes.append(tp.get_text_bounded(0, 0, w, h))
+                finally:
+                    tp.close()
+            finally:
+                page.close()
+    finally:
+        doc.close()
+    return _resultat_depuis_pages(textes)
+
+
+def avertissement_sans_texte(resultat: dict) -> str | None:
+    """Message de prevention au depot si le PDF n'a pas de texte lisible (ne bloque jamais le depot)."""
+    if resultat.get("statut") in ("absent", "illisible"):
+        return AVERTISSEMENT_SANS_TEXTE
+    return None
 
 
 # --- Markdown ---

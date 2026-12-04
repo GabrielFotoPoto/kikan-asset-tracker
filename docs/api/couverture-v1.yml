@@ -444,6 +444,10 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Page de charte rendue en image pour la tablette pendant la signature du salarié."
+  "GET /policies/{policy_id}/texte":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Texte de la charte extrait du PDF normalisé pour la lecture assistée pendant la signature (lot P5-1, #166) ; un équivalent /v1/chartes/{id}/texte serait un autre lot."
 
   # ---- Authentification, comptes et SSO (auth.py, sso.py) ----
   "POST /auth/login":

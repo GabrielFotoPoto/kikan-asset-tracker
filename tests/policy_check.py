@@ -328,6 +328,43 @@ show("lecture : apercu autorise", call("GET", f"/policies/{g2['id']}/page/1", to
 s, pdf2, _ = call("GET", f"/policies/{g2['id']}/fichier", token=ADM)
 show("PDF normalise : empreinte enregistree correcte", hashlib.sha256(pdf2).hexdigest() == g2["sha256"] and len(PdfReader(io.BytesIO(pdf2)).pages) == 3)
 
+print("== Texte extrait de la charte (lot P5-1) ==")
+show("texte sans jeton -> 401", call("GET", f"/policies/{g2['id']}/texte")[0] == 401)
+show("texte d'une charte inexistante -> 404", call("GET", "/policies/999999/texte", token=ADM)[0] == 404)
+s, t1b, h1 = call("GET", f"/policies/{g2['id']}/texte", token=ADM)
+t1 = json.loads(t1b)
+show("texte : 200, empreinte = celle de la charte, statut complet, pages presentes",
+     s == 200 and t1["sha256"] == g2["sha256"] and t1["policy_id"] == g2["id"] and t1["statut"] == "complet"
+     and len(t1["pages"]) == 3 and "Charte globale v2" in t1["pages"][0]["texte"], f"HTTP {s}")
+show("texte : en-tete Cache-Control private, no-store", h1.get("Cache-Control") == "private, no-store", h1.get("Cache-Control"))
+show("lecture du texte autorisee au role lecture", call("GET", f"/policies/{g2['id']}/texte", token=LECT)[0] == 200)
+_, pdf_avant, _ = call("GET", f"/policies/{g2['id']}/fichier", token=ADM)
+call("GET", f"/policies/{g2['id']}/texte", token=ADM)
+s, pdf_apres, _ = call("GET", f"/policies/{g2['id']}/fichier", token=ADM)
+show("la lecture du texte ne modifie pas le PDF stocke (empreinte identique)",
+     hashlib.sha256(pdf_avant).hexdigest() == hashlib.sha256(pdf_apres).hexdigest() == g2["sha256"])
+s, p_inj = upload("inj.pdf", make_pdf(1, "<img src=x onerror=alert(1)><script>alert(2)</script>"),
+                  titre="ZZPOL Injection texte", entite_id=aut["id"])
+s, tinj, _ = call("GET", f"/policies/{p_inj['id']}/texte", token=ADM)
+show("texte hostile du PDF servi comme texte brut dans le JSON (echappement au rendu, cote client)",
+     s == 200 and "<script>alert(2)</script>" in tinj.decode() and "onerror=alert(1)" in tinj.decode(), f"HTTP {s}")
+buf = io.BytesIO(); c = canvas.Canvas(buf); c.rect(100, 700, 50, 50); c.showPage(); c.save()
+s, p_sans = upload("sanstexte.pdf", buf.getvalue(), titre="ZZPOL Sans texte", entite_id=aut["id"])
+show("depot d'un PDF sans couche texte : accepte, avec avertissement (sans bloquer)",
+     s == 201 and isinstance(p_sans.get("avertissement_texte"), str) and "lecteur d" in p_sans["avertissement_texte"],
+     f"HTTP {s} {p_sans if s != 201 else ''}")
+s, tsb, _ = call("GET", f"/policies/{p_sans['id']}/texte", token=ADM)
+ts = json.loads(tsb)
+show("texte d'un PDF sans couche texte : statut absent", s == 200 and ts["statut"] == "absent", f"HTTP {s} {ts if s == 200 else ''}")
+s, p_norm = upload("normal.pdf", make_pdf(2, "Charte ZZPOL normale"), titre="ZZPOL Normale", entite_id=aut["id"])
+show("depot d'un PDF avec texte : sans avertissement", s == 201 and "avertissement_texte" not in p_norm, f"HTTP {s}")
+path_sans = f"/archive/chartes/{p_sans['id']}/charte.pdf"
+orig_sans = open(path_sans, "rb").read()
+open(path_sans, "wb").write(orig_sans + b"\n%altere")
+s, _, _ = call("GET", f"/policies/{p_sans['id']}/texte", token=ADM)
+show("texte d'une charte alteree -> refuse (500), comme page_image", s == 500, f"HTTP {s}")
+open(path_sans, "wb").write(orig_sans)
+
 print("== Rattachement automatique a la remise ==")
 def new_user_asset(entite_id, tag):
     s, u = j("POST", "/users", {"prenom": "Pol", "nom": tag, "matricule": "ZZPOL-" + tag, "statut": "actif", "entite_id": entite_id})

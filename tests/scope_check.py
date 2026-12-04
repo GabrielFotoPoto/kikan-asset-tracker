@@ -285,9 +285,16 @@ for key, eid in [("G", None), ("A", EA), ("B", EB)]:
 s, rows = j("GET", "/policies", token=RA)
 got = ids_of(rows)
 show("chartes RH A : globale et A, pas B", pol["G"]["id"] in got and pol["A"]["id"] in got and pol["B"]["id"] not in got)
-for suffix in ("/fichier", "/source", "/page/1"):
+for suffix in ("/fichier", "/source", "/page/1", "/texte"):
     s, r = j("GET", "/policies/%d%s" % (pol["B"]["id"], suffix), token=RA)
     show("charte d'une autre filiale %s -> 404" % suffix, s == 404, s)
+s1, b1 = call("GET", "/policies/%d/texte" % pol["B"]["id"], token=RA)
+s2, b2 = call("GET", "/policies/999999/texte", token=RA)
+show("texte : hors perimetre et inexistante -> meme corps de 404", s1 == s2 == 404 and b1 == b2, (s1, s2))
+s, r = j("GET", "/policies/%d/texte" % pol["G"]["id"], token=RA)
+show("texte de la charte globale lisible", s == 200 and r.get("sha256") == pol["G"]["sha256"], s)
+s, r = j("GET", "/policies/%d/texte" % pol["A"]["id"], token=RA)
+show("texte de la charte de l'entite lisible", s == 200 and r.get("policy_id") == pol["A"]["id"], s)
 s, r = j("GET", "/policies/%d/fichier" % pol["G"]["id"], token=RA)
 show("charte globale lisible", s == 200)
 s, r = j("GET", "/policies/applicable?entite_id=%d" % EB, token=RA)

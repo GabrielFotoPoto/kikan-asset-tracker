@@ -19,6 +19,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import JSONResponse
 from sqlmodel import Session, select
 
 from .. import charte
@@ -134,7 +135,14 @@ def upload_policy(
             raise HTTPException(503, f"Dépôt de la charte impossible : {exc}") from exc
         raise   # autre erreur (SQL...) : gestionnaires globaux (409 sur doublon, sinon 500 sans le texte de l'exception)
     session.refresh(p)
-    return view(session, p)
+    v = view(session, p)
+    try:
+        avert = charte.avertissement_sans_texte(charte.extraire_texte(pdf))
+    except Exception:  # noqa: BLE001  (le depot est deja valide par check_renders : l'avertissement est facultatif)
+        avert = None
+    if avert:
+        v["avertissement_texte"] = avert
+    return v
 
 
 @router.get("/{policy_id}/page/{page}")
@@ -143,6 +151,23 @@ def page_image(policy_id: int, page: int, session: Session = Depends(get_session
     if page < 1 or page > (p.nb_pages or 0):
         raise HTTPException(404, "Page introuvable")
     return Response(charte.render_page_png(read_pdf(p), page - 1), media_type="image/png")
+
+
+@router.get("/{policy_id}/texte")
+def policy_texte(policy_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Texte extrait du PDF normalise de la charte (aide a la lecture, RGAA 1.1/1.8), derive a la lecture :
+    rien n'est stocke ni modifie, l'empreinte du PDF est controlee comme pour les images."""
+    p = _get(session, policy_id, scope)
+    try:
+        resultat = charte.extraire_texte(read_pdf(p))
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001  (pdfium leve plusieurs types d'erreurs : 500 neutre, sans detail)
+        raise HTTPException(500, "Extraction du texte impossible")
+    return JSONResponse(
+        {"policy_id": p.id, "sha256": p.sha256, **resultat},
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/{policy_id}/fichier")
