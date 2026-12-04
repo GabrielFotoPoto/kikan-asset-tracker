@@ -23517,6 +23517,16 @@
             },
             "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou jeton outil, role autre qu'informatique, ou portee limitee"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Simulation : aucune autorite de temps configuree (rien a tester)"
+          },
           "422": {
             "content": {
               "application/json": {

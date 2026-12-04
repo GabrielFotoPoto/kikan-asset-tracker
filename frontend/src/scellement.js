@@ -65,7 +65,7 @@ export function ligneHorodatage(horodatage) {
     case "non_verifie":
       return { texte: "configuré, pas encore utilisé", alerte: false };
     case "ok":
-      return { texte: `actif${date}${sans}`, alerte: false };
+      return { texte: `actif${date}${sans} - sans ancres de confiance (KIKAN_TSA_CA_BUNDLE) la chaîne n'est pas vérifiée`, alerte: false };
     case "repli":
       return { etiquette: "repli", texte: `PDF scellés sans horodatage : ${horodatage.motif || "motif non précisé"}${date}${sans}`, alerte: true };
     case "invalide":

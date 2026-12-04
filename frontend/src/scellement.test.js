@@ -21,6 +21,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ligneChaine, ligneHorloge, ligneHorodatage } from "./scellement.js";
 
+const LIMITE_ANCRES = " - sans ancres de confiance (KIKAN_TSA_CA_BUNDLE) la chaîne n'est pas vérifiée";
+
 describe("ligneChaine", () => {
   it("absente : texte simple, sans alerte", () => {
     assert.deepEqual(ligneChaine({ etat: "absente", certificats: 0, emetteurs: [], message: null }), { texte: "absente", alerte: false });
@@ -113,7 +115,12 @@ describe("ligneHorodatage", () => {
   it("ok : date de la derniere tentative, sans alerte", () => {
     const l = ligneHorodatage({ ...base, statut: "ok", derniere_tentative: "2026-12-04T10:05:00+00:00" });
     assert.equal(l.alerte, false);
-    assert.equal(l.texte, "actif (dernière tentative le 2026-12-04 10:05 UTC)");
+    assert.equal(l.texte, "actif (dernière tentative le 2026-12-04 10:05 UTC)" + LIMITE_ANCRES);
+  });
+
+  it("ok : rappelle que sans ancres de confiance la chaine du certificat n'est pas verifiee", () => {
+    const l = ligneHorodatage({ ...base, statut: "ok" });
+    assert.match(l.texte, /sans ancres de confiance \(KIKAN_TSA_CA_BUNDLE\) la chaîne n'est pas vérifiée/);
   });
 
   it("repli : alerte, motif et nombre de PDF sans horodatage (singulier et pluriel)", () => {

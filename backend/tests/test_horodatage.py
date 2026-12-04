@@ -534,6 +534,131 @@ def test_budget_total_borne_la_requete_de_dimensionnement_et_la_requete_reelle(a
     assert not horodatage_attache(pdf) and horodatage.etat(a.url)["motif"] == horodatage.MOTIF_DELAI
 
 
+# --- TSTInfo signe : decodage strict, champs verifies dans le jeton, identifiant du certificat (RFC 3161, 2.4.2 ; RFC 5035) ---
+
+class FabriqueAlteree(DummyTimeStamper):
+    """Autorite fictive qui fabrique des jetons correctement signes mais dont le TSTInfo ou l'identifiant de certificat est defectueux."""
+
+    def __init__(self, base, *, octets_en_trop=False, version=1, ecart_sec=0, numero=None, identifiant="v1", autre_cert=None):
+        dt = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=ecart_sec)
+        super().__init__(base.tsa_cert, base.tsa_key, fixed_dt=dt)
+        self.octets_en_trop, self.version, self.numero = octets_en_trop, version, numero
+        self.identifiant, self.autre_cert = identifiant, autre_cert
+
+    def _build_tst_info(self, message_imprint, dt, req):
+        info = super()._build_tst_info(message_imprint, dt, req)
+        champs = {nom: info[nom] for nom in ("policy", "message_imprint", "serial_number", "gen_time", "tsa", "nonce")}
+        champs["version"] = self.version
+        if self.numero is not None:
+            champs["serial_number"] = self.numero
+        info = tsp.TSTInfo(champs)
+        if not self.octets_en_trop:
+            return info
+
+        class AvecOctetsEnTrop:
+            def dump(self_interne):
+                return info.dump() + b"\x00\x00"
+        return AvecOctetsEnTrop()
+
+    def _sign_tst_info(self, tst_info_data, md_algorithm, dt):
+        from asn1crypto import cms, core
+        from pyhanko.sign import general
+        from pyhanko.sign.general import simple_cms_attribute
+        signe = self.autre_cert or self.tsa_cert
+        attributs = [simple_cms_attribute("content_type", "tst_info"),
+                     simple_cms_attribute("signing_time", cms.Time({"utc_time": core.UTCTime(dt)}))]
+        if self.identifiant == "v1":
+            attributs.append(simple_cms_attribute("signing_certificate", general.as_signing_certificate(signe)))
+        elif self.identifiant == "v2":
+            attributs.append(simple_cms_attribute("signing_certificate_v2", general.as_signing_certificate_v2(signe)))
+        attributs.append(simple_cms_attribute("message_digest", hashlib.sha256(tst_info_data).digest()))
+        attrs = cms.CMSAttributes(attributs)
+        cle = serialization.load_der_private_key(self.tsa_key.dump(), password=None)
+        from cryptography.hazmat.primitives.asymmetric import padding
+        return cle.sign(attrs.dump(), padding.PKCS1v15(), hashes.SHA256()), attrs
+
+
+@pytest.fixture
+def fabrique_alteree(jeton_factory):
+    return lambda **options: FabriqueAlteree(jeton_factory, **options)
+
+
+def _autre_certificat_asn1():
+    cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nom = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Autre certificat ZZ")])
+    debut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+    cert = (x509.CertificateBuilder().subject_name(nom).issuer_name(nom).public_key(cle.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(debut).not_valid_after(debut + datetime.timedelta(days=30))
+            .sign(cle, hashes.SHA256()))
+    return asn1_x509.Certificate.load(cert.public_bytes(serialization.Encoding.DER))
+
+
+@pytest.mark.parametrize("options", [
+    {"octets_en_trop": True},
+    {"version": 2},
+    {"ecart_sec": 3 * 86400},
+    {"ecart_sec": -3 * 86400},
+    {"numero": -5},
+    {"identifiant": None},
+    {"identifiant": "v1", "autre_cert": "autre"},
+    {"identifiant": "v2", "autre_cert": "autre"},
+], ids=["octets_en_trop", "version_2", "date_future", "date_passee", "numero_negatif", "sans_identifiant_certificat",
+        "identifiant_v1_autre_certificat", "identifiant_v2_autre_certificat"])
+def test_jeton_au_tstinfo_ou_a_l_identifiant_defectueux_rejete_et_repli(autorite, fabrique_alteree, monkeypatch, options):
+    if options.get("autre_cert") == "autre":
+        options = {**options, "autre_cert": _autre_certificat_asn1()}
+    a = autorite(fabrique=fabrique_alteree(**options))
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    pdf = signing.seal_pdf(pdf_minimal(), reason="Test ZZ")
+    assert pdf.startswith(b"%PDF") and not horodatage_attache(pdf)
+    etat = horodatage.etat(a.url)
+    assert etat["statut"] == "repli" and etat["motif"] == horodatage.MOTIF_JETON_INVALIDE
+
+
+def test_jeton_a_identifiant_de_certificat_v2_valide_accepte(autorite, fabrique_alteree, monkeypatch):
+    a = autorite(fabrique=fabrique_alteree(identifiant="v2"))
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+
+
+def test_nonce_du_tstinfo_signe_different_de_celui_envoye_rejete(jeton_factory):
+    empreinte = hashlib.sha256(b"ZZ").digest()
+    nonce, requete = jeton_factory.request_cms(empreinte, "sha256")
+    jeton = asyncio.run(jeton_factory.async_request_tsa_response(requete))["time_stamp_token"]
+    asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", nonce))        # le bon nonce passe
+    with pytest.raises(horodatage.EchecHorodatage):
+        asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", nonce + 1))
+    with pytest.raises(horodatage.EchecHorodatage):
+        asyncio.run(horodatage._verifier_jeton(jeton, empreinte, "sha256", None))        # un jeton sans nonce attendu n'est pas accepte
+
+
+def test_validation_hors_budget_refusee_sans_travail(jeton_factory):
+    empreinte = hashlib.sha256(b"ZZ").digest()
+    nonce, requete = jeton_factory.request_cms(empreinte, "sha256")
+    jeton = asyncio.run(jeton_factory.async_request_tsa_response(requete))["time_stamp_token"]
+
+    async def apres_echeance():
+        horodatage._echeance.set(time.monotonic() - 1)
+        await horodatage._verifier_jeton(jeton, empreinte, "sha256", nonce)
+    with pytest.raises(horodatage.EchecHorodatage) as erreur:
+        asyncio.run(apres_echeance())
+    assert erreur.value.motif == horodatage.MOTIF_DELAI
+
+
+def test_ancres_lues_une_fois_puis_rechargees_si_le_fichier_change(jeton_factory, monkeypatch, tmp_path):
+    lectures = []
+    reelle = horodatage._charger_ancres
+    monkeypatch.setattr(horodatage, "_charger_ancres", lambda chemin: lectures.append(chemin) or reelle(chemin))
+    fichier = tmp_path / "ancres.pem"
+    fichier.write_bytes(jeton_factory.pem)
+    monkeypatch.setenv("KIKAN_TSA_CA_BUNDLE", str(fichier))
+    for _ in range(3):
+        assert horodatage._ancres_de_confiance()
+    assert len(lectures) == 1                                       # une seule lecture, pas une par jeton
+    fichier.write_bytes(jeton_factory.pem + _pem_autre_autorite())
+    assert len(horodatage._ancres_de_confiance()) == 2 and len(lectures) == 2   # fichier modifie : rechargement
+
+
 # --- concurrence : pause, un seul essai a la fois, succes tardif ---
 
 def test_un_seul_scellement_tente_l_autorite_quand_son_etat_est_inconnu(autorite):
@@ -578,6 +703,19 @@ def test_essai_et_pause_scellements_independants(autorite, monkeypatch):
     assert horodatage.demarrer_tentative(a.url) is not None
 
 
+def test_essai_commence_avant_un_echec_concurrent_ne_leve_pas_la_pause(autorite):
+    a = autorite(delai=1.0)
+    resultat = []
+    fil = threading.Thread(target=lambda: resultat.append(horodatage.essayer(a.url)["statut"]))
+    fil.start()
+    time.sleep(0.3)                                                # l'essai est parti, la reponse n'est pas revenue
+    scellement = horodatage.demarrer_tentative(a.url)
+    horodatage.terminer_tentative(scellement, False)               # un echec concurrent pose la pause
+    fil.join(timeout=10)
+    assert resultat == ["repli"]                                   # l'essai a reussi mais n'efface pas ce qui est arrive depuis son depart
+    assert horodatage.demarrer_tentative(a.url) is None
+
+
 def test_deux_essais_simultanes_un_seul_part(autorite):
     a = autorite(delai=1.0)
     resultat = []
@@ -609,3 +747,41 @@ def test_route_essai_ecran_429_si_trop_rapproche_et_audit(autorite, monkeypatch)
     assert erreur.value.status_code == 429 and "127.0.0.1" not in str(erreur.value.detail)
     assert traces == [("horodatage_essai", 200, None)]          # le refus n'envoie rien et n'ecrit pas d'essai
     assert len(a.recus) == 1
+
+
+# --- repli du scellement : une exception pendant le scellement avec autorite ne produit ni deux PDF ni etat incoherent ---
+
+def test_exception_pendant_le_scellement_avec_autorite_un_seul_pdf_une_seule_signature(autorite, monkeypatch):
+    from pyhanko.pdf_utils.reader import PdfFileReader
+    from pyhanko.sign import signers
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    reelle, appels = signers.sign_pdf, []
+
+    def sign_pdf_qui_echoue_avec_autorite(*args, **kwargs):
+        appels.append(kwargs.get("timestamper") is not None)
+        if kwargs.get("timestamper") is not None:
+            raise RuntimeError("panne ZZ pendant le scellement")
+        return reelle(*args, **kwargs)
+    monkeypatch.setattr(signers, "sign_pdf", sign_pdf_qui_echoue_avec_autorite)
+    pdf = signing.seal_pdf(pdf_minimal(), reason="Test ZZ")
+    assert appels == [True, False]                                 # une tentative avec autorite, un seul repli sans
+    assert len(PdfFileReader(io.BytesIO(pdf)).embedded_signatures) == 1 and not horodatage_attache(pdf)
+    etat = horodatage.etat(a.url)
+    assert etat["statut"] == "repli" and etat["scelles_sans_horodatage"] == 1
+    assert horodatage._en_cours == 0                               # la place de la tentative est rendue
+    assert horodatage.demarrer_tentative(a.url) is None            # la pause est posee
+
+
+def test_si_le_scellement_seul_echoue_aussi_l_erreur_remonte_et_l_etat_reste_sain(autorite, monkeypatch):
+    from pyhanko.sign import signers
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+
+    def toujours(*args, **kwargs):
+        raise RuntimeError("panne ZZ")
+    monkeypatch.setattr(signers, "sign_pdf", toujours)
+    with pytest.raises(RuntimeError):
+        signing.seal_pdf(pdf_minimal(), reason="Test ZZ")
+    assert horodatage._en_cours == 0 and horodatage.etat(a.url)["statut"] == "non_verifie"
+    assert horodatage.etat(a.url)["scelles_sans_horodatage"] == 0
