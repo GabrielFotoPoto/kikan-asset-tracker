@@ -17,6 +17,7 @@
 
 """Authentification (JWT), politique de mots de passe, limitation des tentatives."""
 import datetime
+import enum
 import hashlib
 import hmac
 import ipaddress
@@ -311,6 +312,11 @@ def _ttl_minutes() -> int:
     return TOKEN_TTL_MIN
 
 
+def duree_session_s() -> int:
+    """Duree reglee d'un jeton de session, en secondes."""
+    return _ttl_minutes() * 60
+
+
 def audit_actor(account: "Account") -> str:
     """Libelle d'audit d'un compte : pseudonyme 'dem-<id>' pour un demandeur (RGPD), username sinon."""
     if account.role == Role.demandeur:
@@ -330,8 +336,12 @@ def acteur_saisi(account: "Account | None", saisi: str) -> str:
     return f"inconnu:{digest[:10]}"
 
 
-def create_access_token(username: str, role: str, epoch: int = 0, act: str | None = None) -> str:
+def create_access_token(username: str, role: str, epoch: int = 0, act: str | None = None, *, origine: int | None = None) -> str:
+    """Jeton de session. `origine` (secondes) n'est passe que par la prolongation : elle reporte l'authentification d'origine,
+    dont le plafond de 12 h court. Toute connexion l'omet, donc le compteur repart de zero (jeton_session.py)."""
     now = datetime.datetime.now(datetime.timezone.utc)
+    debut = int(now.timestamp())
+    origine = debut if origine is None else origine
     payload = {
         "sub": username,
         "act": act or username,  # libelle d'audit (dem-<id> pour un demandeur)
@@ -339,7 +349,8 @@ def create_access_token(username: str, role: str, epoch: int = 0, act: str | Non
         "te": epoch,  # version de session du compte : change a chaque revocation
         "jti": secrets.token_urlsafe(16),  # identifiant du jeton : permet de le revoquer a la deconnexion
         "iat": now,
-        "exp": now + datetime.timedelta(minutes=_ttl_minutes()),
+        "oiat": origine,  # authentification d'origine : plafond de 12 h au total, reporte par chaque prolongation
+        "exp": jeton_session.echeance(origine, debut, duree_session_s()),
     }
     return jwt.encode(payload, SECRET, algorithm=ALGO)
 
@@ -385,6 +396,8 @@ ALLOWED_FOR_DEMANDEUR = {
     "/auth/me",
     "/auth/change-password",
     "/auth/logout",
+    "/auth/session",
+    "/auth/session/prolonger",
     "/apropos",
     "/branding",
     "/mon-espace/materiel",
@@ -466,15 +479,26 @@ def purger_jetons_revoques(
     return supprimes
 
 
-def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURGE_REVOKED_LOT) -> None:
-    """Ferme un jeton de session (deconnexion) : il est refuse jusqu'a son expiration, puis la ligne est purgee.
+class ResultatRevocation(enum.Enum):
+    """Ce que revoquer_jeton a reellement fait : seul REVOQUE prouve que CET appel a ferme le jeton."""
+    REVOQUE = "revoque"
+    DEJA_REVOQUE = "deja_revoque"
+    EXPIRE = "expire"
+    INVALIDE = "invalide"   # absent, mal signe ou sans jti/exp
+
+
+def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURGE_REVOKED_LOT) -> ResultatRevocation:
+    """Ferme un jeton de session (deconnexion, prolongation) : il est refuse jusqu'a son expiration, puis la ligne est purgee.
 
     Sans effet, et sans erreur ni acces a la base, si le jeton est absent, invalide, deja expire ou emis avant
     l'introduction du jti (il expire alors de lui-meme, 12 h au plus) : la route est publique, un appelant anonyme ne
     declenche donc ni purge ni ecriture. Pour un jeton signe, un lot borne de lignes expirees est supprime au passage en
     une seule requete SQL (FOR UPDATE SKIP LOCKED) et l'insertion du jti est idempotente (ON CONFLICT DO NOTHING).
-    Unique appelant : POST /auth/logout, sans verrou tenu en amont (les autres revocations passent par le crochet
-    before_flush de confirmations.py ; la purge periodique passe par purger_jetons_revoques via reminders.tick).
+    Le resultat distingue les cas : la deconnexion l'ignore (204 dans tous les cas), la prolongation n'emet un successeur que
+    pour REVOQUE.
+    Appelants : POST /auth/logout (sans verrou tenu en amont) et POST /auth/session/prolonger (verrou du compte, rang 4) ;
+    les autres revocations passent par le crochet before_flush de confirmations.py ; la purge periodique passe par
+    purger_jetons_revoques via reminders.tick.
     """
     from . import confirmations
 
@@ -482,10 +506,12 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
     try:
         payload = decoder_jeton(token or "")
         jti, exp = payload.get("jti"), payload.get("exp")
+    except jwt.ExpiredSignatureError:
+        return ResultatRevocation.EXPIRE
     except jwt.PyJWTError:
-        return
+        return ResultatRevocation.INVALIDE
     if not (jti and exp):
-        return
+        return ResultatRevocation.INVALIDE
     # Ferme d'abord d'eventuelles delegations liees au jti (verrous rangs 4 puis 6) pour que revoked_tokens reste feuille.
     confirmations.fermer_delegations_pour_jti(session, str(jti))
     # Purge bornee en une requete SQL : SKIP LOCKED evite de bloquer sur des lignes deja en cours de purge ailleurs.
@@ -493,12 +519,13 @@ def revoquer_jeton(session: Session, token: str | None, *, lot_purge: int = PURG
     # Le jeton reste accepte jusqu'a exp + la tolerance d'horloge : la ligne doit vivre au moins aussi longtemps.
     fin = int(exp) + jeton_session.TOLERANCE_HORLOGE_S
     expire_le = datetime.datetime.fromtimestamp(fin, datetime.timezone.utc).replace(tzinfo=None)
-    session.exec(
+    insertion = session.exec(
         _insert_revoked_token(session)
         .values(jti=str(jti), expire_le=expire_le)
         .on_conflict_do_nothing(index_elements=["jti"])
     )
     session.commit()
+    return ResultatRevocation.REVOQUE if insertion.rowcount == 1 else ResultatRevocation.DEJA_REVOQUE
 
 
 def token_de_la_requete(request: Request, cred: HTTPAuthorizationCredentials | None) -> str | None:

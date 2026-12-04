@@ -17,7 +17,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { CSS_ESPACEMENTS_1412, FENETRE_ZOOM_200, REGLES_WCAG, mesurerDebordementEtTroncature } from "../accessibilite/rapport.js";
 
-import { ID_CONFIRMATION_SIMULEE, simulerCarteConfirmation } from "../accessibilite/simulations.js";
+import { ID_CONFIRMATION_SIMULEE, simulerAValider, simulerCarteConfirmation } from "../accessibilite/simulations.js";
 import { PASSAGE, apiPost, seConnecter } from "../lib/session.js";
 
 test("lien d'evitement : premier arret Tab, visible au focus, deplace le focus sur le contenu principal", async ({ page }) => {
@@ -118,6 +118,24 @@ test("menu mobile : ouverture, fermeture par Echap et retour du focus au bouton 
   await page.keyboard.press("Escape");
   await expect(boutonMenu).toHaveAttribute("aria-expanded", "false");
   await expect(boutonMenu).toBeFocused();
+});
+
+test("menu principal : compteur lu avec son sens et menu expose en liste (ariaSnapshot)", async ({ page }) => {
+  // Donnee fictive : un ticket ouvert pour garantir une pastille "a traiter" non nulle sur Support.
+  await apiPost(page.request, "/tickets", {
+    nature_code: "panne_materiel", criticite: "moyenne",
+    titre: `Ticket aria ${PASSAGE}`, description: "Donnee fictive de test.",
+  });
+
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Navigation principale" });
+  await expect(nav.getByRole("list").first()).toBeVisible();
+
+  const itemSupport = nav.getByRole("listitem").filter({ has: page.getByRole("link", { name: /^Support/ }) });
+  await expect(itemSupport).toMatchAriaSnapshot(`
+    - listitem:
+      - link /^Support \\d+ à traiter$/
+  `);
 });
 
 test("accueil : champ central au clavier (combobox, fleches, Echap, Entree a vide vers la palette)", async ({ page }) => {
@@ -374,4 +392,58 @@ test("espacements 1.4.12 injectés (WCAG 1.4.12) : les états transitoires ne d�
       }
     }
   }
+});
+
+// Lot P5-g1 (S30, criteres 10.11 et 10.12) : a 320 px, sans puis avec les espacements 1.4.12, la page ne defile pas
+// horizontalement. /a-valider : le texte masque des en-tetes (position absolue) restait hors du conteneur defilant ;
+// les boutons .k-btn (white-space: nowrap) debordaient avec les espacements.
+const ECRANS_320_ESPACES = ["/a-valider", "/materiel", "/utilisateurs", "/tickets", "/besoins", "/journal", "/compte"];
+
+test("320 px : /a-valider et les ecrans de liste ne defilent pas horizontalement, avec et sans espacements 1.4.12", async ({ browser }) => {
+  const { baseURL, storageState } = test.info().project.use;
+  for (const theme of ["light", "dark"]) {
+    const contexte = await browser.newContext({
+      baseURL, ignoreHTTPSErrors: true, colorScheme: theme, viewport: { width: 320, height: 700 }, storageState,
+    });
+    try {
+      const vue = await contexte.newPage();
+      for (const chemin of ECRANS_320_ESPACES) {
+        if (chemin === "/a-valider") await simulerAValider(vue);
+        await vue.goto(chemin);
+        await expect(vue.getByRole("heading", { level: 1 })).toBeVisible();
+        for (const espaces of [false, true]) {
+          if (espaces) await vue.addStyleTag({ content: CSS_ESPACEMENTS_1412 });
+          const { debordementHorizontal } = await mesurerDebordementEtTroncature(vue);
+          expect(debordementHorizontal, `${chemin} (${theme}${espaces ? ", espacements 1.4.12" : ""}) : defilement horizontal de la page`).toBe(false);
+        }
+      }
+    } finally {
+      await contexte.close();
+    }
+  }
+});
+
+// Lot P5-c (fiche P5-7, #166, RGAA 11.11) : un 422 affiche un message lisible nommant le champ
+// (sans JSON brut ni « Value error »), et le focus va sur le champ en erreur, pas sur <body>.
+test("erreur 422 « Nouveau compte » avec identifiant invalide : message lisible et focus sur le champ", async ({ page }) => {
+  await page.goto("/comptes");
+  await page.getByRole("button", { name: "Nouveau compte…" }).click();
+  const feuille = page.getByRole("dialog", { name: "Nouveau compte" });
+  await expect(feuille).toBeVisible();
+
+  const identifiant = feuille.getByLabel("Identifiant");
+  await identifiant.fill("INVALIDE avec espaces");
+  await feuille.getByLabel("Nom de la personne").fill("Compte fictif 422");
+  await feuille.getByLabel("Rôle").selectOption("lecture");
+  await feuille.getByLabel("Toute l'organisation").check();
+  await feuille.getByRole("button", { name: "Créer le compte" }).click();
+
+  const alerte = feuille.getByRole("alert");
+  await expect(alerte).toBeVisible();
+  const texte = await alerte.innerText();
+  expect(texte).toContain("Identifiant");
+  expect(texte).not.toContain("{");
+  expect(texte).not.toContain('"detail"');
+  expect(texte).not.toMatch(/Value error/);
+  await expect(identifiant).toBeFocused();
 });

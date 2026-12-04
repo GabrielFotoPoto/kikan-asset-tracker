@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, setSession } from "../api.js";
 import { messageConnexion } from "../connexion.js";
+import { consommerSessionExpiree } from "../sessionChrono.js";
 import { MessageErreur } from "../components/State.jsx";
 
 // Motifs de refus renvoyes par la connexion Microsoft 365 (?sso_erreur=...).
@@ -53,6 +54,7 @@ export default function Login({ onLogin, icone }) {
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("sso_erreur");
     if (code) setErr(SSO_ERRORS[code] || "La connexion Microsoft 365 a échoué.");
+    else if (consommerSessionExpiree()) setErr("Session expirée, reconnectez-vous.");
     api.get("/auth/reset/config").then((c) => setResetDispo(!!c.disponible)).catch(() => {});
     api.get("/auth/sso/config")
       .then((c) => { setSso(c); setShowLocal(!c.actif || c.mode_local === "autorise"); })

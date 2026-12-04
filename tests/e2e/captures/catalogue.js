@@ -27,7 +27,7 @@ import { apiGet, apiPost } from "../lib/session.js";
 import {
   cheminEtSimulationBesoinsRh, simulerBackupAlerte, simulerEtatScellement, simulerGlpiCapture, simulerMailApercu,
   simulerNotificationDemandePoste, simulerPostesDemandes, simulerPostesVides, simulerRevueAccesParametres,
-  simulerRevueEcheancesApps, simulerRhGlobal, simulerRhLimite, simulerSansPerimetre, simulerStockage,
+  simulerFinDeSession, simulerRevueEcheancesApps, simulerRhGlobal, simulerRhLimite, simulerSansPerimetre, simulerStockage,
 } from "./simulations.js";
 
 export async function ticketIncident(page) {
@@ -74,6 +74,17 @@ async function chartesAvecUneCharte(page) {
     if (!r.ok()) throw new Error(`depot de la charte fictive : ${r.status()}`);
   }
   return "/chartes";
+}
+
+// Ouvre l'aperçu de la première charte puis le bloc repliable du texte (au clavier : Entrée sur le résumé).
+async function ouvrirTexteDeLaCharte(page) {
+  await page.getByRole("button", { name: /^Aperçu de la charte/ }).first().click();
+  await page.locator(".k-visionneuse img").first().waitFor();
+  const resume = page.locator("details.k-charte-texte-bloc > summary");
+  await resume.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("region", { name: /^Texte de la charte, page 1$/ }).waitFor();
+  await page.waitForTimeout(300);
 }
 
 // Confirmation prouvee (lot 0c-2) : un assistant fictif, une delegation de la session admin, puis des demandes preparees
@@ -294,6 +305,9 @@ export const CAPTURES = [
   { nom: "cycle-parcours-depart-mobile", chemin: departEnCours, largeur: 390, hauteur: 1400 },
   { nom: "cycle-sorties-sombre", chemin: "/sorties", theme: "dark", hauteur: 900 },
   { nom: "cycle-chartes", chemin: chartesAvecUneCharte, cadre: "contenu" },
+  // Texte de la charte (lot P5-1) : aperçu d'une charte fictive, bloc « Texte de la charte » ouvert, thèmes clair et nuit.
+  { nom: "cycle-chartes-texte", chemin: chartesAvecUneCharte, cadre: "contenu", hauteur: 1500, preparer: ouvrirTexteDeLaCharte },
+  { nom: "cycle-chartes-texte-sombre", chemin: chartesAvecUneCharte, cadre: "contenu", theme: "dark", hauteur: 1500, preparer: ouvrirTexteDeLaCharte },
   { nom: "besoins-file-informatique", chemin: "/besoins", cadre: "contenu" },
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },
@@ -844,4 +858,12 @@ export const CAPTURES = [
       await page.locator('[role="status"]').first().waitFor();
     },
   },
+  // Avertissement avant la fin de session (lot P5-e) : boite modale a 2 minutes de la fin, clair puis Nuit
+  ...["light", "dark"].map((theme) => ({
+    nom: theme === "dark" ? "session-fin-avertissement-nuit" : "session-fin-avertissement", chemin: "/", theme, hauteur: 700,
+    simuler: simulerFinDeSession,
+    preparer: async (page) => {
+      await page.getByRole("alertdialog", { name: "Votre session va se terminer" }).waitFor();
+    },
+  })),
 ];

@@ -32,6 +32,7 @@ from .depart_regles import refus_cloture, refus_declaration
 from .detentions import lignes_detenues
 from .models import Asset, EmployeeStatus, User
 from .resultats import INCHANGE, MODIFIE
+from . import webhooks
 
 
 def statut_de(user: User) -> str:
@@ -61,6 +62,7 @@ def cloturer_si_vide(session: Session, user: User) -> bool:
     """Cloture automatique apres une restitution ou un constat : un salarie en depart qui ne detient plus rien passe sorti."""
     if user.statut == EmployeeStatus.en_depart and not detenus(session, user.id):
         _passer_sorti(session, user)
+        webhooks.declarer(session, "depart.cloture", webhooks.alias_depart(user.id))
         return True
     return False
 
@@ -74,6 +76,9 @@ def declarer(session: Session, user: User, date_sortie: date, profil: str | None
     user.date_sortie = date_sortie
     user.maj_le = datetime.utcnow()
     session.add(user)
+    # Evenement sortant seulement si le depart est reellement modifie (jamais "inchange", jamais en simulation :
+    # le dry_run de /v1 annule toute la transaction, la declaration ne survit pas au rollback).
+    webhooks.declarer(session, "depart.declare", webhooks.alias_depart(user.id))
     return MODIFIE
 
 
@@ -81,3 +86,4 @@ def cloturer(session: Session, user: User, profil: str | None) -> None:
     """Cloture demandee d'un depart sans materiel (ou dont tout le materiel a ete traite) : le salarie passe sorti."""
     lever(refus_cloture(statut_de(user), len(detenus(session, user.id)), profil))
     _passer_sorti(session, user)
+    webhooks.declarer(session, "depart.cloture", webhooks.alias_depart(user.id))
