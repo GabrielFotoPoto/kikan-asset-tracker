@@ -405,7 +405,8 @@ def test_depart_inchange_ou_refus_nenvoie_rien(rec, monkeypatch):
         with pytest.raises(Exception):
             depart_service.declarer(s, user, date(2026, 12, 25), "informatique")
         s.rollback()
-    requetes = rec.attendre(1)
+    requetes = rec.attendre(2, delai=1.0)  # attend un doublon qui ne doit jamais venir
+    assert len(requetes) == 1
     assert [ _charge(r)["type"] for r in requetes ] == ["depart.declare"]
     webhooks.obtenir_expediteur().arreter()
 
@@ -427,7 +428,8 @@ def test_depart_cloture_manuelle_et_automatique(rec, monkeypatch):
         s.commit()
         assert depart_service.cloturer_si_vide(s, u2) is False  # deja sorti : pas de nouvel evenement
         s.commit()
-    requetes = rec.attendre(2)
+    requetes = rec.attendre(3, delai=1.0)  # attend un troisieme evenement qui ne doit jamais venir
+    assert len(requetes) == 2
     charges = [ _charge(r) for r in requetes ]
     assert [ c["type"] for c in charges ] == ["depart.cloture", "depart.cloture"]
     assert charges[0]["reference"] != charges[1]["reference"]
@@ -465,7 +467,7 @@ def test_remise_signee_un_seul_evenement(rec, monkeypatch):
             account=_compte(), scope=Scope(globale=True),
         )
         assignment_id = assignment.id
-    requetes = rec.attendre(1)
+    requetes = rec.attendre(2, delai=1.0)  # attend un doublon qui ne doit jamais venir
     charges = [ _charge(r) for r in requetes ]
     assert len(charges) == 1
     assert charges[0]["type"] == "remise.signee"
@@ -511,8 +513,10 @@ def test_restitution_partielle_puis_cloture_automatique(rec, monkeypatch):
         charges = [ _charge(r) for r in requetes ]
         assert [ c["type"] for c in charges ] == ["restitution.signee"]
         assert charges[0]["reference"] == str(a1_id)
-    # un actif reste detenu : pas de cloture automatique, aucun autre evenement
-    assert rec.attendre(1, delai=1.0) == [] or _charge(rec.requetes[-1])["type"] == "restitution.signee"
+    # un actif reste detenu : pas de cloture automatique, aucun autre evenement (meme pas un doublon)
+    requetes = rec.attendre(2, delai=1.0)
+    assert len(requetes) == 1
+    assert _charge(requetes[-1])["type"] == "restitution.signee"
     webhooks.obtenir_expediteur().arreter()
 
 
