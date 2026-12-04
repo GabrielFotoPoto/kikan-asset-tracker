@@ -30,8 +30,10 @@ KIKAN_HORLOGE_SERVEURS. Configuration par variables d'environnement (administrat
 - KIKAN_HORLOGE_INTERVALLE_SEC : intervalle entre deux mesures (defaut 3600, 60 au plus bas) ;
 - KIKAN_HORLOGE_TIMEOUT_SEC : delai maximal d'attente d'un serveur (defaut 3).
 
-Chaque mesure envoie un seul datagramme de 48 octets par serveur, via netguard (anti-SSRF, epinglage DNS, politique
-KIKAN_CONNECTEURS_RESEAU_PRIVE), et lit la reponse du seul serveur interroge. Le datagramme ne contient aucune donnee de Kikan.
+Chaque mesure envoie, par serveur, un datagramme de 48 octets a sa premiere adresse resolue, puis un autre a l'adresse suivante
+seulement si la precedente n'a pas repondu (3 adresses au plus : au plus 3 datagrammes par serveur et par intervalle). Les
+echanges passent par netguard (anti-SSRF, epinglage DNS, politique KIKAN_CONNECTEURS_RESEAU_PRIVE) et la reponse n'est lue que
+depuis l'adresse interrogee. Le datagramme ne contient aucune donnee de Kikan.
 La derniere mesure reste en memoire (aucune table) et se perd au redemarrage.
 """
 import logging
@@ -56,6 +58,7 @@ SERVEURS_MAX = 5
 DELAI_ALLER_RETOUR_MAX_SEC = 2.0  # au-dela, l'incertitude de la mesure (delai / 2) rend l'ecart peu fiable
 _TOLERANCE_DELAI_SEC = 0.05  # gigue d'horloge admise avant de juger un delai negatif impossible
 _TAILLE_PAQUET = 48
+_ADRESSES_MAX_PAR_SERVEUR = 3  # un nom peut en resoudre davantage (pool, IPv4 et IPv6) : borne le trafic sortant
 _SECONDES_1900_A_1970 = 2_208_988_800
 _ECHELLE = 1 << 32  # un horodatage NTP vaut des secondes (32 bits) et une fraction (32 bits)
 _MODULO_64 = 1 << 64
@@ -84,18 +87,21 @@ def _lire_serveur(brut: str) -> tuple[str, int] | None:
     texte = brut.strip()
     if not texte:
         return None
+    port_txt = None  # None : port par defaut
     if texte.startswith("["):
-        hote, _, reste = texte[1:].partition("]")
-        port_txt = reste[1:] if reste.startswith(":") else ""
+        hote, fermeture, reste = texte[1:].partition("]")
+        if not fermeture or (reste and not reste.startswith(":")):
+            return None  # crochet non ferme, ou suffixe inattendu apres le crochet
+        port_txt = reste[1:] if reste else None
     elif texte.count(":") == 1:
         hote, _, port_txt = texte.partition(":")
     else:
-        hote, port_txt = texte, ""  # nom ou IPv6 sans crochets (port par defaut)
+        hote = texte  # nom ou IPv6 sans crochets (port par defaut)
     if not _HOTE_VALIDE.match(hote):
         return None
-    if not port_txt:
+    if port_txt is None:
         return hote, PORT_NTP
-    if not port_txt.isdigit() or not 1 <= int(port_txt) <= 65535:
+    if not (port_txt.isascii() and port_txt.isdigit()) or not 1 <= int(port_txt) <= 65535:
         return None
     return hote, int(port_txt)
 
@@ -174,10 +180,19 @@ def analyser_reponse(reponse: bytes, emission: int, recu_unix: float) -> float:
 
 def mesurer_serveur(hote: str, port: int, timeout_sec: float) -> float:
     """Un echange SNTP via netguard ; rend l'ecart en secondes ou leve (OSError, AdresseInterditeError, ReponseInvalideError)."""
-    cibles = netguard.resoudre_cible(hote, port, socktype=socket.SOCK_DGRAM)
-    requete, emission = construire_requete(time.time())
-    reponse = netguard.echanger_udp_epingle(cibles, requete, timeout_sec)
-    return analyser_reponse(reponse, emission, time.time())
+    cibles = netguard.resoudre_cible(hote, port, socktype=socket.SOCK_DGRAM)[:_ADRESSES_MAX_PAR_SERVEUR]
+    derniere_erreur: OSError | None = None
+    for cible in cibles:
+        # Requete neuve (donc nouvelle origine t0) par adresse : apres l'attente d'une adresse muette, un t0 perime
+        # ferait rejeter a tort la reponse de la suivante (delai aller-retour hors borne).
+        requete, emission = construire_requete(time.time())
+        try:
+            reponse = netguard.echanger_udp_epingle([cible], requete, timeout_sec)
+        except OSError as exc:
+            derniere_erreur = exc
+            continue
+        return analyser_reponse(reponse, emission, time.time())
+    raise derniere_erreur or OSError("Aucune adresse cible disponible")
 
 
 def _erreur_lisible(exc: Exception) -> str:
@@ -194,7 +209,7 @@ def _erreur_lisible(exc: Exception) -> str:
 
 
 def mesurer(cfg: ConfigHorloge) -> dict:
-    """Interroge chaque serveur (un datagramme chacun, jamais sous verrou) et en tire l'etat : mediane des mesures valides."""
+    """Interroge chaque serveur (jamais sous verrou) et en tire l'etat : mediane des mesures valides."""
     resultats = []
     for hote, port in cfg.serveurs:
         try:

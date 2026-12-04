@@ -154,7 +154,7 @@ Les cinq questions :
 4. **Combien de temps** : la dernière mesure seulement, en mémoire (aucune table), perdue au redémarrage. La mesure n'écrit aucune entrée dans le journal d'audit.
 5. **Comment l'effacer** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
 
-Flux sortant : UDP, port 123 par défaut, un datagramme par serveur et par intervalle, via la garde réseau (`netguard`). À inscrire dans le registre des traitements de l'organisme si elle active la fonction.
+Flux sortant : UDP, port 123 par défaut (modifiable par serveur, `hôte[:port]`), un datagramme par serveur et par intervalle, **au plus 3 par serveur** (un par adresse résolue essayée, la suivante seulement si la précédente reste muette), via la garde réseau (`netguard`). À inscrire dans le registre des traitements de l'organisme si elle active la fonction.
 
 ## Tests
 

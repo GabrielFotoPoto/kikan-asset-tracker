@@ -312,3 +312,54 @@ def test_fil_dedie_mesure_au_demarrage_et_s_arrete(serveur):
     finally:
         surveillance.arreter()
     assert not surveillance._fil.is_alive()
+
+
+# --- plusieurs adresses par serveur ---
+
+def test_premiere_adresse_muette_seconde_valide_avec_requete_neuve(serveur, monkeypatch):
+    muet, vivant = serveur(silencieux=True), serveur(fabrique=lambda r: faire_reponse(r, DECALAGE_S))
+    cibles = [(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP, ("127.0.0.1", s.port)) for s in (muet, vivant)]
+    monkeypatch.setattr(horloge.netguard, "resoudre_cible", lambda *a, **k: list(cibles))
+    # Le delai d'attente de la 1re adresse (2,5 s) depasse DELAI_ALLER_RETOUR_MAX_SEC : avec un t0 perime, la reponse de la
+    # 2e adresse serait rejetee a tort.
+    ecart = horloge.mesurer_serveur("ntp.exemple.test", 123, 2.5)
+    assert ecart == pytest.approx(DECALAGE_S, abs=0.1)
+    assert len(muet.recus) == 1 and len(vivant.recus) == 1
+    assert muet.recus[0] != vivant.recus[0]       # origine t0 recalculee pour la 2e adresse
+
+
+def test_au_plus_trois_adresses_essayees_par_serveur(monkeypatch):
+    cibles = [(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP, ("127.0.0.1", 40000 + i)) for i in range(5)]
+    monkeypatch.setattr(horloge.netguard, "resoudre_cible", lambda *a, **k: list(cibles))
+    essais = []
+
+    def refuse(cibles_passees, donnees, timeout, taille_max=512):
+        essais.append((cibles_passees, donnees))
+        raise ConnectionRefusedError("test")
+    monkeypatch.setattr(horloge.netguard, "echanger_udp_epingle", refuse)
+    with pytest.raises(OSError):
+        horloge.mesurer_serveur("ntp.exemple.test", 123, 1.0)
+    assert len(essais) == horloge._ADRESSES_MAX_PAR_SERVEUR == 3
+    assert all(len(c) == 1 for c, _ in essais)    # une seule adresse par echange
+    assert len({d for _, d in essais}) == 3       # une requete neuve a chaque fois
+
+
+def test_reponse_invalide_de_la_premiere_adresse_n_est_pas_rejouee(serveur, monkeypatch):
+    faux = serveur(fabrique=lambda r: faire_reponse(r, originate=1))
+    autre = serveur()
+    cibles = [(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP, ("127.0.0.1", s.port)) for s in (faux, autre)]
+    monkeypatch.setattr(horloge.netguard, "resoudre_cible", lambda *a, **k: list(cibles))
+    with pytest.raises(ReponseInvalideError):
+        horloge.mesurer_serveur("ntp.exemple.test", 123, 1.0)
+    assert autre.recus == []
+
+
+# --- suffixe apres le crochet IPv6 ---
+
+@pytest.mark.parametrize("brut", [
+    "[2001:db8::1]x", "[2001:db8::1]x:123", "[2001:db8::1]:123x", "[2001:db8::1]junk:123", "[2001:db8::1", "[2001:db8::1]:",
+    "[2001:db8::1]:0", "ntp.test:", "ntp.test:" + chr(0xB2), "[2001:db8::1]:" + chr(0x663),  # chiffres Unicode : isdigit() vrai, int() leve
+])
+def test_suffixe_ou_port_invalide_apres_crochet_ou_hote_refuse(monkeypatch, brut):
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", brut)
+    assert horloge.charger_config().actif is False
