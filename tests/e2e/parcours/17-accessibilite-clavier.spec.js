@@ -120,6 +120,24 @@ test("menu mobile : ouverture, fermeture par Echap et retour du focus au bouton 
   await expect(boutonMenu).toBeFocused();
 });
 
+test("menu principal : compteur lu avec son sens et menu expose en liste (ariaSnapshot)", async ({ page }) => {
+  // Donnee fictive : un ticket ouvert pour garantir une pastille "a traiter" non nulle sur Support.
+  await apiPost(page.request, "/tickets", {
+    nature_code: "panne_materiel", criticite: "moyenne",
+    titre: `Ticket aria ${PASSAGE}`, description: "Donnee fictive de test.",
+  });
+
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Navigation principale" });
+  await expect(nav.getByRole("list").first()).toBeVisible();
+
+  const itemSupport = nav.getByRole("listitem").filter({ has: page.getByRole("link", { name: /^Support/ }) });
+  await expect(itemSupport).toMatchAriaSnapshot(`
+    - listitem:
+      - link /^Support \\d+ à traiter$/
+  `);
+});
+
 test("accueil : champ central au clavier (combobox, fleches, Echap, Entree a vide vers la palette)", async ({ page }) => {
   await page.goto("/");
   const champ = page.getByRole("combobox", { name: /Que voulez-vous faire/ });

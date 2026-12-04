@@ -56,79 +56,103 @@ export default function NavPrincipale({ role, introuvable }) {
 
   return (
     <nav aria-label="Navigation principale">
-      <NavLink to={ACCUEIL.to} end className="k-espace-lien">
-        <IconeMenu to={ACCUEIL.to} />
-        <span className="k-libelle-menu">{ACCUEIL.label}</span>
-      </NavLink>
-      {aValiderVisible(compteurs.confirmations) && (
-        <NavLink to={A_VALIDER.to} className="k-espace-lien">
-          <IconeMenu to={A_VALIDER.to} />
-          <span className="k-libelle-menu">{A_VALIDER.label}</span>
-          {compteurs.confirmations.en_attente > 0 && (
-            <span className="k-nb-menu alerte" aria-label={`${compteurs.confirmations.en_attente} à valider`}>{compteurs.confirmations.en_attente}</span>
-          )}
-        </NavLink>
-      )}
-      {SECTIONS.map((s) => {
-        const items = s.items.filter((i) => visible(i, role));
-        if (!items.length) return null;
-        const iconeEspace = `espace:${s.id}`;
-        if (s.direct && items.length === 1) {
-          const cible = items[0];
-          const n = cible.badge ? compteurs[cible.badge] : 0;
-          return (
-            <NavLink key={s.id} to={cible.to} className="k-espace-lien">
-              <IconeMenu to={iconeEspace} />
-              <span className="k-libelle-menu">{s.label}</span>
-              {n > 0 && <span className={cible.alerte ? "k-nb-menu alerte" : "k-nb-menu"} aria-label={`${n} à traiter`}>{n}</span>}
-            </NavLink>
-          );
-        }
-        const id = "nav-" + s.id;
-        const estOuverte = ouverte(s);
-        const estCourante = actuelle === s.id;
-        const badgeEspace = !estOuverte ? badgeSection(items, compteurs) : null;
-        return (
-          <div key={s.id} className="k-section">
-            <button
-              type="button"
-              className={estCourante && !estOuverte ? "k-section-titre k-espace-courant" : "k-section-titre"}
-              aria-expanded={estOuverte}
-              aria-controls={estOuverte ? id : undefined}
-              onClick={() => basculer(s)}
-            >
-              <IconeMenu to={iconeEspace} />
-              <span className="k-libelle-menu">{s.label}</span>
-              {badgeEspace && (
-                <span className={badgeEspace.alerte ? "k-nb-menu alerte" : "k-nb-menu"} aria-label={`${badgeEspace.total} à traiter`}>
-                  {badgeEspace.total}
+      <ul>
+        <li>
+          <NavLink to={ACCUEIL.to} end className="k-espace-lien">
+            <IconeMenu to={ACCUEIL.to} />
+            <span className="k-libelle-menu">{ACCUEIL.label}</span>
+          </NavLink>
+        </li>
+        {aValiderVisible(compteurs.confirmations) && (
+          <li>
+            <NavLink to={A_VALIDER.to} className="k-espace-lien">
+              <IconeMenu to={A_VALIDER.to} />
+              <span className="k-libelle-menu">{A_VALIDER.label}</span>
+              {compteurs.confirmations.en_attente > 0 && (
+                <span className="k-nb-menu alerte">
+                  {compteurs.confirmations.en_attente}
+                  <span className="visually-hidden"> à valider</span>
                 </span>
               )}
-              <span aria-hidden="true" className="k-chevron">{"▾"}</span>
-            </button>
-            {estOuverte && (
-              <div id={id} className="k-section-items">
-                {items.map((i) => {
-                  const n = i.badge ? compteurs[i.badge] : 0;
-                  return (
-                    <NavLink key={i.to} to={i.to}>
-                      <IconeMenu to={i.to} />
-                      <span className="k-libelle-menu">{i.label}</span>
-                      {n > 0 && <span className={i.alerte ? "k-nb-menu alerte" : "k-nb-menu"} aria-label={`${n} à traiter`}>{n}</span>}
-                    </NavLink>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })}
-      <div className="k-section">
-        <NavLink to="/compte" className="k-espace-lien">
-          <IconeMenu to="/compte" />
-          <span className="k-libelle-menu">Mon compte</span>
-        </NavLink>
-      </div>
+            </NavLink>
+          </li>
+        )}
+        {SECTIONS.map((s) => {
+          const items = s.items.filter((i) => visible(i, role));
+          if (!items.length) return null;
+          const iconeEspace = `espace:${s.id}`;
+          if (s.direct && items.length === 1) {
+            const cible = items[0];
+            const n = cible.badge ? compteurs[cible.badge] : 0;
+            return (
+              <li key={s.id}>
+                <NavLink to={cible.to} className="k-espace-lien">
+                  <IconeMenu to={iconeEspace} />
+                  <span className="k-libelle-menu">{s.label}</span>
+                  {n > 0 && (
+                    <span className={cible.alerte ? "k-nb-menu alerte" : "k-nb-menu"}>
+                      {n}
+                      <span className="visually-hidden"> à traiter</span>
+                    </span>
+                  )}
+                </NavLink>
+              </li>
+            );
+          }
+          const id = "nav-" + s.id;
+          const estOuverte = ouverte(s);
+          const estCourante = actuelle === s.id;
+          const badgeEspace = !estOuverte ? badgeSection(items, compteurs) : null;
+          return (
+            <li key={s.id} className="k-section">
+              <button
+                type="button"
+                className={estCourante && !estOuverte ? "k-section-titre k-espace-courant" : "k-section-titre"}
+                aria-expanded={estOuverte}
+                aria-controls={estOuverte ? id : undefined}
+                onClick={() => basculer(s)}
+              >
+                <IconeMenu to={iconeEspace} />
+                <span className="k-libelle-menu">{s.label}</span>
+                {badgeEspace && (
+                  <span className={badgeEspace.alerte ? "k-nb-menu alerte" : "k-nb-menu"}>
+                    {badgeEspace.total}
+                    <span className="visually-hidden"> à traiter</span>
+                  </span>
+                )}
+                <span aria-hidden="true" className="k-chevron">{"▾"}</span>
+              </button>
+              {estOuverte && (
+                <ul id={id} className="k-section-items">
+                  {items.map((i) => {
+                    const n = i.badge ? compteurs[i.badge] : 0;
+                    return (
+                      <li key={i.to}>
+                        <NavLink to={i.to}>
+                          <IconeMenu to={i.to} />
+                          <span className="k-libelle-menu">{i.label}</span>
+                          {n > 0 && (
+                            <span className={i.alerte ? "k-nb-menu alerte" : "k-nb-menu"}>
+                              {n}
+                              <span className="visually-hidden"> à traiter</span>
+                            </span>
+                          )}
+                        </NavLink>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+        <li className="k-section">
+          <NavLink to="/compte" className="k-espace-lien">
+            <IconeMenu to="/compte" />
+            <span className="k-libelle-menu">Mon compte</span>
+          </NavLink>
+        </li>
+      </ul>
     </nav>
   );
 }
