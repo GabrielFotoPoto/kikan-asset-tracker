@@ -245,7 +245,8 @@ def _envelopper_en_figure(ecrivain: PdfWriter, page) -> None:
         if cle in page:
             del page[cle]
     flux = StreamObject()
-    flux.set_data(b"/Figure <</MCID 0>> BDC\nq\n" + page.get_contents().get_data() + b"\nQ\nEMC")
+    contenu = page.get_contents()          # None pour une page vide (legale, sans /Contents)
+    flux.set_data(b"/Figure <</MCID 0>> BDC\nq\n" + (contenu.get_data() if contenu is not None else b"") + b"\nQ\nEMC")
     page[NameObject("/Contents")] = ecrivain._add_object(flux)
 
 

@@ -110,3 +110,48 @@ def test_scellement_apres_annexe_signature_valide_et_structure_couverte(certific
     assert "/StructTreeRoot" in PdfReader(io.BytesIO(scelle)).trailer["/Root"]
     altere = scelle.replace(b"/S /Figure", b"/S /Fig_re", 1)
     assert altere != scelle and not _etat_signature(altere).intact
+
+
+# --- chartes hostiles (second avis securite) ---
+
+def _charte_de_pages_vides(n: int) -> bytes:
+    from pypdf import PdfWriter
+    ecrivain = PdfWriter()
+    for _ in range(n):
+        ecrivain.add_blank_page(595, 842)               # page legale sans flux /Contents
+    tampon = io.BytesIO()
+    ecrivain.write(tampon)
+    return tampon.getvalue()
+
+
+def test_page_de_charte_sans_contenu_ne_plante_pas(certificats_jetables):  # noqa: F811
+    pdf_charte = _charte_de_pages_vides(1)
+    assert "/Contents" not in PdfReader(io.BytesIO(pdf_charte)).pages[0]
+    balise = _recu_avec_annexe(pdf_charte, 1)
+    assert sum(1 for r, _ in _noeuds(balise) if r == "Figure") >= 2
+    assert _etat_signature(signing.seal_pdf(balise, reason="Remise DEMO")).intact
+
+
+def test_charte_de_soixante_pages_toutes_en_figure():
+    pdf_charte = _charte_de_pages_vides(60)
+    pdf = _recu_avec_annexe(pdf_charte, 60)
+    alternatives = [str(e["/Alt"]) for r, e in _noeuds(pdf) if r == "Figure" and "Charte DEMO" in str(e["/Alt"])]
+    assert len(alternatives) == 60 and "page 60 sur 60" in alternatives[-1]
+
+
+def test_charte_dont_le_titre_porte_du_markup_reste_du_texte():
+    pdf_charte, nb = _charte_demo()
+    info_titre = "<b>DEMO</b> & <unclosed"
+    pdf = build_receipt(user=UTILISATEUR, entite_nom=None, assets=MATERIEL, charte_pdf=pdf_charte,
+                        charte_info={"titre": info_titre, "version": "v<1>", "sha256": "0" * 64, "nb_pages": nb})
+    alts = [str(e["/Alt"]) for r, e in _noeuds(pdf) if r == "Figure"]
+    assert any(info_titre in a and "v<1>" in a for a in alts)
+    assert "<b>DEMO</b>" in PdfReader(io.BytesIO(pdf)).pages[0].extract_text()
+
+
+def test_charte_avec_texte_markup_garde_son_texte_dans_l_annexe():
+    brut = ("# DEMO <b>gras</b> & <i>\n\nTexte avec <font size=1>balise</font> et & esperluette").encode()
+    pdf_charte, nb = charte.markdown_to_pdf(brut, "Charte DEMO")
+    pdf = _recu_avec_annexe(pdf_charte, nb)
+    lecteur = PdfReader(io.BytesIO(pdf))
+    assert lecteur.pages[-1].extract_text() == PdfReader(io.BytesIO(pdf_charte)).pages[-1].extract_text()
