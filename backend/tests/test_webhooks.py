@@ -24,7 +24,8 @@ Recepteur d'essai local sur 127.0.0.1 uniquement (aucun acces Internet) :
 - anti-SSRF netguard : link-local, nom vers adresse reservee, redirection non suivie,
   epinglage DNS (une seule resolution) ;
 - delai global par tentative (reponse lente distilee, en-tetes distilles coupes, DNS plus lent
-  que timeout_sec), lecture bornee (reponse enorme) ;
+  que timeout_sec, delai restant reparti entre les adresses d'un nom muet), lecture bornee
+  (reponse enorme, en-tetes enormes coupes au plafond de 16 Kio) ;
 - tentatives de reprise plafonnees (meme id, autre horodatage et signature), 429 Retry-After,
   plafond de tentatives, plafond de 5 minutes a horloge simulee ;
 - file pleine : abandon sans blocage ni exception, un message par minute ;
@@ -136,6 +137,11 @@ class RecepteurEssai:
                     time.sleep(spec.get("delai", 0.2))
                 conn.sendall(b"ok")
                 return
+            if mode == "grosse_tete":
+                # en-tetes totalant bien plus que le plafond de lecture de la reponse entiere
+                tete = "HTTP/1.1 200 OK\r\nX-Piege: " + "a" * 20000 + "\r\n\r\n"
+                conn.sendall(tete.encode("ascii"))
+                return
             entetes = [(k, v) for k, v in spec.get("entetes", [])]
             corps = spec.get("corps", b"")
             if corps and not any(k.lower() == "content-length" for k, _ in entetes):
@@ -211,7 +217,6 @@ def _env_propre(monkeypatch):
     ):
         monkeypatch.delenv(cle, raising=False)
     monkeypatch.setenv("KIKAN_ENV", "development")
-    monkeypatch.setattr(webhooks, "IS_PROD", False)
     webhooks.recharger(webhooks.ConfigWebhook())
 
 
@@ -287,6 +292,10 @@ def test_serialiser_cinq_champs_exacts():
     corps = webhooks.serialiser(_evenement())
     assert corps == CORPS_VECTEUR
     assert len(corps) < 1024
+    # un fuseau horaire autre qu'UTC est converti (meme instant, meme corps)
+    assert webhooks.serialiser(_evenement(
+        survenu_le=datetime(2026, 12, 4, 11, 15, 30, tzinfo=timezone(timedelta(hours=2)))
+    )) == CORPS_VECTEUR
     charge = json.loads(corps)
     assert charge == {
         "version": 1,
@@ -295,6 +304,32 @@ def test_serialiser_cinq_champs_exacts():
         "reference": "1234",
         "survenu_le": "2026-12-04T09:15:30Z",
     }
+
+
+def test_survenu_le_sans_fuseau_rejete(monkeypatch):
+    # un horodatage naive (sans fuseau) serait signe en pretendant "Z" : refuse a la serialization
+    with pytest.raises(ValueError):
+        webhooks.serialiser(_evenement(survenu_le=datetime(2026, 12, 4, 9, 15, 30)))
+    rec = RecepteurEssai()
+    try:
+        dormis = _sans_dormir(monkeypatch)
+        audits = _enregistrer_audit(monkeypatch)
+        exp = webhooks.ExpediteurWebhook(_config(port=rec.port))
+        exp.demarrer()
+        try:
+            assert exp.enfiler(_evenement(survenu_le=datetime(2026, 12, 4, 9, 15, 30))) is True
+            assert exp.vider(5.0)
+            assert rec.requetes == []  # jamais envoye, jamais signe en faux UTC
+            assert dormis == []  # reessaye un evenement invalide ne servirait a rien
+            etat = exp.etat()
+            assert etat["echecs_definitifs"] == 1
+            assert etat["derniere_erreur"] == "evenement_invalide"
+            echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
+            assert "motif=evenement_invalide" in echecs[0]["detail"]
+        finally:
+            exp.arreter()
+    finally:
+        rec.arreter()
 
 
 def test_reference_hors_expression_refusee():
@@ -369,17 +404,43 @@ def test_config_refusee_sans_fuite(monkeypatch, caplog):
         assert "/webhook/abc" not in texte
 
 
-def test_url_http_refusee_en_production(monkeypatch):
-    monkeypatch.setattr(webhooks, "IS_PROD", True)
+def test_repr_config_sans_secret_ni_chemin(monkeypatch):
+    # le chemin (secret possible) et le secret ne doivent jamais apparaitre dans un repr,
+    # celui de la config directe comme celui expose par ExpediteurWebhook.config
+    cfg = _config(chemin="/piege-951/abc", secret=SECRET_BIDON)
+    texte = repr(cfg)
+    assert SECRET_BIDON not in texte
+    assert "piege-951" not in texte
+    assert "/piege-951/abc" not in texte
+    exp = webhooks.ExpediteurWebhook(cfg)
+    assert repr(exp.config) == texte
+    assert SECRET_BIDON not in repr(exp)
+    # la config chargee depuis l'environnement est protegee de la meme facon
+    _activer_env(monkeypatch, "https://n8n.exemple.test/webhook/951-abc", secret=SECRET_BIDON,
+                 hotes="n8n.exemple.test")
+    texte = repr(webhooks.charger_config())
+    assert SECRET_BIDON not in texte
+    assert "951-abc" not in texte
+    assert "n8n.exemple.test" in texte  # le nom d'hote seul reste visible (prevu)
+
+
+def test_url_http_refusee_partout_sans_reglage(monkeypatch):
+    # http n'est accepte nulle part (meme hors production) sans KIKAN_WEBHOOK_ALLOW_HTTP=1 :
+    # un reglage explicite reste necessaire pour descendre la garde TLS
     _activer_env(monkeypatch, "http://127.0.0.1:1234/essai")
     cfg = webhooks.charger_config()
     assert cfg.actif is False
-    assert cfg.refus == "http_refuse_en_production"
+    assert cfg.refus == "http_refuse"
     monkeypatch.setenv("KIKAN_WEBHOOK_ALLOW_HTTP", "1")
     cfg = webhooks.charger_config()
     assert cfg.actif is True
     assert cfg.https is False
     assert cfg.port == 1234
+    # une autre valeur que "1" ne descend pas la garde
+    monkeypatch.setenv("KIKAN_WEBHOOK_ALLOW_HTTP", "oui")
+    cfg = webhooks.charger_config()
+    assert cfg.actif is False
+    assert cfg.refus == "http_refuse"
 
 
 def test_url_identifiants_ou_parametres_refusee(monkeypatch, caplog):
@@ -391,6 +452,8 @@ def test_url_identifiants_ou_parametres_refusee(monkeypatch, caplog):
             "ftp://n8n.exemple.test/hook",
             "https://n8n.exemple.test:pas-un-port/hook",
             "https://n8n.exemple.test:0/hook",
+            "https://n8n.exemple.test/hook avec espace",
+            "https://n8n.exemple.test/hook-caf\u00e9",  # e accentue : non ASCII, refuse
         ):
             _activer_env(monkeypatch, url)
             cfg = webhooks.charger_config()
@@ -399,6 +462,9 @@ def test_url_identifiants_ou_parametres_refusee(monkeypatch, caplog):
     texte = caplog.text
     assert "utilisateur:motdepasse" not in texte
     assert SECRET_ESSAI not in texte
+    # un chemin encode en pourcent reste de l'ASCII sur : accepte
+    _activer_env(monkeypatch, "https://n8n.exemple.test/hook-%c3%a9", hotes="n8n.exemple.test")
+    assert webhooks.charger_config().actif is True
 
 
 def test_liste_blanche_avec_port(monkeypatch):
@@ -428,7 +494,8 @@ def test_filtrage_evenements(monkeypatch, caplog):
     try:
         with caplog.at_level(logging.WARNING):
             _activer_env(monkeypatch, f"http://127.0.0.1:{rec.port}/hook", hotes="127.0.0.1",
-                         KIKAN_WEBHOOK_EVENEMENTS="remise.signee,factice.inconnu")
+                         KIKAN_WEBHOOK_EVENEMENTS="remise.signee,factice.inconnu",
+                         KIKAN_WEBHOOK_ALLOW_HTTP="1")
             cfg = webhooks.charger_config()
         assert cfg.actif is True
         assert cfg.evenements == frozenset({"remise.signee"})
@@ -542,7 +609,8 @@ def test_https_ca_bundle_succes(tmp_path):
 
 
 def test_https_certificat_non_verifie_echec(tmp_path):
-    # sans ca_bundle, le certificat auto-signe est refuse : echec apres epuisement des tentatives
+    # sans ca_bundle, le certificat auto-signe est refuse : echec definitif immediat, motif dedie,
+    # aucune reprise (une verification TLS qui echoue ne se repare pas en reessayant quatre fois)
     cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     sujet = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
     maintenant = datetime.now(timezone.utc)
@@ -568,7 +636,7 @@ def test_https_certificat_non_verifie_echec(tmp_path):
     rec = RecepteurEssai()
     rec.srv_ctx = srv_ctx
     try:
-        cfg = _config(port=rec.port, https=True, ca_bundle="", tentatives=1)
+        cfg = _config(port=rec.port, https=True, ca_bundle="", tentatives=4)
         exp = webhooks.ExpediteurWebhook(cfg)
         exp.demarrer()
         try:
@@ -577,7 +645,8 @@ def test_https_certificat_non_verifie_echec(tmp_path):
             etat = exp.etat()
             assert etat["envoyes"] == 0
             assert etat["echecs_definitifs"] == 1
-            assert etat["derniere_erreur"] == "reseau"
+            # l'echange TLS echoue avant meme la requete : jamais retentee, une seule tentative
+            assert etat["derniere_erreur"] == "certificat_refuse"
         finally:
             exp.arreter()
     finally:
@@ -736,7 +805,7 @@ def test_redirection_non_suivie():
 def test_link_local_toujours_refuse(monkeypatch):
     appels = []
 
-    def _jamais(cibles, timeout=None):
+    def _jamais(cibles, timeout=None, **kwargs):
         appels.append(1)
         raise AssertionError("aucune connexion ne doit etre ouverte vers une adresse refusee")
 
@@ -769,7 +838,7 @@ def test_link_local_toujours_refuse(monkeypatch):
 def test_nom_pointant_vers_adresse_reservee(monkeypatch):
     appels = []
 
-    def _jamais(cibles, timeout=None):
+    def _jamais(cibles, timeout=None, **kwargs):
         appels.append(1)
         raise AssertionError("aucune connexion ne doit etre ouverte vers une adresse refusee")
 
@@ -824,15 +893,18 @@ def test_dns_plus_lent_que_timeout_sec(monkeypatch):
     # aucune connexion ne doit etre ouverte avec un delai negatif (ValueError non interceptee)
     connexions = []
     vrai_resoudre = netguard.resoudre_cible
-    vrai_connecter = netguard.connecter_epingle
 
     def _resolution_lente(hote, port, **kwargs):
         time.sleep(1.5)  # plus lent que timeout_sec=1 s
         return vrai_resoudre(hote, port, **kwargs)
 
-    def _connecteur_espion(cibles, timeout=None):
-        connexions.append(timeout)
-        return vrai_connecter(cibles, timeout=timeout)
+    def _connecteur_espion(cibles, timeout=None, echeance=None):
+        try:
+            delai = echeance() if echeance is not None else timeout
+        except socket.timeout:
+            connexions.append("aucune connexion : echeance depassee pendant la resolution")
+            raise
+        raise AssertionError(f"aucune connexion ne doit etre ouverte apres l'echeance (delai={delai!r})")
 
     monkeypatch.setattr(netguard, "resoudre_cible", _resolution_lente)
     monkeypatch.setattr(netguard, "connecter_epingle", _connecteur_espion)
@@ -843,7 +915,7 @@ def test_dns_plus_lent_que_timeout_sec(monkeypatch):
     try:
         assert exp.enfiler(_evenement()) is True
         assert exp.vider(15.0)
-        assert connexions == []  # jamais de connexion ouverte une fois l'echeance depassee
+        assert connexions == ["aucune connexion : echeance depassee pendant la resolution"] * 2
         assert dormis == [5.0]  # timeout : reprise normale, pas un incident du filet
         etat = exp.etat()
         assert etat["echecs_definitifs"] == 1
@@ -853,6 +925,78 @@ def test_dns_plus_lent_que_timeout_sec(monkeypatch):
         assert "motif=timeout" in echecs[0]["detail"]
     finally:
         exp.arreter()
+
+
+def test_connecter_epingle_echeance_repartie_par_adresse(monkeypatch):
+    # un nom a N adresses muettes doit rester dans l'echeance globale : chaque adresse tentee
+    # recoit le temps restant, pas le timeout initial (sinon N x timeout_sec de connexion)
+    horloge = {"t": 0.0}
+    delais_recus = []
+
+    class _SockFaux:
+        def __init__(self, family, socktype, proto):
+            self._timeout = None
+
+        def settimeout(self, valeur):
+            self._timeout = valeur
+            delais_recus.append(valeur)
+
+        def connect(self, sockaddr):
+            consomme = min(1.0, self._timeout)  # adresse muette : absorbe au plus 1 s
+            horloge["t"] += consomme
+            if self._timeout < 1.0:
+                raise socket.timeout("adresse muette")
+            raise OSError("adresse muette")
+
+        def close(self):
+            pass
+
+    def _echeance():
+        restant = 2.5 - horloge["t"]
+        if restant <= 0:
+            raise socket.timeout("echeance globale depassee")
+        return restant
+
+    cibles = [
+        (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, (f"10.0.0.{i}", 9999))
+        for i in range(5)
+    ]
+    monkeypatch.setattr(socket, "socket", _SockFaux)
+    with pytest.raises(socket.timeout):
+        netguard.connecter_epingle(cibles, echeance=_echeance)
+    # budget de 2,5 s : tentees a 2,5 s puis 1,5 s puis 0,5 s, jamais 5 x 2,5 s
+    assert delais_recus == [2.5, 1.5, 0.5]
+    assert horloge["t"] == 2.5
+    # sans echeance (autres appelants : glpi, mailer, siem), le timeout s'applique a chaque adresse
+    horloge["t"] = 0.0
+    delais_recus.clear()
+    with pytest.raises(OSError):
+        netguard.connecter_epingle(cibles, timeout=0.5)
+    assert delais_recus == [0.5, 0.5, 0.5, 0.5, 0.5]
+
+
+def test_envoi_transmet_l_echeance_a_connecter_epingle(monkeypatch):
+    vu = {}
+    vrai_connecter = netguard.connecter_epingle
+
+    def _espion(cibles, timeout=None, **kwargs):
+        vu["echeance"] = kwargs.get("echeance")
+        return vrai_connecter(cibles, timeout=timeout, **kwargs)
+
+    monkeypatch.setattr(netguard, "connecter_epingle", _espion)
+    rec = RecepteurEssai()
+    try:
+        exp = webhooks.ExpediteurWebhook(_config(port=rec.port))
+        exp.demarrer()
+        try:
+            assert exp.enfiler(_evenement()) is True
+            assert exp.vider(5.0)
+            assert callable(vu["echeance"])  # le delai restant est fourni, pas le timeout initial
+            assert exp.etat()["envoyes"] == 1
+        finally:
+            exp.arreter()
+    finally:
+        rec.arreter()
 
 
 def test_reponse_lente_coupee_au_delai_global(monkeypatch):
@@ -918,6 +1062,33 @@ def test_reponse_enorme_succes_rapide():
             assert len(rec.requetes) == 1
             assert exp.etat()["envoyes"] == 1
             assert time.monotonic() - debut < 5.0  # la lecture s'arrete a 4 Kio, le reste est jete
+        finally:
+            exp.arreter()
+    finally:
+        rec.arreter()
+
+
+def test_reponse_tetes_enormes_coupee_au_plafond(monkeypatch):
+    # http.client accepterait ~100 en-tetes de 64 Kio (plus de 6 Mo) : la reponse entiere est
+    # bornee a 16 Kio, en-tetes compris, par un compteur d'octets recus ; echec definitif, sans reprise
+    rec = RecepteurEssai()
+    rec.reponses = [{"mode": "grosse_tete"}]
+    try:
+        dormis = _sans_dormir(monkeypatch)
+        audits = _enregistrer_audit(monkeypatch)
+        exp = webhooks.ExpediteurWebhook(_config(port=rec.port, tentatives=4))
+        exp.demarrer()
+        try:
+            assert exp.enfiler(_evenement()) is True
+            assert exp.vider(10.0)
+            assert len(rec.requetes) == 1
+            assert dormis == []  # definitive : un destinataire qui noie la lecture ne merite pas 4 essais
+            etat = exp.etat()
+            assert etat["envoyes"] == 0
+            assert etat["echecs_definitifs"] == 1
+            assert etat["derniere_erreur"] == "reponse_trop_grande"
+            echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
+            assert "motif=reponse_trop_grande" in echecs[0]["detail"]
         finally:
             exp.arreter()
     finally:

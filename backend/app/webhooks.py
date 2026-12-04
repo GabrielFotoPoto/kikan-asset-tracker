@@ -26,10 +26,12 @@ reference, survenu_le), jamais de donnée nominative. La référence est pseudon
 destinataire retrouve le détail par l'API /v1 avec son propre jeton.
 
 Sécurité : signature HMAC-SHA256 avec horodatage recalculé à chaque tentative ; l'URL
-(dont le chemin peut être secret), le secret et la charge ne sont JAMAIS journalisés ;
-aucune redirection suivie, aucun proxy d'environnement (http.client sur socket épinglée
-par netguard, jamais urllib), TLS 1.2 minimum avec vérification du certificat et du nom
-d'hôte, échéance globale par tentative, réponse lue au plus 4 Kio puis jetée.
+(dont le chemin peut être secret), le secret et la charge ne sont JAMAIS journalisés (ni même
+exposés par le repr de la configuration) ; aucune redirection suivie, aucun proxy
+d'environnement (http.client sur socket épinglée par netguard, jamais urllib), TLS 1.2 minimum
+avec vérification du certificat et du nom d'hôte (aucune option pour couper la vérification),
+échéance globale par tentative répartie entre les adresses du nom, réponse entière bornée à
+16 Kio (en-têtes compris, corps lu au plus 4 Kio) puis jetée.
 
 Résilience : file mémoire bornée et fil dédié, nouvelles tentatives plafonnées (5 s, 30 s,
 120 s avec variation de plus ou moins 20 %, durée totale d'un événement plafonnée à
@@ -59,7 +61,6 @@ import uuid
 
 from . import netguard
 from .audit import audit
-from .auth import IS_PROD
 
 log = logging.getLogger("kikan.webhook")
 
@@ -68,6 +69,7 @@ TYPE_TEST = "test.ping"  # émis seulement par l'action manuelle de P16, jamais 
 _EXPRESSION_REFERENCE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _TAILLE_CORPS_MAX = 1024            # charge utile toujours inférieure à 1 Kio
 _LECTURE_REPONSE_MAX = 4096         # corps de réponse lu au plus 4 Kio puis jeté
+_LECTURE_TOTALE_MAX = 16384         # réponse entière (en-têtes compris) bornée à 16 Kio
 _BLOC_LECTURE = 512                 # granularité de lecture : permet de réévaluer l'échéance à chaque bloc
 _DELAIS_REPRISE_SEC = (5.0, 30.0, 120.0)
 _PLAFOND_RETRY_AFTER_SEC = 60.0
@@ -75,6 +77,14 @@ _DUREE_MAX_EVENEMENT_SEC = 300.0    # plafond total d'un événement, nouvelles 
 _INTERVALLE_LOG_SEC = 60.0
 _ECHECS_CONSECUTIFS_ETAT_ECHEC = 3
 ETATS = frozenset({"desactive", "normal", "en_echec", "configuration_refusee"})
+
+
+class ReponseTropGrandeError(http.client.HTTPException):
+    """Réponse (ligne de statut, en-têtes et corps compris) dépassant le plafond de lecture.
+
+    http.client accepterait jusqu'à 100 en-têtes de 64 Kio (plus de 6 Mo) : la socket enveloppée
+    compte les octets reçus et lève cette erreur dès que la réponse entière dépasse 16 Kio.
+    """
 
 
 def _maintenant() -> float:
@@ -123,9 +133,9 @@ class ConfigWebhook:
     refus: str = ""          # motif de refus au chargement (jamais l'URL ni le secret)
     hote: str = ""           # nom d'hôte seul : c'est le seul élément d'adresse qui peut s'afficher
     port: int = 443
-    chemin: str = "/"        # secret : jamais journalisé ni affiché
+    chemin: str = field(default="/", repr=False)   # secret : jamais journalisé ni affiché, ni dans repr()
     https: bool = True
-    secret: str = ""         # jamais journalisé ni affiché
+    secret: str = field(default="", repr=False)    # jamais journalisé ni affiché, ni dans repr()
     evenements: frozenset = frozenset()
     ca_bundle: str = ""
     timeout_sec: float = 5.0
@@ -167,10 +177,12 @@ def _controler_destination(url: str, secret: str, hotes_autorises: set) -> str |
         or not decoupe.hostname
         or decoupe.username or decoupe.password
         or decoupe.query or decoupe.fragment
+        or not decoupe.path.isascii()
+        or any(ord(c) <= 32 or ord(c) == 127 for c in decoupe.path)
     ):
         return "url_invalide"
-    if scheme == "http" and IS_PROD and os.environ.get("KIKAN_WEBHOOK_ALLOW_HTTP") != "1":
-        return "http_refuse_en_production"
+    if scheme == "http" and os.environ.get("KIKAN_WEBHOOK_ALLOW_HTTP") != "1":
+        return "http_refuse"  # http n'est accepté nulle part (même hors production) sans réglage explicite
     if not secret:
         return "secret_absent"
     if len(secret) < 32:
@@ -225,10 +237,14 @@ def charger_config() -> ConfigWebhook:
 
 
 def serialiser(evenement: EvenementWebhook) -> bytes:
-    """Corps JSON compact UTF-8 à cinq champs fixes, toujours inférieur à 1 Kio."""
+    """Corps JSON compact UTF-8 à cinq champs fixes, toujours inférieur à 1 Kio.
+
+    Un horodatage sans fuseau horaire serait signé en prétendant "Z" (UTC) : il est refusé.
+    """
     survenu = evenement.survenu_le
-    if survenu.tzinfo is not None:
-        survenu = survenu.astimezone(timezone.utc)
+    if survenu.tzinfo is None:
+        raise ValueError("survenu_le sans fuseau horaire")
+    survenu = survenu.astimezone(timezone.utc)
     corps = json.dumps(
         {
             "version": evenement.version,
@@ -259,6 +275,9 @@ class _SocketEcheance:
     l'échéance si le délai n'était posé qu'une fois avant la lecture. Chaque recv/send repose
     le timeout au temps restant et lève socket.timeout une fois l'échéance dépassée.
 
+    Les octets reçus sont comptés : une réponse entière (en-têtes compris) qui dépasse 16 Kio
+    lève ReponseTropGrandeError, sinon http.client accepterait jusqu'à 6 Mo d'en-têtes.
+
     Le compteur de références de socket.makefile (fermeture différée tant qu'un fichier de
     lecture est ouvert, à l'identique de socket.socket) est reproduit : http.client ferme la
     connexion pendant getresponse() quand la réponse l'annonce, puis lit quand même le corps.
@@ -269,9 +288,16 @@ class _SocketEcheance:
         self._delai_restant = delai_restant
         self._io_refs = 0
         self._fermee = False
+        self._recus = 0
 
     def _regler(self) -> None:
         self._sock.settimeout(self._delai_restant())
+
+    def _compter(self, octets: int) -> None:
+        if octets:
+            self._recus += octets
+            if self._recus > _LECTURE_TOTALE_MAX:
+                raise ReponseTropGrandeError("reponse plus grande que le plafond de lecture")
 
     def sendall(self, donnees):
         self._regler()
@@ -283,11 +309,15 @@ class _SocketEcheance:
 
     def recv(self, taille, *args, **kwargs):
         self._regler()
-        return self._sock.recv(taille, *args, **kwargs)
+        morceau = self._sock.recv(taille, *args, **kwargs)
+        self._compter(len(morceau))
+        return morceau
 
     def recv_into(self, tampon, *args, **kwargs):
         self._regler()
-        return self._sock.recv_into(tampon, *args, **kwargs)
+        lus = self._sock.recv_into(tampon, *args, **kwargs)
+        self._compter(lus)
+        return lus
 
     def makefile(self, mode="rb", *args, **kwargs):
         # SocketIO lit par recv_into sur l'enveloppe : chaque lecture réévalue l'échéance
@@ -465,14 +495,17 @@ class ExpediteurWebhook:
         }
 
     def _envoyer(self, corps: bytes, en_tetes: dict) -> tuple[int, str | None]:
-        """Une tentative : POST épinglé, échéance globale (connexion + envoi + lecture), réponse lue au plus 4 Kio.
+        """Une tentative : POST épinglé, échéance globale (connexion + envoi + lecture), réponse bornée.
 
         http.client sur une socket déjà connectée par netguard : aucune re-résolution DNS,
         aucune redirection suivie, aucun proxy d'environnement, TLS 1.2 minimum avec
         vérification du certificat et du nom d'hôte (aucune option pour couper la vérification).
         L'échéance est réévaluée avant chaque envoi et chaque lecture, en-têtes compris, par
         une socket enveloppée ; la résolution DNS, non interrompable, est suivie d'une
-        vérification du temps restant avant toute connexion.
+        vérification du temps restant avant toute connexion, et le temps restant est réparti
+        entre les adresses du nom (chaque adresse tentée reçoit le temps restant, pas le délai
+        initial). La réponse entière (en-têtes compris) est bornée à 16 Kio, le corps lu au
+        plus 4 Kio, puis tout est jeté.
         """
         cfg = self._cfg
         echeance = _maintenant() + cfg.timeout_sec
@@ -485,7 +518,7 @@ class ExpediteurWebhook:
             return restant
 
         cibles = netguard.resoudre_cible(cfg.hote, cfg.port)  # DNS non interrompable
-        brut = netguard.connecter_epingle(cibles, timeout=_delai_restant())
+        brut = netguard.connecter_epingle(cibles, echeance=_delai_restant)
         try:
             sock = brut
             if cfg.https:
@@ -529,8 +562,9 @@ class ExpediteurWebhook:
         try:
             corps = serialiser(evenement)
         except ValueError:
-            # défensif : jamais atteint avec des champs valides (référence contrôlée, taille bornée)
-            self._echec_definitif(evenement, "corps_trop_volumineux", 0)
+            # défensif : jamais atteint avec des champs valides (référence contrôlée, fuseau
+            # horaire exigé, taille bornée) ; réessayer un événement invalide ne sert à rien
+            self._echec_definitif(evenement, "evenement_invalide", 0)
             return
         debut = _maintenant()
         motif = "reseau"
@@ -548,6 +582,12 @@ class ExpediteurWebhook:
                 statut, retry_after = self._envoyer(corps, en_tetes)
             except netguard.AdresseInterditeError:
                 motif = "refus_reseau"
+                break
+            except ReponseTropGrandeError:
+                motif = "reponse_trop_grande"  # définitif : réessayer ne changerait pas la réponse
+                break
+            except ssl.SSLCertVerificationError:
+                motif = "certificat_refuse"  # définitif : une vérification TLS qui échoue ne se répare pas
                 break
             except socket.timeout:
                 motif = "timeout"
