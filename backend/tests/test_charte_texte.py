@@ -23,6 +23,7 @@ import io
 import os
 import secrets
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -492,3 +493,20 @@ def test_connexion_rendue_au_pool_avant_l_extraction(monkeypatch):
     monkeypatch.setattr(route_policies.charte, "extraire_texte", lambda b: (etat.append(session.fermee), vrai(b))[1])
     _appel(session)
     assert etat == [True]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="limites de processus : Linux")
+def test_limites_memoire_et_processeur_du_sous_processus_effectives():
+    code = (
+        "import sys\n"
+        "sys.path.insert(0, %r)\n"
+        "import charte_texte_worker as w\n"
+        "w._limiter(10, 64 * 1024 * 1024)\n"
+        "try:\n"
+        "    bytearray(256 * 1024 * 1024)\n"
+        "    print('inefficace')\n"
+        "except MemoryError:\n"
+        "    print('limite')\n"
+    ) % str(charte._WORKER.parent)
+    sortie = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=30)
+    assert sortie.stdout.strip() == "limite"
