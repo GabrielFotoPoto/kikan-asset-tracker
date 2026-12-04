@@ -18,6 +18,8 @@
 """Verification d'un jeton de session signe par Kikan (signature et dates) et regles de temps de la prolongation de session
 (plafond de 12 h depuis la connexion), sans base de donnees : utilisee par app/auth.py, app/routers/auth.py et
 app/routers/confirmations.py, testee par backend/tests/test_jeton_session.py et test_session_prolongation.py."""
+import time
+
 import jwt
 
 ALGO = "HS256"
@@ -30,8 +32,16 @@ TOLERANCE_HORLOGE_S = 10
 
 
 def decoder(jeton: str, secret: str) -> dict:
-    """Charge utile du jeton ; leve jwt.PyJWTError si la signature est fausse, s'il est expire ou emis dans le futur."""
-    return jwt.decode(jeton, secret, algorithms=[ALGO], leeway=TOLERANCE_HORLOGE_S)
+    """Charge utile du jeton ; leve jwt.PyJWTError si la signature est fausse, s'il est expire ou emis dans le futur.
+    La marge d'horloge ne s'applique jamais au-dela du plafond de 12 h depuis l'authentification d'origine."""
+    charge = jwt.decode(jeton, secret, algorithms=[ALGO], leeway=TOLERANCE_HORLOGE_S)
+    try:
+        depasse = time.time() > origine(charge) + PLAFOND_S
+    except (KeyError, TypeError, ValueError):
+        depasse = False   # sans iat exploitable : seule l'expiration (exp) fait foi
+    if depasse:
+        raise jwt.ExpiredSignatureError("Plafond de session de 12 h depasse")
+    return charge
 
 
 # --- Prolongation de session (lot P5-e) ---

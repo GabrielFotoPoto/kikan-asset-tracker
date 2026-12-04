@@ -22,6 +22,7 @@ import secrets
 import time
 from datetime import datetime, timedelta
 
+import jwt
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
@@ -317,12 +318,20 @@ class SessionOut(BaseModel):
     peut_prolonger: bool
 
 
+def _charge_de_la_session(request: Request, cred: HTTPAuthorizationCredentials | None) -> dict:
+    """Charge du jeton de la requete ; s'il a expire depuis la garde (get_current_account), 401 uniforme et non une erreur 500."""
+    try:
+        return decoder_jeton(token_de_la_requete(request, cred) or "")
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"}) from None
+
+
 @router.get("/session", response_model=SessionOut)
 def lire_session(request: Request, response: Response, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
                  account: Account = Depends(get_current_account)):
     """Temps restant de la session courante, calcule par le serveur (le navigateur ne lit pas le cookie HttpOnly)."""
     response.headers["Cache-Control"] = "no-store"
-    charge = decoder_jeton(token_de_la_requete(request, cred) or "")
+    charge = _charge_de_la_session(request, cred)
     return SessionOut(**jeton_session.etat(charge, int(time.time()), duree_session_s()))
 
 
@@ -340,7 +349,7 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
         raise HTTPException(429, "Trop de demandes, réessayez dans un instant", headers={"Retry-After": str(attente)})
     prolongation_limiter.fail(ip, account.username)
     ancien = token_de_la_requete(request, cred)
-    charge = decoder_jeton(ancien or "")
+    charge = _charge_de_la_session(request, cred)
     for essai in (1, 2):
         try:
             # Verrou de ligne du compte (rang 4) : deux prolongations simultanees du meme jeton n'emettent qu'un successeur.
@@ -359,6 +368,9 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
             if revoquer_jeton(session, ancien) is not ResultatRevocation.REVOQUE:
                 session.rollback()
                 raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
+            # Valeurs lues sous le verrou, avant le commit de revoquer_jeton : apres lui, une relecture pourrait voir une
+            # revocation globale (token_epoch + 1) validee entre-temps et rendre le successeur valide malgre elle.
+            identite = (compte.username, compte.role.value, audit_actor(compte), int(charge.get("te", 0)))
             break
         except DBAPIError as erreur:
             session.rollback()
@@ -366,11 +378,11 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
     else:
         return JSONResponse(status_code=503, content={"detail": "Prolongation non confirmée, réessayez."},
                             headers={"Cache-Control": "no-store"})
-    neuf = create_access_token(compte.username, compte.role.value, compte.token_epoch, act=audit_actor(compte),
-                               origine=jeton_session.origine(charge))
+    nom, role, acteur, epoch = identite
+    neuf = create_access_token(nom, role, epoch, act=acteur, origine=jeton_session.origine(charge))
     set_session_cookie(request, response, neuf)
     etat = jeton_session.etat(decoder_jeton(neuf), int(time.time()), duree_session_s())
-    audit(audit_actor(compte), "session_prolongee", status=200,
+    audit(acteur, "session_prolongee", status=200,
           detail=f"fin dans {etat['restant_s']} s, plafond dans {etat['plafond_restant_s']} s")
     return SessionOut(**etat)
 

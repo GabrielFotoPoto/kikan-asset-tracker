@@ -1050,6 +1050,11 @@ show("prolongation : 200, cookie neuf (nouveau jti, meme origine, echeance recul
 show("prolongation : l'ancien jeton est refuse (401), le nouveau est accepte (200)",
      call("GET", "/auth/me", headers=_cookie_session(_t))[0] == 401 and call("GET", "/auth/me", headers=_cookie_session(_neuf))[0] == 200)
 show("prolongation : rejeu de l'ancien jeton -> 401", _prolonge(_t)[0] == 401)
+show("prolongation : le successeur garde la version de session du jeton remplace (une revocation globale reste effective)",
+     bool(_n) and _n.get("te") == _a.get("te"))
+_t = _jeton_session(ADMIN_USER, "informatique", age_s=_PLAFOND_S + 5, exp=int(_time.time()) - 5)
+show("plafond de 12 h : aucune tolerance d'horloge au-dela (jeton echu depuis 5 s apres 12 h -> 401)",
+     call("GET", "/auth/me", headers=_cookie_session(_t))[0] == 401 and _prolonge(_t)[0] == 401)
 
 _t = _jeton_session("sec_lecture", "lecture", age_s=3 * 3600 + 50 * 60, origine_age_s=10 * 3600)
 _sp, _, _hp = _prolonge(_t)

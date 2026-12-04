@@ -410,3 +410,71 @@ def test_jeton_revoque_par_une_autre_requete_apres_la_garde_n_emet_aucun_success
     assert refus.value.status_code == 401
     assert not [1 for k, _ in resp.raw_headers if k.lower() == b"set-cookie"]
     assert len(_revoques(base)) == 1
+
+
+# --- Revue securite (2e passe) : version de session, plafond sans tolerance, expiration avant le second decodage ---
+
+def test_successeur_porte_la_version_de_session_du_jeton_remplace_meme_si_elle_change_apres_la_revocation(auth_mod, base, journal, monkeypatch):
+    """Course : une revocation globale (token_epoch + 1) est validee entre la revocation de l'ancien jeton et l'emission du
+    successeur. Le successeur doit porter l'epoch verifiee sous verrou (celle de l'ancien jeton), pas une relecture : il est
+    alors refuse par la garde, et la revocation globale reste effective."""
+    auth, auth_router = auth_mod
+    vrai = auth_router.revoquer_jeton
+
+    def revoquer_puis_revocation_globale(session, jeton):
+        resultat = vrai(session, jeton)
+        with Session(base) as autre:
+            compte = autre.exec(select(Account)).first()
+            compte.token_epoch += 1
+            autre.add(compte)
+            autre.commit()
+        return resultat
+
+    monkeypatch.setattr(auth_router, "revoquer_jeton", revoquer_puis_revocation_globale)
+    _, cookies = _prolonger(auth, auth_router, base, _jeton(auth))
+    successeur = auth.decoder_jeton(_jeton_du_cookie(cookies[0]))
+    with Session(base) as s:
+        assert s.exec(select(Account)).first().token_epoch == 4
+    assert successeur["te"] == 3  # epoch du jeton remplace : 3 != 4, le successeur est refuse par get_current_account
+
+
+def test_aucune_tolerance_d_horloge_au_dela_du_plafond_de_12_h(auth_mod):
+    auth, _ = auth_mod
+    maintenant = int(time.time())
+
+    def jeton_echu_depuis(secondes, origine_il_y_a_s):
+        charge = {"sub": "x", "jti": "zz-j", "iat": maintenant - origine_il_y_a_s, "oiat": maintenant - origine_il_y_a_s,
+                  "exp": maintenant - secondes}
+        return jwt.encode(charge, auth.SECRET, algorithm=auth.ALGO)
+
+    # echu depuis 5 s, plafond de 12 h franchi depuis 5 s : la marge de 10 s ne s'applique plus
+    with pytest.raises(jwt.ExpiredSignatureError):
+        auth.decoder_jeton(jeton_echu_depuis(5, PLAFOND + 5))
+    # echu depuis 5 s mais bien avant le plafond : la marge d'horloge reste en vigueur
+    assert auth.decoder_jeton(jeton_echu_depuis(5, 4 * H))["jti"] == "zz-j"
+    # jeton ancien format (sans oiat) : son iat sert d'origine
+    ancien = {"sub": "x", "jti": "zz-j", "iat": maintenant - PLAFOND - 5, "exp": maintenant - 5}
+    with pytest.raises(jwt.ExpiredSignatureError):
+        auth.decoder_jeton(jwt.encode(ancien, auth.SECRET, algorithm=auth.ALGO))
+
+
+@pytest.mark.parametrize("route", ["prolonger", "lire"])
+def test_jeton_expire_avant_le_second_decodage_donne_401_uniforme(auth_mod, base, journal, monkeypatch, route):
+    """Entre la garde (get_current_account) et le decodage de la route, le jeton expire : 401, jamais 500."""
+    auth, auth_router = auth_mod
+
+    def expire(_jeton, _secret):
+        raise jwt.ExpiredSignatureError("expire")
+
+    monkeypatch.setattr(auth.jeton_session, "decoder", expire)
+    resp = Response()
+    with Session(base) as s:
+        compte = s.exec(select(Account)).first()
+        with pytest.raises(HTTPException) as refus:
+            if route == "prolonger":
+                auth_router.prolonger_session(_requete(auth, _jeton(auth)), resp, cred=None, account=compte, session=s)
+            else:
+                auth_router.lire_session(_requete(auth, _jeton(auth)), resp, cred=None, account=compte)
+    assert refus.value.status_code == 401
+    assert not [1 for k, _ in resp.raw_headers if k.lower() == b"set-cookie"]
+    assert _revoques(base) == set()
