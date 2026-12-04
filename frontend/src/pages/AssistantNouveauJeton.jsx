@@ -379,16 +379,22 @@ export default function AssistantNouveauJeton({ ouverte, entites, onFermer, onCr
                             <span className="k-droits-dom-n">{nbCoches} sur {duDomaine.length}</span>
                           </summary>
                           <div className="k-liste-droits">
-                            {duDomaine.map((d) => (
-                              <label key={d.cle} className="k-case" title={d.libelle}>
-                                <input
-                                  type="checkbox"
-                                  checked={droitsSelectionnes.includes(d.cle)}
-                                  onChange={() => basculerDroit(d.cle)}
-                                />
-                                <span>{libelleCaseDroit(d, form.usage)}</span>
-                              </label>
-                            ))}
+                            {duDomaine.map((d) => {
+                              const court = libelleCaseDroit(d, form.usage);
+                              return (
+                                <label key={d.cle} className="k-case" title={d.libelle}>
+                                  <input
+                                    type="checkbox"
+                                    checked={droitsSelectionnes.includes(d.cle)}
+                                    onChange={() => basculerDroit(d.cle)}
+                                  />
+                                  <span className="k-pile k-serre">
+                                    <span>{court}</span>
+                                    {court !== d.libelle && <span className="k-aide">{d.libelle}</span>}
+                                  </span>
+                                </label>
+                              );
+                            })}
                           </div>
                         </details>
                       );
