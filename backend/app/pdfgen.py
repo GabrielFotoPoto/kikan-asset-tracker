@@ -60,7 +60,7 @@ def build_receipt(
     styles = feuille_de_styles()
     story = list(header_flowables(template, styles))
 
-    story.append(Paragraph(title, styles["Title"]))
+    story.append(Paragraph(escape(title), styles["Title"]))
     story.append(Spacer(1, 6 * mm))
 
     ligne = f"Salarié : {user.get('prenom', '')} {user.get('nom', '')}"

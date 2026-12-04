@@ -263,3 +263,28 @@ def test_document_non_balise_garde_son_en_tete_sans_structure():
     SimpleDocTemplate(tampon).build(header_flowables({"logo": _png(), "organisation": "DEMO-ORG"}, feuille_de_styles()))
     racine = PdfReader(io.BytesIO(tampon.getvalue())).trailer["/Root"]
     assert "/StructTreeRoot" not in racine and "DEMO-ORG" in PdfReader(io.BytesIO(tampon.getvalue())).pages[0].extract_text()
+
+
+# --- entrees hostiles (second avis securite) ---
+
+@pytest.mark.parametrize("titre", ["<b>DEMO</b> <i>&", "A < B & C", "<para><unclosed", "<font size=99999>X</font>"])
+def test_titre_avec_markup_est_affiche_tel_quel_sans_planter(titre):
+    pdf = _recu(title=titre)
+    texte = PdfReader(io.BytesIO(pdf)).pages[0].extract_text()
+    assert titre.replace("\n", " ")[:6] in texte
+    assert PdfReader(io.BytesIO(pdf)).metadata.title == titre
+
+
+def test_materiel_avec_markup_reste_du_texte():
+    hostile = dict(MATERIEL[0], modele="<b>M&1</b> <unclosed", marque="A < B")
+    texte = PdfReader(io.BytesIO(_recu(assets=[hostile]))).pages[0].extract_text()
+    assert "<b>M&1</b>" in texte and "A < B" in texte
+
+
+def test_garde_de_version_pypdf_api_privee_utilisee():
+    from pypdf import PdfWriter
+    ecrivain = PdfWriter()
+    ecrivain.add_blank_page(100, 100)
+    assert callable(getattr(ecrivain, "_add_object", None))
+    assert getattr(ecrivain, "_root_object", None) is not None
+    assert ecrivain.pages[0].indirect_reference is not None
