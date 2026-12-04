@@ -352,7 +352,8 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
     charge = _charge_de_la_session(request, cred)
     for essai in (1, 2):
         try:
-            # Verrou de ligne du compte (rang 4) : deux prolongations simultanees du meme jeton n'emettent qu'un successeur.
+            # Verrou de ligne du compte (rang 4) pour les controles ci-dessous. Deux prolongations simultanees du meme jeton
+            # n'emettent qu'un successeur grace a la cle primaire de revoked_tokens.jti (voir revoquer_jeton), pas au verrou.
             compte = session.get(Account, account.id, with_for_update=True, populate_existing=True)
             if (not compte or not compte.actif or int(charge.get("te", 0)) != compte.token_epoch
                     or session.get(RevokedToken, str(charge.get("jti")))):
@@ -368,8 +369,9 @@ def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizat
             if revoquer_jeton(session, ancien) is not ResultatRevocation.REVOQUE:
                 session.rollback()
                 raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
-            # Valeurs lues sous le verrou, avant le commit de revoquer_jeton : apres lui, une relecture pourrait voir une
-            # revocation globale (token_epoch + 1) validee entre-temps et rendre le successeur valide malgre elle.
+            # Identite et version de session (token_epoch) reprises du jeton remplace, deja controlees plus haut sous le
+            # verrou du compte : revoquer_jeton commite, donc ce verrou est relache. Ne pas relire le compte ici : une
+            # revocation globale (token_epoch + 1) validee entre-temps rendrait le successeur valide malgre elle.
             identite = (compte.username, compte.role.value, audit_actor(compte), int(charge.get("te", 0)))
             break
         except DBAPIError as erreur:
