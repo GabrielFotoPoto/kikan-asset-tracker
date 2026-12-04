@@ -240,6 +240,26 @@ Les dates des remises, du journal d'audit et du certificat de scellement reposen
 
 États affichés : *désactivé*, *première mesure en cours*, *ok* (écart sous le seuil), *dérive*, *injoignable* (aucune réponse valable). Avec plusieurs serveurs, l'écart retenu est la médiane des mesures valides. Un serveur NTP interne a le plus souvent une adresse privée : elle est **autorisée par défaut** (`KIKAN_CONNECTEURS_RESEAU_PRIVE=autoriser`) et refusée seulement avec `refuser` ; les adresses link-local, multicast et de métadonnées cloud sont toujours refusées. Le trafic UDP sortant du serveur doit être autorisé vers ces serveurs, sur le port indiqué (`hôte[:port]`, 123 par défaut). Chaque mesure envoie un datagramme par serveur, et au plus 3 si le nom du serveur correspond à plusieurs adresses dont les premières restent muettes. **Le contrôle suppose un seul processus de l'API** (configuration livrée : un seul worker `uvicorn`) : avec plusieurs workers, chacun ferait sa propre mesure et enverrait ses propres datagrammes. Après modification de `.env`, `docker compose up -d` recrée le conteneur de l'API ; la dernière mesure est conservée en mémoire seulement (perdue au redémarrage). Pour désactiver : vider `KIKAN_HORLOGE_SERVEURS`.
 
+### Envoyer les événements sortants (webhooks, facultatif)
+
+Kikan peut prévenir **un seul autre outil** de l'organisme (par exemple n8n, un outil de messagerie d'équipe, un outil de gestion) quand un fait métier survient : remise signée, restitution signée, départ déclaré, départ clôturé. **Désactivé par défaut.** Le message, signé HMAC-SHA256, ne contient que le type d'événement, un identifiant de référence, l'heure et un identifiant aléatoire : **aucun nom, e-mail, matricule, texte libre ni statut**. L'outil destinataire devient un destinataire de données personnelles : inscrivez-le au registre des traitements ([RGPD.md](RGPD.md)) et réglez la durée de conservation de ses journaux d'exécution. Le détail complet (charge utile, vérification de la signature avec vecteur de test, reprises et pertes, exemple de récepteur et points d'attention n8n) est dans [WEBHOOKS.md](WEBHOOKS.md).
+
+Mise en place :
+
+1. générer un secret de 32 caractères au minimum : `openssl rand -hex 32` ;
+2. dans `.env` : `KIKAN_WEBHOOK_ACTIF=true`, `KIKAN_WEBHOOK_URL=https://n8n.exemple.local/webhook/kikan`, `KIKAN_WEBHOOK_HOTES_AUTORISES=n8n.exemple.local`, `KIKAN_WEBHOOK_SECRET=...` (les dix variables sont commentées dans `.env.example` et déclarées dans `docker-compose.yml`) ;
+3. `docker compose up -d` : le conteneur de l'API relit `.env` (sans la déclaration dans `docker-compose.yml`, les variables n'atteignent pas le conteneur).
+
+Points à connaître avant d'activer :
+- **Le chemin de l'URL est un secret** (les URL de webhook n8n contiennent un identifiant non devinable) : ne le journalisez ni ne le copiez, protégez `.env` ; Kikan n'écrit jamais l'URL complète dans ses journaux ni dans l'audit (nom d'hôte seulement).
+- **Un hôte nu dans la liste blanche autorise tous les ports** du destinataire ; la forme `hôte:port` restreint au port indiqué. La liste blanche s'ajoute à la politique `KIKAN_CONNECTEURS_RESEAU_PRIVE` (un n8n interne nécessite `autoriser`, le défaut).
+- **Livraison au mieux, jamais garantie** : file en mémoire ; un redémarrage, une file pleine ou l'épuisement des tentatives perd l'événement, sans reprise. Le destinataire qui ne peut rien perdre relit l'API `/v1` (recommandation : un balayage quotidien de rattrapage).
+- **Alias des départs et `KIKAN_SECRET_KEY`** : la référence des événements de départ (`depart.declare`, `depart.cloture`) est un alias non résoluble calculé avec `KIKAN_SECRET_KEY` (celle de l'authentification, pas le secret des webhooks). Il est stable tant que cette clé ne change pas ; **si elle est absente ou trop courte (moins de 32 caractères) hors production, une clé aléatoire est générée à chaque démarrage et les alias changent à chaque redémarrage** : le destinataire ne peut plus rapprocher les départs d'un même salarié. En production, l'API refuse de démarrer sans clé solide. Tourner `KIKAN_SECRET_KEY` change tous les alias : à faire en connaissance de cause (détail dans [WEBHOOKS.md](WEBHOOKS.md), §1).
+- **Vérification côté récepteur obligatoire** : signature, fenêtre de 300 s sur l'horodatage, identifiant d'événement déjà vu (doublon traité comme un succès). Le vecteur de test du §3 de [WEBHOOKS.md](WEBHOOKS.md) permet de vérifier l'implémentation octet pour octet.
+- Au démarrage, Kikan fait une résolution DNS de contrôle du destinataire (`getaddrinfo`) : un DNS lent retarde légèrement le démarrage, sans jamais le bloquer ni le faire échouer. À l'arrêt, l'envoi en cours termine au plus sa reprise restante (120 s au plus) : l'arrêt n'interrompt pas une attente en cours. `Retry-After` n'est honoré que sur `429` (plafonné à 60 s).
+
+L'événement n'est envoyé qu'**après le commit** de l'action métier : une transaction annulée (simulation `/v1` comprise) n'émet jamais rien, et une panne du destinataire ne ralentit ni ne fait échouer l'action.
+
 ## 9. Sauvegarde (à faire dès le premier jour)
 
 Kikan fournit une sauvegarde **chiffrée** (base, PDF scellés locaux, clés, certificat, `.env`). Elle se met en place en quatre commandes ; le détail,
