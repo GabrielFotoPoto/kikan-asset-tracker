@@ -293,7 +293,7 @@ def test_chaque_operation_a_un_libelle():
                                  "pdf_logo_suppression.supprimer", "charte_depot.deposer",
                                  "charte_archivage.archiver",
                                  "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier",
-                                 "stockage_test.tester", "horodatage_test.tester", "stockage_pj_test.tester", "stockage_sync.lancer",
+                                 "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",
                                  "glpi_reglages.modifier", "glpi_test.tester", "glpi_import.lancer", "glpi_export.lancer",

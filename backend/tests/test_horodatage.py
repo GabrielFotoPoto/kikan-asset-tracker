@@ -50,17 +50,54 @@ def jeton_factory():
             .serial_number(x509.random_serial_number()).not_valid_before(debut).not_valid_after(debut + datetime.timedelta(days=30))
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.TIME_STAMPING]), critical=True)
             .sign(cle, hashes.SHA256()))
+    fabrique = _fabrique_de_jetons(cert, cle)
+    fabrique.pem = cert.public_bytes(serialization.Encoding.PEM)
+    return fabrique
+
+
+def _fabrique_de_jetons(cert, cle):
     return DummyTimeStamper(
         asn1_x509.Certificate.load(cert.public_bytes(serialization.Encoding.DER)),
         asn1_keys.PrivateKeyInfo.load(cle.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
                                                          serialization.NoEncryption())))
 
 
+@pytest.fixture(scope="module")
+def jeton_factory_sans_usage_horodatage():
+    """Autorite dont le certificat n'a PAS l'usage etendu horodatage : signature saine, certificat inapte (RFC 3161, 2.3)."""
+    cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nom = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Pas une autorite de temps ZZ")])
+    debut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+    cert = (x509.CertificateBuilder().subject_name(nom).issuer_name(nom).public_key(cle.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(debut).not_valid_after(debut + datetime.timedelta(days=30))
+            .sign(cle, hashes.SHA256()))
+    return _fabrique_de_jetons(cert, cle)
+
+
+def _autre_empreinte(requete):
+    return _requete_avec(requete, "sha256", bytes([1]) * 32, requete["nonce"].native)
+
+
+def _autre_algorithme(requete):
+    return _requete_avec(requete, "sha512", bytes([2]) * 64, requete["nonce"].native)
+
+
+def _requete_avec(requete, algorithme, empreinte, nonce):
+    from asn1crypto import algos, cms
+    return tsp.TimeStampReq({
+        "version": 1, "cert_req": True, "nonce": cms.Integer(nonce),
+        "message_imprint": tsp.MessageImprint({"hash_algorithm": algos.DigestAlgorithm({"algorithm": algorithme}),
+                                               "hashed_message": empreinte})})
+
+
+_REQUETES_ALTEREES = {"autre_empreinte": _autre_empreinte, "autre_algorithme": _autre_algorithme}
+
+
 class FausseAutorite:
     """Serveur d'horodatage local ; `mode` choisit la reponse : ok, erreur500, type, brut, refus, lent, gros, redirection."""
 
-    def __init__(self, fabrique, mode="ok", redirection=None):
-        self.mode, self.recus, self.redirection = mode, [], redirection
+    def __init__(self, fabrique, mode="ok", redirection=None, delai=0.0):
+        self.mode, self.recus, self.redirection, self.delai = mode, [], redirection, delai
         parent = self
 
         class Gestionnaire(BaseHTTPRequestHandler):
@@ -105,8 +142,27 @@ class FausseAutorite:
             return self._envoyer(h, 200, reponse_type, bytes.fromhex("3005300302010" + "2"))  # TimeStampResp : status rejection (2)
         if self.mode == "lent":
             time.sleep(3)
+        time.sleep(self.delai)
         requete = tsp.TimeStampReq.load(corps)
-        self._envoyer(h, 200, reponse_type, asyncio.run(fabrique.async_request_tsa_response(requete)).dump())
+        if self.mode in _REQUETES_ALTEREES:
+            requete = _REQUETES_ALTEREES[self.mode](requete)
+        jeton = asyncio.run(fabrique.async_request_tsa_response(requete)).dump()
+        if self.mode == "signature_alteree":
+            signature = tsp.TimeStampResp.load(jeton)["time_stamp_token"]["content"]["signer_infos"][0]["signature"].native
+            jeton = jeton.replace(signature, signature[:-1] + bytes([signature[-1] ^ 1]), 1)
+        if self.mode == "gros_apres_jeton":     # jeton valide suivi de remplissage : la reponse depasse la borne
+            jeton += bytes(horodatage.REPONSE_MAX_OCTETS + 10)
+        if self.mode == "fragmente":            # reponse valide livree en petits morceaux separes
+            h.send_response(200)
+            h.send_header("Content-Type", reponse_type)
+            h.send_header("Content-Length", str(len(jeton)))
+            h.end_headers()
+            for debut in range(0, len(jeton), 40):
+                h.wfile.write(jeton[debut:debut + 40])
+                h.wfile.flush()
+                time.sleep(0.01)
+            return None
+        self._envoyer(h, 200, reponse_type, jeton)
 
     def fermer(self):
         self.serveur.shutdown()
@@ -117,8 +173,8 @@ class FausseAutorite:
 def autorite(jeton_factory):
     creees = []
 
-    def creer(mode="ok", redirection=None):
-        a = FausseAutorite(jeton_factory, mode, redirection)
+    def creer(mode="ok", redirection=None, delai=0.0, fabrique=None):
+        a = FausseAutorite(fabrique or jeton_factory, mode, redirection, delai)
         creees.append(a)
         return a
     yield creer
@@ -322,6 +378,7 @@ def test_reseau_prive_refuse_puis_autorise(autorite, monkeypatch):
     etat = horodatage.essayer(a.url)
     assert etat["motif"] == horodatage.MOTIF_ADRESSE_REFUSEE and a.recus == []
     monkeypatch.setenv("KIKAN_CONNECTEURS_RESEAU_PRIVE", "autoriser")
+    monkeypatch.setattr(horodatage, "_dernier_essai", 0.0)
     assert horodatage.essayer(a.url)["statut"] == "ok"
 
 
@@ -348,10 +405,11 @@ def test_essai_echec_repli_sans_exception(autorite):
 def test_essai_reussi_leve_la_pause(autorite, monkeypatch):
     a = autorite("erreur500")
     horodatage.essayer(a.url)
-    assert horodatage.pour_scellement(a.url) is None      # pause en cours
+    assert horodatage.demarrer_tentative(a.url) is None      # pause en cours
     a.mode = "ok"
+    monkeypatch.setattr(horodatage, "_dernier_essai", 0.0)
     horodatage.essayer(a.url)
-    assert horodatage.pour_scellement(a.url) is not None
+    assert horodatage.demarrer_tentative(a.url) is not None
 
 
 def test_essai_adresse_invalide_sans_reseau():
@@ -366,3 +424,188 @@ def test_journal_sans_adresse_ni_secret(autorite, caplog):
         horodatage.essayer(a.url)
     assert str(a.port) not in caplog.text and "127.0.0.1" not in caplog.text and "/tsa" not in caplog.text
     assert "PDF scelles sans horodatage" in caplog.text
+
+
+# --- validation du jeton avant incorporation (RFC 3161, 2.2 et 2.3) ---
+
+@pytest.mark.parametrize("mode", ["autre_empreinte", "autre_algorithme", "signature_alteree"])
+def test_jeton_qui_ne_correspond_pas_ou_a_signature_alteree_est_rejete(autorite, monkeypatch, mode):
+    a = autorite(mode)
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    pdf = signing.seal_pdf(pdf_minimal(), reason="Test ZZ")
+    assert pdf.startswith(b"%PDF") and not horodatage_attache(pdf)
+    etat = horodatage.etat(a.url)
+    assert etat["statut"] == "repli" and etat["motif"] == horodatage.MOTIF_JETON_INVALIDE
+
+
+def test_certificat_sans_usage_horodatage_rejete(autorite, jeton_factory_sans_usage_horodatage, monkeypatch):
+    a = autorite(fabrique=jeton_factory_sans_usage_horodatage)
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert not horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["motif"] == horodatage.MOTIF_JETON_INVALIDE
+
+
+def test_essai_rejette_un_jeton_incorrect(autorite):
+    etat = horodatage.essayer(autorite("autre_empreinte").url)
+    assert etat["statut"] == "repli" and etat["motif"] == horodatage.MOTIF_JETON_INVALIDE
+
+
+def test_jeton_valide_accepte_sans_ancre_de_confiance(autorite, monkeypatch):
+    monkeypatch.delenv("KIKAN_TSA_CA_BUNDLE", raising=False)
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["statut"] == "ok"
+
+
+def test_ancre_de_confiance_correspondante_accepte(autorite, jeton_factory, monkeypatch, tmp_path):
+    ancres = tmp_path / "ancres.pem"
+    ancres.write_bytes(jeton_factory.pem)
+    monkeypatch.setenv("KIKAN_TSA_CA_BUNDLE", str(ancres))
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["statut"] == "ok"
+
+
+def test_ancre_de_confiance_autre_rejette_le_jeton(autorite, monkeypatch, tmp_path):
+    autre = tmp_path / "autre.pem"
+    autre.write_bytes(_pem_autre_autorite())
+    monkeypatch.setenv("KIKAN_TSA_CA_BUNDLE", str(autre))
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert not horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["motif"] == horodatage.MOTIF_JETON_INVALIDE
+
+
+def test_ancres_illisibles_ferment_la_porte(autorite, monkeypatch, tmp_path):
+    casse = tmp_path / "vide.pem"
+    casse.write_bytes(b"pas un certificat")
+    monkeypatch.setenv("KIKAN_TSA_CA_BUNDLE", str(casse))
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert not horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["motif"] == horodatage.MOTIF_ANCRES_ILLISIBLES
+
+
+def _pem_autre_autorite():
+    cle = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    nom = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Autre autorite ZZ")])
+    debut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
+    cert = (x509.CertificateBuilder().subject_name(nom).issuer_name(nom).public_key(cle.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(debut).not_valid_after(debut + datetime.timedelta(days=30))
+            .sign(cle, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+# --- lecture complete de la reponse, echeance commune, budget total ---
+
+def test_reponse_valide_fragmentee_acceptee(autorite, monkeypatch):
+    a = autorite("fragmente")
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["statut"] == "ok"
+
+
+def test_jeton_valide_suivi_d_un_corps_trop_gros_rejete(autorite, monkeypatch):
+    a = autorite("gros_apres_jeton")
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    assert not horodatage_attache(signing.seal_pdf(pdf_minimal(), reason="Test ZZ"))
+    assert horodatage.etat(a.url)["motif"] == horodatage.MOTIF_REPONSE_INVALIDE
+
+
+def test_resolution_lente_comprise_dans_l_echeance(monkeypatch):
+    monkeypatch.setattr(horodatage, "TIMEOUT_SEC", 1)
+    monkeypatch.setattr(horodatage.netguard, "probleme_hote", lambda hote: time.sleep(3) or None)
+    debut = time.monotonic()
+    etat = horodatage.essayer("http://tsa.exemple.test/tsr")
+    assert time.monotonic() - debut < 2.5
+    assert etat["statut"] == "repli" and etat["motif"] == horodatage.MOTIF_DELAI
+
+
+def test_budget_total_borne_la_requete_de_dimensionnement_et_la_requete_reelle(autorite, monkeypatch):
+    monkeypatch.setattr(horodatage, "TIMEOUT_SEC", 2)
+    monkeypatch.setattr(horodatage, "BUDGET_TOTAL_SEC", 2.0)
+    a = autorite(delai=1.4)               # chaque requete passe seule (1,4 s < 2 s), les deux ensemble depassent le budget
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    debut = time.monotonic()
+    pdf = signing.seal_pdf(pdf_minimal(), reason="Test ZZ")
+    assert time.monotonic() - debut < 3.3
+    assert not horodatage_attache(pdf) and horodatage.etat(a.url)["motif"] == horodatage.MOTIF_DELAI
+
+
+# --- concurrence : pause, un seul essai a la fois, succes tardif ---
+
+def test_un_seul_scellement_tente_l_autorite_quand_son_etat_est_inconnu(autorite):
+    a = autorite()
+    premiere = horodatage.demarrer_tentative(a.url)
+    suivantes = [horodatage.demarrer_tentative(a.url) for _ in range(4)]
+    assert premiere is not None and suivantes == [None] * 4
+    assert horodatage.etat(a.url)["scelles_sans_horodatage"] == 4
+    horodatage.terminer_tentative(premiere, True)
+    assert horodatage.demarrer_tentative(a.url) is not None       # etat connu bon : les scellements simultanes passent
+
+
+def test_un_succes_concurrent_ne_leve_pas_la_pause(autorite):
+    a = autorite()
+    assert horodatage.essayer(a.url)["statut"] == "ok"
+    ancien, concurrent = horodatage.demarrer_tentative(a.url), horodatage.demarrer_tentative(a.url)
+    assert ancien is not None and concurrent is not None
+    horodatage.terminer_tentative(ancien, False)                  # l'echec pose la pause
+    horodatage.terminer_tentative(concurrent, True)               # un succes parti AVANT l'echec ne l'efface pas
+    assert horodatage.etat(a.url)["statut"] == "repli"
+    assert horodatage.demarrer_tentative(a.url) is None
+
+
+def test_les_essais_sont_espaces_et_ne_se_chevauchent_pas(autorite, monkeypatch):
+    a = autorite()
+    monkeypatch.setattr(horodatage, "_dernier_essai", 0.0)
+    assert horodatage.essayer(a.url)["statut"] == "ok"
+    with pytest.raises(horodatage.EssaiTropRapproche):
+        horodatage.essayer(a.url)
+    assert len(a.recus) == 1                                       # le second essai n'a rien envoye
+    monkeypatch.setattr(horodatage, "_dernier_essai", 0.0)
+    assert horodatage.essayer(a.url)["statut"] == "ok"
+
+
+def test_essai_et_pause_scellements_independants(autorite, monkeypatch):
+    a = autorite("erreur500")
+    horodatage.essayer(a.url)
+    assert horodatage.demarrer_tentative(a.url) is None            # pause posee par l'essai : les scellements l'evitent
+    monkeypatch.setattr(horodatage, "_dernier_essai", 0.0)
+    a.mode = "ok"
+    assert horodatage.essayer(a.url)["statut"] == "ok"             # un essai reussi leve la pause (decision de l'informatique)
+    assert horodatage.demarrer_tentative(a.url) is not None
+
+
+def test_deux_essais_simultanes_un_seul_part(autorite):
+    a = autorite(delai=1.0)
+    resultat = []
+    fil = threading.Thread(target=lambda: resultat.append(horodatage.essayer(a.url)["statut"]))
+    fil.start()
+    time.sleep(0.3)
+    with pytest.raises(horodatage.EssaiTropRapproche):
+        horodatage.essayer(a.url)
+    fil.join(timeout=10)
+    assert resultat == ["ok"] and len(a.recus) == 1
+
+
+# --- route de l'ecran : quota commun et audit ---
+
+def test_route_essai_ecran_429_si_trop_rapproche_et_audit(autorite, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.routers import parametres
+    traces = []
+    monkeypatch.setattr(parametres, "audit", lambda acteur, action, **kw: traces.append((action, kw.get("status"), kw.get("detail"))))
+    a = autorite()
+    monkeypatch.setattr(signing, "TSA_URL", a.url)
+    admin = SimpleNamespace(username="compte_fictif")
+    assert parametres.essayer_horodatage(admin=admin)["statut"] == "ok"
+    with pytest.raises(HTTPException) as erreur:
+        parametres.essayer_horodatage(admin=admin)
+    assert erreur.value.status_code == 429 and "127.0.0.1" not in str(erreur.value.detail)
+    assert traces == [("horodatage_essai", 200, None)]          # le refus n'envoie rien et n'ecrit pas d'essai
+    assert len(a.recus) == 1

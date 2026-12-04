@@ -148,7 +148,7 @@ Chaque opération est tracée dans le journal d'audit (`rgpd_purge`, `rgpd_purge
 Désactivé par défaut : sans `KIKAN_TSA_URL`, aucun envoi (voir [INSTALLATION.md](INSTALLATION.md)). Activé, chaque PDF scellé envoie son empreinte à l'autorité d'horodatage choisie par l'organisme.
 
 Les cinq questions :
-1. **Quelle donnée** : l'empreinte SHA-256 du PDF (ni le document, ni donnée personnelle directe) et l'adresse IP du serveur Kikan, vues par l'autorité ; côté Kikan, l'état (statut, motif court, date de la dernière tentative, nombre de PDF scellés sans horodatage).
+1. **Quelle donnée** : l'empreinte SHA-256 de la signature CMS du PDF (ni le document, ni donnée personnelle directe) et l'adresse IP du serveur Kikan, vues par l'autorité ; côté Kikan, l'état (statut, motif court, date de la dernière tentative, nombre de PDF scellés sans horodatage).
 2. **Pourquoi** : obtenir une preuve de date opposable d'un tiers sur les documents scellés (remises, restitutions).
 3. **Qui la voit** : l'autorité d'horodatage (empreinte et IP du serveur) ; l'état est visible de l'informatique (écran, `GET /parametres/etat`) et des jetons d'API à portée globale (`GET /v1/parametres/etat`, sans adresse de l'autorité). Rien dans `/health`.
 4. **Combien de temps** : côté Kikan, l'état est en mémoire, perdu au redémarrage ; l'essai à la demande laisse une entrée du journal d'audit (`horodatage_essai`, sans adresse) soumise à la conservation du journal. Côté autorité : selon sa politique (à vérifier par l'organisme avec son DPO).

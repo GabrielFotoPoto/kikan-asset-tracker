@@ -217,14 +217,18 @@ def seal_pdf(pdf_bytes: bytes, *, reason: str, name: str | None = None) -> bytes
         writer = IncrementalPdfFileWriter(io.BytesIO(pdf_bytes))
         return signers.sign_pdf(writer, meta, signer=signer, timestamper=timestamper).getvalue()
 
-    autorite = horodatage.pour_scellement(TSA_URL)
-    if autorite is None:
+    tentative = horodatage.demarrer_tentative(TSA_URL)
+    if tentative is None:
         return sceller(None)
     try:
-        pdf = sceller(autorite)
-    except Exception:  # noqa: BLE001  (repli : une autorite en panne ne bloque jamais une remise)
-        pdf = sceller(None)  # si le scellement seul echoue aussi, c'est lui l'erreur : elle remonte
-        horodatage.noter_echec(autorite)
+        try:
+            with horodatage.budget():
+                pdf = sceller(tentative.autorite)
+        except Exception as exc:  # noqa: BLE001  (repli : une autorite en panne ne bloque jamais une remise)
+            pdf = sceller(None)  # si le scellement seul echoue aussi, c'est lui l'erreur : elle remonte
+            horodatage.terminer_tentative(tentative, False, exc)
+            return pdf
+        horodatage.terminer_tentative(tentative, True)
         return pdf
-    horodatage.noter_succes()
-    return pdf
+    finally:
+        horodatage.abandonner_tentative(tentative)  # sans effet si la tentative est terminee

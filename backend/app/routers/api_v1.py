@@ -4307,7 +4307,7 @@ def tester_stockage_v1(request: Request, dry_run: bool = False, auth: ApiAuth = 
 
 @router.post("/parametres/horodatage/essai", response_model=ActionExploitationOut, response_model_exclude_unset=True,
              summary="Tester l'autorite de temps (horodater une empreinte aleatoire), apres validation",
-             description=("Jeton assistant, ?dry_run=true puis validation humaine. Aucun effet avant le clic. Aucun document "
+             description=("Jeton assistant, ?dry_run=true (409 sans autorite configuree) puis validation humaine. Aucun effet avant le clic ; l'essai part apres, en tache de fond. Aucun document "
                           "n'est envoye : une empreinte aleatoire est horodatee ; l'adresse de l'autorite n'est jamais rendue."),
              responses=_erreurs({403: ACTION_EXPLOITATION, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("exploitation_action"))
 def tester_horodatage_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),

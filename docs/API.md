@@ -787,7 +787,7 @@ même en simulation ; un rôle `rh` ou `lecture`, ou une portée limitée, aussi
 | Route | Droit du jeton | Action au clic |
 |---|---|---|
 | `POST /v1/stockage/test` | `exploitation_action` | Écrit, relit et supprime un fichier de test sur le stockage des documents |
-| `POST /v1/parametres/horodatage/essai` | `exploitation_action` | Horodate une empreinte aléatoire (aucun document) chez l'autorité de temps configurée ; 409 si aucune n'est configurée ; l'adresse de l'autorité n'est jamais rendue |
+| `POST /v1/parametres/horodatage/essai` | `exploitation_action` | Horodate une empreinte aléatoire (aucun document) chez l'autorité de temps configurée, **après le clic** (le reçu dit « lancé », le bilan se lit dans l'état et la trace `api_horodatage_test_termine`) ; la simulation répond `409` si aucune autorité n'est configurée ; `429` si un essai a eu lieu depuis moins de 10 s ; l'adresse de l'autorité n'est jamais rendue |
 | `POST /v1/stockage/pieces-jointes/test` | `exploitation_action` | Idem sur le stockage des pièces jointes |
 | `POST /v1/stockage/sync` | `exploitation_action` | Dépose les documents et pièces jointes en attente (lancé après le clic) |
 | `POST /v1/stockage/pieces-jointes/sync` | `exploitation_action` | Dépose les pièces jointes en attente (lancé après le clic) |

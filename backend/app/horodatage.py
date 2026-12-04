@@ -15,20 +15,32 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Horodatage RFC 3161 facultatif du scellement : garde reseau, repli propre et etat (lot P12).
+"""Horodatage RFC 3161 facultatif du scellement : garde reseau, validation du jeton, repli propre et etat (lot P12).
 
 Desactive par defaut : sans KIKAN_TSA_URL, rien ne part. Active, chaque PDF scelle envoie a l'autorite d'horodatage
-l'EMPREINTE SHA-256 du document (jamais le document) ; l'autorite voit aussi l'adresse IP du serveur Kikan.
+l'EMPREINTE SHA-256 de la signature CMS du document (jamais le document : l'horodatage porte sur la valeur de signature, comme
+l'attribut signature-time-stamp de PAdES-B-T) ; l'autorite voit aussi l'adresse IP du serveur Kikan.
 
 - Garde reseau : la connexion passe par netguard (anti-SSRF, epinglage DNS : l'adresse validee est celle utilisee, TLS verifie
-  sur le nom), sans proxy ni redirection suivie, reponse bornee en taille et en temps.
-- Repli propre : si l'autorite est injoignable ou repond mal, le PDF est scelle SANS horodatage (jamais de remise bloquee) ; le
-  repli est signale (etat) et une pause de PAUSE_APRES_ECHEC_SEC evite d'attendre le delai a chaque scellement.
+  sur le nom), sans proxy ni redirection suivie ; reponse lue jusqu'a sa fin et bornee en taille ; une seule echeance
+  (TIMEOUT_SEC) couvre la resolution, la connexion et la lecture ; BUDGET_TOTAL_SEC borne l'ensemble d'un scellement ou d'un essai
+  (pyHanko fait une requete de dimensionnement puis la requete reelle).
+- Validation du jeton AVANT incorporation (RFC 3161, 2.2 et 2.3). Verifie : statut accorde et nonce (pyHanko), algorithme ET
+  valeur de l'empreinte du jeton = ceux envoyes, signature du jeton par le certificat qu'il embarque, usage etendu
+  « horodatage » (critique) de ce certificat. Verifie SEULEMENT si KIKAN_TSA_CA_BUNDLE est renseigne : chaine de ce certificat vers
+  ces ancres de confiance. NON verifie : revocation (CRL, OCSP), politique de l'autorite, ecart entre l'heure du jeton et celle du
+  serveur. Sans ancres, un jeton bien forme mais emis par n'importe quel certificat « horodatage » est accepte : la confiance
+  dans l'autorite reste a la charge du lecteur du PDF.
+- Repli propre : si l'autorite est injoignable, repond mal ou emet un jeton invalide, le PDF est scelle SANS horodatage (jamais de
+  remise bloquee) ; le repli est signale (etat) et une pause de PAUSE_APRES_ECHEC_SEC suit un echec.
+- Concurrence : tant que l'etat de l'autorite n'est pas connu comme bon, un seul scellement la sollicite a la fois ; un succes
+  parti avant un echec ne leve pas la pause ; les essais a la demande sont espaces (ESSAI_INTERVALLE_SEC) et uniques.
 - Etat en memoire seulement (aucune table) : derniere tentative, motif court, nombre de PDF scelles sans horodatage.
 - Ne remplace pas le controle de derive de l'horloge (horloge.py) : le controle detecte une horloge fausse, l'horodatage
-  tiers atteste une date a un tiers. Kikan ne valide pas le certificat de l'autorite au scellement : c'est le lecteur du PDF.
+  tiers atteste une date a un tiers.
 """
 import asyncio
+import contextvars
 import hashlib
 import logging
 import os
@@ -36,18 +48,25 @@ import socket
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import aiohttp
 from aiohttp.abc import AbstractResolver
+from asn1crypto import pem, tsp
+from asn1crypto import x509 as asn1_x509
 from pyhanko.sign.timestamps import HTTPTimeStamper, TimestampRequestError
 
 from . import netguard
 
 log = logging.getLogger("kikan.horodatage")
 
-TIMEOUT_SEC = 5
+TIMEOUT_SEC = 5            # une requete, de la resolution au dernier octet lu
+BUDGET_TOTAL_SEC = 8.0     # toutes les requetes d'un meme scellement ou essai
 PAUSE_APRES_ECHEC_SEC = 60
+ESSAI_INTERVALLE_SEC = 10.0
 REPONSE_MAX_OCTETS = 262_144  # un jeton RFC 3161 avec ses certificats tient en quelques Ko
 _URL_MAX = 2048
 
@@ -57,6 +76,24 @@ MOTIF_INJOIGNABLE = "autorite injoignable"
 MOTIF_DELAI = "delai depasse"
 MOTIF_ERREUR_AUTORITE = "erreur de l'autorite"
 MOTIF_REPONSE_INVALIDE = "reponse invalide"
+MOTIF_JETON_INVALIDE = "jeton d'horodatage invalide"
+MOTIF_ANCRES_ILLISIBLES = "ancres de confiance illisibles"
+
+# Resolutions DNS hors du pool par defaut de asyncio : asyncio.run n'attend pas un getaddrinfo bloque apres l'echeance.
+_POOL_DNS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kikan-tsa-dns")
+_echeance: contextvars.ContextVar[float | None] = contextvars.ContextVar("kikan_horodatage_echeance", default=None)
+
+
+class EchecHorodatage(TimestampRequestError):
+    """Echec de l'horodatage, avec un motif court et sans detail reseau."""
+
+    def __init__(self, motif: str):
+        super().__init__("Echec de l'horodatage : " + motif)
+        self.motif = motif
+
+
+class EssaiTropRapproche(Exception):
+    """Un essai a deja eu lieu depuis moins de ESSAI_INTERVALLE_SEC, ou un autre est en cours."""
 
 
 class _AdresseRefusee(OSError):
@@ -80,12 +117,27 @@ def probleme_url(url: str) -> str | None:
     return None
 
 
+@contextmanager
+def budget():
+    """Echeance commune aux requetes d'un meme scellement ou essai (la requete de dimensionnement de pyHanko et la reelle)."""
+    jeton = _echeance.set(time.monotonic() + BUDGET_TOTAL_SEC)
+    try:
+        yield
+    finally:
+        _echeance.reset(jeton)
+
+
+def _temps_alloue() -> float:
+    echeance = _echeance.get()
+    return TIMEOUT_SEC if echeance is None else min(TIMEOUT_SEC, echeance - time.monotonic())
+
+
 class _ResolveurEpingle(AbstractResolver):
     """Resolveur aiohttp qui passe par netguard : toutes les adresses sont controlees, la connexion utilise celles-la."""
 
     async def resolve(self, host, port=0, family=socket.AF_INET):
         try:
-            cibles = await asyncio.get_running_loop().run_in_executor(None, lambda: netguard.resoudre_cible(host, port))
+            cibles = await asyncio.get_running_loop().run_in_executor(_POOL_DNS, lambda: netguard.resoudre_cible(host, port))
         except netguard.AdresseInterditeError as exc:
             raise _AdresseRefusee("adresse refusee") from exc
         return [{"hostname": host, "host": sockaddr[0], "port": port, "family": fam, "proto": 0,
@@ -97,60 +149,127 @@ class _ResolveurEpingle(AbstractResolver):
 
 
 class AutoriteTemps(HTTPTimeStamper):
-    """Client RFC 3161 de pyHanko, avec la garde reseau de Kikan (netguard, sans redirection ni proxy, reponse bornee)."""
+    """Client RFC 3161 de pyHanko, avec la garde reseau de Kikan et la validation du jeton avant son incorporation."""
 
     def __init__(self, url: str):
         super().__init__(url, timeout=TIMEOUT_SEC)
-        self.motif_echec: str | None = None
+
+    async def async_timestamp(self, message_digest, md_algorithm):
+        jeton = await super().async_timestamp(message_digest, md_algorithm)   # statut accorde et nonce
+        await _verifier_jeton(jeton, message_digest, md_algorithm)
+        return jeton
 
     async def async_request_tsa_response(self, req):
-        self.motif_echec = None
-        await self._controler_adresse()
-        connecteur = aiohttp.TCPConnector(resolver=_ResolveurEpingle(), use_dns_cache=False, force_close=True)
+        alloue = _temps_alloue()
+        if alloue <= 0:
+            raise EchecHorodatage(MOTIF_DELAI)
         try:
-            async with aiohttp.ClientSession(connector=connecteur, trust_env=False) as session, session.post(
-                    self.url, headers=await self.async_request_headers(), data=req.dump(), allow_redirects=False,
-                    timeout=aiohttp.ClientTimeout(total=self.timeout)) as reponse:
-                if reponse.status != 200:
-                    self._echec(MOTIF_ERREUR_AUTORITE)
-                if reponse.headers.get("Content-Type") != "application/timestamp-reply":
-                    self._echec(MOTIF_REPONSE_INVALIDE)
-                donnees = await reponse.content.read(REPONSE_MAX_OCTETS + 1)
-                if len(donnees) > REPONSE_MAX_OCTETS:
-                    self._echec(MOTIF_REPONSE_INVALIDE)
-        except TimestampRequestError:
+            async with asyncio.timeout(alloue):    # resolution, connexion et lecture sous la meme echeance
+                await self._controler_adresse()
+                donnees = await self._echanger(req, alloue)
+        except EchecHorodatage:
             raise
         except TimeoutError:
-            self._echec(MOTIF_DELAI)
+            raise EchecHorodatage(MOTIF_DELAI) from None
         except (aiohttp.ClientError, OSError) as exc:
-            self._echec(MOTIF_ADRESSE_REFUSEE if _refusee_par_netguard(exc) else MOTIF_INJOIGNABLE, exc)
+            raise EchecHorodatage(MOTIF_ADRESSE_REFUSEE if _refusee_par_netguard(exc) else MOTIF_INJOIGNABLE) from exc
         try:
-            from asn1crypto import tsp
-            return tsp.TimeStampResp.load(donnees)
+            return tsp.TimeStampResp.load(donnees, strict=True)    # aucun octet apres la reponse
         except ValueError:
-            self._echec(MOTIF_REPONSE_INVALIDE)
+            raise EchecHorodatage(MOTIF_REPONSE_INVALIDE) from None
 
     async def _controler_adresse(self) -> None:
         """aiohttp ne passe pas par le resolveur pour une adresse IP litterale : elle est controlee ici (sans DNS)."""
         hote = urllib.parse.urlparse(self.url).hostname or ""
-        refus = await asyncio.get_running_loop().run_in_executor(None, netguard.probleme_hote, hote)
-        if refus:
-            self._echec(MOTIF_ADRESSE_REFUSEE)
+        if await asyncio.get_running_loop().run_in_executor(_POOL_DNS, netguard.probleme_hote, hote):
+            raise EchecHorodatage(MOTIF_ADRESSE_REFUSEE)
 
-    def _echec(self, motif: str, cause: BaseException | None = None):
-        self.motif_echec = motif
-        raise TimestampRequestError("Echec de l'horodatage : " + motif) from cause
+    async def _echanger(self, req, alloue: float) -> bytes:
+        connecteur = aiohttp.TCPConnector(resolver=_ResolveurEpingle(), use_dns_cache=False, force_close=True)
+        async with aiohttp.ClientSession(connector=connecteur, trust_env=False) as session, session.post(
+                self.url, headers=await self.async_request_headers(), data=req.dump(), allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=alloue)) as reponse:
+            if reponse.status != 200:
+                raise EchecHorodatage(MOTIF_ERREUR_AUTORITE)
+            if reponse.headers.get("Content-Type") != "application/timestamp-reply":
+                raise EchecHorodatage(MOTIF_REPONSE_INVALIDE)
+            if (annonce := reponse.content_length) is not None and annonce > REPONSE_MAX_OCTETS:
+                raise EchecHorodatage(MOTIF_REPONSE_INVALIDE)
+            donnees = bytearray()
+            async for morceau in reponse.content.iter_chunked(8192):    # jusqu'a la fin du corps, octets comptes
+                donnees += morceau
+                if len(donnees) > REPONSE_MAX_OCTETS:
+                    raise EchecHorodatage(MOTIF_REPONSE_INVALIDE)
+            return bytes(donnees)
 
 
-def _refusee_par_netguard(exc: BaseException) -> bool:
-    while exc is not None:
+def _refusee_par_netguard(exc: BaseException | None) -> bool:
+    vus = 0
+    while exc is not None and vus < 10:
         if isinstance(exc, _AdresseRefusee):
             return True
-        exc = exc.__cause__ or getattr(exc, "os_error", None) or exc.__context__
+        exc, vus = exc.__cause__ or getattr(exc, "os_error", None) or exc.__context__, vus + 1
     return False
 
 
-# --- Etat en memoire et repli ---
+def _motif_de(exc: BaseException | None) -> str:
+    """Motif court d'un echec d'horodatage, cherche dans la chaine des causes."""
+    vus = 0
+    while exc is not None and vus < 10:
+        if isinstance(exc, EchecHorodatage):
+            return exc.motif
+        exc, vus = exc.__cause__ or exc.__context__, vus + 1
+    return MOTIF_REPONSE_INVALIDE
+
+
+# --- Validation du jeton (RFC 3161, 2.2 et 2.3) ---
+
+def _ancres_de_confiance() -> list[asn1_x509.Certificate] | None:
+    """Certificats de KIKAN_TSA_CA_BUNDLE (PEM), ou None si la variable est absente. Illisible : echec (porte fermee)."""
+    chemin = (os.environ.get("KIKAN_TSA_CA_BUNDLE") or "").strip()
+    if not chemin:
+        return None
+    try:
+        with open(chemin, "rb") as f:
+            ancres = [asn1_x509.Certificate.load(der) for type_, _, der in pem.unarmor(f.read(), multiple=True)
+                      if type_ == "CERTIFICATE"]
+    except (OSError, ValueError):
+        raise EchecHorodatage(MOTIF_ANCRES_ILLISIBLES) from None
+    if not ancres:
+        raise EchecHorodatage(MOTIF_ANCRES_ILLISIBLES)
+    return ancres
+
+
+async def _verifier_jeton(jeton, message_digest: bytes, md_algorithm: str) -> None:
+    """Refuse un jeton qui n'est pas celui de l'empreinte envoyee, a signature alteree ou a certificat inapte.
+
+    Sans KIKAN_TSA_CA_BUNDLE, la chaine du certificat de l'autorite n'est PAS verifiee (voir l'en-tete du module).
+    """
+    from pyhanko.sign.validation.generic_cms import validate_tst_signed_data
+    from pyhanko_certvalidator import ValidationContext
+
+    ancres = _ancres_de_confiance()
+    try:
+        signed_data = jeton["content"]
+        tst_info = signed_data["encap_content_info"]["content"].parsed
+        imprint = tst_info["message_imprint"]
+        if imprint["hash_algorithm"]["algorithm"].native != md_algorithm or imprint["hashed_message"].native != message_digest:
+            raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+        contexte = ValidationContext(trust_roots=ancres, allow_fetching=False, revocation_mode="soft-fail") if ancres else None
+        statut = await validate_tst_signed_data(signed_data, contexte, lambda _algorithme: message_digest)
+        certificat = statut["signing_cert"]
+        usage_horodatage = ("time_stamping" in (certificat.extended_key_usage_value.native or [])
+                            and "extended_key_usage" in certificat.critical_extensions)
+        if not (statut["intact"] and statut["valid"] and usage_horodatage) or (ancres and statut["trust_problem_indic"] is not None):
+            raise EchecHorodatage(MOTIF_JETON_INVALIDE)
+    except EchecHorodatage:
+        raise
+    except Exception as exc:  # noqa: BLE001  (jeton mal forme, signature illisible, certificat absent : meme refus, sans detail)
+        log.debug("Jeton d'horodatage refuse : %s : %s", type(exc).__name__, exc)
+        raise EchecHorodatage(MOTIF_JETON_INVALIDE) from exc
+
+
+# --- Etat en memoire, repli et concurrence ---
 
 _verrou = threading.Lock()
 _derniere_tentative: datetime | None = None
@@ -158,34 +277,46 @@ _derniere_reussie: bool | None = None
 _dernier_motif: str | None = None
 _sans_horodatage = 0
 _pause_jusqua = 0.0
+_generation = 0            # augmente a chaque echec : un succes parti avant ne dit plus rien de l'etat actuel
+_en_cours = 0
+_dernier_essai: float | None = None
+_essai_en_cours = False
 _autorite: AutoriteTemps | None = None
+
+
+@dataclass
+class Tentative:
+    """Un scellement qui sollicite l'autorite : a terminer (ou abandonner) exactement une fois."""
+    autorite: AutoriteTemps
+    generation: int
+    terminee: bool = False
 
 
 def reinitialiser() -> None:
     """Remet l'etat a zero (tests, ou changement d'adresse)."""
     global _derniere_tentative, _derniere_reussie, _dernier_motif, _sans_horodatage, _pause_jusqua, _autorite
+    global _generation, _en_cours, _dernier_essai, _essai_en_cours
     with _verrou:
-        _derniere_tentative = _derniere_reussie = _dernier_motif = _autorite = None
-        _sans_horodatage, _pause_jusqua = 0, 0.0
+        _derniere_tentative = _derniere_reussie = _dernier_motif = _autorite = _dernier_essai = None
+        _sans_horodatage, _pause_jusqua, _generation, _en_cours, _essai_en_cours = 0, 0.0, 0, 0, False
 
 
 def _maintenant() -> datetime:
     return datetime.now(timezone.utc).replace(microsecond=0)
 
 
-def _noter(reussie: bool, motif: str | None) -> None:
-    global _derniere_tentative, _derniere_reussie, _dernier_motif, _pause_jusqua
-    with _verrou:
-        _derniere_tentative, _derniere_reussie, _dernier_motif = _maintenant(), reussie, motif
-        _pause_jusqua = 0.0 if reussie else time.monotonic() + PAUSE_APRES_ECHEC_SEC
-    if not reussie:
-        log.warning("Horodatage RFC 3161 : %s (PDF scelles sans horodatage pendant %d s)", motif, PAUSE_APRES_ECHEC_SEC)
+def _noter_sous_verrou(reussie: bool, motif: str | None) -> None:
+    global _derniere_tentative, _derniere_reussie, _dernier_motif, _pause_jusqua, _generation
+    _derniere_tentative, _derniere_reussie, _dernier_motif = _maintenant(), reussie, motif
+    if reussie:
+        _pause_jusqua = 0.0
+    else:
+        _generation += 1
+        _pause_jusqua = time.monotonic() + PAUSE_APRES_ECHEC_SEC
 
 
-def _compter_sans_horodatage() -> None:
-    global _sans_horodatage
-    with _verrou:
-        _sans_horodatage += 1
+def _signaler_echec(motif: str | None) -> None:
+    log.warning("Horodatage RFC 3161 : %s (PDF scelles sans horodatage pendant %d s)", motif, PAUSE_APRES_ECHEC_SEC)
 
 
 def etat(url: str | None) -> dict:
@@ -206,41 +337,80 @@ def etat(url: str | None) -> dict:
         return {**sortie, "statut": "repli", "derniere_tentative": tentative, "motif": _dernier_motif}
 
 
-def pour_scellement(url: str | None) -> AutoriteTemps | None:
-    """Client a utiliser pour ce scellement, ou None : desactive, adresse invalide ou pause apres un echec (repli compte)."""
-    global _autorite
+def demarrer_tentative(url: str | None) -> Tentative | None:
+    """Tentative d'horodatage pour ce scellement, ou None (le PDF sera scelle sans, et compte comme tel) : desactive, adresse
+    invalide, pause apres un echec, ou etat de l'autorite inconnu / en repli avec une autre tentative deja en cours."""
+    global _autorite, _en_cours, _sans_horodatage
     if not (url or "").strip():
         return None
-    if probleme_url(url) or time.monotonic() < _pause_jusqua:
-        _compter_sans_horodatage()
-        return None
     with _verrou:
+        if (probleme_url(url) or time.monotonic() < _pause_jusqua or (_derniere_reussie is not True and _en_cours > 0)):
+            _sans_horodatage += 1
+            return None
         if _autorite is None or _autorite.url != url:
             _autorite = AutoriteTemps(url)
-        return _autorite
+        _en_cours += 1
+        return Tentative(_autorite, _generation)
 
 
-def noter_succes() -> None:
-    _noter(True, None)
+def terminer_tentative(tentative: Tentative, reussie: bool, exc: BaseException | None = None) -> None:
+    """Fin d'une tentative. Echec : pause, motif, PDF compte sans horodatage. Succes : n'efface ni la pause ni le repli posés par un
+    echec survenu depuis le depart de cette tentative."""
+    global _en_cours, _sans_horodatage
+    motif = None
+    with _verrou:
+        if tentative.terminee:
+            return
+        tentative.terminee = True
+        _en_cours = max(0, _en_cours - 1)
+        if reussie:
+            if tentative.generation == _generation:
+                _noter_sous_verrou(True, None)
+            return
+        motif = _motif_de(exc)
+        _noter_sous_verrou(False, motif)
+        _sans_horodatage += 1
+    _signaler_echec(motif)
 
 
-def noter_echec(autorite: AutoriteTemps) -> None:
-    """Un horodatage a echoue : le PDF est scelle sans (repli), signale dans l'etat."""
-    _noter(False, autorite.motif_echec or MOTIF_REPONSE_INVALIDE)
-    _compter_sans_horodatage()
+def abandonner_tentative(tentative: Tentative) -> None:
+    """Libere la place d'une tentative interrompue par une erreur etrangere a l'autorite (aucun effet sur l'etat)."""
+    global _en_cours
+    with _verrou:
+        if not tentative.terminee:
+            tentative.terminee = True
+            _en_cours = max(0, _en_cours - 1)
 
 
 def essayer(url: str) -> dict:
-    """Essai a la demande de l'informatique : une empreinte ALEATOIRE (aucun document) est horodatee ; l'etat est mis a jour."""
+    """Essai a la demande de l'informatique : une empreinte ALEATOIRE (aucun document) est horodatee ; l'etat est mis a jour.
+
+    Un essai a la fois et un tous les ESSAI_INTERVALLE_SEC (quota commun a l'ecran et a /v1) : EssaiTropRapproche sinon. Il ignore
+    la pause des scellements, et un essai reussi la leve (decision explicite de l'informatique).
+    """
+    global _dernier_essai, _essai_en_cours
     motif = probleme_url(url)
     if motif:
-        _noter(False, motif)
+        with _verrou:
+            _noter_sous_verrou(False, motif)
         return etat(url)
-    autorite = AutoriteTemps(url)
+    with _verrou:
+        maintenant = time.monotonic()
+        if _essai_en_cours or (_dernier_essai and maintenant - _dernier_essai < ESSAI_INTERVALLE_SEC):
+            raise EssaiTropRapproche()
+        _essai_en_cours, _dernier_essai = True, maintenant
     try:
-        asyncio.run(autorite.async_timestamp(hashlib.sha256(os.urandom(32)).digest(), "sha256"))
-    except Exception:  # noqa: BLE001  (toute cause est ramenee a un motif court ; l'exception brute n'est jamais exposee)
-        _noter(False, autorite.motif_echec or MOTIF_REPONSE_INVALIDE)
+        with budget():
+            asyncio.run(AutoriteTemps(url).async_timestamp(hashlib.sha256(os.urandom(32)).digest(), "sha256"))
+    except Exception as exc:  # noqa: BLE001  (toute cause est ramenee a un motif court ; l'exception brute n'est jamais exposee)
+        motif = _motif_de(exc)
+        with _verrou:
+            _noter_sous_verrou(False, motif)
+        _signaler_echec(motif)
     else:
-        _noter(True, None)
+        with _verrou:
+            _noter_sous_verrou(True, None)
+    finally:
+        with _verrou:
+            _essai_en_cours = False
     return etat(url)

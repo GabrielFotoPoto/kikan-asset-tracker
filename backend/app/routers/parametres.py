@@ -424,7 +424,10 @@ def essayer_horodatage(admin: Account = Depends(require_roles("informatique"))):
     """Essai a la demande de l'informatique : horodate une empreinte aleatoire (aucun document) chez l'autorite configuree."""
     if not (signing.TSA_URL or "").strip():
         raise HTTPException(409, "Aucune autorité de temps n'est configurée (KIKAN_TSA_URL)")
-    etat = horodatage.essayer(signing.TSA_URL)
+    try:
+        etat = horodatage.essayer(signing.TSA_URL)
+    except horodatage.EssaiTropRapproche:
+        raise HTTPException(429, "Un essai a eu lieu depuis moins de %d s (ou est en cours) : patientez" % horodatage.ESSAI_INTERVALLE_SEC) from None
     audit(admin.username, "horodatage_essai", status=200 if etat["statut"] == "ok" else 502,
           detail=None if etat["statut"] == "ok" else "echec")
     return etat
