@@ -143,9 +143,9 @@ def render_page_png(pdf: bytes, index: int, max_side: int = 1100) -> bytes:
 
 # --- Texte extrait (aide a la lecture, jamais le document signe) ---
 
-_CONTROLES = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩]")
+_CONTROLES = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _LIGNES_VIDES = re.compile(r"\n{4,}")
-_ILLISIBLE = re.compile("[�-\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
+_ILLISIBLE = re.compile("[\ufffd\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
 _BLANCS = re.compile(r"\s")
 
 

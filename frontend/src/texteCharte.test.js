@@ -42,7 +42,7 @@ test("apres chargement, une page avec texte renvoie vers la zone de texte", () =
 test("une page sans texte, ou un statut absent ou illisible, garde le nom court", () => {
   assert.equal(altPage(2, 2, { statut: "partiel", pages }), "Charte, page 2 sur 2");
   assert.equal(altPage(1, 2, { statut: "absent", pages: [{ page: 1, texte: "" }] }), "Charte, page 1 sur 2");
-  assert.equal(altPage(1, 2, { statut: "illisible", pages: [{ page: 1, texte: "��" }] }), "Charte, page 1 sur 2");
+  assert.equal(altPage(1, 2, { statut: "illisible", pages: [{ page: 1, texte: "\ufffd\ufffd" }] }), "Charte, page 1 sur 2");
 });
 
 test("la phrase d'aide dit que le document signe est le PDF et qu'il fait foi", () => {
