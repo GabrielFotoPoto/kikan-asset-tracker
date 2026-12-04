@@ -51,3 +51,26 @@ export function ligneHorloge(horloge) {
       return { etiquette: "inconnu", texte: "état de l'horloge non reconnu", alerte: true, serveurs };
   }
 }
+
+// Ligne « Horodatage RFC 3161 » : champ `horodatage` de GET /parametres/etat. Facultatif et desactive par defaut ; en cas de
+// repli (autorite injoignable ou reponse invalide), les PDF sont scelles SANS horodatage, ce qui est signale comme une alerte.
+export function ligneHorodatage(horodatage) {
+  if (!horodatage) return null;
+  const date = horodatage.derniere_tentative ? ` (dernière tentative le ${horodatage.derniere_tentative.replace("T", " ").slice(0, 16)} UTC)` : "";
+  const n = Number(horodatage.scelles_sans_horodatage) || 0;
+  const sans = n > 0 ? ` - ${n} PDF scellé${n > 1 ? "s" : ""} sans horodatage depuis le démarrage` : "";
+  switch (horodatage.statut) {
+    case "desactive":
+      return { texte: "désactivé (aucune autorité d'horodatage configurée)", alerte: false };
+    case "non_verifie":
+      return { texte: "configuré, pas encore utilisé", alerte: false };
+    case "ok":
+      return { texte: `actif${date}${sans} - sans ancres de confiance (KIKAN_TSA_CA_BUNDLE) la chaîne n'est pas vérifiée`, alerte: false };
+    case "repli":
+      return { etiquette: "repli", texte: `PDF scellés sans horodatage : ${horodatage.motif || "motif non précisé"}${date}${sans}`, alerte: true };
+    case "invalide":
+      return { etiquette: "adresse invalide", texte: `${horodatage.motif || "adresse de l'autorité invalide"} - PDF scellés sans horodatage${sans}`, alerte: true };
+    default:
+      return { etiquette: "inconnu", texte: "état de l'horodatage non reconnu", alerte: true };
+  }
+}
