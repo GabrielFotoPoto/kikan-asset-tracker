@@ -23,7 +23,8 @@ Recepteur d'essai local sur 127.0.0.1 uniquement (aucun acces Internet) :
 - configuration refusee (secret, liste blanche, http en production, identifiants) sans fuite ;
 - anti-SSRF netguard : link-local, nom vers adresse reservee, redirection non suivie,
   epinglage DNS (une seule resolution) ;
-- delai global par tentative (reponse lente distilee), lecture bornee (reponse enorme) ;
+- delai global par tentative (reponse lente distilee, en-tetes distilles coupes, DNS plus lent
+  que timeout_sec), lecture bornee (reponse enorme) ;
 - tentatives de reprise plafonnees (meme id, autre horodatage et signature), 429 Retry-After,
   plafond de tentatives, plafond de 5 minutes a horloge simulee ;
 - file pleine : abandon sans blocage ni exception, un message par minute ;
@@ -120,6 +121,20 @@ class RecepteurEssai:
                 while not self._stop.is_set():
                     conn.sendall(b"x")  # la fermeture du client arrete la boucle via OSError
                     time.sleep(0.05)
+                return
+            if mode == "goutte_tete":
+                # distille la ligne de statut et les en-tetes octet par octet : sans reevaluation
+                # de l'echeance a chaque lecture, getresponse() depasserait le delai global
+                tete = f"HTTP/1.1 {spec.get('statut', 200)} OK\r\nContent-Length: 2\r\n\r\n"
+                for octet in tete.encode("ascii"):
+                    if self._stop.is_set():
+                        return
+                    try:
+                        conn.sendall(bytes([octet]))  # la fermeture du client arrete la boucle
+                    except OSError:
+                        return
+                    time.sleep(spec.get("delai", 0.2))
+                conn.sendall(b"ok")
                 return
             entetes = [(k, v) for k, v in spec.get("entetes", [])]
             corps = spec.get("corps", b"")
@@ -375,6 +390,7 @@ def test_url_identifiants_ou_parametres_refusee(monkeypatch, caplog):
             "https://n8n.exemple.test/hook#fragment",
             "ftp://n8n.exemple.test/hook",
             "https://n8n.exemple.test:pas-un-port/hook",
+            "https://n8n.exemple.test:0/hook",
         ):
             _activer_env(monkeypatch, url)
             cfg = webhooks.charger_config()
@@ -803,6 +819,42 @@ def test_rebinding_une_seule_resolution(monkeypatch):
         rec.arreter()
 
 
+def test_dns_plus_lent_que_timeout_sec(monkeypatch):
+    # la resolution DNS n'est pas interrompable : au retour, l'echeance est deja depassee et
+    # aucune connexion ne doit etre ouverte avec un delai negatif (ValueError non interceptee)
+    connexions = []
+    vrai_resoudre = netguard.resoudre_cible
+    vrai_connecter = netguard.connecter_epingle
+
+    def _resolution_lente(hote, port, **kwargs):
+        time.sleep(1.5)  # plus lent que timeout_sec=1 s
+        return vrai_resoudre(hote, port, **kwargs)
+
+    def _connecteur_espion(cibles, timeout=None):
+        connexions.append(timeout)
+        return vrai_connecter(cibles, timeout=timeout)
+
+    monkeypatch.setattr(netguard, "resoudre_cible", _resolution_lente)
+    monkeypatch.setattr(netguard, "connecter_epingle", _connecteur_espion)
+    audits = _enregistrer_audit(monkeypatch)
+    dormis = _sans_dormir(monkeypatch)
+    exp = webhooks.ExpediteurWebhook(_config(timeout_sec=1.0, tentatives=2))
+    exp.demarrer()
+    try:
+        assert exp.enfiler(_evenement()) is True
+        assert exp.vider(15.0)
+        assert connexions == []  # jamais de connexion ouverte une fois l'echeance depassee
+        assert dormis == [5.0]  # timeout : reprise normale, pas un incident du filet
+        etat = exp.etat()
+        assert etat["echecs_definitifs"] == 1
+        assert etat["derniere_erreur"] == "timeout"
+        echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
+        assert len(echecs) == 1
+        assert "motif=timeout" in echecs[0]["detail"]
+    finally:
+        exp.arreter()
+
+
 def test_reponse_lente_coupee_au_delai_global(monkeypatch):
     rec = RecepteurEssai()
     rec.reponses = [{"mode": "goutte"}]
@@ -818,6 +870,32 @@ def test_reponse_lente_coupee_au_delai_global(monkeypatch):
             assert len(rec.requetes) == 2
             assert dormis == [5.0]  # reprise immediate, chaque tentative est coupee par l'echeance globale
             assert duree < 6.0  # 2 tentatives x 1 s de delai global, pas 2 x 25 s de lecture distillee
+            etat = exp.etat()
+            assert etat["echecs_definitifs"] == 1
+            assert etat["derniere_erreur"] == "timeout"
+        finally:
+            exp.arreter()
+    finally:
+        rec.arreter()
+
+
+def test_entetes_distilles_coupees_echeance_globale(monkeypatch):
+    # un recepteur qui distille la ligne de statut et les en-tetes (un octet toutes les 0,2 s,
+    # chaque octet plus rapide que le timeout) doit etre coupe par l'echeance globale, en-tetes compris
+    rec = RecepteurEssai()
+    rec.reponses = [{"mode": "goutte_tete", "delai": 0.2}]
+    try:
+        dormis = _sans_dormir(monkeypatch)
+        debut = time.monotonic()
+        exp = webhooks.ExpediteurWebhook(_config(port=rec.port, timeout_sec=1.0, tentatives=2))
+        exp.demarrer()
+        try:
+            assert exp.enfiler(_evenement()) is True
+            assert exp.vider(15.0)
+            duree = time.monotonic() - debut
+            assert len(rec.requetes) == 2  # chaque tentative est coupee par l'echeance globale
+            assert dormis == [5.0]
+            assert duree < 6.0  # 2 x 1 s d'echeance, pas 2 x 7 s de lecture des en-tetes
             etat = exp.etat()
             assert etat["echecs_definitifs"] == 1
             assert etat["derniere_erreur"] == "timeout"
@@ -868,6 +946,33 @@ def test_file_pleine_abandon_sans_blocage(monkeypatch, caplog):
     assert len(abandons) == 1
     # l'entree porte le cumul au moment de son ecriture ; la suivante (apres une minute) ajoutera +N
     assert "abandonnes=1" in abandons[0]["detail"]
+
+
+def test_incident_du_file_compte_en_echec_definitif(monkeypatch, caplog):
+    # une exception inattendue du fil d'envoi ne doit pas perdre l'evenement en silence :
+    # compteur, etat et audit plafonne, sans jamais citer le message de l'exception
+    audits = _enregistrer_audit(monkeypatch)
+
+    def _envoi_factice(self, corps, en_tetes):
+        raise ValueError("bug-interne-fictif")
+
+    monkeypatch.setattr(webhooks.ExpediteurWebhook, "_envoyer", _envoi_factice)
+    with caplog.at_level(logging.WARNING):
+        exp = webhooks.ExpediteurWebhook(_config(port=1, tentatives=2))
+        exp.demarrer()
+        try:
+            assert exp.enfiler(_evenement()) is True
+            assert exp.vider(5.0)
+            etat = exp.etat()
+            assert etat["echecs_definitifs"] == 1
+            assert etat["derniere_erreur"] == "ValueError"
+            echecs = [e for e in audits if e["action"] == "webhook_echec_definitif"]
+            assert len(echecs) == 1
+            assert "bug-interne-fictif" not in caplog.text  # le message ne fuit jamais
+            incidents = [r for r in caplog.records if "incident du fil" in r.getMessage()]
+            assert len(incidents) == 1
+        finally:
+            exp.arreter()
 
 
 def test_aucune_trace_secrete_url_chemin(monkeypatch, caplog):

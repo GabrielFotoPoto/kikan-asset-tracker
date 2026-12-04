@@ -43,6 +43,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import http.client
+import io
 import json
 import logging
 import os
@@ -158,7 +159,7 @@ def _controler_destination(url: str, secret: str, hotes_autorises: set) -> str |
         port = None
         probleme_port = True
     else:
-        probleme_port = False
+        probleme_port = port == 0  # le port 0 n'est pas un port assignable : refus explicite
     scheme = decoupe.scheme.lower()
     if (
         probleme_port
@@ -248,6 +249,76 @@ def signer(secret: str, timestamp: int, corps: bytes) -> str:
     """HMAC-SHA256 du corps brut, préfixé de l'horodatage décimal ASCII (comparaison en temps constant côté récepteur)."""
     message = str(timestamp).encode("ascii") + b"." + corps
     return "v1=" + hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+class _SocketEcheance:
+    """Enveloppe de socket qui réévalue l'échéance globale avant chaque envoi et chaque lecture.
+
+    http.client lit la ligne de statut, les en-têtes et le corps par la socket : un récepteur
+    qui les distille lentement (un octet par intervalle plus court que le timeout) dépasserait
+    l'échéance si le délai n'était posé qu'une fois avant la lecture. Chaque recv/send repose
+    le timeout au temps restant et lève socket.timeout une fois l'échéance dépassée.
+
+    Le compteur de références de socket.makefile (fermeture différée tant qu'un fichier de
+    lecture est ouvert, à l'identique de socket.socket) est reproduit : http.client ferme la
+    connexion pendant getresponse() quand la réponse l'annonce, puis lit quand même le corps.
+    """
+
+    def __init__(self, sock: socket.socket, delai_restant):
+        self._sock = sock
+        self._delai_restant = delai_restant
+        self._io_refs = 0
+        self._fermee = False
+
+    def _regler(self) -> None:
+        self._sock.settimeout(self._delai_restant())
+
+    def sendall(self, donnees):
+        self._regler()
+        return self._sock.sendall(donnees)
+
+    def send(self, donnees, *args, **kwargs):
+        self._regler()
+        return self._sock.send(donnees, *args, **kwargs)
+
+    def recv(self, taille, *args, **kwargs):
+        self._regler()
+        return self._sock.recv(taille, *args, **kwargs)
+
+    def recv_into(self, tampon, *args, **kwargs):
+        self._regler()
+        return self._sock.recv_into(tampon, *args, **kwargs)
+
+    def makefile(self, mode="rb", *args, **kwargs):
+        # SocketIO lit par recv_into sur l'enveloppe : chaque lecture réévalue l'échéance
+        if "b" in mode:
+            self._io_refs += 1
+            return io.BufferedReader(socket.SocketIO(self, mode))
+        return self._sock.makefile(mode, *args, **kwargs)
+
+    def _decref_socketios(self) -> None:
+        if self._io_refs > 0:
+            self._io_refs -= 1
+        if self._fermee:
+            self._fermer()
+
+    def settimeout(self, valeur):
+        return self._sock.settimeout(valeur)
+
+    def close(self):
+        if not self._fermee:
+            self._fermee = True
+            if self._io_refs <= 0:
+                self._fermer()
+
+    def _fermer(self) -> None:
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+
+    def __getattr__(self, nom):
+        return getattr(self._sock, nom)
 
 
 class ExpediteurWebhook:
@@ -399,40 +470,39 @@ class ExpediteurWebhook:
         http.client sur une socket déjà connectée par netguard : aucune re-résolution DNS,
         aucune redirection suivie, aucun proxy d'environnement, TLS 1.2 minimum avec
         vérification du certificat et du nom d'hôte (aucune option pour couper la vérification).
+        L'échéance est réévaluée avant chaque envoi et chaque lecture, en-têtes compris, par
+        une socket enveloppée ; la résolution DNS, non interrompable, est suivie d'une
+        vérification du temps restant avant toute connexion.
         """
         cfg = self._cfg
         echeance = _maintenant() + cfg.timeout_sec
 
-        def _restant() -> float:
-            return echeance - _maintenant()
+        def _delai_restant() -> float:
+            """Temps restant avant l'échéance ; lève socket.timeout si elle est dépassée (jamais négatif)."""
+            restant = echeance - _maintenant()
+            if restant <= 0:
+                raise socket.timeout("echeance globale depassee")
+            return restant
 
-        if _restant() <= 0:
-            raise socket.timeout("echeance globale depassee")
-        cibles = netguard.resoudre_cible(cfg.hote, cfg.port)
-        brut = netguard.connecter_epingle(cibles, timeout=_restant())
+        cibles = netguard.resoudre_cible(cfg.hote, cfg.port)  # DNS non interrompable
+        brut = netguard.connecter_epingle(cibles, timeout=_delai_restant())
         try:
             sock = brut
             if cfg.https:
                 ctx = ssl.create_default_context(cafile=cfg.ca_bundle or None)
                 ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-                sock.settimeout(_restant())
+                sock.settimeout(_delai_restant())
                 sock = ctx.wrap_socket(sock, server_hostname=cfg.hote)
             conn = (http.client.HTTPSConnection(cfg.hote, cfg.port) if cfg.https
                     else http.client.HTTPConnection(cfg.hote, cfg.port))
             try:
-                conn.sock = sock  # socket déjà connectée et épinglée : jamais de re-résolution DNS
-                sock.settimeout(_restant())
+                conn.sock = _SocketEcheance(sock, _delai_restant)
                 conn.request("POST", cfg.chemin, body=corps, headers=en_tetes)
-                sock.settimeout(_restant())
                 reponse = conn.getresponse()
                 statut = reponse.status
                 retry_after = reponse.getheader("Retry-After")
                 lus = 0
                 while lus < _LECTURE_REPONSE_MAX:
-                    restant = _restant()
-                    if restant <= 0:
-                        raise socket.timeout("echeance globale depassee")
-                    sock.settimeout(restant)
                     morceau = reponse.read1(min(_BLOC_LECTURE, _LECTURE_REPONSE_MAX - lus))
                     if not morceau:
                         break
@@ -516,6 +586,11 @@ class ExpediteurWebhook:
                 self._traiter(evenement)
             except Exception as exc:  # noqa: BLE001 (une panne du fil ne doit jamais arrêter Kikan)
                 log.warning("Webhook : incident du fil d'envoi (%s)", type(exc).__name__)
+                if evenement is not None:
+                    try:
+                        self._echec_definitif(evenement, type(exc).__name__, 0)
+                    except Exception:  # noqa: BLE001 (le filet lui-même ne doit jamais tuer le fil)
+                        log.warning("Webhook : incident du fil d'envoi non comptabilise")
             finally:
                 self._queue.task_done()
 
