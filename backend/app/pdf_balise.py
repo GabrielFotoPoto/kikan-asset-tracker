@@ -28,7 +28,7 @@ import io
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape
 
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (ArrayObject, BooleanObject, DictionaryObject, NameObject, NumberObject, StreamObject,
                            TextStringObject)
 from reportlab.pdfgen.canvas import Canvas
@@ -226,9 +226,39 @@ def _xmp(titre: str) -> bytes:
     ).encode("utf-8")
 
 
-def ajouter_structure(pdf: bytes, racine: Noeud, titre: str) -> bytes:
-    """Ajoute StructTreeRoot, ParentTree, MarkInfo, Lang, DisplayDocTitle et XMP. A appeler AVANT le scellement."""
+def fusionner(recu: bytes, annexe: bytes) -> tuple[bytes, int]:
+    """Recu suivi des pages de l'annexe ; retourne le PDF fusionne et le nombre de pages du recu.
+
+    La fusion detruit toute structure : elle se fait AVANT `ajouter_structure`."""
+    ecrivain = PdfWriter()
+    ecrivain.append(PdfReader(io.BytesIO(recu)))
+    pages_recu = len(ecrivain.pages)
+    ecrivain.append(PdfReader(io.BytesIO(annexe)))
+    sortie = io.BytesIO()
+    ecrivain.write(sortie)
+    return sortie.getvalue(), pages_recu
+
+
+def _envelopper_en_figure(ecrivain: PdfWriter, page) -> None:
+    """Le contenu entier de la page devient une Figure (MCID 0) : le texte de la charte n'est pas balisable, son alternative l'est."""
+    for cle in ("/Annots", "/AA"):          # deja retirees au depot de la charte (charte.normalize_pdf) ; un lien non balise ferait echouer PDF/UA
+        if cle in page:
+            del page[cle]
+    flux = StreamObject()
+    flux.set_data(b"/Figure <</MCID 0>> BDC\nq\n" + page.get_contents().get_data() + b"\nQ\nEMC")
+    page[NameObject("/Contents")] = ecrivain._add_object(flux)
+
+
+def ajouter_structure(pdf: bytes, racine: Noeud, titre: str, annexe: tuple[int, list[str]] | None = None) -> bytes:
+    """Ajoute StructTreeRoot, ParentTree, MarkInfo, Lang, DisplayDocTitle et XMP. A appeler AVANT le scellement.
+
+    `annexe` = (nombre de pages du recu, alternative de chaque page d'annexe) : ces pages, non balisees, deviennent des Figure."""
     ecrivain = PdfWriter(clone_from=io.BytesIO(pdf))
+    if annexe:
+        premiere, alternatives = annexe
+        for decalage, alt in enumerate(alternatives):
+            _envelopper_en_figure(ecrivain, ecrivain.pages[premiere + decalage])
+            racine.enfants.append(Noeud("Figure", premiere + decalage + 1, 0, alt))
     pages = [p.indirect_reference for p in ecrivain.pages]
     parents: dict[int, dict[int, object]] = {}
     racine_struct = DictionaryObject({NameObject("/Type"): NameObject("/StructTreeRoot")})

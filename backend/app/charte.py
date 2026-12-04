@@ -258,17 +258,6 @@ def resolve_policy(session: Session, entite_id: int | None) -> Policy | None:
     return _active(session, None)
 
 
-def append_annex(receipt_pdf: bytes, charte_pdf: bytes) -> bytes:
-    """Accuse de remise suivi des pages de la charte (avant scellement)."""
-    writer = PdfWriter()
-    writer.append(PdfReader(io.BytesIO(receipt_pdf)))
-    writer.append(PdfReader(io.BytesIO(charte_pdf)))
-    writer.add_metadata({"/Title": "Accusé de remise de matériel et charte informatique"})
-    out = io.BytesIO()
-    writer.write(out)
-    return out.getvalue()
-
-
 def next_version(session: Session, entite_id: int | None) -> str:
     nums = []
     for p in session.exec(_scope(select(Policy), entite_id)).all():
