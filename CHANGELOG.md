@@ -22,6 +22,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
   - technique : `beforeunload` posé seulement quand une carte est modifiée, et entrée d'historique sentinelle + écoute de `popstate` sans changer de routeur (`useBlocker` de React Router 7 exige un routeur de données, l'application utilise `BrowserRouter`) ; hook réutilisable `frontend/src/useGardeModifications.js` testé (`frontend/src/useGardeModifications.test.js`) et parcours e2e étendu (`tests/e2e/parcours/19-parametres-cartes.spec.js`) ; cliquer sur la section ou le thème déjà ouverts n'empile plus d'entrée d'historique en double ;
   - RGPD du lot. Donnée nouvelle : aucune (aucun champ, appel réseau ou stockage ajouté ; l'état des cartes reste en mémoire de la page). Finalité : éviter la perte de saisies. Qui la voit : personne (rien ne quitte la page). Conservation : aucune (mémoire de la page seulement, perdue à la fermeture). Effacement : fermer ou recharger la page.
 
+### Documentation et méthode
+- **Captures hors interface web et clôture de #165 (lot P2, voie A)** : `tests/e2e/README.md` précise désormais la couverture (« 108 vues sur 110 automatisées, 2 produites par procédure documentée ») et documente la procédure reproductible sur pile Docker jetable (jeu fictif `DEMO-*` / `@exemple.test`, Mailpit isolé et rendu PDF hors dépendances du produit) pour régénérer `echange-document.png` et `emails-recapitulatif-recu.png` avant relecture visuelle obligatoire. RGPD : aucune donnée nouvelle collectée ni traitée (procédure documentaire utilisant exclusivement des données fictives `@exemple.test` et `DEMO-*`).
+
 ## [0.12.0-rc.1] - 2026-12-03
 
 **Pré-version 0.12.0-rc.1 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.11.0` avec la **courbe des tickets créés et résolus** dans les statistiques et le **paramétrage rangé en quatre thèmes** (onglets, enregistrement carte par carte). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.

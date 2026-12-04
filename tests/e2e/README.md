@@ -150,13 +150,21 @@ jour et ne servent qu'après relecture humaine ; la CI rejoue en revanche les pa
 
 ### Limites connues (non masquées)
 
-- **Couverture : 108 vues sur 110** (issue `#165`). Seules **2** captures restent manuelles, car elles représentent un rendu hors
-  de l'interface web de Kikan :
-  - `echange-document.png` : rendu visuel du PDF scellé d'échange produit par ReportLab ;
-  - `emails-recapitulatif-recu.png` : capture de l'interface web externe de Mailpit.
+- **Couverture : 108 vues sur 110 automatisées, 2 produites par procédure documentée** (issue `#165`). Seules **2** captures restent hors du catalogue Playwright principal, car elles représentent un rendu extérieur à l'interface web de Kikan et n'ajoutent ainsi aucune dépendance de rendu PDF ni de service SMTP au produit :
+  - `echange-document.png` : rendu visuel du PDF scellé d'échange produit par ReportLab (utilisée dans `docs/GUIDE-UTILISATEUR.md`) ;
+  - `emails-recapitulatif-recu.png` : capture de l'interface web externe de Mailpit (utilisée dans `README.md`).
 - **Pas d'image identique à l'octet d'un passage à l'autre** : le jeu de démonstration est daté par rapport au jour du
   chargement (dates, échéances) ; aucune date n'est figée côté serveur.
 - **Différences avec les captures faites à la main sous Windows** : police Liberation Sans (au lieu de Segoe UI),
   champs date au format `dd/mm/yyyy` (au lieu de `jj/mm/aaaa`), textes propres au navigateur en anglais (« Choose File »,
   « No file chosen »), bandeau « Sauvegarde à vérifier » sur le tableau de bord (la
   pile de test n'a pas de sauvegarde), images en pleine résolution et sur toute la hauteur de la page.
+
+#### Procédure des 2 captures hors interface web
+
+À exécuter sur une **pile Docker jetable** à préfixe unique (ne jamais utiliser `kikan` ni `kiktest`), chargée avec le jeu de démonstration fictif (`scripts/demo.sh charger`, adresses `@exemple.test` et matricules `DEMO-*` uniquement) :
+
+1. **Démarrer la pile jetable et Mailpit** : lancer la pile (`db`, `converter`, `api`, `web`) avec un préfixe dédié (`KIKAN_PREFIX=<prefixe>`, ports publiés sur `127.0.0.1` uniquement), charger le jeu fictif (`KIKAN_PREFIX=<prefixe> bash scripts/demo.sh charger`) et démarrer `mailpit` sur le réseau de la pile (`docker compose --profile mail-test up -d mailpit` ou un conteneur `axllent/mailpit` avec l'alias réseau `mailpit`).
+2. **`echange-document.png`** : depuis un compte `informatique`, ouvrir `/renouveler` pour le premier salarié actif détenteur de matériel (ex. `Camille Martin`, `DEMO-0001`), cocher un matériel à récupérer (devenir *Retour en stock*) et un matériel en stock à remettre, tracer une signature fictive, valider l'échange, puis télécharger le PDF scellé (`/api/assignments/<id>/document?type=echange`). Convertir la page en PNG via un outil de développement hors produit (ex. `pdftoppm -png -r 180 -singlefile` dans un conteneur jetable `python:3.12-slim` + `poppler-utils`) et recadrer les marges blanches vides.
+3. **`emails-recapitulatif-recu.png`** : dans *Paramétrage > E-mails*, activer l'envoi vers le serveur `mailpit` (port `1025`, sécurité *aucune*, expéditeur `kikan@exemple.test`, liste `informatique@exemple.test`, rappels cochés) puis déclencher un cycle manuel (*Exécuter maintenant* / `POST /api/mail/executer`). Ouvrir l'interface web de Mailpit (`http://127.0.0.1:8025` ou `http://mailpit:8025` depuis le conteneur Playwright), sélectionner le message `[Kikan] Rappels : ...` et capturer la fenêtre (`1440x900`).
+4. **Relecture visuelle et nettoyage** : vérifier chaque PNG (lisibilité, cohérence visuelle, aucune donnée réelle, ni nom d'hôte interne ou adresse hors `@exemple.test` en bordure de fenêtre) avant toute copie dans `docs/captures/`, puis détruire la pile jetable volumes compris (`docker compose down -v`).
