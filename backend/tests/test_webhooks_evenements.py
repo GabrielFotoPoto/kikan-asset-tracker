@@ -37,6 +37,7 @@ import socket
 import threading
 import time
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_ENV", "development")
 
@@ -45,7 +46,7 @@ from sqlalchemy import event as sa_event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
-from app import depart_api, depart_service, webhooks
+from app import depart_api, depart_service, resultats, webhooks
 from app.models import (
     Account,
     Asset,
@@ -57,7 +58,7 @@ from app.models import (
     Role,
     User,
 )
-from app.routers import assignments, lifecycle
+from app.routers import api_v1, assignments, lifecycle
 from app.scope import Scope
 
 SECRET_ESSAI = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -301,6 +302,104 @@ def test_savepoint_annule_ne_perd_pas_les_evenements_d_avant(rec, monkeypatch):
     requetes = rec.attendre(2, delai=1.0)  # l'evenement 2 ne doit jamais arriver
     assert [ _charge(r)["reference"] for r in requetes ] == ["1"]
     webhooks.obtenir_expediteur().arreter()
+
+
+def _en_attente(session):
+    """References des evenements en attente de commit (etat interne : le test cible le tri par point de sauvegarde)."""
+    return [reference for _type, reference, _point in session.info.get("_webhooks_en_attente", [])]
+
+
+def test_savepoints_imbriques_s2_annule_s1_conserve():
+    """Revue #437 : annuler le sous-point S2 ne retire que ses evenements ; S1 et le fait d'avant restent."""
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", "e0")
+        s1 = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "e1")
+        s2 = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "e2")
+        s2.rollback()
+        assert _en_attente(s) == ["e0", "e1"]
+        webhooks.declarer(s, "remise.signee", "e3")
+        s1.commit()
+        assert _en_attente(s) == ["e0", "e1", "e3"]
+
+
+def test_savepoints_imbriques_s2_libere_puis_s1_annule():
+    """Un sous-point libere (commit) reste attache a son parent : annuler S1 retire aussi les evenements de S2."""
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", "e0")
+        s1 = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "e1")
+        s2 = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "e2")
+        s2.commit()
+        webhooks.declarer(s, "remise.signee", "e3")
+        s1.rollback()
+        assert _en_attente(s) == ["e0"]
+
+
+def test_savepoints_freres_un_libere_l_autre_annule():
+    with Session(_moteur_memoire()) as s:
+        a = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "a")
+        a.commit()
+        b = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "b")
+        b.rollback()
+        assert _en_attente(s) == ["a"]
+
+
+def test_rollback_de_la_transaction_externe_avec_savepoints_ouverts():
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", "e0")
+        s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "e1")
+        s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "e2")
+        s.get_transaction().rollback()
+        assert _en_attente(s) == []
+        s.commit()
+
+
+def _lot_v1(session, items, dry_run=False):
+    """Execute le vrai `_run` de /v1 (un begin_nested par element) avec une auth minimale et un audit neutre."""
+    auth = SimpleNamespace(actor="ZZ-TEST-api", systeme="kikan", scope=Scope(globale=True),
+                           token=SimpleNamespace(mode_strict=False), assistant=False)
+    return api_v1._run(session, auth, "asset", items, dry_run)
+
+
+def _faux_upsert(session, systeme, scope, item, strict=False):
+    """Declare un evenement par element ; l'element "ko" echoue apres avoir declare, dans un sous-point deja libere."""
+    webhooks.declarer(session, "remise.signee", item["id_externe"])
+    if item["id_externe"] == "ko":
+        with session.begin_nested():
+            webhooks.declarer(session, "remise.signee", "ko-interne")
+        raise RuntimeError("element non traitable")
+    return {"id_externe": item["id_externe"], "resultat": resultats.CREE, "id": 1}
+
+
+def test_lot_v1_un_element_en_echec_n_envoie_que_les_elements_reussis(rec, monkeypatch):
+    """Chemin reel `_run` : un begin_nested par element ; l'element en echec (et son sous-point libere) n'envoie rien."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    monkeypatch.setattr(api_v1, "audit", lambda *a, **kw: None)
+    monkeypatch.setattr(api_v1.integration, "upsert_asset", _faux_upsert)
+    with Session(_moteur_memoire()) as s:
+        lot = _lot_v1(s, [{"id_externe": "ok1"}, {"id_externe": "ko"}, {"id_externe": "ok2"}])
+    assert lot["resume"] == {"cree": 2, "refuse": 1}
+    requetes = rec.attendre(3, delai=1.0)  # ko et ko-interne ne doivent jamais arriver
+    assert sorted(_charge(r)["reference"] for r in requetes) == ["ok1", "ok2"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_lot_v1_simulation_avec_un_element_en_echec_n_envoie_rien(rec, monkeypatch):
+    _activer(rec)
+    monkeypatch.setattr(api_v1, "audit", lambda *a, **kw: None)
+    monkeypatch.setattr(api_v1.integration, "upsert_asset", _faux_upsert)
+    with Session(_moteur_memoire()) as s:
+        lot = _lot_v1(s, [{"id_externe": "ok1"}, {"id_externe": "ko"}], dry_run=True)
+        assert lot["resume"] == {"cree": 1, "refuse": 1}
+    assert rec.attendre(1, delai=0.5) == []
 
 
 def test_plafond_de_50_evenements_par_action(rec, monkeypatch, caplog):
