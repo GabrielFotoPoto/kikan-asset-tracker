@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.34.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.35.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -187,7 +187,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - FusionOut : simulation:bool, resultat:str, catalogue:marques|modeles, marque:str?, sources:[str], cible:str, materiels:int, confirmation:ConfirmationProposeeOut?
 - GammesEcritesOut : simulation:bool, resultat:str, id:int, nom:str, gammes:[str], confirmation:ConfirmationProposeeOut?
 - HistoriquePeriodeOut : le:date-time, ancienne:int?, nouvelle:int?, reference:str?
-- HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?
+- HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?, pool_public:bool
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
 - IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, siem:EtatSiemOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool

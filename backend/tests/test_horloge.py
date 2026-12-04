@@ -35,7 +35,8 @@ DECALAGE_S = 2.5  # derive simulee du serveur de test
 @pytest.fixture(autouse=True)
 def reseau_prive_autorise(monkeypatch):
     monkeypatch.delenv("KIKAN_CONNECTEURS_RESEAU_PRIVE", raising=False)
-    for nom in ("KIKAN_HORLOGE_SERVEURS", "KIKAN_HORLOGE_SEUIL_MS", "KIKAN_HORLOGE_INTERVALLE_SEC", "KIKAN_HORLOGE_TIMEOUT_SEC"):
+    for nom in ("KIKAN_HORLOGE_ACTIVER", "KIKAN_HORLOGE_SERVEURS", "KIKAN_HORLOGE_SEUIL_MS", "KIKAN_HORLOGE_INTERVALLE_SEC",
+                "KIKAN_HORLOGE_TIMEOUT_SEC"):
         monkeypatch.delenv(nom, raising=False)
 
 
@@ -363,3 +364,112 @@ def test_reponse_invalide_de_la_premiere_adresse_n_est_pas_rejouee(serveur, monk
 def test_suffixe_ou_port_invalide_apres_crochet_ou_hote_refuse(monkeypatch, brut):
     monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", brut)
     assert horloge.charger_config().actif is False
+
+
+# --- activation explicite et pool public par defaut (P22b) ---
+
+POOL = ("0.fr.pool.ntp.org", "1.fr.pool.ntp.org")
+
+
+@pytest.fixture
+def faux_pool(serveur, monkeypatch):
+    """Les noms du pool public sont resolus vers une fausse source locale : aucun contact reel, noms demandes enregistres."""
+    source = serveur()
+    demandes = []
+
+    def resoudre(hote, port, **kwargs):
+        demandes.append(hote)
+        assert hote in POOL, f"serveur inattendu : {hote}"
+        return [(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP, ("127.0.0.1", source.port))]
+    monkeypatch.setattr(horloge.netguard, "resoudre_cible", resoudre)
+    return source, demandes
+
+
+def test_pool_par_defaut_est_le_pool_de_france():
+    assert tuple(h for h, _ in horloge.POOL_PAR_DEFAUT) == POOL and {p for _, p in horloge.POOL_PAR_DEFAUT} == {123}
+
+
+def test_defaut_aucun_paquet_ni_pool(monkeypatch):
+    def interdit(*args, **kwargs):
+        raise AssertionError("trafic reseau alors que le controle n'est pas active")
+    monkeypatch.setattr(horloge.netguard, "resoudre_cible", interdit)
+    cfg = horloge.charger_config()
+    assert cfg.actif is False and cfg.serveurs == () and cfg.pool_par_defaut is False
+    surveillance = horloge.SurveillanceHorloge(cfg)
+    surveillance.demarrer()
+    assert surveillance._fil is None
+    assert surveillance.etat()["statut"] == "desactive" and surveillance.etat()["pool_public"] is False
+
+
+@pytest.mark.parametrize("valeur", ["true", "TRUE", "1", "oui", "yes", "vrai", " on "])
+def test_active_sans_serveur_utilise_le_pool_par_defaut(monkeypatch, valeur):
+    monkeypatch.setenv("KIKAN_HORLOGE_ACTIVER", valeur)
+    cfg = horloge.charger_config()
+    assert cfg.actif and cfg.pool_par_defaut is True
+    assert tuple(h for h, _ in cfg.serveurs) == POOL
+
+
+def test_active_avec_serveurs_vides_ou_espaces_utilise_le_pool(monkeypatch):
+    monkeypatch.setenv("KIKAN_HORLOGE_ACTIVER", "true")
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", " , ,")
+    assert horloge.charger_config().pool_par_defaut is True
+
+
+def test_active_mesure_le_pool_via_netguard_avec_fausse_source(faux_pool):
+    source, demandes = faux_pool
+    surveillance = horloge.SurveillanceHorloge(horloge.ConfigHorloge(
+        serveurs=horloge.POOL_PAR_DEFAUT, pool_par_defaut=True, timeout_sec=1.0))
+    assert surveillance.etat()["statut"] == "en_attente" and surveillance.etat()["pool_public"] is True
+    surveillance.mesurer_maintenant()
+    etat = surveillance.etat()
+    assert etat["statut"] == "ok" and etat["pool_public"] is True
+    assert demandes == list(POOL) and [s["hote"] for s in etat["serveurs"]] == list(POOL)
+
+
+def test_serveurs_renseignes_sans_activer_restent_actifs_comme_avant(monkeypatch):
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", "ntp.exemple.test:1234")
+    cfg = horloge.charger_config()
+    assert cfg.actif and cfg.serveurs == (("ntp.exemple.test", 1234),) and cfg.pool_par_defaut is False
+
+
+def test_serveurs_renseignes_et_active_gardent_leurs_serveurs_sans_pool(monkeypatch):
+    monkeypatch.setenv("KIKAN_HORLOGE_ACTIVER", "true")
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", "ntp.exemple.test")
+    cfg = horloge.charger_config()
+    assert cfg.serveurs == (("ntp.exemple.test", 123),) and cfg.pool_par_defaut is False
+
+
+@pytest.mark.parametrize("serveurs", ["", "ntp.exemple.test"])
+@pytest.mark.parametrize("valeur", ["false", "0", "non", "FAUX", "off"])
+def test_activer_faux_desactive_meme_avec_des_serveurs(monkeypatch, serveurs, valeur):
+    monkeypatch.setenv("KIKAN_HORLOGE_ACTIVER", valeur)
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", serveurs)
+    cfg = horloge.charger_config()
+    assert cfg.actif is False and cfg.pool_par_defaut is False
+
+
+@pytest.mark.parametrize("valeur", ["peut-etre", "2", "truee"])
+def test_activer_invalide_desactive_par_precaution(monkeypatch, valeur):
+    monkeypatch.setenv("KIKAN_HORLOGE_ACTIVER", valeur)
+    assert horloge.charger_config().actif is False
+
+
+def test_serveurs_tous_invalides_pas_de_repli_vers_le_pool_public(monkeypatch):
+    monkeypatch.setenv("KIKAN_HORLOGE_ACTIVER", "true")
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", "ntp.test:abc;rm")
+    cfg = horloge.charger_config()
+    assert cfg.actif is False and cfg.pool_par_defaut is False
+
+
+def test_serveurs_renseignes_mesures_sans_toucher_au_pool(serveur, monkeypatch):
+    source = serveur()
+    demandes = []
+
+    def resoudre(hote, port, **kwargs):
+        demandes.append(hote)
+        return [(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP, ("127.0.0.1", source.port))]
+    monkeypatch.setattr(horloge.netguard, "resoudre_cible", resoudre)
+    monkeypatch.setenv("KIKAN_HORLOGE_SERVEURS", "ntp.exemple.test")
+    surveillance = horloge.SurveillanceHorloge()
+    surveillance.mesurer_maintenant()
+    assert demandes == ["ntp.exemple.test"] and surveillance.etat()["pool_public"] is False

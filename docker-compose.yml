@@ -73,7 +73,8 @@ services:
       KIKAN_SIEM_QUEUE_MAX: ${KIKAN_SIEM_QUEUE_MAX:-1000}
       KIKAN_SIEM_APP_NAME: ${KIKAN_SIEM_APP_NAME:-kikan}
       KIKAN_SIEM_HOSTNAME: ${KIKAN_SIEM_HOSTNAME:-}
-      # Controle de derive de l'horloge du serveur par SNTP (lecture seule, desactive tant qu'aucun serveur n'est indique).
+      # Controle de derive de l'horloge du serveur par SNTP (lecture seule, desactive tant qu'il n'est pas active : aucun paquet envoye).
+      KIKAN_HORLOGE_ACTIVER: ${KIKAN_HORLOGE_ACTIVER:-}   # vide = desactive (sauf si KIKAN_HORLOGE_SERVEURS est renseigne) ; true = pool public par defaut si aucun serveur
       KIKAN_HORLOGE_SERVEURS: ${KIKAN_HORLOGE_SERVEURS:-}
       KIKAN_HORLOGE_SEUIL_MS: ${KIKAN_HORLOGE_SEUIL_MS:-1000}
       KIKAN_HORLOGE_INTERVALLE_SEC: ${KIKAN_HORLOGE_INTERVALLE_SEC:-3600}

@@ -66,7 +66,8 @@ describe("ligneHorloge", () => {
   it("desactive : texte simple, sans alerte", () => {
     const l = ligneHorloge({ ...base, statut: "desactive" });
     assert.equal(l.alerte, false);
-    assert.match(l.texte, /non surveillée/);
+    assert.match(l.texte, /désactivé : aucun paquet n.est envoyé/);
+    assert.doesNotMatch(l.texte, /pool public/);
   });
 
   it("en attente de la premiere mesure : sans alerte", () => {
@@ -95,5 +96,20 @@ describe("ligneHorloge", () => {
 
   it("statut inconnu : alerte, jamais ok", () => {
     assert.equal(ligneHorloge({ ...base, statut: "autre" }).alerte, true);
+  });
+});
+
+describe("ligneHorloge : pool public par defaut", () => {
+  const base = { ecart_ms: null, seuil_ms: 1000, mesure_le: null, serveurs: [], pool_public: true };
+
+  it("en attente, ok, derive, injoignable : le pool public et la visibilite de l'IP sont annonces", () => {
+    for (const statut of ["en_attente", "ok", "derive", "injoignable"]) {
+      const l = ligneHorloge({ ...base, statut, ecart_ms: 5 });
+      assert.match(l.texte, /pool public par défaut utilisé : l'adresse IP du serveur lui est visible/, statut);
+    }
+  });
+
+  it("serveurs choisis par l'organisme : aucune mention du pool public", () => {
+    assert.doesNotMatch(ligneHorloge({ ...base, statut: "ok", ecart_ms: 5, pool_public: false }).texte, /pool public/);
   });
 });

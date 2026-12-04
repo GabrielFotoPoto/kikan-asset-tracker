@@ -23,9 +23,13 @@ JAMAIS l'horloge systeme et ne bloque rien (ni remise, ni scellement) : il signa
 CE CONTROLE NE REMPLACE PAS UNE PREUVE DE DATE OPPOSABLE (horodatage RFC 3161 par une autorite tierce, KIKAN_TSA_URL) :
 il detecte une horloge fausse, il n'atteste rien a un tiers.
 
-Desactive par defaut : aucun serveur n'est preconfigure, donc aucun trafic sortant tant que l'organisme n'a pas renseigne
-KIKAN_HORLOGE_SERVEURS. Configuration par variables d'environnement (administrateur systeme), jamais par l'interface :
-- KIKAN_HORLOGE_SERVEURS : liste `hote[:port]` separee par des virgules (5 au plus ; IPv6 entre crochets : [2001:db8::1]:123) ;
+Desactive par defaut : aucun paquet n'est envoye tant que l'organisme n'a pas active le controle (KIKAN_HORLOGE_ACTIVER ou, pour
+compatibilite, KIKAN_HORLOGE_SERVEURS renseigne). Configuration par variables d'environnement (administrateur systeme), jamais
+par l'interface :
+- KIKAN_HORLOGE_ACTIVER : vrai pour activer ; faux par defaut. Avec KIKAN_HORLOGE_SERVEURS vide, le controle interroge alors le
+  POOL PUBLIC PAR DEFAUT (POOL_PAR_DEFAUT, pool de France) : l'adresse IP du serveur Kikan lui est visible (aucune donnee de Kikan) ;
+- KIKAN_HORLOGE_SERVEURS : liste `hote[:port]` separee par des virgules (5 au plus ; IPv6 entre crochets : [2001:db8::1]:123).
+  Renseignee, elle active le controle sans KIKAN_HORLOGE_ACTIVER (installations existantes) sauf KIKAN_HORLOGE_ACTIVER=faux ;
 - KIKAN_HORLOGE_SEUIL_MS : ecart au-dela duquel l'etat devient « derive » (defaut 1000) ;
 - KIKAN_HORLOGE_INTERVALLE_SEC : intervalle entre deux mesures (defaut 3600, 60 au plus bas) ;
 - KIKAN_HORLOGE_TIMEOUT_SEC : delai maximal d'attente d'un serveur (defaut 3).
@@ -55,6 +59,7 @@ log = logging.getLogger("kikan.horloge")
 
 PORT_NTP = 123
 SERVEURS_MAX = 5
+POOL_PAR_DEFAUT = (("0.fr.pool.ntp.org", 123), ("1.fr.pool.ntp.org", 123))  # pool public de France, si active sans serveur
 DELAI_ALLER_RETOUR_MAX_SEC = 2.0  # au-dela, l'incertitude de la mesure (delai / 2) rend l'ecart peu fiable
 _TOLERANCE_DELAI_SEC = 0.05  # gigue d'horloge admise avant de juger un delai negatif impossible
 _TAILLE_PAQUET = 48
@@ -63,6 +68,8 @@ _SECONDES_1900_A_1970 = 2_208_988_800
 _ECHELLE = 1 << 32  # un horodatage NTP vaut des secondes (32 bits) et une fraction (32 bits)
 _MODULO_64 = 1 << 64
 _HOTE_VALIDE = re.compile(r"^[A-Za-z0-9.:_-]{1,253}$")
+_VRAI = {"1", "true", "vrai", "oui", "yes", "on"}
+_FAUX = {"0", "false", "faux", "non", "no", "off"}
 _CODES_REFUS = {b"RATE", b"DENY", b"RSTR"}  # « kiss-o'-death » : le serveur demande de se taire
 
 
@@ -76,6 +83,7 @@ class ConfigHorloge:
     seuil_ms: int = 1000
     intervalle_sec: int = 3600
     timeout_sec: float = 3.0
+    pool_par_defaut: bool = False  # vrai : les serveurs sont ceux du pool public par defaut (non choisis par l'organisme)
 
     @property
     def actif(self) -> bool:
@@ -106,12 +114,26 @@ def _lire_serveur(brut: str) -> tuple[str, int] | None:
     return hote, int(port_txt)
 
 
-def charger_config() -> ConfigHorloge:
-    """Lit la configuration depuis l'environnement (desactivee tant qu'aucun serveur valide n'est indique)."""
+def _activation_explicite() -> bool | None:
+    """KIKAN_HORLOGE_ACTIVER : True, False, ou None si absente. Une valeur inconnue desactive (le plus protecteur)."""
+    brut = (os.environ.get("KIKAN_HORLOGE_ACTIVER") or "").strip().lower()
+    if not brut:
+        return None
+    if brut in _VRAI:
+        return True
+    if brut not in _FAUX:
+        log.warning("KIKAN_HORLOGE_ACTIVER invalide : controle de l'horloge desactive")
+    return False
+
+
+def _lire_serveurs() -> tuple[list[tuple[str, int]], bool]:
+    """(serveurs valides, vrai si la variable contenait au moins une entree)."""
     serveurs: list[tuple[str, int]] = []
+    renseigne = False
     for brut in (os.environ.get("KIKAN_HORLOGE_SERVEURS") or "").split(","):
         if not brut.strip():
             continue
+        renseigne = True
         serveur = _lire_serveur(brut)
         if serveur is None:
             log.warning("KIKAN_HORLOGE_SERVEURS : entree ignoree (format hote[:port] invalide)")
@@ -120,8 +142,27 @@ def charger_config() -> ConfigHorloge:
     if len(serveurs) > SERVEURS_MAX:
         log.warning("KIKAN_HORLOGE_SERVEURS : %d serveurs au plus, les suivants sont ignores", SERVEURS_MAX)
         serveurs = serveurs[:SERVEURS_MAX]
+    return serveurs, renseigne
+
+
+def charger_config() -> ConfigHorloge:
+    """Lit la configuration depuis l'environnement. Desactivee par defaut : rien ne part sans activation explicite.
+
+    - KIKAN_HORLOGE_ACTIVER=faux : desactive, meme avec des serveurs ;
+    - serveurs renseignes : actif (compatibilite), avec ces serveurs ;
+    - KIKAN_HORLOGE_ACTIVER=vrai et serveurs absents : actif sur le pool public par defaut ;
+    - serveurs renseignes mais tous invalides : desactive (jamais de repli silencieux vers un pool public).
+    """
+    serveurs, renseigne = _lire_serveurs()
+    activation = _activation_explicite()
+    pool = False
+    if activation is False or (renseigne and not serveurs):
+        serveurs = []
+    elif not renseigne and activation:
+        serveurs, pool = list(POOL_PAR_DEFAUT), True
     return ConfigHorloge(
         serveurs=tuple(serveurs),
+        pool_par_defaut=pool,
         seuil_ms=entier_borne_env("KIKAN_HORLOGE_SEUIL_MS", 1000, 10, 3_600_000),
         intervalle_sec=entier_borne_env("KIKAN_HORLOGE_INTERVALLE_SEC", 3600, 60, 86_400),
         timeout_sec=float(entier_borne_env("KIKAN_HORLOGE_TIMEOUT_SEC", 3, 1, 10)),
@@ -242,8 +283,9 @@ class SurveillanceHorloge:
         self._arret.clear()
         self._fil = threading.Thread(target=self._boucle, name="kikan-horloge", daemon=True)
         self._fil.start()
-        log.info("Controle de derive de l'horloge actif (%d serveur(s), toutes les %d s)",
-                 len(self._cfg.serveurs), self._cfg.intervalle_sec)
+        log.info("Controle de derive de l'horloge actif (%d serveur(s)%s, toutes les %d s)", len(self._cfg.serveurs),
+                 ", pool public par defaut : l'adresse IP du serveur lui est visible" if self._cfg.pool_par_defaut else "",
+                 self._cfg.intervalle_sec)
 
     def arreter(self, delai_sec: float = 2.0) -> None:
         self._arret.set()
@@ -268,12 +310,13 @@ class SurveillanceHorloge:
             self._arret.wait(self._cfg.intervalle_sec)
 
     def etat(self) -> dict:
-        base = {"statut": "desactive", "ecart_ms": None, "seuil_ms": self._cfg.seuil_ms, "serveurs": [], "mesure_le": None}
+        base = {"statut": "desactive", "ecart_ms": None, "seuil_ms": self._cfg.seuil_ms, "serveurs": [], "mesure_le": None,
+                "pool_public": self._cfg.pool_par_defaut}
         if not self._cfg.actif:
             return base
         with self._lock:
             derniere = self._derniere
-        return dict(derniere) if derniere else {**base, "statut": "en_attente"}
+        return {**derniere, "pool_public": self._cfg.pool_par_defaut} if derniere else {**base, "statut": "en_attente"}
 
 
 _surveillance: SurveillanceHorloge | None = None

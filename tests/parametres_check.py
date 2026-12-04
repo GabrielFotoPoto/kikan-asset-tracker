@@ -406,7 +406,7 @@ show("etat : signature manuscrite, stockage, limites", et["signature_manuscrite_
 show("la cle privee n'est jamais exposee", "PRIVATE" not in json.dumps(et) and "key" not in json.dumps(et).lower())
 horloge = et.get("horloge") or {}
 show("horloge : desactivee par defaut, sans serveur ni ecart", horloge.get("statut") == "desactive" and horloge.get("serveurs") == []
-     and horloge.get("ecart_ms") is None and horloge.get("mesure_le") is None, horloge)
+     and horloge.get("ecart_ms") is None and horloge.get("mesure_le") is None and horloge.get("pool_public") is False, horloge)
 show("horloge : jamais dans /health (public)", b"horloge" not in call("GET", "/health")[1].lower())
 
 print("== Journal d'audit ==")

@@ -145,14 +145,16 @@ Chaque opération est tracée dans le journal d'audit (`rgpd_purge`, `rgpd_purge
 
 ## Horloge du serveur : contrôle de dérive SNTP
 
-Kikan peut comparer l'horloge de son serveur à celle de serveurs de temps (SNTP, voir [INSTALLATION.md](INSTALLATION.md)). **Désactivé par défaut, aucun serveur préconfiguré** : tant que `KIKAN_HORLOGE_SERVEURS` est vide, aucun paquet n'est envoyé. Ce contrôle ne remplace pas une preuve de date opposable (horodatage RFC 3161, facultatif).
+Kikan peut comparer l'horloge de son serveur à celle de serveurs de temps (SNTP, voir [INSTALLATION.md](INSTALLATION.md)). **Désactivé par défaut : aucun paquet n'est envoyé tant que le contrôle n'est pas activé** (`KIKAN_HORLOGE_ACTIVER=true`, ou `KIKAN_HORLOGE_SERVEURS` renseigné, comme avant). Activé sans serveur indiqué, Kikan interroge un **pool public par défaut** (`0.fr.pool.ntp.org`, `1.fr.pool.ntp.org`). Ce contrôle ne remplace pas une preuve de date opposable (horodatage RFC 3161, facultatif).
 
 Les cinq questions :
 1. **Quelle donnée** : l'écart mesuré (en ms), l'état, la date de la mesure et le nom des serveurs interrogés (configuration de l'administrateur). Aucune donnée de salarié.
 2. **Pourquoi** : détecter une horloge fausse, qui fausserait les dates des remises, du journal d'audit et du scellement.
 3. **Qui la voit** : l'informatique (rubrique *État du scellement* de *Paramétrage*, `GET /parametres/etat`) et les jetons d'API à portée globale avec le droit d'exploitation en lecture (`GET /v1/parametres/etat`, sans nom de serveur). Rien dans `/health`, ni pour les rôles rh, lecture et demandeur. Côté serveur de temps : l'adresse IP source du serveur Kikan (adresse d'une machine, non d'une personne ; avec un serveur public, l'adresse IP publique de l'organisme). Le paquet NTP standard de 48 octets ne contient aucune donnée de Kikan.
 4. **Combien de temps** : la dernière mesure seulement, en mémoire (aucune table), perdue au redémarrage. La mesure n'écrit aucune entrée dans le journal d'audit.
-5. **Comment l'effacer** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
+5. **Comment l'effacer** : `KIKAN_HORLOGE_ACTIVER=false` (ou retirer `KIKAN_HORLOGE_ACTIVER` et vider `KIKAN_HORLOGE_SERVEURS`), puis redémarrer l'API.
+
+**Transfert avec le pool public par défaut** : si l'organisme l'active sans indiquer de serveur, l'adresse IP du serveur Kikan (une machine ; avec un accès sortant direct, l'adresse IP publique de l'organisme) est visible d'un **pool public de serveurs NTP, hors du périmètre de l'organisme**, et le serveur résout leurs noms par son DNS. **Aucune donnée de Kikan ni de salarié n'est transmise** (un paquet NTP standard de 48 octets). Ce flux est à **inscrire au registre des traitements** de l'organisme (destinataire externe, modèle : [registre-traitements-rgpd.md](modeles/registre-traitements-rgpd.md), section 5) ; l'écran *État du scellement* et `GET /parametres/etat` indiquent « pool public par défaut utilisé ». Avec ses propres serveurs (NTP interne ou fournisseur d'accès), aucun tiers hors du périmètre choisi n'est concerné.
 
 Flux sortant : UDP, port 123 par défaut (modifiable par serveur, `hôte[:port]`), un datagramme par serveur et par intervalle, **au plus 3 par serveur** (un par adresse résolue essayée, la suivante seulement si la précédente reste muette), via la garde réseau (`netguard`). À inscrire dans le registre des traitements de l'organisme si elle active la fonction.
 
