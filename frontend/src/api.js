@@ -18,6 +18,7 @@
  */
 
 import { nomServi } from "./fichiers.js";
+import { marquerSessionExpiree } from "./sessionChrono.js";
 
 const BASE = "/api";
 
@@ -70,6 +71,7 @@ async function req(path, opts = {}) {
 
   if (res.status === 401 && !ROUTES_SANS_SESSION.includes(path)) {
     setSession(false);
+    marquerSessionExpiree();  // l'ecran de connexion dit « Session expirée »
     window.dispatchEvent(new Event("kikan-unauth"));
     throw erreurApi(401, "Session expirée, reconnectez-vous.");
   }

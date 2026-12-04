@@ -311,6 +311,11 @@ def _ttl_minutes() -> int:
     return TOKEN_TTL_MIN
 
 
+def duree_session_s() -> int:
+    """Duree reglee d'un jeton de session, en secondes."""
+    return _ttl_minutes() * 60
+
+
 def audit_actor(account: "Account") -> str:
     """Libelle d'audit d'un compte : pseudonyme 'dem-<id>' pour un demandeur (RGPD), username sinon."""
     if account.role == Role.demandeur:
@@ -330,8 +335,12 @@ def acteur_saisi(account: "Account | None", saisi: str) -> str:
     return f"inconnu:{digest[:10]}"
 
 
-def create_access_token(username: str, role: str, epoch: int = 0, act: str | None = None) -> str:
+def create_access_token(username: str, role: str, epoch: int = 0, act: str | None = None, *, origine: int | None = None) -> str:
+    """Jeton de session. `origine` (secondes) n'est passe que par la prolongation : elle reporte l'authentification d'origine,
+    dont le plafond de 12 h court. Toute connexion l'omet, donc le compteur repart de zero (jeton_session.py)."""
     now = datetime.datetime.now(datetime.timezone.utc)
+    debut = int(now.timestamp())
+    origine = debut if origine is None else origine
     payload = {
         "sub": username,
         "act": act or username,  # libelle d'audit (dem-<id> pour un demandeur)
@@ -339,7 +348,8 @@ def create_access_token(username: str, role: str, epoch: int = 0, act: str | Non
         "te": epoch,  # version de session du compte : change a chaque revocation
         "jti": secrets.token_urlsafe(16),  # identifiant du jeton : permet de le revoquer a la deconnexion
         "iat": now,
-        "exp": now + datetime.timedelta(minutes=_ttl_minutes()),
+        "oiat": origine,  # authentification d'origine : plafond de 12 h au total, reporte par chaque prolongation
+        "exp": jeton_session.echeance(origine, debut, duree_session_s()),
     }
     return jwt.encode(payload, SECRET, algorithm=ALGO)
 
@@ -385,6 +395,8 @@ ALLOWED_FOR_DEMANDEUR = {
     "/auth/me",
     "/auth/change-password",
     "/auth/logout",
+    "/auth/session",
+    "/auth/session/prolonger",
     "/apropos",
     "/branding",
     "/mon-espace/materiel",

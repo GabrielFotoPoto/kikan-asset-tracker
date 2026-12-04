@@ -1202,3 +1202,10 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* --- Avertissement de fin de session (components/AvertissementSession.jsx, lot P5-e) --- */
+.k-session-corps { padding: var(--sp-5) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
+.k-session-corps h2 { margin: 0; font-size: var(--fs-4); }
+.k-session-corps p { margin: 0; }
+.k-session-restant { font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.k-session-restant strong { color: var(--ink); }

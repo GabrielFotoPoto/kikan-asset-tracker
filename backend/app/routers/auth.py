@@ -19,6 +19,7 @@ import hashlib
 import logging
 import re
 import secrets
+import time
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
@@ -37,6 +38,8 @@ from ..auth import (
     clear_session_cookie,
     client_ip,
     create_access_token,
+    decoder_jeton,
+    duree_session_s,
     generate_temp_password,
     get_current_account,
     hash_password,
@@ -50,9 +53,9 @@ from ..auth import (
     verify_password,
 )
 from ..db import engine_annexe, get_session
-from ..models import Account, AccountScope, Entite, PasswordResetToken, Role
+from ..models import Account, AccountScope, Entite, PasswordResetToken, RevokedToken, Role
 from ..scope import compute_scope
-from .. import ldap_auth, mailer, sso_policy
+from .. import jeton_session, ldap_auth, mailer, sso_policy
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 log = logging.getLogger("kikan.security")
@@ -294,6 +297,76 @@ def logout(request: Request, response: Response, cred: HTTPAuthorizationCredenti
         clear_session_cookie(indisponible)
         return indisponible
     clear_session_cookie(response)
+
+
+# --- Fin de session : lecture du temps restant et prolongation sur clic (lot P5-e) ---
+# Aucune lecture ne prolonge la session (pas de session glissante) ; seule POST /auth/session/prolonger emet un jeton neuf,
+# a la demande de la personne. Les regles de temps (plafond de 12 h depuis la connexion) sont dans app/jeton_session.py.
+
+SESSION_TERMINEE = "Session arrivée à son terme (durée maximale atteinte), reconnectez-vous."
+# Chaque demande compte, aboutie ou non : une personne prolonge une fois par session ; le plafond de 12 h borne de toute facon.
+prolongation_limiter = LoginLimiter(max_per_account=6, max_per_ip=10**9, window=300)
+
+
+class SessionOut(BaseModel):
+    restant_s: int
+    plafond_restant_s: int
+    duree_s: int
+    avertir_avant_s: int
+    peut_prolonger: bool
+
+
+@router.get("/session", response_model=SessionOut)
+def lire_session(request: Request, response: Response, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+                 account: Account = Depends(get_current_account)):
+    """Temps restant de la session courante, calcule par le serveur (le navigateur ne lit pas le cookie HttpOnly)."""
+    response.headers["Cache-Control"] = "no-store"
+    charge = decoder_jeton(token_de_la_requete(request, cred) or "")
+    return SessionOut(**jeton_session.etat(charge, int(time.time()), duree_session_s()))
+
+
+@router.post("/session/prolonger", response_model=SessionOut)
+def prolonger_session(request: Request, response: Response, cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+                      account: Account = Depends(get_current_account), session: Session = Depends(get_session)):
+    """Remplace le jeton de session par un jeton neuf (duree reglee, jamais au-dela de 12 h depuis la connexion) et revoque
+    l'ancien. Meme garde que toute route de session : cookie valide, en-tete anti-CSRF, jeton non revoque, compte actif, version
+    de session a jour. Refus uniformes : 401 (session invalide), 409 (plafond atteint, aucun jeton emis), 429 (trop de demandes).
+    Le jeton remplace est ferme comme a la deconnexion : les delegations de l'assistant qui en dependent sont terminees."""
+    response.headers["Cache-Control"] = "no-store"
+    ip = client_ip(request)
+    attente = prolongation_limiter.retry_after(ip, account.username)
+    if attente:
+        raise HTTPException(429, "Trop de demandes, réessayez dans un instant", headers={"Retry-After": str(attente)})
+    prolongation_limiter.fail(ip, account.username)
+    ancien = token_de_la_requete(request, cred)
+    charge = decoder_jeton(ancien or "")
+    maintenant = int(time.time())
+    if jeton_session.echeance_prolongee(charge, maintenant, duree_session_s()) is None:
+        audit(audit_actor(account), "session_prolongation_refusee", status=409, detail="plafond de 12 h atteint")
+        raise HTTPException(409, SESSION_TERMINEE)
+    for essai in (1, 2):
+        try:
+            # Verrou de ligne du compte (rang 4) : deux prolongations simultanees du meme jeton n'emettent qu'un successeur.
+            compte = session.get(Account, account.id, with_for_update=True, populate_existing=True)
+            if (not compte or not compte.actif or int(charge.get("te", 0)) != compte.token_epoch
+                    or session.get(RevokedToken, str(charge.get("jti")))):
+                session.rollback()
+                raise HTTPException(401, "Session fermée, reconnectez-vous", headers={"WWW-Authenticate": "Bearer"})
+            revoquer_jeton(session, ancien)
+            break
+        except DBAPIError as erreur:
+            session.rollback()
+            log.warning("Prolongation de session : erreur de base au passage %d (%s)", essai, type(erreur.orig).__name__)
+    else:
+        return JSONResponse(status_code=503, content={"detail": "Prolongation non confirmée, réessayez."},
+                            headers={"Cache-Control": "no-store"})
+    neuf = create_access_token(compte.username, compte.role.value, compte.token_epoch, act=audit_actor(compte),
+                               origine=jeton_session.origine(charge))
+    set_session_cookie(request, response, neuf)
+    etat = jeton_session.etat(decoder_jeton(neuf), int(time.time()), duree_session_s())
+    audit(audit_actor(compte), "session_prolongee", status=200,
+          detail=f"fin dans {etat['restant_s']} s, plafond dans {etat['plafond_restant_s']} s")
+    return SessionOut(**etat)
 
 
 # --- Mot de passe oublie (libre-service) ---
