@@ -287,6 +287,22 @@ def test_rollback_savepoint_et_simulation_nenvoient_rien(rec, monkeypatch):
     webhooks.obtenir_expediteur().arreter()
 
 
+def test_savepoint_annule_ne_perd_pas_les_evenements_d_avant(rec, monkeypatch):
+    """Revue #437 : un point de sauvegarde annule ne retire que les evenements
+    declares dans ce point ; ceux declares AVANT lui partent bien au commit."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", 1)  # avant le point : le fait reste commite
+        sp = s.begin_nested()
+        webhooks.declarer(s, "restitution.signee", 2)  # dans le point annule
+        sp.rollback()  # ne doit annuler que l'evenement 2
+        s.commit()
+    requetes = rec.attendre(2, delai=1.0)  # l'evenement 2 ne doit jamais arriver
+    assert [ _charge(r)["reference"] for r in requetes ] == ["1"]
+    webhooks.obtenir_expediteur().arreter()
+
+
 def test_plafond_de_50_evenements_par_action(rec, monkeypatch, caplog):
     _activer(rec)
     _sans_delais(monkeypatch)
@@ -591,7 +607,8 @@ def test_requete_rapide_malgre_destinataire_en_panne(rec, monkeypatch):
 
 def test_panne_du_depot_apres_commit_sans_effet_metier(rec, monkeypatch):
     """Une exception dans le depot apres commit (ex. Thread.start de _assurer_fil) est avalee,
-    comptee et journalisee par type seulement : un commit reussi ne devient jamais une erreur metier."""
+    comptee (exposee par etat()["incidents_depot"]) et journalisee par type et origine du code
+    seulement : un commit reussi ne devient jamais une erreur metier."""
     _activer(rec)
     _sans_delais(monkeypatch)
     avant = webhooks.incidents_depot()
@@ -604,6 +621,7 @@ def test_panne_du_depot_apres_commit_sans_effet_metier(rec, monkeypatch):
         webhooks.declarer(s, "depart.declare", "ZZ-TEST-P9")
         s.commit()  # ne doit pas lever malgre la panne du depot
     assert webhooks.incidents_depot() == avant + 1
+    assert webhooks.etat()["incidents_depot"] == avant + 1
     assert rec.attendre(1, delai=1.0) == []
     webhooks.obtenir_expediteur().arreter()
 

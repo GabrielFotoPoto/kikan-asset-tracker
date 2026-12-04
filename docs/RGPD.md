@@ -182,7 +182,7 @@ Les cinq questions :
 
 Processus de bout en bout (livré en liste numérotée, le diagramme BPMN dessiné `.drawio` n'étant pas disponible ici) :
 1. Événement métier : signature de remise, restitution (une par remise concernée, plafond de 50 par action), échange (remise et restitution), déclaration ou clôture de départ (résultat modifié seulement, jamais une simulation).
-2. Mise en attente dans la transaction (`session.info`) : aucun appel réseau, aucune attente, aucun verrou ; une transaction annulée (rollback ou point de sauvegarde annulé) ou une simulation (`dry_run`) oublie tout.
+2. Mise en attente dans la transaction (`session.info`) : aucun appel réseau, aucune attente, aucun verrou ; une transaction annulée (rollback) ou une simulation (`dry_run`) oublie tout ; un point de sauvegarde annulé n'oublie que les événements déclarés dans ce point, les faits déclarés avant lui restent commités et partent.
 3. Au `after_commit` seulement : dépôt dans la file mémoire bornée (file pleine : abandon compté, jamais d'exception ni d'attente).
 4. Fil d'envoi dédié : POST signé (HMAC-SHA256, horodatage recalculé à chaque tentative), réponse 2xx = succès.
 5. Échec reprenable (réseau, délai, 5xx, 408, 429) : nouvelles tentatives 5 s, 30 s, 120 s, durée totale plafonnée à 5 minutes ; échec définitif (3xx, autres 4xx, refus réseau, événement invalide) : compté.
