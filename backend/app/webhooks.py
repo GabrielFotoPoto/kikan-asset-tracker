@@ -379,6 +379,7 @@ class ExpediteurWebhook:
         self._dernier_log_plein = 0.0
         self._dernier_log_echec = 0.0
         self._derniere_audit: dict[str, list] = {}  # action -> [monotonic, supprimées]
+        self._audit_en_attente: tuple[str, str | None, str] | None = None  # écrit par le fil d'envoi, jamais la requête
 
     @property
     def config(self) -> ConfigWebhook:
@@ -471,7 +472,8 @@ class ExpediteurWebhook:
             if signaler:
                 log.warning("Webhook : file pleine (%d), %d evenement(s) abandonne(s)",
                             self._cfg.queue_max, total)
-                self._audit_plafonne("webhook_abandon", detail=f"abandonnes={total}")
+                # l'entrée d'audit part dans le fil d'envoi : jamais d'écriture en base dans le fil de la requête
+                self._audit_differe("webhook_abandon", detail=f"abandonnes={total}")
             return False
 
     def etat(self) -> dict:
@@ -648,7 +650,11 @@ class ExpediteurWebhook:
                     except Exception:  # noqa: BLE001 (le filet lui-même ne doit jamais tuer le fil)
                         log.warning("Webhook : incident du fil d'envoi non comptabilise")
             finally:
+                # l'audit différé (file pleine) part avant task_done : vider() couvre aussi son écriture
+                self._vider_audit_en_attente()
                 self._queue.task_done()
+        # sortie du fil : dernière chance pour un audit différé survenu après le dernier envoi
+        self._vider_audit_en_attente()
 
     # ------------------------------------------------------------------ résultats
 
@@ -701,6 +707,25 @@ class ExpediteurWebhook:
         if supprimees:
             detail = f"{detail} +{supprimees}"
         audit("systeme", action, target=target, detail=detail)
+
+    def _audit_differe(self, action: str, *, target: str | None = None, detail: str = "") -> None:
+        """Programme une écriture d'audit depuis le fil d'envoi : jamais d'écriture en base dans le fil
+        de la requête métier, même quand la file est pleine (le fil est alors garanti actif et vide la
+        demande à son prochain passage ; toutes ses sorties passent par un vidage final). Seule la
+        dernière demande est gardée : le détail porte le total cumulé, le plafonnement agrège le reste."""
+        with self._lock:
+            self._audit_en_attente = (action, target, detail)
+
+    def _vider_audit_en_attente(self) -> None:
+        """Écrit l'audit différé (toujours appelé depuis le fil d'envoi) ; le filet ne doit jamais tuer le fil."""
+        with self._lock:
+            en_attente = self._audit_en_attente
+            self._audit_en_attente = None
+        if en_attente is not None:
+            try:
+                self._audit_plafonne(en_attente[0], target=en_attente[1], detail=en_attente[2])
+            except Exception:  # noqa: BLE001 (le filet ne doit jamais tuer le fil d'envoi)
+                log.warning("Webhook : entree d'audit differee non ecrite")
 
 
 _expediteur: ExpediteurWebhook | None = None

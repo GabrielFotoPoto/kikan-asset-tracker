@@ -610,7 +610,8 @@ def test_panne_du_depot_apres_commit_sans_effet_metier(rec, monkeypatch):
 
 def test_evenement_perdu_file_pleine_compte_sans_effet_metier(rec, monkeypatch):
     """File pleine : l'evenement perdu est compte (abandon, audit), la requete metier suivante
-    reussit quand meme, et le fil d'envoi ne survit pas a la vidange."""
+    reussit quand meme, et le fil d'envoi ne survit pas a la vidange. L'entree d'audit
+    webhook_abandon est differee au fil d'envoi : rien n'est ecrit dans le fil de la requete."""
     audits = []
 
     def _audit(actor, action, target=None, status=None, ip=None, detail=None, confirme_par=None):
@@ -653,13 +654,15 @@ def test_evenement_perdu_file_pleine_compte_sans_effet_metier(rec, monkeypatch):
         etat = webhooks.etat()
         assert etat["abandonnes"] == 2
         assert etat["file"] == 10  # rien n'a ete retire : le fil est toujours occupe
-        abandons = [a for a in audits if a["action"] == "webhook_abandon"]
-        assert len(abandons) == 1  # plafonne a une entree par minute, la suivante comptee en +N
-        assert "abandonnes=" in str(abandons[0]["detail"])
+        # l'audit d'abandon est differe au fil d'envoi (bloque) : aucune ecriture dans le fil de la requete
+        assert not [a for a in audits if a["action"] == "webhook_abandon"]
     liberer.set()
     expediteur = webhooks.obtenir_expediteur()
     assert expediteur.vider(10.0)  # le fil d'envoi ne doit pas survivre avec une file non vide
     expediteur.arreter()
+    abandons = [a for a in audits if a["action"] == "webhook_abandon"]
+    assert len(abandons) == 1  # plafonne a une entree par minute, la suivante comptee en +N
+    assert "abandonnes=" in str(abandons[0]["detail"])
 
 
 def _premier_actif(session, assignment_id):

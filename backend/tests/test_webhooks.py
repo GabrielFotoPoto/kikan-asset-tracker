@@ -1151,6 +1151,9 @@ def test_file_pleine_abandon_sans_blocage(monkeypatch, caplog):
     assert etat["envoyes"] == 0
     avertissements = [r for r in caplog.records if "file pleine" in r.getMessage()]
     assert len(avertissements) == 1  # au plus un message par minute
+    # l'entree d'audit est differree au fil d'envoi : rien n'est encore ecrit dans le fil de la requete
+    assert not [e for e in audits if e["action"] == "webhook_abandon"]
+    exp._vider_audit_en_attente()  # ce que le fil d'envoi fait a son prochain passage
     abandons = [e for e in audits if e["action"] == "webhook_abandon"]
     assert len(abandons) == 1
     # l'entree porte le cumul au moment de son ecriture ; la suivante (apres une minute) ajoutera +N
