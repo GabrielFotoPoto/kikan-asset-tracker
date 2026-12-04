@@ -19,7 +19,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { ligneChaine } from "./scellement.js";
+import { ligneChaine, ligneHorloge } from "./scellement.js";
 
 describe("ligneChaine", () => {
   it("absente : texte simple, sans alerte", () => {
@@ -53,5 +53,47 @@ describe("ligneChaine", () => {
   it("champ absent (API plus ancienne) : pas de ligne", () => {
     assert.equal(ligneChaine(undefined), null);
     assert.equal(ligneChaine(null), null);
+  });
+});
+
+describe("ligneHorloge", () => {
+  const base = { ecart_ms: null, seuil_ms: 1000, mesure_le: null, serveurs: [] };
+
+  it("champ absent : aucune ligne", () => {
+    assert.equal(ligneHorloge(undefined), null);
+  });
+
+  it("desactive : texte simple, sans alerte", () => {
+    const l = ligneHorloge({ ...base, statut: "desactive" });
+    assert.equal(l.alerte, false);
+    assert.match(l.texte, /non surveillée/);
+  });
+
+  it("en attente de la premiere mesure : sans alerte", () => {
+    assert.equal(ligneHorloge({ ...base, statut: "en_attente" }).alerte, false);
+  });
+
+  it("ok : ecart, seuil et date de mesure, sans alerte", () => {
+    const l = ligneHorloge({ statut: "ok", ecart_ms: -12, seuil_ms: 1000, mesure_le: "2026-12-04T10:05:00+00:00",
+      serveurs: [{ hote: "ntp.exemple.test", ecart_ms: -12, erreur: null }] });
+    assert.equal(l.alerte, false);
+    assert.equal(l.texte, "écart de -12 ms, sous le seuil de 1000 ms - mesuré le 2026-12-04 10:05 UTC");
+    assert.deepEqual(l.serveurs, ["ntp.exemple.test : -12 ms"]);
+  });
+
+  it("derive : alerte avec etiquette", () => {
+    const l = ligneHorloge({ ...base, statut: "derive", ecart_ms: 2500 });
+    assert.equal(l.alerte, true);
+    assert.equal(l.etiquette, "dérive");
+  });
+
+  it("injoignable : alerte et motif de chaque serveur", () => {
+    const l = ligneHorloge({ ...base, statut: "injoignable", serveurs: [{ hote: "ntp.exemple.test", ecart_ms: null, erreur: "pas de réponse" }] });
+    assert.equal(l.alerte, true);
+    assert.deepEqual(l.serveurs, ["ntp.exemple.test : pas de réponse"]);
+  });
+
+  it("statut inconnu : alerte, jamais ok", () => {
+    assert.equal(ligneHorloge({ ...base, statut: "autre" }).alerte, true);
   });
 });

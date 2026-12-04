@@ -34,7 +34,7 @@ from .audit import audit
 from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
-from . import auth as auth_mod, journal_securise, proxies_confiance, reminders, siem, signing
+from . import auth as auth_mod, horloge, journal_securise, proxies_confiance, reminders, siem, signing
 from .depot_verrou import depot_unique
 from .filestore import StorageError, sync_pending
 from .limite_corps import LimiteCorpsMiddleware
@@ -118,11 +118,13 @@ async def lifespan(app: FastAPI):
     signing.etat_chaine()  # une chaine de scellement invalide est signalee des le demarrage (jamais bloquant)
     proxies_confiance.signaler_au_demarrage(auth_mod._TRUSTED_PROXIES)  # confiance X-Real-IP trop large : avertie
     siem.demarrer()
+    horloge.demarrer()
     threading.Thread(target=_sync_storage_in_background, daemon=True).start()
     if os.environ.get("KIKAN_SCHEDULER", "1") != "0":
         reminders.start_scheduler()
     yield
     siem.arreter()
+    horloge.arreter()
 
 
 if not IS_PROD:

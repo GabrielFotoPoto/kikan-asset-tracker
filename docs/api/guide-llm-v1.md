@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.33.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.34.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -174,7 +174,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
-- EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
+- EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatRgpdOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int, candidats:int, a_deplacer:int, quarantaine:int, quarantaine_echus:int, ged:int, ged_echus:int, tickets_clos:int, tickets_stats:int, audit:int
 - EtatSiemOut : actif:bool, protocole:udp|tcp|tls?, envoyes:int, abandonnes:int, echecs:int
 - EtatSsoOut : configure:bool, secret_present:bool, manque:[str], reglages:ReglagesSsoOut, actif:bool, dernier_test:DernierTestSsoOut?, comptes_secours:int, avertissement:str?
@@ -187,6 +187,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - FusionOut : simulation:bool, resultat:str, catalogue:marques|modeles, marque:str?, sources:[str], cible:str, materiels:int, confirmation:ConfirmationProposeeOut?
 - GammesEcritesOut : simulation:bool, resultat:str, id:int, nom:str, gammes:[str], confirmation:ConfirmationProposeeOut?
 - HistoriquePeriodeOut : le:date-time, ancienne:int?, nouvelle:int?, reference:str?
+- HorlogeOut : statut:desactive|en_attente|ok|derive|injoignable, ecart_ms:int?, seuil_ms:int, mesure_le:str?
 - ImageParametreOut : simulation:bool, resultat:str, largeur:int, hauteur:int, octets:int, sha256:str, confirmation:ConfirmationProposeeOut?
 - IntegriteAuditOut : statut:ok|rupture|non_chaine, total:int, chainees:int, non_chainees_avant:int, premier_id_chaine:int?, dernier_id_chaine:int?, dernier_seq:int?, ancres_purge:int, premiere_rupture_id:int?, motif_rupture:str?, siem:EtatSiemOut
 - JetonOut : id:int, nom:str, usage:outil|assistant, mode_strict:bool, droits:[str], expire_le:date, revoque:bool, cree_le:date-time, cree_par_account_id:int?, hebergement:local|externe, restreint_par_ip:bool
@@ -368,7 +369,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/parametres/couts | parametrage_lecture | - | 200 [CoutRemplacementOut] | 401 403 422 429 503 : Lister les couts de remplacement estimes (portee globale)
 - PUT /v1/parametres/couts | parametrage_ecriture | ?dry_run:bool=false CoutRemplacementIn | 200 CoutRemplacementEcritOut | 401 403 409 422 429 503 : Creer ou mettre a jour un cout de remplacement estime (par type, ou type + marque + modele). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - DELETE /v1/parametres/couts/{cout_id} | parametrage_suppression | ?dry_run:bool=false | 200 CoutRemplacementSupprimeOut | 401 403 404 422 429 503 : Supprimer un cout de remplacement estime. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
-- GET /v1/parametres/etat | exploitation_lecture | - | 200 EtatParametresOut | 401 403 422 429 503 : Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale). Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; certificat_etat absent (certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps configuree ou non, sans son adresse.
+- GET /v1/parametres/etat | exploitation_lecture | - | 200 EtatParametresOut | 401 403 422 429 503 : Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale). Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; certificat_etat absent (certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps configuree ou non, sans son adresse. Horloge du serveur : etat du controle de derive SNTP (facultatif), ecart, seuil et date de la derniere mesure, sans nom ni adresse de serveur.
 - DELETE /v1/parametres/icone | parametrage_suppression | ?dry_run:bool=false | 200 SuppressionImageOut | 401 403 422 429 503 : Supprimer l'icone de l'application. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/parametres/icone | parametrage_ecriture | ?dry_run:bool=false ImageParametreIn | 200 ImageParametreOut | 401 403 422 429 503 : Definir ou remplacer l'icone de l'application (PNG ou JPEG nettoye en PNG). Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - GET /v1/parametres/marques | parametrage_lecture | - | 200 [CatalogueGroupeOut] | 401 403 422 429 503 : Lister les marques du parc et le nombre de materiels associes (portee globale)

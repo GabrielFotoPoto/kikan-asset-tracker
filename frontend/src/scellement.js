@@ -29,3 +29,25 @@ export function ligneChaine(chaine) {
   }
   return { etiquette: "invalide", texte: chaine.message || "motif non précisé", alerte: true };
 }
+
+// Ligne « Horloge du serveur » : champ `horloge` de GET /parametres/etat (controle SNTP, lecture seule). Une derive ou un
+// echec de mesure est une alerte, jamais un blocage ; ce controle ne remplace pas un horodatage opposable (RFC 3161).
+export function ligneHorloge(horloge) {
+  if (!horloge) return null;
+  const mesure = horloge.mesure_le ? ` - mesuré le ${horloge.mesure_le.replace("T", " ").slice(0, 16)} UTC` : "";
+  const serveurs = (horloge.serveurs || []).map((s) => `${s.hote} : ${s.erreur || `${s.ecart_ms} ms`}`);
+  switch (horloge.statut) {
+    case "desactive":
+      return { texte: "non surveillée (aucun serveur de temps indiqué)", alerte: false, serveurs };
+    case "en_attente":
+      return { texte: "première mesure en cours", alerte: false, serveurs };
+    case "ok":
+      return { texte: `écart de ${horloge.ecart_ms} ms, sous le seuil de ${horloge.seuil_ms} ms${mesure}`, alerte: false, serveurs };
+    case "derive":
+      return { etiquette: "dérive", texte: `écart de ${horloge.ecart_ms} ms, au-dessus du seuil de ${horloge.seuil_ms} ms${mesure}`, alerte: true, serveurs };
+    case "injoignable":
+      return { etiquette: "injoignable", texte: `aucun serveur de temps n'a répondu valablement${mesure}`, alerte: true, serveurs };
+    default:
+      return { etiquette: "inconnu", texte: "état de l'horloge non reconnu", alerte: true, serveurs };
+  }
+}

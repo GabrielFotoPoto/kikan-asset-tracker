@@ -5,6 +5,21 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Contrôle de dérive de l'horloge du serveur par SNTP (lot P22)** - facultatif, **désactivé par défaut et sans serveur préconfiguré**. Kikan compare l'heure de son serveur à celle de serveurs de temps indiqués par l'organisme (`KIKAN_HORLOGE_SERVEURS`, `KIKAN_HORLOGE_SEUIL_MS`, `KIKAN_HORLOGE_INTERVALLE_SEC`, `KIKAN_HORLOGE_TIMEOUT_SEC`) et affiche l'écart, l'état (désactivé, ok, dérive, injoignable) et la date de la dernière mesure dans *Paramétrage*, rubrique *État du scellement*, et dans `GET /parametres/etat`. **Ne règle jamais l'horloge, ne bloque ni remise ni scellement.** Ne remplace pas une preuve de date opposable (horodatage RFC 3161, facultatif et désactivé par défaut). Client SNTP en bibliothèque standard, via `netguard` (nouvel échange UDP épinglé `echanger_udp_epingle`) ; réponse refusée si usurpée, non synchronisée, en alarme, en refus (« kiss-o'-death ») ou hors délai ; médiane des mesures valides avec plusieurs serveurs. Documentation : [INSTALLATION.md](docs/INSTALLATION.md), [RGPD.md](docs/RGPD.md), [SECURITY.md](SECURITY.md). Un datagramme par serveur, au plus 3 si le nom correspond à plusieurs adresses dont les premières restent muettes (requête et origine t0 reconstruites à chaque adresse) ; le contrôle suppose un seul worker de l'API.
+- **Contrat `/v1` 1.34.0** (additif) : `GET /v1/parametres/etat` renvoie un champ `horloge` (`statut`, `ecart_ms`, `seuil_ms`, `mesure_le`), sans nom ni adresse de serveur. Rien dans `/health` (public).
+
+### À savoir avant la mise à jour
+- Aucune migration de base ; quatre variables d'environnement facultatives nouvelles (`KIKAN_HORLOGE_*`, voir `.env.example`) ; aucune route ni aucun droit nouveau ; le contrat `/v1` passe à `1.34.0` (champ ajouté).
+- Rien ne change tant que `KIKAN_HORLOGE_SERVEURS` est vide : aucun trafic sortant nouveau.
+
+### RGPD (cinq questions)
+1. **Donnée** : écart mesuré, état, date de la mesure, nom des serveurs interrogés (configuration) ; aucune donnée de salarié.
+2. **Pourquoi** : détecter une horloge fausse qui fausserait les dates des remises, du journal d'audit et du scellement.
+3. **Qui la voit** : l'informatique (écran, `GET /parametres/etat`) et les jetons d'API à portée globale et droit d'exploitation en lecture (sans nom de serveur) ; jamais `/health`. Le serveur de temps voit l'adresse IP source du serveur Kikan (une machine, pas une personne ; avec un pool public, l'IP publique de l'organisme) ; le paquet NTP standard ne contient aucune donnée de Kikan.
+4. **Combien de temps** : dernière mesure seulement, en mémoire, perdue au redémarrage ; aucune table, aucune entrée de journal d'audit.
+5. **Effacement** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
+
 ## [0.12.0-rc.2] - 2026-12-04
 
 **Pré-version 0.12.0-rc.2 : à essayer en préproduction, ce n'est pas la version finale.** Elle prolonge la `0.12.0-rc.1` (validée en préproduction) avec un seul changement fonctionnel : la **garde des modifications non enregistrées du paramétrage** couvre désormais F5, la fermeture de l'onglet et le bouton précédent du navigateur ; le reste est de la documentation (protocole d'audit RGAA, procédure de captures). La version finale `0.12.0` ne sera publiée qu'après essai et feu vert.

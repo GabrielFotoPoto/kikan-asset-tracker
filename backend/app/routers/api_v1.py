@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.33.0"
+API_V1_VERSION = "1.34.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4063,7 +4063,8 @@ def _lecture_exploitation(auth: ApiAuth, action: str) -> None:
             summary="Lire l'etat du certificat de scellement, de la chaine et des limites (portee globale)",
             description=("Informatique. Validite et empreinte du certificat, sans sujet ni emetteurs ; certificat_etat absent "
                          "(certificat null) tant qu'aucun certificat n'existe : la lecture n'en cree jamais. Autorite de temps "
-                         "configuree ou non, sans son adresse."),
+                         "configuree ou non, sans son adresse. Horloge du serveur : etat du controle de derive SNTP (facultatif), ecart, "
+                         "seuil et date de la derniere mesure, sans nom ni adresse de serveur."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("exploitation_lecture"))
 def etat_parametres_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("exploitation_lecture")
