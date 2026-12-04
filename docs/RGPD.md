@@ -150,7 +150,7 @@ Kikan peut comparer l'horloge de son serveur à celle de serveurs de temps (SNTP
 Les cinq questions :
 1. **Quelle donnée** : l'écart mesuré (en ms), l'état, la date de la mesure et le nom des serveurs interrogés (configuration de l'administrateur). Aucune donnée de salarié.
 2. **Pourquoi** : détecter une horloge fausse, qui fausserait les dates des remises, du journal d'audit et du scellement.
-3. **Qui la voit** : l'informatique (onglet *Scellement* de *Paramétrage*, `GET /parametres/etat`) et les jetons d'API à portée globale avec le droit d'exploitation en lecture (`GET /v1/parametres/etat`, sans nom de serveur). Rien dans `/health`, ni pour les rôles rh, lecture et demandeur. Côté serveur de temps : l'adresse IP source du serveur Kikan (adresse d'une machine, non d'une personne ; avec un serveur public, l'adresse IP publique de l'organisme). Le paquet NTP standard de 48 octets ne contient aucune donnée de Kikan.
+3. **Qui la voit** : l'informatique (rubrique *État du scellement* de *Paramétrage*, `GET /parametres/etat`) et les jetons d'API à portée globale avec le droit d'exploitation en lecture (`GET /v1/parametres/etat`, sans nom de serveur). Rien dans `/health`, ni pour les rôles rh, lecture et demandeur. Côté serveur de temps : l'adresse IP source du serveur Kikan (adresse d'une machine, non d'une personne ; avec un serveur public, l'adresse IP publique de l'organisme). Le paquet NTP standard de 48 octets ne contient aucune donnée de Kikan.
 4. **Combien de temps** : la dernière mesure seulement, en mémoire (aucune table), perdue au redémarrage. La mesure n'écrit aucune entrée dans le journal d'audit.
 5. **Comment l'effacer** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API.
 

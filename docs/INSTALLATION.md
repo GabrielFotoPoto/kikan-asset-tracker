@@ -207,7 +207,7 @@ Retour arrière : restaurer le volume `kikan_certs` depuis la sauvegarde, ou rec
 
 ### Surveiller la dérive de l'horloge du serveur (facultatif)
 
-Les dates des remises, du journal d'audit et du certificat de scellement reposent sur l'heure du serveur. Kikan peut la comparer à celle de serveurs de temps que vous indiquez, et afficher l'écart dans *Paramétrage*, onglet *Scellement* (ligne *Horloge du serveur*) et dans `GET /v1/parametres/etat` (champ `horloge`, sans nom de serveur).
+Les dates des remises, du journal d'audit et du certificat de scellement reposent sur l'heure du serveur. Kikan peut la comparer à celle de serveurs de temps que vous indiquez, et afficher l'écart dans *Paramétrage*, rubrique *État du scellement* (ligne *Horloge du serveur*) et dans `GET /v1/parametres/etat` (champ `horloge`, sans nom de serveur).
 
 > **Limite à connaître** : ce contrôle **ne remplace pas une preuve de date opposable**. Il détecte une horloge fausse ; il n'atteste rien à un tiers. Une preuve opposable exige une autorité d'horodatage tierce (RFC 3161, `KIKAN_TSA_URL`, facultative et désactivée par défaut). Kikan **ne règle jamais l'horloge du serveur** et ne bloque ni remise ni scellement : il signale seulement.
 
