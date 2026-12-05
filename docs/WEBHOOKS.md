@@ -19,7 +19,7 @@ Sont exclus (v1) : création d'une remise non signée, événements d'audit gén
 
 ## 2. Processus d'émission (liste numérotée)
 
-Le diagramme BPMN 2.0 (`.drawio`) sera rangé dans `docs/processus/` quand le skill BPMN sera disponible ; le processus livré ici fait foi :
+Diagramme BPMN 2.0 (draw.io) : [processus/webhooks-01-emission.drawio](processus/webhooks-01-emission.drawio) (pools *Kikan* et *Outil destinataire*, couloirs *Action métier* et *Fil d'envoi*). La liste numérotée ci-dessous le détaille :
 
 1. **Fait métier** : le salarié signe une remise, une restitution, un échange ; un départ est déclaré ou clôturé. La transaction métier (verrous, PDF scellé, écritures) se déroule normalement ; l'action déclare l'événement dans la transaction (`webhooks.declarer`), sans aucun appel réseau, aucune attente, aucun verrou.
 2. **Commit** : à l'enregistrement de la transaction seulement (`after_commit`), l'événement est déposé dans la file mémoire bornée (`KIKAN_WEBHOOK_QUEUE_MAX`, défaut 500). Une transaction annulée ne dépose rien ; un point de sauvegarde annulé (simulation `/v1` comprise) n'annule que les événements déclarés dans ce point, ceux déclarés avant lui partent.

@@ -181,7 +181,7 @@ Les cinq questions :
 4. **Combien de temps** : rien en base ; en mémoire au plus cinq minutes par événement (nouvelles tentatives comprises), perdu à l'arrêt ; compteurs remis à zéro au redémarrage. Les entrées d'audit d'échec suivent la conservation du journal d'audit. Côté destinataire : à fixer par l'organisme (pour n8n : purge des exécutions, variables `EXECUTIONS_DATA_PRUNE` et `EXECUTIONS_DATA_MAX_AGE`, à vérifier dans la version utilisée).
 5. **Comment l'effacer** : `KIKAN_WEBHOOK_ACTIF=false` (ou retirer la variable) et redémarrer : plus aucun envoi et mémoire vidée ; la purge d'un salarié ne fait rien de plus (aucune donnée conservée côté Kikan) ; les événements déjà reçus par le destinataire ne sont pas rappelables.
 
-Processus de bout en bout (livré en liste numérotée, le diagramme BPMN dessiné `.drawio` n'étant pas disponible ici) :
+Processus de bout en bout (diagramme BPMN 2.0 : [processus/webhooks-01-emission.drawio](processus/webhooks-01-emission.drawio) ; détail en liste numérotée) :
 1. Événement métier : signature de remise, restitution (une par remise concernée, plafond de 50 par action), échange (remise et restitution), déclaration ou clôture de départ (résultat modifié seulement, jamais une simulation).
 2. Mise en attente dans la transaction (`session.info`) : aucun appel réseau, aucune attente, aucun verrou ; une transaction annulée (rollback) ou une simulation (`dry_run`) oublie tout ; un point de sauvegarde annulé n'oublie que les événements déclarés dans ce point, les faits déclarés avant lui restent commités et partent.
 3. Au `after_commit` seulement : dépôt dans la file mémoire bornée (file pleine : abandon compté, jamais d'exception ni d'attente).
