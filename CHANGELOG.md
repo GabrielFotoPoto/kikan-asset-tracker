@@ -5,6 +5,26 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.13.0] - 2026-12-05
+
+**Version 0.13.0 : première version finale depuis la `0.12.0`.** Elle est **identique à la `0.13.0-rc.1`** (essayée avant publication : clavier, lecteur d'écran, contrastes, session, PDF, horodatage, webhooks de bout en bout et horloge NTP validés) : seul ce journal change. La pré-version `0.13.0-rc.1` reste décrite plus bas, avec le détail des changements.
+
+### Ce que la 0.13.0 apporte depuis la 0.12.0
+- **Accessibilité (RGAA 4.1.2, premier lot de correctifs)** : texte de la charte lisible au clavier et au lecteur d'écran, menu principal en liste avec compteurs lisibles, erreurs de formulaire nommant le champ avec focus dessus, en-têtes de colonne conservés dans les tableaux en cartes empilées, infobulles dont l'information essentielle est visible, journal d'audit lisible, contrastes et mineurs de feuille de styles. Le détail de l'audit (trois rapports, synthèse, plan de correctifs) est dans `docs/`.
+- **PDF balisés PDF/UA-1** : accusés de remise, d'échange et de restitution, avec la charte annexée, balisés avant le scellement ; signature PAdES et empreintes inchangées.
+- **Session** : avertissement environ 2 minutes avant la fin de session et prolongation sur clic, plafonnée à 12 h depuis la connexion ; l'ancien jeton est révoqué.
+- **Horodatage RFC 3161** : repli propre en cas de panne de l'autorité, garde réseau anti-SSRF, état et essai dans le paramétrage (facultatif, désactivé par défaut).
+- **Horloge du serveur** : contrôle de dérive par SNTP (facultatif, désactivé par défaut).
+- **Webhooks** : quatre événements sortants signés (HMAC-SHA256), déposés après commit seulement, anti-SSRF, désactivés par défaut.
+
+### À savoir avant la mise à jour depuis la 0.12.0
+- **Sauvegarde recommandée** avant toute mise à jour ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+- **Aucune migration de base** (elles restent jusqu'à `0040`) ; **quinze variables d'environnement facultatives nouvelles** (`KIKAN_HORLOGE_*`, `KIKAN_WEBHOOK_*`, `KIKAN_TSA_CA_BUNDLE`, toutes vides ou désactivées par défaut) ; deux routes d'interface nouvelles (`GET /auth/session` et `POST /auth/session/prolonger`, hors contrat `/v1`) ; le contrat `/v1` passe de `1.33.0` à `1.35.0` (ajouts seulement).
+- **Procédure** : `KIKAN_VERSION=0.13.0` dans `.env`, puis `docker compose pull` et `docker compose up -d --no-build`. Retour arrière : remettre `KIKAN_VERSION=0.12.0` et `docker compose up -d` (aucune migration à défaire).
+- Rien de sortant ne change tant que `KIKAN_HORLOGE_SERVEURS`, `KIKAN_TSA_URL` sont vides et que `KIKAN_WEBHOOK_ACTIF` reste `false`. Les images `latest` pointent désormais sur la `0.13.0`.
+
+**Non vérifié en conditions réelles** : l'audit RGAA manuel complet n'a pas été exécuté et l'accessibilité reste **non conforme** RGAA tant qu'il n'a pas eu lieu ; rendu vérifié sous Chromium seulement ; PDF/UA-1 vérifié par veraPDF sur des jeux fictifs, une charte téléversée à polices non incorporées peut échouer la conformité.
+
 ## [0.13.0-rc.1] - 2026-12-04
 
 **Pré-version 0.13.0-rc.1 : à essayer en préproduction, ce n'est pas la version finale.** Elle regroupe tout ce qui a changé depuis la `0.12.0` : le premier lot de corrections d'accessibilité RGAA (issue #166), les PDF de remise, d'échange et de restitution balisés, la prolongation de session, l'horodatage RFC 3161 consolidé, le contrôle de dérive de l'horloge et l'envoi des événements sortants (webhooks). La version finale `0.13.0` ne sera publiée qu'après essai et feu vert.
