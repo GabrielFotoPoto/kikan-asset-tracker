@@ -19,7 +19,7 @@ Sont exclus (v1) : création d'une remise non signée, événements d'audit gén
 
 ## 2. Processus d'émission (liste numérotée)
 
-Le diagramme BPMN 2.0 (`.drawio`) sera rangé dans `docs/processus/` quand le skill BPMN sera disponible ; le processus livré ici fait foi :
+Diagramme BPMN 2.0 (draw.io) : [processus/webhooks-01-emission.drawio](processus/webhooks-01-emission.drawio) (pools *Kikan* et *Outil destinataire*, couloirs *Action métier* et *Fil d'envoi*). La liste numérotée ci-dessous le détaille :
 
 1. **Fait métier** : le salarié signe une remise, une restitution, un échange ; un départ est déclaré ou clôturé. La transaction métier (verrous, PDF scellé, écritures) se déroule normalement ; l'action déclare l'événement dans la transaction (`webhooks.declarer`), sans aucun appel réseau, aucune attente, aucun verrou.
 2. **Commit** : à l'enregistrement de la transaction seulement (`after_commit`), l'événement est déposé dans la file mémoire bornée (`KIKAN_WEBHOOK_QUEUE_MAX`, défaut 500). Une transaction annulée ne dépose rien ; un point de sauvegarde annulé (simulation `/v1` comprise) n'annule que les événements déclarés dans ce point, ceux déclarés avant lui partent.
@@ -78,3 +78,21 @@ Points d'attention connus, à vérifier à l'essai réel (lot P16b) :
 La livraison n'est jamais garantie : un balayage de rattrapage quotidien côté destinataire est recommandé (l'événement ne sert qu'à réagir vite) :
 - remises et restitutions : `GET /v1/remises` filtré par date, depuis le dernier traitement connu ;
 - départs : `GET /v1/users/{id_externe}/parcours-depart` pour les salariés connus du destinataire (la référence des départs est un alias : le destinataire identifie la personne par son propre `id_externe`, pas par l'alias).
+
+## 7. Variables d'environnement
+
+Les dix variables sont lues une seule fois au démarrage de l'API (`backend/app/webhooks.py`, `charger_config`, lignes 204-241) : après un changement dans `.env`, relancer l'API (`docker compose up -d`). Elles sont déclarées dans `docker-compose.yml` (lignes 83-92) et commentées dans `.env.example`. Une valeur entière hors bornes est ramenée à la borne la plus proche ; une valeur qui n'est pas un entier est remplacée par le défaut avec un avertissement au journal (`_entier_borne`, lignes 113-122).
+
+| Variable | Défaut | Bornes et valeurs acceptées | Rôle |
+|---|---|---|---|
+| `KIKAN_WEBHOOK_ACTIF` | `false` | `1`, `true`, `oui` ou `yes` (majuscules ou minuscules) ; toute autre valeur = désactivé | Interrupteur général. Désactivé, rien n'est envoyé et les variables `URL`, `SECRET` et `HOTES_AUTORISES` ne sont pas lues. Activé avec une configuration refusée, l'envoi reste coupé et un avertissement donne le motif court (`webhooks.py:206-224`). |
+| `KIKAN_WEBHOOK_URL` | vide | `https://hôte[:port]/chemin` ; ni identifiants, ni paramètres, ni fragment, ni port 0 ; chemin ASCII sans espace ni caractère de contrôle ; `http://` seulement avec `KIKAN_WEBHOOK_ALLOW_HTTP=1` | Destination unique des événements. Le chemin est un secret : il n'est jamais journalisé ni affiché (`webhooks.py:166-190`). |
+| `KIKAN_WEBHOOK_HOTES_AUTORISES` | vide | hôtes séparés par des virgules, comparaison exacte en minuscules ; `hôte` autorise tous les ports, `hôte:port` un seul | Liste blanche : vide, la configuration est refusée (`liste_blanche_vide`) ; hôte de l'URL absent de la liste, refusée aussi (`webhooks.py:195-200`). |
+| `KIKAN_WEBHOOK_SECRET` | vide | 32 caractères au minimum (`openssl rand -hex 32`) | Clé de la signature HMAC-SHA256 des envois ; absent ou trop court, configuration refusée (`secret_absent`, `secret_trop_court`, `webhooks.py:191-194`). Jamais journalisé. |
+| `KIKAN_WEBHOOK_EVENEMENTS` | vide = les quatre types | liste séparée par des virgules parmi `remise.signee`, `restitution.signee`, `depart.declare`, `depart.cloture` | Filtre des types envoyés. Un type inconnu est ignoré avec un avertissement ; si aucun type n'est reconnu, rien n'est envoyé (`webhooks.py:151-163`, filtre en 444). |
+| `KIKAN_WEBHOOK_CA_BUNDLE` | vide | chemin d'un fichier PEM lisible par le conteneur de l'API | Autorité de certification interne pour un destinataire en TLS privé ; vide, les autorités du système sont utilisées (`webhooks.py:211`, `ssl.create_default_context(cafile=...)` ligne 539). La vérification du certificat ne peut pas être coupée. |
+| `KIKAN_WEBHOOK_TIMEOUT_SEC` | `5` | 1 à 15 secondes | Échéance globale d'une tentative d'envoi (connexion, envoi et lecture de la réponse) (`webhooks.py:208`). |
+| `KIKAN_WEBHOOK_QUEUE_MAX` | `500` | 10 à 5000 | Taille de la file mémoire bornée ; pleine, l'événement excédentaire est abandonné et compté (section 2, étape 3) (`webhooks.py:209`). |
+| `KIKAN_WEBHOOK_TENTATIVES` | `4` | 1 à 6 | Nombre total de tentatives par événement, première comprise (section 2, étape 5) (`webhooks.py:210`). |
+| `KIKAN_WEBHOOK_ALLOW_HTTP` | vide | seule la valeur exacte `1` l'active | Autorise une URL `http://` pour un essai local. Le code ne regarde pas l'environnement de production : avec `1`, `http://` est accepté partout, ce qui n'est pas voulu en exploitation (`webhooks.py:189`). |
+

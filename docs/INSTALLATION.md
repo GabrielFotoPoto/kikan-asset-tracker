@@ -148,6 +148,7 @@ Par défaut dans le volume Docker `kikan_archive`. On peut les déposer ailleurs
 
 Le PDF est toujours écrit d'abord en local, déposé, relu et **comparé par empreinte SHA-256** ; si le stockage distant est indisponible, la signature réussit et le dépôt est repris plus tard.
 La vue **Stockage** de la page *Stockage et sauvegarde* teste la connexion et permet de copier les documents vers un nouveau moteur.
+Délais des moteurs distants (`backend/app/filestore.py`) : `KIKAN_STORAGE_TIMEOUT_SEC` (15 s par défaut) est le délai de connexion du partage SMB (ligne 382) et le délai d'une requête WebDAV (ligne 517) ; `KIKAN_STORAGE_DEADLINE_SEC` (par défaut le double, 30 s) borne une opération SMB entière (ligne 364). Ce sont des entiers en secondes : une valeur qui n'en est pas un fait échouer le démarrage de l'API (`int(...)`, ligne 54), sans retour à la valeur par défaut.
 
 ### Remplacer le certificat de scellement auto-signé par un certificat d'AC, avec sa chaîne
 
@@ -247,7 +248,7 @@ Kikan peut prévenir **un seul autre outil** de l'organisme (par exemple n8n, un
 Mise en place :
 
 1. générer un secret de 32 caractères au minimum : `openssl rand -hex 32` ;
-2. dans `.env` : `KIKAN_WEBHOOK_ACTIF=true`, `KIKAN_WEBHOOK_URL=https://n8n.exemple.local/webhook/kikan`, `KIKAN_WEBHOOK_HOTES_AUTORISES=n8n.exemple.local`, `KIKAN_WEBHOOK_SECRET=...` (les dix variables sont commentées dans `.env.example` et déclarées dans `docker-compose.yml`) ;
+2. dans `.env` : `KIKAN_WEBHOOK_ACTIF=true`, `KIKAN_WEBHOOK_URL=https://n8n.exemple.local/webhook/kikan`, `KIKAN_WEBHOOK_HOTES_AUTORISES=n8n.exemple.local`, `KIKAN_WEBHOOK_SECRET=...` (les dix variables, leur défaut et leurs bornes sont détaillés dans [WEBHOOKS.md](WEBHOOKS.md), section 7, commentés dans `.env.example` et déclarés dans `docker-compose.yml`) ;
 3. `docker compose up -d` : le conteneur de l'API relit `.env` (sans la déclaration dans `docker-compose.yml`, les variables n'atteignent pas le conteneur).
 
 Points à connaître avant d'activer :
@@ -277,7 +278,7 @@ docker compose --profile backup run --rm backup backup                          
 
 ## 10. Mettre à jour Kikan
 
-La page **À propos** et le **Tableau de bord** (rôle informatique) vérifient automatiquement (actif par défaut, `KIKAN_UPDATE_CHECK=true`) si une nouvelle version finale est publiée sur GitHub. Sur un serveur sans accès à Internet, désactivez cette vérification avec `KIKAN_UPDATE_CHECK=false` dans `.env`.
+La page **À propos** et le **Tableau de bord** (rôle informatique) vérifient automatiquement (actif par défaut, `KIKAN_UPDATE_CHECK=true`) si une nouvelle version finale est publiée sur GitHub. Sur un serveur sans accès à Internet, désactivez cette vérification avec `KIKAN_UPDATE_CHECK=false` dans `.env`. Derrière un proxy ou avec une autorité interne : `KIKAN_UPDATE_PROXY` (proxy HTTP(S), sinon `KIKAN_SSO_PROXY` s'il est défini) et `KIKAN_UPDATE_CA_BUNDLE` (fichier PEM, sinon `KIKAN_SSO_CA_BUNDLE`) ; les redirections ne sont pas suivies et la réponse est limitée à 256 Kio (`backend/app/routers/apropos.py`, lignes 133-158). `KIKAN_UPDATE_CHECK` n'est désactivé que par `0`, `false`, `no` ou `off` (ligne 169). `KIKAN_UPDATE_CHECK_URL` est **interne** (banc d'essai) : ne pas la modifier en exploitation.
 
 Sur un serveur Linux (Debian, Ubuntu, RHEL), vous pouvez utiliser le **script de mise à jour guidée** (qui vérifie `.env`, déclenche et contrôle une sauvegarde préalable, met à jour les conteneurs et vérifie `/health`) :
 
@@ -334,7 +335,7 @@ docker compose exec api alembic current         # version du schéma de la base
 docker compose exec api python -m app.audit_chaine   # vérification de l'intégrité du journal chaîné (code 0 = intègre ou non chaîné, 2 = rupture)
 ```
 
-Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les connexions, les écritures et les refus d'accès, sans mot de passe ni donnée personnelle superflue. Chaque nouvelle entrée est chaînée par HMAC-SHA-256 (clé dérivée de `KIKAN_SECRET_KEY`, ou clé dédiée `KIKAN_AUDIT_HMAC_KEY` dans `.env` ; attention à ne pas la modifier sans archiver le journal antérieur). L'état d'intégrité est visible en haut de la page *Journal d'audit* (`GET /audit/integrite`) et par la commande CLI ci-dessus. Pour transmettre en temps réel les métadonnées minimisées (sans `detail` ni secret) vers un SIEM syslog RFC 5424, renseigner `KIKAN_SIEM_ACTIF=true`, `KIKAN_SIEM_HOTE`, `KIKAN_SIEM_PROTOCOLE` (`tls` recommandé, `tcp` ou `udp`), `KIKAN_SIEM_PORT` et `KIKAN_SIEM_CA_BUNDLE` (si autorité interne) dans `.env` (voir `.env.example`). Les adresses sortantes suivent la règle `KIKAN_CONNECTEURS_RESEAU_PRIVE` avec épinglage DNS.
+Le **journal d'audit** de l'application (page *Journal d'audit*) enregistre les connexions, les écritures et les refus d'accès, sans mot de passe ni donnée personnelle superflue. Chaque nouvelle entrée est chaînée par HMAC-SHA-256 (clé dérivée de `KIKAN_SECRET_KEY`, ou clé dédiée `KIKAN_AUDIT_HMAC_KEY` dans `.env` ; attention à ne pas la modifier sans archiver le journal antérieur). L'état d'intégrité est visible en haut de la page *Journal d'audit* (`GET /audit/integrite`) et par la commande CLI ci-dessus. Pour transmettre en temps réel les métadonnées minimisées (sans `detail` ni secret) vers un SIEM syslog RFC 5424, renseigner `KIKAN_SIEM_ACTIF=true`, `KIKAN_SIEM_HOTE`, `KIKAN_SIEM_PROTOCOLE` (`tls` recommandé, `tcp` ou `udp`), `KIKAN_SIEM_PORT` et `KIKAN_SIEM_CA_BUNDLE` (si autorité interne) dans `.env` (voir `.env.example`). Réglages facultatifs de l'envoi (`backend/app/siem.py`, `charger_config`, lignes 125-153) : `KIKAN_SIEM_TIMEOUT_SEC` (délai réseau maximal, 3 s par défaut, 1 à 15), `KIKAN_SIEM_QUEUE_MAX` (événements en attente en mémoire, 1000 par défaut, 10 à 10000 ; file pleine, les événements excédentaires sont abandonnés et comptés, jamais d'attente), `KIKAN_SIEM_APP_NAME` (champ APP-NAME du message syslog, `kikan` par défaut, 48 caractères ASCII imprimables au plus) et `KIKAN_SIEM_HOSTNAME` (champ HOSTNAME, nom de la machine par défaut, 255 caractères au plus) ; un caractère hors ASCII imprimable est remplacé par `_`, une valeur entière hors bornes est ramenée à la borne. Les adresses sortantes suivent la règle `KIKAN_CONNECTEURS_RESEAU_PRIVE` avec épinglage DNS.
 
 ## 12. Aller plus loin
 
