@@ -167,6 +167,7 @@ test("Portail : Signaler un problème ouvre la feuille avec le matériel, notes 
     await expect(feuille).toBeVisible();
     await expect(feuille.getByRole("combobox", { name: /^Matériel concerné/ })).toHaveValue(String(asset.id));
     await feuille.getByRole("textbox", { name: "Objet" }).fill(`Clavier fictif ${PASSAGE}`);
+    await feuille.getByRole("combobox", { name: "Nature de la demande" }).selectOption("panne_materiel");
     await feuille.getByRole("button", { name: "Envoyer le ticket" }).click();
     await expect(vue).toHaveURL(/\/mes-tickets\/\d+$/);
     const id = Number(vue.url().split("/").pop());
