@@ -23,6 +23,7 @@ test("Tickets : creer un ticket interne, voir sa fiche puis le retrouver dans la
 
   const saisie = page.getByRole("dialog", { name: "Nouveau ticket" });
   await expect(saisie.getByLabel("Nature").locator("option")).not.toHaveCount(0);
+  await saisie.getByLabel("Nature").selectOption("panne_materiel");
   await saisie.getByLabel("Criticité").selectOption({ index: 1 });
   await saisie.getByLabel("Titre").fill(TITRE);
   await saisie.getByLabel("Description").fill("Donnee fictive de test : l'ecran du poste scintille au demarrage.");

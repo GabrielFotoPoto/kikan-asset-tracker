@@ -29,7 +29,7 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 // (le select a toujours une valeur selectionnee, la validation native ne se declenche jamais).
 // Chaque select obligatoire doit donc commencer par une option vide, et l'etat initial du
 // formulaire doit etre vide pour que la garde native ait un effet.
-const FICHIERS_CONCERNES = ["pages/DepartParcours.jsx", "pages/MesTickets.jsx"];
+const FICHIERS_CONCERNES = ["pages/DepartParcours.jsx", "pages/MesTickets.jsx", "pages/Tickets.jsx"];
 
 // Renvoie l'index juste apres la fermeture de la balise ouvrante <Champ ...> dont le "<" est a
 // `debut`. Le ">" d'une fleche JSX (=>) ne ferme pas la balise : on l'ignore.
@@ -70,5 +70,7 @@ describe("selects obligatoires (RGAA 8.2)", () => {
     assert.match(depart, /const \[motif, setMotif\] = useState\(""\)/);
     const tickets = readFileSync(path.join(SRC, "pages/MesTickets.jsx"), "utf8");
     assert.match(tickets, /nature_code: ""/);
+    const support = readFileSync(path.join(SRC, "pages/Tickets.jsx"), "utf8");
+    assert.match(support, /nature_code: ""/);
   });
 });

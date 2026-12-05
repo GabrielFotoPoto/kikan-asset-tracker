@@ -34,7 +34,7 @@ import { corpsRechercheTickets, identifiantMateriel, nomMateriel } from "../supp
 import { conserverAssetPourSalarie, listeMaterielProposee } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = {
-  nature_code: "panne_materiel", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
+  nature_code: "", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
   titre: "", description: "", signaler_securite: false,
 };
 
@@ -271,6 +271,7 @@ export default function Tickets() {
         <form className="k-formulaire k-grille-form" onSubmit={creer}>
           <p className="k-aide k-pleine">Ne saisissez ni mot de passe ni donnée personnelle non nécessaire.</p>
           <Champ libelle="Nature" element="select" value={form.nature_code} onChange={choisirNature} required>
+            <option value="">Choisir…</option>
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
           </Champ>
           <Champ libelle="Criticité" element="select" value={form.criticite} onChange={set("criticite")}>
