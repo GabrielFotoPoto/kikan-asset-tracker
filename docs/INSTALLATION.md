@@ -62,7 +62,7 @@ Autres réglages utiles (tous facultatifs, commentés dans `.env.example`) : `KI
 **Méthode A** (images publiées) :
 
 ```bash
-export KIKAN_VERSION=0.8.0       # la version voulue ; par défaut : la dernière version finale
+export KIKAN_VERSION=0.8.0       # la version voulue ; par défaut : la dernière version finale. Préférez la ligne KIKAN_VERSION=... dans .env (voir .env.example) : un export ne vaut que pour ce terminal
 docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build
 ```
@@ -292,7 +292,7 @@ Ou procéder manuellement :
 2. **Méthode A** :
 
    ```bash
-   export KIKAN_VERSION=X.Y.Z          # la nouvelle version
+   export KIKAN_VERSION=X.Y.Z          # la nouvelle version (ou la ligne KIKAN_VERSION=X.Y.Z dans .env, conservée d'une session à l'autre)
    docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull
    docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build
    ```
