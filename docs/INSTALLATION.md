@@ -248,7 +248,7 @@ Kikan peut prévenir **un seul autre outil** de l'organisme (par exemple n8n, un
 Mise en place :
 
 1. générer un secret de 32 caractères au minimum : `openssl rand -hex 32` ;
-2. dans `.env` : `KIKAN_WEBHOOK_ACTIF=true`, `KIKAN_WEBHOOK_URL=https://n8n.exemple.local/webhook/kikan`, `KIKAN_WEBHOOK_HOTES_AUTORISES=n8n.exemple.local`, `KIKAN_WEBHOOK_SECRET=...` (les dix variables sont commentées dans `.env.example` et déclarées dans `docker-compose.yml`) ;
+2. dans `.env` : `KIKAN_WEBHOOK_ACTIF=true`, `KIKAN_WEBHOOK_URL=https://n8n.exemple.local/webhook/kikan`, `KIKAN_WEBHOOK_HOTES_AUTORISES=n8n.exemple.local`, `KIKAN_WEBHOOK_SECRET=...` (les dix variables, leur défaut et leurs bornes sont détaillés dans [WEBHOOKS.md](WEBHOOKS.md), section 7, commentés dans `.env.example` et déclarés dans `docker-compose.yml`) ;
 3. `docker compose up -d` : le conteneur de l'API relit `.env` (sans la déclaration dans `docker-compose.yml`, les variables n'atteignent pas le conteneur).
 
 Points à connaître avant d'activer :
