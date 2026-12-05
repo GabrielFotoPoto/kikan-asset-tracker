@@ -64,6 +64,11 @@ const LIBELLES_CLES = {
 // Les codes à underscore (en_cours) s'écrivent avec des espaces à l'affichage.
 const TRANSITION = /^(\S+)\s*->\s*(\S+)$/;
 const lisible = (cote) => cote.replace(/_/g, " ");
+// Valeurs de statut connues, affichées avec leurs accents français ; le code stocké en base ne change pas.
+const VALEURS_LISIBLES = { resolu: "résolu", ferme: "fermé", annule: "annulé" };
+const valeurAffichee = (valeur) => VALEURS_LISIBLES[valeur] || lisible(valeur);
+// Élision de la préposition « de » devant une voyelle : « de en cours » s'écrit « d'en cours ».
+const DEVANT_VOYELLE = /^[aeiou]/i;
 // Paire « cle=valeur » : clé en minuscules et valeur sans espace, virgule ni point-virgule (mots collés et codes).
 const PAIRE = /(^|\s)([a-z_][a-z0-9_]*)=([^\s,;]+)/g;
 
@@ -72,6 +77,9 @@ export function detailAudit(texte) {
   const chaine = texte.trim();
   if (!chaine) return "";
   const transition = TRANSITION.exec(chaine);
-  if (transition) return `de ${lisible(transition[1])} à ${lisible(transition[2])}`;
+  if (transition) {
+    const avant = valeurAffichee(transition[1]);
+    return `${DEVANT_VOYELLE.test(avant) ? "d'" : "de "}${avant} à ${valeurAffichee(transition[2])}`;
+  }
   return chaine.replace(PAIRE, (tout, espace, cle, valeur) => `${espace}${LIBELLES_CLES[cle] || cle} : ${valeur}`);
 }
