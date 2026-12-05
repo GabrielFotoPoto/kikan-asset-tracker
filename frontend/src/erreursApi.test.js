@@ -21,15 +21,16 @@ test("un detail chaine (message serveur en francais) est repris tel quel", () =>
   assert.equal(errorText(new Error("Erreur 500")), "Erreur 500");
 });
 
-test("un 422 value_error perd son préfixe anglais et nomme le champ", () => {
+test("un 422 value_error perd son préfixe anglais ; le libelle du champ n'est pas double", () => {
   const ex = exJson([{
     loc: ["body", "username"],
     msg: "Value error, Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @",
     type: "value_error",
   }]);
   const m = errorText(ex);
-  assert.match(m, /^Identifiant : /);
-  assert.match(m, /Identifiant invalide : 3 à 64 caractères/);
+  // Le message serveur commence deja par « Identifiant » : le libelle n'est pas prefixe une seconde fois.
+  assert.equal(m, "Identifiant invalide : 3 à 64 caractères, minuscules, chiffres et . _ - @.");
+  assert.doesNotMatch(m, /Identifiant : Identifiant/);
   assert.doesNotMatch(m, /Value error/);
   assert.doesNotMatch(m, /[{}]/);
 });
@@ -88,7 +89,8 @@ test("la valeur saisie (input) n'est jamais restituee, meme avec un faux mot de 
   }]);
   const m = errorText(ex);
   assert.doesNotMatch(m, /FAUX-MOT-DE-PASSE-123/);
-  assert.match(m, /Mot de passe : Mot de passe trop faible/);
+  // Le message serveur nomme deja le champ : pas de double « Mot de passe : Mot de passe ... ».
+  assert.equal(m, "Mot de passe trop faible.");
 });
 
 test("un detail ni chaine ni liste connue donne le message générique, jamais un objet", () => {
