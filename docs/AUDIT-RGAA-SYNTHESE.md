@@ -7,6 +7,8 @@
 > **Ce document ne déclare pas l'application conforme.** Le statut publié reste « non conforme » (voir section 6). Les statuts ci-dessous sont ceux
 > de bots, sans lecteur d'écran réel : un statut « conforme » signifie « aucune non-conformité détectée par les tests exécutés listés dans le rapport source ».
 > Les durées et les estimations en jours-bot sont des **estimations non mesurées**.
+> **Mise à jour du 2026-12-05** : un essai humain partiel de la 0.13.0-rc.1 a été consigné en section 1.6. Les sections 1.1 à 1.5 et 2 restent le constat daté de la 0.12.0 (non réécrit) ;
+> seule la section 1.6 donne le bilan à jour (un critère passe de « à vérifier » à « vérifié par un humain »).
 
 ## 1. Bilan chiffré sur les 106 critères
 
@@ -92,6 +94,56 @@ Par thème (consolidé) :
 | E7 | Le protocole cite des `optgroup` dans `Assignments.jsx` et `Comptes.jsx` (C : ce sont des `fieldset`, 0 `optgroup` dans `frontend/src`) | Protocole à corriger (P5-18) ; décompte non affecté |
 | E8 | B signale la spec `10-charte.spec.js:457` (hauteur de ligne Compact 50 px au lieu de 40 px) qui échoue sur le poste de test de C | Non rattaché à un critère ; à rejouer en CI avant le lot P5-10 |
 
+### 1.6 Essai humain partiel de la 0.13.0-rc.1 (consigné le 2026-12-05)
+
+**Ce qui a été fait.** L'utilisateur a exécuté les sections 1 à 6 de la fiche de test de la 0.13.0-rc.1 (clavier, lecteur d'écran, contrastes et thèmes, session, PDF balisés, horodatage), sur la pile de son poste fixe, sous Chromium, avec des données fictives. Résultat déclaré par lui : **OK** à chaque section.
+La section 7 de la fiche (webhooks) n'a **pas** été essayée par une personne : elle n'a pas de critère RGAA associé et ne justifie aucun changement de statut.
+
+**Limites de l'essai (à reprendre dans tout texte qui s'en réclame).**
+- Un seul navigateur : Chromium. Ni Firefox, ni Safari.
+- Lecteur d'écran : NVDA ou Narrateur, **le lecteur exact n'a pas été consigné** ; ni JAWS, ni VoiceOver, ni TalkBack.
+- Contrastes et thèmes : 5 écrans (tableau de bord, tickets, matériel, paramétrage, journal), thèmes clair et sombre. Les autres écrans ne sont pas couverts par un essai humain.
+- Session : avertissement et prolongation essayés ; le plafond de 12 h n'est pas essayable en pratique (noté seulement).
+- PDF : documents de remise, d'échange et de restitution fictifs ; PDF de rapports et classeurs xlsx non essayés.
+- Aucune personne en situation de handicap n'a participé ; ce n'est pas un audit complet des 106 critères.
+
+**Résultat sur les critères : un seul passage.** Seul **7.1** passe de « à vérifier par un humain » à « **vérifié par un essai humain** » (conforme). Raison : sa mise en attente tenait à deux choses précises, l'écoute réelle des compteurs du menu et le défaut S03 (`aria-label` sur `span`) ; la fiche (sections 1.2 et 2.1) les examine directement, le défaut est corrigé (lot P5-b) et aucun défaut connu ne reste. Périmètre exact à publier : « vérifié par un essai humain sur la version 0.13.0-rc.1, sous Chromium, avec un lecteur d'écran dont le nom n'a pas été consigné (NVDA ou Narrateur) : compteurs du menu principal et déplacement du focus vers le premier champ en erreur d'un formulaire ; boîte d'avertissement de fin de session essayée au clavier (focus placé, Échap, prolongation), sans que l'usage d'un lecteur d'écran y soit consigné. Les autres scripts (palette Ctrl+K, onglets du Paramétrage, autocomplétion, canevas de signature) et les autres navigateurs ou lecteurs d'écran ne sont pas essayés par une personne ; leurs rôles et états restent contrôlés par axe-core seulement ».
+
+| Critère | Ancien statut | Nouveau statut | Section de la fiche qui le justifie |
+|---|---|---|---|
+| 7.1 | à vérifier par un humain (H) | vérifié par un essai humain (conforme), périmètre ci-dessus | 1.2 (compteurs lus avec leur texte), 2.1 (menu annoncé comme liste), 2.3 (focus et annonce du champ en erreur), 4.2 et 4.3 (boîte de fin de session : focus placé, Échap, prolongation) |
+
+Bilan à jour (les critères non cités ne changent pas) :
+
+| Statut | Avant (0.12.0, 1.2) | Après essai | Part des 106 |
+|---|---|---|---|
+| Conformes (C) | 31 | **32** (dont 1 vérifié par un humain : 7.1) | 30,2 % |
+| Non conformes (NC) | 26 | **26** | 24,5 % |
+| Non applicables (NA) | 28 | **28** | 26,4 % |
+| À vérifier par un humain (H), notés « non évalués par un humain » | 21 | **20** | 18,9 % |
+| **Total** | **106** | **106** | 100 % |
+
+- Verdict ferme : 32 + 26 + 28 = **86 / 106 = 81,1 %** ; 20 critères (18,9 %) attendent encore un jugement humain.
+- Taux sur critères applicables tranchés : 32 / (32 + 26) = **55,2 %** (31 / 57 = 54,4 % avant). Il ne vaut pas déclaration.
+- Bornes du taux par critère (applicables = 78) : tous les critères restants non conformes 32 / 78 = **41,0 %** ; tous conformes 52 / 78 = **66,7 %**. Le taux n'est toujours **pas publiable**.
+- Liste des critères à vérifier restants (20) : 1.3, 1.6, 1.7 ; 3.1 ; 5.5 ; 6.1 ; 7.2, 7.5 ; 10.3, 10.5, 10.9, 10.10, 10.13 ; 11.2, 11.3, 11.7, 11.9 ; 13.4, 13.6, 13.10.
+- Les statuts « non conforme » de la section 1.2 ne sont **pas** requalifiés ici : plusieurs défauts ont été corrigés depuis (lots P5), mais la requalification d'un critère « non conforme » en « conforme » est une décision distincte qui n'est pas prise dans cette mise à jour.
+
+**Critères examinés puis laissés inchangés (raisons).**
+
+| Critère | Statut gardé | Pourquoi l'essai ne suffit pas |
+|---|---|---|
+| 7.5 (messages de statut) | à vérifier | la fiche n'essaie pas l'annonce de « Enregistré » ni des messages de statut (ligne 9 de la section 4 ci-dessous) |
+| 10.13 (contenu au survol ou au focus) | à vérifier | la fiche 3.3 vérifie que l'information des infobulles est visible sans survol, pas la fermeture, le maintien ni le survol du contenu ; la question 10.13 de la ligne 13 porte sur l'autocomplétion, non essayée |
+| 13.4 (document bureautique, version accessible) | à vérifier | la fiche 5 examine le balisage du PDF, pas l'équivalence d'information entre le PDF et l'écran (ligne 18) |
+| 3.1 (information par la couleur) | à vérifier | la fiche 3 mesure lisibilité et reflow, pas l'usage de la couleur seule (étape en retard, orange) |
+| 11.2 (étiquettes pertinentes) | à vérifier | la fiche 2.3 vérifie le nom du champ en erreur, pas la pertinence des étiquettes du Paramétrage |
+| 13.1 (limite de temps) | non conforme | la session est prolongeable (fiche 4 OK) mais plafonnée à 12 h ; le test 13.1.4 demande 20 h ou une limite supprimable ; les notifications de 6 s restent une dérogation assumée |
+| 13.3 (documents bureautiques accessibles) | non conforme | les PDF de remise, d'échange et de restitution ont été balisés et essayés (fiche 5), mais les PDF de rapports et les classeurs xlsx ne le sont pas (S16, S17) |
+| 1.1, 1.8 (charte) | non conforme | la fiche 2.2 a été essayée avec une charte fictive ; l'ordre de lecture d'une charte réelle ou d'un Word complexe n'est pas couvert ; requalification à décider séparément |
+| 3.2, 3.3, 10.6, 5.6, 5.7, 8.2, 9.3, 11.11, 13.5 | non conforme | corrigés par les lots P5 et vus OK par l'essai, mais statut « non conforme » non requalifié (voir ci-dessus) |
+| 1.3, 1.6, 1.7, 5.5, 6.1, 7.2, 10.3, 10.5, 10.9, 10.10, 11.3, 11.7, 11.9, 13.6, 13.10 | à vérifier | aucune étape de la fiche ne les examine |
+
 ## 2. Défauts dédoublonnés et priorisés
 
 33 défauts (31 relevés bruts : A 9, B 9, C 13 ; plus 3 constats croisés ; moins 1 doublon fusionné : le canevas de signature, relevé par A et B) :
@@ -174,6 +226,8 @@ dans la déclaration (section 6).
 
 Seuls restent à l'humain les jugements qu'un bot ne peut pas porter (écoute réelle d'un lecteur d'écran, pertinence, ressenti). Mise en place commune (pile jetable
 et comptes fictifs : protocole §6.1 et §6.2, une seconde pile avec `KIKAN_SIGNATURE_MANUSCRITE_OBLIGATOIRE=false` pour la signature) : **30 min**.
+
+> **État au 2026-12-05** : seule la ligne 7 (critère 7.1) est traitée par l'essai humain de la 0.13.0-rc.1 (section 1.6, sous Chromium, lecteur d'écran non précisé, et non avec NVDA + Firefox ni VoiceOver iOS comme la ligne le prévoyait). Les autres lignes (1 à 6, 8 à 20) et les réserves R restent à faire.
 
 | # | Critère(s) | Écran et chemin | Question précise | Durée |
 |---|---|---|---|---|
@@ -330,7 +384,7 @@ conçues pour la gestion ; la restreindre côté serveur, pas seulement dans l'i
 
 ## 6. Mise à jour proposée de la déclaration d'accessibilité
 
-**Statut à publier aujourd'hui : « non conforme », inchangé.** Raisons : 21 critères sur 106 attendent l'humain, aucun lecteur d'écran réel n'a servi, les statuts « conforme » viennent de tests de bots sur un échantillon.
+**Statut à publier aujourd'hui : « non conforme », inchangé** (y compris après l'essai humain partiel de la section 1.6 : 20 critères sur 106 attendent encore l'humain, un seul a été validé). Raisons à l'origine : 21 critères sur 106 attendaient l'humain, aucun lecteur d'écran réel n'a servi, les statuts « conforme » viennent de tests de bots sur un échantillon.
 La règle du protocole (« partiellement conforme » seulement si l'audit exécuté le justifie ; en cas de doute, « non conforme ») s'applique.
 
 **Passage possible à « partiellement conforme »** seulement quand les quatre conditions sont réunies : (1) la fiche humaine de la section 4 est exécutée et ses résultats consignés ; (2) les lots qui corrigent un défaut majeur sont livrés

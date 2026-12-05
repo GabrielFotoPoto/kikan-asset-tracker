@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Documentation
+- **Accessibilité : essai humain partiel de la 0.13.0-rc.1 consigné (docs seules, issue #166)** : [docs/AUDIT-RGAA-SYNTHESE.md](docs/AUDIT-RGAA-SYNTHESE.md) (section 1.6) et [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md). Une personne a exécuté les sections 1 à 6 de la fiche de test (clavier, lecteur d'écran, contrastes et thèmes sur 5 écrans, session, PDF balisés, horodatage), sous Chromium, lecteur d'écran non consigné, données fictives. Effet : **un seul critère** passe de « à vérifier par un humain » à « vérifié par un essai humain » (7.1, périmètre écrit dans la synthèse) ; décompte 32 conformes, 26 non conformes, 28 non applicables, 20 non évalués par un humain (sur 106). Le statut reste « non conforme » : l'essai n'est pas un audit complet. Les webhooks (section 7 de la fiche) n'ont pas été essayés par une personne et n'ont pas de critère RGAA. Aucun code ni test modifié ; aucune donnée personnelle nouvelle.
+
 ## [0.13.0-rc.1] - 2026-12-04
 
 **Pré-version 0.13.0-rc.1 : à essayer en préproduction, ce n'est pas la version finale.** Elle regroupe tout ce qui a changé depuis la `0.12.0` : le premier lot de corrections d'accessibilité RGAA (issue #166), les PDF de remise, d'échange et de restitution balisés, la prolongation de session, l'horodatage RFC 3161 consolidé, le contrôle de dérive de l'horloge et l'envoi des événements sortants (webhooks). La version finale `0.13.0` ne sera publiée qu'après essai et feu vert.
