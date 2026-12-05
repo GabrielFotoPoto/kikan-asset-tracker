@@ -51,7 +51,27 @@ log = logging.getLogger("kikan.filestore")
 LOCAL_ROOT = os.environ.get("KIKAN_ARCHIVE_DIR", "/archive")
 ACTIVE = os.environ.get("KIKAN_STORAGE_BACKEND", "local").strip().lower()
 ATTACHMENTS_BACKEND_RAW = os.environ.get("KIKAN_ATTACHMENTS_BACKEND", "inherit").strip().lower()
-TIMEOUT = int(os.environ.get("KIKAN_STORAGE_TIMEOUT_SEC", "15"))
+DELAI_DEFAUT_SEC = 15
+DELAI_MAX_SEC = 3600
+
+
+def _delai_stockage() -> int:
+    """Delai en secondes (1 a 3600) ; toute valeur invalide replie sur le defaut, sans bloquer le demarrage."""
+    brut = os.environ.get("KIKAN_STORAGE_TIMEOUT_SEC", "").strip()
+    if not brut:
+        return DELAI_DEFAUT_SEC
+    try:
+        val = int(brut)
+    except ValueError:
+        val = 0
+    if not 1 <= val <= DELAI_MAX_SEC:
+        log.warning("KIKAN_STORAGE_TIMEOUT_SEC invalide (entier de 1 a %d attendu) : repli sur %d s",
+                    DELAI_MAX_SEC, DELAI_DEFAUT_SEC)
+        return DELAI_DEFAUT_SEC
+    return val
+
+
+TIMEOUT = _delai_stockage()
 BACKENDS = ("local", "smb", "webdav", "sharepoint", "docuware")
 # SharePoint et DocuWare ne recoivent QUE les PDF scelles (remises et restitutions) sur le profil principal.
 # Les pieces jointes disposent de leur propre profil KIKAN_ATTACHMENTS_BACKEND (Option 1).

@@ -148,7 +148,7 @@ Par défaut dans le volume Docker `kikan_archive`. On peut les déposer ailleurs
 
 Le PDF est toujours écrit d'abord en local, déposé, relu et **comparé par empreinte SHA-256** ; si le stockage distant est indisponible, la signature réussit et le dépôt est repris plus tard.
 La vue **Stockage** de la page *Stockage et sauvegarde* teste la connexion et permet de copier les documents vers un nouveau moteur.
-Délais des moteurs distants (`backend/app/filestore.py`) : `KIKAN_STORAGE_TIMEOUT_SEC` (15 s par défaut) est le délai de connexion du partage SMB (ligne 382) et le délai d'une requête WebDAV (ligne 517) ; `KIKAN_STORAGE_DEADLINE_SEC` (par défaut le double, 30 s) borne une opération SMB entière (ligne 364). Ce sont des entiers en secondes : une valeur qui n'en est pas un fait échouer le démarrage de l'API (`int(...)`, ligne 54), sans retour à la valeur par défaut.
+Délais des moteurs distants (`backend/app/filestore.py`) : `KIKAN_STORAGE_TIMEOUT_SEC` (15 s par défaut) est le délai de connexion du partage SMB (ligne 382) et le délai d'une requête WebDAV (ligne 517) ; `KIKAN_STORAGE_DEADLINE_SEC` (par défaut le double, 30 s) borne une opération SMB entière (ligne 364). Ce sont des entiers en secondes. `KIKAN_STORAGE_TIMEOUT_SEC` accepte de 1 à 3600 ; une valeur hors de ces bornes (texte, décimal, zéro, négatif) est remplacée par 15 s avec un avertissement dans le journal (la valeur n'y est pas recopiée) et l'API démarre. `KIKAN_STORAGE_DEADLINE_SEC` reste strict : une valeur invalide fait échouer l'opération SMB avec une erreur de configuration (`_entier_env`).
 
 ### Remplacer le certificat de scellement auto-signé par un certificat d'AC, avec sa chaîne
 

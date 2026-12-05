@@ -395,6 +395,12 @@ class ExpediteurWebhook:
         self._worker = threading.Thread(target=self._boucle, name="kikan-webhook", daemon=True)
         self._worker.start()
 
+    def _avertir_si_http(self) -> None:
+        """Signale à chaque démarrage qu'une destination en clair (http) est autorisée ; ne cite ni URL ni secret."""
+        if self._cfg.actif and not self._cfg.https:
+            log.warning("Webhook : KIKAN_WEBHOOK_ALLOW_HTTP=1, destination en http (non chiffree) autorisee. "
+                        "Reserve aux essais locaux, a ne jamais utiliser en exploitation")
+
     def demarrer(self) -> None:
         """Contrôle la destination au démarrage (jamais bloquant) et lance le fil si actif."""
         if self._cfg.refus:
@@ -403,6 +409,7 @@ class ExpediteurWebhook:
             return
         if not self._cfg.actif:
             return
+        self._avertir_si_http()
         motif = netguard.probleme_hote(self._cfg.hote)
         if motif:
             with self._lock:
