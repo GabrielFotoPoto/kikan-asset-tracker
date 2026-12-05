@@ -73,7 +73,7 @@ export default function DepartParcours() {
   // Constat de non-restitution (informatique)
   const [constatOpen, setConstatOpen] = useState(false);
   const [selAssets, setSelAssets] = useState(new Set());
-  const [motif, setMotif] = useState("perte");
+  const [motif, setMotif] = useState("");
   const [confirmeConstat, setConfirmeConstat] = useState(false);
   const [busyConstat, setBusyConstat] = useState(false);
   const [errConstat, setErrConstat] = useState(null);
@@ -99,7 +99,7 @@ export default function DepartParcours() {
 
   const ouvrirConstat = () => {
     setSelAssets(new Set());
-    setMotif("perte");
+    setMotif("");
     setConfirmeConstat(false);
     setErrConstat(null);
     setConstatOpen(true);
@@ -241,6 +241,7 @@ export default function DepartParcours() {
               ))}
             </fieldset>
             <Champ libelle="Motif de non-restitution" element="select" required value={motif} onChange={(e) => setMotif(e.target.value)}>
+              <option value="">Choisir…</option>
               {MOTIFS_NON_RESTITUTION.map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}
             </Champ>
             <p className="k-encadre attention">
