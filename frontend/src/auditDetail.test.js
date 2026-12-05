@@ -36,10 +36,13 @@ function lit(cheminRelatif) {
 
 test("detailAudit : transition a->b affichée en phrase, codes conservés", () => {
   assert.equal(detailAudit("nouveau->en_cours"), "de nouveau à en cours");
-  assert.equal(detailAudit("panne -> resolue"), "de panne à resolue");
+  // Code statut réel écrit par le backend (tickets.py STATUTS) : « resolu » s'affiche « résolu ».
+  assert.equal(detailAudit("panne -> resolu"), "de panne à résolu");
+  // Élision de « de » devant une voyelle : « de en cours » s'écrit « d'en cours ».
+  assert.equal(detailAudit("en_cours->resolu"), "d'en cours à résolu");
   assert.equal(detailAudit("0->1"), "de 0 à 1");
   assert.equal(detailAudit("2026-12-01 -> 2026-12-31"), "de 2026-12-01 à 2026-12-31");
-  assert.equal(detailAudit("aucune -> 2026-12-31"), "de aucune à 2026-12-31");
+  assert.equal(detailAudit("aucune -> 2026-12-31"), "d'aucune à 2026-12-31");
 });
 
 test("detailAudit : paires cle=valeur affichées en phrases avec libellé français si connu", () => {
