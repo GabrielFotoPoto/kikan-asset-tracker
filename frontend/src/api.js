@@ -231,7 +231,10 @@ export function errorText(ex) {
     const libelle = champ ? LIBELLES_CHAMPS[champ] : undefined;
     const phrase = phraseErreur(e);
     if (!phrase) continue;
-    phrases.push(libelle ? `${libelle} : ${phrase}` : phrase.charAt(0).toUpperCase() + phrase.slice(1));
+    // Le message du serveur peut deja nommer le champ ("Identifiant invalide : ...") :
+    // ne pas prefixer le libelle une seconde fois.
+    const dejaNomme = libelle && phrase.toLowerCase().startsWith(libelle.toLowerCase());
+    phrases.push(libelle && !dejaNomme ? `${libelle} : ${phrase}` : phrase.charAt(0).toUpperCase() + phrase.slice(1));
   }
   return phrases.length ? phrases.join(" ") : ERREUR_GENERIQUE;
 }
