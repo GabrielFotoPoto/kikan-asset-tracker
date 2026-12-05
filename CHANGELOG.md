@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Sécurité
+- **Webhooks : `KIKAN_WEBHOOK_ALLOW_HTTP` verrouillé et signalé (T2)** : seule la valeur exacte `1` autorise une destination `http://` (toute autre valeur la refuse, couvert par des tests) et l'API écrit un avertissement à chaque démarrage tant que `http` est autorisé, sans URL ni secret. `.env.example` et `docs/WEBHOOKS.md` ne promettent plus un refus en production que le code ne fait pas.
+
 ### Corrigé
 - **Stockage : un délai invalide n'empêche plus le démarrage de l'API** : une valeur non entière ou hors de 1 à 3600 dans `KIKAN_STORAGE_TIMEOUT_SEC` est remplacée par 15 s avec un avertissement dans le journal, au lieu de faire échouer l'API (`filestore.py`). Documenté dans `docs/INSTALLATION.md`.
 

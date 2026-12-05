@@ -1267,3 +1267,51 @@ def test_etat_en_echec_puis_reprise(monkeypatch):
             exp.arreter()
     finally:
         rec.arreter()
+
+
+@pytest.mark.parametrize("valeur", ["true", "True", "yes", "oui", "on", "", "0", "false", " 1", "1 ", "11", "2"])
+def test_http_refuse_pour_toute_valeur_autre_que_un(monkeypatch, valeur):
+    # refus par defaut : seule la valeur exacte "1" autorise http
+    _activer_env(monkeypatch, "http://127.0.0.1:1234/essai", KIKAN_WEBHOOK_ALLOW_HTTP=valeur)
+    cfg = webhooks.charger_config()
+    assert cfg.actif is False
+    assert cfg.refus == "http_refuse"
+
+
+def test_http_autorise_signale_au_demarrage_sans_url_ni_secret(monkeypatch, caplog):
+    rec = RecepteurEssai()
+    try:
+        _activer_env(monkeypatch, f"http://127.0.0.1:{rec.port}/chemin-secret-essai", hotes="127.0.0.1",
+                     KIKAN_WEBHOOK_ALLOW_HTTP="1")
+        cfg = webhooks.charger_config()
+        exp = webhooks.ExpediteurWebhook(cfg)
+        with caplog.at_level(logging.WARNING):
+            exp.demarrer()
+        try:
+            avertissements = [r.getMessage() for r in caplog.records
+                              if r.levelno == logging.WARNING and "http" in r.getMessage().lower()]
+            assert avertissements, "aucun avertissement au demarrage quand http est autorise"
+            assert "KIKAN_WEBHOOK_ALLOW_HTTP" in avertissements[0]
+            assert "chemin-secret-essai" not in caplog.text
+            assert SECRET_ESSAI not in caplog.text
+        finally:
+            exp.arreter()
+    finally:
+        rec.arreter()
+
+
+def test_https_ou_webhook_inactif_reste_silencieux_au_demarrage(monkeypatch, caplog):
+    monkeypatch.setattr(netguard, "probleme_hote", lambda hote: None)
+    _activer_env(monkeypatch, "https://exemple.test/hook", hotes="exemple.test", KIKAN_WEBHOOK_ALLOW_HTTP="1")
+    exp = webhooks.ExpediteurWebhook(webhooks.charger_config())
+    with caplog.at_level(logging.WARNING):
+        exp.demarrer()
+    exp.arreter()
+    assert "KIKAN_WEBHOOK_ALLOW_HTTP" not in caplog.text
+    # webhook desactive avec la valeur 1 : silence aussi
+    monkeypatch.setenv("KIKAN_WEBHOOK_ACTIF", "false")
+    inactif = webhooks.ExpediteurWebhook(webhooks.charger_config())
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        inactif.demarrer()
+    assert "KIKAN_WEBHOOK_ALLOW_HTTP" not in caplog.text
