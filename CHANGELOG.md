@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Sécurité
+- **Webhooks : `KIKAN_WEBHOOK_ALLOW_HTTP` verrouillé et signalé (T2)** : seule la valeur exacte `1` autorise une destination `http://` (toute autre valeur la refuse, couvert par des tests) et l'API écrit un avertissement à chaque démarrage tant que `http` est autorisé, sans URL ni secret. `.env.example` et `docs/WEBHOOKS.md` ne promettent plus un refus en production que le code ne fait pas.
+
 ### Documentation
 - **Accessibilité : essai humain partiel de la 0.13.0-rc.1 consigné (docs seules, issue #166)** : [docs/AUDIT-RGAA-SYNTHESE.md](docs/AUDIT-RGAA-SYNTHESE.md) (section 1.6) et [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md). La version finale 0.13.0 a le même code que la 0.13.0-rc.1 (seul le journal des changements diffère), donc les résultats valent pour elle. Une personne a exécuté les sections 1 à 6 de la fiche de test (clavier, lecteur d'écran, contrastes et thèmes sur 5 écrans, session, PDF balisés, horodatage), sous Chromium, lecteur d'écran non consigné, données fictives. Effet : **douze critères** passent à « conforme, vérifié par un essai humain » : 7.1 (jusque-là « à vérifier ») et, sur décision de l'utilisateur, onze critères corrigés depuis la 0.12.0 (1.1, 1.8, 3.2, 3.3, 5.6, 5.7, 8.2, 9.3, 10.6, 11.11, 13.5), dont trois couverts seulement indirectement par la fiche ; le périmètre de chaque statut et les réserves connues sont écrits dans la synthèse (section 1.6) ; décompte 43 conformes, 15 non conformes, 28 non applicables, 20 non évalués par un humain (sur 106) ; taux sur critères tranchés 74,1 %, bornes 55,1 % à 80,8 %, non publiable. Le statut global reste « non conforme » : l'essai n'est pas un audit complet. Les webhooks (section 7 de la fiche) ont été essayés de bout en bout avec un récepteur local seulement (ni n8n ni destinataire HTTPS) et n'ont pas de critère RGAA. Aucun code ni test modifié ; aucune donnée personnelle nouvelle.
 
