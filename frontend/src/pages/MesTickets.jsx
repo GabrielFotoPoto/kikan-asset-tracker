@@ -30,7 +30,7 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { CRITICITE_TICKET_LABELS, compter, formaterDateHeure } from "../format.js";
 import { identifiantMateriel, materielPreselectionne, nomMateriel } from "../support.js";
 
-const FORMULAIRE_VIDE = { nature_code: "panne_materiel", criticite: "moyenne", asset_id: "", titre: "", description: "", signaler_securite: false };
+const FORMULAIRE_VIDE = { nature_code: "", criticite: "moyenne", asset_id: "", titre: "", description: "", signaler_securite: false };
 
 // Portail salarie, Mes tickets : liste de ses tickets (cartes sur telephone), ouverture d'un ticket dans une feuille.
 // Le lien « Signaler un problème » de Mon materiel (?nouveau=1&asset=) ouvre la feuille, le materiel deja choisi s'il
@@ -153,6 +153,7 @@ export default function MesTickets() {
         <form className="k-formulaire k-grille-form" onSubmit={envoyer}>
           <p className="k-aide k-pleine">Ne saisissez jamais de mot de passe ni de donnée personnelle non nécessaire.</p>
           <Champ libelle="Nature de la demande" element="select" value={form.nature_code} onChange={choisirNature} required>
+            <option value="">Choisir…</option>
             {natures.map((n) => <option key={n.code} value={n.code}>{n.libelle}</option>)}
           </Champ>
           <Champ libelle="Urgence ressentie" element="select" value={form.criticite} onChange={set("criticite")}>
