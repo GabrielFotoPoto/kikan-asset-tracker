@@ -99,6 +99,8 @@ Par thème (consolidé) :
 **Ce qui a été fait.** L'utilisateur a exécuté les sections 1 à 6 de la fiche de test de la 0.13.0-rc.1 (clavier, lecteur d'écran, contrastes et thèmes, session, PDF balisés, horodatage), sur la pile de son poste fixe, sous Chromium, avec des données fictives. Résultat déclaré par lui : **OK** à chaque section.
 La section 7 de la fiche (webhooks) n'a **pas** été essayée par une personne : elle n'a pas de critère RGAA associé et ne justifie aucun changement de statut.
 
+**Version essayée.** La 0.13.0-rc.1. La version finale 0.13.0 a le même code que la 0.13.0-rc.1 : le commit de version ne modifie que `CHANGELOG.md` (`git diff v0.13.0-rc.1 origin/main`) ; les résultats valent donc pour la 0.13.0, sous réserve de cette vérification.
+
 **Limites de l'essai (à reprendre dans tout texte qui s'en réclame).**
 - Un seul navigateur : Chromium. Ni Firefox, ni Safari.
 - Lecteur d'écran : NVDA ou Narrateur, **le lecteur exact n'a pas été consigné** ; ni JAWS, ni VoiceOver, ni TalkBack.
@@ -109,7 +111,7 @@ La section 7 de la fiche (webhooks) n'a **pas** été essayée par une personne 
 
 **Résultat sur les critères : douze passages.** Le critère **7.1** passe de « à vérifier par un humain » à « vérifié par un essai humain ». Sur **décision de l'utilisateur** (2026-12-05), onze critères corrigés depuis la 0.12.0 et comptés « non conformes » dans la section 1.2 passent aussi à « **conforme, vérifié par un essai humain** » : 1.1, 1.8, 3.2, 3.3, 5.6, 5.7, 8.2, 9.3, 10.6, 11.11, 13.5. Les statuts « non évalué » et « non conforme » des autres critères ne changent pas.
 
-**Périmètre commun à publier avec chaque statut ci-dessous** : « vérifié par un essai humain sur la version 0.13.0-rc.1, sous Chromium, lecteur d'écran non consigné (NVDA ou Narrateur), données fictives, contrastes et thèmes sur 5 écrans (tableau de bord, tickets, matériel, paramétrage, journal) en clair et en sombre ; Firefox, Safari et les autres lecteurs d'écran ne sont pas essayés ». Une ligne du tableau précise ce que la fiche a réellement examiné ; quand la fiche ne l'examine qu'indirectement, la colonne « justification » le dit.
+**Périmètre commun à publier avec chaque statut ci-dessous** : « vérifié par un essai humain sur la version 0.13.0-rc.1 (code identique à la 0.13.0), sous Chromium, lecteur d'écran non consigné (NVDA ou Narrateur), données fictives, contrastes et thèmes sur 5 écrans (tableau de bord, tickets, matériel, paramétrage, journal) en clair et en sombre ; Firefox, Safari et les autres lecteurs d'écran ne sont pas essayés ». Une ligne du tableau précise ce que la fiche a réellement examiné ; quand la fiche ne l'examine qu'indirectement, la colonne « justification » le dit.
 
 | Critère | Ancien statut | Nouveau statut | Section de la fiche | Justification et réserve connue |
 |---|---|---|---|---|
