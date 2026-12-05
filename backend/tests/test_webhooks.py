@@ -1300,9 +1300,18 @@ def test_http_autorise_signale_au_demarrage_sans_url_ni_secret(monkeypatch, capl
         rec.arreter()
 
 
-def test_https_ne_declenche_pas_l_avertissement_http(monkeypatch, caplog):
-    _activer_env(monkeypatch, "https://exemple.test/hook", hotes="exemple.test")
+def test_https_ou_webhook_inactif_reste_silencieux_au_demarrage(monkeypatch, caplog):
+    monkeypatch.setattr(netguard, "probleme_hote", lambda hote: None)
+    _activer_env(monkeypatch, "https://exemple.test/hook", hotes="exemple.test", KIKAN_WEBHOOK_ALLOW_HTTP="1")
     exp = webhooks.ExpediteurWebhook(webhooks.charger_config())
     with caplog.at_level(logging.WARNING):
-        exp._avertir_si_http()
+        exp.demarrer()
+    exp.arreter()
+    assert "KIKAN_WEBHOOK_ALLOW_HTTP" not in caplog.text
+    # webhook desactive avec la valeur 1 : silence aussi
+    monkeypatch.setenv("KIKAN_WEBHOOK_ACTIF", "false")
+    inactif = webhooks.ExpediteurWebhook(webhooks.charger_config())
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        inactif.demarrer()
     assert "KIKAN_WEBHOOK_ALLOW_HTTP" not in caplog.text
