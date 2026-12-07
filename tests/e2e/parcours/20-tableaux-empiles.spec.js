@@ -29,7 +29,8 @@ const ECRANS = [
 test.beforeAll(async ({ request }) => {
   const tous = await apiGet(request, "/users");
   if (!tous.some((u) => u.matricule === MATRICULE)) {
-    await apiPost(request, "/users", { matricule: MATRICULE, nom: `Demo${PASSAGE}`, prenom: "Camille", email: `camille.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif" });
+    // Suffixe .te. propre au spec : 02-postes-salaries utilise deja camille.<PASSAGE>@exemple.test dans le meme worker.
+    await apiPost(request, "/users", { matricule: MATRICULE, nom: `Demo${PASSAGE}`, prenom: "Camille", email: `camille.te.${PASSAGE.toLowerCase()}@exemple.test`, statut: "actif" });
   }
   const parc = await apiGet(request, "/assets");
   if (!parc.some((a) => a.identifiant_interne === IDENTIFIANT)) {
