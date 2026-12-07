@@ -225,10 +225,27 @@ else
   exit 1
 fi
 
+# PostgreSQL 19 : les donnees de la 16 ne sont pas relues telles quelles (docs/MIGRATION-POSTGRESQL-19.md). Si le docker-compose.yml en
+# place attend le volume kikan_pgdata19 alors que la base en service utilise encore kikan_pgdata, un "up" demarrerait une base VIERGE
+# (et l'API y creerait un premier compte) : on s'arrete avant, l'ancienne pile continue de tourner.
+garde_postgresql_19() {
+  docker compose "$@" config --volumes 2>/dev/null | grep -qx 'kikan_pgdata19' || return 0
+  local cid mounts
+  cid=$(docker compose "$@" ps -aq db 2>/dev/null | head -n 1 || true)
+  [ -n "$cid" ] || return 0
+  mounts=$(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$cid" 2>/dev/null || true)
+  if [[ "$mounts" == *kikan_pgdata\ * && "$mounts" != *kikan_pgdata19* ]]; then
+    echo "Arret : cette version passe a PostgreSQL 19 et la base actuelle (volume kikan_pgdata, PostgreSQL 16) ne peut pas etre reprise telle quelle." >&2
+    echo "La sauvegarde prealable est faite ; rien n'a ete redemarre. Suivez docs/MIGRATION-POSTGRESQL-19.md (a partir de l'etape 3)." >&2
+    exit 1
+  fi
+}
+
 echo "== 3/4 Mise a jour ($MODE) =="
 if [ "$MODE" = "ghcr" ]; then
   [ -f docker-compose.ghcr.yml ] || { echo "docker-compose.ghcr.yml introuvable." >&2; exit 1; }
   export KIKAN_VERSION="$VERSION"
+  garde_postgresql_19 ${GHCR_FILES[@]+"${GHCR_FILES[@]}"}
   docker compose ${GHCR_FILES[@]+"${GHCR_FILES[@]}"} pull
   cp -p .env .env.tmp
   if grep -q '^KIKAN_VERSION=' .env; then
@@ -242,6 +259,7 @@ if [ "$MODE" = "ghcr" ]; then
   docker compose ${GHCR_FILES[@]+"${GHCR_FILES[@]}"} up -d --no-build
 else
   git pull --ff-only
+  garde_postgresql_19
   docker compose up -d --build
 fi
 

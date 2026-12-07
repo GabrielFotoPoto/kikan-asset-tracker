@@ -8,7 +8,7 @@
 # donnees ZZ...). Utilise par l'integration continue (.github/workflows/ci.yml) et en local.
 #
 #   tests/run_all.sh                 # tout, sauf la sauvegarde de bout en bout
-#   tests/run_all.sh --avec-sauvegarde   # + tests/backup_check.py (restauration dans une instance vierge, plus long)
+#   tests/run_all.sh --avec-sauvegarde   # + tests/backup_check.py (restauration dans une instance vierge) et migration_postgresql_check.py (plus long)
 #   tests/run_all.sh --avec-navigateur   # + tests navigateur Playwright (tests/e2e/run_e2e.sh, pile jetable kike2e a part)
 #   tests/run_all.sh security_check crud_check   # seulement ces suites (mode normal)
 #   tests/run_all.sh pytest_backend              # seulement les tests unitaires du backend (backend/tests, pytest)
@@ -329,6 +329,14 @@ else
     else
       grep -E '^FAIL' /tmp/backup.out | head -10
       SUMMARY+=("$(printf '%-34s ECHEC' 'backup_check')"); FAILED=1
+    fi
+    cleanup_data
+    echo "== Migration de PostgreSQL 16 vers 19 (base fictive, conteneurs jetables) =="
+    if python3 tests/migration_postgresql_check.py >/tmp/migration.out 2>&1 || python tests/migration_postgresql_check.py >/tmp/migration.out 2>&1; then
+      SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=0' 'migration_postgresql_check' "$(grep -c '^PASS' /tmp/migration.out)")")
+    else
+      grep -E '^FAIL' /tmp/migration.out | head -10
+      SUMMARY+=("$(printf '%-34s ECHEC' 'migration_postgresql_check')"); FAILED=1
     fi
     cleanup_data
   fi

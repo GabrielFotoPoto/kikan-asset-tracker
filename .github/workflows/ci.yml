@@ -1,5 +1,5 @@
 # Integration continue : a chaque envoi sur main et a chaque demande de fusion.
-# Rejoue les memes controles qu'en local (tests/run_all.sh, tests/hygiene_check.py, tests/backup_check.py).
+# Rejoue les memes controles qu'en local (tests/run_all.sh, tests/hygiene_check.py, tests/backup_check.py, tests/migration_postgresql_check.py).
 name: CI
 
 on:
@@ -280,6 +280,8 @@ jobs:
           for _ in $(seq 1 60); do curl -sf http://localhost:8080/health >/dev/null && break; sleep 2; done
       - name: Test de sauvegarde et de restauration
         run: python tests/backup_check.py
+      - name: Test de migration de PostgreSQL 16 vers 19
+        run: python tests/migration_postgresql_check.py
 
   images:
     name: Construction des images Docker
