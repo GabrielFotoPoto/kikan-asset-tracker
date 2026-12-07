@@ -190,7 +190,7 @@ L'import des entités est un lot que l'on retrouve sur la page Import.
 
 - **Matériel** : recherche et filtres (statut, type, entité) **dans l'adresse** : copiez le lien pour retrouver la même vue. Liste navigable au clavier (Entrée ouvre
   l'**inspecteur** à côté de la liste), ajout et modification dans une **feuille**, statuts en libellés et identifiants en chasse fixe. `/materiel?asset=<id>` ouvre
-  l'inspecteur de l'actif : c'est l'adresse prévue pour de futures étiquettes QR.
+  l'inspecteur de l'actif.
 
 ![Recherche et filtres du matériel](docs/captures/interface-materiel-filtres.png)
 ![Matériel en thème sombre, inspecteur fermé](docs/captures/parc-materiel-sombre.png)
@@ -738,13 +738,13 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
   entité (B2, **fait**), rappels par e-mail (B3, **fait**), rapport mensuel automatique (B4, **fait**), connecteur GLPI et API d'import (B5, **fait**), dépôt via l'API
   SharePoint Online et DocuWare (B6, **fait**), besoins matériels exprimés par les RH avec leur gamme (B7, **fait**), import et export Excel (B8, **fait**).
 - **v0.3 - pilotage** : revue périodique des droits d'accès (C2, **fait**), statistiques exportables (C1, **fait**), prévision des
-  renouvellements (C3, **fait**), renouvellement du matériel d'un salarié en poste par échange (C6, **fait**), étiquettes et QR codes (C4), pièces jointes (C5).
+  renouvellements (C3, **fait**), renouvellement du matériel d'un salarié en poste par échange (C6, **fait**), étiquettes et QR codes (C4, **abandonné**), pièces jointes au matériel (C5, **abandonné**).
 - **v0.4 - montée en échelle** : personnalisation de l'apparence (D5, **fait**), listes triables et paginées (D6, **fait**), journal d'audit
-  paginé côté serveur (D7, **fait**), multi-organisations (D1), interface multilingue (D2), API publique (D3), webhooks (D4).
+  paginé côté serveur (D7, **fait**), multi-organisations (D1), interface multilingue (D2), API publique (D3, **fait**), webhooks (D4, **socle fait** ; restent l'état à l'écran et l'envoi de test).
 - **Sécurité et exploitation, en continu** : révocation des sessions (E4, **fait**), intégration continue, Dependabot et images
   publiées (E5, **fait**), sauvegarde et restauration (E7, **fait**), intégrité des données (E9, **fait**), durcissement du journal et de la
-  purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2 ; la chaîne de certification embarquée et la procédure de remplacement sont **faites**), journal d'audit chaîné (E3),
-  tests unitaires et d'interface (E6 ; les suites d'intégration dans une pile séparée sont **faites**, les premiers tests unitaires du backend avec pytest aussi, ainsi que les tests navigateur Playwright et la génération automatisée des captures, 108 sur 110), accessibilité (E8 ; thèmes clair et sombre, audit automatisé axe-core WCAG 2.2 AA bloquant sur 128 écrans et états et déclaration d'accessibilité sont **faits**, voir [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md) ; l'audit manuel complet RGAA 4.1 et les essais avec lecteur d'écran restent à mener).
+  purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2 ; la chaîne de certification embarquée et la procédure de remplacement sont **faites**), journal d'audit chaîné (E3, **fait**),
+  tests unitaires et d'interface (E6, **fait**), accessibilité (E8 ; thèmes clair et sombre, audit automatisé axe-core WCAG 2.2 AA bloquant sur 128 écrans et états et déclaration d'accessibilité sont **faits**, voir [docs/ACCESSIBILITE.md](docs/ACCESSIBILITE.md) ; l'audit manuel complet RGAA 4.1 et les essais avec lecteur d'écran restent à mener).
 - **Parcours guidés** (SPEC §6.3bis) : parcours de départ guidé (lot 1, **fait**), matériel non restitué et clôture de départ sans matériel (lot 1bis, **fait**).
 - **v0.9 - gestion de tickets native et portail salarié** (milestone `v0.9 - Tickets`, détail dans [docs/TICKETS.md](docs/TICKETS.md)) : socle tickets natif IT (G1, `#175`, **fait**), événements et escalade en incident de sécurité (G2, `#176`, **fait**), gestion transversale des pièces jointes et stockage dédié (G3, `#177`, **fait**), portail salarié `demandeur` et comptes locaux (G4a, `#178`, **fait**), extension SSO Entra ID pour les salariés (G4b, `#181`, **fait**), statistiques et KPI (G6, `#180`, **fait**), API d'intégration tickets et passerelle e-mail documentée (G7, `#182`, **fait**), connecteur Active Directory local LDAPS (G5, `#179`, **fait**). Chaque lot livre sa propre purge RGPD.
 

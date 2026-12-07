@@ -714,7 +714,7 @@ Le détail des mesures, des risques acceptés et de la liste de contrôle de pro
 ## 13. Feuille de route
 
 Liste validée le 2026-10-28. Origines : **SPEC** (déjà prévu), **Écart** (promis par le SPEC mais non
-réalisé dans la v0.1), **Prop.** (proposition). Statut : à faire, sauf mention **Fait**.
+réalisé dans la v0.1), **Prop.** (proposition). Statut : à faire, sauf mention **Fait**, **Socle fait** (reste précisé) ou **Abandonné**.
 
 ### v0.1 (livrée)
 
@@ -756,8 +756,8 @@ d'audit, stockage local, SMB et WebDAV, migrations Alembic. Les écarts avec le 
 | C1 | **Statistiques exportables** (CSV et PDF), avec filtres par entité et période. **Fait (2026-10-30)** : filtre par entité (sous-entités incluses, limité à la portée du compte, 404 hors portée) et par période (mouvements remis, restitués et achetés, au total et par mois ; fenêtre des renouvellements) ; export CSV, Excel et PDF (modèle de PDF de l'organisation) ; les répartitions décrivent le parc à la date du jour | SPEC |
 | C2 | **Revue périodique des droits d'accès** : rapport « qui a accès à quoi » et campagne de validation (ISO A.5.18) **Fait (2026-10-29)** : anomalies (salarié sorti, application désactivée) et rapport exportable ; campagne à la demande, décisions par les RH dans leur périmètre et l'informatique ; clôture seulement si tout est décidé, accès à retirer passés à non, rapport PDF scellé, retraits suivis jusqu'à confirmation ; rappels (échéance, retraits, revue annuelle) | Prop. |
 | C3 | **Prévision des renouvellements** avec budget estimé. **Fait (2026-10-30)** : coût de remplacement par type (exception par modèle) saisi par l'informatique dans le Paramétrage (migration 0017) ; page Prévisions par mois, année, type et entité sur une période au choix (12 mois par défaut), échéances dépassées signalées, matériel sans coût compté à part ; filtre d'entité dans la portée du compte ; export CSV, Excel et PDF ; aucune donnée de salarié | Prop. |
-| C4 | **Étiquettes et QR codes** sur le matériel, recherche par scan | Prop. |
-| C5 | **Pièces jointes** au matériel (facture, garantie) | Prop. |
+| C4 | **Étiquettes et QR codes** sur le matériel, recherche par scan. **Abandonné (décision du 2026-11-28, `#156`)** : ni étiquette ni QR code ; l'adresse `/materiel?asset=ID` ouvre la fiche d'un matériel | Prop. |
+| C5 | **Pièces jointes** au matériel (facture, garantie). **Abandonné (décision du 2026-11-28, `#157`)** : les pièces jointes n'existent que sur les tickets (G3) | Prop. |
 | C6 | **Renouvellement du matériel d'un salarié en poste (échange)** : remise du nouveau matériel et restitution de l'ancien en un seul document signé (§6.2bis). **Fait (2026-10-30), lots 1 et 2** : opération d'échange (API, document, signature tablette), devenir de l'ancien matériel choisi, charte au choix, date de retour par actif (migration 0019), boutons *Renouveler* ; page **Renouvellements** (en retard, à venir, détenteur), **report d'échéance** avec motif facultatif et historique (migration 0020), tuile du tableau de bord, prévisions, rappels et statistiques sans le matériel rendu ou réformé | Prop. |
 
 ### v0.4 - montée en échelle
@@ -766,8 +766,8 @@ d'audit, stockage local, SMB et WebDAV, migrations Alembic. Les écarts avec le 
 |---|---|---|
 | D1 | **Multi-organisations / multi-sites** | SPEC |
 | D2 | **Interface multilingue** (français et anglais) | Prop. |
-| D3 | **API publique documentée** avec jetons d'accès | Prop. |
-| D4 | **Webhooks** vers des outils externes (par exemple n8n) | Prop. |
+| D3 | **API publique documentée** avec jetons d'accès. **Fait (0.10.0, 2026-12-02)** : `/api/v1`, jetons hachés et expirables à droits et périmètre limités, contrat OpenAPI versionné ([docs/API.md](docs/API.md), `docs/api/openapi-v1.json`) | Prop. |
+| D4 | **Webhooks** vers des outils externes (par exemple n8n). **Socle fait (0.13.0, PR `#423` et `#437`)** : quatre événements sortants signés, désactivés par défaut ([docs/WEBHOOKS.md](docs/WEBHOOKS.md)) ; restent l'état à l'écran et l'envoi de test (`#161`) ; non essayé avec n8n | Prop. |
 | D5 | **Personnalisation de l'apparence** : icône de l'application (menu, page de connexion, favicon). **Fait (2026-10-30)** : dépôt PNG ou JPEG par l'informatique (Paramétrage, Apparence), image vérifiée et réécrite en PNG, lecture publique limitée à cette image, prévisualisation, suppression ; sans icône déposée, le **logo Kikan** (jeu de favicons dans `frontend/public/`, `docs/logo/`) s'affiche partout ; le nom de l'application reste « Kikan » | Prop. |
 | D6 | **Listes triables et paginées** (Matériel, Utilisateurs, Remises) et sélection du matériel en stock limitée à 20 lignes à la fois. **Fait (2026-11-02, version 0.4.1)** : tri par clic sur l'en-tête (casse, accents et nombres bien classés, valeurs vides en fin), 10, 20 ou 50 lignes par page selon l'écran, vue gardée dans l'adresse, ordre par défaut « derniers ajoutés d'abord » | Prop. |
 | D7 | **Journal d'audit paginé et trié par le serveur**. **Fait (2026-11-02, version 0.4.2)** : `GET /audit` accepte `offset`, `tri` et `sens` et renvoie `X-Total-Count` ; la page ne se limite plus aux 300 dernières entrées | Prop. |
@@ -778,10 +778,10 @@ d'audit, stockage local, SMB et WebDAV, migrations Alembic. Les écarts avec le 
 |---|---|---|
 | E1 | **MFA locale (TOTP)** pour les comptes de secours | Prop. |
 | E2 | **Certificat de scellement reconnu**, clé dans un coffre, horodatage RFC 3161 activé par défaut | SPEC |
-| E3 | **Journal d'audit infalsifiable** (chaîné) et export vers un SIEM ou syslog | Prop. |
+| E3 | **Journal d'audit infalsifiable** (chaîné) et export vers un SIEM ou syslog. **Fait (0.10.0, PR `#361`, migration `0040`)** : chaînage HMAC-SHA-256, vérification d'intégrité, export syslog RFC 5424 facultatif désactivé par défaut ; les limites de détection sont dans [SECURITY.md](SECURITY.md) ; non essayé contre un collecteur SIEM réel | Prop. |
 | E4 | **Révocation des sessions** et durée de session paramétrable. **Fait (0.6.0)** : jetons révoqués (`revoked_tokens`, migration 0022), déconnexion effective, durée de session réglable | Prop. |
 | E5 | **GitHub Actions** (tests, audit des dépendances), **Dependabot**, versions publiées et image Docker prête à l'emploi. **Fait (2026-10-29)** : CI à chaque envoi et demande de fusion (hygiène du dépôt, audit pip et npm, compilation du front, toutes les suites sur la pile complète, sauvegarde de bout en bout, construction des images et analyse Trivy), Dependabot hebdomadaire (pip, npm, Docker, compose, Actions), publication à l'étiquette `vX.Y.Z` de quatre images sur GHCR et de la version GitHub, `docker-compose.ghcr.yml`, `tests/run_all.sh`, CHANGELOG ; **première exécution réelle de la CI à constater après l'envoi** | Prop. |
-| E6 | **Tests unitaires** (pytest) et tests automatisés de l'interface | Prop. |
+| E6 | **Tests unitaires** (pytest) et tests automatisés de l'interface. **Fait (2026-12-04 ; PR `#242`, `#258`, `#359`, `#428`)** : pytest et parcours Playwright en CI, captures de la documentation produites à la demande (2 par procédure documentée, `tests/e2e/README.md`) | Prop. |
 | E7 | **Sauvegarde et restauration** documentées et testées. **Fait (2026-10-29)** : sauvegarde chiffrée (`age`, clé publique) de la base, des PDF scellés locaux, des clés, du certificat HTTPS et du `.env` vers un partage SMB ou un dossier, planifiée chaque nuit, rétention 30 jours plus la première de chaque mois pendant 12 mois, restauration guidée avec contrôle des empreintes, page et alerte dans l'application, test de bout en bout (restauration dans une instance vierge) | Prop. |
 | E8 | **Accessibilité** (RGAA/WCAG) et thème sombre | Prop. |
 | E9 | **Intégrité des données**. **Fait (2026-11-03, version 0.5.0)** : unicité garantie par la base (matricule, numéro de série, identifiant interne sans tenir compte de la casse, code d'entité ; migration 0021), refus 409 d'une course perdante, longueurs maximales des champs texte | Audit |
