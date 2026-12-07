@@ -392,21 +392,39 @@ def test_siem_savepoint_annule_ne_perd_que_ses_entrees(monkeypatch):
         englobe.commit()
         annule.rollback()
         audit_chaine.ecrire_entree(s, "demo", "apres")
+        s.begin_nested()
+        audit_chaine.ecrire_entree(s, "demo", "point_encore_ouvert")
         s.commit()
 
     en_base, recus = _journal_et_siem(monkeypatch, scenario)
-    assert en_base == ["avant", "point_valide", "apres"]
+    assert en_base == ["avant", "point_valide", "apres", "point_encore_ouvert"]
     assert recus == en_base
 
 
-def test_siem_erreur_de_flush_dans_un_savepoint_garde_les_entrees_precedentes(monkeypatch):
+def test_siem_erreur_de_flush_dans_un_savepoint_ne_retire_que_ses_entrees(monkeypatch):
     def scenario(s):
         s.exec(insert(Setting).values(key="DEMO-CLE", value="1"))
         audit_chaine.ecrire_entree(s, "demo", "avant")
         with pytest.raises(IntegrityError):
             with s.begin_nested():
+                with s.begin_nested():
+                    audit_chaine.ecrire_entree(s, "demo", "sous_point_libere")
+                audit_chaine.ecrire_entree(s, "demo", "dans_le_point")
                 s.add(Setting(key="DEMO-CLE", value="2"))
                 s.flush()
+        s.commit()
+
+    en_base, recus = _journal_et_siem(monkeypatch, scenario)
+    assert en_base == ["avant"]
+    assert recus == en_base
+
+
+def test_siem_savepoint_ferme_sans_commit(monkeypatch):
+    def scenario(s):
+        audit_chaine.ecrire_entree(s, "demo", "avant")
+        point = s.begin_nested()
+        audit_chaine.ecrire_entree(s, "demo", "dans_le_point")
+        point.close()
         s.commit()
 
     en_base, recus = _journal_et_siem(monkeypatch, scenario)

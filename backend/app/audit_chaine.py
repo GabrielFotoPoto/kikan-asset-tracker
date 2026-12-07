@@ -222,26 +222,20 @@ def _enregistrer_pour_siem(session: Session, row: AuditLog) -> None:
 
 @event.listens_for(SASession, "after_commit")
 def _apres_commit_siem(session) -> None:
-    if session.in_nested_transaction():
-        return
-    for _point, entree in session.info.pop("_siem_en_attente", []):
-        siem.enfiler(entree)
-
-
-def _dans_le_point(point, annule) -> bool:
-    while point is not None and point is not annule:
-        point = point.parent
-    return point is not None
-
-
-@event.listens_for(SASession, "after_soft_rollback")
-def _apres_soft_rollback_siem(session, annulee) -> None:
-    # Un point de sauvegarde annule ne retire que ses entrees (sous-points compris). Les autres annulations
-    # (racine, flush en erreur) sont traitees a la fin de leur point ou de la transaction racine.
-    if annulee.nested and "_siem_en_attente" in session.info:
+    point = session.get_nested_transaction()
+    if point is not None:
+        # Point de sauvegarde libere : ses entrees remontent au point englobant (None : transaction racine).
+        englobant = point.parent
+        while englobant is not None and not englobant.nested:
+            englobant = englobant.parent
         session.info["_siem_en_attente"] = [
-            (point, entree) for point, entree in session.info["_siem_en_attente"] if not _dans_le_point(point, annulee)
+            (englobant if p is point else p, entree) for p, entree in session.info.get("_siem_en_attente", [])
         ]
+        return
+    # Seules partent les entrees remontees jusqu'a la racine : un point annule, ferme ou en erreur n'est jamais libere.
+    for p, entree in session.info.pop("_siem_en_attente", []):
+        if p is None:
+            siem.enfiler(entree)
 
 
 @event.listens_for(SASession, "after_transaction_end")
