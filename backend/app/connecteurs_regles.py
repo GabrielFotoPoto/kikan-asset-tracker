@@ -69,6 +69,11 @@ def passage_glpi(passage: dict) -> dict:
             "resume": passage["resume"], "erreur": bool(passage["erreurs"])}
 
 
+def etat_webhooks(etat: dict) -> dict:
+    """Envoi des evenements sortants sans le nom d'hote : seul un booleen dit si une destination est definie."""
+    return {**{c: v for c, v in etat.items() if c != "hote"}, "hote_defini": bool(etat["hote"])}
+
+
 def etat_ldap(etat: dict) -> dict:
     """Annuaire LDAP sans serveurs, base, DN de service, mot de passe, chemin du certificat ni DN du groupe."""
     config = etat["config"]

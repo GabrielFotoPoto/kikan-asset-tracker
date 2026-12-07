@@ -33,11 +33,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from sqlalchemy import delete, func
 from sqlmodel import Session, select
 
+from app.apitoken import digest, new_token
 from app.connecteurs_actions_regles import DROITS
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetType, AuditLog, Entite,
@@ -283,6 +285,7 @@ def routes(ids):
         ("POST", "/v1/glpi/export/appliquer", {"user_ids": [ids["salarie"]]}, 200),
         ("POST", "/v1/ldap/test", None, 409),
         ("POST", "/v1/sso/tester-config", None, 409),
+        ("POST", "/v1/webhooks/test", None, 409),
         ("POST", f"/v1/import/lots/{ABSENT}/annuler", None, 404),
     ]
 
@@ -394,6 +397,38 @@ def verifier_clics(ids, cookie_it, profil_it, simulations, debut):
              and (not JETON_GLPI or JETON_GLPI not in json.dumps(recu)))
 
 
+def jeton_outil_legacy():
+    """Jeton outil portant connecteurs_action, ecrit en base : l'ecran refuse desormais de le creer (422, droit reserve aux
+    assistants), mais un jeton d'avant l'interdiction doit rester refuse a l'usage (403)."""
+    brut = new_token()
+    with Session(engine) as session:
+        session.add(ApiToken(nom=MARQUEUR + " outil webhooks", token_hash=digest(brut), prefixe=brut[:8], source="zz1l",
+                             droits="connecteurs_action", portee_globale=True, mode_strict=True,
+                             expire_le=date.today() + timedelta(days=1), cree_par="admin", confirmation_requise=False))
+        session.commit()
+    return brut
+
+
+def verifier_droits_webhooks(admin, ids):
+    """POST /v1/webhooks/test : jeton outil refuse (403) meme avec le droit, jeton sans le droit refuse (403), delegation
+    absente ou invalide refusee (401), assistant sans simulation refuse (403). Aucun envoi (webhooks desactives)."""
+    statut, _ = appel("POST", "/v1/webhooks/test?dry_run=true", None, jeton=jeton_outil_legacy())
+    verifier("jeton outil avec connecteurs_action : POST /v1/webhooks/test -> 403", statut == 403)
+    id_sans, sans = identifiants(admin, ids["entite"], "sans droit webhooks", {"connecteurs_lecture"},
+                                 roles=("informatique",))
+    statut, _ = appel("POST", "/v1/webhooks/test?dry_run=true", None, jeton=sans,
+                      delegation=deleguer(compte(admin, "informatique", ids["entite"], "_sans"), id_sans))
+    verifier("jeton assistant sans connecteurs_action : POST /v1/webhooks/test -> 403", statut == 403)
+    id_assistant, assistant = identifiants(admin, ids["entite"], "assistant webhooks", DROITS, roles=("informatique",))
+    statut, _ = appel("POST", "/v1/webhooks/test?dry_run=true", None, jeton=assistant)
+    verifier("jeton assistant sans delegation : POST /v1/webhooks/test -> 401", statut == 401)
+    statut, _ = appel("POST", "/v1/webhooks/test?dry_run=true", None, jeton=assistant, delegation="kdg_invalide")
+    verifier("jeton assistant avec une delegation invalide : POST /v1/webhooks/test -> 401", statut == 401)
+    statut, _ = appel("POST", "/v1/webhooks/test", None, jeton=assistant,
+                      delegation=deleguer(compte(admin, "informatique", ids["entite"], "_assistant"), id_assistant))
+    verifier("jeton assistant sans simulation : POST /v1/webhooks/test -> 403", statut == 403)
+
+
 def verifier_portee_limitee(admin, ids):
     id_limite, limite = identifiants(admin, ids["entite"], "limite", DROITS, globale=False, roles=("informatique",))
     profil = {"jeton": limite, "delegation": deleguer(compte(admin, "informatique", ids["entite"], "_limite"), id_limite)}
@@ -445,6 +480,7 @@ def main():
         if not echecs:
             verifier_simulations(ids, simulations, profils["informatique"])
             verifier_clics(ids, cookies["informatique"], profils["informatique"], simulations, debut)
+        verifier_droits_webhooks(admin, ids)
         verifier_portee_limitee(admin, ids)
         verifier_apercu_en_cache(profils['informatique'])
         verifier_audit(debut)

@@ -128,3 +128,24 @@ class EtatLdapOut(BaseModel):
     delai_sec: int
     reglages: ReglagesLdapOut
     actif: bool
+
+
+class EtatWebhooksOut(BaseModel):
+    """Etat de l'envoi des evenements sortants : compteurs, jamais l'hote, l'URL, son chemin ni le secret."""
+    actif: bool
+    etat: str
+    motif_desactivation: str | None
+    hote_defini: bool
+    evenements: list[str]
+    envoyes: int
+    echecs_definitifs: int
+    abandonnes: int
+    file: int
+    file_max: int
+    dernier_succes: str | None
+    dernier_echec: str | None
+    derniere_erreur: str | None
+    tentatives_max: int
+    delai_sec: float
+    secret_defini: bool
+    depuis: str

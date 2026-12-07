@@ -58,9 +58,9 @@ CHAMPS_DE_LA_CARTE = ("nom", "prenom", "matricule", "email", "service", "code_po
 class Refus(Exception):
     """Ecriture refusee : code HTTP (403, 404, 409, 422) et message sans donnee personnelle."""
 
-    def __init__(self, code: int, message: str):
+    def __init__(self, code: int, message: str, headers: dict[str, str] | None = None):
         super().__init__(message)
-        self.code, self.message = code, message
+        self.code, self.message, self.headers = code, message, headers
 
 
 class RefusDeRole(Refus):

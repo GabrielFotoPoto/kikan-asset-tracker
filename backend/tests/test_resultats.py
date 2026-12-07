@@ -37,9 +37,9 @@ PRODUCTEURS = ("resultats.py", "arrivees.py", "besoins_api.py", "depart_api.py",
                "comptes_entites_actions.py", "suppressions_api.py",
                "integration.py", "confirmations.py",
                "routers/api_v1.py")
-# Rapports propres, hors du contrat d'ecriture /v1 : synchronisation GLPI (ignore, erreur), import des postes (a_creer) et
-# essai d'envoi d'un e-mail (ecran Parametrage).
-HORS_CONTRAT = ("glpi.py", "postes.py", "routers/mail_admin.py")
+# Rapports propres, hors du contrat d'ecriture /v1 : synchronisation GLPI (ignore, erreur), import des postes (a_creer),
+# essai d'envoi d'un e-mail (ecran Parametrage) et envoi d'un evenement de test des webhooks (ecran Parametrage).
+HORS_CONTRAT = ("glpi.py", "postes.py", "routers/mail_admin.py", "routers/webhooks_api.py")
 # Fonctions dont la valeur de retour est un resultat (lu ensuite par une cle "resultat").
 FONCTIONS_RESULTAT = {"depart_service.py": "declarer", "acces_regles.py": "resultat_attribution"}
 CONSTANTES = {nom: getattr(resultats, nom) for nom in dir(resultats) if nom.isupper() and isinstance(getattr(resultats, nom), str)}

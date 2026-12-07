@@ -86,6 +86,7 @@ const BOUTONS = {
   "glpi_import.lancer": "Valider et importer depuis GLPI",
   "glpi_export.lancer": "Valider et exporter vers GLPI",
   "ldap_test.tester": "Valider et tester l'annuaire LDAP",
+  "webhooks_test.tester": "Valider et envoyer un événement de test",
   "sso_test.tester": "Valider et tester la configuration Microsoft 365",
   "revue_creation.lancer": "Valider et lancer la revue des accès",
   "revue_periode.modifier": "Valider et modifier la période de revue",
@@ -217,7 +218,8 @@ export function empreinteLisible(hex) {
   return String(hex || "").replace(/(.{4})(?=.)/g, "$1 ");
 }
 
-const GENRES_CONNECTEURS = new Set(["glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test"]);
+const GENRES_CONNECTEURS = new Set(["glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test",
+  "webhooks_test"]);
 const GENRES_EXPLOITATION = new Set(["stockage_test", "horodatage_test", "stockage_pj_test", "stockage_sync", "stockage_pj_sync",
   "emails_reglages", "emails_test", "emails_cycle"]);
 const GENRES_LOTS_SUPPRESSION = new Set(["salaries_suppression_lot", "materiel_suppression_lot", "materiel_reforme_lot"]);
@@ -272,7 +274,7 @@ const OBJETS = { users: "Salarié", assets: "Matériel", arrivees: "Arrivée", c
   stockage_pj_sync: "Stockage des pièces jointes", emails_reglages: "Rappels par e-mail", emails_test: "E-mail de test",
   emails_cycle: "Envoi des e-mails", import_fichier: "Import", import_annulation: "Import", glpi_reglages: "Connecteur GLPI",
   glpi_test: "Connecteur GLPI", glpi_import: "Import GLPI", glpi_export: "Export GLPI", ldap_test: "Annuaire LDAP",
-  sso_test: "Microsoft 365",
+  sso_test: "Microsoft 365", webhooks_test: "Envoi des webhooks",
   revue_creation: "Revue des accès", revue_periode: "Période de revue", revue_periode_application: "Période de revue",
   rgpd_conservation: "Durées de conservation", entite_creation: "Entité",
   salarie_suppression: "Salarié", salaries_suppression_lot: "Salariés",
@@ -311,6 +313,7 @@ const RECUS = { "non_restitutions.constater": "Non-restitution constatée", "ret
   "glpi_export.lancer": "Export vers GLPI lancé",
   "ldap_test.tester": "Connexion à l'annuaire LDAP réussie",
   "sso_test.tester": "Configuration Microsoft 365 joignable",
+  "webhooks_test.tester": "Événement de test envoyé aux webhooks",
   "revue_creation.lancer": "Revue des accès lancée",
   "revue_periode.modifier": "Période de revue modifiée",
   "revue_periode_application.modifier": "Période de revue de l'application modifiée",

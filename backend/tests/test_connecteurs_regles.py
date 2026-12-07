@@ -73,6 +73,15 @@ def test_ldap_et_sso_lus_sans_reseau(monkeypatch, sans_reseau):
     assert ldap["mot_de_passe_present"] is True and ldap["reglages"]["groupe_defini"] is True
 
 
+def test_etat_webhooks_sans_hote():
+    etat = regles.etat_webhooks({"actif": True, "etat": "normal", "motif_desactivation": None,
+                                 "hote": "n8n." + DOMAINE, "evenements": ["test.ping"], "envoyes": 3,
+                                 "secret_defini": True})
+    assert "hote" not in etat and etat["hote_defini"] is True
+    assert DOMAINE not in json.dumps(etat)
+    assert regles.etat_webhooks({"hote": None})["hote_defini"] is False
+
+
 def _reglages_sso(test=None):
     return {"actif": False, "mode_local": "secours", "creation_auto": True, "exiger_mfa": True, "role_it": "Kikan.IT",
             "role_rh": "Kikan.RH", "role_demandeur": "Kikan.Demandeur", "demandeur_membres_tenant": False,
