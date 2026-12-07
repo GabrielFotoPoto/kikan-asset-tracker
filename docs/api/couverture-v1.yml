@@ -804,6 +804,14 @@ routes:
       categorie: acces-machine
       motif: "« Mettre fin » à une délégation : action de la personne connectée, depuis sa session."
 
+  # ---- Événements sortants (webhooks_api.py, lot P16b) : état et essai d'un connecteur sortant, couverts comme l'annuaire LDAP ----
+  "GET /webhooks/etat":
+    v1: "GET /v1/webhooks/etat"
+    note: "Droit connecteurs_lecture, portée globale, lecture tracée ; compteurs depuis le démarrage, nom d'hôte seul, jamais l'URL, son chemin ni le secret (P16b)."
+  "POST /webhooks/test":
+    v1: "POST /v1/webhooks/test"
+    note: "Droit connecteurs_action. Jeton assistant sous confirmation prouvée (0c), informatique, portée globale ; jeton outil 403 ; un test par minute pour toute l'instance, comme à l'écran ; le réglage (URL, secret, liste blanche) reste dans l'environnement (P16b)."
+
   # ---- Technique (main.py) ----
   "GET /health":
     exclusion:

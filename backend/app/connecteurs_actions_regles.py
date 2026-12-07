@@ -33,13 +33,15 @@ GLPI_IMPORT = "glpi_import"
 GLPI_EXPORT = "glpi_export"
 LDAP_TEST = "ldap_test"
 SSO_TEST = "sso_test"
-GENRES = (IMPORT_FICHIER, IMPORT_ANNULATION, GLPI_REGLAGES, GLPI_TEST, GLPI_IMPORT, GLPI_EXPORT, LDAP_TEST, SSO_TEST)
+WEBHOOKS_TEST = "webhooks_test"
+GENRES = (IMPORT_FICHIER, IMPORT_ANNULATION, GLPI_REGLAGES, GLPI_TEST, GLPI_IMPORT, GLPI_EXPORT, LDAP_TEST, SSO_TEST,
+          WEBHOOKS_TEST)
 DROIT_DU_GENRE = {g: (DROIT_IMPORT if g.startswith("import") else DROIT_CONNECTEURS) for g in GENRES}
 # Synchronisations GLPI : elles valident elles-memes leur transaction (comme a l'ecran) : lancees juste apres le clic,
 # leur bilan va dans l'historique GLPI.
 DIFFEREES = frozenset({GLPI_IMPORT, GLPI_EXPORT})
 # Essais de connexion : l'action est la connexion elle-meme, au clic seulement.
-ESSAIS = frozenset({GLPI_TEST, LDAP_TEST, SSO_TEST})
+ESSAIS = frozenset({GLPI_TEST, LDAP_TEST, SSO_TEST, WEBHOOKS_TEST})
 
 # Fichier d'import par /v1 : plus petit qu'a l'ecran (5 Mo), car il est garde dans la confirmation jusqu'au clic.
 MAX_IMPORT_OCTETS = 2 * 1024 * 1024
@@ -60,6 +62,7 @@ OPERATIONS = {
     f"{GLPI_EXPORT}.lancer": "Export vers GLPI",
     f"{LDAP_TEST}.tester": "Test de connexion à l'annuaire LDAP",
     f"{SSO_TEST}.tester": "Test de la configuration Microsoft 365",
+    f"{WEBHOOKS_TEST}.tester": "Envoi d'un événement de test aux webhooks",
 }
 OPERATION_DU_GENRE = {op.split(".", 1)[0]: op for op in OPERATIONS}
 LIBELLES_GLPI = {"actif": "Connecteur activé", "types_computer": "Types Kikan des ordinateurs",
@@ -78,6 +81,7 @@ CHAMPS = {
     GLPI_EXPORT: (("salaries", "Salariés sélectionnés"), ("repartition", "Situation")),
     LDAP_TEST: (("connecteur", "Connecteur"),),
     SSO_TEST: (("connecteur", "Connecteur"),),
+    WEBHOOKS_TEST: (("connecteur", "Connecteur"),),
 }
 ACTION_CLIC = {g: f"api_{g}" for g in GENRES}
 # Apercus GLPI : des lectures (POST comme a l'ecran), sans confirmation ; elles lisent GLPI comme l'ecran.

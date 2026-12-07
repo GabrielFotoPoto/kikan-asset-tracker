@@ -115,9 +115,11 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/lifecycle/holdings/1", "/policies/1/texte"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
+s, _, _ = call("POST", "/webhooks/test")
+show("POST /webhooks/test sans jeton -> 401", s == 401, f"HTTP {s}")
 
 print("== 2. Jetons falsifies ==")
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -174,6 +176,10 @@ for name, tok in (("lecture", lect), ("rh", rh)):
     for method, body in (("GET", None), ("PUT", {"periode_mois": 1, "periode_actuelle": 12})):
         s, _, _ = call(method, "/parametres/revue-acces", body, tok)
         show(f"{name}: {method} /parametres/revue-acces -> 404", s == 404, f"HTTP {s}")
+    # Evenements sortants (webhooks) : meme regle, hors role informatique les routes ne revelent pas leur existence.
+    for method, path in (("GET", "/webhooks/etat"), ("POST", "/webhooks/test")):
+        s, _, _ = call(method, path, None, tok)
+        show(f"{name}: {method} {path} -> 404", s == 404, f"HTTP {s}")
 s, _, _ = call("POST", "/users", {"nom": "T", "prenom": "T"}, lect)
 show("lecture: POST /users -> 403", s == 403, f"HTTP {s}")
 s, _, _ = call("POST", "/lifecycle/restituer", {"user_id": 1, "consent": True}, lect)
@@ -238,11 +244,31 @@ try:
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",
              _s_du_list == 403 and _s_dm == 200 and b'"derniere_activite"' not in _b_du_list + _b_dm)
+        _s_de, _, _ = call("GET", "/webhooks/etat", token=_tok_dem) if _tok_dem else (0, b"", {})
+        _s_dt, _, _ = call("POST", "/webhooks/test", None, _tok_dem) if _tok_dem else (0, b"", {})
+        # Le role demandeur est arrete avant la garde de la route, par la regle generale du portail (403 pour toute route
+        # hors ALLOWED_FOR_DEMANDEUR, comme /parametres/revue-acces) : la garde 404 ne s'applique qu'aux roles agents.
+        show("demandeur: GET /webhooks/etat et POST /webhooks/test -> 403 (regle generale du portail)",
+             _s_de == 403 and _s_dt == 403, f"HTTP {_s_de}/{_s_dt}")
 finally:
     if _dem_acc_id is not None:
         call("PUT", f"/auth/accounts/{_dem_acc_id}", {"actif": False}, adm)
     if _dem_uid is not None:
         call("DELETE", f"/users/{_dem_uid}", token=adm)
+
+print("== 3 bis. Evenements sortants (webhooks) : role informatique ==")
+_s_we, _b_we, _ = call("GET", "/webhooks/etat", token=adm)
+_j_we = json.loads(_b_we) if _s_we == 200 else {}
+show("informatique: GET /webhooks/etat -> 200, envoi desactive par defaut, cles fermees",
+     _s_we == 200 and _j_we.get("etat") == "desactive" and set(_j_we) == {
+         "actif", "etat", "motif_desactivation", "hote", "evenements", "envoyes", "echecs_definitifs",
+         "abandonnes", "file", "file_max", "dernier_succes", "dernier_echec", "derniere_erreur",
+         "tentatives_max", "delai_sec", "secret_defini", "depuis"},
+     f"HTTP {_s_we} {_j_we}")
+_sans_cle = _b_we.replace(b'"secret_defini"', b"")
+show("l'etat ne contient ni URL ni secret", b"http" not in _sans_cle and b"secret" not in _sans_cle)
+_s_wt, _, _ = call("POST", "/webhooks/test", None, adm)
+show("informatique: POST /webhooks/test -> 409 (envoi desactive par defaut)", _s_wt == 409, f"HTTP {_s_wt}")
 
 print("== 4. Comptes et mots de passe ==")
 s, _, _ = call("POST", "/auth/accounts", {"username": "sec_court", "password": "court", "role": "lecture"}, adm)

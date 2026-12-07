@@ -224,6 +224,11 @@ describe("recu", () => {
     assert.deepEqual(lienReference("import_annulation.annuler", "3"), { to: "/import", texte: "Ouvrir la page Import" });
     assert.deepEqual(lienReference("ldap_test.tester", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
   });
+  it("webhooks (lot P16b) : bouton d'envoi de test, recu sans reference et lien Parametrage", () => {
+    assert.equal(libelleBouton("webhooks_test.tester"), "Valider et envoyer un événement de test");
+    assert.equal(texteRecu("webhooks_test.tester", "modifie", "0"), "Événement de test envoyé aux webhooks.");
+    assert.deepEqual(lienReference("webhooks_test.tester", "0"), { to: "/parametres", texte: "Ouvrir la page Paramétrage" });
+  });
   it("revues et RGPD (lot 1f) : boutons, recus et liens", () => {
     assert.equal(libelleBouton("revue_creation.lancer"), "Valider et lancer la revue des accès");
     assert.equal(texteRecu("rgpd_conservation.allonger", "modifie", "0"), "Durées de conservation allongées.");
