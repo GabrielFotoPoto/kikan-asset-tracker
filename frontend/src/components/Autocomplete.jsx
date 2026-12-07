@@ -119,7 +119,9 @@ export default function Autocomplete({ id, value, onChange, fetcher, items, plac
               role="option"
               aria-selected={i === active}
               className="ac-item"
-              onMouseDown={(e) => { e.preventDefault(); pick(s.nom); }}
+              // le champ garde le focus a l'appui ; le choix attend le relachement, donc reste annulable (RGAA 13.11)
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(s.nom)}
               onMouseEnter={() => setActive(i)}
             >
               <span>{s.nom}</span>

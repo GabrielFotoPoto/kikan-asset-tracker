@@ -155,11 +155,15 @@ export default function Assets() {
   // ---- Selection multiple (informatique) : portee sur toute la liste filtree, pas seulement la page affichee ----
   // La suppression et la mise au rebut passent toujours par un apercu (simulation) affiche dans la fenetre de confirmation.
   const [sel, setSel] = useState(() => new Set());
-  const [lotBusy, setLotBusy] = useState(false);
+  // Le declencheur reste actif pendant le traitement : desactive, il perdrait le focus que la boite de confirmation
+  // lui rend a sa fermeture (RGAA 12.8). La reference bloque le double declenchement.
+  const lotEnCours = useRef(false);
   const basculer = (a) => setSel((cur) => { const n = new Set(cur); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); return n; });
   const cocher = (liste, valeur) => setSel((cur) => { const n = new Set(cur); liste.forEach((a) => (valeur ? n.add(a.id) : n.delete(a.id))); return n; });
   const lancerLot = async (action) => {
-    setErr(null); setMsg(null); setLotBusy(true);
+    if (lotEnCours.current) return;
+    lotEnCours.current = true;
+    setErr(null); setMsg(null);
     try {
       const apercu = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: true });
       const ok = action === "reforme" ? apercu.reformes : apercu.supprimes;
@@ -182,8 +186,9 @@ export default function Assets() {
       const r = await api.post(ROUTES_LOT[action], { ids: [...sel], simulation: false });
       const n = (action === "reforme" ? r.reformes : r.supprimes).length;
       setMsg(`${compter(n, "matériel")} ${pluriel(n, action === "reforme" ? "réformé" : "supprimé")}${r.refuses.length ? `, ${compter(r.refuses.length, "refusé")}` : ""}.`);
-      setSel(new Set()); load();
-    } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
+      setSel(new Set()); await load();
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+    } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
 
   // ---- Recherche et filtres ----
@@ -355,8 +360,8 @@ export default function Assets() {
               {selNb > 0 && <>
                 <strong>{compter(selNb, "sélectionné")}</strong>
                 <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
-                <Bouton petit onClick={() => lancerLot("reforme")} disabled={lotBusy || selNb > LOT_MAX}>Réformer la sélection…</Bouton>
-                <Bouton petit onClick={() => lancerLot("suppression")} disabled={lotBusy || selNb > LOT_MAX}>Supprimer la sélection…</Bouton>
+                <Bouton petit onClick={() => lancerLot("reforme")} disabled={selNb > LOT_MAX}>Réformer la sélection…</Bouton>
+                <Bouton petit onClick={() => lancerLot("suppression")} disabled={selNb > LOT_MAX}>Supprimer la sélection…</Bouton>
                 {selNb > LOT_MAX && <span className="k-msg-erreur" role="alert">{`! ${LOT_MAX} matériels au plus par action en lot.`}</span>}
               </>}
             </div>

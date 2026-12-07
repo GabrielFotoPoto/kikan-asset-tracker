@@ -436,7 +436,7 @@ export default function Stats() {
       <section className="card" aria-labelledby="titre-stats-modeles">
         <h2 id="titre-stats-modeles">Modèles les plus distribués</h2>
         {s.top_modeles.length === 0 ? <p className="muted">Aucun actif affecté.</p> :
-          <Repartition legende="Modèles les plus distribués" items={s.top_modeles} libelle={(i) => `${i.type} ${i.marque} ${i.modele}`} titreLibelle="Modèle" />}
+          <Repartition legende="Détail des modèles les plus distribués" items={s.top_modeles} libelle={(i) => `${i.type} ${i.marque} ${i.modele}`} titreLibelle="Modèle" />}
       </section>
 
       <section className="card" aria-labelledby="titre-stats-entites">

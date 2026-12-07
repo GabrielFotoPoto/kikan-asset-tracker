@@ -447,3 +447,105 @@ test("erreur 422 « Nouveau compte » avec identifiant invalide : message lisibl
   expect(texte).not.toMatch(/Value error/);
   await expect(identifiant).toBeFocused();
 });
+
+// Lot P5-g2 (#166) : retour du focus (12.8), pointeur annulable (13.11), changement de contexte (7.4), regroupements (11.8).
+const MARQUE_G2 = `E2E-G2-${PASSAGE}`;
+
+async function creerMaterielG2(page, suffixe, type) {
+  return apiPost(page.request, "/assets", {
+    identifiant_interne: `${MARQUE_G2}-${suffixe}`, type, marque: "Iiyama", modele: "ProLite", statut: "stock",
+  });
+}
+
+test("lot de materiel : Echap sur la confirmation rend le focus au declencheur (supprimer et reformer)", async ({ page }) => {
+  await creerMaterielG2(page, "L1", "Écran");
+  await creerMaterielG2(page, "L2", "Écran");
+  await page.goto(`/materiel?q=${MARQUE_G2}-L`);
+  await page.getByRole("button", { name: "Tout cocher (2)" }).click();
+
+  for (const nom of ["Supprimer la sélection…", "Réformer la sélection…"]) {
+    const declencheur = page.getByRole("button", { name: nom });
+    await declencheur.focus();
+    await page.keyboard.press("Enter");
+    const boite = page.getByRole("alertdialog");
+    await expect(boite).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(boite).toHaveCount(0);
+    await expect(declencheur).toBeFocused();
+  }
+});
+
+test("lot de salaries : Echap sur la confirmation rend le focus au declencheur", async ({ page }) => {
+  const nom = `Zzg2${PASSAGE}`;
+  await apiPost(page.request, "/users", { nom, prenom: "Demo", matricule: `${MARQUE_G2}-S`, email: `g2.${PASSAGE.toLowerCase()}@exemple.test` });
+  await page.goto("/utilisateurs");
+  await page.getByRole("searchbox", { name: "Rechercher un salarié" }).fill(nom);
+  await page.getByRole("button", { name: "Tout cocher (1)" }).click();
+  const declencheur = page.getByRole("button", { name: "Supprimer la sélection…" });
+  await declencheur.focus();
+  await page.keyboard.press("Enter");
+  const boite = page.getByRole("alertdialog");
+  await expect(boite).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(boite).toHaveCount(0);
+  await expect(declencheur).toBeFocused();
+});
+
+test("autocompletion : le choix attend le relachement de la souris, Entree choisit toujours", async ({ page }) => {
+  await creerMaterielG2(page, "AC", "Écran");
+  await page.goto("/materiel");
+  await page.getByRole("button", { name: "Ajouter du matériel…" }).click();
+  const champ = page.locator("#materiel-type");
+  await champ.fill("Écr");
+  const option = page.locator(".ac-list").getByRole("option", { name: "Écran", exact: true });
+  await expect(option).toBeVisible();
+
+  await option.hover();
+  await page.mouse.down();
+  await expect(champ).toHaveValue("Écr");
+  await page.mouse.move(0, 0);
+  await page.mouse.up();  // relache hors de l'option : choix annule
+  await expect(champ).toHaveValue("Écr");
+
+  await option.click();
+  await expect(champ).toHaveValue("Écran");
+
+  await champ.fill("Écr");
+  await expect(option).toBeVisible();
+  await champ.press("ArrowDown");
+  await champ.press("Enter");
+  await expect(champ).toHaveValue("Écran");
+});
+
+test("periode de revue : changer la liste n'ouvre rien, Appliquer ouvre la confirmation", async ({ page }) => {
+  const nom = `Appli G2 ${PASSAGE}`;
+  await apiPost(page.request, "/applications", { nom });
+  await page.goto("/acces");
+  const liste = page.getByLabel(`Période de revue de ${nom}`, { exact: true });
+  const initiale = await liste.inputValue();
+  await liste.selectOption("3");
+  await expect(page.getByRole("dialog").or(page.getByRole("alertdialog"))).toHaveCount(0);
+
+  const appliquer = page.getByRole("button", { name: `Appliquer la période de revue de ${nom}` });
+  await appliquer.focus();
+  await page.keyboard.press("Enter");
+  const boite = page.getByRole("dialog").or(page.getByRole("alertdialog"));  // alertdialog si l'echeance devient en retard
+  await expect(boite).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(boite).toHaveCount(0);
+  await expect(appliquer).toBeFocused();
+  await expect(liste).toHaveValue(initiale);
+
+  // regions de meme nom (O4) : la section et le tableau du catalogue ne portent plus le meme nom
+  await expect(page.getByRole("region", { name: "Catalogue des applications", exact: true })).toHaveCount(1);
+});
+
+test("nouveau ticket : le materiel concerne est regroupe par type", async ({ page }) => {
+  await creerMaterielG2(page, "T1", "Écran");
+  await creerMaterielG2(page, "T2", "Smartphone");
+  await page.goto("/tickets");
+  await page.getByRole("button", { name: "Nouveau ticket…" }).click();
+  const liste = page.getByRole("dialog", { name: "Nouveau ticket" }).getByLabel("Matériel concerné (tout le parc)");
+  await expect(liste.locator('optgroup[label="Écran"] option', { hasText: `${MARQUE_G2}-T1` })).toHaveCount(1);
+  await expect(liste.locator('optgroup[label="Smartphone"] option', { hasText: `${MARQUE_G2}-T2` })).toHaveCount(1);
+});

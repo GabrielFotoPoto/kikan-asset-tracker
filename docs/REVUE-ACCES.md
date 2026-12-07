@@ -77,6 +77,7 @@ chacune **Complete** ou **Partielle** (avec les applications et entités retenue
 Une application critique peut être revue **plus souvent** que les autres, et une application jugée peu sensible par le SMSI **moins souvent** : la colonne
 **Période de revue** du **catalogue des applications** (page *Accès applicatifs*, rôle informatique) propose **Globale** (par défaut : la période de
 Paramétrage s'applique) ou **1, 3, 6 ou 12 mois**, plus courte ou plus longue que la période globale.
+Choisir une valeur dans la liste ne fait rien à lui seul : le bouton **Appliquer** de la ligne ouvre la fenêtre de confirmation.
 
 ![Catalogue des applications : colonne Période de revue](captures/acces-catalogue-periode-revue.png)
 
