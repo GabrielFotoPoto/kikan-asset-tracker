@@ -871,13 +871,22 @@ def incidents_depot() -> int:
 @event.listens_for(SASession, "after_commit")
 def _apres_commit_webhooks(session) -> None:
     global _incidents_depot
-    if session.in_nested_transaction():
+    point = session.get_nested_transaction()
+    if point is not None:
+        # Point de sauvegarde libéré : ses événements remontent au point englobant (None : transaction racine).
+        englobant = point.parent
+        while englobant is not None and not englobant.nested:
+            englobant = englobant.parent
+        session.info["_webhooks_en_attente"] = [
+            (t, r, englobant if p is point else p) for t, r, p in session.info.get("_webhooks_en_attente", [])
+        ]
         return
-    en_attente = session.info.pop("_webhooks_en_attente", None)
+    # Seuls partent les événements remontés jusqu'à la racine : un point annulé, fermé ou en erreur n'est jamais libéré.
+    en_attente = [(t, r) for t, r, p in session.info.pop("_webhooks_en_attente", []) if p is None]
     if not en_attente or not _actif():
         return
     expediteur = None
-    for type_evenement, reference, _point in en_attente:
+    for type_evenement, reference in en_attente:
         try:
             if expediteur is None:  # y compris la construction de l'expéditeur : tout est sous le filet
                 expediteur = obtenir_expediteur()
@@ -894,15 +903,11 @@ def _apres_commit_webhooks(session) -> None:
             )
 
 
-@event.listens_for(SASession, "after_rollback")
-def _apres_rollback_webhooks(session) -> None:
-    # Une transaction annulée n'envoie jamais l'événement déclaré (même règle que l'export SIEM).
-    # `after_rollback` se déclenche AUSSI pour l'annulation d'un point de sauvegarde (avant
-    # `after_soft_rollback`, transaction externe toujours ouverte) : dans ce cas seul le point
-    # concerné est retiré, par l'écouteur soft qui connaît son identité.
-    if session.in_nested_transaction():
-        return
-    session.info.pop("_webhooks_en_attente", None)
+@event.listens_for(SASession, "after_transaction_end")
+def _fin_transaction_webhooks(session, transaction) -> None:
+    # Fin de la transaction racine (commit déjà déposé, rollback ou close) : rien ne passe à la suivante.
+    if transaction.parent is None:
+        session.info.pop("_webhooks_en_attente", None)
 
 
 def _dans_point_annule(marqueur, annule) -> bool:
@@ -916,9 +921,8 @@ def _dans_point_annule(marqueur, annule) -> bool:
 @event.listens_for(SASession, "after_soft_rollback")
 def _apres_soft_rollback_webhooks(session, ancien_point) -> None:
     if ancien_point.nested is False:
-        # Annulation de la transaction externe déclenchée alors qu'un point était ouvert :
-        # tout est perdu, événements déclarés hors point compris.
-        session.info.pop("_webhooks_en_attente", None)
+        # Annulation interne d'un flush en erreur : la transaction racine continue, rien à retirer ici
+        # (le point englobant, jamais libéré, est écarté au commit ; la racine annulée l'est en fin de transaction).
         return
     # Un point de sauvegarde annulé ne retire que les événements déclarés dans ce point
     # (ou dans ses sous-points) : ceux déclarés avant lui partent au commit (revue #437).

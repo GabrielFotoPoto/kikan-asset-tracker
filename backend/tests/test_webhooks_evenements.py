@@ -42,7 +42,8 @@ from types import SimpleNamespace
 os.environ.setdefault("KIKAN_ENV", "development")
 
 import pytest
-from sqlalchemy import event as sa_event
+from sqlalchemy import event as sa_event, insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -56,6 +57,7 @@ from app.models import (
     EmployeeStatus,
     ExternalLink,
     Role,
+    Setting,
     User,
 )
 from app.routers import api_v1, assignments, lifecycle
@@ -400,6 +402,73 @@ def test_lot_v1_simulation_avec_un_element_en_echec_n_envoie_rien(rec, monkeypat
         lot = _lot_v1(s, [{"id_externe": "ok1"}, {"id_externe": "ko"}], dry_run=True)
         assert lot["resume"] == {"cree": 1, "refuse": 1}
     assert rec.attendre(1, delai=0.5) == []
+
+
+def _flush_en_erreur_dans_un_point(session, avant_le_flush=None):
+    """Point de sauvegarde dont le flush echoue (cle DEMO-CLE en double) : SQLAlchemy annule puis ferme le point."""
+    with pytest.raises(IntegrityError):
+        with session.begin_nested():
+            if avant_le_flush:
+                avant_le_flush()
+            session.add(Setting(key="DEMO-CLE", value="2"))
+            session.flush()
+
+
+def test_flush_en_erreur_dans_un_point_ne_perd_pas_les_evenements_d_avant(rec, monkeypatch):
+    """Issue #480 : l'annulation interne du flush (non imbriquee) ne doit pas vider les faits deja commites."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        s.exec(insert(Setting).values(key="DEMO-CLE", value="1"))
+        webhooks.declarer(s, "remise.signee", "DEMO-avant")
+        _flush_en_erreur_dans_un_point(s)
+        webhooks.declarer(s, "remise.signee", "DEMO-apres")
+        s.commit()
+    requetes = rec.attendre(2, delai=1.0)
+    assert sorted(_charge(r)["reference"] for r in requetes) == ["DEMO-apres", "DEMO-avant"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_flush_en_erreur_dans_un_point_n_envoie_pas_l_evenement_du_point(rec, monkeypatch):
+    """Revue #476 : un evenement declare dans le point annule par un flush en erreur ne part jamais."""
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        s.exec(insert(Setting).values(key="DEMO-CLE", value="1"))
+        webhooks.declarer(s, "remise.signee", "DEMO-avant")
+        _flush_en_erreur_dans_un_point(s, lambda: webhooks.declarer(s, "remise.signee", "DEMO-dans"))
+        webhooks.declarer(s, "remise.signee", "DEMO-apres")
+        s.commit()
+    requetes = rec.attendre(3, delai=1.0)
+    assert sorted(_charge(r)["reference"] for r in requetes) == ["DEMO-apres", "DEMO-avant"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_point_ferme_sans_commit_n_envoie_pas_son_evenement(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", "DEMO-avant")
+        point = s.begin_nested()
+        webhooks.declarer(s, "remise.signee", "DEMO-dans")
+        point.close()
+        s.commit()
+    requetes = rec.attendre(2, delai=1.0)
+    assert [_charge(r)["reference"] for r in requetes] == ["DEMO-avant"]
+    webhooks.obtenir_expediteur().arreter()
+
+
+def test_session_fermee_sans_commit_puis_reutilisee_n_envoie_pas_l_abandonne(rec, monkeypatch):
+    _activer(rec)
+    _sans_delais(monkeypatch)
+    with Session(_moteur_memoire()) as s:
+        webhooks.declarer(s, "remise.signee", "DEMO-abandonne")
+        s.close()
+        webhooks.declarer(s, "remise.signee", "DEMO-valide")
+        s.commit()
+    requetes = rec.attendre(2, delai=1.0)
+    assert [_charge(r)["reference"] for r in requetes] == ["DEMO-valide"]
+    webhooks.obtenir_expediteur().arreter()
 
 
 def test_plafond_de_50_evenements_par_action(rec, monkeypatch, caplog):
