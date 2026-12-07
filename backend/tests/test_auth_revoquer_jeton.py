@@ -304,6 +304,12 @@ def test_revoquer_jeton_sql_postgresql_et_ordre_verrous(auth_mod):
         def commit(self):
             journal.append("COMMIT")
 
+        def in_transaction(self):
+            return True
+
+        def get_nested_transaction(self):
+            return None
+
     auth.revoquer_jeton(_SessionEspion(), tok)
 
     # Aucun verrou global / consultatif.
