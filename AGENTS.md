@@ -5,7 +5,7 @@ Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les 
 ## Pile technique
 - Backend : Python 3.12, FastAPI, SQLModel/SQLAlchemy, Alembic (`backend/app`, `backend/migrations/versions`), tests unitaires pytest (`backend/tests`).
 - Frontend : React 19, React Router 7, Vite (`frontend`), servi par nginx avec CSP stricte (`frontend/nginx.conf`, `frontend/proxy-api.conf`).
-- Base : PostgreSQL 16, Docker Compose (`docker-compose.yml`). API d'integration `/v1` (exposee `/api/v1` via nginx), contrat OpenAPI `docs/api/openapi-v1.json` controle par `scripts/contrat_api_v1.py` (`oasdiff`).
+- Base : PostgreSQL 19, Docker Compose (`docker-compose.yml`). API d'integration `/v1` (exposee `/api/v1` via nginx), contrat OpenAPI `docs/api/openapi-v1.json` controle par `scripts/contrat_api_v1.py` (`oasdiff`).
 
 ## Commandes de test reelles
 - Suite complete (pile de test separee `kiktest`, jamais `kikan` ni prod) : `bash tests/run_all.sh` (code `2` sans `.env` ni `KIKAN_TEST_PREFIX`). Suites ciblees : `bash tests/run_all.sh pytest_backend security_check crud_check`. Options : `--avec-sauvegarde`, `--avec-navigateur`.
