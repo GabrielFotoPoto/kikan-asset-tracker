@@ -138,6 +138,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/glpi/export/appliquer"): connecteurs.GLPI_EXPORT,
                 ("POST", "/v1/ldap/test"): connecteurs.LDAP_TEST,
                 ("POST", "/v1/sso/tester-config"): connecteurs.SSO_TEST,
+                ("POST", "/v1/webhooks/test"): connecteurs.WEBHOOKS_TEST,
                 ("POST", "/v1/revues"): revues_rgpd.REVUE_CREATION,
                 ("PUT", "/v1/parametres/revue-acces"): revues_rgpd.REVUE_PERIODE,
                 ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"): revues_rgpd.REVUE_PERIODE_APPLICATION,

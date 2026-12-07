@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.35.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.36.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -768,13 +768,15 @@ vérifie pas l'adresse du serveur (l'écran la résout dans le DNS).
 | `GET /v1/glpi/config` | `connecteurs_lecture` | Réglages GLPI sans l'adresse du serveur ; jetons seulement signalés comme définis ; `configure` = réglages complets |
 | `GET /v1/glpi/historique` | `connecteurs_lecture` | 50 dernières synchronisations : sens, dates, comptes par résultat, erreur oui ou non |
 | `GET /v1/ldap/etat` | `connecteurs_lecture` | Annuaire : configuré, variables manquantes, port, TLS, mot de passe présent, autorité de certification définie, délai, réglages (groupe seulement signalé) |
+| `GET /v1/webhooks/etat` | `connecteurs_lecture` | Événements sortants : état, compteurs depuis le démarrage, nom d'hôte seul, jamais l'URL, son chemin ni le secret (contrat 1.36.0) |
 
 - **Retiré par rapport à l'écran** : identifiants de tenant et de client (même tronqués), adresses publique, de redirection et
   d'autorité, compte et adresse e-mail du dernier test, blocages propres au compte connecté (SSO) ; adresse du serveur et
   vérification de l'adresse (GLPI) ; compte qui a lancé et texte de l'erreur (historique GLPI) ; serveurs, base, DN de service,
   chemin du certificat et DN du groupe (LDAP) ; comptes importateur et annulateur (imports). Aucun secret n'est lu en clair.
 - **Traces** : `api_imports_lus`, `api_import_annulation_simulee` (cible `lot/{id}`), `api_etat_sso_lu`, `api_config_glpi_lue`,
-  `api_historique_glpi_lu`, `api_etat_ldap_lu`, sans détail (pour un assistant : compte délégant et délégation). La
+  `api_historique_glpi_lu`, `api_etat_ldap_lu`, `api_etat_webhooks_lu`, sans détail (pour un assistant : compte délégant et
+  délégation). La
   description des imports, statique, n'est pas tracée.
 - **Hors de cette partie** : import d'un fichier, annulation d'un import, réglages, tests de connexion, aperçus et
   synchronisations GLPI, activation de Microsoft 365, à couvrir sous confirmation prouvée (0c).
@@ -841,6 +843,7 @@ outil reçoit `403`, même en simulation ; un rôle `rh` ou `lecture`, ou une po
 | `POST /v1/glpi/export/appliquer` | `connecteurs_action` | Exporte vers GLPI les salariés choisis et leur matériel (lancé juste après le clic) |
 | `POST /v1/ldap/test` | `connecteurs_action` | Teste la connexion de service à l'annuaire, au clic seulement |
 | `POST /v1/sso/tester-config` | `connecteurs_action` | Vérifie que Microsoft 365 est joignable, au clic seulement |
+| `POST /v1/webhooks/test` | `connecteurs_action` | Envoie un événement `test.ping` (aucune donnée réelle), au clic seulement ; un test par minute (contrat 1.36.0) |
 
 - **Import d'un fichier** : la simulation est celle de l'écran (rien n'est validé). La carte ne montre que des comptes
   (lignes lues, créées, ignorées, refusées) et l'empreinte SHA-256 ; l'assistant reçoit aussi les numéros des lignes
@@ -1150,17 +1153,18 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
-### Volontairement hors API : événements sortants (webhooks)
+### Événements sortants (webhooks) : état et essai couverts (contrat 1.36.0, lot P16b)
 
-`GET /webhooks/etat` et `POST /webhooks/test` (lot P16a, rôle `informatique`) ne sont pas dans `/v1` : la première
-renvoie l'état d'un connecteur sortant (compteurs en mémoire, nom d'hôte seul, jamais l'URL ni le secret), la seconde
-provoque un envoi signé vers un destinataire tiers. Un jeton n'a rien à provoquer vers ce destinataire, et le réglage
-(URL, secret, liste blanche d'hôtes) reste dans l'environnement : ces deux routes sont de l'administration sur écran.
+`GET /webhooks/etat` et `POST /webhooks/test` (lot P16a, rôle `informatique` à l'écran) ont chacune leur pendant `/v1`,
+sur le modèle de l'annuaire LDAP et de l'e-mail de test : `GET /v1/webhooks/etat` (droit `connecteurs_lecture`, portée
+globale, lecture tracée) et `POST /v1/webhooks/test` (droit `connecteurs_action`, jeton assistant sous confirmation
+prouvée, jeton outil refusé `403`). La simulation n'envoie rien ; au clic, l'envoi passe par la fonction de l'écran et un
+échec du destinataire est un échec d'action neutre (`502 action_echouee`). Même limite que l'écran : un test par minute
+pour toute l'instance (`429` à la simulation si un test vient d'être fait).
 
-Elles sont déclarées en `exclusion` dans [`docs/api/couverture-v1.yml`](api/couverture-v1.yml), dans la catégorie
-`technique` faute de catégorie « administration » (liste fermée). La dette `a_couvrir` est au seuil (21 entrées pour
-un seuil de 21) et ne doit jamais monter. **Ce classement est à confirmer en relecture** : un équivalent `/v1` en
-lecture seule, sous le droit `exploitation_lecture`, reste possible dans un lot ultérieur.
+Le réglage (URL, secret, liste blanche d'hôtes) reste dans l'environnement : aucune route `/v1` ne le modifie. Les deux
+routes sont déclarées en `v1` dans [`docs/api/couverture-v1.yml`](api/couverture-v1.yml) ; la catégorie `technique` reste
+réservée aux sondes de santé et le seuil `a_couvrir` ne bouge pas (21).
 
 **État au contrat 1.28.0** : 21 entrées `a_couvrir`, égal au seuil : 1e 7, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 

@@ -38,7 +38,9 @@ os.environ.setdefault("KIKAN_ENV", "development")
 import pytest
 from fastapi import HTTPException
 
-from app import webhooks
+from app import connecteurs_actions, connecteurs_actions_regles, webhooks
+from app.arrivees import Refus
+from app.exploitation_actions import ActionEchouee
 from app.routers import webhooks_api
 
 # Cle d'essai publiee dans le cadrage (jamais utilisee en vrai) : elle ne doit JAMAIS apparaitre dans une reponse.
@@ -324,6 +326,21 @@ def test_test_deuxieme_appel_dans_la_minute(creer_recepteur):
     assert len(recepteur.requetes) == 1
 
 
+def test_file_pleine_ne_consomme_pas_le_creneau(creer_recepteur, audits, monkeypatch):
+    """Une file pleine (503) ne bloque pas le test suivant pendant une minute : le creneau n'est pris qu'apres l'enfilement."""
+    recepteur = creer_recepteur()
+    expediteur = webhooks.recharger(_config(port=recepteur.port))
+    enfiler = expediteur.enfiler
+    monkeypatch.setattr(expediteur, "enfiler", lambda evenement: False)
+    with pytest.raises(HTTPException) as exc:
+        webhooks_api.tester_webhooks(_Compte())
+    assert exc.value.status_code == 503 and recepteur.requetes == []
+    assert webhooks_api.creneau_test_restant() == 0.0
+    monkeypatch.setattr(expediteur, "enfiler", enfiler)
+    assert webhooks_api.tester_webhooks(_Compte())["resultat"] == "ok"
+    assert len(recepteur.requetes) == 1
+
+
 def test_test_desactive_409():
     webhooks.recharger(webhooks.ConfigWebhook())
     with pytest.raises(HTTPException) as exc:
@@ -337,3 +354,50 @@ def test_test_configuration_refusee_409():
     with pytest.raises(HTTPException) as exc:
         webhooks_api.tester_webhooks(_Compte())
     assert exc.value.status_code == 409
+
+
+# --- API /v1 (droit connecteurs_action, jeton assistant sous confirmation prouvee) ---
+
+def test_v1_simulation_sans_url_ni_secret(creer_recepteur):
+    """Simulation /v1 : aucune envoi, situation sans URL, sans chemin ni secret."""
+    recepteur = creer_recepteur()
+    webhooks.recharger(_config(port=recepteur.port))
+    situation = connecteurs_actions._situation_essai(None, connecteurs_actions_regles.WEBHOOKS_TEST)
+    assert set(situation) == {"actif", "etat", "hote", "evenements"}
+    assert situation["etat"] == "normal" and situation["hote"] == "127.0.0.1"
+    time.sleep(0.3)
+    assert recepteur.requetes == []
+
+
+def test_v1_simulation_refusee_si_desactive():
+    webhooks.recharger(webhooks.ConfigWebhook())
+    with pytest.raises(Refus) as exc:
+        connecteurs_actions._situation_essai(None, connecteurs_actions_regles.WEBHOOKS_TEST)
+    assert exc.value.code == 409
+
+
+def test_v1_simulation_refusee_dans_la_minute(creer_recepteur):
+    """Meme limite que l'ecran : apres un test accepte, la simulation /v1 est refusee (429) jusqu'a la minute suivante."""
+    recepteur = creer_recepteur()
+    webhooks.recharger(_config(port=recepteur.port))
+    assert webhooks_api.tester_webhooks(_Compte())["resultat"] == "ok"
+    with pytest.raises(Refus) as exc:
+        connecteurs_actions._situation_essai(None, connecteurs_actions_regles.WEBHOOKS_TEST)
+    assert exc.value.code == 429
+    assert len(recepteur.requetes) == 1
+
+
+def test_v1_essai_au_clic(creer_recepteur, audits):
+    """Au clic : un evenement test.ping part ; un echec du destinataire est un echec d'action neutre (502 au clic)."""
+    recepteur = creer_recepteur()
+    webhooks.recharger(_config(port=recepteur.port))
+    connecteurs_actions._essayer(None, connecteurs_actions_regles.WEBHOOKS_TEST, _Compte())
+    assert len(recepteur.requetes) == 1
+    entrees = [e for e in audits if e["action"] == "webhook_test"]
+    assert len(entrees) == 1 and entrees[0]["detail"] == "resultat=ok"
+    recepteur.statut = 500
+    webhooks_api._dernier_test = 0.0   # le creneau d'une minute est verifie a part
+    with pytest.raises(ActionEchouee):
+        connecteurs_actions._essayer(None, connecteurs_actions_regles.WEBHOOKS_TEST, _Compte())
+    assert len(recepteur.requetes) == 2
+    assert [e["detail"] for e in audits if e["action"] == "webhook_test"][-1] == "resultat=echec motif=http_500"

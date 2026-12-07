@@ -16,7 +16,8 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Actions /v1 de l'import et des connecteurs sous confirmation prouvee (lot 1g, partie 2) : import d'un fichier et son
-annulation, reglages, test, import et export GLPI, tests de l'annuaire LDAP et de la configuration Microsoft 365.
+annulation, reglages, test, import et export GLPI, tests de l'annuaire LDAP et de la configuration Microsoft 365, envoi
+d'un evenement de test aux webhooks.
 
 preparer() : simulation sans effet. L'import d'un fichier est simule comme a l'ecran (rien n'est valide). Les apercus
 d'import et d'export GLPI lisent GLPI, comme l'ecran, pour montrer la situation des elements choisis : c'est la seule
@@ -45,7 +46,7 @@ from .exploitation_actions import ActionEchouee
 from .models import Account, ImportLot, Setting
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
-from .routers import glpi_admin, import_data, sso as sso_ui
+from .routers import glpi_admin, import_data, sso as sso_ui, webhooks_api
 from .depot_verrou import VERROU_SYNCHRO_GLPI, verrou_unique   # meme verrou que l'ecran GLPI
 
 log = logging.getLogger("kikan.connecteurs_actions")
@@ -264,12 +265,20 @@ def _situation_essai(session, genre) -> dict:
         if not resume["configure"]:
             raise arrivees.Refus(409, "Configuration de l'annuaire LDAP incomplète : à compléter dans l'environnement")
         return {c: resume[c] for c in ("hosts", "port", "tls", "base_dn", "bind_dn", "ca_bundle")}
+    if genre == regles.WEBHOOKS_TEST:
+        etat = webhooks_api.etat_expediteur()   # jamais l'URL, son chemin ni le secret
+        if etat["etat"] in ("desactive", "configuration_refusee"):
+            raise arrivees.Refus(409, webhooks_api.ENVOI_DESACTIVE)
+        if webhooks_api.creneau_test_restant() > 0:   # meme limite que l'ecran : un test par minute
+            raise arrivees.Refus(429, webhooks_api.UN_TEST_PAR_MINUTE)
+        return {c: etat[c] for c in ("actif", "etat", "hote", "evenements")}
     if not sso.configured():
         raise arrivees.Refus(409, "Configuration Microsoft 365 incomplète : à compléter dans l'environnement")
     return {"tenant": sso.tenant(), "client": sso.client_id(), "autorite": sso.authority(), "adresse": sso.public_url()}
 
 
-CONNECTEUR = {regles.GLPI_TEST: "GLPI", regles.LDAP_TEST: "Annuaire LDAP", regles.SSO_TEST: "Microsoft 365"}
+CONNECTEUR = {regles.GLPI_TEST: "GLPI", regles.LDAP_TEST: "Annuaire LDAP", regles.SSO_TEST: "Microsoft 365",
+              regles.WEBHOOKS_TEST: "Webhooks"}
 
 
 def _essayer(session, genre, account) -> None:
@@ -279,6 +288,9 @@ def _essayer(session, genre, account) -> None:
             glpi_admin.test_connection(session, account)
         elif genre == regles.LDAP_TEST:
             ldap_auth.test_connection()
+        elif genre == regles.WEBHOOKS_TEST:
+            if webhooks_api.tester_webhooks(account)["resultat"] != "ok":
+                raise ActionEchouee()
         else:
             sso_ui.admin_test_config()
     except HTTPException as exc:

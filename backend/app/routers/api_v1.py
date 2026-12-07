@@ -62,7 +62,7 @@ from . import assets as assets_ui, previsions, renouvellements, reports, stats, 
 from . import audit_log, glpi_admin as glpi_ui, revue_periode as revue_periode_ui, revues as revues_ui, rgpd as rgpd_ui
 from . import (apropos as apropos_ui, backup_admin as backup_ui, mail_admin as mail_ui, parametres as parametres_ui,
                storage_admin as storage_ui)
-from . import glpi_admin as glpi_ui, import_data as import_ui, ldap_admin as ldap_ui
+from . import glpi_admin as glpi_ui, import_data as import_ui, ldap_admin as ldap_ui, webhooks_api as webhooks_ui
 from . import auth as comptes_ui, entites as entites_ui, integrations as jetons_ui
 from .parcours import parcours_depart_salarie
 
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.35.0"
+API_V1_VERSION = "1.36.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4223,6 +4223,17 @@ def ldap_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(g
     return connecteurs_regles.etat_ldap(ldap_ui.get_ldap_state(session))
 
 
+@router.get("/webhooks/etat", response_model=connecteurs_api.EtatWebhooksOut,
+            summary="Lire l'etat de l'envoi des evenements sortants (portee globale)",
+            description=("Informatique. Compteurs depuis le demarrage, nom d'hote seul, jamais l'URL, son chemin ni le secret ; "
+                         "secret seulement signale comme defini. Aucun envoi."),
+            responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("connecteurs_lecture"))
+def webhooks_etat_v1(auth: ApiAuth = Depends(api_auth)):
+    auth.need("connecteurs_lecture")
+    _lecture_connecteur(auth, "api_etat_webhooks_lu")
+    return webhooks_ui.etat_expediteur()
+
+
 # --- Actions d'exploitation sous confirmation prouvee (lot 1h, partie 2) ---
 # Jeton assistant seulement, delegue par un compte informatique de portee globale : ?dry_run=true decrit l'action sans
 # aucun effet et ouvre une confirmation ; Kikan agit au clic, apres avoir relu la situation sous verrou (409 sinon).
@@ -4575,6 +4586,19 @@ def tester_sso_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depen
                   session: Session = Depends(get_session)):
     auth.need("connecteurs_action")
     return _preparer_action(request, session, auth, connecteurs_regles_actions.SSO_TEST, {}, dry_run)
+
+
+@router.post("/webhooks/test", response_model=ActionConnecteurOut, response_model_exclude_unset=True,
+             summary="Envoyer un evenement de test aux webhooks, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. L'envoi n'a lieu qu'au clic : un evenement "
+                          "test.ping sans donnee reelle, un test par minute au plus pour toute l'instance, comme a l'ecran."),
+             responses=_erreurs({403: ACTION_EXPLOITATION, 409: "Envoi des evenements desactive ou configuration refusee",
+                                 429: "Trop de requetes pour ce jeton ; ou un test d'envoi vient d'etre fait (un par minute)"}),
+             openapi_extra=_droit("connecteurs_action"))
+def tester_webhooks_v1(request: Request, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                       session: Session = Depends(get_session)):
+    auth.need("connecteurs_action")
+    return _preparer_action(request, session, auth, connecteurs_regles_actions.WEBHOOKS_TEST, {}, dry_run)
 
 
 # --- Revues d'acces et RGPD : ecritures sous confirmation prouvee (lot 1f, partie 3) ---

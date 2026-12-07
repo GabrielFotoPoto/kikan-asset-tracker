@@ -20,6 +20,10 @@
 Les deux routes ne modifient jamais la configuration (variables d'environnement seulement) et ne renvoient
 jamais l'URL, son chemin, le secret ni une charge utile : le nom d'hôte seul est exposé, avec un booléen
 pour le secret. Hors rôle informatique, la route répond 404 : elle ne révèle pas son existence.
+
+L'API /v1 (routers/api_v1.py) réutilise les deux fonctions de ce module : lecture de l'état sous le droit
+connecteurs_lecture, envoi de test sous connecteurs_action et confirmation prouvée (0c), avec la même limite
+d'un test par minute pour toute l'instance.
 """
 import threading
 import time
@@ -37,6 +41,8 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 _INTERVALLE_TEST_SEC = 60.0
 _verrou_test = threading.Lock()
 _dernier_test = 0.0  # horloge monotone du dernier test accepté, pour toute l'instance
+ENVOI_DESACTIVE = "Envoi des événements désactivé"
+UN_TEST_PAR_MINUTE = "Un test par minute au plus"
 
 # Motifs de refus du module d'envoi, traduits en texte court (jamais l'URL ni le secret).
 MOTIFS_REFUS = {
@@ -57,8 +63,13 @@ def _instant_iso(horodatage_unix: int | None) -> str | None:
     return datetime.fromtimestamp(horodatage_unix, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-@router.get("/etat")
-def etat_webhooks(account: Account = Depends(require_roles_or_404("informatique"))):
+def creneau_test_restant() -> float:
+    """Secondes à attendre avant un prochain test (0 si le créneau est libre) : même limite pour l'écran et pour /v1."""
+    with _verrou_test:
+        return max(0.0, _INTERVALLE_TEST_SEC - (time.monotonic() - _dernier_test))
+
+
+def etat_expediteur() -> dict:
     """État de l'envoi en lecture seule : compteurs depuis le démarrage, nom d'hôte seul, jamais l'URL ni le secret."""
     expediteur = webhooks.obtenir_expediteur()
     cfg = expediteur.config
@@ -84,6 +95,12 @@ def etat_webhooks(account: Account = Depends(require_roles_or_404("informatique"
     }
 
 
+@router.get("/etat")
+def etat_webhooks(account: Account = Depends(require_roles_or_404("informatique"))):
+    """État de l'envoi en lecture seule, réservé au rôle informatique (404 hors rôle)."""
+    return etat_expediteur()
+
+
 @router.post("/test")
 def tester_webhooks(account: Account = Depends(require_roles_or_404("informatique"))):
     """Dépose un événement test.ping dans la file existante et rend le résultat de la PREMIÈRE tentative.
@@ -94,12 +111,7 @@ def tester_webhooks(account: Account = Depends(require_roles_or_404("informatiqu
     global _dernier_test
     expediteur = webhooks.obtenir_expediteur()
     if expediteur.etat()["etat"] in ("desactive", "configuration_refusee"):
-        raise HTTPException(409, "Envoi des événements désactivé")
-    with _verrou_test:
-        reste = _INTERVALLE_TEST_SEC - (time.monotonic() - _dernier_test)
-        if reste > 0:
-            raise HTTPException(429, "Un test par minute au plus", headers={"Retry-After": str(int(reste) + 1)})
-        _dernier_test = time.monotonic()
+        raise HTTPException(409, ENVOI_DESACTIVE)
 
     evenement = webhooks.EvenementWebhook(type=webhooks.TYPE_TEST, reference="test")
     recu = threading.Event()
@@ -113,8 +125,17 @@ def tester_webhooks(account: Account = Depends(require_roles_or_404("informatiqu
 
     expediteur.observer(evenement.id, rappel)
     try:
-        if not expediteur.enfiler(evenement):
-            raise HTTPException(503, "File d'envoi pleine : test non envoyé")
+        # Le créneau n'est consommé qu'APRÈS un enfilement réussi : une file pleine (503) ne bloque pas le test suivant
+        # pendant une minute. Le verrou couvre le contrôle et l'enfilement (non bloquant) : un seul test part à la fois.
+        with _verrou_test:
+            reste = _INTERVALLE_TEST_SEC - (time.monotonic() - _dernier_test)
+            if reste > 0:
+                # arrondi au superieur, jamais plus que l'intervalle (deux lectures d'horloge identiques : reste == 60)
+                raise HTTPException(429, UN_TEST_PAR_MINUTE,
+                                    headers={"Retry-After": str(min(int(_INTERVALLE_TEST_SEC), int(reste) + 1))})
+            if not expediteur.enfiler(evenement):
+                raise HTTPException(503, "File d'envoi pleine : test non envoyé")
+            _dernier_test = time.monotonic()
         if not recu.wait(expediteur.config.timeout_sec + 1):
             observe = {"code_http": None, "motif": "delai_attente", "duree_ms": None}
     finally:

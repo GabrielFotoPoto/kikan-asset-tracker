@@ -58,10 +58,11 @@ ROUTES = {
     "/v1/glpi/config": ("connecteurs_lecture", True),
     "/v1/glpi/historique": ("connecteurs_lecture", True),
     "/v1/ldap/etat": ("connecteurs_lecture", True),
+    "/v1/webhooks/etat": ("connecteurs_lecture", True),
     "/v1/import/specs": ("import_lecture", False),
 }
 TRACES = {"api_imports_lus", "api_etat_sso_lu", "api_config_glpi_lue", "api_historique_glpi_lu", "api_etat_ldap_lu",
-          "api_import_annulation_simulee"}
+          "api_etat_webhooks_lu", "api_import_annulation_simulee"}
 echecs = 0
 
 
@@ -215,6 +216,13 @@ def verifier_minimisation(ids, r):
     verifier("Microsoft 365 sans tenant, client ni adresses ; dernier test sans compte",
              not {"tenant", "client_id", "public_url", "redirect_uri", "autorite", "blocages"} & sso.keys()
              and sso["dernier_test"]["recent"] is True and not {"par", "upn"} & sso["dernier_test"].keys())
+    webhooks = reponses["/v1/webhooks/etat"]
+    verifier("webhooks : cles fermees, envoi desactive par defaut, ni URL ni secret",
+             set(webhooks) == {"actif", "etat", "motif_desactivation", "hote", "evenements", "envoyes",
+                              "echecs_definitifs", "abandonnes", "file", "file_max", "dernier_succes", "dernier_echec",
+                              "derniere_erreur", "tentatives_max", "delai_sec", "secret_defini", "depuis"}
+             and webhooks["etat"] == "desactive" and webhooks["hote"] is None and webhooks["secret_defini"] is False
+             and "http" not in json.dumps(webhooks))
     specs = reponses["/v1/import/specs"]
     verifier("description des imports avec colonnes et exemples", len(specs) >= 5 and all(s["colonnes"] for s in specs))
     plan = reponses["annulation"]
