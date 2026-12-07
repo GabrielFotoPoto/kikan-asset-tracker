@@ -126,8 +126,21 @@ export default function Acces() {
     } catch (ex) { setErr(errorText(ex)); }
   };
 
+  // Valeur choisie dans la liste et pas encore appliquee : changer la liste n'ouvre rien (RGAA 7.4).
+  const [periodesChoisies, setPeriodesChoisies] = useState({});
+  const oublierChoix = (appId) => setPeriodesChoisies(({ [appId]: _, ...reste }) => reste);
+
+  // Un seul parcours a la fois, des la premiere activation : une seconde confirmation remplacerait la premiere pendant le
+  // chargement de l'apercu. Les boutons restent actifs pour garder le focus.
+  const periodeEnCours = useRef(false);
+  const appliquerPeriode = async (a, valeur, declencheur) => {
+    if (periodeEnCours.current) return;
+    periodeEnCours.current = true;
+    try { await changerPeriode(a, valeur, declencheur); } finally { periodeEnCours.current = false; }
+  };
+
   // Periode de revue propre a une application (#238, etape 2) : apercu, confirmation avant / apres, reference SMSI, 409 si change.
-  const changerPeriode = async (a, valeur) => {
+  const changerPeriode = async (a, valeur, declencheur) => {
     setErr(null); setMsg(null);
     const choix = valeur === "globale" ? null : Number(valeur);
     let vue;
@@ -138,6 +151,7 @@ export default function Acces() {
     const alerte = avertissementApplication(vue, choix);
     const derniere = vue.derniere_revue ? `${vue.derniere_revue.titre}, clôturée le ${formaterDate(String(vue.derniere_revue.cloture_le).slice(0, 10))}` : "aucune";
     const saisie = { reference: "" };
+    declencheur.focus();  // la boite rend le focus a l'element actif a son ouverture
     const ok = await confirm({
       title: `Période de revue de ${a.nom} : ${libellePeriodeApplication(vue.periode_mois, vue.periode_globale)} -> ${libellePeriodeApplication(choix, vue.periode_globale)} ?`,
       message: (
@@ -167,12 +181,13 @@ export default function Acces() {
       confirmLabel: "Confirmer le changement",
       danger: alerte?.niveau === "err",
     });
-    if (!ok) return;
+    if (!ok) { oublierChoix(a.id); return; }
     try {
       const d = await api.put(`/parametres/revue-acces/applications/${a.id}`, { periode_mois: choix, periode_actuelle: vue.periode_mois, reference: saisie.reference.trim() || null });
       setMsg(`Période de revue de ${a.nom} enregistrée : ${libellePeriodeApplication(d.periode_mois, d.periode_globale)}. Prochaine échéance : ${echeanceTexte(d.apercu[cleChoix(d.periode_mois)].echeance)}.`);
     } catch (e) { setErr(errorText(e)); } // 409 : valeur changee entre-temps, la liste rechargee montre la valeur a jour
     await reloadApps();
+    oublierChoix(a.id);
   };
 
   const setField = (appId, field, value) =>
@@ -216,11 +231,16 @@ export default function Acces() {
     { cle: "actif", titre: "État", rendu: (a) => <BadgeStatut ton={a.actif ? "ok" : "neutre"}>{a.actif ? "Active" : "Inactive"}</BadgeStatut> },
     {
       cle: "periode", titre: "Période de revue", rendu: (a) => (
-        <select className="k-saisie" aria-label={`Période de revue de ${a.nom}`} value={cleChoix(a.revue_periode_mois)}
-                disabled={periodeGlobale === null} onChange={(e) => changerPeriode(a, e.target.value)}>
-          <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
-          {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
-        </select>
+        <div className="k-rangee">
+          <select className="k-saisie" aria-label={`Période de revue de ${a.nom}`}
+                  value={periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois)} disabled={periodeGlobale === null}
+                  onChange={(e) => { const valeur = e.target.value; setPeriodesChoisies((c) => ({ ...c, [a.id]: valeur })); }}>
+            <option value="globale">{periodeGlobale === null ? "Globale" : libellePeriodeApplication(null, periodeGlobale)}</option>
+            {PERIODES.map((p) => <option key={p} value={String(p)}>{libellePeriodeApplication(p, periodeGlobale)}</option>)}
+          </select>
+          <Bouton petit aria-label={`Appliquer la période de revue de ${a.nom}`} disabled={periodeGlobale === null}
+                  onClick={(e) => appliquerPeriode(a, periodesChoisies[a.id] ?? cleChoix(a.revue_periode_mois), e.currentTarget)}>Appliquer</Bouton>
+        </div>
       ),
     },
     {
@@ -257,7 +277,7 @@ export default function Acces() {
           <h2 id="titre-catalogue">Catalogue des applications</h2>
           {apps.length === 0 ? <p className="muted">Aucune application : ajoutez la première.</p> : (
             <>
-              <Tableau legende="Catalogue des applications" legendeMasquee colonnes={colonnesCatalogue} lignes={apps} empilable />
+              <Tableau legende="Applications du catalogue" legendeMasquee colonnes={colonnesCatalogue} lignes={apps} empilable />
               <p className="k-aide">
                 « Globale » suit la période de revue réglée dans Paramétrage, Revue des accès{periodeGlobale ? ` (actuellement ${libellePeriode(periodeGlobale)})` : ""}.
                 Une période propre, plus courte ou plus longue, remplace la période globale pour cette application ; chaque changement est confirmé et tracé dans le journal d'audit.

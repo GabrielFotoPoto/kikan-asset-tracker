@@ -19,7 +19,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { conserverAssetPourSalarie, listeMaterielProposee } from "./ticketsMateriel.js";
+import { conserverAssetPourSalarie, grouperParType, listeMaterielProposee } from "./ticketsMateriel.js";
 
 describe("ticketsMateriel", () => {
   const parc = [
@@ -54,5 +54,24 @@ describe("ticketsMateriel", () => {
     assert.equal(conserverAssetPourSalarie("2", salarieA), "2");
     assert.equal(conserverAssetPourSalarie("1", salarieA), "");
     assert.equal(conserverAssetPourSalarie("", salarieA), "");
+  });
+});
+
+describe("grouperParType (RGAA 11.8)", () => {
+  const liste = [
+    { id: 1, type: "Smartphone" }, { id: 2, type: "PC portable" }, { id: 3, type: "Smartphone" }, { id: 4, type: "" },
+    { id: 5, type: "Écran" },
+  ];
+
+  it("un groupe par type, tries en francais, ordre conserve dans le groupe, rien de perdu", () => {
+    const groupes = grouperParType(liste);
+    assert.deepEqual(groupes.map((g) => g.type), ["Écran", "PC portable", "Smartphone", "Autre matériel"]);
+    assert.deepEqual(groupes[2].actifs.map((a) => a.id), [1, 3]);
+    assert.equal(groupes.flatMap((g) => g.actifs).length, liste.length);
+  });
+
+  it("liste absente ou vide : aucun groupe", () => {
+    assert.deepEqual(grouperParType(undefined), []);
+    assert.deepEqual(grouperParType([]), []);
   });
 });

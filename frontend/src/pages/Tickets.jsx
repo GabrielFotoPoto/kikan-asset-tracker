@@ -31,7 +31,7 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, compter, libelleCanalTicket } from "../format.js";
 import { corpsRechercheTickets, identifiantMateriel, nomMateriel } from "../support.js";
-import { conserverAssetPourSalarie, listeMaterielProposee } from "../ticketsMateriel.js";
+import { conserverAssetPourSalarie, listeMaterielProposee, grouperParType } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = {
   nature_code: "", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
@@ -284,7 +284,11 @@ export default function Tickets() {
           </Champ>
           <Champ libelle={libelleMateriel} element="select" value={form.asset_id} onChange={set("asset_id")}>
             <option value="">Aucun matériel</option>
-            {materielPropose.map((a) => <option key={a.id} value={a.id}>{identifiantMateriel(a)} - {nomMateriel(a)}</option>)}
+            {grouperParType(materielPropose).map((g) => (
+              <optgroup key={g.type} label={g.type}>
+                {g.actifs.map((a) => <option key={a.id} value={a.id}>{identifiantMateriel(a)} - {nomMateriel(a)}</option>)}
+              </optgroup>
+            ))}
           </Champ>
           {form.user_id && (
             <label className="k-case k-pleine">

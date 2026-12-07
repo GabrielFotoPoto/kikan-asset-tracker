@@ -29,6 +29,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { CRITICITE_TICKET_LABELS, compter, formaterDateHeure } from "../format.js";
 import { identifiantMateriel, materielPreselectionne, nomMateriel } from "../support.js";
+import { grouperParType } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = { nature_code: "", criticite: "moyenne", asset_id: "", titre: "", description: "", signaler_securite: false };
 
@@ -162,7 +163,11 @@ export default function MesTickets() {
           <Champ libelle="Matériel concerné" aide="Parmi le matériel qui vous est affecté." element="select" className="k-pleine"
                  value={form.asset_id} onChange={set("asset_id")}>
             <option value="">Aucun matériel en particulier</option>
-            {(materiel || []).map((a) => <option key={a.id} value={a.id}>{a.type} - {nomMateriel(a)} ({identifiantMateriel(a)})</option>)}
+            {grouperParType(materiel).map((g) => (
+              <optgroup key={g.type} label={g.type}>
+                {g.actifs.map((a) => <option key={a.id} value={a.id}>{a.type} - {nomMateriel(a)} ({identifiantMateriel(a)})</option>)}
+              </optgroup>
+            ))}
           </Champ>
           <Champ libelle="Objet" className="k-pleine" value={form.titre} onChange={set("titre")} maxLength={200} required />
           <Champ libelle="Description" element="textarea" rows={3} className="k-pleine" value={form.description} onChange={set("description")} maxLength={5000} />

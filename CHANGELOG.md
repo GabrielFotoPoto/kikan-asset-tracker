@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Accessibilité
+- **Focus, saisie annulable, période de revue et regroupements (lot P5-g2, #166)** : le focus revient au bouton après une confirmation en lot (matériel, salariés) ; une suggestion de saisie assistée se choisit au relâchement de la souris ; **changement de geste sur la revue d'accès** : choisir une période puis cliquer **Appliquer** (la liste seule n'ouvre plus de fenêtre) ; le matériel d'un nouveau ticket est groupé par type ; des tableaux sont renommés pour les lecteurs d'écran, distincts du titre de leur section.
+
 ### Sécurité
 - **Webhooks : `KIKAN_WEBHOOK_ALLOW_HTTP` verrouillé et signalé (T2)** : seule la valeur exacte `1` autorise une destination `http://` (toute autre valeur la refuse, couvert par des tests) et l'API écrit un avertissement à chaque démarrage tant que `http` est autorisé, sans URL ni secret. `.env.example` et `docs/WEBHOOKS.md` ne promettent plus un refus en production que le code ne fait pas.
 

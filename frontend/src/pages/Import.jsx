@@ -250,7 +250,7 @@ function ImportsRecents({ refresh }) {
       <h2 id="titre-imports-realises">Imports réalisés</h2>
       <p className="k-aide">Un import peut être annulé tant que rien de ce qu'il a créé n'est utilisé ailleurs (salarié avec du matériel, actif remis, entité utilisée...). L'annulation est tout ou rien.</p>
       <Feedback err={err} msg={msg} />
-      <Tableau legende="Imports réalisés" legendeMasquee colonnes={colonnes} lignes={lots} empilable />
+      <Tableau legende="Liste des imports réalisés" legendeMasquee colonnes={colonnes} lignes={lots} empilable />
     </section>
   );
 }
