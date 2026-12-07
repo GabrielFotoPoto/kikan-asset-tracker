@@ -34,7 +34,7 @@ Conception :
   verificateur de reprendre la verification sur la premiere ligne restante sans faux positif tout en
   detectant toute suppression non autorisee en tete de journal.
 - Export SIEM : les entrees validees ne sont deposees dans `siem.enfiler` qu'au `after_commit` de la
-  session SQLAlchemy (jamais pour une transaction annulee).
+  session SQLAlchemy (jamais pour une transaction ou un point de sauvegarde annule).
 
 Commande autonome (administration / supervision) :
   docker exec kikan-api python -m app.audit_chaine
@@ -201,10 +201,11 @@ def _tete_chaine(session: Session) -> tuple[int, str]:
 
 
 def _enregistrer_pour_siem(session: Session, row: AuditLog) -> None:
-    if not hasattr(session, "info"):
+    if not hasattr(session, "get_nested_transaction"):
         return
+    # Chaque entree porte le point de sauvegarde ou elle a ete ecrite (None : transaction racine).
     session.info.setdefault("_siem_en_attente", []).append(
-        siem.EntreeSiem(
+        (session.get_nested_transaction(), siem.EntreeSiem(
             id=row.id,
             ts=row.ts,
             actor=row.actor,
@@ -215,7 +216,7 @@ def _enregistrer_pour_siem(session: Session, row: AuditLog) -> None:
             confirme_par=row.confirme_par,
             chaine_seq=row.chaine_seq,
             chaine_empreinte=row.chaine_empreinte,
-        )
+        ))
     )
 
 
@@ -223,21 +224,31 @@ def _enregistrer_pour_siem(session: Session, row: AuditLog) -> None:
 def _apres_commit_siem(session) -> None:
     if session.in_nested_transaction():
         return
-    en_attente = session.info.pop("_siem_en_attente", None)
-    if en_attente:
-        for entree in en_attente:
-            siem.enfiler(entree)
+    for _point, entree in session.info.pop("_siem_en_attente", []):
+        siem.enfiler(entree)
 
 
-@event.listens_for(SASession, "after_rollback")
-def _apres_rollback_siem(session) -> None:
-    session.info.pop("_siem_en_attente", None)
+def _dans_le_point(point, annule) -> bool:
+    while point is not None and point is not annule:
+        point = point.parent
+    return point is not None
 
 
 @event.listens_for(SASession, "after_soft_rollback")
-def _apres_soft_rollback_siem(session, _previous_transaction) -> None:
-    # Une annulation de point de sauvegarde (savepoint) ne doit pas emettre au SIEM une entree annulee.
-    session.info.pop("_siem_en_attente", None)
+def _apres_soft_rollback_siem(session, annulee) -> None:
+    # Un point de sauvegarde annule ne retire que ses entrees (sous-points compris). Les autres annulations
+    # (racine, flush en erreur) sont traitees a la fin de leur point ou de la transaction racine.
+    if annulee.nested and "_siem_en_attente" in session.info:
+        session.info["_siem_en_attente"] = [
+            (point, entree) for point, entree in session.info["_siem_en_attente"] if not _dans_le_point(point, annulee)
+        ]
+
+
+@event.listens_for(SASession, "after_transaction_end")
+def _fin_transaction_siem(session, transaction) -> None:
+    # Fin de la transaction racine (commit deja depose, rollback ou close) : rien ne passe a la suivante.
+    if transaction.parent is None:
+        session.info.pop("_siem_en_attente", None)
 
 
 def ecrire_entree(
