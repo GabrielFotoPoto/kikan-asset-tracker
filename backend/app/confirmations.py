@@ -113,20 +113,35 @@ AUDITS_DIFFERES = "audits_confirmation"
 
 def _differer(session: Session, *args, **kw) -> None:
     """Ligne d'audit ecrite seulement apres le commit de ce qu'elle decrit (jamais pour un changement annule)."""
-    session.info.setdefault(AUDITS_DIFFERES, []).append((args, kw))
+    if not session.in_transaction():
+        session.begin()  # sans transaction, un rollback ne declencherait aucun ecouteur et l'audit survivrait
+    # Chaque audit porte le point de sauvegarde ou il a ete differe (None : transaction racine).
+    session.info.setdefault(AUDITS_DIFFERES, []).append((session.get_nested_transaction(), args, kw))
 
 
 @event.listens_for(SessionOrm, "after_commit")
 def _ecrire_audits_differes(session) -> None:
-    if session.in_nested_transaction():
+    point = session.get_nested_transaction()
+    if point is not None:
+        # Point de sauvegarde libere : ses audits remontent au point englobant (None : transaction racine).
+        englobant = point.parent
+        while englobant is not None and not englobant.nested:
+            englobant = englobant.parent
+        session.info[AUDITS_DIFFERES] = [
+            (englobant if p is point else p, args, kw) for p, args, kw in session.info.get(AUDITS_DIFFERES, [])
+        ]
         return
-    for args, kw in session.info.pop(AUDITS_DIFFERES, []):
-        audit(*args, **kw)
+    # Seuls les audits remontes jusqu'a la racine sont ecrits : un point annule, ferme ou en erreur n'est jamais libere.
+    for p, args, kw in session.info.pop(AUDITS_DIFFERES, []):
+        if p is None:
+            audit(*args, **kw)
 
 
-@event.listens_for(SessionOrm, "after_rollback")
-def _oublier_audits_differes(session) -> None:
-    session.info.pop(AUDITS_DIFFERES, None)
+@event.listens_for(SessionOrm, "after_transaction_end")
+def _oublier_audits_differes(session, transaction) -> None:
+    # Fin de la transaction racine (commit deja ecrit, rollback ou close) : rien ne passe a la suivante.
+    if transaction.parent is None:
+        session.info.pop(AUDITS_DIFFERES, None)
 
 
 def _empreinte_secret(secret: str) -> str:
@@ -1018,39 +1033,33 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
 
     portee = regles.intersection_portee(token_scope(session, token), compute_scope(session, account))
     session.info["refs_stockees_confirmation"] = []
-    nb_audits = len(session.info.get(AUDITS_DIFFERES, ()))
     point = session.begin_nested()
     from .exploitation_actions import ActionEchouee
-
-    def _annuler_point() -> None:
-        point.rollback()
-        if AUDITS_DIFFERES in session.info:
-            del session.info[AUDITS_DIFFERES][nb_audits:]
 
     try:
         resultat = _ecrire(session, conf, token, account, portee)
         session.flush()
     except ActionEchouee:   # action tentee au clic et echouee : rien n'est ecrit, motif neutre (jamais le texte d'erreur)
-        _annuler_point()
+        point.rollback()
         _refuser(session, conf, regles.Verdict(502, "annulee", regles.exploitation.ACTION_ECHOUEE))
     except arrivees.RefusDeRole:   # permis a la simulation : le role de la personne a change depuis
-        _annuler_point()
+        point.rollback()
         _nettoyer_refs_stockees(session)
         _refuser(session, conf, regles.Verdict(403, "annulee", "droit_retire"))
     except arrivees.Refus as exc:   # perimetre retire, valeur prise entre-temps... : rien n'est ecrit
-        _annuler_point()
+        point.rollback()
         _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
     except Exception:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
-        _annuler_point()
+        point.rollback()
         _nettoyer_refs_stockees(session)
         return {"resultat": resultats.REFUSE, "id": None}
     verdict = regles.verdict_execution(conf.resultat or "", resultat["resultat"], resultat.get("message"),
                                        id_attendu=conf.objet_id, id_reel=resultat.get("id"),
                                        etat_attendu=(conf.contenu or {}).get(ETAT_ATTENDU), etat_reel=resultat.get("etat"))
     if verdict.code != 200:
-        _annuler_point()
+        point.rollback()
         _nettoyer_refs_stockees(session)
         _refuser(session, conf, verdict)
     point.commit()

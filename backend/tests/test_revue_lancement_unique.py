@@ -62,6 +62,12 @@ class _FausseSession:
     def commit(self):
         self.journal.append("commit")
 
+    def in_transaction(self):
+        return True
+
+    def get_nested_transaction(self):
+        return None
+
 
 class _SessionEcran:
     def __init__(self, journal):
