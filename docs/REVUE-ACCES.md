@@ -81,7 +81,7 @@ Choisir une valeur dans la liste ne fait rien à lui seul : le bouton **Applique
 
 ![Catalogue des applications : colonne Période de revue](captures/acces-catalogue-periode-revue.png)
 
-![Fenêtre de confirmation : allongement de la période d'une application](captures/acces-periode-revue-confirmation.png)
+![Fenêtre de confirmation : la période d'une application passe de 12 à 3 mois](captures/acces-periode-revue-confirmation.png)
 
 - **Revue couvrant une application** : une revue clôturée de **toutes les entités** qui inclut cette application (aucune application cochée, ou elle
   parmi les cochées). Une revue limitée à une entité ne la couvre pas : elle ne dit rien des accès des autres entités.

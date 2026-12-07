@@ -536,8 +536,52 @@ test("periode de revue : changer la liste n'ouvre rien, Appliquer ouvre la confi
   await expect(appliquer).toBeFocused();
   await expect(liste).toHaveValue(initiale);
 
+  // confirmation : la periode choisie est bien enregistree (relue apres rechargement)
+  await liste.selectOption("3");
+  await appliquer.click();
+  await boite.getByRole("button", { name: "Confirmer le changement" }).click();
+  await expect(page.getByText(`Période de revue de ${nom} enregistrée`)).toBeVisible();
+  await page.reload();
+  await expect(liste).toHaveValue("3");
+
   // regions de meme nom (O4) : la section et le tableau du catalogue ne portent plus le meme nom
   await expect(page.getByRole("region", { name: "Catalogue des applications", exact: true })).toHaveCount(1);
+});
+
+test("periode de revue : une double activation pendant l'apercu n'ouvre qu'une confirmation, la premiere", async ({ page }) => {
+  const [premiere, seconde] = [`Appli G2 A ${PASSAGE}`, `Appli G2 B ${PASSAGE}`];
+  await apiPost(page.request, "/applications", { nom: premiere });
+  await apiPost(page.request, "/applications", { nom: seconde });
+
+  let liberer;
+  const barriere = new Promise((resolve) => { liberer = resolve; });
+  let apercus = 0;
+  await page.route("**/api/parametres/revue-acces/applications/*", async (route) => {
+    apercus += 1;
+    await barriere;
+    await route.continue();
+  });
+  await page.goto("/acces");
+  for (const nom of [premiere, seconde]) await page.getByLabel(`Période de revue de ${nom}`, { exact: true }).selectOption("3");
+  const bouton = (nom) => page.getByRole("button", { name: `Appliquer la période de revue de ${nom}` });
+  await bouton(premiere).click();
+  await bouton(premiere).click();
+  await bouton(seconde).click();
+  liberer();
+
+  const boite = page.getByRole("dialog").or(page.getByRole("alertdialog"));
+  await expect(boite).toHaveAccessibleName(new RegExp(`^Période de revue de ${premiere}`));
+  await page.waitForLoadState("networkidle");
+  expect(apercus, "un seul apercu demande").toBe(1);
+  await expect(boite).toHaveAccessibleName(new RegExp(`^Période de revue de ${premiere}`));
+  await page.keyboard.press("Escape");
+  await expect(boite).toHaveCount(0);
+  await expect(bouton(premiere)).toBeFocused();
+
+  // le verrou est libere : l'autre application reste utilisable
+  await bouton(seconde).click();
+  await expect(boite).toHaveAccessibleName(new RegExp(`^Période de revue de ${seconde}`));
+  await page.keyboard.press("Escape");
 });
 
 test("nouveau ticket : le materiel concerne est regroupe par type", async ({ page }) => {
