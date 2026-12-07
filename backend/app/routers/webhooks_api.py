@@ -69,6 +69,11 @@ def creneau_test_restant() -> float:
         return max(0.0, _INTERVALLE_TEST_SEC - (time.monotonic() - _dernier_test))
 
 
+def entete_retry_after(reste: float) -> dict[str, str]:
+    """En-tête Retry-After du 429 : secondes arrondies au supérieur, jamais plus que l'intervalle d'une minute."""
+    return {"Retry-After": str(min(int(_INTERVALLE_TEST_SEC), int(reste) + 1))}
+
+
 def etat_expediteur() -> dict:
     """État de l'envoi en lecture seule : compteurs depuis le démarrage, nom d'hôte seul, jamais l'URL ni le secret."""
     expediteur = webhooks.obtenir_expediteur()
@@ -105,9 +110,19 @@ def etat_webhooks(account: Account = Depends(require_roles_or_404("informatique"
 def tester_webhooks(account: Account = Depends(require_roles_or_404("informatique"))):
     """Dépose un événement test.ping dans la file existante et rend le résultat de la PREMIÈRE tentative.
 
-    Les nouvelles tentatives éventuelles continuent en arrière-plan comme pour tout événement. Aucune session de
-    base n'est ouverte pendant l'attente : la route n'attend que le fil d'envoi, puis écrit son entrée d'audit.
+    Les nouvelles tentatives éventuelles continuent en arrière-plan comme pour tout événement. La route n'attend que
+    le fil d'envoi ; par la voie de confirmation /v1, le clic tient son verrou et sa transaction pendant l'attente.
     """
+    return _tester(account.username, None)
+
+
+def tester_webhooks_confirme(account: Account, *, acteur: str) -> dict:
+    """Même envoi après un clic sur une confirmation /v1 : l'entrée d'audit trace le jeton et le compte qui valide."""
+    return _tester(acteur, account.username)
+
+
+def _tester(acteur: str, confirme_par: str | None) -> dict:
+    """Envoi de test et entrée d'audit : acteur = compte à l'écran, jeton d'API après un clic (confirme_par = la personne)."""
     global _dernier_test
     expediteur = webhooks.obtenir_expediteur()
     if expediteur.etat()["etat"] in ("desactive", "configuration_refusee"):
@@ -131,8 +146,7 @@ def tester_webhooks(account: Account = Depends(require_roles_or_404("informatiqu
             reste = _INTERVALLE_TEST_SEC - (time.monotonic() - _dernier_test)
             if reste > 0:
                 # arrondi au superieur, jamais plus que l'intervalle (deux lectures d'horloge identiques : reste == 60)
-                raise HTTPException(429, UN_TEST_PAR_MINUTE,
-                                    headers={"Retry-After": str(min(int(_INTERVALLE_TEST_SEC), int(reste) + 1))})
+                raise HTTPException(429, UN_TEST_PAR_MINUTE, headers=entete_retry_after(reste))
             if not expediteur.enfiler(evenement):
                 raise HTTPException(503, "File d'envoi pleine : test non envoyé")
             _dernier_test = time.monotonic()
@@ -146,7 +160,8 @@ def tester_webhooks(account: Account = Depends(require_roles_or_404("informatiqu
     motif = None if ok else (observe.get("motif") or "inconnu")
     duree_ms = observe.get("duree_ms")
     resultat = "ok" if ok else "echec"
-    audit(account.username, "webhook_test", detail=f"resultat={resultat}" + (f" motif={motif}" if motif else ""))
+    audit(acteur, "webhook_test", confirme_par=confirme_par,
+          detail=f"resultat={resultat}" + (f" motif={motif}" if motif else ""))
     return {
         "resultat": resultat,
         "code_http": code,

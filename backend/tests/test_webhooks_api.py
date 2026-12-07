@@ -151,7 +151,8 @@ def audits(monkeypatch):
     entrees = []
 
     def _faux(actor, action, *, target=None, status=None, ip=None, detail=None, confirme_par=None):
-        entrees.append({"actor": actor, "action": action, "target": target, "detail": detail})
+        entrees.append({"actor": actor, "action": action, "target": target, "detail": detail,
+                       "confirme_par": confirme_par})
 
     monkeypatch.setattr(webhooks, "audit", _faux)
     monkeypatch.setattr(webhooks_api, "audit", _faux)
@@ -272,7 +273,7 @@ def test_test_succes(creer_recepteur, audits):
     assert requete["entetes"]["x-kikan-signature"] == webhooks.signer(SECRET_ESSAI, horodatage, requete["corps"])
     entrees = [e for e in audits if e["action"] == "webhook_test"]
     assert len(entrees) == 1 and entrees[0]["actor"] == "info.essai"
-    assert entrees[0]["detail"] == "resultat=ok"
+    assert entrees[0]["detail"] == "resultat=ok" and entrees[0]["confirme_par"] is None
     assert SECRET_ESSAI not in json.dumps(entrees) and CHEMIN_ESSAI not in json.dumps(entrees)
 
 
@@ -384,6 +385,7 @@ def test_v1_simulation_refusee_dans_la_minute(creer_recepteur):
     with pytest.raises(Refus) as exc:
         connecteurs_actions._situation_essai(None, connecteurs_actions_regles.WEBHOOKS_TEST)
     assert exc.value.code == 429
+    assert 0 < int(exc.value.headers["Retry-After"]) <= 60   # meme en-tete que l'envoi a l'ecran, borne a l'intervalle
     assert len(recepteur.requetes) == 1
 
 
@@ -391,13 +393,14 @@ def test_v1_essai_au_clic(creer_recepteur, audits):
     """Au clic : un evenement test.ping part ; un echec du destinataire est un echec d'action neutre (502 au clic)."""
     recepteur = creer_recepteur()
     webhooks.recharger(_config(port=recepteur.port))
-    connecteurs_actions._essayer(None, connecteurs_actions_regles.WEBHOOKS_TEST, _Compte())
+    connecteurs_actions._essayer(None, connecteurs_actions_regles.WEBHOOKS_TEST, _Compte(), "api:jeton-essai")
     assert len(recepteur.requetes) == 1
     entrees = [e for e in audits if e["action"] == "webhook_test"]
     assert len(entrees) == 1 and entrees[0]["detail"] == "resultat=ok"
+    assert entrees[0]["actor"] == "api:jeton-essai" and entrees[0]["confirme_par"] == "info.essai"
     recepteur.statut = 500
     webhooks_api._dernier_test = 0.0   # le creneau d'une minute est verifie a part
     with pytest.raises(ActionEchouee):
-        connecteurs_actions._essayer(None, connecteurs_actions_regles.WEBHOOKS_TEST, _Compte())
+        connecteurs_actions._essayer(None, connecteurs_actions_regles.WEBHOOKS_TEST, _Compte(), "api:jeton-essai")
     assert len(recepteur.requetes) == 2
     assert [e["detail"] for e in audits if e["action"] == "webhook_test"][-1] == "resultat=echec motif=http_500"

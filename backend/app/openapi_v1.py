@@ -180,7 +180,8 @@ REGLES_LLM = (
     "validation humaine (jeton outil 403). L'e-mail de test part a l'adresse du compte qui valide, jamais a une adresse "
     "fournie. Serveur, compte, adresses et mot de passe ne se reglent jamais par l'API ; migration du stockage a l'ecran.",
     "Import et connecteurs (lot 1g) : import d'un fichier (base64, 2 Mo) et son annulation, reglages, test, import et "
-    "export GLPI, tests LDAP et Microsoft 365 ; droits import_action et connecteurs_action, informatique, portee globale, "
+    "export GLPI, tests LDAP, Microsoft 365 et webhooks (envoi d'un evenement de test, un par minute) ; droits "
+    "import_action et connecteurs_action, informatique, portee globale, "
     "jeton assistant avec ?dry_run=true puis validation humaine. Apercus GLPI : POST en lecture, sans confirmation. "
     "Jamais par l'API : secrets, adresse GLPI, reglages de l'annuaire LDAP et de Microsoft 365, activation du SSO.",
     "Revues et RGPD en ecriture (lot 1f) : lancer une revue (titre fixe), regler sa periode, ALLONGER des durees de "

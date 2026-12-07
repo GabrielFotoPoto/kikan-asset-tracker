@@ -4225,13 +4225,13 @@ def ldap_etat_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(g
 
 @router.get("/webhooks/etat", response_model=connecteurs_api.EtatWebhooksOut,
             summary="Lire l'etat de l'envoi des evenements sortants (portee globale)",
-            description=("Informatique. Compteurs depuis le demarrage, nom d'hote seul, jamais l'URL, son chemin ni le secret ; "
-                         "secret seulement signale comme defini. Aucun envoi."),
+            description=("Informatique. Compteurs depuis le demarrage, jamais l'hote, l'URL, son chemin ni le secret ; "
+                         "destination et secret seulement signales comme definis. Aucun envoi."),
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("connecteurs_lecture"))
 def webhooks_etat_v1(auth: ApiAuth = Depends(api_auth)):
     auth.need("connecteurs_lecture")
     _lecture_connecteur(auth, "api_etat_webhooks_lu")
-    return webhooks_ui.etat_expediteur()
+    return connecteurs_regles.etat_webhooks(webhooks_ui.etat_expediteur())
 
 
 # --- Actions d'exploitation sous confirmation prouvee (lot 1h, partie 2) ---
@@ -4295,7 +4295,7 @@ def _preparer_action(request: Request, session: Session, auth: ApiAuth, genre: s
             prep = exploitation_actions.preparer(session, genre, item, auth.scope, profil=profil, account=auth.account)
     except arrivees.Refus as exc:
         session.rollback()
-        raise HTTPException(exc.code, exc.message) from exc
+        raise HTTPException(exc.code, exc.message, headers=exc.headers) from exc
     session.rollback()   # la simulation n'ecrit rien
     audit(auth.actor, f"api_{genre}_simulation", target=regles.cible_de(genre, prep["contenu"]), ip=client_ip(request),
           detail=_pour(auth).removeprefix(", ") or None)

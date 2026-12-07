@@ -131,11 +131,11 @@ class EtatLdapOut(BaseModel):
 
 
 class EtatWebhooksOut(BaseModel):
-    """Etat de l'envoi des evenements sortants : compteurs, nom d'hote seul, jamais l'URL, son chemin ni le secret."""
+    """Etat de l'envoi des evenements sortants : compteurs, jamais l'hote, l'URL, son chemin ni le secret."""
     actif: bool
     etat: str
     motif_desactivation: str | None
-    hote: str | None
+    hote_defini: bool
     evenements: list[str]
     envoyes: int
     echecs_definitifs: int

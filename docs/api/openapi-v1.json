@@ -5162,7 +5162,7 @@
         "type": "object"
       },
       "EtatWebhooksOut": {
-        "description": "Etat de l'envoi des evenements sortants : compteurs, nom d'hote seul, jamais l'URL, son chemin ni le secret.",
+        "description": "Etat de l'envoi des evenements sortants : compteurs, jamais l'hote, l'URL, son chemin ni le secret.",
         "properties": {
           "abandonnes": {
             "title": "Abandonnes",
@@ -5240,16 +5240,9 @@
             "title": "File Max",
             "type": "integer"
           },
-          "hote": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hote"
+          "hote_defini": {
+            "title": "Hote Defini",
+            "type": "boolean"
           },
           "motif_desactivation": {
             "anyOf": [
@@ -5275,7 +5268,7 @@
           "actif",
           "etat",
           "motif_desactivation",
-          "hote",
+          "hote_defini",
           "evenements",
           "envoyes",
           "echecs_definitifs",
@@ -37010,7 +37003,7 @@
     },
     "/v1/webhooks/etat": {
       "get": {
-        "description": "Informatique. Compteurs depuis le demarrage, nom d'hote seul, jamais l'URL, son chemin ni le secret ; secret seulement signale comme defini. Aucun envoi.",
+        "description": "Informatique. Compteurs depuis le demarrage, jamais l'hote, l'URL, son chemin ni le secret ; destination et secret seulement signales comme definis. Aucun envoi.",
         "operationId": "webhooks_etat_v1_v1_webhooks_etat_get",
         "parameters": [
           {

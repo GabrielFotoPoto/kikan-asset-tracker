@@ -217,12 +217,12 @@ def verifier_minimisation(ids, r):
              not {"tenant", "client_id", "public_url", "redirect_uri", "autorite", "blocages"} & sso.keys()
              and sso["dernier_test"]["recent"] is True and not {"par", "upn"} & sso["dernier_test"].keys())
     webhooks = reponses["/v1/webhooks/etat"]
-    verifier("webhooks : cles fermees, envoi desactive par defaut, ni URL ni secret",
-             set(webhooks) == {"actif", "etat", "motif_desactivation", "hote", "evenements", "envoyes",
+    verifier("webhooks : cles fermees, envoi desactive par defaut, ni hote, ni URL ni secret",
+             set(webhooks) == {"actif", "etat", "motif_desactivation", "hote_defini", "evenements", "envoyes",
                               "echecs_definitifs", "abandonnes", "file", "file_max", "dernier_succes", "dernier_echec",
                               "derniere_erreur", "tentatives_max", "delai_sec", "secret_defini", "depuis"}
-             and webhooks["etat"] == "desactive" and webhooks["hote"] is None and webhooks["secret_defini"] is False
-             and "http" not in json.dumps(webhooks))
+             and webhooks["etat"] == "desactive" and webhooks["hote_defini"] is False
+             and webhooks["secret_defini"] is False and "http" not in json.dumps(webhooks))
     specs = reponses["/v1/import/specs"]
     verifier("description des imports avec colonnes et exemples", len(specs) >= 5 and all(s["colonnes"] for s in specs))
     plan = reponses["annulation"]

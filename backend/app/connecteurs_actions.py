@@ -269,8 +269,9 @@ def _situation_essai(session, genre) -> dict:
         etat = webhooks_api.etat_expediteur()   # jamais l'URL, son chemin ni le secret
         if etat["etat"] in ("desactive", "configuration_refusee"):
             raise arrivees.Refus(409, webhooks_api.ENVOI_DESACTIVE)
-        if webhooks_api.creneau_test_restant() > 0:   # meme limite que l'ecran : un test par minute
-            raise arrivees.Refus(429, webhooks_api.UN_TEST_PAR_MINUTE)
+        reste = webhooks_api.creneau_test_restant()   # meme limite que l'ecran : un test par minute
+        if reste > 0:
+            raise arrivees.Refus(429, webhooks_api.UN_TEST_PAR_MINUTE, headers=webhooks_api.entete_retry_after(reste))
         return {c: etat[c] for c in ("actif", "etat", "hote", "evenements")}
     if not sso.configured():
         raise arrivees.Refus(409, "Configuration Microsoft 365 incomplète : à compléter dans l'environnement")
@@ -281,7 +282,7 @@ CONNECTEUR = {regles.GLPI_TEST: "GLPI", regles.LDAP_TEST: "Annuaire LDAP", regle
               regles.WEBHOOKS_TEST: "Webhooks"}
 
 
-def _essayer(session, genre, account) -> None:
+def _essayer(session, genre, account, acteur) -> None:
     """La connexion elle-meme, par la fonction de l'ecran ; tout refus devient un echec neutre."""
     try:
         if genre == regles.GLPI_TEST:
@@ -289,7 +290,7 @@ def _essayer(session, genre, account) -> None:
         elif genre == regles.LDAP_TEST:
             ldap_auth.test_connection()
         elif genre == regles.WEBHOOKS_TEST:
-            if webhooks_api.tester_webhooks(account)["resultat"] != "ok":
+            if webhooks_api.tester_webhooks_confirme(account, acteur=acteur)["resultat"] != "ok":
                 raise ActionEchouee()
         else:
             sso_ui.admin_test_config()
@@ -336,7 +337,7 @@ def executer(session: Session, genre: str, contenu: dict, scope, *, profil: str,
     etat = empreinte_etat(_situation_essai(session, genre))
     if etat != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
-    _essayer(session, genre, account)
+    _essayer(session, genre, account, acteur)
     return {"resultat": MODIFIE, "id": 0, "etat": etat, "traces": [(f"api_{genre}_reussi", f"connecteurs/{genre}", None)]}
 
 

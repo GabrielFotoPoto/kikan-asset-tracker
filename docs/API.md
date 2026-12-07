@@ -768,12 +768,12 @@ vérifie pas l'adresse du serveur (l'écran la résout dans le DNS).
 | `GET /v1/glpi/config` | `connecteurs_lecture` | Réglages GLPI sans l'adresse du serveur ; jetons seulement signalés comme définis ; `configure` = réglages complets |
 | `GET /v1/glpi/historique` | `connecteurs_lecture` | 50 dernières synchronisations : sens, dates, comptes par résultat, erreur oui ou non |
 | `GET /v1/ldap/etat` | `connecteurs_lecture` | Annuaire : configuré, variables manquantes, port, TLS, mot de passe présent, autorité de certification définie, délai, réglages (groupe seulement signalé) |
-| `GET /v1/webhooks/etat` | `connecteurs_lecture` | Événements sortants : état, compteurs depuis le démarrage, nom d'hôte seul, jamais l'URL, son chemin ni le secret (contrat 1.36.0) |
+| `GET /v1/webhooks/etat` | `connecteurs_lecture` | Événements sortants : état, compteurs depuis le démarrage, destination et secret seulement signalés comme définis, jamais l'hôte, l'URL, son chemin ni le secret (contrat 1.36.0) |
 
 - **Retiré par rapport à l'écran** : identifiants de tenant et de client (même tronqués), adresses publique, de redirection et
   d'autorité, compte et adresse e-mail du dernier test, blocages propres au compte connecté (SSO) ; adresse du serveur et
   vérification de l'adresse (GLPI) ; compte qui a lancé et texte de l'erreur (historique GLPI) ; serveurs, base, DN de service,
-  chemin du certificat et DN du groupe (LDAP) ; comptes importateur et annulateur (imports). Aucun secret n'est lu en clair.
+  chemin du certificat et DN du groupe (LDAP) ; hôte de destination des événements sortants (webhooks) ; comptes importateur et annulateur (imports). Aucun secret n'est lu en clair.
 - **Traces** : `api_imports_lus`, `api_import_annulation_simulee` (cible `lot/{id}`), `api_etat_sso_lu`, `api_config_glpi_lue`,
   `api_historique_glpi_lu`, `api_etat_ldap_lu`, `api_etat_webhooks_lu`, sans détail (pour un assistant : compte délégant et
   délégation). La
@@ -1160,7 +1160,7 @@ sur le modèle de l'annuaire LDAP et de l'e-mail de test : `GET /v1/webhooks/eta
 globale, lecture tracée) et `POST /v1/webhooks/test` (droit `connecteurs_action`, jeton assistant sous confirmation
 prouvée, jeton outil refusé `403`). La simulation n'envoie rien ; au clic, l'envoi passe par la fonction de l'écran et un
 échec du destinataire est un échec d'action neutre (`502 action_echouee`). Même limite que l'écran : un test par minute
-pour toute l'instance (`429` à la simulation si un test vient d'être fait).
+pour toute l'instance (`429` à la simulation si un test vient d'être fait, avec l'en-tête `Retry-After`).
 
 Le réglage (URL, secret, liste blanche d'hôtes) reste dans l'environnement : aucune route `/v1` ne le modifie. Les deux
 routes sont déclarées en `v1` dans [`docs/api/couverture-v1.yml`](api/couverture-v1.yml) ; la catégorie `technique` reste
