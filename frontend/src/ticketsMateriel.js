@@ -36,3 +36,17 @@ export function conserverAssetPourSalarie(assetId, assetsSalarie) {
   const affectes = Array.isArray(assetsSalarie) ? assetsSalarie : [];
   return affectes.some((a) => a.id === idNum) ? String(assetId) : "";
 }
+
+// Regroupement d'une liste de choix de materiel par type d'actif (RGAA 11.8) : memes options, seulement rangees.
+const SANS_TYPE = "Autre matériel";
+export function grouperParType(actifs) {
+  const groupes = new Map();
+  for (const a of Array.isArray(actifs) ? actifs : []) {
+    const type = a.type || SANS_TYPE;
+    if (!groupes.has(type)) groupes.set(type, []);
+    groupes.get(type).push(a);
+  }
+  return [...groupes]
+    .sort(([x], [y]) => (x === SANS_TYPE) - (y === SANS_TYPE) || x.localeCompare(y, "fr"))
+    .map(([type, liste]) => ({ type, actifs: liste }));
+}

@@ -197,7 +197,7 @@ export default function Policies() {
 
       <section className="card" aria-labelledby="titre-application">
         <h2 id="titre-application">Charte appliquée à chaque entité</h2>
-        <Tableau legende="Charte appliquée à chaque entité" legendeMasquee colonnes={colonnesApplication} lignes={lignesApplication} empilable />
+        <Tableau legende="Charte de chaque entité" legendeMasquee colonnes={colonnesApplication} lignes={lignesApplication} empilable />
       </section>
 
       {writable && (

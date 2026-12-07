@@ -351,6 +351,7 @@ export const CAPTURES = [
     preparer: async (page) => {
       // Ouvre seulement la fenetre de confirmation : le contexte est ferme sans confirmer, rien n'est modifie.
       await page.getByRole("combobox", { name: /^Période de revue de / }).first().selectOption("3");
+      await page.getByRole("button", { name: /^Appliquer la période de revue de / }).first().click();
       await page.getByRole("dialog", { name: /^Période de revue de / }).waitFor();
       await page.waitForTimeout(300);
     },

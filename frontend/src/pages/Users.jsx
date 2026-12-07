@@ -308,20 +308,27 @@ export default function Users() {
   // ---- Selection multiple (informatique) : survit au changement de page et de tri ----
   // La suppression passe toujours par un apercu (simulation) qui liste ce qui serait supprime ou refuse.
   const [sel, setSel] = useState(() => new Set());
-  const [lotBusy, setLotBusy] = useState(false);
+  // Le declencheur reste actif pendant le traitement : desactive, il perdrait le focus que la boite de confirmation
+  // lui rend a sa fermeture (RGAA 12.8). La reference bloque le double declenchement.
+  const lotEnCours = useRef(false);
   const basculer = (u) => setSel((cur) => { const n = new Set(cur); if (n.has(u.id)) n.delete(u.id); else n.add(u.id); return n; });
   const cocher = (liste, valeur) => setSel((cur) => { const n = new Set(cur); liste.forEach((u) => (valeur ? n.add(u.id) : n.delete(u.id))); return n; });
   const creerComptesPortailLot = async () => {
-    setErr(null); setMsg(null); setLotBusy(true);
+    if (lotEnCours.current) return;
+    lotEnCours.current = true;
+    setErr(null); setMsg(null);
     try {
       const r = await api.post("/users/comptes-demandeurs-lot", { ids: [...sel], mode: "mot_de_passe" });
       setPortailRes(r);
       setMsg(`${compter(r.crees.length, "compte")} portail ${pluriel(r.crees.length, "créé")}${r.ignores.length ? `, ${compter(r.ignores.length, "ignoré")}` : ""}.`);
       setSel(new Set());
-    } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+    } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
   const supprimerLot = async () => {
-    setErr(null); setMsg(null); setLotBusy(true);
+    if (lotEnCours.current) return;
+    lotEnCours.current = true;
+    setErr(null); setMsg(null);
     try {
       const apercu = await api.post("/users/suppression-lot", { ids: [...sel], simulation: true });
       if (apercu.supprimes.length === 0) {
@@ -341,8 +348,9 @@ export default function Users() {
       const r = await api.post("/users/suppression-lot", { ids: [...sel], simulation: false });
       setMsg(`${compter(r.supprimes.length, "salarié")} ${pluriel(r.supprimes.length, "supprimé")}${r.refuses.length ? `, ${compter(r.refuses.length, "refusé")}` : ""}.`);
       if (detailId && r.supprimes.includes(detailId)) setDetailId(null);
-      setSel(new Set()); load();
-    } catch (ex) { setErr(errorText(ex)); } finally { setLotBusy(false); }
+      setSel(new Set()); await load();
+      requestAnimationFrame(() => { if (document.activeElement === document.body) titreListe.current?.focus(); });
+    } catch (ex) { setErr(errorText(ex)); } finally { lotEnCours.current = false; }
   };
   const selNb = sel.size;
   const filtreToute = triees.length > 0 && triees.every((u) => sel.has(u.id));
@@ -466,8 +474,8 @@ export default function Users() {
               {selNb > 0 && <>
                 <strong>{compter(selNb, "sélectionné")}</strong>
                 <Bouton variante="discret" onClick={() => setSel(new Set())}>Vider la sélection</Bouton>
-                <Bouton petit onClick={creerComptesPortailLot} disabled={lotBusy || selNb > LOT_PORTAIL_MAX}>Créer les comptes portail</Bouton>
-                <Bouton petit onClick={supprimerLot} disabled={lotBusy || selNb > LOT_SUPPRESSION_MAX}>Supprimer la sélection…</Bouton>
+                <Bouton petit onClick={creerComptesPortailLot} disabled={selNb > LOT_PORTAIL_MAX}>Créer les comptes portail</Bouton>
+                <Bouton petit onClick={supprimerLot} disabled={selNb > LOT_SUPPRESSION_MAX}>Supprimer la sélection…</Bouton>
                 {selNb > LOT_PORTAIL_MAX && <span className="k-msg-erreur" role="alert">{`! ${LOT_PORTAIL_MAX} comptes portail au plus par lot, ${LOT_SUPPRESSION_MAX} salariés au plus par suppression.`}</span>}
               </>}
             </div>
