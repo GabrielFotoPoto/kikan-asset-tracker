@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16@sha256:1beaa3084eee2676f20a9cd9928f0bf2c5bf674f8e49f81017912183d377c61c
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     container_name: ${KIKAN_PREFIX:-kikan}-db
     restart: unless-stopped
     environment:
@@ -8,7 +8,9 @@ services:
       POSTGRES_USER: kikan
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis (voir .env.example)}
     volumes:
-      - kikan_pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 et plus : le volume se monte sur /var/lib/postgresql (donnees dans un sous-dossier par version majeure).
+      # Nouveau nom de volume : l'ancien (kikan_pgdata, PostgreSQL 16) reste intact pour un retour arriere (docs/MIGRATION-POSTGRESQL-19.md).
+      - kikan_pgdata19:/var/lib/postgresql
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -342,7 +344,7 @@ networks:
 volumes:
   kikan_backupstatus:
   kikan_backupwork:
-  kikan_pgdata:
+  kikan_pgdata19:
   kikan_certs:
   kikan_archive:
   kikan_webcerts:

@@ -154,7 +154,7 @@ sh(["docker", "rm", "-f", "kikan-dr-db"])
 for v in ("kikan_dr_archive", "kikan_dr_certs", "kikan_dr_webcerts", "kikan_dr_work"):
     sh(["docker", "volume", "rm", "-f", v])
 rc, out = sh(["docker", "run", "-d", "--name", "kikan-dr-db", "--network", f"{PFX}_default", "-e", "POSTGRES_PASSWORD=drpass", "-e", "POSTGRES_USER=kikan",
-              "-e", "POSTGRES_DB=kikan", "postgres:16"])
+              "-e", "POSTGRES_DB=kikan", "postgres:19"])
 for _ in range(40):
     if sh(["docker", "exec", "kikan-dr-db", "pg_isready", "-U", "kikan", "-d", "kikan"])[0] == 0:
         break
