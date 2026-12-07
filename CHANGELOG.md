@@ -5,6 +5,14 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Ajouté
+- **Webhooks : état de l'envoi et envoi d'un événement de test (lot P16a, issue #161)** : deux routes réservées au rôle `informatique`, hors contrat `/v1` (administration sur écran). `GET /webhooks/etat` renvoie l'état (`desactive`, `normal`, `en_echec`, `configuration_refusee`), le motif de refus en texte court, le **nom d'hôte seul**, les types d'événements, les compteurs depuis le démarrage du processus (champ `depuis`), le dernier succès, le dernier échec et son code, le nombre de tentatives, le délai et un booléen `secret_defini` : **jamais l'URL, son chemin, le secret ni sa longueur**. `POST /webhooks/test` dépose un événement `test.ping` (`reference` = `"test"`, aucune donnée réelle) dans la file existante et rend le résultat de la **première tentative** seulement (au plus `delai_sec` + 1 s) ; les nouvelles tentatives continuent en arrière-plan comme pour tout événement. Un test au plus par minute pour toute l'instance (`429`, en-tête `Retry-After`), `409` si l'envoi est désactivé ou refusé, `503` si la file est pleine. Chaque test écrit une entrée d'audit `webhook_test` (compte de l'auteur, `ok` ou `echec`, sans URL ni charge). Hors rôle informatique, les deux routes répondent `404` (elles ne révèlent pas leur existence) ; sans session, `401`. L'envoi de test n'est pas filtré par `KIKAN_WEBHOOK_EVENEMENTS` et la lecture de l'état n'a aucun effet de bord. `backend/app/webhooks.py` gagne un observateur de première tentative et deux champs dans `etat()` (`motif_refus`, `depuis`) : la logique d'envoi, la signature et `netguard` ne changent pas.
+  1. *Quelle donnée* : aucune donnée personnelle nouvelle. L'événement de test ne porte que `type=test.ping`, `reference="test"`, un horodatage et un identifiant aléatoire ; l'état ne porte que des compteurs, des codes d'erreur courts et un nom d'hôte.
+  2. *Pourquoi* : permettre à l'informatique de vérifier qu'un connecteur sortant fonctionne, sans attendre un événement métier.
+  3. *Qui la voit* : les comptes `informatique` seuls ; l'entrée d'audit `webhook_test` ne contient ni URL, ni secret, ni charge.
+  4. *Combien de temps* : aucune conservation nouvelle : l'événement de test vit en mémoire au plus 5 minutes comme les autres, les compteurs sont remis à zéro au redémarrage, l'entrée d'audit suit la conservation du journal.
+  5. *Comment l'effacer* : `KIKAN_WEBHOOK_ACTIF=false` puis redémarrage ; purge du journal d'audit (`POST /rgpd/purge-audit`) pour les entrées d'audit.
+
 ### Sécurité
 - **Webhooks : `KIKAN_WEBHOOK_ALLOW_HTTP` verrouillé et signalé (T2)** : seule la valeur exacte `1` autorise une destination `http://` (toute autre valeur la refuse, couvert par des tests) et l'API écrit un avertissement à chaque démarrage tant que `http` est autorisé, sans URL ni secret. `.env.example` et `docs/WEBHOOKS.md` ne promettent plus un refus en production que le code ne fait pas.
 

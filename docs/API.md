@@ -1150,6 +1150,18 @@ import, connecteurs, RGPD, revues d'accès (hors décisions), tickets de sécuri
 
 Les lots `1x` viennent après le lot 0 : ils supposent la confirmation prouvée (0c) en place.
 
+### Volontairement hors API : événements sortants (webhooks)
+
+`GET /webhooks/etat` et `POST /webhooks/test` (lot P16a, rôle `informatique`) ne sont pas dans `/v1` : la première
+renvoie l'état d'un connecteur sortant (compteurs en mémoire, nom d'hôte seul, jamais l'URL ni le secret), la seconde
+provoque un envoi signé vers un destinataire tiers. Un jeton n'a rien à provoquer vers ce destinataire, et le réglage
+(URL, secret, liste blanche d'hôtes) reste dans l'environnement : ces deux routes sont de l'administration sur écran.
+
+Elles sont déclarées en `exclusion` dans [`docs/api/couverture-v1.yml`](api/couverture-v1.yml), dans la catégorie
+`technique` faute de catégorie « administration » (liste fermée). La dette `a_couvrir` est au seuil (21 entrées pour
+un seuil de 21) et ne doit jamais monter. **Ce classement est à confirmer en relecture** : un équivalent `/v1` en
+lecture seule, sous le droit `exploitation_lecture`, reste possible dans un lot ultérieur.
+
 **État au contrat 1.28.0** : 21 entrées `a_couvrir`, égal au seuil : 1e 7, 1f 9, 1g 4, 1h 1. Les entrées gardées à l'écran le sont par décision humaine : elles restent comptées en `a_couvrir`, avec une note dans le fichier.
 
 **Seuil.** `seuil_a_couvrir` est le nombre maximal d'entrées `a_couvrir`. Il ne doit **jamais augmenter** : quand un lot couvre des

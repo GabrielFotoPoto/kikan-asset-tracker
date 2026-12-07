@@ -804,6 +804,17 @@ routes:
       categorie: acces-machine
       motif: "« Mettre fin » à une délégation : action de la personne connectée, depuis sa session."
 
+  # ---- Événements sortants (webhooks_api.py, lot P16a) : état et essai d'un connecteur sortant, sur écran ----
+  "GET /webhooks/etat":
+    exclusion:
+      categorie: technique
+      motif: "État d'un connecteur sortant (compteurs en mémoire, nom d'hôte seul, jamais l'URL ni le secret) : diagnostic d'exploitation sur écran, réservé à l'informatique, sans équivalent /v1."
+    note: "Catégorie « technique » faute de catégorie « administration » (liste fermée) ; la dette a_couvrir est au seuil (21) et ne doit jamais monter. À confirmer en relecture."
+  "POST /webhooks/test":
+    exclusion:
+      categorie: technique
+      motif: "Essai de joignabilité d'un connecteur sortant : un jeton n'a rien à provoquer vers un destinataire tiers, l'essai reste un geste d'exploitation sur écran (un par minute, tracé)."
+
   # ---- Technique (main.py) ----
   "GET /health":
     exclusion:

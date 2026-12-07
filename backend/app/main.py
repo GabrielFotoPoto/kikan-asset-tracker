@@ -81,6 +81,7 @@ from .routers import (
     tickets as tickets_router,
     user_apps,
     users,
+    webhooks_api,
 )
 
 
@@ -342,3 +343,4 @@ app.include_router(confirmations.router)
 app.include_router(tickets_router.router)
 app.include_router(portail.router)
 app.include_router(ldap_admin.router)
+app.include_router(webhooks_api.router)

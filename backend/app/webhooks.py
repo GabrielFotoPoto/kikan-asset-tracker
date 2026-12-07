@@ -381,6 +381,9 @@ class ExpediteurWebhook:
         self._dernier_log_echec = 0.0
         self._derniere_audit: dict[str, list] = {}  # action -> [monotonic, supprimées]
         self._audit_en_attente: tuple[str, str | None, str] | None = None  # écrit par le fil d'envoi, jamais la requête
+        self._motif_refus = self._cfg.refus  # motif de refus au démarrage (jamais l'URL ni le secret)
+        self._depuis = datetime.now(timezone.utc)  # création de l'expéditeur : les compteurs partent de là
+        self._observateurs: dict[str, object] = {}  # id d'événement -> rappel de la première tentative (envoi de test)
 
     @property
     def config(self) -> ConfigWebhook:
@@ -414,6 +417,7 @@ class ExpediteurWebhook:
         if motif:
             with self._lock:
                 self._etat = "configuration_refusee"
+                self._motif_refus = "refus_netguard"
             log.warning("Webhook : destination refusee par la politique reseau (%s)", motif)
             audit("systeme", "webhook_config_refusee", detail=f"motif=refus_netguard")
             return
@@ -500,7 +504,28 @@ class ExpediteurWebhook:
                 "file": self._queue.qsize(),
                 "file_max": self._cfg.queue_max,
                 "hote": self._cfg.hote if self._cfg.actif else None,
+                "motif_refus": self._motif_refus or None,
+                "depuis": self._depuis.strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
+
+    def observer(self, evenement_id: str, rappel) -> None:
+        """Inscrit un rappel appelé à l'issue de la PREMIÈRE tentative de cet événement (envoi de test, P16)."""
+        with self._lock:
+            self._observateurs[evenement_id] = rappel
+
+    def oublier_observateur(self, evenement_id: str) -> None:
+        with self._lock:
+            self._observateurs.pop(evenement_id, None)
+
+    def _signaler(self, evenement: EvenementWebhook, statut: int | None, motif: str | None, duree_ms: float) -> None:
+        """Retire le rappel inscrit pour cet événement (une seule tentative est observée) et l'appelle."""
+        with self._lock:
+            rappel = self._observateurs.pop(evenement.id, None)
+        if rappel is not None:
+            try:
+                rappel(statut, motif, duree_ms)
+            except Exception:  # noqa: BLE001 (un rappel en panne ne doit jamais arrêter l'envoi)
+                log.warning("Webhook : rappel d'observation en incident")
 
     # ------------------------------------------------------------------ envoi
 
@@ -604,6 +629,8 @@ class ExpediteurWebhook:
             statut = None
             retry_after = None
             reprise = False
+            succes = False
+            debut_tentative = _maintenant()
             try:
                 statut, retry_after = self._envoyer(corps, en_tetes)
             except netguard.AdresseInterditeError:
@@ -623,6 +650,7 @@ class ExpediteurWebhook:
                 reprise = True
             else:
                 if 200 <= statut < 300:
+                    succes = True
                     self._succes(evenement)
                     return
                 reprise = statut in (408, 429) or 500 <= statut < 600
@@ -631,6 +659,8 @@ class ExpediteurWebhook:
                 else:
                     motif = "redirection" if 300 <= statut < 400 else "http_4xx"
                     break
+            finally:
+                self._signaler(evenement, statut, None if succes else motif, (_maintenant() - debut_tentative) * 1000.0)
             if tentative == self._cfg.tentatives - 1:
                 break
             delai = self._delai_reprise(tentative, statut if reprise else None, retry_after if reprise else None)
