@@ -34,7 +34,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import event, insert, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine, select
 
@@ -367,6 +368,80 @@ def test_siem_non_emis_sur_rollback_et_emis_sur_commit(monkeypatch):
         s.commit()
         assert [e.action for e in recus] == ["validee"]
         assert len(differes) == 1
+
+
+def _journal_et_siem(monkeypatch, scenario):
+    """Joue `scenario(session)` puis compare les actions validees en base et celles deposees au SIEM."""
+    recus = []
+    monkeypatch.setattr(siem, "enfiler", lambda e: (recus.append(e.action), True)[1])
+    with Session(_moteur_memoire()) as s:
+        scenario(s)
+        en_base = list(s.exec(select(AuditLog.action).order_by(AuditLog.id)).all())
+    return en_base, recus
+
+
+def test_siem_savepoint_annule_ne_perd_que_ses_entrees(monkeypatch):
+    def scenario(s):
+        audit_chaine.ecrire_entree(s, "demo", "avant")
+        garde = s.begin_nested()
+        audit_chaine.ecrire_entree(s, "demo", "point_valide")
+        garde.commit()
+        annule = s.begin_nested()
+        englobe = s.begin_nested()
+        audit_chaine.ecrire_entree(s, "demo", "point_annule")
+        englobe.commit()
+        annule.rollback()
+        audit_chaine.ecrire_entree(s, "demo", "apres")
+        s.begin_nested()
+        audit_chaine.ecrire_entree(s, "demo", "point_encore_ouvert")
+        s.commit()
+
+    en_base, recus = _journal_et_siem(monkeypatch, scenario)
+    assert en_base == ["avant", "point_valide", "apres", "point_encore_ouvert"]
+    assert recus == en_base
+
+
+def test_siem_erreur_de_flush_dans_un_savepoint_ne_retire_que_ses_entrees(monkeypatch):
+    def scenario(s):
+        s.exec(insert(Setting).values(key="DEMO-CLE", value="1"))
+        audit_chaine.ecrire_entree(s, "demo", "avant")
+        with pytest.raises(IntegrityError):
+            with s.begin_nested():
+                with s.begin_nested():
+                    audit_chaine.ecrire_entree(s, "demo", "sous_point_libere")
+                audit_chaine.ecrire_entree(s, "demo", "dans_le_point")
+                s.add(Setting(key="DEMO-CLE", value="2"))
+                s.flush()
+        s.commit()
+
+    en_base, recus = _journal_et_siem(monkeypatch, scenario)
+    assert en_base == ["avant"]
+    assert recus == en_base
+
+
+def test_siem_savepoint_ferme_sans_commit(monkeypatch):
+    def scenario(s):
+        audit_chaine.ecrire_entree(s, "demo", "avant")
+        point = s.begin_nested()
+        audit_chaine.ecrire_entree(s, "demo", "dans_le_point")
+        point.close()
+        s.commit()
+
+    en_base, recus = _journal_et_siem(monkeypatch, scenario)
+    assert en_base == ["avant"]
+    assert recus == en_base
+
+
+def test_siem_session_fermee_sans_commit_puis_reutilisee(monkeypatch):
+    def scenario(s):
+        audit_chaine.ecrire_entree(s, "demo", "abandonnee")
+        s.close()
+        audit_chaine.ecrire_entree(s, "demo", "validee")
+        s.commit()
+
+    en_base, recus = _journal_et_siem(monkeypatch, scenario)
+    assert en_base == ["validee"]
+    assert recus == en_base
 
 
 # --- 4. Export SIEM RFC 5424 : format, RGPD, UDP/TCP/TLS, resilience et anti-SSRF ---
