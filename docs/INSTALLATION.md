@@ -289,7 +289,7 @@ Sur un serveur Linux (Debian, Ubuntu, RHEL), vous pouvez utiliser le **script de
 
 Ou procéder manuellement :
 
-1. **Sauvegardez** (étape 9), et lisez le [CHANGELOG](../CHANGELOG.md) : les changements qui demandent une action y sont signalés.
+1. **Sauvegardez** (étape 9), et lisez le [CHANGELOG](../CHANGELOG.md) : les changements qui demandent une action y sont signalés. Le passage de PostgreSQL 16 à 19 ne se fait **pas** par une mise à jour ordinaire : voir [MIGRATION-POSTGRESQL-19.md](MIGRATION-POSTGRESQL-19.md).
 2. **Méthode A** :
 
    ```bash

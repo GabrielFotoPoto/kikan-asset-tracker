@@ -115,6 +115,8 @@ Les archives produites par Kikan (`kikan-AAAAMMJJ-HHMMSS.tar.gz.age`) sont **dé
 
 ## Restaurer
 
+> **Passage de PostgreSQL 16 à 19** : l'export et la restauration de la sauvegarde servent aussi à changer de version majeure de la base ; suivez [MIGRATION-POSTGRESQL-19.md](MIGRATION-POSTGRESQL-19.md).
+
 ### Cas courant : revenir à une sauvegarde sur le serveur
 
 ```powershell
@@ -153,7 +155,7 @@ Pour valider la chaîne complète (chiffrement, déchiffrement, restauration de 
 2. **Déroulement exact exécuté et vérifié** :
    - Génération d'une paire de clés `age` jetable (`backup keygen --out /keys`, clé privée jamais affichée).
    - Sauvegarde chiffrée complète (`backup backup`), vérification qu'aucune donnée en clair (`%PDF`, `PGDMP`, secret) ne figure dans l'archive `.tar.gz.age` et contrôle du fichier `.sha256`.
-   - Démarrage d'une base PostgreSQL 16 vierge (`kikan-dr-db`) et de volumes vides (`kikan_dr_archive`, `kikan_dr_certs`, `kikan_dr_webcerts`, `kikan_dr_work`).
+   - Démarrage d'une base PostgreSQL 19 vierge (`kikan-dr-db`) et de volumes vides (`kikan_dr_archive`, `kikan_dr_certs`, `kikan_dr_webcerts`, `kikan_dr_work`).
    - Déchiffrement et restauration complète (`restore <archive> --identity /keys/identity.txt`), qui restitue la base, les PDF scellés, les clés de scellement (propriété UID `10001`), le certificat HTTPS et `env.restored` à part, puis exécute `verify`.
    - Démarrage d'un conteneur API jetable (`kikan-dr-api`) branché sur `kikan-dr-db`, `kikan_dr_archive` et `kikan_dr_certs`, puis contrôle réel : `/health` (`200`), authentification (`POST /auth/login`), comptages identiques (`GET /users`, `GET /assets`, `GET /assignments`) et téléchargement d'un document signé (`GET /assignments/{id}/document`, en-tête `%PDF-` et empreinte SHA-256 identique à l'original).
    - Contrôle des garde-fous : refus sans `--force` sur base non vide, refus sur mauvaise clé privée, détection d'archive ou de PDF altéré/manquant, restauration directe depuis un partage SMB de test.
