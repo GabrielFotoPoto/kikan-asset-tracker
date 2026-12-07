@@ -115,6 +115,8 @@ Les archives produites par Kikan (`kikan-AAAAMMJJ-HHMMSS.tar.gz.age`) sont **dé
 
 ## Restaurer
 
+> **Passage de PostgreSQL 16 à 19** : l'export et la restauration de la sauvegarde servent aussi à changer de version majeure de la base ; suivez [MIGRATION-POSTGRESQL-19.md](MIGRATION-POSTGRESQL-19.md).
+
 ### Cas courant : revenir à une sauvegarde sur le serveur
 
 ```powershell

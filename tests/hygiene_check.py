@@ -236,6 +236,36 @@ if (ROOT / "scripts/update.sh").is_file():
              r_nf.returncode == 0 and len(calls_nf) >= 2
              and all("-f docker-compose.yml -f docker-compose.ghcr.yml" in c for c in calls_nf),
              f"rc={r_nf.returncode} appels={calls_nf}")
+        # Passage a PostgreSQL 19 (docs/MIGRATION-POSTGRESQL-19.md) : le compose attend un volume neuf, l'ancienne base tourne encore.
+        fake_docker.write_text(
+            '#!/usr/bin/env bash\n'
+            'D="$(dirname "$0")/.."\n'
+            'echo "$*" >> "$D/docker_args.log"\n'
+            'case "$*" in\n'
+            '  *"config --volumes"*) cat "$D/faux_volumes.txt" ;;\n'
+            '  *"ps -aq db"*) echo cid-fictif ;;\n'
+            '  inspect*) cat "$D/faux_mount.txt" ;;\n'
+            'esac\n'
+            'exit 0\n', encoding="utf-8")
+
+        def _garde_pg19(volumes, mount):
+            (Path(tmpd) / "faux_volumes.txt").write_text(volumes, encoding="utf-8")
+            (Path(tmpd) / "faux_mount.txt").write_text(mount, encoding="utf-8")
+            return _compose_calls("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n")
+
+        r_g1, calls_g1 = _garde_pg19("kikan_pgdata19\nkikan_certs\n", "kikan_kikan_pgdata \n")
+        show("update.sh : base 16 en service et compose PostgreSQL 19 : arret avant tout pull ou up, rien redemarre",
+             r_g1.returncode != 0 and "PostgreSQL 19" in r_g1.stderr and "MIGRATION-POSTGRESQL-19" in r_g1.stderr and not calls_g1,
+             f"rc={r_g1.returncode} appels={calls_g1} err={r_g1.stderr.strip()[:120]}")
+        r_g2, calls_g2 = _garde_pg19("kikan_pgdata19\nkikan_certs\n", "kikan_kikan_pgdata19 \n")
+        show("update.sh : base deja migree (volume kikan_pgdata19) : la mise a jour continue",
+             r_g2.returncode == 0 and len(calls_g2) >= 2, f"rc={r_g2.returncode} appels={calls_g2}")
+        r_g3, calls_g3 = _garde_pg19("kikan_pgdata\nkikan_certs\n", "kikan_kikan_pgdata \n")
+        show("update.sh : ancien compose (PostgreSQL 16) : la garde ne s'applique pas",
+             r_g3.returncode == 0 and len(calls_g3) >= 2, f"rc={r_g3.returncode} appels={calls_g3}")
+        r_g4, calls_g4 = _garde_pg19("kikan_pgdata19\n", "")
+        show("update.sh : volume de la base non reconnu : la garde ne s applique pas",
+             r_g4.returncode == 0 and len(calls_g4) >= 2, f"rc={r_g4.returncode} appels={calls_g4}")
 if (ROOT / "tests/run_all.sh").is_file():
     # Garde-fous de tests/run_all.sh, joues sur une copie avec un faux docker (aucune pile reelle touchee) et des secrets fictifs.
     import shutil
