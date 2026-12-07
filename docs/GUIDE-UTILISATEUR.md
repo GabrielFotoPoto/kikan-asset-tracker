@@ -404,7 +404,7 @@ prochaine échéance, avec un état (a jour, bientot due, en retard, revue en co
 applications à période globale : aucune case cochée suffit) repousse l'échéance. L'informatique règle la période (1, 3, 6 ou 12 mois, 12 par défaut) dans
 **Paramétrage, section Revue des accès** : une fenêtre de confirmation montre l'avant et l'après, et une référence facultative de la décision SMSI est
 gardée dans le journal d'audit. Une application peut avoir sa **propre période**, plus courte ou plus longue (colonne *Période de revue* du catalogue, page
-*Accès applicatifs*, mêmes confirmation et audit) : ses échéances apparaissent sous l'encadré (**Échéances par application**), et l'informatique peut
+*Accès applicatifs* : choisissez la valeur puis **Appliquer** ; mêmes confirmation et audit) : ses échéances apparaissent sous l'encadré (**Échéances par application**), et l'informatique peut
 présélectionner les applications dues au lancement d'une revue. Détail : [REVUE-ACCES.md](REVUE-ACCES.md#période-de-la-revue-périodique) et
 [période propre à une application](REVUE-ACCES.md#période-propre-à-une-application).
 

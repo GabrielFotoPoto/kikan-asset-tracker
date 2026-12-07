@@ -403,7 +403,7 @@ function Detail({ id, it, back, setErr, setMsg }) {
           </div>
         )}
         {data.lignes.length === 0 ? <p className="muted">Aucune ligne pour ce filtre.</p> : (
-          <Tableau legende="Accès de la revue" legendeMasquee colonnes={colonnes} lignes={data.lignes} empilable
+          <Tableau legende="Lignes d'accès de la revue" legendeMasquee colonnes={colonnes} lignes={data.lignes} empilable
                    selection={decidable ? { choisis: picked, basculer, cocherTout, libelle: (l) => `${l.salarie || l.matricule || l.id} - ${l.application}` } : undefined} />
         )}
         {data.total > data.lignes.length && <p className="muted">{data.total} lignes : les {data.lignes.length} premières sont affichées, affinez le filtre.</p>}

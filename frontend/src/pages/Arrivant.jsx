@@ -83,7 +83,7 @@ export default function Arrivant() {
         <div>
           <section className="card" aria-labelledby="titre-besoins-arrivee">
             <h2 id="titre-besoins-arrivee">Matériel demandé</h2>
-            <Tableau legende="Matériel demandé" legendeMasquee colonnes={COLONNES_BESOINS} lignes={data.besoins}
+            <Tableau legende="Détail du matériel demandé" legendeMasquee colonnes={COLONNES_BESOINS} lignes={data.besoins}
                      vide="Aucun besoin saisi pour ce salarié." empilable />
             {canWrite(user.role, "besoins") && s.statut !== "sorti" && (
               <p><Link to={`/besoins?user=${s.id}`}>Ajouter ou corriger les besoins</Link></p>
