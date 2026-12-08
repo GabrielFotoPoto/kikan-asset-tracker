@@ -38,4 +38,5 @@ test("ThemeSupport : une etiquette ne contient pas deux controles (S12)", () => 
   assert.match(rappel[0], /<label htmlFor=\{id\}>\{avant\}<\/label>/, "cliquer sur le texte coche la case (label htmlFor)");
   assert.match(rappel[0], /<input type="checkbox" id=\{id\}/, "la case porte l'id cible par les etiquettes");
   assert.match(rappel[0], /\{champ\}/, "le champ numerique est hors des etiquettes");
+  assert.doesNotMatch(source, /<\/Rappel>/, "tout Rappel passe par avant/champ/apres (pas de contenu enfant, qui ne serait pas affiche)");
 });

@@ -343,9 +343,9 @@ function Courriel({ setErr, setMsg }) {
         aide="Un récapitulatif du parc, des remises et restitutions du mois, du matériel non restitué et des renouvellements, envoyé à l'informatique et à l'adresse de liste, avec un lien vers les rapports de Kikan."
         {...piedCarte(CLES_RAPPORT)}>
         <ul className="k-liste-cases">
-          <Rappel coche={f.rapport} onCoche={set("rapport")}>
-            Envoyer le rapport chaque mois, à partir du jour <NombreCourt libelle="Rapport mensuel : jour d'envoi" min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />
-          </Rappel>
+          <Rappel coche={f.rapport} onCoche={set("rapport")}
+            avant="Envoyer le rapport chaque mois, à partir du jour "
+            champ={<NombreCourt libelle="Rapport mensuel : jour d'envoi" min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />} />
         </ul>
         <Champ className="k-champ-moyen k-espace-haut" libelle="Pièce jointe" element="select" value={f.rapport_pj} onChange={set("rapport_pj")}>
           <option value="aucune">Aucune (lien seulement, recommandé)</option>
