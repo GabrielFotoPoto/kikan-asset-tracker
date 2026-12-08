@@ -17,7 +17,8 @@
 
 """Tests de la session par cookie HttpOnly : attributs du cookie, protection CSRF, jeton Bearer, deconnexion.
 
-Usage :
+Usage (API sans planificateur : tests/planificateur-off.override.yml ; tests/run_all.sh session_cookie_check le fait) :
+  docker compose -f docker-compose.yml -f tests/planificateur-off.override.yml up -d --force-recreate api
   docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kikan-api python - < tests/session_cookie_check.py
 
 Ne cree aucune donnee. Fichier ASCII uniquement. Code de sortie 1 si un test echoue.

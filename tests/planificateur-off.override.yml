@@ -1,8 +1,9 @@
-# Kikan - planificateur des rappels coupe (KIKAN_SCHEDULER=0) pour tests/mail_check.py (instance de DEVELOPPEMENT).
+# Kikan - planificateur des rappels coupe (KIKAN_SCHEDULER=0) pour les suites qui pilotent reminders.tick() ou des lignes expirees
+# (mail_check, rapport_alerte_check, session_cookie_check ; instance de DEVELOPPEMENT).
 #
-# mail_check pilote lui-meme les cycles d'envoi (/mail/executer, reminders.tick) et efface mail_dernier_cycle. Le planificateur
-# de l'API (un cycle toutes les 5 minutes) prend le meme verrou consultatif et envoie les rappels du jour : s'il passe pendant
-# la suite, /mail/executer repond 409 "Un autre cycle est en cours" ou envoie avant elle les rappels attendus (echecs au hasard).
+# Ces suites pilotent elles-memes les cycles (reminders.tick, /mail/executer) ou inserent des jetons revoques expires pour tester
+# leur purge. Le planificateur de l'API (un cycle toutes les 5 minutes) prend le meme verrou consultatif et purge ces lignes :
+# s'il passe pendant la suite, il provoque des echecs au hasard (409, NoResultFound sur .one(), comptage de purge fausse).
 #
 # Usage (tests/run_all.sh le fait) :
 #   docker compose -f docker-compose.yml -f tests/planificateur-off.override.yml up -d --force-recreate api
