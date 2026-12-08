@@ -23,13 +23,15 @@ import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
   simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification,
   simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
+  simulerWebhooks,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
 const SECTIONS_PARAMETRAGE = [
   ["Types d'actifs", "types"], ["Catégories de besoin", "categories-besoin"], ["Services", "services"], ["Postes", "postes"],
   ["Coûts de remplacement", "couts"], ["Marques et modèles", "marques"], ["Tickets", "tickets"], ["Revue des accès", "revue-acces"],
-  ["E-mails", "mail"], ["Intégrations", "integrations"], ["Apparence", "apparence"], ["Modèle de PDF", "pdf"],
+  ["E-mails", "mail"], ["Intégrations", "integrations"], ["Événements sortants", "evenements-sortants"],
+  ["Apparence", "apparence"], ["Modèle de PDF", "pdf"],
   ["Authentification", "auth"], ["État du scellement", "etat"],
 ];
 
@@ -433,6 +435,13 @@ export const ECRANS = [
   { nom: "pilotage-rgpd-320px", chemin: "/rgpd", largeur: 320 },
   { nom: "pilotage-import-320px", chemin: "/import", largeur: 320 },
   { nom: "pilotage-parametrage-integrations-320px", chemin: "/parametres?onglet=integrations", largeur: 320 },
+  // Evenements sortants (lot P16b) : etats de l'envoi, lecture en echec et vue 320 px (reponses simulees fictives)
+  { nom: "parametrage-webhooks-normal", chemin: "/parametres?onglet=evenements-sortants", simuler: simulerWebhooks("normal") },
+  { nom: "parametrage-webhooks-en-echec", chemin: "/parametres?onglet=evenements-sortants", simuler: simulerWebhooks("en_echec") },
+  { nom: "parametrage-webhooks-desactive", chemin: "/parametres?onglet=evenements-sortants", simuler: simulerWebhooks("desactive") },
+  { nom: "parametrage-webhooks-configuration-refusee", chemin: "/parametres?onglet=evenements-sortants", simuler: simulerWebhooks("configuration_refusee") },
+  { nom: "parametrage-webhooks-erreur-lecture", chemin: "/parametres?onglet=evenements-sortants", simuler: simulerWebhooks("erreur") },
+  { nom: "parametrage-webhooks-320px", chemin: "/parametres?onglet=evenements-sortants", largeur: 320, simuler: simulerWebhooks("normal") },
   { nom: "pilotage-parametrage-postes-320px", chemin: "/parametres?onglet=postes", largeur: 320 },
   { nom: "pilotage-stockage-320px", chemin: "/stockage", largeur: 320 },
   { nom: "pilotage-sauvegarde-320px", chemin: "/stockage?vue=sauvegarde", largeur: 320 },

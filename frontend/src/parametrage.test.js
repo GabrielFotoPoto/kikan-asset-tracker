@@ -34,11 +34,11 @@ import { STATUTS_DEMANDE } from "./postes.js";
 
 const ici = dirname(fileURLToPath(import.meta.url));
 
-test("sections : 14 cles uniques, celles visees par la palette et les autres ecrans", () => {
+test("sections : 15 cles uniques, celles visees par la palette et les autres ecrans", () => {
   const cles = SECTIONS_PARAMETRAGE.map(([k]) => k);
-  assert.equal(cles.length, 14);
+  assert.equal(cles.length, 15);
   assert.equal(new Set(cles).size, cles.length);
-  for (const cle of ["types", "postes", "couts", "tickets", "revue-acces", "mail", "integrations", "auth", "etat"]) assert.ok(cles.includes(cle), cle);
+  for (const cle of ["types", "postes", "couts", "tickets", "revue-acces", "mail", "integrations", "evenements-sortants", "auth", "etat"]) assert.ok(cles.includes(cle), cle);
 });
 
 test("section lue dans l'adresse : cle connue, sinon la premiere ; retour d'un test SSO vers Authentification", () => {

@@ -1,0 +1,345 @@
+{
+  "name": "Kikan - evenements sortants (non essaye)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kikan",
+        "responseMode": "responseNode",
+        "rawBody": true,
+        "options": {}
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000001",
+      "name": "Webhook Kikan",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        300
+      ],
+      "webhookId": "kikan-evenements-sortants"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Verifie la signature HMAC-SHA256, la fenetre de 300 s et l'identifiant deja vu.\n// A valider a l'essai : lecture du corps brut (option Raw Body) et acces a crypto et $env.\nconst crypto = require('crypto');\nconst secret = $env.KIKAN_WEBHOOK_SECRET;\nconst entetes = $input.first().json.headers;\nconst corpsBrut = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst ts = Number(entetes['x-kikan-timestamp']);\nconst maintenant = Math.floor(Date.now() / 1000);\nlet valide = Number.isInteger(ts) && Math.abs(maintenant - ts) <= 300;\nif (valide) {\n  const attendu = Buffer.from('v1=' + crypto.createHmac('sha256', secret).update(String(ts) + '.').update(corpsBrut).digest('hex'));\n  const recu = Buffer.from(entetes['x-kikan-signature'] || '');\n  valide = attendu.length === recu.length && crypto.timingSafeEqual(attendu, recu);\n}\nconst evenement = valide ? JSON.parse(corpsBrut.toString('utf8')) : null;\nconst vus = $getWorkflowStaticData('global');\nvus.ids = vus.ids || {};\nfor (const [id, t] of Object.entries(vus.ids)) if (maintenant - t > 600) delete vus.ids[id];\nconst doublon = Boolean(evenement && vus.ids[evenement.id]);\nif (evenement) vus.ids[evenement.id] = maintenant;\nreturn [{ json: { valide, doublon, evenement } }];"
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000002",
+      "name": "Verifier la signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-valide",
+              "leftValue": "={{ $json.valide }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000003",
+      "name": "Signature valide ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ recu: true, doublon: $json.doublon }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000004",
+      "name": "Repondre 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        860,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ erreur: 'signature invalide' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000005",
+      "name": "Repondre 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        860,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "type-remise",
+                    "leftValue": "={{ $json.evenement.type }}",
+                    "rightValue": "remise.signee",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "remise.signee"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "type-restitution",
+                    "leftValue": "={{ $json.evenement.type }}",
+                    "rightValue": "restitution.signee",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "restitution.signee"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "type-depart-declare",
+                    "leftValue": "={{ $json.evenement.type }}",
+                    "rightValue": "depart.declare",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "depart.declare"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "type-depart-cloture",
+                    "leftValue": "={{ $json.evenement.type }}",
+                    "rightValue": "depart.cloture",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "depart.cloture"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000006",
+      "name": "Aiguiller par type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1080,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1a0c001-0000-4000-8000-000000000007",
+      "name": "Action remise signee",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        60
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1a0c001-0000-4000-8000-000000000008",
+      "name": "Action restitution signee",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1a0c001-0000-4000-8000-000000000009",
+      "name": "Action depart declare",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1a0c001-0000-4000-8000-000000000010",
+      "name": "Action depart cloture",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Kikan": {
+      "main": [
+        [
+          {
+            "node": "Verifier la signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifier la signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valide ?": {
+      "main": [
+        [
+          {
+            "node": "Repondre 200",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Repondre 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Repondre 200": {
+      "main": [
+        [
+          {
+            "node": "Aiguiller par type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aiguiller par type": {
+      "main": [
+        [
+          {
+            "node": "Action remise signee",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Action restitution signee",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Action depart declare",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Action depart cloture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
