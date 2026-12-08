@@ -1,13 +1,14 @@
 {
-  "name": "Kikan - evenements sortants (non essaye)",
+  "name": "Kikan - evenements sortants (essaye sur n8n 2.44.6, HTTP local)",
   "nodes": [
     {
       "parameters": {
         "httpMethod": "POST",
         "path": "kikan",
         "responseMode": "responseNode",
-        "rawBody": true,
-        "options": {}
+        "options": {
+          "rawBody": true
+        }
       },
       "id": "b1a0c001-0000-4000-8000-000000000001",
       "name": "Webhook Kikan",
@@ -21,7 +22,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Verifie la signature HMAC-SHA256, la fenetre de 300 s et l'identifiant deja vu.\n// A valider a l'essai : lecture du corps brut (option Raw Body) et acces a crypto et $env.\nconst crypto = require('crypto');\nconst secret = $env.KIKAN_WEBHOOK_SECRET;\nconst entetes = $input.first().json.headers;\nconst corpsBrut = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst ts = Number(entetes['x-kikan-timestamp']);\nconst maintenant = Math.floor(Date.now() / 1000);\nlet valide = Number.isInteger(ts) && Math.abs(maintenant - ts) <= 300;\nif (valide) {\n  const attendu = Buffer.from('v1=' + crypto.createHmac('sha256', secret).update(String(ts) + '.').update(corpsBrut).digest('hex'));\n  const recu = Buffer.from(entetes['x-kikan-signature'] || '');\n  valide = attendu.length === recu.length && crypto.timingSafeEqual(attendu, recu);\n}\nconst evenement = valide ? JSON.parse(corpsBrut.toString('utf8')) : null;\nconst vus = $getWorkflowStaticData('global');\nvus.ids = vus.ids || {};\nfor (const [id, t] of Object.entries(vus.ids)) if (maintenant - t > 600) delete vus.ids[id];\nconst doublon = Boolean(evenement && vus.ids[evenement.id]);\nif (evenement) vus.ids[evenement.id] = maintenant;\nreturn [{ json: { valide, doublon, evenement } }];"
+        "jsCode": "// Verifie la signature HMAC-SHA256, la fenetre de 300 s et l'identifiant deja vu.\n// Essaye sur n8n 2.44.6 : corps brut lu par options.rawBody ; $env exige N8N_BLOCK_ENV_ACCESS_IN_NODE=false.\nconst crypto = require('crypto');\nconst secret = $env.KIKAN_WEBHOOK_SECRET;\nconst entetes = $input.first().json.headers;\nconst corpsBrut = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst ts = Number(entetes['x-kikan-timestamp']);\nconst maintenant = Math.floor(Date.now() / 1000);\nlet valide = Number.isInteger(ts) && Math.abs(maintenant - ts) <= 300;\nif (valide) {\n  const attendu = Buffer.from('v1=' + crypto.createHmac('sha256', secret).update(String(ts) + '.').update(corpsBrut).digest('hex'));\n  const recu = Buffer.from(entetes['x-kikan-signature'] || '');\n  valide = attendu.length === recu.length && crypto.timingSafeEqual(attendu, recu);\n}\nconst evenement = valide ? JSON.parse(corpsBrut.toString('utf8')) : null;\nconst vus = $getWorkflowStaticData('global');\nvus.ids = vus.ids || {};\nfor (const [id, t] of Object.entries(vus.ids)) if (maintenant - t > 600) delete vus.ids[id];\nconst doublon = Boolean(evenement && vus.ids[evenement.id]);\nif (evenement) vus.ids[evenement.id] = maintenant;\nreturn [{ json: { valide, doublon, evenement } }];"
       },
       "id": "b1a0c001-0000-4000-8000-000000000002",
       "name": "Verifier la signature",
@@ -97,6 +98,50 @@
       "position": [
         860,
         400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-doublon",
+              "leftValue": "={{ $json.doublon }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a0c001-0000-4000-8000-000000000011",
+      "name": "Doublon ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b1a0c001-0000-4000-8000-000000000012",
+      "name": "Doublon ignore",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        60
       ]
     },
     {
@@ -204,7 +249,7 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3,
       "position": [
-        1080,
+        1300,
         220
       ]
     },
@@ -215,7 +260,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1300,
+        1520,
         60
       ]
     },
@@ -226,7 +271,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1300,
+        1520,
         180
       ]
     },
@@ -237,7 +282,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1300,
+        1520,
         300
       ]
     },
@@ -248,7 +293,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1300,
+        1520,
         420
       ]
     }
@@ -296,6 +341,24 @@
     },
     "Repondre 200": {
       "main": [
+        [
+          {
+            "node": "Doublon ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doublon ?": {
+      "main": [
+        [
+          {
+            "node": "Doublon ignore",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Aiguiller par type",
