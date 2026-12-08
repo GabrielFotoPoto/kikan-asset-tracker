@@ -32,6 +32,10 @@ test("ThemeSupport : une etiquette ne contient pas deux controles (S12)", () => 
   const source = lit("pages/parametres/ThemeSupport.jsx");
   const rappel = source.match(/function Rappel[\s\S]*?\r?\n}\r?\n/);
   assert.ok(rappel, "composant Rappel trouve");
-  assert.doesNotMatch(rappel[0], /<label/, "le Rappel n'enveloppe plus la case et le champ numerique dans un <label>");
-  assert.match(rappel[0], /aria-labelledby/, "la case est nommee par le texte de la phrase");
+  const etiquettes = [...rappel[0].matchAll(/<label[^>]*>(.*?)<\/label>/g)].map((m) => m[1]);
+  assert.deepEqual(etiquettes, ["{avant}", "{apres}"], "les etiquettes ne portent que du texte, jamais le champ numerique");
+  assert.doesNotMatch(rappel[0], /aria-labelledby/, "le nom de la case vient d'un vrai <label htmlFor>");
+  assert.match(rappel[0], /<label htmlFor=\{id\}>\{avant\}<\/label>/, "cliquer sur le texte coche la case (label htmlFor)");
+  assert.match(rappel[0], /<input type="checkbox" id=\{id\}/, "la case porte l'id cible par les etiquettes");
+  assert.match(rappel[0], /\{champ\}/, "le champ numerique est hors des etiquettes");
 });
