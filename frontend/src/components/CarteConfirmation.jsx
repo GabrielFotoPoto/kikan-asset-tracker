@@ -47,6 +47,7 @@ function TableauChamps({ lignes, modification, surligner }) {
   return (
     <div className="k-defile" tabIndex={0} role="region" aria-label={legende}>
       <table>
+        <caption className="visually-hidden">{legende}</caption>
         <thead><tr><th scope="col">Champ</th>{modification && <th scope="col">Avant</th>}<th scope="col">{modification ? "Après" : "Valeur"}</th></tr></thead>
         <tbody>{lignes.map((l) => (
           <tr key={l.champ} className={surligner ? "champ-change" : undefined}>
@@ -67,6 +68,7 @@ function TableauIgnorees({ lignes, operation }) {
       <p className="muted carte-kikan-titre-ignorees">{titreIgnorees(operation, lignes)}</p>
       <div className="k-defile" tabIndex={0} role="region" aria-label="Valeurs proposées non écrites">
         <table>
+          <caption className="visually-hidden">Valeurs proposées non écrites</caption>
           <thead><tr><th scope="col">Champ</th><th scope="col">Valeur conservée</th><th scope="col">Proposée, non écrite</th>{avecMotif && <th scope="col">Motif</th>}</tr></thead>
           <tbody>{lignes.map((l) => (
             <tr key={l.champ}>
