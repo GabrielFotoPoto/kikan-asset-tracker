@@ -34,6 +34,7 @@ export const SECTIONS_PARAMETRAGE = [
   ["revue-acces", "Revue des accès"],
   ["mail", "E-mails"],
   ["integrations", "Intégrations"],
+  ["evenements-sortants", "Événements sortants"],
   ["apparence", "Apparence"],
   ["pdf", "Modèle de PDF"],
   ["auth", "Authentification"],

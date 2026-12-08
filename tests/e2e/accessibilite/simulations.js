@@ -249,3 +249,45 @@ export function simulerAccueilRole(role, { toutAJour = false } = {}) {
   };
 }
 
+// Parametrage > Evenements sortants (lot P16b) : etat fictif de l'envoi (nom d'hote d'exemple, aucune adresse reelle)
+// et resultat de l'envoi de test. "erreur" simule une lecture en echec, "test429" un second test dans la minute.
+const ETAT_WEBHOOKS_FICTIF = {
+  actif: true, etat: "normal", motif_desactivation: null, hote: "n8n.exemple.local",
+  evenements: ["depart.cloture", "depart.declare", "remise.signee", "restitution.signee"],
+  envoyes: 12, echecs_definitifs: 0, abandonnes: 0, file: 0, file_max: 500,
+  dernier_succes: "2026-12-04T09:15:36Z", dernier_echec: null, derniere_erreur: null,
+  tentatives_max: 4, delai_sec: 5, secret_defini: true, depuis: "2026-12-04T08:00:00Z",
+};
+
+export function simulerWebhooks(etat = "normal") {
+  return async (page) => {
+    if (etat === "erreur") {
+      await page.route(/\/api\/webhooks\/etat$/, (route) => route.fulfill({
+        status: 500, contentType: "application/json", body: JSON.stringify({ detail: "erreur interne" }),
+      }));
+      return;
+    }
+    const corps = { ...ETAT_WEBHOOKS_FICTIF };
+    if (etat === "en_echec") {
+      Object.assign(corps, { etat: "en_echec", echecs_definitifs: 3, dernier_echec: "2026-12-04T09:02:11Z", derniere_erreur: "timeout", file: 2 });
+    }
+    if (etat === "desactive" || etat === "configuration_refusee") {
+      Object.assign(corps, { hote: null, secret_defini: false, envoyes: 0, dernier_succes: null });
+    }
+    if (etat === "desactive") Object.assign(corps, { actif: false, etat: "desactive" });
+    if (etat === "configuration_refusee") Object.assign(corps, { etat: "configuration_refusee", motif_desactivation: "Secret absent" });
+    await page.route(/\/api\/webhooks\/etat$/, (route) =>
+      (route.request().method() === "GET" ? json(route, corps) : route.continue()));
+    await page.route(/\/api\/webhooks\/test$/, (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (etat === "test429") {
+        return route.fulfill({
+          status: 429, contentType: "application/json", headers: { "Retry-After": "42" },
+          body: JSON.stringify({ detail: "Un test par minute au plus" }),
+        });
+      }
+      return json(route, { resultat: "ok", code_http: 200, motif: null, duree_ms: 123 });
+    });
+  };
+}
+

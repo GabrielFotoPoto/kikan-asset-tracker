@@ -56,7 +56,7 @@ test("quatre themes, chacun avec un libelle et un resume lisibles", () => {
   assert.equal(THEME_PAR_DEFAUT, themeDeSection(SECTION_PAR_DEFAUT), "theme ouvert par defaut");
 });
 
-test("les 14 sections du parametrage sont rangees une seule fois, aucun theme vide", () => {
+test("les 15 sections du parametrage sont rangees une seule fois, aucun theme vide", () => {
   const sections = SECTIONS_PARAMETRAGE.map(([cle]) => cle);
   const rangees = THEMES_PARAMETRAGE.flatMap(([theme]) => sectionsDuTheme(theme));
   assert.equal(rangees.length, sections.length);
