@@ -15,6 +15,7 @@
 // axe.a11y.js sans en desactiver aucune regle. Une sonde par defaut corrige : titre qui n'en est pas un (p-as-heading, S31),
 // attribut ARIA interdit sur l'element (aria-prohibited-attr, ex. aria-label sur span), titre de document de la page
 // introuvable (S27) et en-tetes de colonnes exposes aux lecteurs d'ecran dans un tableau etroit (390 px et moins).
+// Portail salarie : un seul repere banner (S33), qui porte le logo et le nom de l'espace, hors de main.
 // Non couvert ici : validateur HTML sur le DOM rendu (image a tag mobile, a epingler avant de l'ajouter).
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -58,6 +59,28 @@ for (const ecran of ECRANS.filter((e) => !e.sansSession)) {
             .toContain("columnheader");
         }
       }
+    } finally {
+      await contexte.close();
+    }
+  });
+}
+
+for (const ecran of ECRANS.filter((e) => e.session === "demandeur" && !e.largeur && !e.preparer && !e.simuler)) {
+  test(`sonde banner : ${ecran.nom}`, async ({ browser }) => {
+    const { baseURL } = test.info().project.use;
+    const contexte = await browser.newContext({
+      baseURL, ignoreHTTPSErrors: true, locale: "fr-FR", timezoneId: "Europe/Paris",
+      viewport: { width: 1440, height: 900 }, storageState: SESSION_DEMANDEUR,
+    });
+    try {
+      const page = await contexte.newPage();
+      await ouvrirEcran(page, ecran);
+      const entete = page.getByRole("banner");
+      await expect(entete, `ecran ${ecran.nom} : un seul repere banner attendu`).toHaveCount(1);
+      await expect(entete.locator("img.brand-icon")).toHaveCount(1);
+      await expect(entete).toContainText("Kikan");
+      await expect(entete).toContainText("Mon espace salarié");
+      await expect(page.locator("main").getByRole("banner"), `ecran ${ecran.nom} : banner imbrique dans main`).toHaveCount(0);
     } finally {
       await contexte.close();
     }
