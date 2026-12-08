@@ -36,14 +36,14 @@ def _iso_utc_z(v: datetime):
     """Heure UTC (stockee sans fuseau) en ISO 8601 avec le suffixe Z ; jamais +00:00, que frontend/src/support.js:84
     ne reconnait pas et auquel il ajouterait un second suffixe.
 
-    Le type de retour du serialiseur est `datetime` : sans lui, Pydantic deduirait un type "string" et retirerait
-    "format: date-time" du contrat OpenAPI (le champ ne serait plus un horodatage pour un client)."""
+    Pas de `return_type` : le serialiseur renvoie un texte, et declarer `datetime` ferait journaliser un
+    `PydanticSerializationUnexpectedValue` a chaque reponse ; le champ reste `datetime` dans le contrat OpenAPI."""
     return (v.astimezone(timezone.utc) if v.tzinfo else v.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
 
 
 # Type de sortie commun des horodatages de l'API /v1 : le stockage et les entrees restent en UTC sans fuseau
 # (NaiveDatetime), seule la reponse porte le suffixe Z. Le schema OpenAPI reste "date-time".
-HorodatageUTC = Annotated[datetime, PlainSerializer(_iso_utc_z, return_type=datetime, when_used="json")]
+HorodatageUTC = Annotated[datetime, PlainSerializer(_iso_utc_z, when_used="json")]
 
 
 # --- Longueurs maximales (validation a la saisie ; la base reste non bornee pour ne jamais rejeter une donnee existante) ---
