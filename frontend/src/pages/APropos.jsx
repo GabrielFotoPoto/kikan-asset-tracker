@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import LienExterne from "../components/LienExterne.jsx";
 import { useEffect, useState } from "react";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
@@ -61,8 +62,8 @@ export default function APropos() {
           <p><strong>{d.version}</strong>{d.date_publication && <span className="muted"> - publiée le {d.date_publication}</span>}</p>
         )}
         <p>
-          {d.liens.version && <><a href={d.liens.version} target="_blank" rel="noopener noreferrer">Notes de cette version</a> - </>}
-          <a href={d.liens.journal} target="_blank" rel="noopener noreferrer">Historique des changements</a>
+          {d.liens.version && <><LienExterne href={d.liens.version}>Notes de cette version</LienExterne> - </>}
+          <LienExterne href={d.liens.journal}>Historique des changements</LienExterne>
         </p>
         {it && maj && maj.verification_active && (
           <div className="apropos-maj">
@@ -73,7 +74,7 @@ export default function APropos() {
                   <strong>v{maj.derniere_version}</strong>
                   {maj.date_publication && <span className="muted"> (publiée le {maj.date_publication})</span>}
                   {" - "}
-                  <a href={maj.url_release} target="_blank" rel="noopener noreferrer">Voir les notes de version</a>
+                  <LienExterne href={maj.url_release}>Voir les notes de version</LienExterne>
                 </p>
                 <p className="muted apropos-maj-aide">
                   Après avoir lu le journal des changements, lancez sur le serveur (sauvegarde préalable puis bascule des conteneurs) :
@@ -108,12 +109,12 @@ export default function APropos() {
         <p>{d.copyright}.</p>
         <p>
           Logiciel libre distribué sous licence <strong>{d.licence.nom}</strong>.{" "}
-          <a href={d.licence.texte} target="_blank" rel="noopener noreferrer">Texte de la licence</a>
+          <LienExterne href={d.licence.texte}>Texte de la licence</LienExterne>
         </p>
         <p className="muted">Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE GARANTIE. {d.ia}</p>
         <p>
-          <a href={d.liens.depot} target="_blank" rel="noopener noreferrer">Code source sur GitHub</a> -{" "}
-          <a href={d.liens.problemes} target="_blank" rel="noopener noreferrer">Signaler un problème</a>
+          <LienExterne href={d.liens.depot}>Code source sur GitHub</LienExterne> -{" "}
+          <LienExterne href={d.liens.problemes}>Signaler un problème</LienExterne>
         </p>
       </div>
 
@@ -121,6 +122,7 @@ export default function APropos() {
         <h2>Composants et licences tierces</h2>
         <div className="k-defile" tabIndex={0} role="region" aria-label="Composants et licences tierces">
           <table>
+            <caption className="visually-hidden">Composants et licences tierces</caption>
             <thead><tr><th scope="col">Composant</th><th scope="col">Rôle</th><th scope="col">Version</th><th scope="col">Licence</th></tr></thead>
             <tbody>
               {d.composants.map((c) => (
