@@ -370,6 +370,34 @@ for p in files:
         except ValueError:
             bad_json.append(p)
 show("les fichiers JSON sont valides", not bad_json, bad_json)
+# Exemple n8n des webhooks (docs/WEBHOOKS-N8N.json) : n8n lit le corps brut dans parameters.options.rawBody, pas a la
+# racine de parameters (sans corps brut, le noeud Code echoue et Kikan recoit un 500) ; un test sur "doublon" doit
+# preceder l'aiguillage par type, sinon un identifiant deja vu relance l'action (docs/WEBHOOKS.md, regle 4 du paragraphe 3).
+n8n = texts.get("docs/WEBHOOKS-N8N.json")
+if n8n is not None:
+    flux = json.loads(n8n)
+    noeuds = flux.get("nodes", [])
+    webhooks = [n for n in noeuds if n.get("type") == "n8n-nodes-base.webhook"]
+    show("exemple n8n : un seul noeud Webhook", len(webhooks) == 1, len(webhooks))
+    if webhooks:
+        params = webhooks[0].get("parameters", {})
+        show("exemple n8n : rawBody dans parameters.options, jamais a la racine de parameters",
+             params.get("options", {}).get("rawBody") is True and "rawBody" not in params,
+             sorted(params))
+
+    def _cibles(nom):
+        return [c.get("node") for sorties in flux.get("connections", {}).get(nom, {}).get("main", []) for c in sorties]
+
+    aiguillages = [n for n in noeuds if n.get("type") == "n8n-nodes-base.switch"]
+    tests_doublon = [n for n in noeuds if n.get("type") == "n8n-nodes-base.if"
+                     and any("doublon" in str(c.get("leftValue", ""))
+                             for c in n.get("parameters", {}).get("conditions", {}).get("conditions", []))]
+    show("exemple n8n : un test sur doublon precede l'aiguillage par type",
+         len(aiguillages) == 1 and len(tests_doublon) == 1
+         and tests_doublon[0].get("name") in _cibles("Repondre 200")
+         and aiguillages[0].get("name") in _cibles(tests_doublon[0].get("name"))
+         and aiguillages[0].get("name") not in _cibles("Repondre 200"),
+         [n.get("name") for n in tests_doublon])
 try:
     import yaml
     bad_yaml = []
