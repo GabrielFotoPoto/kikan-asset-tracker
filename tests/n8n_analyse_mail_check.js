@@ -35,7 +35,8 @@ const SECURITE = ['perte_vol_materiel', 'message_suspect'];
 const NATURES_KIKAN = ['panne_materiel', 'perte_vol_materiel', 'incident_logiciel', 'reseau', 'acces_compte', 'message_suspect', 'demande_service', 'autre'];
 const CRITICITES_KIKAN = ['faible', 'moyenne', 'haute', 'critique'];
 
-const source = fs.readFileSync(FICHIER_MODULE, 'utf8');
+// Fins de ligne normalisees : un poste Windows (autocrlf) lit du CRLF, la CI du LF ; le noeud n8n est toujours en LF.
+const source = fs.readFileSync(FICHIER_MODULE, 'utf8').replace(/\r\n/g, '\n');
 const nomNoeudCode = 'Analyser le mail (regles)';
 
 if (process.argv.includes('--regenerer')) {
