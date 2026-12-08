@@ -272,20 +272,30 @@ if (ROOT / "tests/run_all.sh").is_file():
     import tempfile
     with tempfile.TemporaryDirectory() as tmpd:
         (Path(tmpd) / "tests").mkdir()
+        (Path(tmpd) / "docs" / "api").mkdir(parents=True)
+        for _fn in ("tests/security_check.py", "tests/session_cookie_check.py", "tests/cleanup_test_data.sql",
+                    "docs/api/couverture-v1.yml", "docs/api/openapi-v1.json", "docs/api/guide-llm-v1.md"):
+            (Path(tmpd) / _fn).write_text("", encoding="utf-8")
         shutil.copy(ROOT / "tests/run_all.sh", Path(tmpd) / "tests/run_all.sh")
         bin_d = Path(tmpd) / "bin"
         bin_d.mkdir()
         log_p = Path(tmpd) / "docker.log"
+        exec_out_p = Path(tmpd) / "exec.out"
         (bin_d / "docker").write_text(
             '#!/usr/bin/env bash\n'
-            'echo "$1 pg=${POSTGRES_PASSWORD:+present}" >> "$FAUX_DOCKER_LOG"\n'
+            'echo "$1 pg=${POSTGRES_PASSWORD:+present} args=$*" >> "$FAUX_DOCKER_LOG"\n'
             'if [ "$1" = inspect ] && [ -n "${FAUX_DB_PW:-}" ]; then echo "POSTGRES_PASSWORD=$FAUX_DB_PW"; fi\n'
+            'if [ "$1" = exec ] && [[ "$*" == *"python -"* ]] && [ -n "${FAUX_EXEC_FILE:-}" ]; then\n'
+            '  cat "$FAUX_EXEC_FILE"\n'
+            '  exit "${FAUX_EXEC_RC:-0}"\n'
+            'fi\n'
             'exit 0\n', encoding="utf-8")
         (bin_d / "curl").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         for f in bin_d.iterdir():
             f.chmod(0o755)
         base_env = {k: v for k, v in os.environ.items()
-                    if k not in ("KIKAN_TEST_PREFIX", "POSTGRES_PASSWORD", "KIKAN_ADMIN_PASSWORD", "FAUX_DB_PW")}
+                    if k not in ("KIKAN_TEST_PREFIX", "POSTGRES_PASSWORD", "KIKAN_ADMIN_PASSWORD",
+                                 "FAUX_DB_PW", "FAUX_EXEC_FILE", "FAUX_EXEC_RC")}
         base_env.update(PATH=f"{bin_d}{os.pathsep}{os.environ.get('PATH', '')}", FAUX_DOCKER_LOG=str(log_p))
         env_p = Path(tmpd) / ".env"
 
@@ -316,6 +326,42 @@ if (ROOT / "tests/run_all.sh").is_file():
                             KIKAN_ADMIN_PASSWORD="adm-fictif")
         show("run_all.sh : sans .env mais avec KIKAN_TEST_PREFIX, la pile separee demarre",
              "compose pg=present" in log4 and "ARRET" not in r4.stderr, f"rc={r4.returncode} err={r4.stderr.strip()[:160]}")
+
+        exec_out_p.write_text(
+            "PASS connexion\n"
+            "FAIL cookie HttpOnly | kikan_session=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.sig123456; Path=/api\n"
+            "FAIL jeton | Bearer tok-secret-fictif {\"password\":\"adm-fictif\",\"access_token\":\"kikan_abcdefghijklmno\"}\n",
+            encoding="utf-8",
+        )
+        r5, _ = _run_all("security_check", KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                         KIKAN_ADMIN_PASSWORD="adm-fictif", FAUX_EXEC_FILE=str(exec_out_p), FAUX_EXEC_RC="1")
+        out5 = r5.stdout + r5.stderr
+        show("run_all.sh : detail des lignes FAIL affiche avec nom de suite et secrets masques",
+             r5.returncode == 1 and "ECHEC security_check" in out5 and "Details des echecs" in out5
+             and "FAIL cookie HttpOnly" in out5 and "FAIL jeton" in out5
+             and all(s not in out5 for s in ("eyJhbGciOiJIUzI1NiJ9", "sig123456", "tok-secret-fictif", "adm-fictif", "kikan_abcdefghijklmno")),
+             f"rc={r5.returncode} out={out5[-300:]}")
+
+        exec_out_p.write_text(
+            "PASS connexion\n"
+            "Traceback (most recent call last):\n"
+            '  File "<stdin>", line 247, in <module>\n'
+            "sqlalchemy.exc.NoResultFound: No row was found when one was required\n",
+            encoding="utf-8",
+        )
+        r6, _ = _run_all("security_check", KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                         KIKAN_ADMIN_PASSWORD="adm-fictif", FAUX_EXEC_FILE=str(exec_out_p), FAUX_EXEC_RC="1")
+        out6 = r6.stdout + r6.stderr
+        show("run_all.sh : trace complete affichee meme pour une exception hors *Error (NoResultFound)",
+             r6.returncode == 1 and 'File "<stdin>", line 247' in out6 and "sqlalchemy.exc.NoResultFound" in out6,
+             f"rc={r6.returncode} out={out6[-300:]}")
+
+        exec_out_p.write_text("PASS ok\n", encoding="utf-8")
+        r7, log7 = _run_all("session_cookie_check", KIKAN_TEST_PREFIX="kt-hygiene", POSTGRES_PASSWORD="pg-fictif-session",
+                            KIKAN_ADMIN_PASSWORD="adm-fictif", FAUX_EXEC_FILE=str(exec_out_p), FAUX_EXEC_RC="0")
+        show("run_all.sh : session_cookie_check tourne sans le planificateur de l'API",
+             r7.returncode == 0 and "planificateur-off.override.yml" in log7,
+             f"rc={r7.returncode} log={log7[:240]}")
 bad_json = []
 for p in files:
     if p.endswith(".json") and texts.get(p):
