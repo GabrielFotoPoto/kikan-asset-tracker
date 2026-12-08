@@ -315,7 +315,19 @@ s, js = j("GET", "/reports/holdings?format=json")
 head = [c.value for c in ws[1]]
 show("export : classeur valide, en-tetes du rapport", s == 200 and head[:3] == ["Entite", "Service", "Matricule"] and head[-1] == "Remise" and "spreadsheetml" in h.get("Content-Type", ""), head)
 show("export : une ligne par detention, comme le JSON", ws.max_row - 1 == js["count"], (ws.max_row - 1, js["count"]))
-show("export : filtre automatique et volets figes", ws.auto_filter.ref is not None and ws.freeze_panes == "A2")
+tbl = next(iter(ws.tables.values()), None)
+expected_ref = f"A1:{openpyxl.utils.get_column_letter(len(head))}{ws.max_row}"
+show(
+    "export : objet tableau avec filtre, sans filtre feuille, volets figes",
+    len(ws.tables) == 1
+    and tbl is not None
+    and tbl.ref == expected_ref
+    and tbl.autoFilter is not None
+    and tbl.autoFilter.ref == tbl.ref
+    and ws.auto_filter.ref is None
+    and ws.freeze_panes == "A2",
+    (list(ws.tables.keys()), getattr(tbl, "ref", None), getattr(getattr(tbl, "autoFilter", None), "ref", None), ws.auto_filter.ref, ws.freeze_panes),
+)
 mine = [r for r in ws.iter_rows(min_row=2) if r[2].value == "ZZXL-U9"]
 show("export : contenu '=cmd|calc' stocke comme TEXTE (jamais une formule)", len(mine) == 1 and mine[0][3].value == "=cmd|calc" and mine[0][3].data_type == "s", mine[0][3].data_type if mine else None)
 show("export : date de remise typee (vraie date Excel)", isinstance(mine[0][11].value, (datetime, date)), type(mine[0][11].value).__name__)
