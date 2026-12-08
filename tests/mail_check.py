@@ -35,7 +35,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, "/app")
 
@@ -193,7 +193,7 @@ def run(**kw):
 
 from sqlmodel import Session, select  # noqa: E402
 from app.db import engine  # noqa: E402
-from app.docname import jour_local  # noqa: E402
+from app.docname import fuseau, jour_local  # noqa: E402
 from app.models import ReminderSent, Setting  # noqa: E402
 
 TODAY = jour_local()
@@ -323,7 +323,7 @@ s, r = run()
 show("deuxieme execution : rien a renvoyer", s == 200 and r["resultat"]["rappels"]["envoyes"] == 0 and not INBOX, r.get("resultat"))
 with Session(engine) as s_:
     for row in s_.exec(select(ReminderSent).where(ReminderSent.kind == "depart")).all():
-        row.envoye_le = datetime.now() - timedelta(days=8)
+        row.envoye_le = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=8)
         s_.add(row)
     s_.commit()
 s, r = run()
@@ -394,22 +394,26 @@ from app import reminders  # noqa: E402
 reset_sent()
 INBOX.clear()
 cfg(rapport=True, rapport_pj="aucune", rapport_jour=5, heure=7)
-early = datetime(2026, 11, 10, 3, 0)
-late = datetime(2026, 11, 10, 9, 0)
+def _utc_local(annee, mois, jour, heure):
+    return datetime(annee, mois, jour, heure, 0, tzinfo=fuseau()).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+early = _utc_local(2026, 11, 10, 4)
+late = _utc_local(2026, 11, 10, 10)
 show("avant l'heure choisie : rien", reminders.tick(early) == {} or reminders.tick(early) is None and not INBOX)
 show("avant l'heure choisie : aucun message", not INBOX)
 res = reminders.tick(late)
 show("apres l'heure : rappels et rapport partent", res and res["rappels"]["envoyes"] >= 1 and res["rapport"]["envoyes"] == 2, res)
 n = len(INBOX)
-res = reminders.tick(datetime(2026, 11, 10, 10, 0))
+res = reminders.tick(_utc_local(2026, 11, 10, 11))
 show("meme jour : rien de plus", not res and len(INBOX) == n, res)
-res = reminders.tick(datetime(2026, 11, 11, 9, 0))
+res = reminders.tick(_utc_local(2026, 11, 11, 10))
 show("jour suivant : pas de rapport en double dans le mois", not res or "rapport" not in res, res)
-res = reminders.tick(datetime(2026, 12, 6, 9, 0))
+res = reminders.tick(_utc_local(2026, 12, 6, 10))
 show("mois suivant (jour >= 5) : nouveau rapport", res and "rapport" in res and res["rapport"]["envoyes"] == 2, res)
 reset_sent()
 INBOX.clear()
-res = reminders.tick(datetime(2026, 12, 3, 9, 0))
+res = reminders.tick(_utc_local(2026, 12, 3, 10))
 show("rapport pas avant le jour choisi", not res or "rapport" not in res, res)
 
 print("== Donnees saisies hostiles ==")

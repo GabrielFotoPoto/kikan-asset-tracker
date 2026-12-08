@@ -31,7 +31,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 PW = "Sec-Test-Passw0rd-2026"
@@ -543,12 +543,13 @@ with Session(engine) as ss:
     show("allongement 3 -> 12 mois : une ligne, sans le nom du compte", len(allong) == 1
          and "allong\u00e9e le %s : 3 mois -> 12 mois" % jour_local().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
-    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    corps = {d.email: d.body for d in reminders.digests(ss, cfg, now_utc)}
     show("allongement signale aux autres comptes informatique, pas a son auteur", "allong\u00e9e" in corps.get("sec-rv-info2@example.test", "")
          and "allong\u00e9e" not in corps.get("sec-rv-info1@example.test", ""), sorted(corps))
-    ss.add(ReminderSent(kind="revue", cle=allong[0]["cle"], destinataire="sec-rv-info2@example.test", envoye_le=datetime.now() - timedelta(days=10)))
+    ss.add(ReminderSent(kind="revue", cle=allong[0]["cle"], destinataire="sec-rv-info2@example.test", envoye_le=now_utc - timedelta(days=10)))
     ss.commit()
-    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
+    corps = {d.email: d.body for d in reminders.digests(ss, cfg, now_utc)}
     show("allongement signale une seule fois (pas de relance hebdomadaire)", "allong\u00e9e" not in corps.get("sec-rv-info2@example.test", ""))
     st = revue_acces.etat_rappels(ss)
     show("12 mois, derniere revue complete il y a 100 jours : pas de rappel periodique", st["periodique"] is False, st)
@@ -698,7 +699,7 @@ with Session(engine) as ss:
     show("allongement effectif 1 -> 12 mois : une ligne avec le nom de l'application, sans le nom du compte", len(allong) == 1
          and "de l'application ZZRV-ERP allong\u00e9e le %s : 1 mois -> 12 mois" % jour_local().strftime("%d/%m/%Y") in allong[0]["ligne"]
          and "sec_rv" not in allong[0]["ligne"] and allong[0]["exclure"] == "sec-rv-info1@example.test", allong)
-    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now())}
+    corps = {d.email: d.body for d in reminders.digests(ss, cfg, datetime.now(timezone.utc).replace(tzinfo=None))}
     show("allongement d'application signale aux autres comptes informatique, pas a son auteur",
          "application ZZRV-ERP allong\u00e9e" in corps.get("sec-rv-info2@example.test", "") and "application ZZRV-ERP allong\u00e9e" not in corps.get("sec-rv-info1@example.test", ""),
          sorted(corps))
