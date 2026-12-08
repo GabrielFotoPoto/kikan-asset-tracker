@@ -21,6 +21,7 @@ import { forwardRef, useId } from "react";
 
 // Champ de formulaire : libelle visible toujours present, aide et erreur reliees a la saisie (aria-describedby),
 // erreur annoncee (aria-invalid, texte « ! » + message, jamais la seule couleur). element : input, textarea ou select.
+// required : mention visible « (obligatoire) », masquee aux lecteurs d'ecran (l'attribut natif l'annonce deja, nom accessible inchange).
 // id : facultatif, pour viser la saisie depuis la page (focus du premier champ manquant) ; sinon un id genere.
 const Champ = forwardRef(function Champ({ libelle, aide, erreur, element = "input", className = "", id: idFourni, children, ...saisie }, ref) {
   const idGenere = useId();
@@ -30,7 +31,7 @@ const Champ = forwardRef(function Champ({ libelle, aide, erreur, element = "inpu
   const Saisie = element;
   return (
     <div className={["k-champ", erreur && "erreur", className].filter(Boolean).join(" ")}>
-      <label className="k-libelle" htmlFor={id}>{libelle}</label>
+      <label className="k-libelle" htmlFor={id}>{libelle}{saisie.required && <span className="k-obligatoire" aria-hidden="true"> (obligatoire)</span>}</label>
       <Saisie ref={ref} id={id} className="k-saisie" aria-invalid={erreur ? true : undefined}
               aria-describedby={[idAide, idErreur].filter(Boolean).join(" ") || undefined} {...saisie}>
         {children}

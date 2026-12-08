@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
@@ -191,12 +191,13 @@ function Etat({ setErr }) {
 
 // Rappel a cocher dont la phrase porte une valeur (delai, frequence) : la saisie a son propre nom accessible.
 function Rappel({ coche, onCoche, children }) {
+  const idPhrase = useId();
   return (
     <li>
-      <label className="k-case k-case-phrase">
-        <input type="checkbox" checked={coche} onChange={onCoche} />
-        <span>{children}</span>
-      </label>
+      <div className="k-case k-case-phrase">
+        <input type="checkbox" checked={coche} onChange={onCoche} aria-labelledby={idPhrase} />
+        <span id={idPhrase}>{children}</span>
+      </div>
     </li>
   );
 }
