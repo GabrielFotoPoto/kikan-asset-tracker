@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, matchRoutes, useRoutes, useLocation } from "react-router-dom";
 import { api, endSession, hasSession, setSession } from "./api.js";
 import { AuthContext } from "./auth.jsx";
@@ -176,8 +176,9 @@ export default function App() {
     return () => window.removeEventListener("keydown", surTouche);
   }, []);
 
-  // Titre de l'onglet propre a chaque ecran (historique, onglets multiples, lecteurs d'ecran).
-  useEffect(() => {
+  // Titre de l'onglet propre a chaque ecran (historique, onglets multiples, lecteurs d'ecran). Pose avant les effets des pages,
+  // pour qu'une page qui se declare introuvable apres coup (PageIntrouvable) garde le dernier mot.
+  useLayoutEffect(() => {
     document.title = titreEcran(pathname, user, introuvable);
   }, [pathname, user, introuvable]);
 
