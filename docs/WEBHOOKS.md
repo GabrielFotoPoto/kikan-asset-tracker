@@ -69,7 +69,7 @@ Points d'attention, vérifiés à l'essai réel (n8n 2.44.6, HTTP local) sauf me
 - le nœud Webhook doit conserver le **corps brut** (« Raw Body »), sinon la signature ne se recalcule pas ; n8n lit cette option dans `parameters.options` : `"options": {"rawBody": true}`. Écrite à la racine de `parameters`, elle est ignorée : le nœud Code n'a pas de corps brut, il échoue, et Kikan reçoit un `500` ;
 - **un identifiant déjà vu ne doit pas relancer l'action** : le test sur `doublon` est placé **avant** le *Switch* (règle 4 du §3). Sans lui, deux envois du même `id` donnent deux exécutions de l'action ;
 - `$env` est **bloqué par défaut** depuis n8n 2.0 dans les expressions et dans le nœud Code (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`) : le nœud Code de l'exemple échoue tant que la variable n'est pas mise à `false` (voir ci-dessous) ;
-- autoriser `crypto` dans le nœud Code si votre instance l'interdit (`NODE_FUNCTION_ALLOW_BUILTIN=crypto`) ; **non vérifié** à l'essai ;
+- `require('crypto')` est **refusé** dans le nœud Code tant que n8n n'est pas lancé avec `NODE_FUNCTION_ALLOW_BUILTIN=crypto` (constaté à l'essai réel, n8n 2.44.6) : la vérification échoue, Kikan reçoit un `500` ;
 - secret par variable d'environnement n8n ou identifiant (« credential »), différente de celle de Kikan mais de même valeur ;
 - mémorisation des `id` vus par `$getWorkflowStaticData('global')` avec purge au-delà de 10 minutes ;
 - purge des exécutions n8n (`EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`) : c'est la durée de conservation côté destinataire, à inscrire au registre ;
@@ -79,7 +79,29 @@ Points d'attention, vérifiés à l'essai réel (n8n 2.44.6, HTTP local) sauf me
 
 **Accès à `$env` dans le nœud Code (n8n 2.x)** : depuis n8n 2.0, `N8N_BLOCK_ENV_ACCESS_IN_NODE` vaut `true` par défaut et bloque les variables d'environnement dans les expressions **et** dans le nœud Code ([changements de la 2.0](https://docs.n8n.io/changelog/v20-breaking-changes), [variables de sécurité](https://docs.n8n.io/deploy/host-n8n/configure-n8n/basic-configuration/use-environment-variables/security)). L'exemple lit le secret par `$env.KIKAN_WEBHOOK_SECRET` : il faut donc `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (la chaîne exacte `false`, rien d'autre n'ouvre l'accès), puis redémarrer n8n. **Effet de bord** : ce réglage vaut pour **toute l'instance** ; tout flux dont l'auteur peut modifier un nœud Code ou une expression lit alors **toutes** les variables d'environnement du processus n8n, y compris les secrets des autres connecteurs et les mots de passe passés au conteneur. n8n recommande pour les secrets des identifiants (« credentials ») plutôt que des variables d'environnement ; le nœud Code de cet exemple n'en porte pas, d'où `$env`. Pour ne pas ouvrir `$env` à toute l'instance, réservez un n8n dédié à ce récepteur ou vérifiez la signature hors du nœud Code : **non essayé**.
 
-Variables n8n nécessaires (côté n8n, distinctes de celles de Kikan, même valeur pour le secret) : `KIKAN_WEBHOOK_SECRET=<secret>`, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (uniquement si vous acceptez l'effet de bord ci-dessus), et `NODE_FUNCTION_ALLOW_BUILTIN=crypto` si votre instance interdit `crypto` dans le nœud Code.
+Variables n8n nécessaires (côté n8n, distinctes de celles de Kikan, même valeur pour le secret) : `NODE_FUNCTION_ALLOW_BUILTIN=crypto` (**obligatoire** pour `crypto.createHmac` et `crypto.timingSafeEqual`), `KIKAN_WEBHOOK_SECRET=<secret>` et `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (uniquement si vous acceptez l'effet de bord ci-dessus).
+
+**Où ranger le secret** : jamais dans le code du nœud, ni dans le JSON exporté du flux, ni dans le corps ou les en-têtes d'un envoi. Avec le réglage par défaut `N8N_BLOCK_ENV_ACCESS_IN_NODE=true`, le nœud Code ne lit pas `$env` : le secret doit alors venir d'un identifiant n8n (« credential »), que le nœud Code ne lit pas directement. Voie **non essayée** : calculer le HMAC dans un nœud n8n qui accepte un identifiant, puis comparer dans le nœud Code ; seule la variante `$env` ci-dessus est essayée. Le secret d'exemple ci-dessous est factice.
+
+Extrait du nœud Code (signature en temps constant et horodatage trop ancien refusé ; le flux complet, avec la détection de doublon, est dans [WEBHOOKS-N8N.json](WEBHOOKS-N8N.json)) :
+
+```javascript
+const crypto = require('crypto'); // exige NODE_FUNCTION_ALLOW_BUILTIN=crypto
+const secret = $env.KIKAN_WEBHOOK_SECRET; // exemple factice : 0123...cdef ; exige N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+const entetes = $input.first().json.headers;
+const corpsBrut = await this.helpers.getBinaryDataBuffer(0, 'data');
+const ts = Number(entetes['x-kikan-timestamp']);
+const maintenant = Math.floor(Date.now() / 1000);
+let valide = Number.isInteger(ts) && Math.abs(maintenant - ts) <= 300; // trop ancien ou trop futur : refusé
+if (valide) {
+  const attendu = Buffer.from('v1=' + crypto.createHmac('sha256', secret).update(`${ts}.`).update(corpsBrut).digest('hex'));
+  const recu = Buffer.from(entetes['x-kikan-signature'] || '');
+  valide = attendu.length === recu.length && crypto.timingSafeEqual(attendu, recu);
+}
+return [{ json: { valide } }];
+```
+
+En-têtes, algorithme et message signé : §3 ; code d'émission : `backend/app/webhooks.py:269-272` (signature) et `:537-540` (en-têtes). La fenêtre de 300 secondes est une règle du récepteur, absente du code de Kikan.
 
 ## 6. Réconciliation après une perte
 
