@@ -31,6 +31,7 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 
+from app import recherche_erreurs
 from app.audit_revues_regles import RECHERCHE_LIGNES_V1
 from app.lectures_regles import RECHERCHE_V1
 
@@ -121,7 +122,53 @@ def test_validation_handler_sans_input_ni_url_ni_valeur_saisie(main_mod):
         assert "url" not in err
 
 
+def test_validation_handler_designe_le_champ_fautif_des_recherches_v1(main_mod):
+    """Le champ a corriger est designe : le modele de la route donne la liste des champs declares."""
+    cas = [
+        (RECHERCHE_V1, "limit", ("body", "limit")),
+        (RECHERCHE_V1, "q", ("body", "q")),
+        (RECHERCHE_LIGNES_V1, "limit", ("body", "limit")),
+        (RECHERCHE_LIGNES_V1, "offset", ("body", "offset")),
+    ]
+    for route, champ, attendu in cas:
+        exc = RequestValidationError(
+            [{"type": "value_error", "loc": ("body", champ), "msg": "Valeur invalide",
+              "input": "DONNEE_NOMINATIVE", "ctx": {"error": ValueError("x")},
+              "url": "https://errors.pydantic.dev/2.14/v/value_error"}]
+        )
+        req = _fake_request(route, method="POST", route_path=route)
+        resp = asyncio.run(main_mod.validation_handler(req, exc))
+        assert resp.status_code == 422
+        corps = json.loads(resp.body.decode("utf-8"))
+        assert corps == {"detail": [{"loc": list(attendu), "msg": "Recherche invalide", "type": "value_error"}]}
+        # La valeur envoyee, le detail technique et l'url de Pydantic ne sont jamais renvoyes.
+        texte = resp.body.decode("utf-8")
+        assert "DONNEE_NOMINATIVE" not in texte
+        assert "input" not in texte
+        assert "ctx" not in texte
+        assert "url" not in texte
+
+
+def test_validation_handler_cache_un_champ_inconnu_des_recherches_v1(main_mod):
+    """Champ inconnu : le nom vient du client, il ne doit pas etre renvoye (vie privee)."""
+    for route in (RECHERCHE_V1, RECHERCHE_LIGNES_V1):
+        exc = RequestValidationError(
+            [{"type": "extra_forbidden", "loc": ("body", "nom@exemple.test"),
+              "msg": "Extra inputs are not permitted", "input": {"nom@exemple.test": 1},
+              "url": "https://errors.pydantic.dev/2.14/v/extra_forbidden"}]
+        )
+        req = _fake_request(route, method="POST", route_path=route)
+        resp = asyncio.run(main_mod.validation_handler(req, exc))
+        assert resp.status_code == 422
+        corps = json.loads(resp.body.decode("utf-8"))
+        assert corps == {
+            "detail": [{"loc": ["body"], "msg": "Recherche invalide", "type": "value_error"}]
+        }
+        assert "nom@exemple.test" not in resp.body.decode("utf-8")
+
+
 def test_validation_handler_conserve_comportement_minimal_recherches_v1(main_mod):
+    """Corps illisible (erreur sans champ designable) : message generique conserve."""
     exc = RequestValidationError(
         [{"type": "missing", "loc": ("body", "terme"), "msg": "Field required", "input": {"terme": "Dupont"}}]
     )
@@ -132,6 +179,33 @@ def test_validation_handler_conserve_comportement_minimal_recherches_v1(main_mod
         assert json.loads(resp.body.decode("utf-8")) == {
             "detail": [{"loc": ["body"], "msg": "Recherche invalide", "type": "value_error"}]
         }
+
+
+def test_champ_fautif_refuse_un_champ_non_declare():
+    """Un nom de champ absent du modele de la route n'est jamais designe, meme s'il n'est pas inconnu."""
+    erreurs = [{"type": "value_error", "loc": ("body", "secret"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs) is None
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, []) is None
+    assert recherche_erreurs.champ_fautif("/v1/autre", erreurs) is None
+    erreurs_deux = [
+        {"type": "value_error", "loc": ("body", "limit"), "msg": "invalide"},
+        {"type": "value_error", "loc": ("body", "q"), "msg": "invalide"},
+    ]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_deux) is None
+
+
+def test_champ_fautif_ignore_un_sous_champ_imbrique():
+    """Un sous-champ imbrique n'est pas designe : seul un champ directement declare l'est."""
+    erreurs = [{"type": "value_error", "loc": ("body", "filtre", "q"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs) is None
+    erreurs_profonde = [{"type": "value_error", "loc": ("body", "a", "b", "c"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_profonde) is None
+    # Un champ declare reste designe quand le loc est exactement (body, champ).
+    erreurs_directes = [{"type": "value_error", "loc": ("body", "q"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_directes) == "q"
+    # Un loc qui ne commence pas par body n'est pas designe non plus.
+    erreurs_query = [{"type": "value_error", "loc": ("query", "q"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_query) is None
 
 
 def test_middleware_pose_entetes_securite_et_cache_control_si_absent(main_mod):
