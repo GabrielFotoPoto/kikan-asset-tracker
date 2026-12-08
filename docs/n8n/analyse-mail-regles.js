@@ -28,12 +28,14 @@
 
 const REGLES = {
   repli: { nature: 'autre', criticite: 'moyenne', titre: 'Demande par e-mail' },
-  limites: { titre: 200, description: 5000 }, // le texte au-dela de la limite n'est ni envoye ni analyse
+  limites: { titre: 200, description: 5000, note: 4000, numerosCites: 10 }, // texte au-dela de la limite ni envoye ni analyse ; Kikan refuse une note de plus de 4000 caracteres
   poids: { titre: 3, corps: 1 },
   seuil: 2,           // score minimal pour retenir une nature ou une criticite ; en dessous, valeur de repli
   seuilSecurite: 1,   // pour la securite, un seul indice suffit pour PROPOSER (jamais pour appliquer)
   // Formes des numeros d'inventaire (colonne "Identifiant interne" de Kikan), a adapter a votre etiquetage.
-  // Plusieurs numeros differents dans le meme mail : aucun n'est retenu (ambigu), ils sont listes dans la note.
+  // Plusieurs numeros differents dans le meme mail : aucun n'est retenu (ambigu), les premiers sont cites dans la note.
+  // La premiere forme (XX-XXX-0000) est large : elle capte aussi un code tiers de meme forme (contrat, dossier) ; Kikan refuse
+  // un numero inconnu (le ticket est alors cree sans materiel). Resserrez-la a vos prefixes reels (ex. DEMO ou ZZ).
   inventaire: ['(?<![\\w-])[A-Z]{2,6}-[A-Z]{1,6}-\\d{3,6}(?![\\w-])', '(?<![\\w-])(?:PC|LT|ECR|TEL|IMP)-\\d{3,6}(?![\\w-])'],
   prefixesTitre: ['re', 'tr', 'fw', 'fwd', 'rv'],
   natures: [
@@ -69,17 +71,23 @@ const REGLES = {
   },
 };
 
-const BIDI_ET_INVISIBLES = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+const BIDI_ET_INVISIBLES = /[\u200B-\u200F\u202A-\u202E\u061C\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 const CONTROLES_TITRE = /[\u0000-\u001F\u007F-\u009F]/g;
 const CONTROLES_CORPS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 
+// Limite en points de code, sans decouper tout le mail : un point de code tient dans 2 unites au plus.
 function couper(texte, max) {
-  const points = Array.from(texte);
-  return points.length > max ? points.slice(0, max).join('') : texte;
+  if (texte.length <= max) return texte;
+  return Array.from(texte.slice(0, max * 2)).slice(0, max).join('');
+}
+
+// Garde-fou avant nettoyage : on ne traite jamais plus de 4 fois la limite (le nettoyage retire peu de caracteres).
+function debut(texte, max) {
+  return texte.length > max * 4 ? texte.slice(0, max * 4).replace(/[\uD800-\uDBFF]$/, '') : texte;
 }
 
 function nettoyerTitre(brut, regles = REGLES) {
-  let t = String(brut == null ? '' : brut).replace(BIDI_ET_INVISIBLES, '').replace(CONTROLES_TITRE, ' ').replace(/\s+/g, ' ').trim();
+  let t = debut(String(brut == null ? '' : brut), regles.limites.titre).replace(BIDI_ET_INVISIBLES, '').replace(CONTROLES_TITRE, ' ').replace(/\s+/g, ' ').trim();
   const prefixe = new RegExp('^(?:' + regles.prefixesTitre.join('|') + ')\\s*:\\s*', 'i');
   while (prefixe.test(t)) t = t.replace(prefixe, '');
   t = couper(t.trim(), regles.limites.titre).trim();
@@ -87,7 +95,7 @@ function nettoyerTitre(brut, regles = REGLES) {
 }
 
 function nettoyerDescription(brut, regles = REGLES) {
-  const t = String(brut == null ? '' : brut).replace(/\r\n?/g, '\n').replace(BIDI_ET_INVISIBLES, '').replace(CONTROLES_CORPS, '');
+  const t = debut(String(brut == null ? '' : brut), regles.limites.description).replace(/\r\n?/g, '\n').replace(BIDI_ET_INVISIBLES, '').replace(CONTROLES_CORPS, '');
   return couper(t.trim(), regles.limites.description);
 }
 
@@ -96,10 +104,10 @@ function normaliser(texte) {
   return ' ' + String(texte).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
 }
 
-function motEnRegex(mot) {
+function motEnRegex(mot, flags = '') {
   const joker = mot.endsWith('*');
   const base = (joker ? mot.slice(0, -1) : mot).replace(/[^a-z0-9 ]/g, ' ').replace(/ +/g, ' ').trim();
-  return new RegExp(' ' + base + (joker ? '[a-z0-9]*' : '') + ' ');
+  return new RegExp(' ' + base + (joker ? '[a-z0-9]*' : '') + '(?= )', flags);
 }
 
 function motsTrouves(texteNormalise, mots) {
@@ -148,7 +156,7 @@ function choisirCriticite(titreN, corpsN, regles) {
   const faible = vu(c.faible);
   // Retire les formules de faible urgence avant de chercher "urgent" : "pas urgent" ne doit pas compter comme urgence.
   let sansFaible = ' ' + titreN + ' ' + corpsN + ' ';
-  for (const m of faible) sansFaible = sansFaible.replace(motEnRegex(m), ' ');
+  for (const m of faible) sansFaible = sansFaible.replace(motEnRegex(m, 'g'), ' ');
   const critique = motsTrouves(sansFaible, c.critique);
   const haute = motsTrouves(sansFaible, c.haute);
   const signaux = critique.concat(haute);
@@ -167,8 +175,18 @@ function trouverInventaire(texte, regles) {
   return Array.from(vus.values());
 }
 
+// Nombre de numeros cites : borne pour que la note reste sous la limite de Kikan, le total reste dit.
+function citerNumeros(numeros, regles) {
+  const max = regles.limites.numerosCites;
+  return numeros.length > max ? `${numeros.slice(0, max).join(', ')} et ${numeros.length - max} autres` : numeros.join(', ');
+}
+
+// La proposition de securite vient en premier : si la note est coupee, c'est la fin qui part.
 function construireNote(r, regles, sansMateriel) {
   const lignes = [];
+  if (r.securite_proposee) {
+    lignes.push(`Nature de sécurité proposée : ${r.securite_proposee} (mots-clés : ${r.indices.securite.join(', ')}). NON appliquée : l'informatique la vérifie et, si elle se confirme, applique le niveau de sécurité depuis la fiche du ticket.`);
+  }
   if (r.indices.nature.length && !r.securite_proposee) lignes.push(`Nature retenue : ${r.nature_code} (mots-clés : ${r.indices.nature.join(', ')}).`);
   else if (r.indices.natureDouteuse && !r.securite_proposee) lignes.push(`Nature douteuse : valeur de repli « ${r.nature_code} » conservée.`);
   if (r.indices.criticite.length) lignes.push(`Criticité retenue : ${r.criticite} (mots-clés : ${r.indices.criticite.join(', ')}).`);
@@ -177,12 +195,9 @@ function construireNote(r, regles, sansMateriel) {
   if (r.asset_identifiant && sansMateriel) {
     lignes.push(`Matériel : ${r.asset_identifiant} trouvé dans le texte mais refusé par Kikan (inconnu, hors périmètre ou affecté à un autre salarié) : ticket créé sans matériel.`);
   }
-  if (r.indices.inventaireAmbigu.length) lignes.push(`Plusieurs numéros d'inventaire trouvés, aucun retenu : ${r.indices.inventaireAmbigu.join(', ')}.`);
-  if (r.securite_proposee) {
-    lignes.push(`Nature de sécurité proposée : ${r.securite_proposee} (mots-clés : ${r.indices.securite.join(', ')}). NON appliquée : l'informatique la vérifie et, si elle se confirme, applique le niveau de sécurité depuis la fiche du ticket.`);
-  }
+  if (r.indices.inventaireAmbigu.length) lignes.push(`Plusieurs numéros d'inventaire trouvés, aucun retenu : ${citerNumeros(r.indices.inventaireAmbigu, regles)}.`);
   if (!lignes.length) return '';
-  return `Analyse automatique du mail (règles, sans IA), à vérifier.\n${lignes.join('\n')}`;
+  return couper(`Analyse automatique du mail (règles, sans IA), à vérifier.\n${lignes.join('\n')}`, regles.limites.note);
 }
 
 // Entree : sujet et texte brut du mail. Sortie : champs a envoyer a Kikan + note interne. Ne leve jamais d'exception.

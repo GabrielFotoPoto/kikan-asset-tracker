@@ -48,7 +48,7 @@ if (process.argv.includes('--regenerer')) {
   process.exit(0);
 }
 
-const { analyserMail, REGLES, nettoyerTitre } = require(FICHIER_MODULE);
+const { analyserMail, REGLES, nettoyerTitre, nettoyerDescription } = require(FICHIER_MODULE);
 
 // Chaque cas : le mail, puis les seules valeurs attendues (celles qui ne sont pas citees ne sont pas verifiees).
 const CAS = [
@@ -130,7 +130,7 @@ test('invariants sur tous les mails : jamais de nature de securite, listes ferme
     assert.doesNotMatch(r.titre, /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/, cas.nom);
     assert.doesNotMatch(r.description || '', /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u202A-\u202E\u2066-\u2069]/, cas.nom);
     if (r.securite_proposee) assert.match(r.note, /NON appliquée/, cas.nom);
-    assert.ok(r.note.length < 2000, cas.nom);
+    assert.ok(r.note.length <= 4000 && r.noteSansMateriel.length <= 4000, cas.nom);
   }
 });
 
@@ -161,6 +161,72 @@ test('nettoyerTitre : prefixes de reponse retires, titre jamais vide', () => {
   assert.equal(nettoyerTitre('RE:'), 'Demande par e-mail');
 });
 
+// --- Correctifs de relecture (PR #508) ---
+const fauxNumeros = (n, depart = 1000) => Array.from({ length: n }, (_, i) => `PC-${depart + i}`).join(' ');
+
+test('note bornee : 450 faux numeros PC-xxxx dans 5000 caracteres, la proposition de securite survit', () => {
+  const texte = fauxNumeros(450).slice(0, REGLES.limites.description);
+  const r = analyserMail('Portable volé', texte);
+  assert.equal(r.asset_identifiant, null);
+  for (const note of [r.note, r.noteSansMateriel]) {
+    assert.ok(note.length <= 4000, `note de ${note.length} caracteres`);
+    assert.match(note, /Nature de sécurité proposée : perte_vol_materiel/);
+    assert.match(note, /NON appliquée/);
+    assert.match(note, /Plusieurs numéros d'inventaire trouvés, aucun retenu : PC-1000, /);
+    assert.match(note, / et \d+ autres/);
+  }
+  assert.ok(r.note.indexOf('Nature de sécurité proposée') < r.note.indexOf('Plusieurs numéros'), 'la securite passe en tete');
+});
+
+test('note bornee : la liste des numeros cites est limitee et le nombre total reste dit', () => {
+  const r = analyserMail('Ecrans', fauxNumeros(30));
+  const cites = r.note.match(/PC-\d+/g) || [];
+  assert.equal(cites.length, 10);
+  assert.match(r.note, /et 20 autres/);
+  assert.equal(analyserMail('Ecrans', 'PC-0042 et PC-0043').note.includes('autres'), false);
+});
+
+test('note bornee : une table qui produit une note enorme est coupee a 4000 caracteres, securite en tete', () => {
+  const regles = JSON.parse(JSON.stringify(REGLES));
+  const mots = Array.from({ length: 600 }, (_, i) => `motsecurite${i}`);
+  regles.natures.find((n) => n.code === 'perte_vol_materiel').mots = mots;
+  const r = analyserMail('Alerte', mots.join(' '), regles);
+  assert.ok(r.note.length <= 4000, `note de ${r.note.length} caracteres`);
+  assert.match(r.note, /^Analyse automatique du mail[^\n]*\nNature de sécurité proposée : perte_vol_materiel/);
+});
+
+test('criticite : deux formules de faible urgence, collees ou separees, restent faibles', () => {
+  for (const texte of ['Pas urgent. Vraiment pas urgent.', 'pas urgent pas urgent', 'Pas urgent.\nUne question sur la souris.\nJe répète : pas urgent.']) {
+    const r = analyserMail('Question', texte);
+    assert.equal(r.criticite, 'faible', texte);
+  }
+  assert.equal(analyserMail('Pas urgent', 'pas urgent du tout, quand vous pouvez').criticite, 'faible');
+  assert.equal(analyserMail('Question', 'Pas urgent, mais pas urgent ... en fait bloqué').criticite, 'moyenne');
+});
+
+test('invisibles : la marque de lettre arabe U+061C est retiree du titre et du texte', () => {
+  const r = analyserMail('Imprimante؜ en panne', 'Bonjour؜, elle؜ ne marche plus.');
+  assert.equal(r.titre, 'Imprimante en panne');
+  assert.equal(r.description, 'Bonjour, elle ne marche plus.');
+});
+
+test('coupure : le texte est tronque avant d\'etre decoupe en points, sans casser une paire de substitution', () => {
+  const debut = Date.now();
+  const r = analyserMail('x', 'a'.repeat(50000000));
+  assert.ok(Date.now() - debut < 500, `${Date.now() - debut} ms`);
+  assert.equal(r.description.length, REGLES.limites.description);
+  const emoji = analyserMail('😀'.repeat(300), '😀'.repeat(7000));
+  assert.equal(Array.from(emoji.titre).length, REGLES.limites.titre);
+  assert.equal(Array.from(emoji.description).length, REGLES.limites.description);
+  assert.doesNotMatch(emoji.titre + emoji.description, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  assert.equal(nettoyerDescription('😀'.repeat(30000) + '​'.repeat(10)).length, 10000);
+});
+
+test('inventaire : un code tiers de forme XX-XXX-0000 est capte (documente), il n\'est pas retenu avec un vrai numero', () => {
+  assert.equal(analyserMail('Ecran', 'Voir le contrat FR-ABC-1234.').asset_identifiant, 'FR-ABC-1234');
+  assert.equal(analyserMail('Ecran', 'Contrat FR-ABC-1234, poste PC-0042.').asset_identifiant, null);
+});
+
 // --- Flux n8n importable ---
 const flux = JSON.parse(fs.readFileSync(FICHIER_FLUX, 'utf8'));
 const noeud = (nom) => flux.nodes.find((n) => n.name === nom);
@@ -177,8 +243,12 @@ test('flux : declencheur au format resolved, puis analyse, puis creation, puis n
   assert.deepEqual(cibles(nomNoeudCode), ['Creer ticket Kikan']);
   assert.equal(noeud('Creer ticket Kikan').onError, 'continueErrorOutput');
   assert.deepEqual(cibles('Creer ticket Kikan', 0), ['Ticket cree avec note ?']);
-  assert.deepEqual(cibles('Creer ticket Kikan', 1), ['Reessayer sans materiel']);
-  assert.deepEqual(cibles('Reessayer sans materiel'), ['Ticket cree avec note ?']);
+  assert.deepEqual(cibles('Creer ticket Kikan', 1), ['Echec lie au materiel ?']);
+  assert.deepEqual(cibles('Echec lie au materiel ?', 0), ['Reessayer sans materiel']);
+  assert.deepEqual(cibles('Echec lie au materiel ?', 1), ['Echec Kikan']);
+  assert.equal(noeud('Echec Kikan').type, 'n8n-nodes-base.stopAndError');
+  assert.deepEqual(cibles('Reessayer sans materiel'), ['Marquer sans materiel']);
+  assert.deepEqual(cibles('Marquer sans materiel'), ['Ticket cree avec note ?']);
   assert.deepEqual(cibles('Ticket cree avec note ?', 0), ['Ajouter la note interne']);
 });
 
@@ -218,4 +288,44 @@ test('flux : le noeud Code, execute comme dans n8n, produit un element par mail 
   const sansId = executer([{ json: { subject: 'Ecran', text: 'x', date: '2026-12-08T09:00:00Z', from: { value: [{ address: 'a@exemple.test' }] } } }]);
   assert.match(sansId[0].json.idExterne, /^mail-[0-9a-f]{40}$/);
   assert.equal(executer([{ json: {} }])[0].json.titre, 'Demande par e-mail');
+});
+
+// --- Nouvelle tentative sans materiel : seulement pour un refus lie au materiel, indicateur par mail ---
+const expressionCondition = (nom) => noeud(nom).parameters.conditions.conditions[0].leftValue.replace(/^=\{\{\s*/, '').replace(/\s*\}\}$/, '');
+
+function echecLieAuMateriel(erreur, assetIdentifiant) {
+  const evaluer = new Function('$', '$json', `return (${expressionCondition('Echec lie au materiel ?')});`);
+  return evaluer(() => ({ item: { json: { asset_identifiant: assetIdentifiant } } }), { error: erreur });
+}
+const erreurHttp = (status, detail) => ({ status, name: 'AxiosError', message: `${status} - "${JSON.stringify({ detail })}"` });
+
+test('flux : nouvelle tentative sans materiel seulement si un materiel etait envoye ET refus 409 ou 422 lie au materiel', () => {
+  const refus422 = erreurHttp(422, 'Matériel introuvable dans le périmètre');
+  const refus409 = erreurHttp(409, "Ce matériel est actuellement affecté à un autre salarié.");
+  assert.equal(echecLieAuMateriel(refus422, 'PC-0042'), true);
+  assert.equal(echecLieAuMateriel(refus409, 'PC-0042'), true);
+  assert.equal(echecLieAuMateriel(erreurHttp(422, 'Matériel introuvable dans le périmètre'.normalize('NFD')), 'PC-0042'), true);
+  assert.equal(echecLieAuMateriel({ status: 422, message: '422 - "{\\"detail\\": \\"Mat\\u00e9riel introuvable\\"}"' }, 'PC-0042'), true, 'accent echappe en JSON');
+  // pas de materiel envoye : un refus ne vient pas du materiel
+  assert.equal(echecLieAuMateriel(refus422, null), false);
+  assert.equal(echecLieAuMateriel(refus422, ''), false);
+  // autres erreurs : elles restent des erreurs
+  assert.equal(echecLieAuMateriel(erreurHttp(500, 'Erreur interne'), 'PC-0042'), false);
+  assert.equal(echecLieAuMateriel(erreurHttp(502, 'Bad gateway'), 'PC-0042'), false);
+  assert.equal(echecLieAuMateriel({ message: 'timeout of 300000ms exceeded', name: 'AxiosError' }, 'PC-0042'), false);
+  assert.equal(echecLieAuMateriel(erreurHttp(422, 'Salarié actif introuvable ou ambigu pour cette adresse e-mail'), 'PC-0042'), false);
+  assert.equal(echecLieAuMateriel(erreurHttp(422, 'Nature de ticket inconnue ou inactive'), 'PC-0042'), false);
+  assert.equal(echecLieAuMateriel(erreurHttp(401, 'Matériel'), 'PC-0042'), false);
+  assert.equal(echecLieAuMateriel(undefined, 'PC-0042'), false);
+});
+
+test('flux : la note choisit sa version par mail, sans etat global du workflow', () => {
+  const texte = JSON.stringify(flux);
+  assert.doesNotMatch(texte, /isExecuted/);
+  const marque = noeud('Marquer sans materiel');
+  assert.equal(marque.type, 'n8n-nodes-base.set');
+  assert.equal(marque.parameters.includeOtherFields, true);
+  assert.deepEqual(marque.parameters.assignments.assignments.map((x) => [x.name, x.value]), [['sansMateriel', true]]);
+  const note = noeud('Ajouter la note interne').parameters.jsonBody;
+  assert.match(note, /\$json\.sansMateriel \? \$\('Analyser le mail \(regles\)'\)\.item\.json\.noteSansMateriel : \$\('Analyser le mail \(regles\)'\)\.item\.json\.note/);
 });

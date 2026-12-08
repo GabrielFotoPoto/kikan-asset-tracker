@@ -30,11 +30,11 @@ Criticité retenue : haute (mots-clés : urgent*, bloqu*).
 Matériel : DEMO-PC-0000 (numéro d'inventaire trouvé dans le texte).
 ```
 
-La note ne recopie **que** les mots-clés de la table trouvés dans le mail et le numéro d'inventaire retenu, jamais une phrase du mail. Elle n'est écrite qu'à la **création** du ticket et seulement s'il y a quelque chose à dire : un mail rejoué (`resultat = inchange`) n'ajoute pas de seconde note.
+La note ne recopie **que** les mots-clés de la table trouvés dans le mail et les numéros d'inventaire (celui retenu ; en cas d'ambiguïté, les **10 premiers** numéros trouvés puis « et N autres »), jamais une phrase du mail. La proposition de sécurité est écrite **en premier** et la note est limitée à **4 000 caractères** (limite de Kikan : au-delà, `422` et la note disparaît) : si une table très bavarde la dépasse, c'est la fin qui est coupée, jamais la proposition de sécurité. Elle n'est écrite qu'à la **création** du ticket et seulement s'il y a quelque chose à dire : un mail rejoué (`resultat = inchange`) n'ajoute pas de seconde note.
 
 ### Matériel refusé par Kikan
 
-Un numéro trouvé dans le texte peut être inconnu, hors du périmètre du jeton (`422`, `api_v1.py:1780` et `:1788`) ou affecté à un autre salarié (`409`, `backend/app/tickets.py:329-339`). Sans précaution, ce refus ferait perdre le mail (il est déjà marqué lu). Le flux réessaie donc **le même `id_externe` sans matériel** (nœud « Reessayer sans materiel ») et la note le dit : « refusé par Kikan (inconnu, hors périmètre ou affecté à un autre salarié) ». Un refus pour une autre raison (expéditeur inconnu) se répète à l'identique au second essai : l'exécution reste en erreur, comme avant.
+Un numéro trouvé dans le texte peut être inconnu, hors du périmètre du jeton (`422`, `api_v1.py:1780` et `:1788`) ou affecté à un autre salarié (`409`, `backend/app/tickets.py:329-339`). Sans précaution, ce refus ferait perdre le mail (il est déjà marqué lu). Le flux réessaie donc **le même `id_externe` sans matériel** (nœud « Reessayer sans materiel »), **seulement si** un matériel était envoyé **et** que la réponse est `409` ou `422` dont le message parle du matériel (nœud « Echec lie au materiel ? ») ; la note le dit : « refusé par Kikan (inconnu, hors périmètre ou affecté à un autre salarié) ». Toute autre erreur (`5xx`, délai dépassé, `401`, `422` sans rapport avec le matériel comme l'expéditeur inconnu) mène au nœud **« Echec Kikan »** : l'exécution reste en erreur, visible dans n8n, sans second essai. Le choix de la note (avec ou sans mention du matériel) est porté par chaque mail (champ `sansMateriel`, nœud « Marquer sans materiel »), donc plusieurs mails dans la même exécution ne se mélangent pas.
 
 ## Principes de sécurité et d'idempotence
 
@@ -54,7 +54,7 @@ Tout se règle dans **une seule table**, `REGLES`, en tête du nœud Code « Ana
 
 - `natures` : pour chaque code, la liste des mots-clés. `securite: true` marque les natures qui ne sont **jamais** appliquées ; ne le retirez pas.
 - `criticites` : formules de `critique`, `haute` et `faible`. Une formule de faible urgence (« pas urgent ») **et** une d'urgence dans le même mail donnent `moyenne` (douteux).
-- `inventaire` : les formes de vos numéros d'inventaire (colonne *Identifiant interne*). **À adapter** : celles fournies (`DEMO-PC-0001`, `PC-0042`) sont des exemples. Un numéro de matricule qui ressemblerait à un numéro d'inventaire serait refusé par Kikan (voir plus haut), sans perte du mail.
+- `inventaire` : les formes de vos numéros d'inventaire (colonne *Identifiant interne*). **À adapter** : celles fournies (`DEMO-PC-0001`, `PC-0042`) sont des exemples. Un numéro de matricule ou un code tiers de même forme (la première forme, `XX-XXX-0000`, est large : un numéro de contrat `FR-ABC-1234` est capté aussi) serait refusé par Kikan (voir plus haut), sans perte du mail ; s'il côtoie un vrai numéro, l'ambiguïté fait qu'aucun n'est retenu. Resserrez la forme à vos préfixes réels.
 - `seuil`, `poids`, `limites`, `repli` : score minimal, poids de l'objet face au corps, tailles, valeurs de repli.
 
 Mots-clés : sans accent ni majuscule ; apostrophes et tirets valent une espace ; `*` en fin de mot accepte n'importe quelle fin (`bloqu*`). La nature est celle qui a le meilleur score au-dessus du seuil ; **à égalité, elle est douteuse** et la nature de repli est gardée. Les lignes citées (`>`) et ce qui suit « ... a écrit : » ne comptent ni pour la nature ni pour la criticité ; elles comptent pour la **proposition de sécurité**, pour qu'un hameçonnage transféré ne passe pas inaperçu.
@@ -104,8 +104,8 @@ Importez [TICKETS-EMAIL-N8N.json](TICKETS-EMAIL-N8N.json) dans n8n, renseignez l
 
 1. **Email Trigger (IMAP)** : boîte `INBOX`, mail marqué lu, **format `resolved`** (obligatoire).
 2. **Analyser le mail (regles)** : nœud Code ; calcule l'identifiant, nettoie, analyse.
-3. **Creer ticket Kikan** : `PUT /v1/tickets/{id_externe}` ; sa sortie d'erreur mène à **Reessayer sans materiel**.
+3. **Creer ticket Kikan** : `PUT /v1/tickets/{id_externe}` ; sa sortie d'erreur mène à **Echec lie au materiel ?** : refus `409` ou `422` du matériel envoyé, **Reessayer sans materiel** puis **Marquer sans materiel** ; toute autre erreur, **Echec Kikan** (l'exécution échoue).
 4. **Ticket cree avec note ?** : `resultat = cree` et une note à écrire.
 5. **Ajouter la note interne** : `POST /v1/tickets/{reference}/commentaires`, `interne: true`.
 
-Cas **non essayés** : n8n à plusieurs exécutions simultanées ou en file d'attente (l'association des éléments entre nœuds `$('...').item` n'a été vérifiée qu'avec un mail à la fois), mail sans partie texte, pièces jointes.
+Cas **non essayés** : n8n à plusieurs exécutions simultanées ou en file d'attente (l'association des éléments entre nœuds `$('...').item` n'a été vérifiée qu'avec un mail à la fois en banc complet ; plusieurs mails dans une même exécution l'ont été contre un faux Kikan local), mail sans partie texte, pièces jointes.
