@@ -26,7 +26,7 @@ export default function PageIntrouvable() {
   const portail = useAuth().user.role === "demandeur";
   return (
     <div className="card page-introuvable">
-      <p className="code">404</p>
+      <p className="code" aria-hidden="true">404</p>
       <h1>Page introuvable</h1>
       <p className="muted">Cette adresse n'existe pas ou n'est plus disponible.</p>
       <Link to={portail ? "/mes-tickets" : "/"}>{portail ? "Retour à mes tickets" : "Retour à Aujourd'hui"}</Link>

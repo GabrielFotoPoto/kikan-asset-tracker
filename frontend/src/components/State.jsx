@@ -35,12 +35,13 @@ export function Loading({ label = "Chargement en cours" }) {
 // Etat vide illustre (charte Nuit) : illustration SVG en ligne (aria-hidden), titre, phrase explicative et au plus une action de sortie.
 export function Empty({ title, hint, illustration = "vide", compact = false, action = null, children }) {
   const actionSortie = actionUniqueEtatVide(action, Children.toArray(children));
+  const Titre = compact ? "h3" : "h2";
   const classes = ["state-empty", "k-vide", compact && "k-vide-petit"].filter(Boolean).join(" ");
   return (
     <div className={classes}>
       <IllustrationVide nom={illustration} />
       <div className="k-vide-corps">
-        <p className="k-vide-titre">{title}</p>
+        <Titre className="k-vide-titre">{title}</Titre>
         {hint && <p className="k-vide-texte">{hint}</p>}
         {actionSortie && <div className="k-vide-actions">{actionSortie}</div>}
       </div>
