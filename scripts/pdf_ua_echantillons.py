@@ -21,21 +21,80 @@ Usage (depuis backend/) : python ../scripts/pdf_ua_echantillons.py DOSSIER
 Controle : docker run --rm -v "$PWD/DOSSIER:/data" verapdf/cli --flavour ua1 /data/remise.pdf (voir docs/ACCESSIBILITE.md)."""
 import hashlib
 import os
+import secrets
 import sys
 import tempfile
+from datetime import date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 os.environ.setdefault("KIKAN_CERT_DIR", tempfile.mkdtemp(prefix="kikan-pdf-ua-"))          # certificat de scellement jetable
+os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))                        # requis a l'import des routeurs, jetable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
-from app import charte, signing  # noqa: E402
+from app import charte, revue_acces, signing  # noqa: E402
 from app.pdfgen import build_receipt  # noqa: E402
+from app.routers import previsions, reports, stats  # noqa: E402
 
 UTILISATEUR = {"nom": "DEMO-NOM", "prenom": "DEMO-PRENOM", "matricule": "DEMO-001"}
 MATERIEL = [{"type": "Portable", "marque": "DEMO", "modele": f"M{i}", "numero_serie": f"DEMO-SN-{i}",
              "identifiant_interne": f"DEMO-INT-{i}"} for i in range(40)]
 ACCES = [{"application": "DEMO-APP", "niveau": "lecture"}]
+JOUR = "2026-12-01"
+
+
+class _SessionSansReglage:
+    """Session factice : aucun reglage en base, donc modele de PDF vide (pas de logo ni d'organisation)."""
+
+    def get(self, *_args):
+        return None
+
+
+def _detentions() -> bytes:
+    lignes = [{**{cle: f"DEMO-{cle}-{i}" for cle, _ in reports.COLUMNS}, "matricule": f"DEMO-{i:03d}",
+               "date_remise": JOUR} for i in range(60)]
+    return reports._pdf(lignes, JOUR)
+
+
+def _previsions() -> bytes:
+    def groupe(cle: str, valeur: str) -> dict:
+        return {cle: valeur, "nombre": 2, "montant": 1500.0, "sans_estimation": 1}
+
+    items = [{"echeance": "2027-01-15", "entite": "DEMO-ENTITE", "type": "Portable", "marque": "DEMO", "modele": f"M{i}",
+              "identifiant_interne": f"DEMO-INT-{i}", "cout": None if i % 5 == 0 else 900.0} for i in range(40)]
+    p = {"filtres": {"entite": "DEMO-ENTITE"}, "periode": {"du": "2027-01-01", "au": "2027-12-31"},
+         "total": {"nombre": 40, "montant": 31500.0, "sans_estimation": 8},
+         "par_mois": [groupe("mois", "2027-01")], "par_annee": [groupe("annee", "2027")],
+         "par_type": [groupe("type", "Portable")], "par_entite": [groupe("entite", "DEMO-ENTITE")],
+         "en_retard": {"nombre": 1, "montant": 900.0}, "items": items}
+    return previsions._pdf(p, JOUR)
+
+
+def _statistiques() -> bytes:
+    s = {"filtres": {"entite": "DEMO-ENTITE", "du": "2026-01-01", "au": "2026-12-31"},
+         "actifs_total": 120, "taux_equipement": {"salaries_actifs": 80, "equipes": 72, "pourcentage": 90.0},
+         "age_moyen_annees": 2.5, "besoins_a_traiter": 3,
+         "mouvements": {"remis": 30, "restitues": 10, "achetes": 20,
+                        "par_mois": [{"mois": "2026-11", "remis": 5, "restitues": 2, "achetes": 4}]},
+         "actifs_par_statut": {"affecte": 100, "stock": 20},
+         "top_modeles": [{"type": "Portable", "marque": "DEMO", "modele": "M1", "count": 12}],
+         "par_entite": [{"entite": "DEMO-ENTITE", "count": 120}],
+         "par_service": [{"service": "DEMO-SERVICE", "count": 60}],
+         "renouvellements": {"du": "2027-01-01", "au": "2027-12-31", "count": 40,
+                             "items": [{"identifiant_interne": f"DEMO-INT-{i}", "type": "Portable", "marque": "DEMO",
+                                        "modele": f"M{i}", "echeance": "2027-03-01"} for i in range(40)]}}
+    return stats._pdf(s, JOUR)
+
+
+def _revue_acces() -> bytes:
+    revue = SimpleNamespace(id=1, titre="Revue DEMO", cree_le=datetime(2026, 12, 1), cree_par="demo.informatique@exemple.test",
+                            perimetre={"entites": [1]})
+    lignes = [SimpleNamespace(matricule=f"DEMO-{i:03d}", user_id=i, application="DEMO-APP", entite_id=1,
+                              anomalie="DEMO anomalie" if i % 4 == 0 else None, decision="a_retirer" if i % 3 == 0 else "maintenu",
+                              decide_par="demo.informatique", decide_le=date(2026, 12, 2), commentaire="DEMO commentaire")
+              for i in range(40)]
+    return revue_acces._rapport_pdf(_SessionSansReglage(), revue, lignes, {1: "DEMO-ENTITE"})
 
 
 def main(dossier: Path) -> None:
@@ -54,6 +113,10 @@ def main(dossier: Path) -> None:
     avec_annexe = build_receipt(**commun, kind="remise", acces=ACCES, charte_info=info, charte_pdf=pdf_charte)
     (dossier / "remise_annexe.pdf").write_bytes(avec_annexe)
     (dossier / "remise_annexe_scellee.pdf").write_bytes(signing.seal_pdf(avec_annexe, reason="Remise de materiel DEMO"))
+    rapports = {"rapport_detentions": _detentions, "rapport_previsions": _previsions,
+                "rapport_statistiques": _statistiques, "rapport_revue_acces": _revue_acces}
+    for nom, produire in rapports.items():
+        (dossier / f"{nom}.pdf").write_bytes(produire())
 
 
 if __name__ == "__main__":
