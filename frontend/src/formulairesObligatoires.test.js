@@ -16,23 +16,16 @@ import { fileURLToPath } from "node:url";
 const RACINE = dirname(fileURLToPath(import.meta.url));
 const lit = (relatif) => readFileSync(join(RACINE, relatif), "utf8");
 
-test("Champ : un champ required affiche une mention visible « obligatoire » reliee au libelle", () => {
-  const source = lit("components/charte/Champ.jsx");
-  assert.match(source, /className="k-obligatoire"/, "la mention visible porte la classe k-obligatoire");
-  assert.match(source, /obligatoire/, "le mot « obligatoire » est affiche");
-  assert.match(source, /saisie\.required/, "la mention depend de la prop required");
+test("styles : un champ required affiche « (obligatoire) » apres son libelle (texte, pas la couleur seule)", () => {
+  const css = lit("styles.css");
+  const regle = css.match(/\.k-champ:has\(\.k-saisie:required\) > \.k-libelle::after \{([^}]*)\}/);
+  assert.ok(regle, "regle ::after sur le libelle des champs required");
+  assert.match(regle[1], /content: " \(obligatoire\)"/);
 });
 
-test("Champ : la mention est dans le libelle, en texte (pas la couleur seule), masquee a l'annonce (required natif)", () => {
+test("Champ : le texte du libelle n'est pas modifie (nom accessible et tests inchanges)", () => {
   const source = lit("components/charte/Champ.jsx");
-  const libelle = source.match(/<label[^>]*>[\s\S]*?<\/label>/);
-  assert.ok(libelle, "un <label> existe");
-  assert.match(libelle[0], /k-obligatoire/, "la mention est a l'interieur du <label>");
-  assert.match(libelle[0], /k-obligatoire" aria-hidden="true"/, "pas de double annonce : required natif + nom accessible inchange");
-});
-
-test("styles : .k-obligatoire est defini", () => {
-  assert.match(lit("styles.css"), /\.k-obligatoire\s*\{/);
+  assert.match(source, /<label className="k-libelle" htmlFor=\{id\}>\{libelle\}<\/label>/);
 });
 
 test("ThemeSupport : une etiquette ne contient pas deux controles (S12)", () => {

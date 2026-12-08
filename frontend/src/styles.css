@@ -565,7 +565,7 @@ kbd, .k-touche { font-family: var(--mono); font-size: 11px; line-height: 1.6; pa
 /* ---- Champ ---- */
 .k-champ { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-2); color: var(--ink); min-width: 0; }
 .k-libelle { font-size: inherit; font-weight: 600; color: var(--ink); }
-.k-obligatoire { font-weight: 400; color: var(--muted); font-size: var(--fs-1); }
+.k-champ:has(.k-saisie:required) > .k-libelle::after { content: " (obligatoire)"; font-weight: 400; color: var(--muted); font-size: var(--fs-1); }
 .k-formulaire { display: flex; flex-direction: column; gap: var(--sp-3); max-width: 420px; }
 .k-aide { color: var(--muted); font-size: var(--fs-1); }
 /* Texte indicatif : couleur du jeton, opaque (le defaut du navigateur, #757575, donne 4,11:1 sur le fond sombre des champs). */
