@@ -26,8 +26,7 @@ function fichiersJsx(dossier) {
 export function tablesSansCaption(source) {
   const fautives = [];
   for (const m of source.matchAll(/<table\b[^>]*>\s*(<caption\b)?/g)) {
-    const debutLigne = source.lastIndexOf("
-", m.index) + 1;
+    const debutLigne = source.lastIndexOf("\n", m.index) + 1;
     if (/^\s*(\/\/|\*|\/\*)/.test(source.slice(debutLigne, m.index))) continue;  // commentaire
     if (!m[1]) fautives.push(`ligne ${source.slice(0, m.index).split("\n").length}`);
   }
