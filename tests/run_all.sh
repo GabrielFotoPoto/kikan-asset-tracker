@@ -87,7 +87,7 @@ done
 
 NORMAL_SUITES=(security_check functional_smoke signature_check policy_check import_check crud_check parametres_check accounts_check
                acces_pdf_check catalogue_check xlsx_check besoins_check scope_check search_check integrite_check arrivee_check parcours_depart_check depart_exception_check api_check storage_check verrous_check audit_chaine_check index_check purge_check import_annulation_check
-               session_cookie_check revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check ldap_check
+               revue_check stats_check apropos_check previsions_check branding_check echange_check perimetre_salarie_check perimetre_parc_check notes_materiel_check renouvellements_check audit_pagination_check assets_suppression_lot_check users_suppression_lot_check users_minimisation_check lecture_minimisation_check tickets_check tickets_recherche_check attachments_check portail_demandeur_check tickets_securite_check stats_tickets_check api_tickets_check ldap_check
                api_couverture_check openapi_v1_check referentiels_check mode_strict_check jetons_duree_check postes_check confirmation_check
                lecture_routes_check
                confirmation_durcissement_check pool_check arrivees_v1_check verrou_identifiants_check
@@ -101,7 +101,49 @@ NORMAL_SUITES=(security_check functional_smoke signature_check policy_check impo
                suppressions_v1_check comptes_reductions_v1_check
                jetons_hebergement_check verrous_departs_check perf_accueil_compteurs_check perf_accueil_check)
 SUMMARY=()
+FAIL_DETAILS=()
 FAILED=0
+
+# Filtre les secrets courants (jetons, cookies de session, mots de passe) avant tout affichage dans le journal de CI.
+masquer_secrets() {
+  sed -E \
+    -e 's/(Bearer[[:space:]]+)[^[:space:]"'\'',;)]+/\1[MASQUE]/g' \
+    -e 's/(kikan_session=)[^[:space:];,"'\'')]+/\1[MASQUE]/g' \
+    -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/[JWT_MASQUE]/g' \
+    -e 's/kikan_[A-Za-z0-9_-]{12,}/kikan_[MASQUE]/g' \
+    -e 's/("(password|passwd|secret|access_token|refresh_token|client_secret|old_password|new_password)"[[:space:]]*:[[:space:]]*")[^"]*"/\1[MASQUE]"/g' \
+  | ENV_ADMIN_PW="${ENV_ADMIN_PW:-}" awk '{
+      pw = ENVIRON["ENV_ADMIN_PW"]
+      if (pw != "") {
+        while ((i = index($0, pw)) > 0) {
+          $0 = substr($0, 1, i - 1) "[MASQUE]" substr($0, i + length(pw))
+        }
+      }
+      print
+    }'
+}
+
+extraire_echec() {
+  local out="$1" detail="" trace=""
+  detail=$(printf '%s\n' "$out" | grep -E '^(FAIL|KO|FAILED|ERROR)([[:space:]:]|$)' | head -n 30 || true)
+  trace=$(printf '%s\n' "$out" | awk '/^Traceback \(most recent call last\):/{f=1} f{print}' | tail -n 30 || true)
+  if [ -n "$detail" ] && [ -n "$trace" ]; then
+    printf '%s\n%s\n' "$detail" "$trace"
+  elif [ -n "$detail" ]; then
+    printf '%s\n' "$detail"
+  elif [ -n "$trace" ]; then
+    printf '%s\n' "$trace"
+  else
+    printf '%s\n' "$out" | tail -n 20
+  fi
+}
+
+enregistrer_echec() {
+  local label="$1" rc="$2" out="$3" bloc
+  bloc=$(printf -- '--- ECHEC %s (rc=%s) ---\n%s\n' "$label" "$rc" "$(extraire_echec "$out" | masquer_secrets)")
+  printf '%s\n' "$bloc"
+  FAIL_DETAILS+=("$bloc")
+}
 
 wait_api() {
   for _ in $(seq 1 60); do
@@ -137,7 +179,7 @@ suite() {
   SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=%s' "$label" "$pass" "$fail")")
   if [ "$fail" -ne 0 ]; then
     FAILED=1
-    printf '%s\n' "$out" | grep -E '^FAIL|^Traceback|^[A-Za-z.]*Error' | head -12
+    enregistrer_echec "$label" "$rc" "$out"
   fi
 }
 
@@ -162,7 +204,7 @@ pytest_backend() {
   SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=%s' 'pytest_backend' "$pass" "$fail")")
   if [ "$fail" -ne 0 ]; then
     FAILED=1
-    printf '%s\n' "$out" | grep -E '^FAILED|^ERROR|Error' | head -12
+    enregistrer_echec "pytest_backend" "$rc" "$out"
   fi
 }
 
@@ -175,10 +217,10 @@ copier_contrats_v1() {
   docker exec -i "$PFX-api" sh -c 'cat > /tmp/kikan-guide-llm-v1.md' < docs/api/guide-llm-v1.md || echo "Copie du guide LLM /v1 impossible" >&2
 }
 
-# Suites qui pilotent elles-memes les cycles d'envoi des rappels : le planificateur de l'API (un cycle toutes les 5 minutes, meme
-# verrou consultatif) les ferait echouer au hasard. Elles tournent sur une API sans planificateur (tests/planificateur-off.override.yml),
-# remise ensuite en configuration normale.
-SANS_PLANIFICATEUR=(mail_check rapport_alerte_check)
+# Suites qui pilotent elles-memes les cycles du planificateur (reminders.tick) ou manipulent des lignes expirees purgees par lui :
+# le planificateur de l'API (un cycle toutes les 5 minutes, meme verrou consultatif) les ferait echouer au hasard. Elles tournent
+# sur une API sans planificateur (tests/planificateur-off.override.yml), remise ensuite en configuration normale.
+SANS_PLANIFICATEUR=(mail_check rapport_alerte_check session_cookie_check)
 suite_sans_planificateur() {
   up_api -f docker-compose.yml -f tests/planificateur-off.override.yml
   suite "$1"
@@ -259,21 +301,21 @@ else
   if python3 tests/hygiene_check.py >/tmp/hygiene.out 2>&1 || python tests/hygiene_check.py >/tmp/hygiene.out 2>&1; then
     SUMMARY+=("$(printf '%-34s OK' 'hygiene_check')")
   else
-    cat /tmp/hygiene.out | grep -E '^FAIL' ; SUMMARY+=("$(printf '%-34s ECHEC' 'hygiene_check')"); FAILED=1
+    enregistrer_echec "hygiene_check" "$?" "$(cat /tmp/hygiene.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'hygiene_check')"); FAILED=1
   fi
 
   echo "== Tests du script de revue mecanique =="
   if python3 tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1 || python tests/revue_mecanique_check.py >/tmp/revue_mecanique.out 2>&1; then
     SUMMARY+=("$(printf '%-34s OK' 'revue_mecanique_check')")
   else
-    tail -n 15 /tmp/revue_mecanique.out ; SUMMARY+=("$(printf '%-34s ECHEC' 'revue_mecanique_check')"); FAILED=1
+    enregistrer_echec "revue_mecanique_check" "$?" "$(cat /tmp/revue_mecanique.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'revue_mecanique_check')"); FAILED=1
   fi
 
   echo "== Tests des hooks Claude Code =="
   if python3 tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1 || python tests/hooks_claude_check.py >/tmp/hooks_claude.out 2>&1; then
     SUMMARY+=("$(printf '%-34s OK' 'hooks_claude_check')")
   else
-    tail -n 15 /tmp/hooks_claude.out ; SUMMARY+=("$(printf '%-34s ECHEC' 'hooks_claude_check')"); FAILED=1
+    enregistrer_echec "hooks_claude_check" "$?" "$(cat /tmp/hooks_claude.out)" ; SUMMARY+=("$(printf '%-34s ECHEC' 'hooks_claude_check')"); FAILED=1
   fi
 
   echo "== Tests unitaires du backend (pytest) =="
@@ -285,7 +327,7 @@ else
   echo "== Compression gzip et budgets via nginx (E9 lot 3) =="
   suite_web_compression
 
-  echo "== Rappels par e-mail (planificateur de l'API coupe) =="
+  echo "== Suites sans planificateur de l'API (rappels et purge periodique) =="
   for s in "${SANS_PLANIFICATEUR[@]}"; do suite_sans_planificateur "$s"; done
 
   echo "== Connecteur GLPI (faux GLPI integre) =="
@@ -327,7 +369,7 @@ else
     if python3 tests/backup_check.py >/tmp/backup.out 2>&1 || python tests/backup_check.py >/tmp/backup.out 2>&1; then
       SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=0' 'backup_check' "$(grep -c '^PASS' /tmp/backup.out)")")
     else
-      grep -E '^FAIL' /tmp/backup.out | head -10
+      enregistrer_echec "backup_check" "$?" "$(cat /tmp/backup.out)"
       SUMMARY+=("$(printf '%-34s ECHEC' 'backup_check')"); FAILED=1
     fi
     cleanup_data
@@ -335,7 +377,7 @@ else
     if python3 tests/migration_postgresql_check.py >/tmp/migration.out 2>&1 || python tests/migration_postgresql_check.py >/tmp/migration.out 2>&1; then
       SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=0' 'migration_postgresql_check' "$(grep -c '^PASS' /tmp/migration.out)")")
     else
-      grep -E '^FAIL' /tmp/migration.out | head -10
+      enregistrer_echec "migration_postgresql_check" "$?" "$(cat /tmp/migration.out)"
       SUMMARY+=("$(printf '%-34s ECHEC' 'migration_postgresql_check')"); FAILED=1
     fi
     cleanup_data
@@ -347,7 +389,7 @@ else
     rc=$?
     pass=$(grep -oE '^ +[0-9]+ passed' /tmp/e2e.out | grep -oE '[0-9]+' | tail -1)
     fail=$(grep -oE '^ +[0-9]+ failed' /tmp/e2e.out | grep -oE '[0-9]+' | tail -1)
-    if [ "$rc" -ne 0 ]; then grep -E '^ +[0-9]+\) |Error:' /tmp/e2e.out | head -12; FAILED=1; fi
+    if [ "$rc" -ne 0 ]; then enregistrer_echec "tests navigateur (e2e)" "$rc" "$(cat /tmp/e2e.out)"; FAILED=1; fi
     SUMMARY+=("$(printf '%-34s PASS=%-4s FAIL=%s' 'tests navigateur (e2e)' "${pass:-0}" "${fail:-$([ "$rc" -ne 0 ] && echo 1 || echo 0)}")")
   fi
 fi
@@ -355,5 +397,10 @@ fi
 echo
 echo "================ Resume ================"
 printf '%s\n' "${SUMMARY[@]}"
+if [ ${#FAIL_DETAILS[@]} -gt 0 ]; then
+  echo
+  echo "============ Details des echecs ============"
+  printf '%s\n' "${FAIL_DETAILS[@]}"
+fi
 if [ "$FAILED" -eq 0 ]; then echo "TOUT EST VERT"; else echo "AU MOINS UNE SUITE EN ECHEC"; fi
 exit "$FAILED"
