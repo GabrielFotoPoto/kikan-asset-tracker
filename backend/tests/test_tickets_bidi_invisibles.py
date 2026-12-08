@@ -73,8 +73,9 @@ def test_titre_uniquement_invisibles_sans_chasse_refuse():
     # U+FEFF (BOM), U+2060 (jointeur sans chasse) et U+00AD (trait d'union conditionnel) :
     # visuellement vide a l'ecran, mais non vide avant assainissement.
     from fastapi import HTTPException
+    sans_chasse = chr(0xFEFF) + chr(0x2060) + chr(0xAD)
     with pytest.raises(HTTPException) as exc:
-        nettoyer_texte("﻿⁠­", 200, requis=True, champ="titre")
+        nettoyer_texte(sans_chasse, 200, requis=True, champ="titre")
     assert exc.value.status_code == 422
 
 
@@ -84,21 +85,26 @@ def test_none_non_requis_reste_none():
 
 def test_emoji_famille_avec_zwj_intact():
     # Famille (homme, femme, fille) liee par des ZWJ (U+200D) : la sequence doit rester entiere.
-    brut = "DEMO \U0001f468‍\U0001f469‍\U0001f467 photo"
+    zwj = chr(0x200D)
+    brut = "DEMO " + chr(0x1F468) + zwj + chr(0x1F469) + zwj + chr(0x1F467) + " photo"
     assert nettoyer_texte(brut, 200, champ="titre") == brut
 
 
 def test_emoji_drapeau_arc_en_ciel_avec_variation_selector_intact():
     # Drapeau blanc + U+FE0F (variation selector emoji) : sequence a conserver telle quelle.
-    brut = "DEMO \U0001f3f3️ incident"
+    brut = "DEMO " + chr(0x1F3F3) + chr(0xFE0F) + " incident"
     assert nettoyer_texte(brut, 200, champ="titre") == brut
 
 
 def test_texte_arabe_intact():
-    brut = "العربية DEMO-1"
+    # "al-arabiya" (l'arabe), en echappements unicode pour rester en ASCII strict.
+    arabe = "".join(chr(c) for c in (0x0627, 0x0644, 0x0639, 0x0631, 0x0628, 0x064A, 0x0629))
+    brut = arabe + " DEMO-1"
     assert nettoyer_texte(brut, 200, champ="titre") == brut
 
 
 def test_texte_hebreu_intact():
-    brut = "עברית DEMO-1"
+    # "ivrit" (l'hebreu), en echappements unicode pour rester en ASCII strict.
+    hebreu = "".join(chr(c) for c in (0x05E2, 0x05D1, 0x05E8, 0x05D9, 0x05EA))
+    brut = hebreu + " DEMO-1"
     assert nettoyer_texte(brut, 200, champ="titre") == brut
