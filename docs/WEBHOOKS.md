@@ -61,21 +61,25 @@ def signer(secret: str, timestamp: int, corps: bytes) -> str:
 
 Destination unique `https` (jamais d'identifiants ni paramètres ; `http` seulement pour essai local avec `KIKAN_WEBHOOK_ALLOW_HTTP=1`) dans une **liste blanche d'hôtes** (comparaison exacte en minuscules, `hôte` ou `hôte:port` ; un hôte nu autorise tous les ports), contrôlée par `netguard` : résolution unique, toutes les adresses vérifiées, **adresse épinglée** (pas de réouverture DNS), aucune redirection suivie, aucun proxy d'environnement, TLS 1.2 minimum avec certificat et nom d'hôte vérifiés (aucune option pour couper la vérification, `KIKAN_WEBHOOK_CA_BUNDLE` pour une autorité interne), échéance globale par tentative, réponse entière bornée à 16 Kio. L'URL (chemin compris) et le secret ne sont **jamais** journalisés, affichés ni audités ; au démarrage, une résolution DNS de contrôle (`getaddrinfo`) peut retarder légèrement le lancement sans jamais le bloquer.
 
-## 5. Exemple n8n (non essayé)
+## 5. Exemple n8n (essayé sur n8n 2.44.6, HTTP local)
 
-Schéma : *Webhook (POST, option « Raw Body » activée)* -> *Code (vérifier signature, fenêtre, doublon)* -> *IF valide* -> *Switch sur `type`* -> action ; branche invalide : *Respond to Webhook* en 401.
+Schéma : *Webhook (POST, option « Raw Body » activée)* -> *Code (vérifier signature, fenêtre, doublon)* -> *IF valide* -> *Respond to Webhook* en 200 -> *IF doublon* -> *Switch sur `type`* -> action ; branche invalide : *Respond to Webhook* en 401 ; branche doublon : *No Operation*, l'action n'est pas refaite (règle 4 du §3).
 
-Points d'attention connus, à vérifier à l'essai réel (lot P16b) :
-- le nœud Webhook doit conserver le **corps brut** (« Raw Body »), sinon la signature ne se recalcule pas ;
-- autoriser `crypto` dans le nœud Code (`NODE_FUNCTION_ALLOW_BUILTIN=crypto`) ;
+Points d'attention, vérifiés à l'essai réel (n8n 2.44.6, HTTP local) sauf mention contraire :
+- le nœud Webhook doit conserver le **corps brut** (« Raw Body »), sinon la signature ne se recalcule pas ; n8n lit cette option dans `parameters.options` : `"options": {"rawBody": true}`. Écrite à la racine de `parameters`, elle est ignorée : le nœud Code n'a pas de corps brut, il échoue, et Kikan reçoit un `500` ;
+- **un identifiant déjà vu ne doit pas relancer l'action** : le test sur `doublon` est placé **avant** le *Switch* (règle 4 du §3). Sans lui, deux envois du même `id` donnent deux exécutions de l'action ;
+- `$env` est **bloqué par défaut** depuis n8n 2.0 dans les expressions et dans le nœud Code (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`) : le nœud Code de l'exemple échoue tant que la variable n'est pas mise à `false` (voir ci-dessous) ;
+- autoriser `crypto` dans le nœud Code si votre instance l'interdit (`NODE_FUNCTION_ALLOW_BUILTIN=crypto`) ; **non vérifié** à l'essai ;
 - secret par variable d'environnement n8n ou identifiant (« credential »), différente de celle de Kikan mais de même valeur ;
 - mémorisation des `id` vus par `$getWorkflowStaticData('global')` avec purge au-delà de 10 minutes ;
 - purge des exécutions n8n (`EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`) : c'est la durée de conservation côté destinataire, à inscrire au registre ;
 - répondre 2xx immédiatement avant les actions longues.
 
-**Fichier importable : [WEBHOOKS-N8N.json](WEBHOOKS-N8N.json).** Il n'a **pas été importé ni essayé** : le flux est écrit d'après le squelette du cadrage et doit être validé sur un n8n réel avant d'être considéré comme opérationnel. Ce qui reste à vérifier à l'essai : l'option « Raw Body » du nœud Webhook, l'accès à `crypto` et à `$env` dans le nœud Code, le comportement du nœud *Respond to Webhook* avant le *Switch*, et le nom exact des paramètres selon la version de n8n.
+**Fichier importable : [WEBHOOKS-N8N.json](WEBHOOKS-N8N.json).** Il a été **importé et essayé sur n8n 2.44.6, en HTTP local** (Kikan avec `KIKAN_WEBHOOK_ALLOW_HTTP=1`, à ne jamais activer en exploitation) : signature vérifiée, doublon détecté, action non refaite. **Non essayés** : un destinataire HTTPS, le bouton « Envoyer un événement de test » de l'écran (§8), une autre version de n8n, un n8n à plusieurs instances ou en file d'attente. Le nom exact des paramètres et le comportement du nœud *Respond to Webhook* avant le *Switch* peuvent changer selon la version de n8n.
 
-Variables n8n nécessaires (côté n8n, distinctes de celles de Kikan, même valeur pour le secret) : `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, `KIKAN_WEBHOOK_SECRET=<secret>`, et `N8N_BLOCK_ENV_ACCESS_IN_NODE` non défini (sinon, lire le secret par un identifiant « credential »).
+**Accès à `$env` dans le nœud Code (n8n 2.x)** : depuis n8n 2.0, `N8N_BLOCK_ENV_ACCESS_IN_NODE` vaut `true` par défaut et bloque les variables d'environnement dans les expressions **et** dans le nœud Code ([changements de la 2.0](https://docs.n8n.io/changelog/v20-breaking-changes), [variables de sécurité](https://docs.n8n.io/deploy/host-n8n/configure-n8n/basic-configuration/use-environment-variables/security)). L'exemple lit le secret par `$env.KIKAN_WEBHOOK_SECRET` : il faut donc `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (la chaîne exacte `false`, rien d'autre n'ouvre l'accès), puis redémarrer n8n. **Effet de bord** : ce réglage vaut pour **toute l'instance** ; tout flux dont l'auteur peut modifier un nœud Code ou une expression lit alors **toutes** les variables d'environnement du processus n8n, y compris les secrets des autres connecteurs et les mots de passe passés au conteneur. n8n recommande pour les secrets des identifiants (« credentials ») plutôt que des variables d'environnement ; le nœud Code de cet exemple n'en porte pas, d'où `$env`. Pour ne pas ouvrir `$env` à toute l'instance, réservez un n8n dédié à ce récepteur ou vérifiez la signature hors du nœud Code : **non essayé**.
+
+Variables n8n nécessaires (côté n8n, distinctes de celles de Kikan, même valeur pour le secret) : `KIKAN_WEBHOOK_SECRET=<secret>`, `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (uniquement si vous acceptez l'effet de bord ci-dessus), et `NODE_FUNCTION_ALLOW_BUILTIN=crypto` si votre instance interdit `crypto` dans le nœud Code.
 
 ## 6. Réconciliation après une perte
 
