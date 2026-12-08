@@ -17,9 +17,9 @@
 
 from datetime import date, datetime, timezone
 from enum import Enum
-from typing import Optional
+from typing import Annotated, Optional
 
-from pydantic import NaiveDatetime, field_validator
+from pydantic import NaiveDatetime, PlainSerializer, field_validator
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, event, func, literal_column, select, text
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import JSON, Column, Field, SQLModel
@@ -30,6 +30,20 @@ from . import jetons_duree
 def utcnow() -> datetime:
     """Heure UTC naive (stockage sans fuseau, coherent avec la base)."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _iso_utc_z(v: datetime):
+    """Heure UTC (stockee sans fuseau) en ISO 8601 avec le suffixe Z ; jamais +00:00, que frontend/src/support.js:84
+    ne reconnait pas et auquel il ajouterait un second suffixe.
+
+    Pas d'annotation de retour : Pydantic en deduirait un type "string" et retirerait "format: date-time" du contrat
+    OpenAPI (le champ ne serait plus un horodatage pour un client)."""
+    return (v.astimezone(timezone.utc) if v.tzinfo else v.replace(tzinfo=timezone.utc)).isoformat().replace("+00:00", "Z")
+
+
+# Type de sortie commun des horodatages de l'API /v1 : le stockage et les entrees restent en UTC sans fuseau
+# (NaiveDatetime), seule la reponse porte le suffixe Z. Le schema OpenAPI reste "date-time".
+HorodatageUTC = Annotated[datetime, PlainSerializer(_iso_utc_z)]
 
 
 # --- Longueurs maximales (validation a la saisie ; la base reste non bornee pour ne jamais rejeter une donnee existante) ---

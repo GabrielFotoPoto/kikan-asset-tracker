@@ -54,7 +54,7 @@ from .. import comptes_entites_actions, comptes_entites_regles
 from .. import suppressions_api, suppressions_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
-                      CoutRemplacement, EmployeeStatus, Entite, ExternalLink, PosteDemande, Ticket, TicketComment,
+                      CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
                       TicketNature, User)
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
@@ -219,7 +219,7 @@ class ConfirmationProposeeOut(BaseModel):
     statut: Literal["en_attente"]
     operation: str = Field(description="Valeurs : " + ", ".join(regles.OPERATIONS))
     empreinte: str = Field(description="SHA-256 de l'operation et du contenu normalise : la personne valide exactement ce contenu")
-    expire_le: datetime = Field(description="UTC ; sans clic avant cette heure, la confirmation expire et rien n'est ecrit")
+    expire_le: HorodatageUTC = Field(description="UTC ; sans clic avant cette heure, la confirmation expire et rien n'est ecrit")
     recapitulatif: list[ChampRecapitulatif] = Field(description="Tous les champs de l'operation tels que Kikan les montrera")
 
 
@@ -230,7 +230,7 @@ class ConfirmationStatutOut(BaseModel):
         "validee : ecrit par Kikan au clic ; refusee : decision de la personne ; expiree : pas de clic a temps ; annulee : "
         "remplacee, conversation terminee, droit retire, contenu ou situation change (voir motif). Rien n'est ecrit sauf validee"))
     motif: str | None = Field(description="Annulee seulement. Valeurs : " + ", ".join(regles.MOTIFS_ANNULATION))
-    expire_le: datetime
+    expire_le: HorodatageUTC
     resultat: Literal[resultats.RESULTATS_RELUS] | None = Field(description=(
         "Validee seulement : resultat de l'ecriture ; null aussi pour un effet hors de ces valeurs (retrait : voir effet)"))
     effet: Literal[resultats.EFFETS] | None = Field(default=None, description=(
@@ -288,8 +288,8 @@ class DemandePosteDetailOut(BaseModel):
     id: int
     libelle_propose: str
     statut: Literal["en_attente", "acceptee", "refusee"]
-    cree_le: datetime
-    traite_le: datetime | None
+    cree_le: HorodatageUTC
+    traite_le: HorodatageUTC | None
     code_poste: str | None = Field(description="Code du poste cree si la demande est acceptee (a envoyer dans code_poste)")
     commentaire: str | None = Field(description="Commentaire de l'informatique (refus ou acceptation), sans donnee personnelle")
 
@@ -298,7 +298,7 @@ class CommentaireOut(BaseModel):
     id: int
     interne: bool
     contenu: str
-    cree_le: datetime
+    cree_le: HorodatageUTC
 
 
 class TicketOut(BaseModel):
@@ -315,11 +315,11 @@ class TicketOut(BaseModel):
     texte_masque: bool = Field(description="Vrai pour un ticket de securite : titre, description et commentaires masques")
     titre: str | None
     description: str | None
-    cree_le: datetime
-    resolu_le: datetime | None
-    ferme_le: datetime | None
-    maj_le: datetime
-    maj_publique_le: datetime | None
+    cree_le: HorodatageUTC
+    resolu_le: HorodatageUTC | None
+    ferme_le: HorodatageUTC | None
+    maj_le: HorodatageUTC
+    maj_publique_le: HorodatageUTC | None
 
 
 class TicketDetailOut(TicketOut):
@@ -339,7 +339,7 @@ class TicketEcritureOut(BaseModel):
 class CommentaireCreeOut(BaseModel):
     id: int
     interne: bool
-    cree_le: datetime
+    cree_le: HorodatageUTC
 
 
 class PieceJointeOut(BaseModel):
@@ -347,7 +347,7 @@ class PieceJointeOut(BaseModel):
     nom: str
     mime_type: str
     taille: int = Field(description="Taille en octets")
-    cree_le: datetime
+    cree_le: HorodatageUTC
 
 
 class AssetIn(BaseModel):
@@ -485,8 +485,8 @@ class BesoinOut(BaseModel):
         "sante, ni situation personnelle"))
     date_souhaitee: date | None
     statut: StatutBesoin
-    cree_le: datetime = Field(description="UTC")
-    maj_le: datetime = Field(description="UTC")
+    cree_le: HorodatageUTC = Field(description="UTC")
+    maj_le: HorodatageUTC = Field(description="UTC")
 
 
 class BesoinCreationIn(BaseModel):
@@ -640,9 +640,9 @@ class RemiseOut(BaseModel):
     type: Literal["remise", "echange"]
     statut: Literal["en_cours", "restitue"] = Field(description="restitue : plus aucun materiel detenu au titre de cette remise")
     signee: bool = Field(description="false : a signer par le salarie dans Kikan (jamais par l'API)")
-    date_remise: datetime = Field(description="UTC, creation de la remise")
-    date_signature: datetime | None = Field(description="UTC, null tant qu'elle n'est pas signee")
-    date_restitution: datetime | None = Field(description="UTC, restitution signee de tout le materiel, sinon null")
+    date_remise: HorodatageUTC = Field(description="UTC, creation de la remise")
+    date_signature: HorodatageUTC | None = Field(description="UTC, null tant qu'elle n'est pas signee")
+    date_restitution: HorodatageUTC | None = Field(description="UTC, restitution signee de tout le materiel, sinon null")
     charte_jointe: bool
     materiels: list[MaterielRemiseOut]
     besoins_soldes: list[int] = Field(description="Identifiants Kikan des besoins soldes par cette remise")
@@ -685,7 +685,7 @@ class AccesOut(BaseModel):
     application_active: bool
     acces: bool = Field(description="true : accorde ; false : enregistre comme refuse ou retire (la ligne reste)")
     note: str | None = Field(description="Niveau ou precision saisi par le RH ou l'informatique (texte libre)")
-    date_maj: datetime = Field(description="UTC, derniere modification de l'acces")
+    date_maj: HorodatageUTC = Field(description="UTC, derniere modification de l'acces")
 
 
 class AccesIn(BaseModel):
@@ -2803,8 +2803,8 @@ class PosteDemandeValidateurOut(BaseModel):
     id: int
     libelle_propose: str
     statut: str
-    cree_le: datetime | None = None
-    traite_le: datetime | None = None
+    cree_le: HorodatageUTC | None = None
+    traite_le: HorodatageUTC | None = None
     code_poste: str | None = None
     commentaire: str | None = None
     motif: str | None = None
@@ -3175,7 +3175,7 @@ class CharteOut(BaseModel):
     source_nom: str | None
     nb_pages: int
     sha256: str
-    depose_le: datetime | None
+    depose_le: HorodatageUTC | None
     date_version: date | None
     en_attente_depot: bool
 
@@ -3528,17 +3528,17 @@ class TicketSecuriteOut(BaseModel):
     reference: str
     niveau_securite: Literal["aucun", "signale", "incident", "sans_suite"]
     dossier_present: bool = Field(description="Vrai si un dossier d'investigation securite existe sur ce ticket")
-    signale_le: datetime | None = None
+    signale_le: HorodatageUTC | None = None
     signale_par: Literal["demandeur", "informatique"] | None = None
-    qualifie_le: datetime | None = None
+    qualifie_le: HorodatageUTC | None = None
     qualification_sec: int | None = Field(default=None, description="Delai de qualification en secondes")
     sous_categorie: str | None = None
-    escalade_le: datetime | None = None
+    escalade_le: HorodatageUTC | None = None
     violation_donnees_potentielle: bool = False
-    date_decouverte_violation: datetime | None = None
-    notification_dpo_le: datetime | None = None
+    date_decouverte_violation: HorodatageUTC | None = None
+    notification_dpo_le: HorodatageUTC | None = None
     notification_cnil_requise: Literal["a_evaluer", "oui", "non"] | None = None
-    confine_le: datetime | None = None
+    confine_le: HorodatageUTC | None = None
     cause_racine: str | None = None
     actions_correctives: str | None = None
     nb_retrogradations: int = 0
@@ -4760,7 +4760,7 @@ class JetonOut(BaseModel):
     droits: list[str]
     expire_le: date
     revoque: bool = Field(description="Desactive a l'ecran Integrations (une echeance passee se lit dans expire_le)")
-    cree_le: datetime
+    cree_le: HorodatageUTC
     cree_par_account_id: int | None = Field(description="Identifiant technique du compte createur (null pour un ancien jeton)")
     hebergement: Literal["local", "externe"] = Field(description="local : serveur d'IA de l'organisation ; externe sinon")
     restreint_par_ip: bool = Field(description="Le jeton n'est accepte que depuis certaines adresses (la liste ne sort jamais)")

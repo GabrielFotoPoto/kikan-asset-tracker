@@ -16,9 +16,9 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Schemas publics des lectures /v1 de l'import et des connecteurs (lot 1g, partie 1)."""
-from datetime import datetime
-
 from pydantic import BaseModel
+
+from .models import HorodatageUTC
 
 
 class ColonneImportOut(BaseModel):
@@ -40,10 +40,10 @@ class LotImportOut(BaseModel):
     id: int
     kind: str
     titre: str
-    cree_le: datetime
+    cree_le: HorodatageUTC
     nb_creees: int
     statut: str
-    annule_le: datetime | None
+    annule_le: HorodatageUTC | None
 
 
 class AnnulationImportOut(BaseModel):
@@ -55,7 +55,7 @@ class AnnulationImportOut(BaseModel):
 
 
 class DernierTestSsoOut(BaseModel):
-    le: datetime
+    le: HorodatageUTC
     role: str | None
     mfa: bool
     recent: bool
@@ -106,8 +106,8 @@ class ConfigGlpiOut(BaseModel):
 class PassageGlpiOut(BaseModel):
     id: int
     sens: str
-    debut: datetime
-    fin: datetime | None
+    debut: HorodatageUTC
+    fin: HorodatageUTC | None
     resume: dict[str, int]
     erreur: bool
 

@@ -16,12 +16,12 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Schémas publics des lectures complémentaires de Kikan."""
-from datetime import date, datetime
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .models import AssetStatus, EmployeeStatus
+from .models import AssetStatus, EmployeeStatus, HorodatageUTC
 
 
 class MaterielRechercheOut(BaseModel):
@@ -43,7 +43,7 @@ class FicheMaterielOut(MaterielRechercheOut):
 
 class RetourStockOut(BaseModel):
     asset_id: int
-    retour_le: datetime | None = None
+    retour_le: HorodatageUTC | None = None
 
 
 class RenouvellementOut(MaterielRechercheOut):

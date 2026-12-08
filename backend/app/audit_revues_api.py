@@ -16,17 +16,19 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Schemas publics des lectures /v1 du journal d'audit et des revues d'acces (lot 1f, partie 1)."""
-from datetime import date, datetime
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from .models import HorodatageUTC
 
 Etat = Literal["a_jour", "bientot_due", "en_retard", "aucune", "en_cours"]
 
 
 class EntreeJournalOut(BaseModel):
     id: int
-    ts: datetime
+    ts: HorodatageUTC
     actor: str = Field(description="Acteur de l'entree ; tout pseudonyme dem-<id> de compte demandeur est masque en 'demandeur'")
     action: str
     target: str | None = Field(description="Cible technique ; tout pseudonyme dem-<id> de compte demandeur est masque en 'demandeur'")
@@ -73,9 +75,9 @@ class RevueResumeOut(CompteursRevueOut):
     id: int
     titre: str
     statut: Literal["en_cours", "cloturee"]
-    cree_le: datetime
+    cree_le: HorodatageUTC
     echeance: date | None
-    cloture_le: datetime | None
+    cloture_le: HorodatageUTC | None
     rapport: bool
     complete: bool
     perimetre_libelle: str
@@ -90,9 +92,9 @@ class RevueDetailOut(CompteursRevueOut):
     id: int
     titre: str
     statut: Literal["en_cours", "cloturee"]
-    cree_le: datetime
+    cree_le: HorodatageUTC
     echeance: date | None
-    cloture_le: datetime | None
+    cloture_le: HorodatageUTC | None
     perimetre: PerimetreRevueOut | None
     rapport: bool
     empreinte: str | None
@@ -105,7 +107,7 @@ class LigneRevueOut(BaseModel):
     application: str
     anomalie: str | None
     decision: Literal["a_traiter", "maintenu", "a_retirer"]
-    decide_le: datetime | None
+    decide_le: HorodatageUTC | None
     retrait: Literal["a_faire", "fait"] | None
 
 
@@ -151,7 +153,7 @@ class RetraitOut(BaseModel):
     id: int
     revue_id: int
     revue: str
-    cloture_le: datetime | None
+    cloture_le: HorodatageUTC | None
     matricule: str | None
     salarie: str | None
     application: str
@@ -160,7 +162,7 @@ class RetraitOut(BaseModel):
 class RevueRefOut(BaseModel):
     id: int
     titre: str
-    cloture_le: datetime | None
+    cloture_le: HorodatageUTC | None
 
 
 class EtatOut(BaseModel):
@@ -201,7 +203,7 @@ class ApercuPeriodeOut(EtatOut):
 
 
 class HistoriquePeriodeOut(BaseModel):
-    le: datetime
+    le: HorodatageUTC
     ancienne: int | None
     nouvelle: int | None
     reference: str | None
@@ -238,13 +240,13 @@ class LigneRapportOut(BaseModel):
     entite_id: int | None
     anomalie: str | None
     decision: Literal["a_traiter", "maintenu", "a_retirer"]
-    decide_le: datetime | None
+    decide_le: HorodatageUTC | None
 
 
 class RapportRevueOut(BaseModel):
     id: int
     titre: str
-    cloture_le: datetime | None
+    cloture_le: HorodatageUTC | None
     empreinte: str
     integrite: Literal["verifiee"]
     total: int
