@@ -18,7 +18,8 @@
 """`tickets.nettoyer_texte` retire les caracteres bidirectionnels et invisibles cote serveur, quelle que soit l'entree :
 portail, API v1 (PUT /v1/tickets/{id_externe}), mail. Titre, description, messages (reponses) et notes internes d'un ticket
 passent tous par cette meme fonction (`creer_ticket`, `ajouter_message`) : la couvrir ici couvre ces quatre chemins sans
-base de donnees. Donnees fictives uniquement (DEMO-*)."""
+base de donnees. Donnees fictives uniquement (DEMO-*). ASCII strict : les caracteres testes sont des echappements
+unicode (barre oblique inverse suivie de u), jamais des caracteres litteraux."""
 import os
 import secrets
 
@@ -28,7 +29,7 @@ import pytest  # noqa: E402
 
 from app.tickets import nettoyer_texte  # noqa: E402
 
-BIDI_ET_INVISIBLES = ["‮", "​", "⁦", "⁧", "⁨", "⁩", "؜"]
+BIDI_ET_INVISIBLES = ["\u202e", "\u200b", "\u2066", "\u2067", "\u2068", "\u2069", "\u061c"]
 
 
 @pytest.mark.parametrize("caractere", BIDI_ET_INVISIBLES)
@@ -39,17 +40,17 @@ def test_caractere_bidi_ou_invisible_retire(caractere):
 
 def test_titre_u202e_complet_retire_sans_tromper_laffichage():
     # U+202E (RLO) inverserait visuellement "exe.erocs" en "scorse.exe" sans le retrait.
-    brut = "DEMO-PIECE‮exe.erocs"
+    brut = "DEMO-PIECE\u202eexe.erocs"
     assert nettoyer_texte(brut, 200, champ="titre") == "DEMO-PIECEexe.erocs"
 
 
 def test_description_avec_plusieurs_caracteres_bidi_et_invisibles():
-    brut = "DEMO ​⁦⁩؜‮ description"
+    brut = "DEMO \u200b\u2066\u2069\u061c\u202e description"
     assert nettoyer_texte(brut, 5000, champ="description") == "DEMO  description"
 
 
 def test_texte_normal_accentue_et_emoji_intact():
-    brut = "Écran cassé à l'entrepôt 🙂 DEMO-éàç"
+    brut = "Ecran casse a l'entrepot \U0001f642 DEMO-\u00e9\u00e0\u00e7"
     assert nettoyer_texte(brut, 200, champ="titre") == brut
 
 
@@ -61,7 +62,7 @@ def test_retours_a_la_ligne_de_la_description_intacts():
 def test_requis_vide_apres_assainissement_refuse():
     from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
-        nettoyer_texte("‮​", 200, requis=True, champ="titre")
+        nettoyer_texte("\u202e\u200b", 200, requis=True, champ="titre")
     assert exc.value.status_code == 422
 
 
