@@ -111,6 +111,7 @@ export default function DemandePoste({ postes, onClose }) {
         {miennes.length === 0 ? <p className="muted">Aucune demande.</p> : (
           <div className="k-defile" tabIndex={0} role="region" aria-label="Vos demandes de poste">
             <table>
+              <caption className="visually-hidden">Vos demandes de poste</caption>
               <thead><tr><th scope="col">Libellé</th><th scope="col">Statut</th><th scope="col">Le</th><th scope="col">Commentaire</th><th scope="col"><span className="visually-hidden">Action</span></th></tr></thead>
               <tbody>
                 {miennes.map((d) => (
