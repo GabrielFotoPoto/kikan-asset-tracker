@@ -22,11 +22,12 @@ from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Paragraph, Spacer
 
 from .. import xlsx_io
 from ..scope import GLOBAL, Scope, scope_dep
 from ..theme import BLEU_MARQUE
+from ..pdf_balise import DocBalise, ajouter_structure
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from sqlmodel import Session, select
 
@@ -111,7 +112,7 @@ def _csv(rows: list[dict], columns: list[tuple[str, str]] = COLUMNS) -> bytes:
 
 def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: list[tuple[str, str]] = COLUMNS) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Détentions de matériel")
+    doc = DocBalise(buf, pagesize=landscape(A4), title="Détentions de matériel")
     styles = feuille_de_styles()
     story = [
         *header_flowables(template, styles),
@@ -137,7 +138,7 @@ def _pdf(rows: list[dict], jour: str, template: dict | None = None, columns: lis
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return buf.getvalue()
+    return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
 @router.get("/holdings")

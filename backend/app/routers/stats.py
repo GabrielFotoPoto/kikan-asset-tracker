@@ -32,8 +32,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Paragraph, Spacer
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -44,6 +45,7 @@ from ..docname import heure_locale, jour_local
 from ..scope import Scope, restreindre_entite, scope_dep
 from ..db import get_session
 from ..theme import BLEU_MARQUE
+from ..pdf_balise import DocBalise, ajouter_structure
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from ..polices_pdf import feuille_de_styles, style_tableau, tableau_ajuste
 from ..lecture_minimisee import regrouper_petits_services, voit_service_et_dates
@@ -271,7 +273,7 @@ def _xlsx(s: dict) -> bytes:
 
 def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, title="Statistiques du parc")
+    doc = DocBalise(buf, pagesize=A4, title="Statistiques du parc")
     styles = feuille_de_styles()
     story = [
         *header_flowables(template, styles),
@@ -279,8 +281,10 @@ def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
         Paragraph(escape(f"Édité le {jour} - {_libelle_filtres(s['filtres'])}"), styles["Normal"]),
         Spacer(1, 4 * mm),
     ]
+    # Sous-titre balise H2 (pas H3) : veraPDF refuse le saut H1 -> H3 ; rendu visuel inchange (style clone de Heading3).
+    sous_titre = ParagraphStyle("Heading2", parent=styles["Heading3"])
     for titre, entetes, lignes in _sections(s):
-        story.append(Paragraph(titre, styles["Heading3"]))
+        story.append(Paragraph(titre, sous_titre))
         if not lignes:
             story += [Paragraph("Aucune donnée.", styles["Italic"]), Spacer(1, 3 * mm)]
             continue
@@ -300,7 +304,7 @@ def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return buf.getvalue()
+    return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
 @router.get("")
