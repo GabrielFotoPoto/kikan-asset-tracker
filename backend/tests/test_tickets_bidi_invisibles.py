@@ -17,7 +17,7 @@
 
 """`tickets.nettoyer_texte` retire les caracteres bidirectionnels et invisibles cote serveur, quelle que soit l'entree :
 portail, API v1 (PUT /v1/tickets/{id_externe}), mail. Titre, description, messages (reponses) et notes internes d'un ticket
-passent tous par cette meme fonction (`creer_ticket`, `ajouter_message`) : la couvrir ici couvre ces quatre chemins sans
+passent tous par cette meme fonction (`creer_ticket`, `ajouter_commentaire`) : la couvrir ici couvre ces quatre chemins sans
 base de donnees. Donnees fictives uniquement (DEMO-*). ASCII strict : les caracteres testes sont des echappements
 unicode (barre oblique inverse suivie de u), jamais des caracteres litteraux."""
 import os
@@ -29,7 +29,10 @@ import pytest  # noqa: E402
 
 from app.tickets import nettoyer_texte  # noqa: E402
 
-BIDI_ET_INVISIBLES = ["\u202e", "\u200b", "\u2066", "\u2067", "\u2068", "\u2069", "\u061c"]
+BIDI_ET_INVISIBLES = [
+    "\u202e", "\u200b", "\u2066", "\u2067", "\u2068", "\u2069", "\u061c",
+    "\ufeff", "\u2060", "\u00ad",
+]
 
 
 @pytest.mark.parametrize("caractere", BIDI_ET_INVISIBLES)
@@ -66,5 +69,36 @@ def test_requis_vide_apres_assainissement_refuse():
     assert exc.value.status_code == 422
 
 
+def test_titre_uniquement_invisibles_sans_chasse_refuse():
+    # U+FEFF (BOM), U+2060 (jointeur sans chasse) et U+00AD (trait d'union conditionnel) :
+    # visuellement vide a l'ecran, mais non vide avant assainissement.
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as exc:
+        nettoyer_texte("﻿⁠­", 200, requis=True, champ="titre")
+    assert exc.value.status_code == 422
+
+
 def test_none_non_requis_reste_none():
     assert nettoyer_texte(None, 200, champ="description") is None
+
+
+def test_emoji_famille_avec_zwj_intact():
+    # Famille (homme, femme, fille) liee par des ZWJ (U+200D) : la sequence doit rester entiere.
+    brut = "DEMO \U0001f468‍\U0001f469‍\U0001f467 photo"
+    assert nettoyer_texte(brut, 200, champ="titre") == brut
+
+
+def test_emoji_drapeau_arc_en_ciel_avec_variation_selector_intact():
+    # Drapeau blanc + U+FE0F (variation selector emoji) : sequence a conserver telle quelle.
+    brut = "DEMO \U0001f3f3️ incident"
+    assert nettoyer_texte(brut, 200, champ="titre") == brut
+
+
+def test_texte_arabe_intact():
+    brut = "العربية DEMO-1"
+    assert nettoyer_texte(brut, 200, champ="titre") == brut
+
+
+def test_texte_hebreu_intact():
+    brut = "עברית DEMO-1"
+    assert nettoyer_texte(brut, 200, champ="titre") == brut
