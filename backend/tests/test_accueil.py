@@ -249,7 +249,7 @@ def _ancien_calcul(session: Session, scope: Scope, aujourd_hui: date) -> dict:
 
 
 def test_compter_anomalies_parite_multi_portees(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ids = _peupler(session, aujourd_hui)
         portees = {
@@ -266,7 +266,7 @@ def test_compter_anomalies_parite_multi_portees(engine_memoire):
 
 
 def test_parite_multi_portees_et_limites_90_jours(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ids = _peupler(session, aujourd_hui)
         portees = {
@@ -303,7 +303,7 @@ def test_parite_multi_portees_et_limites_90_jours(engine_memoire):
 
 
 def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ids = _peupler(session, aujourd_hui)
         scope_a = expand_scope(session, {ids["ea"]})
@@ -355,7 +355,7 @@ def test_minimisation_stricte_par_role_et_tri_lecture(engine_memoire):
 
 
 def test_borne_50_lignes_et_totaux_exacts(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ent = Entite(code="ENT-VOL", nom="Volume")
         session.add(ent)
@@ -401,7 +401,7 @@ def test_borne_50_lignes_et_totaux_exacts(engine_memoire):
 
 
 def test_sql_agregats_et_limites_sans_scan_complet(engine_memoire):
-    aujourd_hui = date.today()
+    aujourd_hui = jour_local()
     with Session(engine_memoire) as session:
         ids = _peupler(session, aujourd_hui)
         scope_a = expand_scope(session, {ids["ea"]})
@@ -504,7 +504,7 @@ def test_tri_noms_accentues_ordre_alphabetique_francais(engine_memoire):
         ent = Entite(code="ENT-ACC", nom="Accents")
         session.add(ent)
         session.flush()
-        demain = date.today() + timedelta(days=1)
+        demain = jour_local() + timedelta(days=1)
         session.add_all([
             User(nom="\u00c9mile", prenom="Paul", matricule="M-ACC-1", entite_id=ent.id,
                  statut=EmployeeStatus.en_depart, date_sortie=demain),
@@ -523,6 +523,31 @@ def test_tri_noms_accentues_ordre_alphabetique_francais(engine_memoire):
         assert [u["nom"] for u in res_lec["departs"]["en_depart"]] == attendu
         res_it = tableau_de_bord_accueil(session, GLOBAL, Role.informatique.value)
         assert [u["nom"] for u in res_it["departs"]["en_depart"]] == attendu
+
+
+def test_parite_multi_portees_a_23h30_utc(engine_memoire, monkeypatch):
+    """Non-regression issue #489 : entre 23h et minuit UTC, jour UTC != jour Europe/Paris."""
+    import sys
+    from app import docname
+
+    instant_utc = datetime(2026, 12, 7, 23, 30, 0)
+    monkeypatch.setenv("KIKAN_TIMEZONE", "Europe/Paris")
+
+    class _HorlogeUtc(datetime):
+        @classmethod
+        def utcnow(cls):
+            return instant_utc
+
+    class _DateUtc(date):
+        @classmethod
+        def today(cls):
+            return instant_utc.date()
+
+    monkeypatch.setattr(docname, "datetime", _HorlogeUtc)
+    monkeypatch.setattr(sys.modules[__name__], "date", _DateUtc)
+    assert date.today() == date(2026, 12, 7)
+    assert jour_local() == date(2026, 12, 8)
+    test_parite_multi_portees_et_limites_90_jours(engine_memoire)
 
 
 def test_champs_accueil_inclus_dans_projections_vue_salarie():

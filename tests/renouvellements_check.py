@@ -76,7 +76,7 @@ def j(method, path, body=None, token=None):
 import base64
 import calendar
 import io
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from PIL import Image, ImageDraw
 
@@ -187,7 +187,9 @@ show("tri par echeance", [i["echeance"] for i in items] == sorted(i["echeance"] 
 
 print("== Report de l'echeance ==")
 nouvelle = TODAY + timedelta(days=120)
+utc_avant = datetime.now(timezone.utc).date()
 s, r = j("POST", "/renouvellements/%d/reporter" % RETARD["id"], {"nouvelle": str(nouvelle), "motif": "  materiel\r\nencore   en bon etat\x00 "})
+utc_apres = datetime.now(timezone.utc).date()
 show("report d'une echeance depassee", s == 200 and r["echeance"] == str(nouvelle), r)
 s, a = j("GET", "/assets/%d" % RETARD["id"])
 show("l'echeance du materiel est mise a jour", a["echeance_renouvellement"] == str(nouvelle))
@@ -195,8 +197,9 @@ s, rl = liste("?horizon_mois=3")
 show("le materiel reporte sort de la liste a 3 mois", "ZZRN-ID-RETARD" not in ids_zz(rl))
 s, rl = liste("?horizon_mois=12")
 dr = ids_zz(rl)["ZZRN-ID-RETARD"]["dernier_report"]
+# EcheanceReport.le est horodate en UTC (models.utcnow) et expose par .date() dans routers/renouvellements.py.
 show("dernier report : date, auteur, anciennes et nouvelles echeances", dr["par"] == ADMIN and dr["nouvelle"] == str(nouvelle)
-     and dr["ancienne"] == str(TODAY - timedelta(days=10)) and dr["le"] == str(TODAY), dr)
+     and dr["ancienne"] == str(TODAY - timedelta(days=10)) and dr["le"] in {str(utc_avant), str(utc_apres)}, dr)
 show("motif nettoye (espaces et caracteres de controle)", dr["motif"] == "materiel encore en bon etat", repr(dr["motif"]))
 s, r = j("POST", "/renouvellements/%d/reporter" % RETARD["id"], {"nouvelle": str(nouvelle)})
 show("meme echeance : 409", s == 409, r)

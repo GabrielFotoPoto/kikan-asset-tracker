@@ -25,7 +25,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, "/app")
 
@@ -193,7 +193,8 @@ def main():
         "user_id": uid,
         "asset_id": aid,
     }, tok_it)
-    show("Creation ticket IT", st1 == 201 and t1["reference"].startswith(f"TKT-{date.today().year}-"), str(t1))
+    annee_utc = datetime.now(timezone.utc).year
+    show("Creation ticket IT", st1 == 201 and t1["reference"].startswith(f"TKT-{annee_utc}-"), str(t1))
     show("Entite figee et materiel copie", t1["entite_id"] == ent_id and t1["materiel_marque"] == "Lenovo" and t1["materiel_modele"] == "ThinkPad T14")
 
     # 5. Palette Ctrl K (POST /palette) : tickets visibles par l'informatique uniquement, absents pour rh et lecture
