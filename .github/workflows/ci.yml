@@ -160,6 +160,9 @@ jobs:
       - name: Tests de la logique des listes
         working-directory: frontend
         run: node --test src/*.test.js
+      # Analyse du mail par regles (flux n8n de docs/TICKETS-EMAIL.md) : module JS pur et flux importable, aucun reseau.
+      - name: Tests de l'analyse du mail (n8n)
+        run: node --test tests/n8n_analyse_mail_check.js
 
   unitaires:
     name: Tests unitaires du backend (pytest)

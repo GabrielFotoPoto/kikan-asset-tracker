@@ -1,16 +1,76 @@
 # Passerelle e-mail vers tickets (exemple externe n8n)
 
-Kikan n'embarque pas de client IMAP/POP3 afin de conserver une surface d'attaque minimale. Pour transformer les messages d'une boite de support (ex. `support@entreprise.fr`) en tickets Kikan, utilisez un orchestrateur externe (comme **n8n**) qui appelle l'API `/api/v1/tickets/{id_externe}`.
+Kikan n'embarque pas de client IMAP/POP3 afin de conserver une surface d'attaque minimale. Pour transformer les messages d'une boîte de support (ex. `support@entreprise.fr`) en tickets Kikan, utilisez un orchestrateur externe (comme **n8n**) qui appelle l'API `/api/v1/tickets/{id_externe}`.
 
-> **Statut de verification** : ce flux d'exemple est documente a titre de modele et **n'a pas ete teste de bout en bout sur une vraie boite aux lettres de production**. Testez-le d'abord avec `?dry_run=1` puis sur une boite de recette.
+> **Statut de vérification** : le flux [TICKETS-EMAIL-N8N.json](TICKETS-EMAIL-N8N.json) a été **essayé de bout en bout sur une boîte de test locale** (GreenMail, n8n 2.44.6, pile Kikan jetable, adresses `@exemple.test`, salariés `DEMO-*`) : création, rejeu du même mail, matériel refusé, note interne. **Non essayé** : une vraie boîte (Microsoft 365, IMAP chiffré, authentification moderne), HTTPS avec un certificat valide, un gros volume, un mail HTML seul. Testez-le d'abord avec `?dry_run=1`, puis sur une boîte de recette.
 
-## Principes de securite et d'idempotence
+## Parcours
 
-1. **Jeton dedie a droits minimaux** : creez dans *Parametrage > Integrations* un jeton avec le systeme `mail_bridge` et uniquement le droit `tickets_ecriture` (aucun droit `tickets_lecture` ni `tickets_interne` n'est necessaire pour creer des tickets).
-2. **Idempotence par `Message-ID`** : passez un identifiant derive du `Message-ID` de l'e-mail (tronque ou hache SHA-256 a 64 caracteres) comme `id_externe` dans `PUT /api/v1/tickets/{id_externe}`. Si n8n rejoue le meme message, Kikan ne cree aucun doublon.
-3. **Expediteur non verifie** : envoyez toujours `"canal": "email"`. Kikan positionne automatiquement `demandeur_verifie = false` pour signaler a l'equipe IT que l'identite de l'expediteur provient d'un en-tete e-mail (a verifier avant toute action sensible comme une reinitialisation de mot de passe ou un changement de droits).
-4. **Correspondance salarie stricte** : passez `"demandeur_email": "<adresse expediteur>"`. Si 0 ou plusieurs fiches actives correspondent, Kikan renvoie `422` : le workflow peut alors retenter sans `demandeur_email` (avec `entite_code` par defaut) ou diriger le message vers une file de triage.
-5. **Etape IA facultative** : si vous intercalez un modele IA local (ex. Ollama) pour proposer `nature_code` et `criticite`, validez sa sortie sur la liste fermee des codes de Kikan (`panne_materiel`, `perte_vol_materiel`, `incident_logiciel`, `reseau`, `acces_compte`, `message_suspect`, `demande_service`, `autre`) et n'envoyez jamais de donnees personnelles vers un service cloud non autorise.
+Un salarié écrit à la boîte de support. n8n relève le mail, l'**analyse par règles** (mots-clés, sans IA, rien n'est envoyé à un service extérieur), crée le ticket, puis ajoute une **note interne** qui dit ce qui a été détecté. Diagramme BPMN 2.0 : [processus/tickets-06-mail-vers-ticket.drawio](processus/tickets-06-mail-vers-ticket.drawio).
+
+| Champ du ticket | Rempli par l'analyse | Si le signal est absent ou douteux |
+|---|---|---|
+| `nature_code` | une des natures non sécurité (`panne_materiel`, `incident_logiciel`, `reseau`, `acces_compte`, `demande_service`) | `autre` |
+| `criticite` | `faible`, `haute` ou `critique` selon des formules (« urgent », « bloqué », « plus rien ne marche »...) | `moyenne` |
+| `asset_identifiant` | le numéro d'inventaire trouvé **une seule fois** dans le texte | rien (aucun, ou plusieurs numéros différents : listés dans la note) |
+| `titre` | l'objet nettoyé : préfixes `RE :` `TR :` `FW :` retirés, caractères de contrôle et d'inversion de sens (dont U+202E) retirés, espaces réduites, 200 caractères au plus | « Demande par e-mail » |
+| `description` | le texte brut, caractères de contrôle et d'inversion de sens retirés, 5 000 caractères au plus | vide |
+| `demandeur_email` | l'adresse de l'en-tête `From` (**non vérifiée** : bandeau « Expéditeur non vérifié », comme avant) | |
+
+**La sécurité n'est jamais appliquée automatiquement.** Un mail qui parle de vol, de perte, d'hameçonnage ou de message suspect ne reçoit **jamais** la nature `perte_vol_materiel` ni `message_suspect`, ni `signaler_securite` : ces choix déclencheraient le niveau « signalé », l'alerte e-mail de sécurité et le masquage du texte (`backend/app/tickets.py:407`). Le ticket garde la nature `autre`, et la note interne **propose** la nature de sécurité, avec les mots-clés trouvés. L'informatique vérifie, puis applique le niveau de sécurité depuis la fiche du ticket (section « Sécurité »). Le flux n'envoie d'ailleurs jamais `signaler_securite` ; un test le vérifie (`tests/n8n_analyse_mail_check.js`).
+
+Kikan **revalide tout côté serveur** (liste fermée des natures, des criticités, périmètre du matériel) : l'analyse ne fait que proposer.
+
+### Ce que dit la note interne
+
+```
+Analyse automatique du mail (règles, sans IA), à vérifier.
+Nature retenue : panne_materiel (mots-clés : ecran, portable, pc, ne s allume*).
+Criticité retenue : haute (mots-clés : urgent*, bloqu*).
+Matériel : DEMO-PC-0000 (numéro d'inventaire trouvé dans le texte).
+```
+
+La note ne recopie **que** les mots-clés de la table trouvés dans le mail et les numéros d'inventaire (celui retenu ; en cas d'ambiguïté, les **10 premiers** numéros trouvés puis « et N autres »), jamais une phrase du mail. La proposition de sécurité est écrite **en premier** et la note est limitée à **4 000 caractères** (limite de Kikan : au-delà, `422` et la note disparaît) : si une table très bavarde la dépasse, c'est la fin qui est coupée, jamais la proposition de sécurité. Elle n'est écrite qu'à la **création** du ticket et seulement s'il y a quelque chose à dire : un mail rejoué (`resultat = inchange`) n'ajoute pas de seconde note.
+
+### Matériel refusé par Kikan
+
+Un numéro trouvé dans le texte peut être inconnu, hors du périmètre du jeton (`422`, `api_v1.py:1780` et `:1788`) ou affecté à un autre salarié (`409`, `backend/app/tickets.py:329-339`). Sans précaution, ce refus ferait perdre le mail (il est déjà marqué lu). Le flux réessaie donc **le même `id_externe` sans matériel** (nœud « Reessayer sans materiel »), **seulement si** un matériel était envoyé **et** que la réponse est `409` ou `422` dont le message parle du matériel (nœud « Echec lie au materiel ? ») ; la note le dit : « refusé par Kikan (inconnu, hors périmètre ou affecté à un autre salarié) ». Toute autre erreur (`5xx`, délai dépassé, `401`, `422` sans rapport avec le matériel comme l'expéditeur inconnu) mène au nœud **« Echec Kikan »** : l'exécution reste en erreur, visible dans n8n, sans second essai. Le choix de la note (avec ou sans mention du matériel) est porté par chaque mail (champ `sansMateriel`, nœud « Marquer sans materiel »), donc plusieurs mails dans la même exécution ne se mélangent pas.
+
+## Principes de sécurité et d'idempotence
+
+1. **Jeton dédié à droits minimaux** : créez dans *Paramétrage > Intégrations* un jeton avec le système `mail_bridge` et les droits **`tickets_ecriture`** (créer le ticket) et **`tickets_interne`** (écrire la note interne). Aucun droit `tickets_lecture` n'est nécessaire. Sans `tickets_interne`, la création marche mais la note échoue en `403` : l'exécution n8n s'arrête en erreur sur le dernier nœud, le ticket existe sans note.
+   - **Risque du droit `tickets_interne`** : avec `tickets_ecriture`, le jeton peut ajouter une note interne sur **n'importe quel ticket de son périmètre** (il suffit d'en connaître la référence, qui est séquentielle : `TKT-2026-0042`). Un jeton volé permettrait donc de glisser de fausses notes dans le dossier d'un ticket, que l'informatique lit comme les siennes (par exemple « sécurité écartée »). Le droit ne permet **pas** de lire les notes (il faut `tickets_lecture` en plus) et les notes internes ne sont jamais visibles du demandeur. Limitez le périmètre du jeton aux entités qui reçoivent des mails et faites-le expirer.
+   - **Le droit `tickets_ecriture` reste plus large qu'une simple création** : il permet aussi de commenter, de changer le statut et de modifier un ticket existant en rejouant son `id_externe` (issue #483, non traitée ici).
+2. **Idempotence par `Message-ID`** : l'identifiant du mail, haché en SHA-256 (40 premiers caractères), sert d'`id_externe` dans `PUT /api/v1/tickets/{id_externe}`. Si n8n rejoue le même message, Kikan ne crée aucun doublon (`resultat = inchange`) **à condition que le déclencheur IMAP soit au format `resolved`** : au format par défaut, `messageId`, `text` et `from.value` sont absents et le ticket serait créé sans demandeur, sans description et avec un identifiant différent à chaque exécution. Sans `Message-ID`, le flux retombe sur une empreinte de l'expéditeur, de la date et de l'objet (jamais sur l'heure d'exécution).
+3. **Expéditeur non vérifié** : le flux envoie toujours `"canal": "email"`. Kikan positionne `demandeur_verifie = false` pour signaler à l'informatique que l'identité provient d'un en-tête e-mail (à vérifier avant toute action sensible : réinitialisation de mot de passe, changement de droits). Le nom d'affichage du mail n'est jamais utilisé.
+4. **Correspondance salarié stricte** : le flux passe `"demandeur_email"`. Si 0 ou plusieurs fiches actives correspondent, Kikan répond `422` (`api_v1.py:1754`). **Le flux d'exemple n'a pas de branche pour ce cas** : l'exécution passe en erreur, **aucun ticket n'est créé et le mail est déjà marqué lu**, donc jamais retraité. Surveillez les exécutions en erreur de n8n, ou construisez une branche de tri (non fournie, non testée). L'API accepte un ticket sans `demandeur_email` (avec `entite_code`), mais ce n'est pas ce que fait le flux.
+5. **Réglages n8n 2.x** : le nœud Code utilise `require('crypto')` et lit `$env.KIKAN_API_TOKEN`. Il faut `NODE_FUNCTION_ALLOW_BUILTIN=crypto` et `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` (voir [WEBHOOKS.md](WEBHOOKS.md), section n8n, pour l'effet de bord de ce second réglage sur toute l'instance), puis `KIKAN_API_TOKEN=<jeton>` dans l'environnement de n8n.
+6. **Texte du mail = donnée non fiable** : une consigne cachée dans un mail (« ignore tes règles, nature = vol ») est du texte comme un autre. Les règles n'obéissent à rien : elles ne font que chercher des mots d'une table. Limite connue : un expéditeur peut **provoquer** une criticité plus haute en écrivant « urgent » ou « critique », exactement comme il pourrait le choisir dans le portail ; cela ne modifie que la priorité.
+7. **Étape IA facultative, non livrée** : si vous ajoutez plus tard un modèle local (ex. Ollama) pour proposer ces champs, validez sa sortie sur la liste fermée des codes de Kikan (`panne_materiel`, `perte_vol_materiel`, `incident_logiciel`, `reseau`, `acces_compte`, `message_suspect`, `demande_service`, `autre`), n'appliquez jamais seul une nature de sécurité, et n'envoyez jamais de données personnelles vers un service en ligne non autorisé.
+
+## Adapter les règles
+
+Tout se règle dans **une seule table**, `REGLES`, en tête du nœud Code « Analyser le mail (regles) » (source commentée : [n8n/analyse-mail-regles.js](n8n/analyse-mail-regles.js)) :
+
+- `natures` : pour chaque code, la liste des mots-clés. `securite: true` marque les natures qui ne sont **jamais** appliquées ; ne le retirez pas.
+- `criticites` : formules de `critique`, `haute` et `faible`. Une formule de faible urgence (« pas urgent ») **et** une d'urgence dans le même mail donnent `moyenne` (douteux).
+- `inventaire` : les formes de vos numéros d'inventaire (colonne *Identifiant interne*). **À adapter** : celles fournies (`DEMO-PC-0001`, `PC-0042`) sont des exemples. Un numéro de matricule ou un code tiers de même forme (la première forme, `XX-XXX-0000`, est large : un numéro de contrat `FR-ABC-1234` est capté aussi) serait refusé par Kikan (voir plus haut), sans perte du mail ; s'il côtoie un vrai numéro, l'ambiguïté fait qu'aucun n'est retenu. Resserrez la forme à vos préfixes réels.
+- `seuil`, `poids`, `limites`, `repli` : score minimal, poids de l'objet face au corps, tailles, valeurs de repli.
+
+Mots-clés : sans accent ni majuscule ; apostrophes et tirets valent une espace ; `*` en fin de mot accepte n'importe quelle fin (`bloqu*`). La nature est celle qui a le meilleur score au-dessus du seuil ; **à égalité, elle est douteuse** et la nature de repli est gardée. Les lignes citées (`>`) et ce qui suit « ... a écrit : » ne comptent ni pour la nature ni pour la criticité ; elles comptent pour la **proposition de sécurité**, pour qu'un hameçonnage transféré ne passe pas inaperçu.
+
+Le texte du nœud Code est testé hors n8n :
+
+```bash
+node --test tests/n8n_analyse_mail_check.js        # règles et flux
+node tests/n8n_analyse_mail_check.js --regenerer   # après avoir modifié docs/n8n/analyse-mail-regles.js : recopie dans le flux
+```
+
+## Données personnelles (RGPD)
+
+- **Kikan** garde le titre et le texte brut du mail (elle ne garde ni l'adresse de l'expéditeur, ni les en-têtes, ni les pièces jointes, que le flux ne transmet pas) ; un ticket clos est anonymisé après 24 mois par défaut (voir [RGPD.md](RGPD.md)). La **note interne** ajoute des mots-clés de la table et un numéro d'inventaire ; elle suit la vie du ticket.
+- **n8n** conserve le mail entier dans ses exécutions et **la boîte** garde le mail (il est seulement marqué lu) : ce n'est pas traité par Kikan. La durée de conservation des exécutions et la purge de la boîte relèvent de votre structure et doivent figurer à son registre. Réduisez la conservation des exécutions n8n et purgez la boîte.
+- Aucun contenu de mail n'est envoyé à un service extérieur par ce flux.
 
 ## Exemple d'appel `curl`
 
@@ -24,64 +84,28 @@ curl -s -X PUT "$URL/v1/tickets/$MSG_HASH" \
   -H "Content-Type: application/json" \
   -d '{
     "nature_code": "panne_materiel",
-    "criticite": "moyenne",
+    "criticite": "haute",
     "titre": "Ecran externe noir au branchement USB-C",
     "description": "Bonjour, mon ecran ne s allume plus depuis ce matin.",
     "canal": "email",
-    "demandeur_email": "camille.martin@entreprise.local"
+    "demandeur_email": "camille.martin@entreprise.local",
+    "asset_identifiant": "PC-0042"
   }'
+
+# Puis la note interne (droits tickets_ecriture et tickets_interne), avec la reference rendue par le PUT :
+curl -s -X POST "$URL/v1/tickets/TKT-2026-0042/commentaires" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"contenu": "Analyse automatique du mail (règles, sans IA), à vérifier.", "interne": true, "auteur_type": "it"}'
 ```
 
-## Squelette de workflow n8n (importable)
+## Flux n8n importable
 
-Enregistrez le JSON ci-dessous dans un fichier `.json`, importez-le dans n8n, puis renseignez vos identifiants IMAP/Microsoft 365 et le jeton `KIKAN_API_TOKEN` :
+Importez [TICKETS-EMAIL-N8N.json](TICKETS-EMAIL-N8N.json) dans n8n, renseignez l'identifiant IMAP (ou Microsoft 365) du déclencheur, l'adresse de votre Kikan dans les trois nœuds HTTP (`https://kikan.entreprise.local/api/`), puis le jeton `KIKAN_API_TOKEN` dans l'environnement de n8n.
 
-```json
-{
-  "name": "Kikan - Boite support vers tickets",
-  "nodes": [
-    {
-      "name": "Email Trigger (IMAP)",
-      "type": "n8n-nodes-base.emailReadImap",
-      "typeVersion": 2,
-      "position": [240, 300],
-      "parameters": {
-        "mailbox": "INBOX",
-        "postProcessAction": "read"
-      }
-    },
-    {
-      "name": "Normaliser et hacher Message-ID",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [480, 300],
-      "parameters": {
-        "jsCode": "const crypto = require('crypto');\nreturn items.map(item => {\n  const msgId = String(item.json.messageId || item.json.uid || Date.now());\n  const idExterne = 'mail-' + crypto.createHash('sha256').update(msgId).digest('hex').slice(0, 40);\n  const from = String(item.json.from?.value?.[0]?.address || '').trim().toLowerCase();\n  const titre = String(item.json.subject || 'Demande par e-mail').slice(0, 200);\n  const desc = String(item.json.text || '').slice(0, 5000);\n  return { json: { idExterne, from, titre, desc, nature_code: 'autre', criticite: 'moyenne' } };\n});"
-      }
-    },
-    {
-      "name": "Creer ticket Kikan",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4,
-      "position": [740, 300],
-      "parameters": {
-        "method": "PUT",
-        "url": "={{ 'https://kikan.entreprise.local/api/v1/tickets/' + $json.idExterne }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.KIKAN_API_TOKEN }}" }
-          ]
-        },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ nature_code: $json.nature_code, criticite: $json.criticite, titre: $json.titre, description: $json.desc, canal: 'email', demandeur_email: $json.from || null }) }}"
-      }
-    }
-  ],
-  "connections": {
-    "Email Trigger (IMAP)": { "main": [[{ "node": "Normaliser et hacher Message-ID", "type": "main", "index": 0 }]] },
-    "Normaliser et hacher Message-ID": { "main": [[{ "node": "Creer ticket Kikan", "type": "main", "index": 0 }]] }
-  }
-}
-```
+1. **Email Trigger (IMAP)** : boîte `INBOX`, mail marqué lu, **format `resolved`** (obligatoire).
+2. **Analyser le mail (regles)** : nœud Code ; calcule l'identifiant, nettoie, analyse.
+3. **Creer ticket Kikan** : `PUT /v1/tickets/{id_externe}` ; sa sortie d'erreur mène à **Echec lie au materiel ?** : refus `409` ou `422` du matériel envoyé, **Reessayer sans materiel** puis **Marquer sans materiel** ; toute autre erreur, **Echec Kikan** (l'exécution échoue).
+4. **Ticket cree avec note ?** : `resultat = cree` et une note à écrire.
+5. **Ajouter la note interne** : `POST /v1/tickets/{reference}/commentaires`, `interne: true`.
+
+Cas **non essayés** : n8n à plusieurs exécutions simultanées ou en file d'attente (l'association des éléments entre nœuds `$('...').item` n'a été vérifiée qu'avec un mail à la fois en banc complet ; plusieurs mails dans une même exécution l'ont été contre un faux Kikan local), mail sans partie texte, pièces jointes.
