@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, sectionDe, titreDocument, titreEcran } from "./nav.js";
+import { ACCUEIL, SECTIONS, badgeSection, fil, routeVisible, sectionDe, titreDocument, titreEcran, TITRE_INTROUVABLE } from "./nav.js";
 
 test("titre de l'onglet : page puis Kikan", () => {
   assert.equal(titreDocument("/"), "Aujourd'hui - Kikan");
@@ -157,3 +157,13 @@ test("pages jumelles fusionnees en vues (lot B3) : /rapports ouvre la destinatio
   }
 });
 
+
+test("page introuvable : titre de document unique, pose par la page elle-meme apres celui de l'application (RGAA 8.6, S27)", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.equal(TITRE_INTROUVABLE, "Page introuvable - Kikan");
+  assert.equal(titreEcran("/inconnu", { role: "informatique" }, true), TITRE_INTROUVABLE);
+  const page = readFileSync(new URL("./components/PageIntrouvable.jsx", import.meta.url), "utf8");
+  assert.match(page, /document\.title = TITRE_INTROUVABLE/);
+  const app = readFileSync(new URL("./App.jsx", import.meta.url), "utf8");
+  assert.match(app, /useLayoutEffect\(\(\) => \{\s*document\.title = titreEcran/);
+});

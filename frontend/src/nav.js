@@ -138,6 +138,8 @@ export function titreDocument(pathname) {
   return libelle ? `${libelle} - Kikan` : "Kikan";
 }
 
+export const TITRE_INTROUVABLE = "Page introuvable - Kikan";
+
 export function titreEcran(pathname, user, introuvable = false) {
   if (!user) {
     if (pathname === "/sso") return "Connexion Microsoft 365 - Kikan";
@@ -145,5 +147,5 @@ export function titreEcran(pathname, user, introuvable = false) {
     return "Connexion - Kikan";
   }
   if (user.mustChange) return "Changement de mot de passe - Kikan";
-  return introuvable ? "Page introuvable - Kikan" : titreDocument(pathname);
+  return introuvable ? TITRE_INTROUVABLE : titreDocument(pathname);
 }
