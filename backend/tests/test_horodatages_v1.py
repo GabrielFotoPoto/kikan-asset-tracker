@@ -19,7 +19,7 @@
 
 Le parcours des modeles de sortie couvre toutes les routes /v1 (champs imbriques compris), pas un champ isole."""
 import io
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, get_args
 
 import pytest
@@ -82,6 +82,21 @@ def test_tout_horodatage_de_sortie_se_termine_par_z(modele, nom, annotation):
     sortie = TypeAdapter(annotation).dump_python(NAIF, mode="json")
     assert sortie.endswith("Z"), f"{modele}.{nom} sort sans suffixe Z : {sortie}"
     assert "+00:00" not in sortie, f"{modele}.{nom} sort en +00:00 (frontend/src/support.js:84 n'accepte que Z)"
+
+
+def _champ(modele, nom):
+    return _annotation_complete(modele.model_fields[nom])
+
+
+def test_un_champ_facultatif_vide_reste_null():
+    """Un horodatage facultatif non renseigne sort `null` : le serialiseur ne doit jamais le transformer en texte."""
+    assert TypeAdapter(_champ(api_v1.RemiseOut, "date_signature")).dump_python(None, mode="json") is None
+
+
+def test_un_horodatage_qui_porte_deja_un_fuseau_sort_en_z_avec_l_heure_convertie():
+    """Une valeur deja decalee (+01:00) sort en Z a l'heure UTC correspondante, jamais 22:08 avec un suffixe Z."""
+    decale = datetime(2026, 12, 8, 22, 8, tzinfo=timezone(timedelta(hours=1)))
+    assert TypeAdapter(_champ(api_v1.TicketOut, "maj_le")).dump_python(decale, mode="json") == "2026-12-08T21:08:00Z"
 
 
 def _proposition(expire_le: datetime) -> api_v1.ConfirmationProposeeOut:
