@@ -274,6 +274,12 @@ def verifier_refus(ids, outil):
     verifier("recherche invalide sans reflexion du terme", statut == 422 and terme not in json.dumps(corps))
     statut, _, _ = appel("PUT", "/v1/assets/fiche-test", {"type": "Portable"}, **outil)
     verifier("les droits de lecture du jeton outil ne permettent aucune ecriture", statut == 403)
+    # Sans jeton, la recherche est refusee avant meme de lire le corps : l'authentification passe avant la validation.
+    statut, corps, _ = appel("POST", "/v1/recherche", {"q": MARQUEUR})
+    verifier("recherche sans jeton refusee", statut == 401)
+    statut, corps, _ = appel("POST", "/v1/recherche", {"q": "", "limit": 999})
+    verifier("recherche sans jeton refusee meme avec un corps invalide", statut == 401)
+    verifier("le refus ne dit rien du champ a corriger", MARQUEUR not in json.dumps(corps))
 
 
 def verifier_audit(ids, debut):
