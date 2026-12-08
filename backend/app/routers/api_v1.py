@@ -114,6 +114,16 @@ ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirm
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
                    "pour la personne (une correction de la meme cible reste possible)")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+# Contrat de PUT /v1/users/{id_externe} : la liaison d'une fiche existante (integration.upsert_user, integration.match_user).
+LIER_SALARIE = ("Lie une fiche existante sans creer de doublon : si cet id_externe n'est pas encore lie, Kikan cherche une fiche "
+                "par matricule, puis par e-mail, puis par nom et prenom dans le perimetre du jeton (dans ce dernier cas, "
+                "envoyer homonyme = lier). La fiche trouvee est rattachee a cet id_externe (resultat lie) et seuls ses champs "
+                "vides sont completes : une valeur deja renseignee n'est jamais ecrasee (champs_ignores). Aucune fiche trouvee : "
+                "creation (nom et prenom requis). Fiche deja liee a un autre id_externe de ce systeme : conflit ; fiche hors "
+                "perimetre : refuse. Une fiche creee a l'ecran ou par import n'a pas d'id_externe : la lier ici la rend "
+                "atteignable par les routes par salarie.")
+FICHE_NON_LIEE = ("Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par "
+                  "PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon.")
 TICKET_SECURITE = ("Droit insuffisant pour ce jeton, ou ticket de securite (niveau signale ou incident) : "
                    "ecriture reservee a l'interface informatique")
 
@@ -635,7 +645,8 @@ class RemiseOut(BaseModel):
     id: int = Field(description="Identifiant Kikan de la remise")
     id_externe: str | None = Field(description="Identifiant externe de la remise pour ce jeton, null si elle a ete creee ailleurs")
     salarie_id_externe: str | None = Field(description=(
-        "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (ni nom ni identifiant interne du salarie)"))
+        "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (ni nom ni identifiant interne du salarie). "
+        + FICHE_NON_LIEE))
     entite_code: str | None
     type: Literal["remise", "echange"]
     statut: Literal["en_cours", "restitue"] = Field(description="restitue : plus aucun materiel detenu au titre de cette remise")
@@ -1283,6 +1294,7 @@ def cloturer_depart_v1(id_externe: str = Path(max_length=100), dry_run: bool = F
 
 @router.get("/users/{id_externe}/materiel-detenu", response_model=list[MaterielDetenuOut],
             summary="Materiel encore affecte a un salarie (a recuperer a son depart)",
+            description=("404 si cet id_externe n'est lie a aucune fiche du perimetre. " + FICHE_NON_LIEE),
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("assets_lecture"))
 def materiel_detenu_v1(id_externe: str = Path(max_length=100), auth: ApiAuth = Depends(api_auth),
                        session: Session = Depends(get_session)):
@@ -1320,9 +1332,10 @@ def _remise(session: Session, auth: ApiAuth, remise_id: int):
 
 
 @router.get("/remises", response_model=list[RemiseOut], summary="Lister les remises de materiel du perimetre (pagine, filtres)",
-            description=("salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu ou hors perimetre) ; "
-                         "materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou "
-                         "restitue. Ordre : identifiant croissant."),
+            description=("salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu, hors perimetre ou non lie). "
+                         + FICHE_NON_LIEE
+                         + " materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou "
+                           "restitue. Ordre : identifiant croissant."),
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE}), openapi_extra=_droit("remises_lecture"))
 def list_remises_v1(limit: int = Query(100, ge=1, le=500), offset: DecalageHistorique = 0,
                     salarie_id_externe: str | None = Query(None, min_length=1, max_length=100),
@@ -1633,6 +1646,7 @@ def put_users(data: UserBatch, dry_run: bool = False, auth: ApiAuth = Depends(ap
 
 @router.put("/users/{id_externe}", response_model=ResultatElement, response_model_exclude_unset=True,
             summary="Creer ou mettre a jour un salarie (idempotent par id_externe)",
+            description=LIER_SALARIE,
             responses=_erreurs({403: ECRITURE_REFUSEE, 429: TROP_EN_ATTENTE}), openapi_extra=_droit("users_ecriture"))
 def put_user(id_externe: str, data: UserPut, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
              session: Session = Depends(get_session)):
