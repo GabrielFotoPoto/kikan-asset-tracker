@@ -216,7 +216,7 @@ export default function App() {
         <div className="k-app">
           <a className="skip-link" href="#contenu">Aller au contenu</a>
           <AvertissementSession onDeconnexion={logout} deconnexion={deconnexion} />
-          <BarreLaterale icone={icone} sousTitre="Mon espace salarié" ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
+          <BarreLaterale icone={icone} sousTitre="Mon espace salarié" entete ouvert={menuOuvert} onBasculer={() => setMenuOuvert((o) => !o)} onFermer={() => setMenuOuvert(false)}>
             <nav aria-label="Navigation principale">
               <ul>
                 <li><NavLink to="/mes-tickets"><IconeMenu to="/mes-tickets" /><span className="k-libelle-menu">Mes tickets</span></NavLink></li>

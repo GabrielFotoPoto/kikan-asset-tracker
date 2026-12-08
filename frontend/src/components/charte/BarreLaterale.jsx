@@ -22,10 +22,15 @@ import { useRef } from "react";
 // Barre laterale de la coque : marque, navigation a sections (enfants) et pied (compte). Translucide quand le navigateur
 // sait flouter, opaque sinon (styles.css). Sous 760 px, elle devient une barre du haut et le bouton Menu ouvre son corps ;
 // Echap le referme et rend le focus au bouton Menu.
-export default function BarreLaterale({ icone, sousTitre, ouvert, onBasculer, onFermer, children }) {
+// Avec "entete", la tete (marque + bouton Menu) devient le <header> de la page (repere banner, portail salarie) : un <header>
+// dans un <aside> n'est pas un banner, la barre est donc un <div> et son <nav> garde son propre repere. Sans "entete"
+// (gestion), le banner est deja la barre d'outils : la barre reste un <aside>.
+export default function BarreLaterale({ icone, sousTitre, ouvert, onBasculer, onFermer, entete = false, children }) {
   const boutonRef = useRef(null);
+  const Barre = entete ? "div" : "aside";
+  const Tete = entete ? "header" : "div";
   return (
-    <aside className={ouvert ? "k-laterale ouvert" : "k-laterale"} aria-label="Menu"
+    <Barre className={ouvert ? "k-laterale ouvert" : "k-laterale"} aria-label={entete ? undefined : "Menu"}
            onKeyDown={(e) => {
              if (ouvert && e.key === "Escape") {
                e.stopPropagation();
@@ -33,7 +38,7 @@ export default function BarreLaterale({ icone, sousTitre, ouvert, onBasculer, on
                boutonRef.current?.focus();
              }
            }}>
-      <div className="k-laterale-tete">
+      <Tete className="k-laterale-tete">
         <div className="k-marque">
           <img className="brand-icon" src={icone} alt="" />
           <span>
@@ -44,8 +49,8 @@ export default function BarreLaterale({ icone, sousTitre, ouvert, onBasculer, on
         <button ref={boutonRef} type="button" className="k-bouton-menu" aria-label="Menu" aria-expanded={ouvert} aria-controls="menu-principal" onClick={onBasculer}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
-      </div>
+      </Tete>
       <div id="menu-principal" className="k-laterale-corps">{children}</div>
-    </aside>
+    </Barre>
   );
 }
