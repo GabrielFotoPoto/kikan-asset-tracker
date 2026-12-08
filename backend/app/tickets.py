@@ -37,6 +37,7 @@ from sqlmodel import Session, select
 from . import appsettings, mailer
 from .audit import audit
 from .auth import audit_actor
+from .charte import assainir_texte
 from .db import engine_annexe
 from .detentions import detenteur_actuel_actif
 from .docname import heure_locale, jour_local
@@ -100,7 +101,6 @@ TRANSITIONS_DEMANDEUR: dict[str, set[str]] = {
     "resolu": {"en_cours", "ferme"},
 }
 
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _CODE_NATURE_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
 # Anti-rafale e-mail en memoire (thread-safe) :
@@ -125,7 +125,7 @@ def nettoyer_texte(val: str | None, max_len: int, *, requis: bool = False, champ
         if requis:
             raise HTTPException(422, f"{champ} obligatoire")
         return None
-    clean = _CTRL_RE.sub("", val).strip()
+    clean = assainir_texte(val, invisibles=True)
     if requis and not clean:
         raise HTTPException(422, f"{champ} obligatoire")
     if len(clean) > max_len:
