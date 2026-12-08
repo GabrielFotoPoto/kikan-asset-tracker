@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
@@ -189,14 +189,20 @@ function Etat({ setErr }) {
   );
 }
 
-// Rappel a cocher dont la phrase porte une valeur (delai, frequence) : la saisie a son propre nom accessible.
-function Rappel({ coche, onCoche, children }) {
+// Rappel a cocher dont la phrase porte une valeur (delai, frequence). Les <label htmlFor> ne contiennent que le texte :
+// cliquer dessus coche la case, et le champ numerique garde son propre nom accessible (jamais dans l'etiquette).
+function Rappel({ coche, onCoche, avant, champ = null, apres = null }) {
+  const id = useId();
   return (
     <li>
-      <label className="k-case k-case-phrase">
-        <input type="checkbox" checked={coche} onChange={onCoche} />
-        <span>{children}</span>
-      </label>
+      <div className="k-case k-case-phrase">
+        <input type="checkbox" id={id} checked={coche} onChange={onCoche} />
+        <span>
+          <label htmlFor={id}>{avant}</label>
+          {champ}
+          {apres && <label htmlFor={id}>{apres}</label>}
+        </span>
+      </div>
     </li>
   );
 }
@@ -304,28 +310,28 @@ function Courriel({ setErr, setMsg }) {
         aide="Un récapitulatif par personne et par jour, à l'heure choisie. L'informatique et l'adresse de liste reçoivent tout ; une RH ne reçoit que les salariés de son périmètre. Un rappel déjà envoyé n'est renvoyé qu'à l'échéance de relance."
         {...piedCarte(CLES_RAPPELS)}>
         <ul className="k-liste-cases">
-          <Rappel coche={f.renouv} onCoche={set("renouv")}>
-            Renouvellements : matériel dont l'échéance tombe dans les <NombreCourt libelle="Renouvellements : délai en jours" min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} /> jours
-            (informatique, relance tous les 30 jours)
-          </Rappel>
-          <Rappel coche={f.depart} onCoche={set("depart")}>
-            Départs à venir : sortie dans les <NombreCourt libelle="Départs à venir : délai en jours" min="1" max="90" value={f.depart_jours} onChange={setN("depart_jours")} /> jours avec du matériel
-            encore détenu (relance chaque semaine)
-          </Rappel>
-          <Rappel coche={f.nonrestit} onCoche={set("nonrestit")}>
-            Matériel non restitué après la date de sortie, relance toutes les <NombreCourt libelle="Matériel non restitué : relance en semaines" min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} /> {pluriel(f.nonrestit_sem, "semaine")}
-          </Rappel>
-          <Rappel coche={f.besoins} onCoche={set("besoins")}>
-            Besoins de matériel non traités pour des arrivées dans les <NombreCourt libelle="Besoins non traités : délai en jours" min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} /> jours
-            (informatique, relance chaque semaine)
-          </Rappel>
-          <Rappel coche={f.purge} onCoche={set("purge")}>
-            Purge RGPD en retard ou non terminée (informatique), relance toutes les <NombreCourt libelle="Purge RGPD : relance en semaines" min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} /> {pluriel(f.purge_sem, "semaine")}
-          </Rappel>
-          <Rappel coche={f.revue} onCoche={set("revue")}>
-            Revue des droits d'accès : revue périodique à lancer (7 jours avant l'échéance, puis en retard), échéance de la revue en cours, retraits à confirmer,
-            allongement de la période (informatique, relance chaque semaine ; période réglée dans la section Revue des accès)
-          </Rappel>
+          <Rappel coche={f.renouv} onCoche={set("renouv")}
+            avant="Renouvellements : matériel dont l'échéance tombe dans les "
+            champ={<NombreCourt libelle="Renouvellements : délai en jours" min="1" max="730" value={f.renouv_jours} onChange={setN("renouv_jours")} />}
+            apres=" jours (informatique, relance tous les 30 jours)" />
+          <Rappel coche={f.depart} onCoche={set("depart")}
+            avant="Départs à venir : sortie dans les "
+            champ={<NombreCourt libelle="Départs à venir : délai en jours" min="1" max="90" value={f.depart_jours} onChange={setN("depart_jours")} />}
+            apres=" jours avec du matériel encore détenu (relance chaque semaine)" />
+          <Rappel coche={f.nonrestit} onCoche={set("nonrestit")}
+            avant="Matériel non restitué après la date de sortie, relance toutes les "
+            champ={<NombreCourt libelle="Matériel non restitué : relance en semaines" min="1" max="12" value={f.nonrestit_sem} onChange={setN("nonrestit_sem")} />}
+            apres={` ${pluriel(f.nonrestit_sem, "semaine")}`} />
+          <Rappel coche={f.besoins} onCoche={set("besoins")}
+            avant="Besoins de matériel non traités pour des arrivées dans les "
+            champ={<NombreCourt libelle="Besoins non traités : délai en jours" min="1" max="90" value={f.besoins_jours} onChange={setN("besoins_jours")} />}
+            apres=" jours (informatique, relance chaque semaine)" />
+          <Rappel coche={f.purge} onCoche={set("purge")}
+            avant="Purge RGPD en retard ou non terminée (informatique), relance toutes les "
+            champ={<NombreCourt libelle="Purge RGPD : relance en semaines" min="1" max="12" value={f.purge_sem} onChange={setN("purge_sem")} />}
+            apres={` ${pluriel(f.purge_sem, "semaine")}`} />
+          <Rappel coche={f.revue} onCoche={set("revue")}
+            avant="Revue des droits d'accès : revue périodique à lancer (7 jours avant l'échéance, puis en retard), échéance de la revue en cours, retraits à confirmer, allongement de la période (informatique, relance chaque semaine ; période réglée dans la section Revue des accès)" />
         </ul>
         <p className="k-rangee k-espace-haut">
           <label className="k-libelle" htmlFor="heure-envoi">Heure d'envoi :</label>
@@ -337,9 +343,9 @@ function Courriel({ setErr, setMsg }) {
         aide="Un récapitulatif du parc, des remises et restitutions du mois, du matériel non restitué et des renouvellements, envoyé à l'informatique et à l'adresse de liste, avec un lien vers les rapports de Kikan."
         {...piedCarte(CLES_RAPPORT)}>
         <ul className="k-liste-cases">
-          <Rappel coche={f.rapport} onCoche={set("rapport")}>
-            Envoyer le rapport chaque mois, à partir du jour <NombreCourt libelle="Rapport mensuel : jour d'envoi" min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />
-          </Rappel>
+          <Rappel coche={f.rapport} onCoche={set("rapport")}
+            avant="Envoyer le rapport chaque mois, à partir du jour "
+            champ={<NombreCourt libelle="Rapport mensuel : jour d'envoi" min="1" max="28" value={f.rapport_jour} onChange={setN("rapport_jour")} />} />
         </ul>
         <Champ className="k-champ-moyen k-espace-haut" libelle="Pièce jointe" element="select" value={f.rapport_pj} onChange={set("rapport_pj")}>
           <option value="aucune">Aucune (lien seulement, recommandé)</option>

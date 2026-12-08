@@ -122,6 +122,7 @@ export default function APropos() {
         <h2>Composants et licences tierces</h2>
         <div className="k-defile" tabIndex={0} role="region" aria-label="Composants et licences tierces">
           <table>
+            <caption className="visually-hidden">Composants et licences tierces</caption>
             <thead><tr><th scope="col">Composant</th><th scope="col">Rôle</th><th scope="col">Version</th><th scope="col">Licence</th></tr></thead>
             <tbody>
               {d.composants.map((c) => (
