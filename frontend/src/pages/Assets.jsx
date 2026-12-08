@@ -512,6 +512,7 @@ function ApercuLot({ apercu }) {
       {apercu.apercu.length > 0 && (
         <div className="k-defile apercu-lot" tabIndex={0} role="region" aria-label="Matériel concerné">
           <table className="k-tableau">
+            <caption className="visually-hidden">Matériel concerné</caption>
             <thead><tr><th scope="col">Id interne</th><th scope="col">Type</th><th scope="col">Marque</th><th scope="col">Modèle</th><th scope="col">N° de série</th></tr></thead>
             <tbody>{apercu.apercu.map((a) => (
               <tr key={a.id}><td className="k-id">{a.identifiant || "-"}</td><td>{a.type || "-"}</td><td>{a.marque || "-"}</td><td>{a.modele || "-"}</td><td className="k-id">{a.numero_serie || "-"}</td></tr>

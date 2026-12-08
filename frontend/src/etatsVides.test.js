@@ -71,7 +71,10 @@ test("contrat composant et CSS : SVG decoratif aria-hidden, titre sans saut de n
   const stateSource = readFileSync(new URL("./components/State.jsx", import.meta.url), "utf8");
   assert.match(stateSource, /<IllustrationVide\s+nom=\{illustration\}\s*\/>/);
   assert.match(stateSource, /className="k-vide-titre"/);
-  assert.match(stateSource, /<p className="k-vide-titre">\{title\}<\/p>/);
+  assert.match(stateSource, /<Titre className="k-vide-titre">\{title\}<\/Titre>/);
+  assert.match(stateSource, /const Titre = compact \? "h3" : "h2"/);
+  const introuvable = readFileSync(new URL("./components/PageIntrouvable.jsx", import.meta.url), "utf8");
+  assert.match(introuvable, /<p className="code" aria-hidden="true">404<\/p>/);
   assert.match(stateSource, /actionUniqueEtatVide/);
   assert.doesNotMatch(stateSource, /<h[1-6]\b/);
 

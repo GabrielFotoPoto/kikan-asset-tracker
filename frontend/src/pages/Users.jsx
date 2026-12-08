@@ -836,6 +836,7 @@ function ComptesPortailCrees({ resultat, onFermer }) {
       {resultat.crees.length > 0 && (
         <div className="k-defile" tabIndex={0} role="region" aria-label="Comptes créés">
           <table className="k-tableau">
+            <caption className="visually-hidden">Comptes créés</caption>
             <thead><tr><th scope="col">Identifiant</th><th scope="col">Mot de passe provisoire</th></tr></thead>
             <tbody>
               {resultat.crees.map((c) => (
@@ -868,6 +869,7 @@ function ApercuSuppression({ apercu }) {
       {apercu.apercu.length > 0 && (
         <div className="k-defile apercu-lot" tabIndex={0} role="region" aria-label="Fiches concernées">
           <table className="k-tableau">
+            <caption className="visually-hidden">Fiches concernées</caption>
             <thead><tr><th scope="col">Matricule</th><th scope="col">Nom</th><th scope="col">Prénom</th></tr></thead>
             <tbody>{apercu.apercu.map((u) => (
               <tr key={u.id}><td className="k-id">{u.matricule || "-"}</td><td>{u.nom || "-"}</td><td>{u.prenom || "-"}</td></tr>
