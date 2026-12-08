@@ -448,7 +448,7 @@ show(
 )
 
 # Verification du rapport mensuel avec un actif non_restitue (exclu du compteur de renouvellements, compte dans Parc)
-from datetime import datetime  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
 from app import mailer, reminders  # noqa: E402
 
 ech_10j = (jour_local() + timedelta(days=10)).isoformat()
@@ -461,14 +461,14 @@ j("POST", f"/lifecycle/depart/{u_rep['id']}", {"date_sortie": sortie_future})
 with Session(engine) as session:
     mcfg = mailer.load_config(session)
     mcfg.rapport_pj = "aucune"
-    _, body_avant, _ = reminders.build_report(session, mcfg, datetime.now())
+    _, body_avant, _ = reminders.build_report(session, mcfg, datetime.now(timezone.utc).replace(tzinfo=None))
 
 j("POST", "/lifecycle/non-restitue", {"user_id": u_rep["id"], "asset_ids": [a_rep_nr["id"]], "motif": "perte"}, token=IT_GL)
 
 with Session(engine) as session:
     mcfg = mailer.load_config(session)
     mcfg.rapport_pj = "aucune"
-    _, body_apres, _ = reminders.build_report(session, mcfg, datetime.now())
+    _, body_apres, _ = reminders.build_report(session, mcfg, datetime.now(timezone.utc).replace(tzinfo=None))
 
 def _renouv_12m(txt):
     for line in txt.splitlines():

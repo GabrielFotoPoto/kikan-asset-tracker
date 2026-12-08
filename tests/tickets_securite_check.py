@@ -27,6 +27,7 @@ sys.path.insert(0, "/app")
 
 from sqlmodel import Session
 from app.db import engine
+from app.docname import jour_local
 from app.models import Ticket, TicketSecurityDetail
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -199,14 +200,14 @@ def main():
     }, tok_it)
     from app import mailer as _mailer, reminders as _reminders
     with Session(engine) as s:
-        items_dpo = _reminders.collect(s, _mailer.load_config(s), datetime.now(timezone.utc).date())
+        items_dpo = _reminders.collect(s, _mailer.load_config(s), jour_local())
         dpo_lines = [it["ligne"] for it in items_dpo.get("securite_dpo", []) if t3["reference"] in it["ligne"]]
     show("Rappel 72 h DPO detecte un incident avec violation sans notification_dpo_le (sans texte libre)",
          len(dpo_lines) == 1 and "ZZG2 Rappel DPO 72h" not in dpo_lines[0], str(dpo_lines))
     # Une fois notification_dpo_le renseignee, le rappel disparait
     call("PUT", f"/tickets/{t3['id']}/securite", {"notification_dpo_le": "2026-06-01T10:00:00"}, tok_it)
     with Session(engine) as s:
-        items_dpo_after = _reminders.collect(s, _mailer.load_config(s), datetime.now(timezone.utc).date())
+        items_dpo_after = _reminders.collect(s, _mailer.load_config(s), jour_local())
         dpo_after = [it["ligne"] for it in items_dpo_after.get("securite_dpo", []) if t3["reference"] in it["ligne"]]
     show("Rappel 72 h DPO disparait une fois notification_dpo_le renseignee", len(dpo_after) == 0, str(dpo_after))
 
