@@ -72,6 +72,7 @@ export default function AValider() {
             <>
               <div className="k-defile" tabIndex={0} role="region" aria-label="Demandes à valider">
                 <table>
+                  <caption className="visually-hidden">Demandes à valider</caption>
                   <thead>
                     <tr>
                       <th scope="col">Opération</th>

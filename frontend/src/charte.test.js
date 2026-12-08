@@ -27,7 +27,7 @@ import {
 import { appliquerTheme, attributTheme, CHOIX_THEME, lireTheme } from "./theme.js";
 import { statut, TONS } from "./statuts.js";
 import { annonceResultats, groupesPalette, optionSuivante } from "./palette.js";
-import { ICONES_MENU, formesIconeMenu, pourcentageAnneau } from "./iconesMenu.js";
+import { ICONES_MENU, formesIconeMenu, pourcentageAnneau, nomAccessibleAnneau } from "./iconesMenu.js";
 import { ACCUEIL, A_VALIDER, SECTIONS } from "./nav.js";
 import { readFileSync } from "node:fs";
 
@@ -219,6 +219,14 @@ test("anneau SVG de ratio : pourcentage entier borne entre 0 et 100 pour les cla
   assert.equal(pourcentageAnneau(145), 100);
   assert.equal(pourcentageAnneau(NaN), 0);
   assert.equal(pourcentageAnneau("abc"), 0);
+});
+
+test("anneau SVG : le nom accessible reprend exactement le texte visible « 79% » (RGAA 6.1, S24)", () => {
+  assert.equal(nomAccessibleAnneau(79), ", 79%");
+  assert.ok(nomAccessibleAnneau(0).includes("0%"));
+  const jsx = readFileSync(new URL("./components/charte/CarteChiffre.jsx", import.meta.url), "utf8");
+  assert.ok(jsx.includes("nomAccessibleAnneau(p)"));
+  assert.ok(!jsx.includes("${p} %"), "plus de « 79 % » avec espace cote nom accessible");
 });
 
 test("cartes de chiffre et d'attention : le libelle precede le nombre dans le DOM (ordre de lecture), le nombre est place en premier par CSS", () => {
