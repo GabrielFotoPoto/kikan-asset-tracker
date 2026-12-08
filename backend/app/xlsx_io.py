@@ -24,6 +24,8 @@ Un classeur est un fichier NON FIABLE (archive ZIP de XML) :
 - a l'ecriture, toute cellule texte est ecrite comme du texte (un contenu "=..." ne s'execute jamais).
 """
 import io
+import re
+import unicodedata
 import zipfile
 from datetime import date, datetime, time
 
@@ -31,6 +33,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.table import Table, TableStyleInfo
 
 from . import zip_garde
 from .theme import BLEU_MARQUE
@@ -210,13 +213,44 @@ def build_template(spec: dict, choices: dict[str, list[str]]) -> bytes:
     return _to_bytes(wb)
 
 
+_REF_CELLULE_RE = re.compile(r"^(?:[A-Za-z]{1,3}\d+|R\d*C\d*)$", re.IGNORECASE)
+
+
+def _nom_tableau(titre: str) -> str:
+    """Derive un displayName Excel valide ([A-Za-z_][A-Za-z0-9_]*) sans accent ni espace."""
+    sans_accents = unicodedata.normalize("NFKD", titre).encode("ascii", "ignore").decode("ascii")
+    nom = re.sub(r"[^A-Za-z0-9_]+", "_", sans_accents).strip("_")
+    if not nom:
+        return "Tableau"
+    if nom[0].isdigit() or _REF_CELLULE_RE.fullmatch(nom) or nom.upper() in ("R", "C"):
+        nom = f"T_{nom}"
+    return nom
+
+
+def _entetes_valides_tableau(headers: list[str]) -> bool:
+    """Excel exige des en-tetes textes non vides et uniques (insensible a la casse) pour un objet tableau."""
+    if not headers:
+        return False
+    vus: set[str] = set()
+    for h in headers:
+        if not isinstance(h, str) or not h.strip():
+            return False
+        cle = h.strip().casefold()
+        if cle in vus:
+            return False
+        vus.add(cle)
+    return True
+
+
 def build_table(sheet_title: str, headers: list[str], rows: list[list], date_columns: set[int] = frozenset(),
                 amount_columns: set[int] = frozenset()) -> bytes:
-    """Tableau d'export : en-tetes, filtre automatique, volets figes, largeurs ; dates et montants (nombres calcules par
-    Kikan) types, texte jamais interprete."""
+    """Tableau d'export : objet tableau Excel (filtre integre), titre et langue du classeur, volets figes, largeurs ;
+    dates et montants (nombres calcules par Kikan) types, texte jamais interprete."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = sheet_title[:31]
+    wb.properties.title = ws.title
+    wb.properties.language = "fr-FR"
     _style_header(ws, headers)
     for r, row in enumerate(rows, start=2):
         for c, value in enumerate(row, start=1):
@@ -231,7 +265,20 @@ def build_table(sheet_title: str, headers: list[str], rows: list[list], date_col
                 ws.cell(row=r, column=c, value=value).number_format = "#,##0.00"
                 continue
             put_text(ws, r, c, value)
-    if rows:
-        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(rows) + 1}"
+    if rows and headers:
+        plage = f"A1:{get_column_letter(len(headers))}{len(rows) + 1}"
+        if _entetes_valides_tableau(headers):
+            tableau = Table(displayName=_nom_tableau(ws.title), ref=plage)
+            tableau.tableStyleInfo = TableStyleInfo(
+                name="TableStyleMedium2",
+                showFirstColumn=False,
+                showLastColumn=False,
+                showRowStripes=True,
+                showColumnStripes=False,
+            )
+            ws.add_table(tableau)
+            ws.auto_filter.ref = None
+        else:
+            ws.auto_filter.ref = plage
     _widths(ws, headers, rows)
     return _to_bytes(wb)
