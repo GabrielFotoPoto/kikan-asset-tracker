@@ -30,8 +30,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+from reportlab.platypus import Paragraph, Spacer
 from sqlmodel import Session, select
 
 from .. import xlsx_io
@@ -41,6 +42,7 @@ from ..db import get_session
 from ..docname import jour_local
 from ..models import Asset, AssetStatus, CoutRemplacement, Entite
 from ..theme import BLEU_MARQUE
+from ..pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from ..pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from ..scope import Scope, restreindre_entite, scope_dep
 from ..polices_pdf import feuille_de_styles, style_tableau
@@ -195,7 +197,7 @@ def _libelle(p: dict) -> str:
 
 def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title="Prévisions de renouvellement")
+    doc = DocBalise(buf, pagesize=landscape(A4), title="Prévisions de renouvellement")
     styles = feuille_de_styles()
     t = p["total"]
     story = [
@@ -207,12 +209,15 @@ def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
         Spacer(1, 4 * mm),
     ]
 
+    # Sous-titre balise H2 (pas H3) : veraPDF refuse le saut H1 -> H3 ; rendu visuel inchange (style clone de Heading3).
+    sous_titre = ParagraphStyle("Heading2", parent=styles["Heading3"])
+
     def tableau(titre: str, entetes: list[str], lignes: list[list]) -> None:
-        story.append(Paragraph(escape(titre), styles["Heading3"]))
+        story.append(Paragraph(escape(titre), sous_titre))
         if not lignes:
             story.extend([Paragraph("Aucune donnée.", styles["Italic"]), Spacer(1, 3 * mm)])
             return
-        table = Table([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
+        table = TableBalisee([entetes] + [[str(c) for c in l] for l in lignes], repeatRows=1, hAlign="LEFT")
         table.setStyle(style_tableau([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -243,7 +248,7 @@ def _pdf(p: dict, jour: str, template: dict | None = None) -> bytes:
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return buf.getvalue()
+    return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
 @router.get("")

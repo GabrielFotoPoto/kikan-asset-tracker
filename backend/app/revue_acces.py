@@ -36,7 +36,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
+from reportlab.platypus import Paragraph, Spacer
 from sqlalchemy import and_, or_
 from sqlmodel import Session, func, select
 
@@ -47,6 +47,7 @@ from .filestore import meta_for, sha256_hex, store_document
 from .models import (
     Account, Application, Entite, EmployeeStatus, RevueAcces, RevueLigne, User, UserApplication,
 )
+from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from .scope import GLOBAL, Scope, expand_scope
 from .theme import BLEU_MARQUE
@@ -262,7 +263,7 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
     petit = ParagraphStyle("petit", parent=styles["Normal"], fontSize=7, leading=8.5)
     template = load_template(session)
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), title=f"Revue des droits d'accès n{revue.id}", leftMargin=12 * mm, rightMargin=12 * mm)
+    doc = DocBalise(buf, pagesize=landscape(A4), title=f"Revue des droits d'accès n{revue.id}", leftMargin=12 * mm, rightMargin=12 * mm)
     c = {"maintenu": 0, "a_retirer": 0}
     for l in lignes:
         c[l.decision] = c.get(l.decision, 0) + 1
@@ -283,7 +284,7 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
         data.append([l.matricule or f"id-{l.user_id}", Paragraph(l.application, petit), Paragraph(noms.get(l.entite_id, "-"), petit),
                      Paragraph(l.anomalie or "-", petit), "maintenu" if l.decision == "maintenu" else "À RETIRER",
                      l.decide_par or "-", f"{l.decide_le:%d/%m/%Y}" if l.decide_le else "-", Paragraph((l.commentaire or "-")[:120], petit)])
-    table = Table(data, repeatRows=1, colWidths=[24 * mm, 38 * mm, 32 * mm, 36 * mm, 22 * mm, 24 * mm, 20 * mm, 70 * mm])
+    table = TableBalisee(data, repeatRows=1, colWidths=[24 * mm, 38 * mm, 32 * mm, 36 * mm, 22 * mm, 24 * mm, 20 * mm, 70 * mm])
     table.setStyle(style_tableau([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(BLEU_MARQUE)), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -296,7 +297,7 @@ def _rapport_pdf(session: Session, revue: RevueAcces, lignes: list[RevueLigne], 
         doc.build(story, onFirstPage=footer, onLaterPages=footer)
     else:
         doc.build(story)
-    return buf.getvalue()
+    return ajouter_structure(buf.getvalue(), doc.etat.racine, doc.title)
 
 
 def cloturer(session: Session, account: Account, revue: RevueAcces) -> dict:

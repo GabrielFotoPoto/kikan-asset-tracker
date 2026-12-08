@@ -28,7 +28,9 @@ from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import Paragraph, TableStyle
+
+from .pdf_balise import TableBalisee
 
 DOSSIER = Path(__file__).resolve().parent / "polices"
 POLICE, POLICE_GRAS, POLICE_ITALIQUE, POLICE_GRAS_ITALIQUE = "Kikan", "Kikan-Gras", "Kikan-Italique", "Kikan-GrasItalique"
@@ -89,7 +91,7 @@ def _cellule(valeur, style: ParagraphStyle) -> Paragraph:
     return Paragraph(escape(texte), style)
 
 
-def tableau_ajuste(entetes: list[str], lignes: list[list], largeurs: list[float], taille: float = 7) -> Table:
+def tableau_ajuste(entetes: list[str], lignes: list[list], largeurs: list[float], taille: float = 7) -> TableBalisee:
     """Tableau a colonnes de largeur fixe dont chaque cellule est un Paragraph echappe : le texte passe a la ligne, y
     compris un long mot sans espace (wordWrap CJK, coupure a n'importe quel caractere), au lieu de deborder de la page.
     Une ligne plus haute que la page se coupe entre deux pages (splitInRow) : une valeur historique hors bornes ne fait donc
@@ -98,4 +100,4 @@ def tableau_ajuste(entetes: list[str], lignes: list[list], largeurs: list[float]
     corps = ParagraphStyle("cellule", fontName=POLICE, fontSize=taille, leading=taille * 1.2, wordWrap="CJK")
     tete = ParagraphStyle("entete", parent=corps, textColor=colors.white)
     data = [[_cellule(e, tete) for e in entetes]] + [[_cellule(c, corps) for c in ligne] for ligne in lignes]
-    return Table(data, repeatRows=1, colWidths=largeurs, hAlign="LEFT", splitInRow=1)
+    return TableBalisee(data, repeatRows=1, colWidths=largeurs, hAlign="LEFT", splitInRow=1)
