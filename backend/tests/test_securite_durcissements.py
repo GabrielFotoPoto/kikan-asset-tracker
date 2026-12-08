@@ -194,6 +194,20 @@ def test_champ_fautif_refuse_un_champ_non_declare():
     assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_deux) is None
 
 
+def test_champ_fautif_ignore_un_sous_champ_imbrique():
+    """Un sous-champ imbrique n'est pas designe : seul un champ directement declare l'est."""
+    erreurs = [{"type": "value_error", "loc": ("body", "filtre", "q"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs) is None
+    erreurs_profonde = [{"type": "value_error", "loc": ("body", "a", "b", "c"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_profonde) is None
+    # Un champ declare reste designe quand le loc est exactement (body, champ).
+    erreurs_directes = [{"type": "value_error", "loc": ("body", "q"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_directes) == "q"
+    # Un loc qui ne commence pas par body n'est pas designe non plus.
+    erreurs_query = [{"type": "value_error", "loc": ("query", "q"), "msg": "invalide"}]
+    assert recherche_erreurs.champ_fautif(RECHERCHE_V1, erreurs_query) is None
+
+
 def test_middleware_pose_entetes_securite_et_cache_control_si_absent(main_mod):
     for path in ("/health", "/auth/login", "/v1/entites"):
         req = _fake_request(path, method="GET")

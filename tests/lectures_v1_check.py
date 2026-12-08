@@ -277,6 +277,8 @@ def verifier_refus(ids, outil):
     # Sans jeton, la recherche est refusee avant meme de lire le corps : l'authentification passe avant la validation.
     statut, corps, _ = appel("POST", "/v1/recherche", {"q": MARQUEUR})
     verifier("recherche sans jeton refusee", statut == 401)
+    # L'assertion porte sur la reponse de l'appel qui portait MARQUEUR.
+    verifier("le refus ne dit rien du champ a corriger", MARQUEUR not in json.dumps(corps))
     statut, corps, _ = appel("POST", "/v1/recherche", {"q": "", "limit": 999})
     verifier("recherche sans jeton refusee meme avec un corps invalide", statut == 401)
     verifier("le refus ne dit rien du champ a corriger", MARQUEUR not in json.dumps(corps))

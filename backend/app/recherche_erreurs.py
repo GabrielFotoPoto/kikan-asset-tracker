@@ -59,10 +59,12 @@ def champ_fautif(route: str, erreurs) -> str | None:
     if erreur.get("type") == TYPE_CHAMP_INCONNU:
         return None
     champs = set(modele.model_fields)
-    for element in erreur.get("loc", ())[-1:]:
-        if element in champs:
-            return element
-    return None
+    # Seul un champ directement declare est designe : un sous-champ imbrique (loc plus long)
+    # ne l'est pas, son nom peut venir du client.
+    loc = tuple(erreur.get("loc", ()))
+    if len(loc) != 2 or loc[0] != "body" or loc[1] not in champs:
+        return None
+    return loc[1]
 
 
 def detail_recherche(route: str, erreurs) -> list[dict]:
