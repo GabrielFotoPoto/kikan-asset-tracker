@@ -10305,7 +10305,7 @@
                 "type": "null"
               }
             ],
-            "description": "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (ni nom ni identifiant interne du salarie)",
+            "description": "Identifiant externe du salarie pour ce jeton, null s'il n'est pas lie (ni nom ni identifiant interne du salarie). Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon.",
             "title": "Salarie Id Externe"
           },
           "signee": {
@@ -28658,7 +28658,7 @@
     },
     "/v1/remises": {
       "get": {
-        "description": "salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu ou hors perimetre) ; materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.",
+        "description": "salarie_id_externe : remises d'un seul salarie (404 s'il est inconnu, hors perimetre ou non lie). Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon. materiel_id : remises qui portent ce materiel (son detenteur : etat detenu) ; statut : en_cours ou restitue. Ordre : identifiant croissant.",
         "operationId": "list_remises_v1_v1_remises_get",
         "parameters": [
           {
@@ -35880,6 +35880,7 @@
         "x-kikan-droit": "users_correction"
       },
       "put": {
+        "description": "Lie une fiche existante sans creer de doublon : si cet id_externe n'est pas encore lie, Kikan cherche une fiche par matricule, puis par e-mail, puis par nom et prenom dans le perimetre du jeton (dans ce dernier cas, envoyer homonyme = lier). La fiche trouvee est rattachee a cet id_externe (resultat lie) et seuls ses champs vides sont completes : une valeur deja renseignee n'est jamais ecrasee (champs_ignores). Aucune fiche trouvee : creation (nom et prenom requis). Fiche deja liee a un autre id_externe de ce systeme : conflit ; fiche hors perimetre : refuse. Une fiche creee a l'ecran ou par import n'a pas d'id_externe : la lier ici la rend atteignable par les routes par salarie.",
         "operationId": "put_user_v1_users__id_externe__put",
         "parameters": [
           {
@@ -36743,6 +36744,7 @@
     },
     "/v1/users/{id_externe}/materiel-detenu": {
       "get": {
+        "description": "404 si cet id_externe n'est lie a aucune fiche du perimetre. Une fiche creee a l'ecran ou par import n'a pas d'id_externe pour ce jeton : la lier d'abord par PUT /v1/users/{id_externe} (droit users_ecriture) avec son matricule ou son e-mail, sans doublon.",
         "operationId": "materiel_detenu_v1_v1_users__id_externe__materiel_detenu_get",
         "parameters": [
           {
