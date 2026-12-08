@@ -18,7 +18,7 @@
  */
 
 import { Link } from "react-router-dom";
-import { pourcentageAnneau } from "../../iconesMenu.js";
+import { pourcentageAnneau, nomAccessibleAnneau } from "../../iconesMenu.js";
 
 // Carte de chiffre cle : un nombre, son libelle et, si vers est donne, un lien vers la liste correspondante,
 // ou si onClick est donne, un bouton a bascule (aria-pressed) pour filtrer une liste.
@@ -55,7 +55,7 @@ export default function CarteChiffre({ valeur, denominateur = null, libelle, aid
         <circle className={`k-anneau-arc ${tonArc} k-arc-${p}`} cx="28" cy="28" r="24" pathLength="100" transform="rotate(-90 28 28)" />
         <text className="k-anneau-pct" x="28" y="32" textAnchor="middle">{p}%</text>
       </svg>
-      <span className="visually-hidden">{`, ${p} %`}</span>
+      <span className="visually-hidden">{nomAccessibleAnneau(p)}</span>
     </>
   ) : texte;
   if (vers) return <li><Link to={vers} className={classes}>{contenu}</Link></li>;

@@ -138,3 +138,8 @@ export function pourcentageAnneau(pct) {
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(100, n));
 }
+
+// Texte masque lu a la suite du libelle : il reprend a l'identique le texte visible du SVG (« 79% »), sinon le nom accessible ne contient pas l'intitule visible (RGAA 6.1).
+export function nomAccessibleAnneau(pct) {
+  return `, ${pourcentageAnneau(pct)}%`;
+}
