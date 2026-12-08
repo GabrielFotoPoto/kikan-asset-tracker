@@ -22,7 +22,7 @@
 //   session  "demandeur" : portail salarie (session creee par lib/session-demandeur.setup.js)
 // Les deux seules captures qui restent manuelles sont produites hors de l'interface web : le rendu PNG du PDF d'echange
 // (echange-document) et l'interface Mailpit (emails-recapitulatif-recu) ; voir tests/e2e/README.md.
-import { simulerRevueEnCours } from "../accessibilite/simulations.js";
+import { simulerRevueEnCours, simulerWebhooks } from "../accessibilite/simulations.js";
 import { apiGet, apiPost } from "../lib/session.js";
 import {
   cheminEtSimulationBesoinsRh, simulerBackupAlerte, simulerEtatScellement, simulerGlpiCapture, simulerMailApercu,
@@ -867,4 +867,9 @@ export const CAPTURES = [
       await page.getByRole("alertdialog", { name: "Votre session va se terminer" }).waitFor();
     },
   })),
+  // Evenements sortants (lot P16b) : les quatre etats de l'envoi, en lecture seule (reponses simulees fictives)
+  { nom: "webhooks-etat-normal", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("normal") },
+  { nom: "webhooks-etat-en-echec", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("en_echec") },
+  { nom: "webhooks-etat-desactive", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("desactive") },
+  { nom: "webhooks-configuration-refusee", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("configuration_refusee") },
 ];

@@ -26,7 +26,7 @@ export const THEMES_PARAMETRAGE = [
   ["referentiels", "Référentiels métier", "Types, catégories, services, postes, marques et coûts que Kikan propose partout."],
   ["support", "Support et conformité", "Tickets, revue des accès, e-mails, documents et scellement."],
   ["connexion", "Connexion et annuaire", "Comment les personnes se connectent à Kikan, et l'icône de l'application."],
-  ["jetons", "Jetons et assistant", "Le connecteur GLPI et l'accès limité donné aux assistants externes."],
+  ["jetons", "Jetons et assistant", "Le connecteur GLPI, l'accès limité donné aux assistants externes et les événements envoyés à d'autres outils."],
 ];
 
 // Sections du parametrage rangees dans chaque theme (cles de parametrage.js).
@@ -34,7 +34,7 @@ export const SECTIONS_PAR_THEME = {
   referentiels: ["types", "categories-besoin", "services", "postes", "couts", "marques"],
   support: ["tickets", "revue-acces", "mail", "pdf", "etat"],
   connexion: ["auth", "apparence"],
-  jetons: ["integrations"],
+  jetons: ["integrations", "evenements-sortants"],
 };
 
 // Theme qui porte une section du parametrage ; undefined pour une cle inconnue.

@@ -54,6 +54,7 @@ contexte de chaque test en échec).
 | `16-pilotage.spec.js` | domaine Pilotage et administration : comptes, statistiques Parc/Tickets, journal d'audit, cloisonnement des rôles, absence de style en ligne et vue `320 px` |
 | `17-accessibilite-clavier.spec.js` | accessibilité transversale (#166) : lien d'évitement *Aller au contenu*, titres d'onglets distincts et repères `<main>` sur les écrans connectés et hors session, menu mobile (`390 px`, fermeture par `Échap` et retour du focus), menu en 5 espaces (droits des 3 rôles `informatique`/`rh`/`lecture`, pastille agrégée sur espace replié, audit `axe-core` clair et sombre), sous-modale imbriquée `DemandePoste` (`Échap` et retour du focus), régions défilables accessibles au clavier à `320 px` |
 | `20-tableaux-empiles.spec.js` | tableaux en cartes empilées à `390` et `320 px` (`/utilisateurs`, `/materiel`) : en-têtes `columnheader` conservés dans l'arbre d'accessibilité, une cellule par en-tête, titre du `::before` non relu, bandeau masqué visuellement (1 px) mais visible au focus clavier, `scope="col"` sur le `th` triable au bureau, audit `axe-core` du tableau (Chromium seul) |
+| `21-webhooks.spec.js` | Paramétrage > Événements sortants (lot P16b) : écran en lecture seule (aucun champ de saisie, nom d'hôte seul), état normal, envoi de test après confirmation, refus d'un second test dans la minute, état en échec, envoi désactivé, configuration refusée, lecture en échec (réponses simulées, aucun destinataire réel) |
 | `20-session-fin.spec.js` | fin de session (P5-e) : boîte `alertdialog` 2 minutes avant la fin (lectures du temps restant simulées, prolongation réelle), focus sur *Prolonger la session*, saisie conservée, ancien jeton révoqué, `Échap` sans prolonger, plafond atteint sans bouton, retour à la connexion « Session expirée », deux onglets |
 
 Une seule connexion par l'interface (`lib/session.setup.js`) ; son cookie sert aux autres parcours. Les tests de connexion et
@@ -63,14 +64,14 @@ et disparaissent avec la pile.
 ## Audit d'accessibilité (axe-core)
 
 ```bash
-bash tests/e2e/run_e2e.sh --accessibilite                          # 128 écrans x 2 thèmes = 256 audits (bloquant sur critical et serious)
+bash tests/e2e/run_e2e.sh --accessibilite                          # 135 écrans x 2 thèmes = 270 audits (bloquant sur critical et serious)
 KIKAN_A11Y_CAPTURES=1 bash tests/e2e/run_e2e.sh --accessibilite    # avec une capture pleine page par écran et par thème
 KIKAN_A11Y_BLOQUANT=aucun bash tests/e2e/run_e2e.sh --accessibilite -- --grep tickets  # rapport seul sans échec sur violation
 ```
 
 Le script charge le **jeu de démonstration fictif** puis `accessibilite/axe.a11y.js` ouvre chaque écran de
 `accessibilite/ecrans.js` (connexion, réinitialisation, retour SSO, mot de passe provisoire, tableau de bord, listes,
-inspecteurs, feuilles `<dialog>`, fiche d'un ticket, portail salarié, les 14 onglets du Paramétrage, comptes, confirmations
+inspecteurs, feuilles `<dialog>`, fiche d'un ticket, portail salarié, les 15 sections du Paramétrage, comptes, confirmations
 prouvées, `À propos`, vues mobiles `390 px` et `320 px`) en thème **clair** puis **sombre** (thème du système, sans choix
 enregistré) et lance [axe-core](https://github.com/dequelabs/axe-core) avec les règles **WCAG 2.2 niveaux A et AA**
 (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`).
@@ -152,7 +153,7 @@ jour et ne servent qu'après relecture humaine ; la CI rejoue en revanche les pa
 
 ### Limites connues (non masquées)
 
-- **Couverture : 108 vues sur 110 automatisées, 2 produites par procédure documentée** (issue `#165`). Seules **2** captures restent hors du catalogue Playwright principal, car elles représentent un rendu extérieur à l'interface web de Kikan et n'ajoutent ainsi aucune dépendance de rendu PDF ni de service SMTP au produit :
+- **Couverture : 112 vues sur 114 automatisées, 2 produites par procédure documentée** (issue `#165`). Seules **2** captures restent hors du catalogue Playwright principal, car elles représentent un rendu extérieur à l'interface web de Kikan et n'ajoutent ainsi aucune dépendance de rendu PDF ni de service SMTP au produit :
   - `echange-document.png` : rendu visuel du PDF scellé d'échange produit par ReportLab (utilisée dans `docs/GUIDE-UTILISATEUR.md`) ;
   - `emails-recapitulatif-recu.png` : capture de l'interface web externe de Mailpit (utilisée dans `README.md`).
 - **Pas d'image identique à l'octet d'un passage à l'autre** : le jeu de démonstration est daté par rapport au jour du

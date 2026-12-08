@@ -1,6 +1,6 @@
 # Événements sortants (webhooks)
 
-Version 1 (lot P15). Spécification d'origine : cadrage interne `cadrage-webhooks-p14.md` (décisions D3 oui, D8 alias non résoluble, D9 file mémoire). Désactivé par défaut ; réglé **uniquement** par variables d'environnement (section *Événements sortants* de `.env.example`, déclarées dans `docker-compose.yml`). Interface de lecture seule prévue au lot P16 ; tickets au lot P15c/v2.
+Version 1 (lot P15). Spécification d'origine : cadrage interne `cadrage-webhooks-p14.md` (décisions D3 oui, D8 alias non résoluble, D9 file mémoire). Désactivé par défaut ; réglé **uniquement** par variables d'environnement (section *Événements sortants* de `.env.example`, déclarées dans `docker-compose.yml`). Interface de lecture seule au lot P16 (section 8) ; tickets au lot P15c/v2.
 
 Mise en place : voir [INSTALLATION.md](INSTALLATION.md), section *Envoyer les événements sortants*. RGPD : voir [RGPD.md](RGPD.md), section *Événements sortants (webhooks)*.
 
@@ -61,7 +61,7 @@ def signer(secret: str, timestamp: int, corps: bytes) -> str:
 
 Destination unique `https` (jamais d'identifiants ni paramètres ; `http` seulement pour essai local avec `KIKAN_WEBHOOK_ALLOW_HTTP=1`) dans une **liste blanche d'hôtes** (comparaison exacte en minuscules, `hôte` ou `hôte:port` ; un hôte nu autorise tous les ports), contrôlée par `netguard` : résolution unique, toutes les adresses vérifiées, **adresse épinglée** (pas de réouverture DNS), aucune redirection suivie, aucun proxy d'environnement, TLS 1.2 minimum avec certificat et nom d'hôte vérifiés (aucune option pour couper la vérification, `KIKAN_WEBHOOK_CA_BUNDLE` pour une autorité interne), échéance globale par tentative, réponse entière bornée à 16 Kio. L'URL (chemin compris) et le secret ne sont **jamais** journalisés, affichés ni audités ; au démarrage, une résolution DNS de contrôle (`getaddrinfo`) peut retarder légèrement le lancement sans jamais le bloquer.
 
-## 5. Exemple n8n (non essayé dans ce lot)
+## 5. Exemple n8n (non essayé)
 
 Schéma : *Webhook (POST, option « Raw Body » activée)* -> *Code (vérifier signature, fenêtre, doublon)* -> *IF valide* -> *Switch sur `type`* -> action ; branche invalide : *Respond to Webhook* en 401.
 
@@ -72,6 +72,10 @@ Points d'attention connus, à vérifier à l'essai réel (lot P16b) :
 - mémorisation des `id` vus par `$getWorkflowStaticData('global')` avec purge au-delà de 10 minutes ;
 - purge des exécutions n8n (`EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`) : c'est la durée de conservation côté destinataire, à inscrire au registre ;
 - répondre 2xx immédiatement avant les actions longues.
+
+**Fichier importable : [WEBHOOKS-N8N.json](WEBHOOKS-N8N.json).** Il n'a **pas été importé ni essayé** : le flux est écrit d'après le squelette du cadrage et doit être validé sur un n8n réel avant d'être considéré comme opérationnel. Ce qui reste à vérifier à l'essai : l'option « Raw Body » du nœud Webhook, l'accès à `crypto` et à `$env` dans le nœud Code, le comportement du nœud *Respond to Webhook* avant le *Switch*, et le nom exact des paramètres selon la version de n8n.
+
+Variables n8n nécessaires (côté n8n, distinctes de celles de Kikan, même valeur pour le secret) : `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, `KIKAN_WEBHOOK_SECRET=<secret>`, et `N8N_BLOCK_ENV_ACCESS_IN_NODE` non défini (sinon, lire le secret par un identifiant « credential »).
 
 ## 6. Réconciliation après une perte
 
@@ -95,4 +99,83 @@ Les dix variables sont lues une seule fois au démarrage de l'API (`backend/app/
 | `KIKAN_WEBHOOK_QUEUE_MAX` | `500` | 10 à 5000 | Taille de la file mémoire bornée ; pleine, l'événement excédentaire est abandonné et compté (section 2, étape 3) (`webhooks.py:209`). |
 | `KIKAN_WEBHOOK_TENTATIVES` | `4` | 1 à 6 | Nombre total de tentatives par événement, première comprise (section 2, étape 5) (`webhooks.py:210`). |
 | `KIKAN_WEBHOOK_ALLOW_HTTP` | vide | seule la valeur exacte `1` l'active | Autorise une URL `http://` (non chiffrée) pour un essai local. Refus par défaut : toute autre valeur (`true`, `yes`, `oui`, `0`, vide, `1` avec espaces) laisse `http://` refusé (`webhooks.py`, `_controler_destination`). Le code ne regarde pas `KIKAN_ENV` : avec `1`, `http://` est accepté partout, donc **à ne jamais activer en exploitation** ; un avertissement est écrit dans le journal à chaque démarrage, mais seulement si une destination `http://` est réellement active (avec `1` et un webhook désactivé ou en `https://`, le démarrage reste silencieux) ; il ne cite ni l'URL ni le secret. |
+
+## 8. Écran d'état (Paramétrage > Jetons et assistant > Événements sortants)
+
+Écran en **lecture seule**, visible seulement par le rôle `informatique` (comme tout le Paramétrage ; la route répond `404` aux autres rôles et `401` sans session). Il ne modifie aucun réglage : la destination, le secret et la liste blanche restent dans le fichier d'environnement. Il n'affiche **jamais** l'adresse complète, son chemin, le secret ni sa longueur : le nom d'hôte seul, et « Défini » ou « Non défini » pour le secret.
+
+| État affiché | Quand | Ce que l'écran montre |
+|---|---|---|
+| Normal | envoi actif, moins de 3 échecs définitifs consécutifs | pastille « Normal », dernier envoi réussi, compteurs |
+| En échec | 3 échecs définitifs consécutifs | pastille « En échec », dernier échec et son motif, phrase « Le destinataire ne répond pas : les nouveaux événements sont repris quelques minutes puis abandonnés. » |
+| Désactivé | `KIKAN_WEBHOOK_ACTIF` absent ou faux | pastille « Désactivé », motif, bouton de test grisé |
+| Configuration refusée | actif, mais URL, secret, liste blanche ou `netguard` refuse | pastille « Configuration refusée », motif, bouton de test grisé |
+
+Les compteurs (envoyés, échecs définitifs, abandonnés, en attente sur la taille de file) partent du démarrage du processus : la carte les date par le champ `depuis`. Ils sont remis à zéro à chaque redémarrage.
+
+**Envoyer un événement de test** : après confirmation, l'écran appelle `POST /webhooks/test`, qui dépose un événement `test.ping` (`reference` = `"test"`, aucune donnée réelle) et rend le résultat de la **première tentative** seulement (« Reçu (code 200, 123 ms) » ou « Echec : <motif> ») ; les nouvelles tentatives continuent en arrière-plan. Un test au plus par minute pour toute l'instance (message « Un test par minute au plus »), refus si l'envoi est désactivé, file pleine signalée. Chaque test écrit une entrée d'audit `webhook_test` (compte, `ok` ou `echec`, sans URL ni charge).
+
+## 9. Dépannage
+
+| Motif du dernier échec | Cause | Conduite à tenir |
+|---|---|---|
+| `timeout` | délai dépassé pendant une tentative, ou durée totale de 5 minutes atteinte | le destinataire répond-il en moins de `KIKAN_WEBHOOK_TIMEOUT_SEC` ? |
+| `reseau` | erreur réseau (connexion refusée, coupure) | vérifier la résolution DNS, le port et le pare-feu |
+| `refus_reseau` | hôte refusé par `netguard` (adresse réservée, link-local, métadonnées cloud) | voir la politique `KIKAN_CONNECTEURS_RESEAU_PRIVE` ; ces refus ne se contournent pas |
+| `redirection` | réponse 3xx : aucune redirection n'est suivie | corriger l'URL : le destinataire doit répondre directement |
+| `http_4xx` | réponse 4xx hors 408 et 429 | le destinataire refuse la requête : chemin, signature attendue, format |
+| `http_5xx` (et `http_408`, `http_429`) | erreur du destinataire, reprise automatique | le destinataire doit redevenir sain ; les événements ne sont pas réémis |
+| `certificat_refuse` | certificat ou nom d'hôte non vérifiable | autorité interne : `KIKAN_WEBHOOK_CA_BUNDLE` ; la vérification ne peut pas être coupée |
+| `reponse_trop_grande` | réponse dépassant le plafond de lecture | le destinataire doit répondre court (2xx rapide) |
+
+Autres cas : l'écran reste « Désactivé » alors que la variable est posée (l'API n'a pas été redémarrée) ; « Configuration refusée » avec un motif (URL invalide, secret absent ou trop court, liste blanche vide, hôte hors liste blanche, hôte refusé par la politique réseau) ; rien n'est rejoué après un redémarrage, une panne, une file pleine ou un échec définitif : rattraper par l'API `/v1` (section 6).
+
+## 10. Exemples de récepteurs
+
+Récepteur Python (bibliothèque standard) : corps brut en octets, fenêtre de 300 secondes, comparaison en temps constant, doublon traité comme un succès.
+
+```python
+import hashlib, hmac, json, time
+
+TOLERANCE_SEC = 300
+
+def signer(secret: str, timestamp: int, corps: bytes) -> str:
+    message = str(timestamp).encode("ascii") + b"." + corps
+    return "v1=" + hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+def verifier(secret, corps, en_tetes, deja_vus, maintenant=None):
+    """Renvoie (ok, motif). `corps` : octets bruts recus, jamais le JSON re-serialise."""
+    maintenant = int(time.time()) if maintenant is None else maintenant
+    try:
+        ts = int(en_tetes["X-Kikan-Timestamp"])
+    except (KeyError, ValueError):
+        return False, "horodatage absent ou invalide"
+    if abs(maintenant - ts) > TOLERANCE_SEC:
+        return False, "horodatage hors fenetre"
+    if not hmac.compare_digest(signer(secret, ts, corps), en_tetes.get("X-Kikan-Signature", "")):
+        return False, "signature invalide"
+    evenement = json.loads(corps)
+    if evenement["id"] in deja_vus:
+        return True, "doublon (deja traite)"
+    deja_vus.add(evenement["id"])
+    return True, "ok"
+```
+
+Équivalent Node.js :
+
+```javascript
+const crypto = require('crypto');
+function verifier(secret, corpsBrut, entetes, maintenant) {
+  const ts = Number(entetes['x-kikan-timestamp']);
+  if (!Number.isInteger(ts) || Math.abs(maintenant - ts) > 300) return false;
+  const attendu = Buffer.from('v1=' + crypto.createHmac('sha256', secret).update(`${ts}.`).update(corpsBrut).digest('hex'));
+  const recu = Buffer.from(entetes['x-kikan-signature'] || '');
+  return attendu.length === recu.length && crypto.timingSafeEqual(attendu, recu);
+}
+```
+
+## 11. RGPD
+
+Voir [RGPD.md](RGPD.md), section *Événements sortants (webhooks)* : aucune donnée nominative dans la charge, référence pseudonyme et non anonyme, conservation en mémoire au plus 5 minutes côté Kikan, journal d'audit des seuls échecs, destinataire à inscrire au registre des traitements. L'écran n'ajoute aucune donnée : il affiche des compteurs, des codes d'erreur courts et un nom d'hôte.
+
 
