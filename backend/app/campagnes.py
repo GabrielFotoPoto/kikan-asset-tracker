@@ -42,8 +42,9 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import appsettings
+from . import appsettings, auth
 from .models import Ticket, TicketComment, TicketMailRegroupe, TicketNature, utcnow
+from .tickets import CRITICITES
 
 FENETRE_KEY = "tickets_campagne_fenetre_h"
 FENETRE_DESACTIVE = 0
@@ -85,7 +86,6 @@ def domaine_expediteur(adresse: str | None) -> str | None:
 
 
 def calculer_empreinte(entite_id: int | None, domaine: str, objet_normalise: str) -> str:
-    from . import auth
     cle = hmac.new(auth.SECRET.encode("utf-8"), _DOMAINE_CLE, hashlib.sha256).digest()
     charge = "\x1f".join((str(entite_id or 0), domaine, objet_normalise)).encode("utf-8")
     return hmac.new(cle, charge, hashlib.sha256).hexdigest()
@@ -105,7 +105,6 @@ def empreinte_du_mail(
     nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
     if nature is None or not nature.actif or nature.signale_securite:
         return None
-    from .tickets import CRITICITES
     if criticite not in CRITICITES:
         return None
     return calculer_empreinte(entite_id, domaine, objet)

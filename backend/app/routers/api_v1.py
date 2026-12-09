@@ -1940,7 +1940,7 @@ def put_ticket_v1(
     if not ext_id or len(ext_id) > 100:
         raise HTTPException(422, "id_externe invalide (1 à 100 caractères)")
 
-    deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)
+    deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id) if data.canal == "email" else None
     if deja is not None:
         return _mail_deja_regroupe_v1(session, auth, deja, ext_id, dry_run)
 

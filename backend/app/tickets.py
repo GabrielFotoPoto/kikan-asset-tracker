@@ -34,7 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
-from . import appsettings, campagnes, mailer
+from . import appsettings, mailer
 from .audit import audit
 from .auth import audit_actor
 from .charte import assainir_texte
@@ -177,7 +177,7 @@ def delais_cibles(session: Session) -> dict[str, int]:
 
 
 def charger_parametres(session: Session) -> dict:
-    from . import attachments as att_svc
+    from . import attachments as att_svc, campagnes
     return {
         "cloture_auto_jours": cloture_auto_jours(session),
         "delais_cibles_heures": delais_cibles(session),
@@ -197,7 +197,7 @@ def sauver_parametres(
     pj_plafond_global_mio: int | None = None,
     campagne_fenetre_heures: int | None = None,
 ) -> dict:
-    from . import attachments as att_svc
+    from . import attachments as att_svc, campagnes
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
             campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
         raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
