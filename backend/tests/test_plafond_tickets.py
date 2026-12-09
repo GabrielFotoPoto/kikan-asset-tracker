@@ -47,6 +47,7 @@ def session():
 def sans_etat(monkeypatch):
     monkeypatch.delenv(EMAIL, raising=False)
     monkeypatch.delenv(API, raising=False)
+    plafond_tickets._lire.cache_clear()
     plafond_tickets._dernieres_traces.clear()
     plafond_tickets._refus_non_traces.clear()
     traces = []
@@ -100,10 +101,8 @@ def test_compte_seulement_la_source_le_canal_et_la_derniere_heure(session):
     creer(session, 2, systeme="autre_source")
     creer(session, 4, canal="api")
     creer(session, 5, age=timedelta(hours=2), depart=100)
-    nombre, ancien = plafond_tickets.creations_recentes(session, "mail_bridge", "email")
-    assert nombre == 3
-    assert ancien is not None and utcnow() - ancien < timedelta(minutes=5)
-    assert plafond_tickets.creations_recentes(session, "inconnue", "email") == (0, None)
+    assert plafond_tickets.creations_recentes(session, "mail_bridge", "email") == 3
+    assert plafond_tickets.creations_recentes(session, "inconnue", "email") == 0
 
 
 # --- Seuils ---
@@ -121,25 +120,25 @@ def test_avant_creation_refus_a_la_valeur_du_plafond_pas_avant(session, monkeypa
 def test_creation_en_cours_deja_comptee_le_plafond_n_est_depasse_qu_au_dela(session, monkeypatch):
     monkeypatch.setenv(EMAIL, "3")
     creer(session, 3)  # la troisieme creation est dans la transaction : elle est permise
-    plafond_tickets.refuser_si_atteint(session, jeton(), "email", creation_en_cours=True)
+    plafond_tickets.controler(session, jeton(), "email", creation_en_cours=True)
     creer(session, 1, depart=10)
     with pytest.raises(HTTPException) as err:
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email", creation_en_cours=True)
+        plafond_tickets.controler(session, jeton(), "email", creation_en_cours=True)
     assert err.value.status_code == 429
 
 
 def test_autre_source_et_autre_canal_ne_sont_pas_touches(session, monkeypatch):
     monkeypatch.setenv(EMAIL, "2")
     creer(session, 5)
-    plafond_tickets.refuser_si_atteint(session, jeton(2, "autre_source"), "email")
-    plafond_tickets.refuser_si_atteint(session, jeton(), "api")  # canal api : pas de plafond par defaut
+    plafond_tickets.controler(session, jeton(2, "autre_source"), "email")
+    plafond_tickets.controler(session, jeton(), "api")  # canal api : pas de plafond par defaut
 
 
 def test_zero_desactive_le_plafond_sans_requete(session, monkeypatch):
     monkeypatch.setenv(EMAIL, "0")
     creer(session, 200)
     plafond_tickets.refuser_si_atteint(session, jeton(), "email")
-    plafond_tickets.refuser_si_atteint(session, jeton(), "email", creation_en_cours=True)
+    plafond_tickets.controler(session, jeton(), "email", creation_en_cours=True)
 
 
 def test_la_fenetre_glisse_les_creations_anciennes_liberent_une_place(session, monkeypatch):
@@ -150,6 +149,32 @@ def test_la_fenetre_glisse_les_creations_anciennes_liberent_une_place(session, m
     session.exec(update(Ticket).values(cree_le=utcnow() - timedelta(minutes=61)))
     session.commit()
     plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+
+
+def test_controler_ne_trace_pas_seul_refuser_si_atteint_et_tracer_tracent(session, monkeypatch, sans_etat):
+    monkeypatch.setenv(EMAIL, "1")
+    creer(session, 1)
+    with pytest.raises(plafond_tickets.PlafondCreationsAtteint) as refus:
+        plafond_tickets.controler(session, jeton(), "email")
+    assert sans_etat == [], "le controle fait sous le verrou du compteur ne touche pas au journal d'audit"
+    plafond_tickets.tracer(jeton(), refus.value)
+    assert len(sans_etat) == 1
+    with pytest.raises(HTTPException):
+        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+    assert len(sans_etat) == 1, "une seule ligne par heure, source et canal"
+
+
+def test_canal_inconnu_n_est_pas_plafonne_et_ne_leve_pas_d_erreur(session):
+    assert plafond_tickets.plafond("telephone") == 0
+    plafond_tickets.controler(session, jeton(), "telephone")
+
+
+def test_valeur_invalide_n_avertit_qu_une_fois_par_valeur(monkeypatch, caplog):
+    monkeypatch.setenv(EMAIL, "abc")
+    with caplog.at_level("WARNING", logger="kikan.plafond_tickets"):
+        for _ in range(50):
+            assert plafond_tickets.plafond("email") == 60
+    assert caplog.text.count("invalide") == 1
 
 
 # --- Retry-After ---
@@ -163,6 +188,16 @@ def test_retry_after_est_le_temps_avant_la_sortie_de_la_plus_ancienne_creation(s
     attente = int(err.value.headers["Retry-After"])
     assert 9 * 60 <= attente <= 10 * 60 + 2  # la plus ancienne (50 min) sort dans 10 minutes
     assert "2" in err.value.detail and "email" in err.value.detail
+
+
+def test_retry_after_attend_assez_de_places_apres_un_abaissement_du_plafond(session, monkeypatch):
+    monkeypatch.setenv(EMAIL, "3")
+    for minutes, i in ((55, 0), (40, 1), (25, 2), (10, 3), (5, 4)):  # 5 creations dans l'heure pour un plafond de 3
+        creer(session, 1, age=timedelta(minutes=minutes), depart=i)
+    with pytest.raises(HTTPException) as err:
+        plafond_tickets.controler(session, jeton(), "email")
+    # il faut que 3 creations sortent (5 - 3 + 1) : la troisieme plus ancienne a 25 min sort dans 35 min
+    assert 34 * 60 <= int(err.value.headers["Retry-After"]) <= 35 * 60 + 2
 
 
 def test_retry_after_borne_entre_1_et_3600(session, monkeypatch):
@@ -187,7 +222,7 @@ def test_une_seule_trace_par_heure_et_par_jeton_les_refus_suivants_sont_comptes(
     assert noms["status"] == 429 and noms["target"] == "1"
     assert noms["detail"] == "canal=email plafond=1 par heure"
     # une heure plus tard : nouvelle trace, qui cite les 4 refus non traces
-    cle = (1, "email")
+    cle = ("mail_bridge", "email")
     plafond_tickets._dernieres_traces[cle] -= plafond_tickets.INTERVALLE_TRACE_SEC + 1
     with pytest.raises(HTTPException):
         plafond_tickets.refuser_si_atteint(session, jeton(), "email")

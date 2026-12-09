@@ -33814,7 +33814,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton (Retry-After : une minute), ou plafond de creations de tickets par heure atteint pour le canal (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.",
+            "description": "Trop de requetes pour ce jeton (Retry-After : une minute), ou plafond de creations de tickets par heure atteint pour la source du jeton et le canal (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",

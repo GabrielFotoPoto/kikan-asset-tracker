@@ -114,7 +114,7 @@ ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirm
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
                    "pour la personne (une correction de la meme cible reste possible)")
 PLAFOND_CREATIONS_TICKETS = ("Trop de requetes pour ce jeton (Retry-After : une minute), ou plafond de creations de tickets par heure "
-                             "atteint pour le canal (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la "
+                             "atteint pour la source du jeton et le canal (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la "
                              "prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 # Contrat de PUT /v1/users/{id_externe} : la liaison d'une fiche existante (integration.upsert_user, integration.match_user).
@@ -1965,27 +1965,32 @@ def put_ticket_v1(
         from ..detentions import detenteur_actuel_actif
         det = detenteur_actuel_actif(session, asset.id)
         hors_aff_crea = bool(det is not None and det != user.id)
-    with session.begin_nested():
-        ticket = tickets_svc.creer_ticket(
-            session, None,
-            nature_code=data.nature_code,
-            titre=data.titre,
-            description=data.description,
-            criticite=data.criticite,
-            user_id=user.id if user else None,
-            asset_id=asset.id if asset else None,
-            canal=data.canal,
-            demandeur_verifie=demandeur_verifie,
-            signaler_securite=data.signaler_securite,
-            materiel_hors_affectation=data.materiel_hors_affectation,
-            entite_id_override=ent_override,
-            actor_name=auth.actor,
-            commit=False,
-        )
-        session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
-        session.flush()
-        # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
-        plafond_tickets.refuser_si_atteint(session, auth, data.canal, creation_en_cours=True)
+    try:
+        with session.begin_nested():
+            ticket = tickets_svc.creer_ticket(
+                session, None,
+                nature_code=data.nature_code,
+                titre=data.titre,
+                description=data.description,
+                criticite=data.criticite,
+                user_id=user.id if user else None,
+                asset_id=asset.id if asset else None,
+                canal=data.canal,
+                demandeur_verifie=demandeur_verifie,
+                signaler_securite=data.signaler_securite,
+                materiel_hors_affectation=data.materiel_hors_affectation,
+                entite_id_override=ent_override,
+                actor_name=auth.actor,
+                commit=False,
+            )
+            session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
+            session.flush()
+            # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
+            plafond_tickets.controler(session, auth, data.canal, creation_en_cours=True)
+    except plafond_tickets.PlafondCreationsAtteint as refus:
+        session.rollback()   # libere le verrou du compteur avant d'ecrire la trace d'audit
+        plafond_tickets.tracer(auth, refus)
+        raise
     if dry_run:
         session.rollback()
         return {
