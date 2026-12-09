@@ -94,6 +94,14 @@ def mail(ext, titre, user_email, token, *, nature="autre", canal="email", dry=""
     return j("PUT", f"/v1/tickets/{ext}{dry}", corps, token)
 
 
+def etat(r):
+    """Etat d'un resultat de PUT : 'regroupe' pour un mail regroupe (resultat modifie et regroupe vrai), sinon le resultat."""
+    if isinstance(r, dict) and r.get("regroupe") is True:
+        assert r.get("resultat") == "modifie", r
+        return "regroupe"
+    return r.get("resultat") if isinstance(r, dict) else None
+
+
 def fiche(ref, token):
     return j("GET", f"/v1/tickets/{ref}", token=token)
 
@@ -158,10 +166,10 @@ ref = p["reference"]
 avant = compteurs()
 s, g = mail("ZZCA-C1-2", "RE : " + SUJET.upper(), mel["bob"], tok_rw_a)
 show("second mail (autre expediteur, RE:, casse) : regroupe dans le parent, aucun ticket cree",
-     s == 200 and g["resultat"] == "regroupe" and g["reference"] == ref and g["id"] == p["id"] and g["nb_mails"] == 2, g)
+     s == 200 and etat(g) == "regroupe" and g["reference"] == ref and g["id"] == p["id"] and g["nb_mails"] == 2, g)
 s, g3 = mail("ZZCA-C1-3", "TR: " + SUJET, mel["carol"], tok_rw_a, nature="demande_service", extra={"criticite": "critique"})
 show("troisieme mail, autre nature et criticite annoncees : regroupe, nb_mails 3",
-     s == 200 and g3["resultat"] == "regroupe" and g3["nb_mails"] == 3, g3)
+     s == 200 and etat(g3) == "regroupe" and g3["nb_mails"] == 3, g3)
 s, rejeu = mail("ZZCA-C1-2", "RE : " + SUJET.upper(), mel["bob"], tok_rw_a)
 show("rejeu d'un mail regroupe : inchange, rien n'est compte", s == 200 and rejeu["resultat"] == "inchange"
      and rejeu["reference"] == ref and rejeu["nb_mails"] is None, rejeu)
@@ -209,18 +217,26 @@ s, x2 = mail("ZZCA-N-9", "Panne PC", mel["bob"], tok_rw_a)
 show("objet trop court : jamais regroupe", x1["resultat"] == "cree" and x2["resultat"] == "cree", (x1, x2))
 s, x = mail("ZZCA-N-10", SUJET, "zzca.inconnu@" + DOMAINE, tok_rw_a)
 show("expediteur inconnu : 422 conserve (rien n'est regroupe)", s == 422, (s, x))
+s, ast = j("POST", "/assets", {"identifiant_interne": "ZZCA-PC-1", "type": "PC portable", "marque": "ZZ", "modele": "ZZ1",
+                                "numero_serie": "ZZCA-SN-1", "entite_id": ent_a["id"]}, tok_it)
+j("POST", "/assignments", {"user_id": users["carol"]["id"], "asset_ids": [ast["id"]]}, tok_it)
+s, x = mail("ZZCA-N-11", SUJET, mel["alice"], tok_rw_a, extra={"asset_identifiant": "ZZCA-PC-1"})
+show("materiel d'un autre salarie sans confirmation : 409, comme hors campagne (le controle ne depend pas de la campagne)",
+     s == 409, (s, x))
+s, x = mail("ZZCA-N-11", SUJET, mel["alice"], tok_rw_a, extra={"asset_identifiant": "ZZCA-PC-1", "materiel_hors_affectation": True})
+show("meme mail avec la confirmation hors affectation : regroupe", s == 200 and etat(x) == "regroupe" and x["nb_mails"] == 4, (s, x))
 s, f = fiche(ref, tok_int_a)
-show("rien de cela n'a touche au parent : nb_mails = 3", f["nb_mails"] == 3, f)
+show("rien de cela n'a touche au parent : nb_mails = 4 (un seul mail regroupe en plus, le 409 n'a rien compte)", f["nb_mails"] == 4, f)
 
 print("== 6. Simulation ==")
 s, d = mail("ZZCA-DRY-1", SUJET, mel["alice"], tok_rw_a, dry="?dry_run=1")
-show("dry_run : regroupe simule (nb_mails 4), id null", s == 200 and d["simulation"] is True and d["resultat"] == "regroupe"
-     and d["nb_mails"] == 4 and d["id"] is None, d)
+show("dry_run : regroupe simule (nb_mails 5), id null", s == 200 and d["simulation"] is True and etat(d) == "regroupe"
+     and d["nb_mails"] == 5 and d["id"] is None, d)
 s, f = fiche(ref, tok_int_a)
-show("dry_run : rien ecrit (nb_mails reste 3)", f["nb_mails"] == 3, f)
+show("dry_run : rien ecrit (nb_mails reste 4)", f["nb_mails"] == 4, f)
 s, rej = mail("ZZCA-DRY-1", SUJET, mel["alice"], tok_rw_a)
-show("apres le dry_run, le vrai mail est bien regroupe (nb_mails 4)",
-     s == 200 and rej["resultat"] == "regroupe" and rej["nb_mails"] == 4, rej)
+show("apres le dry_run, le vrai mail est bien regroupe (nb_mails 5)",
+     s == 200 and etat(rej) == "regroupe" and rej["nb_mails"] == 5, rej)
 
 print("== 7. Concurrence reelle ==")
 
@@ -244,7 +260,7 @@ SUJET2 = "ZZ Votre compte sera suspendu sous 24 heures"
 cles = ["alice", "bob", "carol"]
 res = lancer(30, lambda i: mail(f"ZZCA-RACE-{i}", SUJET2, mel[cles[i % 3]], tok_rw_a))
 codes = [r[0] for r in res]
-etats = [r[1].get("resultat") if isinstance(r[1], dict) else None for r in res]
+etats = [etat(r[1]) for r in res]
 show("30 mails simultanes d'une meme nouvelle campagne : tous acceptes", all(c == 200 for c in codes), codes)
 show("exactement un parent cree, 29 regroupes", etats.count("cree") == 1 and etats.count("regroupe") == 29, etats)
 refs = {r[1]["reference"] for r in res if isinstance(r[1], dict) and r[1].get("reference")}
@@ -259,11 +275,11 @@ show("un seul ticket en base pour la campagne", len([t for t in tous if t["refer
 
 SUJET3 = "ZZ Colis en attente de livraison cliquez ici"
 res = lancer(12, lambda i: mail("ZZCA-RACE-MEME", SUJET3, mel["alice"], tok_rw_a))
-etats = [r[1].get("resultat") for r in res]
+etats = [etat(r[1]) for r in res]
 show("meme mail rejoue 12 fois en meme temps : un seul ticket, jamais deux comptes",
      etats.count("cree") == 1 and etats.count("inchange") == 11, etats)
 res2 = lancer(12, lambda i: mail("ZZCA-RACE-MEME-2", SUJET3, mel["bob"], tok_rw_a))
-etats2 = [r[1].get("resultat") for r in res2]
+etats2 = [etat(r[1]) for r in res2]
 show("meme mail regroupe rejoue 12 fois en meme temps : compte une seule fois",
      etats2.count("regroupe") == 1 and etats2.count("inchange") == 11, etats2)
 ref3 = next(r[1]["reference"] for r in res if r[1].get("reference"))
@@ -282,7 +298,7 @@ c = compteurs()["securite_a_qualifier"]
 show("Securite a qualifier : +1 pour 7 mails (le parent seul)", c == base + 1, (base, c))
 s, g = mail("ZZCA-SEC-8", SUJET4, mel["bob"], tok_rw_a)
 show("un mail de plus rejoint le parent signale, sans changer son niveau ni le compteur",
-     s == 200 and g["resultat"] == "regroupe" and g["nb_mails"] == 8 and compteurs()["securite_a_qualifier"] == base + 1, g)
+     s == 200 and etat(g) == "regroupe" and g["nb_mails"] == 8 and compteurs()["securite_a_qualifier"] == base + 1, g)
 s, f = fiche(p4["reference"], tok_int_a)
 show("ticket signale : texte masque en lecture /v1, nb_mails visible", f["texte_masque"] is True and f["nb_mails"] == 8, f)
 
@@ -307,7 +323,7 @@ show("parent de plus de 48 h : le mail suivant ouvre un nouveau parent",
 st, _ = ecrire_fenetre(72)
 s, n7 = mail("ZZCA-EXP-3", SUJET6, mel["carol"], tok_rw_a)
 show("fenetre portee a 72 h : le mail rejoint le parent le plus recent",
-     s == 200 and n7["resultat"] == "regroupe" and n7["reference"] == n6["reference"], n7)
+     s == 200 and etat(n7) == "regroupe" and n7["reference"] == n6["reference"], n7)
 st, _ = ecrire_fenetre(0)
 s, off = mail("ZZCA-EXP-4", SUJET6, mel["carol"], tok_rw_a)
 show("fenetre remise a 0 : plus aucun regroupement", s == 200 and off["resultat"] == "cree", off)
@@ -358,14 +374,14 @@ with _S(engine) as ses:
     show("avant purge : empreinte presente en base, 64 caracteres hexadecimaux, sans l'objet en clair",
          par.empreinte_campagne is not None and len(par.empreinte_campagne) == 64
          and all(ch in "0123456789abcdef" for ch in par.empreinte_campagne), par.empreinte_campagne)
-    show("avant purge : trois mails regroupes en base",
-         len(ses.exec(_sel(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == p["id"])).all()) == 3)
+    show("avant purge : quatre mails regroupes en base",
+         len(ses.exec(_sel(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == p["id"])).all()) == 4)
     anonymiser_ticket(ses, par)
     ses.commit()
 with _S(engine) as ses:
     par = ses.get(Ticket, p["id"])
     show("apres anonymisation : empreinte et titre effaces, compteur numerique conserve",
-         par.empreinte_campagne is None and par.titre is None and par.nb_mails == 4, (par.empreinte_campagne, par.nb_mails))
+         par.empreinte_campagne is None and par.titre is None and par.nb_mails == 5, (par.empreinte_campagne, par.nb_mails))
     show("apres anonymisation : mails regroupes effaces",
          len(ses.exec(_sel(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == p["id"])).all()) == 0)
 s, x = mail("ZZCA-C1-2", "RE : " + SUJET.upper(), mel["bob"], tok_rw_a)

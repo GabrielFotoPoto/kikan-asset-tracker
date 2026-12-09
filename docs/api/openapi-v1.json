@@ -12475,7 +12475,7 @@
                 "type": "null"
               }
             ],
-            "description": "Mails du ticket parent apres ce mail, seulement si resultat = regroupe",
+            "description": "Mails du ticket parent apres ce mail, seulement si regroupe",
             "title": "Nb Mails"
           },
           "reference": {
@@ -12490,13 +12490,17 @@
             "description": "Null pour une creation simulee",
             "title": "Reference"
           },
+          "regroupe": {
+            "default": false,
+            "description": "Vrai pour un mail d'une campagne deja ouverte (meme objet, meme domaine d'expediteur, meme entite, dans la fenetre reglee) : aucun ticket cree, resultat = modifie, id et reference sont ceux du ticket parent",
+            "title": "Regroupe",
+            "type": "boolean"
+          },
           "resultat": {
-            "description": "regroupe : mail d'une campagne deja ouverte (meme objet et meme domaine d'expediteur dans la fenetre reglee), aucun ticket cree ; id et reference sont ceux du ticket parent",
             "enum": [
               "cree",
               "modifie",
-              "inchange",
-              "regroupe"
+              "inchange"
             ],
             "title": "Resultat",
             "type": "string"

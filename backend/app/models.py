@@ -706,7 +706,9 @@ class TicketCompteur(SQLModel, table=True):
 
 class Ticket(SQLModel, table=True):
     __tablename__ = "tickets"
-    __table_args__ = (UniqueConstraint("reference"),)
+    __table_args__ = (UniqueConstraint("reference"),
+                      Index("ix_tickets_empreinte_campagne", "empreinte_campagne",
+                            postgresql_where=text("empreinte_campagne IS NOT NULL")))
     id: Optional[int] = Field(default=None, primary_key=True)
     reference: str = Field(index=True, unique=True, max_length=20)
     entite_id: Optional[int] = Field(

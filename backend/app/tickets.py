@@ -322,7 +322,7 @@ def _actor_label(actor_account: Account | None, actor_name: str | None = None) -
     return "systeme"
 
 
-def _verifier_materiel_salarie(
+def verifier_materiel_salarie(
     session: Session,
     user_id: int | None,
     asset_id: int | None,
@@ -391,7 +391,7 @@ def creer_ticket(
     if asset_id is not None and not asset:
         raise HTTPException(404, "Matériel introuvable")
 
-    hors_affectation_utilise = _verifier_materiel_salarie(
+    hors_affectation_utilise = verifier_materiel_salarie(
         session,
         user.id if user else None,
         asset.id if asset else None,
@@ -512,7 +512,7 @@ def modifier_ticket(
             asset = session.get(Asset, asset_id)
             if not asset:
                 raise HTTPException(404, "Matériel introuvable")
-            hors_affectation_utilise = _verifier_materiel_salarie(
+            hors_affectation_utilise = verifier_materiel_salarie(
                 session,
                 ticket.user_id,
                 asset.id,

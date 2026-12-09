@@ -340,15 +340,16 @@ class TicketDetailOut(TicketOut):
 
 class TicketEcritureOut(BaseModel):
     simulation: bool
-    resultat: Literal["cree", "modifie", "inchange", "regroupe"] = Field(description=(
-        "regroupe : mail d'une campagne deja ouverte (meme objet et meme domaine d'expediteur dans la fenetre reglee), "
-        "aucun ticket cree ; id et reference sont ceux du ticket parent"))
+    resultat: Literal["cree", "modifie", "inchange"]
     id: int | None
     reference: str | None = Field(description="Null pour une creation simulee")
     id_externe: str
     canal: str
     demandeur_verifie: bool
-    nb_mails: int | None = Field(default=None, description="Mails du ticket parent apres ce mail, seulement si resultat = regroupe")
+    regroupe: bool = Field(default=False, description=(
+        "Vrai pour un mail d'une campagne deja ouverte (meme objet, meme domaine d'expediteur, meme entite, dans la fenetre "
+        "reglee) : aucun ticket cree, resultat = modifie, id et reference sont ceux du ticket parent"))
+    nb_mails: int | None = Field(default=None, description="Mails du ticket parent apres ce mail, seulement si regroupe")
 
 
 class CommentaireCreeOut(BaseModel):
@@ -1866,10 +1867,10 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
     return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments)
 
 
-def _reponse_parent_v1(parent: Ticket, ext_id: str, resultat: str, dry_run: bool) -> dict:
+def _reponse_parent_v1(parent: Ticket, ext_id: str, resultat: str, dry_run: bool, *, regroupe: bool = False) -> dict:
     return {"simulation": dry_run, "resultat": resultat, "id": None if dry_run else parent.id, "reference": parent.reference,
             "id_externe": ext_id, "canal": parent.canal, "demandeur_verifie": parent.demandeur_verifie,
-            "nb_mails": parent.nb_mails if resultat == campagnes.REGROUPE else None}
+            "regroupe": regroupe, "nb_mails": parent.nb_mails if regroupe else None}
 
 
 def _mail_deja_regroupe_v1(session: Session, auth: ApiAuth, deja, ext_id: str, dry_run: bool) -> dict:
@@ -1880,10 +1881,14 @@ def _mail_deja_regroupe_v1(session: Session, auth: ApiAuth, deja, ext_id: str, d
     return _reponse_parent_v1(parent, ext_id, resultats.INCHANGE, dry_run)
 
 
-def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, ext_id: str, empreinte: str, dry_run: bool,
-                       background: BackgroundTasks) -> dict | None:
+def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: User | None, asset: Asset | None, ext_id: str,
+                       empreinte: str, dry_run: bool) -> dict | None:
     """Regroupe le mail dans le parent de sa campagne (aucun ticket cree) ; None si aucune campagne ouverte : l'appelant cree
-    alors le ticket parent, sous le meme verrou (le verrou tient jusqu'au commit de l'appelant)."""
+    alors le ticket parent, sous le meme verrou (le verrou tient jusqu'au commit de l'appelant). Les controles de la creation
+    (texte, materiel d'un autre salarie) valent aussi pour un mail regroupe : le resultat ne depend pas de l'etat de la campagne."""
+    tickets_svc.nettoyer_texte(data.description, 5000, champ="description")
+    tickets_svc.verifier_materiel_salarie(session, user.id if user else None, asset.id if asset else None,
+                                          materiel_hors_affectation=data.materiel_hors_affectation)
     campagnes.verrouiller(session, empreinte)
     # Relecture sous verrou : un rejeu simultane du meme mail ne doit ni creer deux parents ni compter deux fois.
     deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)
@@ -1896,13 +1901,17 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, ext_id:
             raise HTTPException(404, "Ticket introuvable")
         return _reponse_parent_v1(parent, ext_id, resultats.INCHANGE, dry_run)
     now = utcnow()
-    parent = campagnes.trouver_parent(session, empreinte, campagnes.fenetre_heures(session), now)
+    parent = campagnes.trouver_parent(session, empreinte, now)
     if parent is None:
         return None
-    with session.begin_nested():
-        campagnes.regrouper(session, parent, systeme=auth.systeme, externe_id=ext_id, nature_code=data.nature_code,
-                            criticite=data.criticite, now=now)
-    reponse = _reponse_parent_v1(parent, ext_id, campagnes.REGROUPE, dry_run)
+    try:
+        with session.begin_nested():
+            campagnes.regrouper(session, parent, systeme=auth.systeme, externe_id=ext_id, nature_code=data.nature_code,
+                                criticite=data.criticite, now=now)
+    except IntegrityError:  # meme id_externe envoye en meme temps avec un autre objet : la cle unique le compte une seule fois
+        session.refresh(parent)
+        return _reponse_parent_v1(parent, ext_id, resultats.INCHANGE, dry_run)
+    reponse = _reponse_parent_v1(parent, ext_id, resultats.MODIFIE, dry_run, regroupe=True)
     if dry_run:
         session.rollback()
         return reponse
@@ -2015,7 +2024,7 @@ def put_ticket_v1(
         criticite=data.criticite, titre=tickets_svc.nettoyer_texte(data.titre, 200, champ="titre"),
         adresse_demandeur=user.email if user else None, entite_id=effective_ent)
     if empreinte is not None:
-        regroupe = _regrouper_mail_v1(session, auth, data, ext_id, empreinte, dry_run, background)
+        regroupe = _regrouper_mail_v1(session, auth, data, user, asset, ext_id, empreinte, dry_run)
         if regroupe is not None:
             return regroupe
     hors_aff_crea = False

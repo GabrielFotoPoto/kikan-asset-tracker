@@ -38,7 +38,7 @@ DOMAINE = "exemple.test"
     ("Facture impayee", "facture impayee"),
     ("RE : TR: Facture   IMPAYEE !!", "facture impayee"),
     ("Fwd: re: Facture impayee", "facture impayee"),
-    ("Facture impayée", "facture impayee"),
+    ("Facture impay\u00e9e", "facture impayee"),
     ("  FACTURE-impayee... ", "facture impayee"),
     ("", ""),
     (None, ""),
@@ -172,7 +172,7 @@ def test_regrouper_compte_un_mail_ajoute_une_note_interne_sans_adresse_ni_objet(
     notes = [o for o in session.ajouts if isinstance(o, TicketComment)]
     assert len(mails) == 1 and mails[0].externe_id == "ZZ-1" and mails[0].ticket_id == 7
     assert len(notes) == 1 and notes[0].interne is True and notes[0].auteur_account_id is None
-    assert "n°2" in notes[0].contenu and "2026-12-09 10:30 UTC" in notes[0].contenu
+    assert "n\u00b02" in notes[0].contenu and "2026-12-09 10:30 UTC" in notes[0].contenu
     assert DOMAINE not in notes[0].contenu and "alice" not in notes[0].contenu
 
 

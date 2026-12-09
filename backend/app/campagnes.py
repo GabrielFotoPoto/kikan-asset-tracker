@@ -45,7 +45,6 @@ from sqlmodel import Session, select
 from . import appsettings
 from .models import Ticket, TicketComment, TicketMailRegroupe, TicketNature, utcnow
 
-REGROUPE = "regroupe"  # valeur de `resultat` de PUT /v1/tickets/{id_externe} (aucun ticket cree)
 FENETRE_KEY = "tickets_campagne_fenetre_h"
 FENETRE_DESACTIVE = 0
 FENETRE_MIN, FENETRE_MAX = 24, 72
@@ -121,8 +120,12 @@ def mail_deja_regroupe(session: Session, systeme: str, externe_id: str) -> Ticke
         TicketMailRegroupe.systeme == systeme, TicketMailRegroupe.externe_id == externe_id)).first()
 
 
-def trouver_parent(session: Session, empreinte: str, fenetre_h: int, now: datetime) -> Ticket | None:
-    """Parent ouvert de la campagne, dans la fenetre depuis son premier mail, verrouille (rang 7)."""
+def trouver_parent(session: Session, empreinte: str, now: datetime) -> Ticket | None:
+    """Parent ouvert le plus recent de la campagne, dans la fenetre depuis son premier mail, verrouille (rang 7). Aucun parent si
+    le regroupement vient d'etre desactive."""
+    fenetre_h = fenetre_heures(session)
+    if fenetre_h == FENETRE_DESACTIVE:
+        return None
     return session.exec(
         select(Ticket).where(
             Ticket.empreinte_campagne == empreinte, Ticket.anonymise_le.is_(None),
