@@ -114,11 +114,15 @@ def nettoyer():
         s.commit()
 
 
-def fenetre_campagne(admin, heures):
-    """Regroupement des mails identiques (lot 2) : desactive par defaut ; rend la valeur d'avant."""
+def fenetre_campagne(admin, heures, seuil=None):
+    """Regroupement des mails identiques (lots 2 et 2 bis) : fenetre en heures et seuil de tickets identiques avant de regrouper
+    (5 par defaut : ce banc veut un regroupement des le deuxieme mail, seuil 1) ; rend les valeurs d'avant."""
     _, courant, _ = appel("GET", "/parametres/tickets", jeton=admin)
-    appel("PUT", "/parametres/tickets", {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}, admin)
-    return courant.get("campagne_fenetre_heures", 0)
+    corps = {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}
+    if seuil is not None:
+        corps["campagne_seuil"] = seuil
+    appel("PUT", "/parametres/tickets", corps, admin)
+    return courant.get("campagne_fenetre_heures", 0), courant.get("campagne_seuil", 5)
 
 
 def nombre_tickets(systeme, canal="email"):
@@ -132,11 +136,11 @@ def nombre_tickets(systeme, canal="email"):
 def main():
     nettoyer()
     admin = connexion(ADMIN_USER, ADMIN_PASS)
-    fenetre_initiale = fenetre_campagne(admin, 24)
+    fenetre_initiale, seuil_initial = fenetre_campagne(admin, 24, 1)
     try:
         essais(admin)
     finally:
-        fenetre_campagne(admin, fenetre_initiale)
+        fenetre_campagne(admin, fenetre_initiale, seuil_initial)
         nettoyer()
     print(f"\n{ok_count} PASS, {fail_count} FAIL")
     sys.exit(1 if fail_count else 0)
