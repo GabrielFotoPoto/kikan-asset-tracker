@@ -189,16 +189,22 @@ def render_page_png(pdf: bytes, index: int, max_side: int = 1100) -> bytes:
 # --- Texte extrait (aide a la lecture, jamais le document signe) ---
 
 _CONTROLES = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+_INVISIBLES = re.compile("[\u200b\ufeff\u2060\u00ad]")
 _LIGNES_VIDES = re.compile(r"\n{4,}")
 _ILLISIBLE = re.compile("[\ufffd\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
 _BLANCS = re.compile(r"\s")
 
 
-def assainir_texte(texte: str) -> str:
+def assainir_texte(texte: str, *, invisibles: bool = False) -> str:
     """Retire les controles (sauf retour a la ligne et tabulation), les marques et controles bidirectionnels (explicites
-    ou implicites : U+061C, U+200E, U+200F) et les substituts UTF-16 isoles."""
+    ou implicites : U+061C, U+200E, U+200F) et les substituts UTF-16 isoles. Avec `invisibles=True`, retire en plus les
+    caracteres invisibles sans role bidirectionnel (U+200B, U+FEFF, U+2060, U+00AD) : usage reserve aux textes saisis
+    par un utilisateur (tickets),
+    pas a l'extraction d'aide a la lecture d'un PDF ou leur presence reste sans consequence."""
     texte = texte.replace("\r\n", "\n").replace("\r", "\n")
     texte = _CONTROLES.sub("", texte)
+    if invisibles:
+        texte = _INVISIBLES.sub("", texte)
     return _LIGNES_VIDES.sub("\n\n\n", texte).strip()
 
 

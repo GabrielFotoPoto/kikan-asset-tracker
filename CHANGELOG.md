@@ -45,6 +45,12 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 - **Focus, saisie annulable, période de revue et regroupements (lot P5-g2, #166)** : le focus revient au bouton après une confirmation en lot (matériel, salariés) ; une suggestion de saisie assistée se choisit au relâchement de la souris ; **changement de geste sur la revue d'accès** : choisir une période puis cliquer **Appliquer** (la liste seule n'ouvre plus de fenêtre) ; le matériel d'un nouveau ticket est groupé par type ; des tableaux sont renommés pour les lecteurs d'écran, distincts du titre de leur section.
 
 ### Sécurité
+- **Tickets : caractères bidirectionnels et invisibles retirés côté serveur (T2)** : `tickets.nettoyer_texte` (titre, description, réponses et notes internes d'un ticket, portail comme API v1 et tout autre appelant) réutilise désormais `charte.assainir_texte` au lieu d'une expression régulière propre qui ne retirait ni les marques et contrôles bidirectionnels (dont U+202E, utilisable pour inverser visuellement un nom de fichier ou de matériel) ni les caractères invisibles (U+200B) ; `assainir_texte` gagne un paramètre `invisibles` (`False` par défaut, comportement de l'aide à la lecture des chartes inchangé) pour retirer ces derniers sans toucher aux autres appelants. Les tickets déjà en base ne sont pas corrigés (migration non triviale sur du texte libre, hors périmètre de ce lot). Test `backend/tests/test_tickets_bidi_invisibles.py` (U+202E, U+200B, U+2066 à U+2069, U+061C, texte accentué et emoji intacts, retours à la ligne de la description conservés).
+  1. *Quelle donnée* : aucune donnée personnelle nouvelle ; les textes de ticket restent ceux déjà saisis, seulement débarrassés de caractères de contrôle.
+  2. *Pourquoi* : un titre ou une description contenant U+202E pouvait tromper l'informatique à l'affichage (ex. nom de fichier ou de matériel inversé).
+  3. *Qui la voit* : inchangé (mêmes rôles qu'avant sur les tickets).
+  4. *Combien de temps* : inchangé, aucune conservation nouvelle.
+  5. *Comment l'effacer* : sans objet (aucune donnée nouvelle) ; les tickets déjà en base ne sont pas modifiés par ce lot.
 - **Webhooks : `KIKAN_WEBHOOK_ALLOW_HTTP` verrouillé et signalé (T2)** : seule la valeur exacte `1` autorise une destination `http://` (toute autre valeur la refuse, couvert par des tests) et l'API écrit un avertissement à chaque démarrage tant que `http` est autorisé, sans URL ni secret. `.env.example` et `docs/WEBHOOKS.md` ne promettent plus un refus en production que le code ne fait pas.
 
 ### Modifié
