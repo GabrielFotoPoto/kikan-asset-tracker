@@ -72,6 +72,7 @@ _ECHEANCES: dict[tuple, float] = {}              # cle -> instant (monotonic) de
 _SEAUX: dict[str, deque[float]] = {}             # categorie -> instants des envois de la derniere heure
 _TRACES: dict[tuple[str, str], tuple[float, int]] = {}  # (action, cible) -> (dernier audit, refus depuis)
 _DERNIERE_PURGE = [0.0]
+_DERNIERE_PURGE_TRACES = [0.0]
 
 
 def reglage(nom: str) -> int:
@@ -92,6 +93,7 @@ def reinitialiser() -> None:
         _SEAUX.clear()
         _TRACES.clear()
         _DERNIERE_PURGE[0] = 0.0
+        _DERNIERE_PURGE_TRACES[0] = 0.0
 
 
 def _purger(maintenant: float) -> None:
@@ -113,7 +115,8 @@ def tracer_plafond(action: str, cible: str, detail: str, *, acteur: str = "syste
             _TRACES[(action, cible)] = (dernier, supprimes + 1)
             return False
         _TRACES[(action, cible)] = (maintenant, 0)
-        if len(_TRACES) > PURGE_SEUIL:
+        if len(_TRACES) > PURGE_SEUIL and maintenant - _DERNIERE_PURGE_TRACES[0] >= PURGE_INTERVALLE_SEC:
+            _DERNIERE_PURGE_TRACES[0] = maintenant
             for cle in [c for c, (t, _) in _TRACES.items() if maintenant - t >= HEURE_SEC and c != (action, cible)]:
                 del _TRACES[cle]
     suite = f" refus_non_traces={supprimes}" if supprimes else ""
@@ -165,29 +168,44 @@ def autoriser_notification(
     return False
 
 
-def verifier_plafond_tickets_email(session: Session, user_id: int, acteur: str) -> None:
-    """429 si cet expediteur (salarie resolu par son adresse) a deja cree le maximum de tickets par e-mail sur la derniere heure.
-
-    Le compte se fait sur les tickets enregistres : il survit au redemarrage et vaut pour toutes les instances. Un autre
-    expediteur n'est jamais touche. La ligne du salarie est verrouillee (rang 3 de ordre_verrous.py) jusqu'a la fin de la
-    transaction de creation : deux mails simultanes du meme expediteur ne passent pas ensemble le controle."""
-    maximum = reglage("tickets_email")
-    if maximum <= 0:
-        return
-    session.exec(select(User.id).where(User.id == user_id).with_for_update()).all()
-    maintenant = utcnow()
-    n_ieme = session.exec(
+def _debut_fenetre_pleine(session: Session, user_id: int, maximum: int, maintenant):
+    """Date du `maximum`-ieme ticket e-mail le plus recent de l'heure (None si le plafond n'est pas atteint)."""
+    return session.exec(
         select(Ticket.cree_le)
         .where(Ticket.user_id == user_id, Ticket.canal == "email", Ticket.cree_le > maintenant - timedelta(seconds=HEURE_SEC))
         .order_by(Ticket.cree_le.desc())
         .offset(maximum - 1)
         .limit(1)
     ).first()
-    if n_ieme is None:
-        return
+
+
+def _refuser_plafond_tickets(session: Session, user_id: int, acteur: str, maximum: int, n_ieme, maintenant) -> None:
+    # La transaction est close avant l'audit (connexion annexe) : ni verrou ni connexion du pool ne restent retenus.
+    session.rollback()
     reste = max(1, min(HEURE_SEC, math.ceil((n_ieme + timedelta(seconds=HEURE_SEC) - maintenant).total_seconds())))
     tracer_plafond("ticket_plafond_email", f"salarie#{user_id}", f"plafond={maximum}/h", acteur=acteur)
     raise HTTPException(
         429, "Trop de tickets créés par e-mail pour cet expéditeur : réessayez plus tard",
         headers={"Retry-After": str(reste)},
     )
+
+
+def verifier_plafond_tickets_email(session: Session, user_id: int, acteur: str) -> None:
+    """429 si cet expediteur (salarie resolu par son adresse) a deja cree le maximum de tickets par e-mail sur la derniere heure.
+
+    Le compte se fait sur les tickets enregistres : il survit au redemarrage et vaut pour toutes les instances. Un autre
+    expediteur n'est jamais touche. Premier controle sans verrou : une rafale deja au plafond ne se serialise pas sur la fiche
+    du salarie. Sous le plafond, la ligne du salarie est verrouillee (rang 3 de ordre_verrous.py) jusqu'a la fin de la
+    transaction de creation et le compte est refait : deux mails simultanes du meme expediteur ne passent pas ensemble."""
+    maximum = reglage("tickets_email")
+    if maximum <= 0:
+        return
+    maintenant = utcnow()
+    n_ieme = _debut_fenetre_pleine(session, user_id, maximum, maintenant)
+    if n_ieme is not None:
+        _refuser_plafond_tickets(session, user_id, acteur, maximum, n_ieme, maintenant)
+    session.exec(select(User.id).where(User.id == user_id).with_for_update()).all()
+    maintenant = utcnow()
+    n_ieme = _debut_fenetre_pleine(session, user_id, maximum, maintenant)
+    if n_ieme is not None:
+        _refuser_plafond_tickets(session, user_id, acteur, maximum, n_ieme, maintenant)

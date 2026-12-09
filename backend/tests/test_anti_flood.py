@@ -236,3 +236,83 @@ def test_la_purge_ne_balaie_pas_a_chaque_appel(etat_propre, monkeypatch):
     horloge.t += af.COOLDOWN_TICKET_SEC + 1
     af.autoriser_notification(100, "x@exemple.test", af.SALARIE)   # purge : les entrees expirees disparaissent
     assert len(af._ECHEANCES) <= 3
+
+
+def test_la_purge_des_traces_ne_balaie_pas_a_chaque_appel(etat_propre, monkeypatch):
+    horloge, _ = etat_propre
+    monkeypatch.setattr(af, "PURGE_SEUIL", 5)
+    for i in range(10):
+        af.tracer_plafond("notifications_plafond", f"cible{i}", "d")
+    horloge.t += af.HEURE_SEC + 1                      # tout est expire, mais le balayage n'a lieu qu'une fois par minute
+    af.tracer_plafond("notifications_plafond", "nouvelle", "d")
+    apres_purge = len(af._TRACES)
+    assert apres_purge <= 2
+    for i in range(10):
+        af.tracer_plafond("notifications_plafond", f"autre{i}", "d")
+    assert len(af._TRACES) == apres_purge + 10          # pas de nouveau balayage dans la minute
+    horloge.t += af.PURGE_INTERVALLE_SEC + 1
+    af.tracer_plafond("notifications_plafond", "encore", "d")
+    assert len(af._TRACES) == apres_purge + 11          # une trace recente n'est jamais purgee
+
+
+class FausseSession:
+    """Session minimale : note l'ordre des appels (select, verrou, rollback, audit) et sert les resultats prevus."""
+
+    def __init__(self, journal, resultats):
+        self.journal = journal
+        self.resultats = list(resultats)
+
+    def exec(self, requete):
+        from sqlalchemy.dialects import postgresql
+        sql = str(requete.compile(dialect=postgresql.dialect()))
+        if "FOR UPDATE" in sql:
+            self.journal.append("verrou")
+            return type("R", (), {"all": lambda self_: []})()
+        self.journal.append("select")
+        valeur = self.resultats.pop(0)
+        return type("R", (), {"first": lambda self_: valeur})()
+
+    def rollback(self):
+        self.journal.append("rollback")
+
+
+@pytest.fixture
+def plafond_tickets(monkeypatch):
+    journal = []
+    monkeypatch.setattr(af, "audit", lambda acteur, action, **kw: journal.append("audit"))
+    monkeypatch.setattr(af, "reglage", lambda nom: 3 if nom == "tickets_email" else 1)
+    return journal
+
+
+def test_plafond_tickets_deja_atteint_refuse_sans_verrou_et_ferme_la_transaction_avant_l_audit(plafond_tickets):
+    from fastapi import HTTPException
+    from app.models import utcnow
+    session = FausseSession(plafond_tickets, [utcnow()])
+    with pytest.raises(HTTPException) as exc:
+        af.verifier_plafond_tickets_email(session, 7, "api:test")
+    assert exc.value.status_code == 429
+    assert 1 <= int(exc.value.headers["Retry-After"]) <= 3600
+    assert plafond_tickets == ["select", "rollback", "audit"]     # jamais de verrou sur la fiche du salarie
+
+
+def test_plafond_tickets_sous_le_seuil_verrouille_puis_recompte(plafond_tickets):
+    session = FausseSession(plafond_tickets, [None, None])
+    af.verifier_plafond_tickets_email(session, 7, "api:test")
+    assert plafond_tickets == ["select", "verrou", "select"]
+
+
+def test_plafond_tickets_atteint_pendant_l_attente_du_verrou_libere_le_verrou_avant_l_audit(plafond_tickets):
+    from fastapi import HTTPException
+    from app.models import utcnow
+    session = FausseSession(plafond_tickets, [None, utcnow()])
+    with pytest.raises(HTTPException) as exc:
+        af.verifier_plafond_tickets_email(session, 7, "api:test")
+    assert exc.value.status_code == 429
+    assert plafond_tickets == ["select", "verrou", "select", "rollback", "audit"]
+
+
+def test_plafond_tickets_desactive_ne_touche_pas_la_base(plafond_tickets, monkeypatch):
+    monkeypatch.setattr(af, "reglage", lambda nom: 0)
+    session = FausseSession(plafond_tickets, [])
+    af.verifier_plafond_tickets_email(session, 7, "api:test")
+    assert plafond_tickets == []

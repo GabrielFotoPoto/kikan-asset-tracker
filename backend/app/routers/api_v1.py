@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.36.0"
+API_V1_VERSION = "1.37.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1866,7 +1866,9 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
                         "resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, "
                         "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
-                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer"}),
+                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
+                                429: "Trop de requetes pour ce jeton (Retry-After, une minute) ; canal e-mail : plafond de "
+                                     "creations par expediteur atteint (Retry-After, de 1 a 3600 secondes)"}),
             openapi_extra=_droit("tickets_ecriture"))
 def put_ticket_v1(
     id_externe: str,
