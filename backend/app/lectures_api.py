@@ -72,6 +72,8 @@ class CompteursTicketsOut(BaseModel):
     resolus: int
     ouverts: int
     securite_a_qualifier: int
+    securite_campagnes: int = Field(description="Parmi securite_a_qualifier, tickets qui regroupent plusieurs mails d'une campagne")
+    securite_campagnes_mails: int = Field(description="Total des mails regroupes dans ces tickets (nb_mails)")
     hors_delai: int
 
 

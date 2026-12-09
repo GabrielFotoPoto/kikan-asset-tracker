@@ -36,6 +36,14 @@ export async function ticketIncident(page) {
   return `/tickets/${items[0].id}`;
 }
 
+// Lot 2 anti-phishing : le courriel suspect du jeu de demonstration est une campagne de 37 mails regroupes dans un seul ticket.
+export async function ticketCampagne(page) {
+  const { items } = await apiGet(page.request, "/tickets");
+  const campagne = items?.find((t) => t.nb_mails > 1);
+  if (!campagne) throw new Error("aucune campagne (nb_mails > 1) dans le jeu de demonstration");
+  return `/tickets/${campagne.id}`;
+}
+
 // Cycle de vie (lot 5) : premiers elements du jeu de demonstration dans l'etat voulu. Un salarie en depart qui detient
 // encore du materiel (le constat de non-restitution est alors propose), une remise non signee, un salarie qui a des
 // besoins ouverts (proposes a la remise).
@@ -311,6 +319,8 @@ export const CAPTURES = [
   { nom: "besoins-file-informatique", chemin: "/besoins", cadre: "contenu" },
   { nom: "tickets-liste", chemin: "/tickets", hauteur: 1296 },
   { nom: "tickets-detail-securite", chemin: ticketIncident, hauteur: 1650 },
+  { nom: "tickets-detail-campagne", chemin: ticketCampagne, hauteur: 1650 },
+  { nom: "tickets-detail-campagne-sombre", chemin: ticketCampagne, theme: "dark", hauteur: 1650 },
   // Domaine Support et portail (lot 5) : creation dans une feuille, fiche en sombre, portail sur telephone
   { nom: "tickets-creation-materiel", chemin: "/tickets", hauteur: 1100, preparer: feuilleTicketAvecSalarie },
   { nom: "support-ticket-sombre", chemin: ticketIncident, theme: "dark", hauteur: 1650 },

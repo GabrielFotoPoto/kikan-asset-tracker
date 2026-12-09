@@ -179,8 +179,10 @@ show("les autres sont refuses en 429 (aucune autre erreur)", resultats.count(429
 
 print("== 8. Campagne de mails identiques (regroupement du lot 2) : un ticket, aucun 429 ==")
 _, reglage_init, _ = j("GET", "/parametres/tickets", token=tok_it)
-fenetre_init = reglage_init.get("campagne_fenetre_heures", 0)
-j("PUT", "/parametres/tickets", {"cloture_auto_jours": reglage_init["cloture_auto_jours"], "campagne_fenetre_heures": 24}, tok_it)
+fenetre_init = reglage_init.get("campagne_fenetre_heures", 48)
+seuil_init = reglage_init.get("campagne_seuil", 5)
+# Seuil de 1 : le deuxieme mail identique est deja regroupe (le seuil de 5 par defaut est teste dans tests/campagne_check.py).
+j("PUT", "/parametres/tickets", {"cloture_auto_jours": reglage_init["cloture_auto_jours"], "campagne_fenetre_heures": 24, "campagne_seuil": 1}, tok_it)
 try:
     sorties = []
     for i in range(PLAFOND + 5):
@@ -193,7 +195,8 @@ try:
     show("un seul ticket cree, les autres regroupes dans le parent", nb_tickets_email(ids["dora"]) == 1
          and sum(1 for r in sorties if r[1] and r[1].get("regroupe")) == PLAFOND + 4, nb_tickets_email(ids["dora"]))
 finally:
-    j("PUT", "/parametres/tickets", {"cloture_auto_jours": reglage_init["cloture_auto_jours"], "campagne_fenetre_heures": fenetre_init}, tok_it)
+    j("PUT", "/parametres/tickets", {"cloture_auto_jours": reglage_init["cloture_auto_jours"], "campagne_fenetre_heures": fenetre_init,
+                                      "campagne_seuil": seuil_init}, tok_it)
 
 print(f"\nResultat : {ok_count} OK, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)

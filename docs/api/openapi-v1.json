@@ -3066,6 +3066,16 @@
           "securite_a_qualifier": {
             "title": "Securite A Qualifier",
             "type": "integer"
+          },
+          "securite_campagnes": {
+            "description": "Parmi securite_a_qualifier, tickets qui regroupent plusieurs mails d'une campagne",
+            "title": "Securite Campagnes",
+            "type": "integer"
+          },
+          "securite_campagnes_mails": {
+            "description": "Total des mails regroupes dans ces tickets (nb_mails)",
+            "title": "Securite Campagnes Mails",
+            "type": "integer"
           }
         },
         "required": [
@@ -3075,6 +3085,8 @@
           "resolus",
           "ouverts",
           "securite_a_qualifier",
+          "securite_campagnes",
+          "securite_campagnes_mails",
           "hors_delai"
         ],
         "title": "CompteursTicketsOut",
@@ -7932,8 +7944,13 @@
       "ParametresTicketsLuOut": {
         "properties": {
           "campagne_fenetre_heures": {
-            "description": "Fenetre de regroupement des mails d'une campagne : 0 = desactive (defaut), sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1",
+            "description": "Fenetre de regroupement des mails d'une campagne : 48 par defaut, 0 = desactive, sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1",
             "title": "Campagne Fenetre Heures",
+            "type": "integer"
+          },
+          "campagne_seuil": {
+            "description": "Nombre de tickets d'une campagne (meme objet, meme domaine, meme entite, dans la fenetre) a partir duquel les mails suivants sont regroupes dans le premier ticket : 5 par defaut, 1 a 50",
+            "title": "Campagne Seuil",
             "type": "integer"
           },
           "cloture_auto_jours": {
@@ -7961,7 +7978,8 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
-          "campagne_fenetre_heures"
+          "campagne_fenetre_heures",
+          "campagne_seuil"
         ],
         "title": "ParametresTicketsLuOut",
         "type": "object"
@@ -12800,17 +12818,6 @@
             "title": "Signaler Securite",
             "type": "boolean"
           },
-          "suspicion_securite": {
-            "default": "aucune",
-            "description": "Canal email, creation seulement : suspicion relevee par l'analyse du mail. Elle compte dans « Securite a qualifier » sans appliquer de niveau (ni alerte, ni masquage) ; seule l'informatique l'efface ou la qualifie. Ignoree sur un ticket existant ; refusee (422) sur le canal api.",
-            "enum": [
-              "aucune",
-              "phishing",
-              "vol"
-            ],
-            "title": "Suspicion Securite",
-            "type": "string"
-          },
           "titre": {
             "maxLength": 200,
             "minLength": 1,
@@ -14140,7 +14147,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.40.0"
+    "version": "1.39.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -33741,7 +33748,7 @@
     },
     "/v1/tickets/{id_externe}": {
       "put": {
-        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage.",
+        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
         "operationId": "put_ticket_v1_v1_tickets__id_externe__put",
         "parameters": [
           {
@@ -33861,7 +33868,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton (Retry-After : une minute) ; canal e-mail : plafond de creations par expediteur atteint (Retry-After : de 1 a 3600 secondes), ou plafond par source de jeton atteint (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.",
+            "description": "Trop de requetes pour ce jeton (Retry-After, une minute) ; canal e-mail : plafond de creations par expediteur atteint (Retry-After, de 1 a 3600 secondes)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",

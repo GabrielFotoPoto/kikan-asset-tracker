@@ -68,7 +68,7 @@
       <div class="carte alerte"><div class="muted">Sécurité à qualifier</div><div class="chiffre">3</div><div class="muted">À qualifier en priorité</div></div>
       <div class="carte"><div class="muted">Délai cible dépassé</div><div class="chiffre">0</div></div>
     </div>
-    <p class="muted">Le chiffre passe de 1 à 3 : un signalement existant (« Signalé ») plus deux suspicions. Une campagne de 60 mails identiques compte pour <strong>1</strong>.</p>
+    <p class="muted">Le chiffre passe de 1 à 3 : un signalement existant (« Signalé ») plus deux suspicions. Une fois le seuil de regroupement atteint, les mails identiques suivants rejoignent le premier ticket : une campagne de 60 mails compte pour 5 tickets (le seuil), pas pour 60. Le texte « dont N campagnes » sous le chiffre (lot 2 bis) les inclut aussi.</p>
     <div style="margin: var(--sp-3) 0"><label for="f-sec">Sécurité (filtre)</label>
       <select id="f-sec"><option>Tous</option><option>Signalé</option><option>Incident</option><option>Sans suite</option><option selected>Suspicion à vérifier</option></select>
       <span class="muted"> Nouvelle option : liste les tickets portant une suspicion non qualifiée.</span></div>

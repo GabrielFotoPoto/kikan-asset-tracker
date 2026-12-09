@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.40.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.39.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -90,7 +90,7 @@ Entrees (* = requis, =valeur par defaut) :
 - Selection : externe_id*:str, entite_id:int?, homonyme:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
-- TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, suspicion_securite:aucune|phishing|vol="aucune", demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
+- TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
 - TicketSecuriteDossierIn : sous_categorie:str?, violation_donnees_potentielle:bool?, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:str?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?
 - TicketSecuriteNiveauIn : niveau_securite*:aucun|signale|incident|sans_suite, sous_categorie:str?
 - TicketStatutIn : statut*:str
@@ -144,7 +144,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CommentaireOut : id:int, interne:bool, contenu:str, cree_le:date-time
 - ComposantOut : nom:str, role:str, licence:str
 - CompteOut : id:int, role:str, actif:bool, portee_globale:bool, entites:[int]
-- CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, hors_delai:int
+- CompteursTicketsOut : nouveaux:int, en_cours:int, en_attente:int, resolus:int, ouverts:int, securite_a_qualifier:int, securite_campagnes:int, securite_campagnes_mails:int, hors_delai:int
 - ConfigEmailsOut : config:ReglagesEmailsOut, mot_de_passe_defini:bool, lien_defini:bool, pret:bool, derniere_execution:str?, dernier_resultat:str?, derniere_erreur:bool
 - ConfigGlpiOut : config:ReglagesGlpiOut, jeton_defini:bool, jeton_application_defini:bool, configure:bool
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
@@ -222,7 +222,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - NatureTotalOut : count:int, code:str, libelle:str
 - NonRestitutionOut : simulation:bool, resultat:modifie, id:int, materiel_ids:[int], statut_salarie_precedent:en_depart, statut_salarie:en_depart|sorti, cloture_du_depart:bool, confirmation:ConfirmationProposeeOut?
 - ParametresTicketsEcritsOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
-- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, campagne_fenetre_heures:int
+- ParametresTicketsLuOut : cloture_auto_jours:int, delais_cibles_heures:{str:int}, pj_taille_max_mio:int, pj_plafond_global_mio:int, campagne_fenetre_heures:int, campagne_seuil:int
 - ParcoursArriveeOut : id_externe:str, statut:str, date_arrivee:date?, etapes:[EtapeParcoursOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, besoins:[BesoinParcoursOut], journal:[JournalParcoursOut]
 - ParcoursDepartOut : id_externe:str, statut:str, date_sortie:date?, etapes:[EtapeDepartOut], etape_courante:str?, prochaine_action:ProchaineActionOut?, nb_materiels_detenus:int, acces_restants:int, reserves:[str], journal:[JournalParcoursOut]
 - PassageGlpiOut : id:int, sens:str, debut:date-time, fin:date-time?, resume:{str:int}, erreur:bool
@@ -447,7 +447,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 503 : Natures de ticket actives
 - POST /v1/tickets/natures | parametrage_ecriture | ?dry_run:bool=false NatureCreationIn | 200 NatureEcriteOut | 401 403 409 422 429 503 : Creer une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/tickets/natures/{nature_id} | parametrage_ecriture | ?dry_run:bool=false NatureModificationIn | 200 NatureEcriteOut | 401 403 404 422 429 503 : Modifier une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
-- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 503 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage.
+- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 503 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.
 - GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 503 : Lire un ticket et ses commentaires
 - POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 503 : Ajouter un commentaire (interne : droit tickets_interne en plus)
 - GET /v1/tickets/{reference}/pieces-jointes | tickets_lecture | - | 200 [PieceJointeOut] | 401 403 404 422 429 503 : Lister les pieces jointes d'un ticket (liste vide pour un ticket de securite)

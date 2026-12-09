@@ -15,17 +15,18 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Regroupement de campagne : un hameconnage de masse arrive par dizaines de mails identiques, qui ne doivent pas devenir
-autant de tickets. Le premier mail cree le ticket parent ; les suivants, dans une fenetre reglable (24 a 72 h), ne creent
-rien : ils incrementent `tickets.nb_mails` et ajoutent une note interne.
+autant de tickets. Dans une fenetre reglable (48 h par defaut, 24 a 72 h) et a partir d'un seuil reglable de tickets identiques
+ouverts (5 par defaut), les mails suivants ne creent plus rien : ils rejoignent le PREMIER ticket de la campagne, incrementent
+`tickets.nb_mails` et ajoutent une note interne. Sous le seuil, chaque mail garde son ticket.
 
 Empreinte : HMAC-SHA-256 (cle derivee de KIKAN_SECRET_KEY, jamais stockee) de l'entite, du domaine de l'expediteur et de l'objet
 normalise (prefixes RE/TR/FW retires, casse, accents et ponctuation ignores). Seule l'empreinte est gardee : ni l'objet, ni
 l'adresse, ni le texte du mail ne sont ecrits, ni dans un journal. Le lien principal du mail n'entre pas dans l'empreinte (un
 lien interne commun a des demandes sans rapport les fondrait en un seul ticket).
 
-Prudence : fenetre a 0 (desactive) par defaut ; canal e-mail seulement ; jamais un signalement de securite (le mail garde son
-propre ticket) ; l'entite fait partie de l'empreinte (aucun regroupement entre entites) ; un parent resolu, clos ou hors fenetre
-n'accueille plus rien (le mail suivant ouvre un nouveau parent). Rien n'est applique en nature securite : le regroupement ne
+Prudence : seuil de 5 tickets avant tout regroupement, fenetre a 0 = desactive ; canal e-mail seulement ; jamais un signalement de securite (le mail garde son
+propre ticket) ; l'entite fait partie de l'empreinte (aucun regroupement entre entites) ; un ticket resolu, clos ou hors fenetre
+n'accueille plus rien et ne compte plus pour le seuil (sous le seuil, le mail suivant cree de nouveau son ticket). Rien n'est applique en nature securite : le regroupement ne
 change ni la nature, ni la criticite, ni le niveau de securite du parent.
 
 Concurrence : verrou consultatif de brique `pg_advisory_xact_lock(VERROU_BRIQUE, hashtext(empreinte))`, rang 1 de
@@ -39,7 +40,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from . import appsettings, auth
@@ -49,6 +50,9 @@ from .tickets import CRITICITES
 FENETRE_KEY = "tickets_campagne_fenetre_h"
 FENETRE_DESACTIVE = 0
 FENETRE_MIN, FENETRE_MAX = 24, 72
+FENETRE_DEFAUT = 48  # reglage jamais ecrit : actif, mais seulement au-dela du seuil
+SEUIL_KEY = "tickets_campagne_seuil"
+SEUIL_MIN, SEUIL_MAX, SEUIL_DEFAUT = 1, 50, 5
 VERROU_BRIQUE = 4_100_851  # une cle par brique, voir ordre_verrous.py (rang 1)
 STATUTS_OUVERTS = ("nouveau", "en_cours", "en_attente")
 NOTES_MAX = 25  # au-dela, le compteur continue mais la fiche ne se remplit plus d'une note par mail
@@ -60,12 +64,23 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
 def fenetre_heures(session: Session) -> int:
-    """0 = desactive. Une valeur hors bornes (reglage corrompu) vaut desactive : refus par defaut."""
+    """Fenetre en heures : 48 si le reglage n'a jamais ete ecrit, 0 = desactive. Une valeur ecrite mais illisible ou hors bornes
+    (reglage corrompu) vaut desactive : refus par defaut."""
     brut = appsettings.get(session, FENETRE_KEY)
-    if brut is None or not brut.isdigit():
+    if brut is None:
+        return FENETRE_DEFAUT
+    if not brut.isdigit():
         return FENETRE_DESACTIVE
     h = int(brut)
-    return h if FENETRE_MIN <= h <= FENETRE_MAX else FENETRE_DESACTIVE
+    return h if h == FENETRE_DESACTIVE or FENETRE_MIN <= h <= FENETRE_MAX else FENETRE_DESACTIVE
+
+
+def seuil_mails(session: Session) -> int:
+    """Nombre de tickets de la campagne a partir duquel les mails suivants sont regroupes (5 par defaut). Illisible : defaut."""
+    brut = appsettings.get(session, SEUIL_KEY)
+    if brut is None or not brut.isdigit() or not SEUIL_MIN <= int(brut) <= SEUIL_MAX:
+        return SEUIL_DEFAUT
+    return int(brut)
 
 
 def normaliser_objet(titre: str | None) -> str:
@@ -120,17 +135,20 @@ def mail_deja_regroupe(session: Session, systeme: str, externe_id: str) -> Ticke
 
 
 def trouver_parent(session: Session, empreinte: str, now: datetime) -> Ticket | None:
-    """Parent ouvert le plus recent de la campagne, dans la fenetre depuis son premier mail, verrouille (rang 7). Aucun parent si
-    le regroupement vient d'etre desactive."""
+    """Ticket qui accueille le mail, ou None (le mail cree alors son propre ticket).
+
+    Les tickets de la campagne sont les tickets ouverts de meme empreinte crees dans la fenetre. Tant qu'il y en a moins que le
+    seuil, chaque mail garde son ticket ; a partir du seuil, les mails suivants rejoignent le PREMIER ticket de la campagne (le
+    plus ancien encore ouvert : celui qui ancre la fenetre, le meme pour tous les mails, donc stable). Les tickets deja crees ne
+    sont pas fusionnes apres coup. Verrouille (rang 7). Limite connue : un agent peut resoudre un ticket de la campagne entre le decompte et la selection (le verrou consultatif ne le couvre pas) ; le mail est alors regroupe avec un ticket ouvert de moins que le seuil, sans perte ni double compte (SECURITY.md). Aucun parent si le regroupement vient d'etre desactive."""
     fenetre_h = fenetre_heures(session)
     if fenetre_h == FENETRE_DESACTIVE:
         return None
-    return session.exec(
-        select(Ticket).where(
-            Ticket.empreinte_campagne == empreinte, Ticket.anonymise_le.is_(None),
-            Ticket.statut.in_(STATUTS_OUVERTS), Ticket.cree_le >= now - timedelta(hours=fenetre_h),
-        ).order_by(Ticket.cree_le.desc(), Ticket.id.desc()).limit(1).with_for_update()
-    ).first()
+    criteres = (Ticket.empreinte_campagne == empreinte, Ticket.anonymise_le.is_(None),
+                Ticket.statut.in_(STATUTS_OUVERTS), Ticket.cree_le >= now - timedelta(hours=fenetre_h))
+    if session.exec(select(func.count()).select_from(Ticket).where(*criteres)).one() < seuil_mails(session):
+        return None
+    return session.exec(select(Ticket).where(*criteres).order_by(Ticket.cree_le, Ticket.id).limit(1).with_for_update()).first()
 
 
 def regrouper(session: Session, parent: Ticket, *, systeme: str, externe_id: str, nature_code: str, criticite: str,
