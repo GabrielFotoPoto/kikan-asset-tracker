@@ -706,7 +706,9 @@ class TicketCompteur(SQLModel, table=True):
 
 class Ticket(SQLModel, table=True):
     __tablename__ = "tickets"
-    __table_args__ = (UniqueConstraint("reference"),)
+    __table_args__ = (UniqueConstraint("reference"),
+                      Index("ix_tickets_empreinte_campagne", "empreinte_campagne",
+                            postgresql_where=text("empreinte_campagne IS NOT NULL")))
     id: Optional[int] = Field(default=None, primary_key=True)
     reference: str = Field(index=True, unique=True, max_length=20)
     entite_id: Optional[int] = Field(
@@ -751,6 +753,22 @@ class Ticket(SQLModel, table=True):
     anonymise_le: Optional[NaiveDatetime] = None
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_publique_le: NaiveDatetime = Field(default_factory=utcnow)
+    # Regroupement de campagne (mails identiques recus en nombre) : HMAC hexadecimal, jamais l'objet ni l'adresse en clair ;
+    # efface avec le ticket (anonymiser_ticket). nb_mails : mails regroupes, le premier compris.
+    empreinte_campagne: Optional[str] = Field(default=None, max_length=64)
+    nb_mails: int = Field(default=1, sa_column=Column(Integer, nullable=False, server_default="1"))
+
+
+class TicketMailRegroupe(SQLModel, table=True):
+    """Un mail de plus d'une campagne, regroupe dans le ticket parent sans creer de ticket. Ne garde ni expediteur, ni objet, ni
+    texte : la cle d'idempotence (id_externe, deja un hache du Message-ID cote passerelle) et la date de reception."""
+    __tablename__ = "ticket_mails_regroupes"
+    __table_args__ = (UniqueConstraint("systeme", "externe_id"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    ticket_id: int = Field(sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False))
+    systeme: str = Field(max_length=100)
+    externe_id: str = Field(max_length=100)
+    recu_le: NaiveDatetime = Field(default_factory=utcnow)
 
 
 class TicketComment(SQLModel, table=True):

@@ -489,6 +489,8 @@ test('classer : « inchange » apres une reponse perdue (5xx, erreur reseau) = t
   const reseau = decider(unMail({ essai: 1 }), { error: { message: 'timeout of 30000ms exceeded' } });
   assert.equal(reseau.reponsePerdue, true);
   assert.equal(decider({ ...reseau, essai: 2 }, rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, true);
+  // mail regroupe dans une campagne (lot 2) : Kikan ecrit sa note, le flux n\'en ecrit jamais
+  assert.equal(decider({ ...premier, essai: 2 }, rep(200, { resultat: 'modifie', regroupe: true, reference: 'TKT-2026-0001', nb_mails: 3 })).ecrireNote, false);
   // mail deja traite par une autre execution (rejeu a la main) : une note existe deja
   assert.equal(decider(unMail({ essai: 1 }), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, false);
   // rejeu avec un materiel refuse, puis renvoi sans materiel : « inchange », mais la note existe deja
