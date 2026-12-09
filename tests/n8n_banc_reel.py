@@ -89,6 +89,10 @@ class FauxKikan(BaseHTTPRequestHandler):
             return self.repondre(401, {"detail": "non authentifie"})
         if titre.startswith("LIMITE") and fois == 1:
             return self.repondre(429, {"detail": "trop de requetes"}, {"Retry-After": "2"})
+        if titre.startswith("TARD") and fois == 1:
+            CREES.add(self.path.rsplit("/", 1)[-1])  # le ticket est cree, mais la reponse arrive apres le delai de n8n (30 s)
+            time.sleep(34)
+            return self.repondre(201, {"resultat": "cree", "reference": "TKT-2026-9999"})
         if titre.startswith("PERDU") and fois == 1:
             CREES.add(self.path.rsplit("/", 1)[-1])  # le ticket est cree, mais la reponse se perd
             return self.repondre(500, {"detail": "erreur interne apres l'enregistrement"})
@@ -170,6 +174,7 @@ def appels(sujet, methode="PUT"):
 
 def main():
     global PORT
+    debut_banc = time.time()
     serveur = ThreadingHTTPServer(("0.0.0.0", 0), FauxKikan)
     PORT = serveur.server_address[1]
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
@@ -208,13 +213,18 @@ def main():
         debut = time.time()
         sortie = executer([mail("OK injoignable")], port=port_ferme())
         duree = time.time() - debut
-        verifier("trois tentatives espacees de 5 s au moins (retryOnFail), puis bilan en erreur avec l'identifiant du mail, sans ticket ni note",
-                 "1 mail(s) sans ticket ou sans note interne : " + id_mail("OK injoignable") in sortie and not JOURNAL and duree >= 10, sortie[-300:])
+        verifier("quatre envois espaces de 5, 15 et 45 s (65 s), puis bilan en erreur avec l'identifiant du mail, sans ticket ni note",
+                 "1 mail(s) sans ticket ou sans note interne : " + id_mail("OK injoignable") in sortie and not JOURNAL and duree >= 65, sortie[-300:])
 
         print("== Reponse perdue apres la creation : la note est quand meme ecrite, une seule fois ==")
         executer([mail("PERDU un")])
         verifier("deux envois (500 puis inchange), un seul ticket, une note", len(appels("PERDU un")) == 2 and len([j for j in JOURNAL if j[0] == "POST"]) == 1,
                  ([(j[0], j[2]) for j in JOURNAL]))
+
+        print("== Delai depasse apres la creation (30 s) : renvoi, la note est ecrite une seule fois ==")
+        executer([mail("TARD un")])
+        verifier("deux envois (delai depasse puis inchange), un seul ticket, une note",
+                 len(appels("TARD un")) == 2 and len([j for j in JOURNAL if j[0] == "POST"]) == 1, [(j[0], j[2]) for j in JOURNAL])
 
         print("== Note interne refusee : jamais rejouee, signalee au bilan ==")
         ETAT["note_ko"] = True
@@ -234,10 +244,14 @@ def main():
         verifier("rejeu du meme mail apres la levee du plafond : ticket cree, une note", len(appels("PLAFOND neuf")) == 1 and len([j for j in JOURNAL if j[0] == "POST"]) == 1)
         executer([mail("PLAFOND neuf")], garder_etat=True)
         verifier("second rejeu : rien de nouveau (resultat inchange, aucune seconde note)", len(appels("PLAFOND neuf")) == 1 and not [j for j in JOURNAL if j[0] == "POST"])
-        print(f"   duree {duree:.0f} s (demarrage de n8n compris)")
+        executer([mail("MATERIEL cinq")])
+        executer([mail("MATERIEL cinq")], garder_etat=True)
+        verifier("rejeu d'un mail dont le materiel est refuse : deux envois, resultat inchange, aucune seconde note",
+                 len(appels("MATERIEL cinq")) == 2 and not [j for j in JOURNAL if j[0] == "POST"], [(j[0], j[2], j[3]) for j in JOURNAL])
+        print(f"   duree de cette execution : {duree:.0f} s (demarrage de n8n compris)")
     finally:
         serveur.shutdown()
-    print(f"\n{'ECHEC' if echecs else 'OK'} : {echecs} controle(s) en echec")
+    print(f"\n{'ECHEC' if echecs else 'OK'} : {echecs} controle(s) en echec ({time.time() - debut_banc:.0f} s au total)")
     sys.exit(1 if echecs else 0)
 
 

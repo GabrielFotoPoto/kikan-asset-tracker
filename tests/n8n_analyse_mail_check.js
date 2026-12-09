@@ -264,7 +264,7 @@ test('flux : declencheur au format resolved, un mail a la fois, analyse, creatio
   assert.deepEqual(cibles('Mail a traiter ?', 1), ['Noter l echec']);
   assert.deepEqual(cibles('Preparer essai'), ['Creer ticket Kikan']);
   assert.deepEqual(cibles('Creer ticket Kikan', 0), ['Classer la reponse']);
-  assert.deepEqual(cibles('Creer ticket Kikan', 1), ['Noter l echec']);
+  assert.equal((flux.connections['Creer ticket Kikan'].main || []).length, 1, 'une seule sortie : l\'erreur reseau arrive aussi a « Classer la reponse »');
   assert.deepEqual(cibles('Classer la reponse'), ['Que faire de la reponse ?']);
   // ok, attendre, materiel, echec : quatre sorties, aucune reponse n'est abandonnee
   assert.equal(noeud('Que faire de la reponse ?').parameters.numberOutputs, 4);
@@ -305,15 +305,11 @@ test('bilan : aucun echec = les elements passent ; des echecs = une seule erreur
 });
 
 test('noter l\'echec : l\'identifiant, le statut et la raison seulement, jamais le contenu du mail', () => {
-  const noter = (json, essai = { idExterne: 'mail-pre' }) => new Function('$json', '$', jsCode('Noter l echec'))(json, () => ({ item: { json: essai } })).json;
+  const noter = (json) => new Function('$json', jsCode('Noter l echec'))(json).json;
   assert.deepEqual(noter({ idExterne: 'mail-x', ecarte: 'plafond', titre: 'Secret', from: 'a@exemple.test' }), { idExterne: 'mail-x', echec: true, statut: null, raison: 'mail ecarte (plafond)' });
-  assert.deepEqual(noter({ idExterne: 'mail-y', statut: 422, raison: 'refus de Kikan', desc: 'Secret' }), { idExterne: 'mail-y', echec: true, statut: 422, raison: 'refus de Kikan' });
-  // erreur reseau : la sortie d'erreur du noeud HTTP ne porte que l'erreur, l'identifiant vient de « Preparer essai »
-  assert.deepEqual(noter({ error: { message: 'connect ECONNREFUSED 10.0.0.5:443' } }), { idExterne: 'mail-pre', echec: true, statut: null, raison: 'connect ECONNREFUSED 10.0.0.5:443' });
-  assert.equal(noter({ error: 'socket hang up' }).raison, 'socket hang up');
-  const sansLien = new Function('$json', '$', jsCode('Noter l echec'))({ error: { message: 'x'.repeat(500) } }, () => ({ get item() { throw new Error('Paired item data unavailable'); } })).json;
-  assert.equal(sansLien.idExterne, 'inconnu');
-  assert.equal(sansLien.raison.length, 200);
+  assert.deepEqual(noter({ idExterne: 'mail-y', statut: 422, raison: 'refus de Kikan', desc: 'Secret', from: 'a@exemple.test' }), { idExterne: 'mail-y', echec: true, statut: 422, raison: 'refus de Kikan' });
+  assert.equal(noter({ raison: 'x'.repeat(500) }).raison.length, 200);
+  assert.equal(noter({}).idExterne, 'inconnu');
 });
 
 test('noter la note : la note n\'est jamais rejouee, un echec est signale avec le ticket deja cree', () => {
@@ -327,12 +323,10 @@ test('noter la note : la note n\'est jamais rejouee, un echec est signale avec l
   assert.deepEqual(note.parameters.options.response.response, { fullResponse: true, neverError: true });
 });
 
-test('flux : appel de creation - reponse complete sans erreur sur 4xx et 5xx, reprises sur erreur reseau seulement', () => {
+test('flux : appel de creation - reponse complete sans erreur sur 4xx et 5xx, l\'erreur reseau est classee comme une reponse perdue', () => {
   const put = noeud('Creer ticket Kikan');
-  assert.equal(put.onError, 'continueErrorOutput');
-  assert.equal(put.retryOnFail, true);
-  assert.equal(put.maxTries, 3);
-  assert.equal(put.waitBetweenTries, 5000);
+  assert.equal(put.onError, 'continueRegularOutput');
+  assert.notEqual(put.retryOnFail, true, 'les reprises sont celles de « Classer la reponse » : la reprise du noeud ne distingue pas 4xx et erreur reseau');
   assert.deepEqual(put.parameters.options.response.response, { fullResponse: true, neverError: true });
   assert.ok(put.parameters.options.timeout <= 60000);
 });
@@ -417,12 +411,14 @@ test('classer : 2xx = ok, avec le resultat et la reference de Kikan', () => {
   assert.equal(decider(unMail(), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0042' })).decision, 'ok');
 });
 
-test('classer : 429 avec Retry-After en secondes, 120 au plus = attendre ; sinon (long, vide, date, texte) = echec sans attendre', () => {
+test('classer : 429 avec Retry-After en secondes (decimal accepte), 120 au plus = attendre ; sinon (long, vide, date, texte) = echec sans attendre', () => {
   const court = decider(unMail(), rep(429, {}, { 'retry-after': '60' }));
   assert.deepEqual([court.decision, court.attenteSec], ['attendre', 60]);
   assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '120' })).decision, 'attendre');
   assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '0' })).attenteSec, 1, 'jamais zero : on laisse respirer Kikan');
-  for (const h of [{ 'retry-after': '121' }, { 'retry-after': '3600' }, {}, { 'retry-after': '' }, { 'retry-after': '  ' }, { 'retry-after': '-5' }, { 'retry-after': '1.5' },
+  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '1.5' })).attenteSec, 2, 'un delai decimal est arrondi au-dessus');
+  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '30.0' })).attenteSec, 30);
+  for (const h of [{ 'retry-after': '121' }, { 'retry-after': '3600' }, {}, { 'retry-after': '' }, { 'retry-after': '  ' }, { 'retry-after': '-5' }, { 'retry-after': '.5' },
     { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }]) {
     const s = decider(unMail(), rep(429, {}, h));
     assert.equal(s.decision, 'echec', JSON.stringify(h));
@@ -431,9 +427,15 @@ test('classer : 429 avec Retry-After en secondes, 120 au plus = attendre ; sinon
   assert.equal(decider(unMail({ essai: 4 }), rep(429, {}, { 'retry-after': '5' })).decision, 'echec', 'au plus quatre envois');
 });
 
-test('classer : 5xx = reprise espacee (5, 15, 45 s), puis echec au quatrieme envoi', () => {
+test('classer : 5xx ou erreur reseau = reprise espacee (5, 15, 45 s), puis echec au quatrieme envoi', () => {
   assert.deepEqual([1, 2, 3].map((essai) => decider(unMail({ essai }), rep(503)).attenteSec), [5, 15, 45]);
   assert.equal(decider(unMail({ essai: 4 }), rep(500)).decision, 'echec');
+  // erreur reseau ou delai depasse : le noeud HTTP rend une erreur sans statut
+  const reseau = { error: { message: 'connect ECONNREFUSED 10.0.0.5:443' } };
+  assert.deepEqual([1, 2, 3].map((essai) => decider(unMail({ essai }), reseau).attenteSec), [5, 15, 45]);
+  const fin = decider(unMail({ essai: 4 }), reseau);
+  assert.deepEqual([fin.decision, fin.statut, fin.raison], ['echec', null, 'Kikan injoignable ou delai depasse']);
+  assert.doesNotMatch(JSON.stringify(fin), /ECONNREFUSED|10\.0\.0\.5/, 'ni adresse ni detail reseau dans la sortie');
 });
 
 test('classer : un refus 4xx n\'est jamais repete (un expediteur inconnu = un seul appel)', () => {
@@ -461,12 +463,25 @@ test('classer : nouvelle tentative sans materiel seulement si un materiel etait 
   assert.equal(decider(unMail(), rep(500, { detail: 'Matériel' })).decision, 'attendre');
 });
 
-test('classer : un renvoi qui rend « inchange » est une creation dont la reponse est perdue : la note doit etre ecrite', () => {
+test('classer : « inchange » apres une reponse perdue (5xx, erreur reseau) = ticket cree par ce flux, sa note doit etre ecrite ; sinon non', () => {
   assert.equal(decider(unMail(), rep(201, { resultat: 'cree', reference: 'TKT-2026-0001' })).ecrireNote, true);
-  assert.equal(decider(unMail({ essai: 2 }), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, true, 'renvoi apres une reponse perdue');
-  assert.equal(decider(unMail({ essai: 1 }), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, false, 'mail deja traite par une autre execution : pas de seconde note');
-  assert.equal(decider(unMail(), rep(422, {})).ecrireNote, false);
-  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '1' })).ecrireNote, false);
+  const premier = decider(unMail({ essai: 1 }), rep(500));
+  assert.equal(premier.reponsePerdue, true);
+  const renvoi = decider({ ...premier, essai: 2 }, rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' }));
+  assert.equal(renvoi.ecrireNote, true, 'le ticket existe, la note n\'a jamais ete ecrite');
+  const reseau = decider(unMail({ essai: 1 }), { error: { message: 'timeout of 30000ms exceeded' } });
+  assert.equal(reseau.reponsePerdue, true);
+  assert.equal(decider({ ...reseau, essai: 2 }, rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, true);
+  // mail deja traite par une autre execution (rejeu a la main) : une note existe deja
+  assert.equal(decider(unMail({ essai: 1 }), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, false);
+  // rejeu avec un materiel refuse, puis renvoi sans materiel : « inchange », mais la note existe deja
+  const refus = decider(unMail({ essai: 1 }), rep(422, { detail: 'Matériel introuvable' }));
+  assert.equal(refus.decision, 'materiel');
+  assert.equal(decider({ ...refus, essai: 2 }, rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, false);
+  // 429 : refuse avant tout enregistrement, rien d'ambigu
+  const limite = decider(unMail({ essai: 1 }), rep(429, {}, { 'retry-after': '1' }));
+  assert.notEqual(limite.reponsePerdue, true);
+  assert.equal(decider(unMail({ essai: 1 }), rep(422, {})).ecrireNote, false);
   const condition = noeud('Ticket cree avec note ?').parameters.conditions.conditions[0];
   assert.match(condition.leftValue, /\$json\.ecrireNote/);
 });
