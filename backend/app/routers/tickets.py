@@ -20,10 +20,11 @@
 Les roles rh et lecture recoivent 403 sur l'ensemble des routes /tickets*.
 Toute la logique metier est deleguee a app/tickets.py.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
 from .. import attachments as att_svc, filestore, tickets as svc
@@ -263,21 +264,38 @@ def ticket_compteurs(session: Session = Depends(get_session)):
     return compter_tickets(session, GLOBAL)
 
 
+def _conditions_hors_delai(delais: dict[str, int], now: datetime):
+    """Equivalent SQL de svc.est_hors_delai : cree_le + attente cumulee < now - delai cible, par criticite (delai par defaut svc.DELAI_PAR_DEFAUT_H)."""
+    attente = func.make_interval(0, 0, 0, 0, 0, 0, Ticket.duree_attente_sec)
+    par_criticite = [
+        and_(Ticket.criticite == crit, Ticket.cree_le + attente < now - timedelta(hours=heures))
+        for crit, heures in delais.items()
+    ]
+    autres = and_(Ticket.criticite.notin_(list(delais)), Ticket.cree_le + attente < now - timedelta(hours=svc.DELAI_PAR_DEFAUT_H))
+    return and_(Ticket.statut.in_(("nouveau", "en_cours")), or_(*par_criticite, autres))
+
+
 def compter_tickets(session: Session, scope: Scope) -> dict:
+    """Compteurs des tickets ouverts calcules par la base (une requete agregee) : aucun ticket n'est charge en memoire."""
     now = utcnow()
     delais = svc.delais_cibles(session)
-    rows = session.exec(
-        scope.where(select(Ticket), Ticket.entite_id).where(
+    ligne = session.exec(
+        scope.where(
+            select(
+                func.count().filter(Ticket.statut == "nouveau"),
+                func.count().filter(Ticket.statut == "en_cours"),
+                func.count().filter(Ticket.statut == "en_attente"),
+                func.count().filter(Ticket.statut == "resolu"),
+                func.count().filter(Ticket.niveau_securite == "signale"),
+                func.count().filter(_conditions_hors_delai(delais, now)),
+            ),
+            Ticket.entite_id,
+        ).where(
             Ticket.anonymise_le == None,  # noqa: E711
             Ticket.statut.notin_(svc.STATUTS_FINAUX),
         )
-    ).all()
-    nouveaux = sum(1 for t in rows if t.statut == "nouveau")
-    en_cours = sum(1 for t in rows if t.statut == "en_cours")
-    en_attente = sum(1 for t in rows if t.statut == "en_attente")
-    resolus = sum(1 for t in rows if t.statut == "resolu")
-    securite_a_qualifier = sum(1 for t in rows if t.niveau_securite == "signale")
-    hors_delai = sum(1 for t in rows if _hors_delai(t, delais, now))
+    ).one()
+    nouveaux, en_cours, en_attente, resolus, securite_a_qualifier, hors_delai = ligne
     return {
         "nouveaux": nouveaux,
         "en_cours": en_cours,
@@ -349,53 +367,66 @@ def rechercher_tickets(
 
 def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
     account, dem_user = ctx
-    stmt = select(Ticket).where(Ticket.anonymise_le == None)  # noqa: E711
+    filtres = [Ticket.anonymise_le == None]  # noqa: E711
     if account.role == Role.demandeur:
         # Regle 1 §2 : filtre SQL strict sur user_id, jamais apres chargement
-        stmt = stmt.where(Ticket.user_id == dem_user.id)
+        filtres.append(Ticket.user_id == dem_user.id)
     else:
         if f.canal:
-            stmt = stmt.where(Ticket.canal == f.canal)
+            filtres.append(Ticket.canal == f.canal)
         if f.niveau_securite:
-            stmt = stmt.where(Ticket.niveau_securite == f.niveau_securite)
+            filtres.append(Ticket.niveau_securite == f.niveau_securite)
         if f.user_id is not None:
-            stmt = stmt.where(Ticket.user_id == f.user_id)
+            filtres.append(Ticket.user_id == f.user_id)
         if f.asset_id is not None:
-            stmt = stmt.where(Ticket.asset_id == f.asset_id)
+            filtres.append(Ticket.asset_id == f.asset_id)
     if f.statut:
-        stmt = stmt.where(Ticket.statut == f.statut)
+        filtres.append(Ticket.statut == f.statut)
     if f.nature:
-        stmt = stmt.where(Ticket.nature_code == f.nature)
+        filtres.append(Ticket.nature_code == f.nature)
     if f.criticite:
-        stmt = stmt.where(Ticket.criticite == f.criticite)
+        filtres.append(Ticket.criticite == f.criticite)
+    ordre = (Ticket.cree_le.desc(), Ticket.id.desc())
 
-    rows = session.exec(stmt.order_by(Ticket.cree_le.desc(), Ticket.id.desc())).all()
+    termes = [] if account.role == Role.demandeur else fold(f.q).split()
+    if termes:
+        # Recherche sans accent ni casse : la cle de comparaison reste calculee en Python (fold), mais sur quelques colonnes
+        # seulement (jamais le ticket entier), lues en flux ; la page est ensuite relue par identifiants, filtres reappliques.
+        cles = session.exec(
+            select(Ticket.id, Ticket.reference, Ticket.titre, Ticket.materiel_marque, Ticket.materiel_modele, User.nom, User.prenom)
+            .join(User, User.id == Ticket.user_id, isouter=True)
+            .where(*filtres).order_by(*ordre).execution_options(yield_per=500)
+        )
+        ids = [
+            c[0] for c in cles
+            if all(terme in fold(" ".join(filter(None, [c[1], c[2], c[5] or "", c[6] or "", c[3], c[4]]))) for terme in termes)
+        ]
+        total = len(ids)
+        ids_page = ids[f.offset:f.offset + f.limit]
+        page = []
+        if ids_page:
+            par_id = {t.id: t for t in session.exec(select(Ticket).where(Ticket.id.in_(ids_page), *filtres)).all()}
+            page = [par_id[i] for i in ids_page if i in par_id]
+    else:
+        # Le total vient de la meme requete que la page (fonction de fenetre) : un seul instantane de la base.
+        lignes = session.exec(
+            select(Ticket, func.count().over()).where(*filtres).order_by(*ordre).offset(f.offset).limit(f.limit)
+        ).all()
+        page = [ligne[0] for ligne in lignes]
+        if lignes:
+            total = lignes[0][1]
+        elif f.offset == 0:
+            total = 0
+        else:  # decalage au-dela de la fin : aucune ligne pour porter le total
+            total = session.exec(select(func.count()).select_from(Ticket).where(*filtres)).one()
+
     if account.role == Role.demandeur:
         natures_map = {n.code: n for n in session.exec(select(TicketNature)).all()}
-        page = rows[f.offset:f.offset + f.limit]
-        return {
-            "items": [_serialize_ticket_portail(t, natures_map=natures_map) for t in page],
-            "total": len(rows),
-        }
+        return {"items": [_serialize_ticket_portail(t, natures_map=natures_map) for t in page], "total": total}
 
-    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, rows)
+    users_map, accounts_map, assets_map, entites_map, natures_map = _charger_maps(session, page)
     now = utcnow()
     delais = svc.delais_cibles(session)
-
-    termes = [t for t in fold(f.q).split(" ") if t]
-    if termes:
-        filtrees = []
-        for t in rows:
-            u = users_map.get(t.user_id) if t.user_id else None
-            meule = fold(" ".join(filter(None, [
-                t.reference, t.titre, u.nom if u else "", u.prenom if u else "",
-                t.materiel_marque, t.materiel_modele,
-            ])))
-            if all(terme in meule for terme in termes):
-                filtrees.append(t)
-        rows = filtrees
-
-    page = rows[f.offset:f.offset + f.limit]
     return {
         "items": [
             _serialize_ticket(
@@ -404,7 +435,7 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
             )
             for t in page
         ],
-        "total": len(rows),
+        "total": total,
     }
 
 

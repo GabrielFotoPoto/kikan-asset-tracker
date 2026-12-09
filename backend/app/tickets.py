@@ -80,6 +80,7 @@ RETENTION_STATS_TICKETS_DEFAUT = 60
 RETENTION_STATS_TICKETS_MIN = 12
 RETENTION_STATS_TICKETS_MAX = 120
 
+DELAI_PAR_DEFAUT_H = 72  # criticite hors liste : delai cible par defaut, en heures (compteurs SQL et drapeau hors_delai)
 DELAIS_CIBLES_DEFAUT = {
     "critique": 4,
     "haute": 24,
@@ -226,7 +227,7 @@ def est_hors_delai(ticket: Ticket, delais: dict[str, int], now: datetime | None 
     if ticket.statut not in ("nouveau", "en_cours"):
         return False
     now = now or utcnow()
-    heures = delais.get(ticket.criticite, 72)
+    heures = delais.get(ticket.criticite, DELAI_PAR_DEFAUT_H)
     ecoule = (now - ticket.cree_le).total_seconds() - (ticket.duree_attente_sec or 0)
     return ecoule > heures * 3600
 
