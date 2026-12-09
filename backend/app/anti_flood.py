@@ -40,12 +40,13 @@ from fastapi import HTTPException
 from sqlmodel import Session, select
 
 from .audit import audit
-from .models import Ticket, utcnow
+from .models import Ticket, User, utcnow
 
 HEURE_SEC = 3600
 CAMPAGNE_FENETRE_SEC = 24 * HEURE_SEC  # une alerte par campagne qualifiee et par categorie : voir regroupement
 COOLDOWN_TICKET_SEC = 600              # un e-mail par ticket, destinataire et categorie toutes les 10 minutes
 PURGE_SEUIL = 2000                     # au-dela, les entrees expirees sont purgees (empreinte memoire bornee)
+PURGE_INTERVALLE_SEC = 60              # au plus un balayage par minute : le verrou ne reste pas tenu a chaque envoi
 
 # Categories de notification : chacune a son propre seau, donc son propre quota.
 ACCUSE = "accuse"          # "Ticket cree" envoye au demandeur
@@ -70,6 +71,7 @@ _VERROU = threading.Lock()
 _ECHEANCES: dict[tuple, float] = {}              # cle -> instant (monotonic) de fin de la fenetre
 _SEAUX: dict[str, deque[float]] = {}             # categorie -> instants des envois de la derniere heure
 _TRACES: dict[tuple[str, str], tuple[float, int]] = {}  # (action, cible) -> (dernier audit, refus depuis)
+_DERNIERE_PURGE = [0.0]
 
 
 def reglage(nom: str) -> int:
@@ -89,9 +91,13 @@ def reinitialiser() -> None:
         _ECHEANCES.clear()
         _SEAUX.clear()
         _TRACES.clear()
+        _DERNIERE_PURGE[0] = 0.0
 
 
 def _purger(maintenant: float) -> None:
+    if maintenant - _DERNIERE_PURGE[0] < PURGE_INTERVALLE_SEC:
+        return
+    _DERNIERE_PURGE[0] = maintenant
     for cle in [c for c, fin in _ECHEANCES.items() if fin <= maintenant]:
         del _ECHEANCES[cle]
 
@@ -124,7 +130,8 @@ def autoriser_notification(
       campagne qualifiee, fourni par le regroupement de campagne), un seul par (campagne, destinataire, categorie) et par
       24 h, quel que soit le ticket : point d'accroche du lot de regroupement ;
     - accuse : un par salarie et par fenetre (KIKAN_ACCUSE_FENETRE_MIN) ;
-    - un plafond horaire par categorie (seau) : le refus d'un seau ne touche jamais les autres."""
+    - un plafond horaire par categorie (seau), compte **par alerte** (ticket ou campagne) et non par destinataire : une alerte
+      envoyee a dix comptes informatique use un seul emplacement, et le refus d'un seau ne touche jamais les autres."""
     dest = destinataire.strip().lower()
     maintenant = time.monotonic()
     if regroupement:
@@ -132,6 +139,7 @@ def autoriser_notification(
     else:
         cle_ticket, duree_ticket = ("ticket", ticket_id, dest, categorie), COOLDOWN_TICKET_SEC
     cle_accuse = ("accuse", dest)
+    cle_alerte = ("alerte", categorie, regroupement or ticket_id)
     plafond = reglage(categorie)
     with _VERROU:
         if len(_ECHEANCES) > PURGE_SEUIL:
@@ -143,9 +151,12 @@ def autoriser_notification(
         seau = _SEAUX.setdefault(categorie, deque())
         while seau and seau[0] <= maintenant - HEURE_SEC:
             seau.popleft()
-        plein = len(seau) >= plafond
+        emplacement_deja_pris = _ECHEANCES.get(cle_alerte, 0.0) > maintenant   # un autre destinataire de la meme alerte
+        plein = len(seau) >= plafond and not emplacement_deja_pris
         if not plein:
-            seau.append(maintenant)
+            if not emplacement_deja_pris:
+                seau.append(maintenant)
+                _ECHEANCES[cle_alerte] = maintenant + duree_ticket
             _ECHEANCES[cle_ticket] = maintenant + duree_ticket
             if categorie == ACCUSE:
                 _ECHEANCES[cle_accuse] = maintenant + reglage("accuse_fenetre") * 60
@@ -158,10 +169,12 @@ def verifier_plafond_tickets_email(session: Session, user_id: int, acteur: str) 
     """429 si cet expediteur (salarie resolu par son adresse) a deja cree le maximum de tickets par e-mail sur la derniere heure.
 
     Le compte se fait sur les tickets enregistres : il survit au redemarrage et vaut pour toutes les instances. Un autre
-    expediteur n'est jamais touche. Le plafond est souple de quelques unites sous requetes simultanees (pas de verrou)."""
+    expediteur n'est jamais touche. La ligne du salarie est verrouillee (rang 3 de ordre_verrous.py) jusqu'a la fin de la
+    transaction de creation : deux mails simultanes du meme expediteur ne passent pas ensemble le controle."""
     maximum = reglage("tickets_email")
     if maximum <= 0:
         return
+    session.exec(select(User.id).where(User.id == user_id).with_for_update()).all()
     maintenant = utcnow()
     n_ieme = session.exec(
         select(Ticket.cree_le)

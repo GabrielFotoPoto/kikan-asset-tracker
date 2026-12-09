@@ -33694,7 +33694,7 @@
     },
     "/v1/tickets/{id_externe}": {
       "put": {
-        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : au plus 20 creations par heure et par expediteur (reglable, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
+        "description": "Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
         "operationId": "put_ticket_v1_v1_tickets__id_externe__put",
         "parameters": [
           {

@@ -88,7 +88,7 @@ print("== 1. Setup ==")
 s, ent, _ = j("POST", "/entites", {"code": "ZZFLD", "nom": "ZZ Flood"}, tok_it)
 assert s in (200, 201), ent
 ids = {}
-for cle, matricule in (("alice", "ZZFLD-A"), ("bob", "ZZFLD-B")):
+for cle, matricule in (("alice", "ZZFLD-A"), ("bob", "ZZFLD-B"), ("carol", "ZZFLD-C")):
     s, u, _ = j("POST", "/users", {
         "matricule": matricule, "nom": f"ZZFLD_{cle.upper()}", "prenom": f"ZZ_{cle}",
         "email": f"zzfld.{cle}@exemple.test", "entite_id": ent["id"],
@@ -167,6 +167,15 @@ s, corps, _ = mail_ticket(tok_rw, "ZZ-FLD-A-apres", "zzfld.alice@exemple.test")
 show("une place se libere quand un ticket sort de la fenetre", s == 200 and corps["resultat"] == "cree", (s, corps))
 s, corps, _ = mail_ticket(tok_rw, "ZZ-FLD-A-apres2", "zzfld.alice@exemple.test")
 show("et le plafond se referme aussitot", s == 429, s)
+
+print("== 7. Requetes simultanees d'un meme expediteur : le plafond tient ==")
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+with ThreadPoolExecutor(max_workers=30) as pool:
+    resultats = list(pool.map(lambda i: mail_ticket(tok_rw, f"ZZ-FLD-C-{i}", "zzfld.carol@exemple.test")[0], range(40)))
+cree = resultats.count(200)
+show(f"40 mails simultanes de Carol : exactement {PLAFOND} tickets crees", cree == PLAFOND and nb_tickets_email(ids["carol"]) == PLAFOND,
+     (cree, nb_tickets_email(ids["carol"])))
+show("les autres sont refuses en 429 (aucune autre erreur)", resultats.count(429) == 40 - PLAFOND, sorted(set(resultats)))
 
 print(f"\nResultat : {ok_count} OK, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)

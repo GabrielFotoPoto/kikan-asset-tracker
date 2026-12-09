@@ -212,3 +212,27 @@ def test_alerte_securite_reelle_partie_sous_rafale_de_bruit_informatique(etat_pr
     assert len(envoyes) == 30   # plafond historique de 30 par heure conserve pour le bruit
     tickets.alerter_securite_en_fond(500, "TKT-500", "haute", tickets.EVT_INCIDENT, ["it@exemple.test"])
     assert len(envoyes) == 31 and "TKT-500" in envoyes[-1][1]
+
+
+def test_une_alerte_envoyee_a_plusieurs_comptes_informatique_use_un_seul_emplacement(etat_propre, monkeypatch):
+    monkeypatch.setenv("KIKAN_ALERTES_INCIDENT_MAX_PAR_HEURE", "3")
+    comptes = [f"it{i}@exemple.test" for i in range(10)]
+    for ticket in (1, 2, 3):   # trois incidents, chacun adresse aux dix comptes : trois emplacements, pas trente
+        assert all(af.autoriser_notification(ticket, c, af.INCIDENT) for c in comptes)
+    assert not any(af.autoriser_notification(4, c, af.INCIDENT) for c in comptes)   # le quatrieme est refuse pour tous
+
+
+def test_la_categorie_d_un_incident_confirme_vient_de_la_regle_de_montee():
+    evenement = tickets.evenement_montee_securite("signale", "incident")
+    assert tickets.categorie_alerte_securite(evenement) == af.INCIDENT
+    assert tickets.categorie_alerte_securite(tickets.evenement_montee_securite("aucun", "signale")) == af.SIGNALE
+
+
+def test_la_purge_ne_balaie_pas_a_chaque_appel(etat_propre, monkeypatch):
+    horloge, _ = etat_propre
+    monkeypatch.setattr(af, "PURGE_SEUIL", 5)
+    for i in range(20):
+        af.autoriser_notification(i, f"u{i}@exemple.test", af.SALARIE)
+    horloge.t += af.COOLDOWN_TICKET_SEC + 1
+    af.autoriser_notification(100, "x@exemple.test", af.SALARIE)   # purge : les entrees expirees disparaissent
+    assert len(af._ECHEANCES) <= 3

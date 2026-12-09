@@ -1863,7 +1863,7 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
 @router.put("/tickets/{id_externe}", response_model=TicketEcritureOut,
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
-                        "resultat inchange. Canal e-mail : au plus 20 creations par heure et par expediteur (reglable, "
+                        "resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, "
                         "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer"}),
