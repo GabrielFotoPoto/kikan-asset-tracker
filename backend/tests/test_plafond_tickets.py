@@ -59,6 +59,15 @@ def jeton(numero=1, systeme="mail_bridge"):
     return SimpleNamespace(token=SimpleNamespace(id=numero), systeme=systeme, actor=f"api:jeton{numero}")
 
 
+def refuser_si_atteint(session, auth, canal):
+    """Ce que fait la route : controle, puis trace d'audit apres l'abandon de la transaction."""
+    try:
+        plafond_tickets.controler(session, auth, canal)
+    except plafond_tickets.PlafondCreationsAtteint as refus:
+        plafond_tickets.tracer(plafond_tickets.identite(auth), refus)
+        raise
+
+
 def creer(session, n, *, systeme="mail_bridge", canal="email", age=timedelta(minutes=1), depart=0):
     for i in range(depart, depart + n):
         t = Ticket(reference=f"ZZ-{systeme}-{canal}-{i}", nature_code="autre", canal=canal, cree_le=utcnow() - age)
@@ -110,10 +119,10 @@ def test_compte_seulement_la_source_le_canal_et_la_derniere_heure(session):
 def test_avant_creation_refus_a_la_valeur_du_plafond_pas_avant(session, monkeypatch):
     monkeypatch.setenv(EMAIL, "3")
     creer(session, 2)
-    plafond_tickets.refuser_si_atteint(session, jeton(), "email")  # 2 sur 3 : la troisieme passe
+    refuser_si_atteint(session, jeton(), "email")  # 2 sur 3 : la troisieme passe
     creer(session, 1, depart=10)
     with pytest.raises(HTTPException) as err:
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")  # 3 sur 3 : la quatrieme est refusee
+        refuser_si_atteint(session, jeton(), "email")  # 3 sur 3 : la quatrieme est refusee
     assert err.value.status_code == 429
 
 
@@ -137,7 +146,7 @@ def test_autre_source_et_autre_canal_ne_sont_pas_touches(session, monkeypatch):
 def test_zero_desactive_le_plafond_sans_requete(session, monkeypatch):
     monkeypatch.setenv(EMAIL, "0")
     creer(session, 200)
-    plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+    refuser_si_atteint(session, jeton(), "email")
     plafond_tickets.controler(session, jeton(), "email", creation_en_cours=True)
 
 
@@ -145,10 +154,10 @@ def test_la_fenetre_glisse_les_creations_anciennes_liberent_une_place(session, m
     monkeypatch.setenv(EMAIL, "2")
     creer(session, 2, age=timedelta(minutes=59))
     with pytest.raises(HTTPException):
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+        refuser_si_atteint(session, jeton(), "email")
     session.exec(update(Ticket).values(cree_le=utcnow() - timedelta(minutes=61)))
     session.commit()
-    plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+    refuser_si_atteint(session, jeton(), "email")
 
 
 def test_controler_ne_trace_pas_seul_refuser_si_atteint_et_tracer_tracent(session, monkeypatch, sans_etat):
@@ -160,7 +169,7 @@ def test_controler_ne_trace_pas_seul_refuser_si_atteint_et_tracer_tracent(sessio
     plafond_tickets.tracer(plafond_tickets.identite(jeton()), refus.value)
     assert len(sans_etat) == 1
     with pytest.raises(HTTPException):
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+        refuser_si_atteint(session, jeton(), "email")
     assert len(sans_etat) == 1, "une seule ligne par heure, source et canal"
 
 
@@ -184,7 +193,7 @@ def test_retry_after_est_le_temps_avant_la_sortie_de_la_plus_ancienne_creation(s
     creer(session, 1, age=timedelta(minutes=50), depart=0)
     creer(session, 1, age=timedelta(minutes=5), depart=1)
     with pytest.raises(HTTPException) as err:
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+        refuser_si_atteint(session, jeton(), "email")
     attente = int(err.value.headers["Retry-After"])
     assert 9 * 60 <= attente <= 10 * 60 + 2  # la plus ancienne (50 min) sort dans 10 minutes
     assert "2" in err.value.detail and "email" in err.value.detail
@@ -204,7 +213,7 @@ def test_retry_after_borne_entre_1_et_3600(session, monkeypatch):
     monkeypatch.setenv(EMAIL, "1")
     creer(session, 1, age=timedelta(seconds=1))
     with pytest.raises(HTTPException) as err:
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+        refuser_si_atteint(session, jeton(), "email")
     assert 3590 <= int(err.value.headers["Retry-After"]) <= 3600
 
 
@@ -215,7 +224,7 @@ def test_une_seule_trace_par_heure_et_par_jeton_les_refus_suivants_sont_comptes(
     creer(session, 1)
     for _ in range(5):
         with pytest.raises(HTTPException):
-            plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+            refuser_si_atteint(session, jeton(), "email")
     assert len(sans_etat) == 1
     (actor, action), noms = sans_etat[0]
     assert (actor, action) == ("api:jeton1", "ticket_creation_plafond_refusee")
@@ -225,7 +234,7 @@ def test_une_seule_trace_par_heure_et_par_jeton_les_refus_suivants_sont_comptes(
     cle = ("mail_bridge", "email")
     plafond_tickets._dernieres_traces[cle] -= plafond_tickets.INTERVALLE_TRACE_SEC + 1
     with pytest.raises(HTTPException):
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+        refuser_si_atteint(session, jeton(), "email")
     assert len(sans_etat) == 2
     assert "4 refus non trace(s)" in sans_etat[1][1]["detail"]
 
@@ -236,7 +245,7 @@ def test_un_autre_jeton_a_sa_propre_trace(session, monkeypatch, sans_etat):
     creer(session, 1, systeme="autre_source")
     for numero, systeme in ((1, "mail_bridge"), (2, "autre_source")):
         with pytest.raises(HTTPException):
-            plafond_tickets.refuser_si_atteint(session, jeton(numero, systeme), "email")
+            refuser_si_atteint(session, jeton(numero, systeme), "email")
     assert [t[1]["target"] for t in sans_etat] == ["1", "2"]
 
 
@@ -248,7 +257,7 @@ def test_la_trace_et_le_refus_ne_contiennent_ni_adresse_ni_contenu(session, monk
     session.add(ExternalLink(systeme="mail_bridge", objet="ticket", kikan_id=t.id, externe_id="mail-0123"))
     session.commit()
     with pytest.raises(HTTPException) as err:
-        plafond_tickets.refuser_si_atteint(session, jeton(), "email")
+        refuser_si_atteint(session, jeton(), "email")
     visible = repr(sans_etat) + str(err.value.detail) + str(err.value.headers)
     for interdit in ("camille", "exemple.test", "Corps du mail", "Objet", "mail-0123"):
         assert interdit not in visible

@@ -114,15 +114,11 @@ def nettoyer():
         s.commit()
 
 
-def fenetre_campagne(admin, heures, seuil=None):
-    """Regroupement des mails identiques (lots 2 et 2 bis) : fenetre en heures et seuil de tickets identiques avant de regrouper
-    (5 par defaut : ce banc veut un regroupement des le deuxieme mail, seuil 1) ; rend les valeurs d'avant."""
+def fenetre_campagne(admin, heures):
+    """Regroupement des mails identiques (lot 2) : desactive par defaut ; rend la valeur d'avant."""
     _, courant, _ = appel("GET", "/parametres/tickets", jeton=admin)
-    corps = {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}
-    if seuil is not None:
-        corps["campagne_seuil"] = seuil
-    appel("PUT", "/parametres/tickets", corps, admin)
-    return courant.get("campagne_fenetre_heures", 0), courant.get("campagne_seuil", 5)
+    appel("PUT", "/parametres/tickets", {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}, admin)
+    return courant.get("campagne_fenetre_heures", 0)
 
 
 def nombre_tickets(systeme, canal="email"):
@@ -136,11 +132,11 @@ def nombre_tickets(systeme, canal="email"):
 def main():
     nettoyer()
     admin = connexion(ADMIN_USER, ADMIN_PASS)
-    fenetre_initiale, seuil_initial = fenetre_campagne(admin, 24, 1)
+    fenetre_initiale = fenetre_campagne(admin, 24)
     try:
         essais(admin)
     finally:
-        fenetre_campagne(admin, fenetre_initiale, seuil_initial)
+        fenetre_campagne(admin, fenetre_initiale)
         nettoyer()
     print(f"\n{ok_count} PASS, {fail_count} FAIL")
     sys.exit(1 if fail_count else 0)
@@ -158,10 +154,13 @@ def essais(admin):
     jeton_lecture = creer_jeton(admin, "ZZPT lecture", "zzpt_l", ["tickets_lecture"], ent["id"])
 
     print(f"== Jusqu'au plafond de {PLAFOND} creations par heure (canal email) ==")
-    # Le premier mail est le parent d'une campagne (meme objet, meme salarie, meme nature) : la suite le retrouvera.
-    codes = [appel("PUT", "/v1/tickets/zzpt-a-0", {"nature_code": "autre", "titre": TITRE_SECRET, "canal": "email",
-                                                    "demandeur_email": "alice.zzpt@exemple.test"}, jeton_a)[0]]
-    codes += [put_ticket(jeton_a, f"zzpt-a-{i}")[0] for i in range(1, PLAFOND)]
+    # Les 5 premiers mails sont identiques (meme objet, meme salarie, meme nature) : le seuil de campagne (5) est atteint,
+    # le suivant sera regroupe (lot 2 bis). Les autres ont chacun un objet distinct.
+    SEUIL_CAMPAGNE = 5
+    codes = [appel("PUT", f"/v1/tickets/zzpt-a-{i}", {"nature_code": "autre", "titre": TITRE_SECRET, "canal": "email",
+                                                       "demandeur_email": "alice.zzpt@exemple.test"}, jeton_a)[0]
+             for i in range(SEUIL_CAMPAGNE)]
+    codes += [put_ticket(jeton_a, f"zzpt-a-{i}")[0] for i in range(SEUIL_CAMPAGNE, PLAFOND)]
     show(f"les {PLAFOND} premieres creations par email passent", all(c in (200, 201) for c in codes), set(codes))
     show(f"{PLAFOND} tickets crees en base pour ce jeton", nombre_tickets("zzpt_a") == PLAFOND, nombre_tickets("zzpt_a"))
 

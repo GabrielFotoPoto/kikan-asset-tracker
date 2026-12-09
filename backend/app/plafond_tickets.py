@@ -153,15 +153,6 @@ def controler(session: Session, auth, canal: str, *, creation_en_cours: bool = F
     raise PlafondCreationsAtteint(canal, limite, _secondes_avant_une_place(session, auth.systeme, canal, deja - limite + 1))
 
 
-def refuser_si_atteint(session: Session, auth, canal: str) -> None:
-    """Controle avant toute creation : 429 et trace d'audit (la requete n'a rien verrouille)."""
-    try:
-        controler(session, auth, canal)
-    except PlafondCreationsAtteint as refus:
-        tracer(identite(auth), refus)
-        raise
-
-
 def tracer(qui: Identite, refus: PlafondCreationsAtteint) -> None:
     """Une ligne d'audit par heure, source et canal ; les refus suivants sont comptes et cites dans la ligne suivante.
     A appeler hors de toute transaction qui tient un verrou."""
