@@ -34,7 +34,7 @@ from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_ch
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
-               remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
+               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
@@ -113,6 +113,10 @@ ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirm
                     "par lot ou non confirmable)")
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
                    "pour la personne (une correction de la meme cible reste possible)")
+PLAFOND_CREATIONS_TICKETS = ("Trop de requetes pour ce jeton (Retry-After : une minute) ; canal e-mail : plafond de creations par expediteur "
+                             "atteint (Retry-After : de 1 a 3600 secondes), ou plafond par source de jeton atteint (60 par heure pour email "
+                             "par defaut, reglable ; Retry-After : secondes avant la prochaine place, une heure au plus). "
+                             "Rejouer un id_externe deja cree n'est ni compte ni refuse.")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 # Contrat de PUT /v1/users/{id_externe} : la liaison d'une fiche existante (integration.upsert_user, integration.match_user).
 LIER_SALARIE = ("Lie une fiche existante sans creer de doublon : si cet id_externe n'est pas encore lie, Kikan cherche une fiche "
@@ -1926,11 +1930,13 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
                         "resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, "
-                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
+                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, "
+                        "KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, "
+                        "KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. "
+                        "Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
-                                429: "Trop de requetes pour ce jeton (Retry-After, une minute) ; canal e-mail : plafond de "
-                                     "creations par expediteur atteint (Retry-After, de 1 a 3600 secondes)"}),
+                                429: PLAFOND_CREATIONS_TICKETS}),
             openapi_extra=_droit("tickets_ecriture"))
 def put_ticket_v1(
     id_externe: str,
@@ -2025,40 +2031,50 @@ def put_ticket_v1(
 
     if data.canal == "email" and user is not None:
         anti_flood.verifier_plafond_tickets_email(session, user.id, auth.actor)
+    identite = plafond_tickets.identite(auth)  # lue avant un rollback, qui expire le jeton de la session
     demandeur_verifie = data.canal == "api"
-    empreinte = campagnes.empreinte_du_mail(
-        session, canal=data.canal, signaler_securite=data.signaler_securite, nature_code=data.nature_code,
-        criticite=data.criticite, titre=tickets_svc.nettoyer_texte(data.titre, 200, champ="titre"),
-        adresse_demandeur=user.email if user else None, entite_id=effective_ent)
-    if empreinte is not None:
-        regroupe = _regrouper_mail_v1(session, auth, data, user, asset, ext_id, empreinte, dry_run)
-        if regroupe is not None:
-            return regroupe
-    hors_aff_crea = False
-    if user is not None and asset is not None and data.materiel_hors_affectation:
-        from ..detentions import detenteur_actuel_actif
-        det = detenteur_actuel_actif(session, asset.id)
-        hors_aff_crea = bool(det is not None and det != user.id)
-    with session.begin_nested():
-        ticket = tickets_svc.creer_ticket(
-            session, None,
-            nature_code=data.nature_code,
-            titre=data.titre,
-            description=data.description,
-            criticite=data.criticite,
-            user_id=user.id if user else None,
-            asset_id=asset.id if asset else None,
-            canal=data.canal,
-            demandeur_verifie=demandeur_verifie,
-            signaler_securite=data.signaler_securite,
-            materiel_hors_affectation=data.materiel_hors_affectation,
-            entite_id_override=ent_override,
-            empreinte_campagne=empreinte,
-            actor_name=auth.actor,
-            commit=False,
-        )
-        session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
-        session.flush()
+    try:
+        empreinte = campagnes.empreinte_du_mail(
+            session, canal=data.canal, signaler_securite=data.signaler_securite, nature_code=data.nature_code,
+            criticite=data.criticite, titre=tickets_svc.nettoyer_texte(data.titre, 200, champ="titre"),
+            adresse_demandeur=user.email if user else None, entite_id=effective_ent)
+        if empreinte is not None:
+            regroupe = _regrouper_mail_v1(session, auth, data, user, asset, ext_id, empreinte, dry_run)
+            if regroupe is not None:
+                return regroupe  # un mail regroupe ne cree aucun ticket : il n'est ni compte ni refuse par le plafond
+        hors_aff_crea = False
+        if user is not None and asset is not None and data.materiel_hors_affectation:
+            from ..detentions import detenteur_actuel_actif
+            det = detenteur_actuel_actif(session, asset.id)
+            hors_aff_crea = bool(det is not None and det != user.id)
+        # Apres les controles de perimetre (un 404 ou un 422 reste un 404 ou un 422), apres le regroupement et avant toute ecriture.
+        plafond_tickets.controler(session, auth, data.canal)
+        with session.begin_nested():
+            ticket = tickets_svc.creer_ticket(
+                session, None,
+                nature_code=data.nature_code,
+                titre=data.titre,
+                description=data.description,
+                criticite=data.criticite,
+                user_id=user.id if user else None,
+                asset_id=asset.id if asset else None,
+                canal=data.canal,
+                demandeur_verifie=demandeur_verifie,
+                signaler_securite=data.signaler_securite,
+                materiel_hors_affectation=data.materiel_hors_affectation,
+                entite_id_override=ent_override,
+                empreinte_campagne=empreinte,
+                actor_name=auth.actor,
+                commit=False,
+            )
+            session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
+            session.flush()
+            # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
+            plafond_tickets.controler(session, auth, data.canal, creation_en_cours=True)
+    except plafond_tickets.PlafondCreationsAtteint as refus:
+        session.rollback()   # libere les verrous (compteur de tickets, campagne) avant d'ecrire la trace d'audit
+        plafond_tickets.tracer(identite, refus)
+        raise
     if dry_run:
         session.rollback()
         return {
