@@ -18,7 +18,8 @@
 """Lot 3 phishing de masse : plafond de creations de tickets par expediteur (canal e-mail), 429 Retry-After, audit horaire.
 
 Plafond par defaut : 20 tickets par heure et par expediteur (KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE). Les quotas de notification
-(accuses, alertes) sont en memoire : ils sont testes sans base dans backend/tests/test_anti_flood.py."""
+(accuses, alertes), persistes en base depuis le lot 3 bis, sont testes avec une base sqlite partagee (y compris survie a un
+redemarrage simule et exactitude sous concurrence) dans backend/tests/test_anti_flood.py."""
 import json
 import os
 import sys

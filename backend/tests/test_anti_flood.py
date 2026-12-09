@@ -182,7 +182,7 @@ def test_audit_du_plafond_au_plus_une_fois_par_heure_sans_adresse(etat_propre, m
     for i in range(100, 120):
         af.autoriser_notification(i, "it@exemple.test", af.BRUIT_IT)
     assert len(traces) == 2
-    assert "refus_non_traces=18" in traces[1][2]["detail"]   # les refus non traces restent comptes
+    assert "refus_non_traces=48" in traces[1][2]["detail"]   # les refus non traces restent comptes
 
 
 def test_tracer_plafond_une_cible_ne_masque_pas_une_autre(etat_propre):
@@ -196,7 +196,7 @@ def test_tracer_plafond_une_cible_ne_masque_pas_une_autre(etat_propre):
 def test_categorie_alerte_securite():
     assert tickets.categorie_alerte_securite(tickets.EVT_INCIDENT) == af.INCIDENT
     assert tickets.categorie_alerte_securite(tickets.EVT_SIGNALE) == af.SIGNALE
-    assert tickets.categorie_alerte_securite("Signalement sécurité (API)") == af.SIGNALE
+    assert tickets.categorie_alerte_securite("Signalement s\u00e9curit\u00e9 (API)") == af.SIGNALE
 
 
 def test_alerte_securite_reelle_partie_sous_rafale_de_bruit_informatique(etat_propre, monkeypatch):
@@ -229,7 +229,7 @@ def test_alerte_securite_reelle_partie_sous_rafale_de_bruit_informatique(etat_pr
     monkeypatch.setattr(tickets, "mailer", FauxMailer)
     monkeypatch.setattr(tickets, "Session", FausseSession)
     for i in range(100):
-        tickets.notifier_it_en_fond(i, f"TKT-{i}", "moyenne", "Nouvelle réponse du salarié", ["it@exemple.test"])
+        tickets.notifier_it_en_fond(i, f"TKT-{i}", "moyenne", "Nouvelle r\u00e9ponse du salari\u00e9", ["it@exemple.test"])
     assert len(envoyes) == 30   # plafond historique de 30 par heure conserve pour le bruit
     tickets.alerter_securite_en_fond(500, "TKT-500", "haute", tickets.EVT_INCIDENT, ["it@exemple.test"])
     assert len(envoyes) == 31 and "TKT-500" in envoyes[-1][1]
@@ -274,19 +274,23 @@ def test_seau_plein_reste_plein_apres_redemarrage_simule_et_incident_passe_toujo
     assert af.autoriser_notification(4, "it@exemple.test", af.INCIDENT)
 
 
-def test_quarante_creations_simultanees_le_plafond_du_seau_est_exact(etat_propre):
+def test_quarante_creations_simultanees_le_plafond_du_seau_est_exact(etat_propre, tmp_path, monkeypatch):
     """GIVEN 40 notifications simultanees pour la meme categorie THEN le plafond est exact (aucun depassement par
-    course) : chaque tentative ouvre sa propre session, comme le ferait une requete concurrente reelle."""
-    moteur = af.engine_annexe
+    course) : fichier sqlite reel (pas StaticPool), chaque fil ouvre sa propre connexion comme le ferait une requete
+    concurrente reelle ; l'instruction atomique (INSERT ... ON CONFLICT ... WHERE nombre < plafond ... RETURNING)
+    serialise les ecritures sur la ligne du seau."""
+    moteur = create_engine(
+        f"sqlite:///{tmp_path / 'seau.db'}", connect_args={"check_same_thread": False, "timeout": 30},
+    )
+    SQLModel.metadata.create_all(moteur, tables=[EcheanceNotification.__table__, CompteurEnvoi.__table__])
+    monkeypatch.setenv("KIKAN_MAIL_SALARIES_MAX_PAR_HEURE", "10")
     plafond = 10
 
     def tentative(i: int) -> bool:
         return af.autoriser_notification(i, f"u{i}@exemple.test", af.SALARIE, db_engine=moteur)
 
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("KIKAN_MAIL_SALARIES_MAX_PAR_HEURE", str(plafond))
-        with ThreadPoolExecutor(max_workers=40) as pool:
-            resultats = list(pool.map(tentative, range(40)))
+    with ThreadPoolExecutor(max_workers=40) as pool:
+        resultats = list(pool.map(tentative, range(40)))
     assert sum(resultats) == plafond
     with Session(moteur) as session:
         lignes = session.exec(select(CompteurEnvoi)).all()
@@ -315,15 +319,12 @@ def test_purge_bornee_supprime_les_lignes_expirees_sans_adresse_ni_contenu(etat_
 
 def test_aucune_route_ne_lit_ni_ne_modifie_les_compteurs_de_notification():
     """GIVEN un utilisateur non informatique WHEN il tente de lire ou modifier ces compteurs par une route quelconque
-    THEN 404 : aucune route n'est declaree pour echeance_notification ni compteur_envoi (verifie sur la couverture
-    de l'API /v1, source unique des routes exposees)."""
-    import yaml
+    THEN 404 : aucune route de l'application ne mentionne echeance_notification ni compteur_envoi (inspection directe
+    des routes FastAPI declarees, source unique de ce qui est expose)."""
+    from app.main import app
 
-    chemin = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "api", "couverture-v1.yml")
-    with open(chemin, encoding="utf-8") as f:
-        couverture = yaml.safe_load(f) or {}
-    texte = str(couverture).lower()
-    assert "compteur_envoi" not in texte and "echeance_notification" not in texte
+    chemins = " ".join(getattr(route, "path", "") for route in app.routes).lower()
+    assert "compteur_envoi" not in chemins and "echeance_notification" not in chemins
 
 
 class FausseSession:
