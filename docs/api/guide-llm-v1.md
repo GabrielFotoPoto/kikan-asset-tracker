@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.39.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.40.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -90,7 +90,7 @@ Entrees (* = requis, =valeur par defaut) :
 - Selection : externe_id*:str, entite_id:int?, homonyme:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
-- TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
+- TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, suspicion_securite:aucune|phishing|vol="aucune", demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
 - TicketSecuriteDossierIn : sous_categorie:str?, violation_donnees_potentielle:bool?, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:str?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?
 - TicketSecuriteNiveauIn : niveau_securite*:aucun|signale|incident|sans_suite, sous_categorie:str?
 - TicketStatutIn : statut*:str
@@ -447,7 +447,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/tickets/natures | tickets_lecture | - | 200 [NatureOut] | 401 403 422 429 503 : Natures de ticket actives
 - POST /v1/tickets/natures | parametrage_ecriture | ?dry_run:bool=false NatureCreationIn | 200 NatureEcriteOut | 401 403 409 422 429 503 : Creer une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
 - PUT /v1/tickets/natures/{nature_id} | parametrage_ecriture | ?dry_run:bool=false NatureModificationIn | 200 NatureEcriteOut | 401 403 404 422 429 503 : Modifier une nature de ticket. Reserve a l'informatique (portee globale), avec un jeton assistant seulement (?dry_run=true puis validation humaine) ; un jeton outil recoit 403.
-- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 503 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte.
+- PUT /v1/tickets/{id_externe} | tickets_ecriture | ?dry_run:bool=false TicketPut | 200 TicketEcritureOut | 401 403 404 409 422 429 503 : Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe). Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) et par source de jeton (60 par defaut, KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE ; canal api : aucun plafond par defaut, KIKAN_TICKETS_PLAFOND_API_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. Un mail regroupe dans une campagne ouverte ne cree aucun ticket : il n'est pas compte. suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » sans niveau de securite, ni alerte, ni masquage.
 - GET /v1/tickets/{reference} | tickets_lecture | - | 200 TicketDetailOut | 401 403 404 422 429 503 : Lire un ticket et ses commentaires
 - POST /v1/tickets/{reference}/commentaires | tickets_ecriture | TicketCommentIn | 201 CommentaireCreeOut | 401 403 404 409 422 429 503 : Ajouter un commentaire (interne : droit tickets_interne en plus)
 - GET /v1/tickets/{reference}/pieces-jointes | tickets_lecture | - | 200 [PieceJointeOut] | 401 403 404 422 429 503 : Lister les pieces jointes d'un ticket (liste vide pour un ticket de securite)

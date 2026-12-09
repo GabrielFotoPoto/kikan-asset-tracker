@@ -729,7 +729,9 @@ class Ticket(SQLModel, table=True):
     __tablename__ = "tickets"
     __table_args__ = (UniqueConstraint("reference"),
                       Index("ix_tickets_empreinte_campagne", "empreinte_campagne",
-                            postgresql_where=text("empreinte_campagne IS NOT NULL")))
+                            postgresql_where=text("empreinte_campagne IS NOT NULL")),
+                      Index("ix_tickets_suspicion_securite", "suspicion_securite",
+                            postgresql_where=text("suspicion_securite <> 'aucune'")))
     id: Optional[int] = Field(default=None, primary_key=True)
     reference: str = Field(index=True, unique=True, max_length=20)
     entite_id: Optional[int] = Field(
@@ -762,6 +764,9 @@ class Ticket(SQLModel, table=True):
     canal: str = Field(default="it", index=True, max_length=16)
     demandeur_verifie: bool = True
     niveau_securite: str = Field(default="aucun", index=True, max_length=16)
+    # Suspicion posee a la creation par l'analyse d'un mail (aucune, phishing, vol) : distincte du niveau de securite, elle ne declenche
+    # ni alerte ni masquage. Comptee dans « Securite a qualifier » tant que l'informatique ne l'a ni effacee ni qualifiee.
+    suspicion_securite: str = Field(default="aucune", sa_column=Column(String(16), nullable=False, server_default="aucune"))
     cree_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     premiere_reponse_le: Optional[NaiveDatetime] = None
     en_attente_depuis: Optional[NaiveDatetime] = None

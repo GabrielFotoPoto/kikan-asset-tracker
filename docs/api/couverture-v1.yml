@@ -262,6 +262,9 @@ routes:
   "POST /tickets/{ticket_id}/securite/niveau":
     v1: "POST /v1/tickets/{reference}/securite/niveau"
     note: "Droit dedie tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (0c, 1c-tickets-securite)."
+  "DELETE /tickets/{ticket_id}/securite/suspicion":
+    v1: "POST /v1/tickets/{reference}/securite/niveau"
+    note: "Equivalent PARTIEL : qualifier le ticket (signale, puis sans_suite si fausse alerte) remplace la suspicion, jeton assistant sous confirmation prouvee. L'effacement seul de la suspicion n'a pas de route /v1 (limite connue : un jeton outil ne l'efface jamais) ; a couvrir avec un genre de confirmation dedie si le besoin se confirme."
   "GET /parametres/tickets":
     v1: "GET /v1/parametres/tickets"
     note: "Droit parametrage_lecture, portee globale (1a)."
