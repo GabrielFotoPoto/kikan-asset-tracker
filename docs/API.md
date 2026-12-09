@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.36.1** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.37.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).

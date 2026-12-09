@@ -145,6 +145,9 @@ def main():
     show("le refus ne laisse aucun ticket (toujours 60, jamais 61)", nombre_tickets("zzpt_a") == PLAFOND, nombre_tickets("zzpt_a"))
     statut, corps, _ = put_ticket(jeton_a, "zzpt-a-simulation", dry_run=True)
     show("une simulation (dry_run) est refusee de la meme facon : 429", statut == 429, (statut, corps))
+    statut, corps, _ = appel("PUT", "/v1/tickets/zzpt-a-hors", {"nature_code": "autre", "titre": "ZZPT hors perimetre", "canal": "email",
+                                                                "entite_code": "ZZPT-INEXISTANTE"}, jeton_a)
+    show("a plafond atteint, une entite introuvable reste un 404 (les controles de perimetre passent avant le plafond)", statut == 404, (statut, corps))
 
     print("== Rejeu d'un id_externe deja cree : ni compte, ni refuse ==")
     statut, corps, _ = put_ticket(jeton_a, "zzpt-a-0", titre=TITRE_SECRET)

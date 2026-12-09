@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.36.1"
+API_V1_VERSION = "1.37.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -114,7 +114,7 @@ ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirm
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
                    "pour la personne (une correction de la meme cible reste possible)")
 PLAFOND_CREATIONS_TICKETS = ("Trop de requetes pour ce jeton (Retry-After : une minute), ou plafond de creations de tickets par heure "
-                             "atteint pour la source du jeton et le canal (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la "
+                             f"atteint pour la source du jeton et le canal ({plafond_tickets.CANAUX['email'][1]} par heure pour email par defaut, reglable ; Retry-After : secondes avant la "
                              "prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 # Contrat de PUT /v1/users/{id_externe} : la liaison d'une fiche existante (integration.upsert_user, integration.match_user).
@@ -1941,7 +1941,6 @@ def put_ticket_v1(
             "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
         }
 
-    plafond_tickets.refuser_si_atteint(session, auth, data.canal)
     user = _resolve_v1_demandeur(session, auth, data)
     asset = _resolve_v1_asset(session, auth, data)
     ent_override: int | None = None
@@ -1959,6 +1958,9 @@ def put_ticket_v1(
     if not auth.scope.allows(effective_ent):
         raise HTTPException(404, "Entité hors périmètre du jeton")
 
+    # Apres les controles de perimetre (un 404 ou un 422 reste un 404 ou un 422) et avant toute ecriture.
+    plafond_tickets.refuser_si_atteint(session, auth, data.canal)
+    identite = plafond_tickets.identite(auth)  # lue avant un rollback, qui expire le jeton de la session
     demandeur_verifie = data.canal == "api"
     hors_aff_crea = False
     if user is not None and asset is not None and data.materiel_hors_affectation:
@@ -1989,7 +1991,7 @@ def put_ticket_v1(
             plafond_tickets.controler(session, auth, data.canal, creation_en_cours=True)
     except plafond_tickets.PlafondCreationsAtteint as refus:
         session.rollback()   # libere le verrou du compteur avant d'ecrire la trace d'audit
-        plafond_tickets.tracer(auth, refus)
+        plafond_tickets.tracer(identite, refus)
         raise
     if dry_run:
         session.rollback()

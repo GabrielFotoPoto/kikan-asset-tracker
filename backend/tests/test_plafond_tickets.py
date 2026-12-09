@@ -157,7 +157,7 @@ def test_controler_ne_trace_pas_seul_refuser_si_atteint_et_tracer_tracent(sessio
     with pytest.raises(plafond_tickets.PlafondCreationsAtteint) as refus:
         plafond_tickets.controler(session, jeton(), "email")
     assert sans_etat == [], "le controle fait sous le verrou du compteur ne touche pas au journal d'audit"
-    plafond_tickets.tracer(jeton(), refus.value)
+    plafond_tickets.tracer(plafond_tickets.identite(jeton()), refus.value)
     assert len(sans_etat) == 1
     with pytest.raises(HTTPException):
         plafond_tickets.refuser_si_atteint(session, jeton(), "email")

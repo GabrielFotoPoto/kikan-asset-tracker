@@ -32,7 +32,7 @@ pas d'un jeton vole utilise sur l'autre canal, a plafonner a part (KIKAN_TICKETS
 
 Ce qui est trace : au plus une ligne d'audit par heure, source et canal (et par processus : l'etat est en memoire) avec l'identifiant
 du jeton, le canal, le plafond et le nombre de refus non traces depuis la derniere ligne ; jamais d'adresse, de sujet, de texte
-ni de nom. La trace s'ecrit apres l'abandon de la transaction, jamais sous le verrou du compteur annuel de tickets. Aucun verrou
+ni de nom. Le nombre de refus supprimes ne se lit que dans la ligne suivante (une heure plus tard, au refus suivant). La trace s'ecrit apres l'abandon de la transaction, jamais sous le verrou du compteur annuel de tickets. Aucun verrou
 propre : le compte exact est relu apres la numerotation du ticket, que la base serialise deja (verrou de ligne de ce compteur).
 """
 import logging
@@ -41,6 +41,7 @@ import os
 import threading
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import timedelta
 from functools import lru_cache
 
@@ -65,6 +66,18 @@ CANAUX = {
 _verrou = threading.Lock()  # protege seulement les deux tables ci-dessous (aucun appel sous ce verrou)
 _dernieres_traces: dict[tuple[str, str], float] = {}
 _refus_non_traces: dict[tuple[str, str], int] = defaultdict(int)
+
+
+@dataclass(frozen=True)
+class Identite:
+    """Ce que la trace cite du jeton, lu avant un rollback (qui expire les objets de la session)."""
+    systeme: str
+    actor: str
+    token_id: int
+
+
+def identite(auth) -> Identite:
+    return Identite(systeme=auth.systeme, actor=auth.actor, token_id=auth.token.id)
 
 
 class PlafondCreationsAtteint(HTTPException):
@@ -145,14 +158,14 @@ def refuser_si_atteint(session: Session, auth, canal: str) -> None:
     try:
         controler(session, auth, canal)
     except PlafondCreationsAtteint as refus:
-        tracer(auth, refus)
+        tracer(identite(auth), refus)
         raise
 
 
-def tracer(auth, refus: PlafondCreationsAtteint) -> None:
+def tracer(qui: Identite, refus: PlafondCreationsAtteint) -> None:
     """Une ligne d'audit par heure, source et canal ; les refus suivants sont comptes et cites dans la ligne suivante.
     A appeler hors de toute transaction qui tient un verrou."""
-    cle = (auth.systeme, refus.canal)
+    cle = (qui.systeme, refus.canal)
     maintenant = time.monotonic()
     with _verrou:
         derniere = _dernieres_traces.get(cle)
@@ -164,4 +177,4 @@ def tracer(auth, refus: PlafondCreationsAtteint) -> None:
     detail = f"canal={refus.canal} plafond={refus.limite} par heure"
     if non_traces:
         detail += f", {non_traces} refus non trace(s) depuis la trace precedente (une trace par heure)"
-    audit(auth.actor, "ticket_creation_plafond_refusee", target=str(auth.token.id), status=429, detail=detail)
+    audit(qui.actor, "ticket_creation_plafond_refusee", target=str(qui.token_id), status=429, detail=detail)
