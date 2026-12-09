@@ -30,7 +30,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, arrivees, attachments as att_svc,
+from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.38.0"
+API_V1_VERSION = "1.39.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -113,9 +113,10 @@ ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirm
                     "par lot ou non confirmable)")
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
                    "pour la personne (une correction de la meme cible reste possible)")
-PLAFOND_CREATIONS_TICKETS = ("Trop de requetes pour ce jeton (Retry-After : une minute), ou plafond de creations de tickets par heure "
-                             f"atteint pour la source du jeton et le canal ({plafond_tickets.CANAUX['email'][1]} par heure pour email par defaut, reglable ; Retry-After : secondes avant la "
-                             "prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.")
+PLAFOND_CREATIONS_TICKETS = ("Trop de requetes pour ce jeton (Retry-After : une minute) ; canal e-mail : plafond de creations par expediteur "
+                             "atteint (Retry-After : de 1 a 3600 secondes), ou plafond par source de jeton atteint (60 par heure pour email "
+                             "par defaut, reglable ; Retry-After : secondes avant la prochaine place, une heure au plus). "
+                             "Rejouer un id_externe deja cree n'est ni compte ni refuse.")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 # Contrat de PUT /v1/users/{id_externe} : la liaison d'une fiche existante (integration.upsert_user, integration.match_user).
 LIER_SALARIE = ("Lie une fiche existante sans creer de doublon : si cet id_externe n'est pas encore lie, Kikan cherche une fiche "
@@ -1928,7 +1929,8 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
 @router.put("/tickets/{id_externe}", response_model=TicketEcritureOut,
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
-                        "resultat inchange.",
+                        "resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, "
+                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
                                 429: PLAFOND_CREATIONS_TICKETS}),
@@ -2024,6 +2026,8 @@ def put_ticket_v1(
     if not auth.scope.allows(effective_ent):
         raise HTTPException(404, "Entité hors périmètre du jeton")
 
+    if data.canal == "email" and user is not None:
+        anti_flood.verifier_plafond_tickets_email(session, user.id, auth.actor)
     identite = plafond_tickets.identite(auth)  # lue avant un rollback, qui expire le jeton de la session
     demandeur_verifie = data.canal == "api"
     try:
@@ -2083,6 +2087,7 @@ def put_ticket_v1(
         background.add_task(
             tickets_svc.envoyer_notification_ticket,
             ticket.id, ticket.reference, ticket.criticite, "Ticket créé", user.email,
+            categorie=anti_flood.ACCUSE,
         )
     if ticket.niveau_securite == "signale":
         dests = tickets_svc.destinataires_alerte_securite(session)

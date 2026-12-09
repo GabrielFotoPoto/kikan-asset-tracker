@@ -26,15 +26,13 @@ from __future__ import annotations
 import logging
 import os
 import re
-import threading
-import time
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
-from . import appsettings, mailer
+from . import anti_flood, appsettings, mailer
 from .audit import audit
 from .auth import audit_actor
 from .charte import assainir_texte
@@ -103,21 +101,15 @@ TRANSITIONS_DEMANDEUR: dict[str, set[str]] = {
 
 _CODE_NATURE_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
-# Anti-rafale e-mail en memoire (thread-safe) :
-# - 1 e-mail max par (ticket_id, destinataire) toutes les 10 minutes
-# - plafond horaire global vers la liste IT (30/h)
-_MAIL_LOCK = threading.Lock()
-_LAST_SENT: dict[tuple[int, str], float] = {}
-_IT_HOURLY: list[float] = []
-MAIL_COOLDOWN_SEC = 600
-MAIL_IT_HOURLY_MAX = 30
+# Anti-rafale e-mail : voir anti_flood.py (un e-mail par ticket et destinataire toutes les 10 min, un accuse par salarie et par
+# fenetre, un seau horaire par categorie de notification, en memoire).
+EVT_INCIDENT = "Incident de sécurité confirmé"
+EVT_SIGNALE = "Événement de sécurité signalé"
 
 
 def reset_mail_limits() -> None:
     """Reinitialise les compteurs anti-rafale (utile pour les tests)."""
-    with _MAIL_LOCK:
-        _LAST_SENT.clear()
-        _IT_HOURLY.clear()
+    anti_flood.reinitialiser()
 
 
 def nettoyer_texte(val: str | None, max_len: int, *, requis: bool = False, champ: str = "champ") -> str | None:
@@ -833,9 +825,9 @@ def evenement_montee_securite(niveau_avant: str | None, niveau_apres: str) -> st
     """Libelle de l'alerte securite a la montee du niveau (aucun -> signale ou incident, signale ou sans_suite -> incident) ;
     None pour une retrogradation ou un niveau inchange : l'ecran et l'API /v1 alertent sur les memes transitions."""
     if niveau_apres == "incident" and niveau_avant != "incident":
-        return "Incident de sécurité confirmé"
+        return EVT_INCIDENT
     if niveau_apres == "signale" and niveau_avant == "aucun":
-        return "Événement de sécurité signalé"
+        return EVT_SIGNALE
     return None
 
 
@@ -857,13 +849,33 @@ def destinataires_reponse_salarie(session: Session, ticket: Ticket) -> list[str]
     return comptes_it_actifs(session)
 
 
-def notifier_it_en_fond(ticket_id: int, reference: str, criticite: str, evenement: str, destinataires: list[str]) -> None:
+def notifier_it_en_fond(
+    ticket_id: int, reference: str, criticite: str, evenement: str, destinataires: list[str],
+    *, categorie: str = anti_flood.BRUIT_IT, regroupement: str | None = None,
+) -> None:
     for dest in destinataires:
-        envoyer_notification_ticket(ticket_id, reference, criticite, evenement, dest, est_it=True)
+        envoyer_notification_ticket(
+            ticket_id, reference, criticite, evenement, dest, est_it=True, categorie=categorie, regroupement=regroupement,
+        )
 
 
-def alerter_securite_en_fond(ticket_id: int, reference: str, criticite: str, evenement: str, destinataires: list[str]) -> None:
-    notifier_it_en_fond(ticket_id, reference, criticite, evenement, destinataires)
+def categorie_alerte_securite(evenement: str) -> str:
+    """Quota d'une alerte securite : incident confirme d'un cote, signalements (tout le reste) de l'autre."""
+    return anti_flood.INCIDENT if evenement == EVT_INCIDENT else anti_flood.SIGNALE
+
+
+def alerter_securite_en_fond(
+    ticket_id: int, reference: str, criticite: str, evenement: str, destinataires: list[str],
+    *, regroupement: str | None = None,
+) -> None:
+    """Alerte securite vers l'informatique, sur un quota reserve (jamais le seau du bruit courant).
+
+    `regroupement` : identifiant opaque de la campagne qualifiee a laquelle appartient le ticket (lot de regroupement de
+    campagne) ; absent, une alerte part par ticket, dans la limite du quota de sa categorie."""
+    notifier_it_en_fond(
+        ticket_id, reference, criticite, evenement, destinataires,
+        categorie=categorie_alerte_securite(evenement), regroupement=regroupement,
+    )
 
 
 def calculer_mtta_sec(ticket: Ticket) -> int | None:
@@ -923,26 +935,6 @@ def _base_url() -> str:
     return (mailer.public_url() or "").strip().rstrip("/")
 
 
-def _autoriser_envoi(ticket_id: int, destinataire: str, *, est_it: bool = False) -> bool:
-    now_mono = time.monotonic()
-    key = (ticket_id, destinataire.strip().lower())
-    with _MAIL_LOCK:
-        # Purge des entrees expirees pour borner l'empreinte memoire
-        expired = [k for k, ts in _LAST_SENT.items() if (now_mono - ts) >= MAIL_COOLDOWN_SEC]
-        for k in expired:
-            del _LAST_SENT[k]
-        if key in _LAST_SENT:
-            return False
-        if est_it:
-            cutoff = now_mono - 3600
-            _IT_HOURLY[:] = [t for t in _IT_HOURLY if t > cutoff]
-            if len(_IT_HOURLY) >= MAIL_IT_HOURLY_MAX:
-                return False
-            _IT_HOURLY.append(now_mono)
-        _LAST_SENT[key] = now_mono
-        return True
-
-
 def envoyer_notification_ticket(
     ticket_id: int,
     reference: str,
@@ -952,8 +944,13 @@ def envoyer_notification_ticket(
     *,
     est_it: bool = False,
     cloture_jours: int | None = None,
+    categorie: str | None = None,
+    regroupement: str | None = None,
 ) -> bool:
-    """Envoie un e-mail sobre (reference, evenement, criticite, lien) sans aucun texte libre."""
+    """Envoie un e-mail sobre (reference, evenement, criticite, lien) sans aucun texte libre.
+
+    `categorie` (anti_flood) choisit le quota : par defaut bruit informatique (est_it) ou e-mail salarie. `regroupement` est
+    l'identifiant opaque d'une campagne qualifiee : une seule alerte par campagne, destinataire et categorie."""
     dest = (destinataire or "").strip()
     if not dest or "@" not in dest:
         return False
@@ -964,7 +961,8 @@ def envoyer_notification_ticket(
             cfg = mailer.load_config(session)
         if not cfg.actif or not cfg.pret:
             return False
-        if not _autoriser_envoi(ticket_id, dest, est_it=est_it):
+        categorie = categorie or (anti_flood.BRUIT_IT if est_it else anti_flood.SALARIE)
+        if not anti_flood.autoriser_notification(ticket_id, dest, categorie, regroupement=regroupement):
             return False
 
         base = _base_url()
