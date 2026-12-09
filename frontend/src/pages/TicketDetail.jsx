@@ -30,10 +30,10 @@ import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import { useCompteurs } from "../compteurs.jsx";
-import { CRITICITE_TICKET_LABELS, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
+import { CRITICITE_TICKET_LABELS, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
 import {
-  actionsSecurite, estFinal, formatDuree, messageNiveauSecurite, messageTransition, securiteActive, texteDelai72h,
-  transitionsTicket, versSaisieLocale,
+  actionsSecurite, estCampagne, estFinal, formatDuree, messageNiveauSecurite, messageTransition, securiteActive, texteDelai72h,
+  libelleMails, transitionsTicket, versSaisieLocale,
 } from "../support.js";
 
 const SOUS_CATEGORIES = [
@@ -216,6 +216,21 @@ export default function TicketDetail() {
           <span><strong>Expéditeur non vérifié :</strong> ce ticket provient d'un canal externe ({libelleCanalTicket(ticket.canal)}).</span>
           {!clos && <Bouton petit onClick={() => qualifier({ demandeur_verifie: true })}>Confirmer le demandeur</Bouton>}
         </p>
+      )}
+
+      {estCampagne(ticket) && (
+        <section className="k-encadre k-encadre-ticket" aria-labelledby="titre-campagne">
+          <div className="k-pile k-serre">
+            <h2 id="titre-campagne" className="k-titre-encadre">Campagne : {libelleMails(ticket.nb_mails)} regroupés dans ce ticket</h2>
+            <dl className="k-liste-def">
+              <dt>Premier mail</dt><dd>{formaterDateHeure(ticket.cree_le)}</dd>
+              <dt>Regroupement</dt><dd>Fenêtre et seuil réglés dans Paramétrage, onglet Tickets. Les mails suivants n'ont pas de ticket propre : chacun laisse une note interne.</dd>
+              <dt>Après la résolution</dt><dd>Un nouveau mail identique ouvre un nouveau ticket.</dd>
+              <dt>Sécurité</dt><dd>Une campagne compte pour 1 dans « Sécurité à qualifier », quel que soit le nombre de mails.</dd>
+            </dl>
+            <p className="k-aide">Le regroupement ne change ni la nature, ni la criticité, ni le niveau de sécurité de ce ticket.</p>
+          </div>
+        </section>
       )}
 
       <div className="k-fiche-ticket">

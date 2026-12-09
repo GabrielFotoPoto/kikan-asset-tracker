@@ -33,7 +33,7 @@ from datetime import timedelta
 from sqlmodel import Session as _S, select as _sel
 
 from app.db import engine
-from app.models import AuditLog, Ticket, TicketMailRegroupe, utcnow
+from app.models import AuditLog, Setting, Ticket, TicketMailRegroupe, utcnow
 from app.tickets import anonymiser_ticket
 
 BASE = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
@@ -111,7 +111,27 @@ def compteurs():
 
 
 tok_it = login(ADMIN_USER, ADMIN_PASS)["access_token"]
-FENETRE_INITIALE = j("GET", "/parametres/tickets", token=tok_it)[1].get("campagne_fenetre_heures", 0)
+CLES_REGLAGES = ("tickets_campagne_fenetre_h", "tickets_campagne_seuil")
+
+
+def lire_reglages_bruts():
+    with _S(engine) as ses:
+        return {c: (ses.get(Setting, c).value if ses.get(Setting, c) else None) for c in CLES_REGLAGES}
+
+
+def poser_reglages_bruts(valeurs):
+    with _S(engine) as ses:
+        for c, v in valeurs.items():
+            ligne = ses.get(Setting, c)
+            if v is None and ligne is not None:
+                ses.delete(ligne)
+            elif v is not None:
+                ses.merge(Setting(key=c, value=v))
+        ses.commit()
+
+
+REGLAGES_INITIAUX = lire_reglages_bruts()
+poser_reglages_bruts({c: None for c in CLES_REGLAGES})  # reglages jamais ecrits : les valeurs par defaut s'appliquent
 DOMAINE = "exemple.test"
 
 print("== 1. Mise en place ==")
@@ -133,20 +153,44 @@ tok_rw_b = make_token("ZZ CA RW B", ["tickets_lecture", "tickets_ecriture"], [en
 tok_param = make_token("ZZ CA PARAM", ["parametrage_lecture"], [], globale=True)
 
 
+def ecrire_seuil(n):
+    _, cur = j("GET", "/parametres/tickets", token=tok_it)
+    return j("PUT", "/parametres/tickets", {"cloture_auto_jours": cur["cloture_auto_jours"], "campagne_seuil": n}, tok_it)
+
+
 def ecrire_fenetre(heures):
     _, cur = j("GET", "/parametres/tickets", token=tok_it)
     return j("PUT", "/parametres/tickets", {"cloture_auto_jours": cur["cloture_auto_jours"],
                                             "campagne_fenetre_heures": heures}, tok_it)
 
 
-print("== 2. Desactive par defaut ==")
+print("== 2. Defaut : actif 48 h, seuil de 5 tickets ==")
 s, par = j("GET", "/parametres/tickets", token=tok_it)
-show("fenetre de campagne : 0 (desactive) par defaut", s == 200 and par.get("campagne_fenetre_heures") == 0, par)
-s, r1 = mail("ZZCA-OFF-1", "ZZ Facture impayee urgente OFF", mel["alice"], tok_rw_a)
-s2, r2 = mail("ZZCA-OFF-2", "ZZ Facture impayee urgente OFF", mel["bob"], tok_rw_a)
-show("desactive : deux mails identiques = deux tickets",
-     s == 200 and s2 == 200 and r1["resultat"] == "cree" and r2["resultat"] == "cree" and r1["reference"] != r2["reference"],
-     (r1, r2))
+show("reglages jamais ecrits : fenetre 48 h et seuil 5", s == 200 and par.get("campagne_fenetre_heures") == 48
+     and par.get("campagne_seuil") == 5, par)
+SUJET_SEUIL = "ZZ Votre colis est bloque : payez les frais de douane"
+res_seuil = [mail(f"ZZCA-SEUIL-{i}", SUJET_SEUIL, mel[["alice", "bob", "carol"][i % 3]], tok_rw_a) for i in range(1, 9)]
+etats_seuil = [etat(r[1]) for r in res_seuil]
+show("seuil 5 : les 5 premiers mails gardent chacun leur ticket, les 3 suivants sont regroupes",
+     etats_seuil == ["cree"] * 5 + ["regroupe"] * 3, etats_seuil)
+refs_seuil = [r[1]["reference"] for r in res_seuil]
+show("les mails regroupes rejoignent le PREMIER ticket de la campagne", set(refs_seuil[5:]) == {refs_seuil[0]}
+     and len(set(refs_seuil[:5])) == 5, refs_seuil)
+show("nb_mails du premier ticket = 1 + 3 regroupes ; les 4 autres tickets restent a 1",
+     fiche(refs_seuil[0], tok_int_a)[1]["nb_mails"] == 4
+     and all(fiche(r, tok_int_a)[1]["nb_mails"] == 1 for r in refs_seuil[1:5]))
+s, rej = mail("ZZCA-SEUIL-7", SUJET_SEUIL, mel["alice"], tok_rw_a)
+show("rejeu d'un mail regroupe a partir du seuil : inchange", s == 200 and rej["resultat"] == "inchange", rej)
+j("POST", f"/tickets/{res_seuil[0][1]['id']}/statut", {"statut": "en_cours"}, tok_it)
+j("POST", f"/tickets/{res_seuil[0][1]['id']}/statut", {"statut": "resolu"}, tok_it)
+s, apres_res = mail("ZZCA-SEUIL-9", SUJET_SEUIL, mel["bob"], tok_rw_a)
+show("premier ticket resolu : il ne reste que 4 tickets ouverts, le mail suivant garde son ticket",
+     s == 200 and apres_res["resultat"] == "cree", apres_res)
+st, _ = ecrire_fenetre(0)
+s, off = mail("ZZCA-OFF-1", "ZZ Facture impayee urgente OFF", mel["alice"], tok_rw_a)
+s2, off2 = mail("ZZCA-OFF-2", "ZZ Facture impayee urgente OFF", mel["bob"], tok_rw_a)
+show("fenetre 0 : desactive, deux mails identiques = deux tickets", off["resultat"] == "cree" and off2["resultat"] == "cree")
+ecrire_fenetre(48)
 
 print("== 3. Bornes du reglage ==")
 for h in (1, 23, 73, 500, -1):
@@ -158,6 +202,18 @@ s, par = j("GET", "/parametres/tickets", token=tok_it)
 show("lecture : 48", par.get("campagne_fenetre_heures") == 48, par)
 s, lu = j("GET", "/v1/parametres/tickets", token=tok_param)
 show("GET /v1/parametres/tickets expose campagne_fenetre_heures", s == 200 and lu.get("campagne_fenetre_heures") == 48, (s, lu))
+
+for n in (0, 51, -1):
+    st, _ = ecrire_seuil(n)
+    show(f"seuil {n} refuse (422)", st == 422, st)
+st, _ = ecrire_seuil(1)
+show("seuil 1 accepte (le deuxieme mail est deja regroupe : cas des sections suivantes)", st == 200, st)
+s, par = j("GET", "/parametres/tickets", token=tok_it)
+show("lecture : seuil 1", par.get("campagne_seuil") == 1, par)
+s, lu = j("GET", "/v1/parametres/tickets", token=tok_param)
+show("GET /v1/parametres/tickets expose campagne_seuil", s == 200 and lu.get("campagne_seuil") == 1, (s, lu))
+s, _ = j("PUT", "/parametres/tickets", {"cloture_auto_jours": 7, "campagne_seuil": 3}, tok_ro_a)
+show("jeton /v1 refuse sur le reglage (401)", s == 401, s)
 
 print("== 4. Regroupement dans la fenetre ==")
 SUJET = "ZZ Facture impayee : regularisez maintenant"
@@ -305,6 +361,18 @@ show("rejeu d'un id_externe regroupe en canal api : inchange, sur le meme parent
      s == 200 and api_["resultat"] == "inchange" and api_["reference"] == ref_ic, (s, api_))
 show("rejeu en canal api : aucun ticket cree", len(j("GET", "/v1/tickets?limit=500", token=tok_ro_a)[1]) == nb_avant)
 
+print("== 7 ter. Concurrence avec un seuil de 5 ==")
+ecrire_seuil(5)
+SUJET_S5 = "ZZ Remboursement en attente : saisissez vos coordonnees"
+res = lancer(14, lambda i: mail(f"ZZCA-RACE5-{i}", SUJET_S5, mel[cles[i % 3]], tok_rw_a))
+etats = [etat(r[1]) for r in res]
+show("14 mails simultanes, seuil 5 : tous acceptes, exactement 5 tickets crees et 9 regroupes",
+     all(r[0] == 200 for r in res) and etats.count("cree") == 5 and etats.count("regroupe") == 9, etats)
+refs5 = [r[1]["reference"] for r in res if etat(r[1]) == "cree"]
+nb5 = sorted(fiche(r, tok_int_a)[1]["nb_mails"] for r in refs5)
+show("les 9 regroupes sont tous dans un seul ticket (le premier) : nb_mails 1, 1, 1, 1 et 10", nb5 == [1, 1, 1, 1, 10], nb5)
+ecrire_seuil(1)
+
 print("== 8. Securite a qualifier : une campagne = un ticket ==")
 base = compteurs()["securite_a_qualifier"]
 SUJET4 = "ZZ Message de la direction : virement a effectuer"
@@ -315,6 +383,13 @@ s, nv = j("POST", f"/tickets/{p4['id']}/securite/niveau", {"niveau_securite": "s
 show("l'informatique qualifie le parent en signale", s in (200, 201), (s, nv))
 c = compteurs()["securite_a_qualifier"]
 show("Securite a qualifier : +1 pour 7 mails (le parent seul)", c == base + 1, (base, c))
+cp = compteurs()
+show("compteurs : la campagne qualifiee est comptee une fois, avec son nombre de mails",
+     cp["securite_campagnes"] == 1 and cp["securite_campagnes_mails"] == 7, cp)
+tok_cpt = make_token("ZZ CA CPT", ["compteurs_tickets_lecture"], [ent_a["id"]])
+s, cv = j("GET", "/v1/tickets/compteurs", token=tok_cpt)
+show("GET /v1/tickets/compteurs expose securite_campagnes et securite_campagnes_mails",
+     s == 200 and cv.get("securite_campagnes") == 1 and cv.get("securite_campagnes_mails") == 7, (s, cv))
 s, g = mail("ZZCA-SEC-8", SUJET4, mel["bob"], tok_rw_a)
 show("un mail de plus rejoint le parent signale, sans changer son niveau ni le compteur",
      s == 200 and etat(g) == "regroupe" and g["nb_mails"] == 8 and compteurs()["securite_a_qualifier"] == base + 1, g)
@@ -341,8 +416,8 @@ show("parent de plus de 48 h : le mail suivant ouvre un nouveau parent",
      s == 200 and n6["resultat"] == "cree" and n6["reference"] != p6["reference"], n6)
 st, _ = ecrire_fenetre(72)
 s, n7 = mail("ZZCA-EXP-3", SUJET6, mel["carol"], tok_rw_a)
-show("fenetre portee a 72 h : le mail rejoint le parent le plus recent",
-     s == 200 and etat(n7) == "regroupe" and n7["reference"] == n6["reference"], n7)
+show("fenetre portee a 72 h : le mail rejoint le PREMIER ticket ouvert de la campagne (le plus ancien, entre dans la fenetre)",
+     s == 200 and etat(n7) == "regroupe" and n7["reference"] == p6["reference"], n7)
 st, _ = ecrire_fenetre(0)
 s, off = mail("ZZCA-EXP-4", SUJET6, mel["carol"], tok_rw_a)
 show("fenetre remise a 0 : plus aucun regroupement", s == 200 and off["resultat"] == "cree", off)
@@ -424,9 +499,8 @@ with _S(engine) as ses:
     show("cloture automatique : ferme et empreinte effacee", t.statut == "ferme" and t.empreinte_campagne is None,
          (t.statut, t.empreinte_campagne))
 
-ecrire_fenetre(FENETRE_INITIALE)
-s, par = j("GET", "/parametres/tickets", token=tok_it)
-show("fenetre remise a sa valeur initiale en fin de script", par.get("campagne_fenetre_heures") == FENETRE_INITIALE, par)
+poser_reglages_bruts(REGLAGES_INITIAUX)
+show("reglages remis a leur etat initial en fin de script", lire_reglages_bruts() == REGLAGES_INITIAUX, lire_reglages_bruts())
 
 print(f"\nBilan : {ok_count} PASS, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)

@@ -101,11 +101,19 @@ def reglage(monkeypatch, valeur):
 
 
 @pytest.mark.parametrize("brut, attendu", [
-    (None, 0), ("0", 0), ("24", 24), ("48", 48), ("72", 72), ("23", 0), ("73", 0), ("abc", 0), ("-5", 0), ("", 0),
+    (None, 48), ("0", 0), ("24", 24), ("48", 48), ("72", 72), ("23", 0), ("73", 0), ("abc", 0), ("-5", 0), ("", 0),
 ])
-def test_fenetre_desactivee_par_defaut_et_hors_bornes_vaut_desactive(monkeypatch, brut, attendu):
+def test_fenetre_48_h_si_jamais_ecrite_et_hors_bornes_vaut_desactive(monkeypatch, brut, attendu):
     reglage(monkeypatch, brut)
     assert campagnes.fenetre_heures(None) == attendu
+
+
+@pytest.mark.parametrize("brut, attendu", [
+    (None, 5), ("1", 1), ("5", 5), ("50", 50), ("0", 5), ("51", 5), ("abc", 5), ("-2", 5), ("", 5),
+])
+def test_seuil_5_par_defaut_et_valeur_illisible_vaut_le_defaut(monkeypatch, brut, attendu):
+    reglage(monkeypatch, brut)
+    assert campagnes.seuil_mails(None) == attendu
 
 
 class SessionFactice:
@@ -135,7 +143,7 @@ def nature(signale=False, actif=True):
 
 
 def test_aucune_empreinte_quand_le_regroupement_est_desactive(monkeypatch):
-    reglage(monkeypatch, None)
+    reglage(monkeypatch, "0")
     assert appel(SessionFactice(nature())) is None
 
 

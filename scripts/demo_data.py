@@ -509,6 +509,14 @@ def charger():
             tk.maj_le = dernier
             tk.maj_publique_le = dernier
             s.add(tk)
+            if tid == t4["id"]:  # le courriel suspect est une campagne : 37 mails regroupes (lot 2), deux notes comme le fait le serveur
+                tk.nb_mails = 37
+                tk.canal = "email"  # une campagne arrive toujours par e-mail
+                for n in (2, 3):
+                    s.add(TicketComment(ticket_id=tid, auteur_account_id=None, interne=True, cree_le=cree, contenu=(
+                        f"Mail n{n} de la meme campagne recu (nature annoncee : autre, criticite annoncee : moyenne). "
+                        "Aucun ticket cree.")))
+                s.flush()
             comms = s.exec(select(TicketComment).where(TicketComment.ticket_id == tid).order_by(TicketComment.id)).all()
             for idx_c, cm in enumerate(comms):
                 cm.cree_le = (cree + (d_rep or timedelta(minutes=30)) + timedelta(minutes=15 * idx_c))
@@ -524,7 +532,7 @@ def charger():
                 s.add(sec)
         s.commit()
 
-    log("Tickets : 8 tickets de demonstration etales sur 2 mois (dont 1 incident securite avec piece jointe et 1 signalement a qualifier) + 1 compte portail demandeur")
+    log("Tickets : 8 tickets de demonstration etales sur 2 mois (dont 1 incident securite avec piece jointe et 1 signalement a qualifier qui est une campagne de 37 mails) + 1 compte portail demandeur")
 
     log("")
     log("Jeu de demonstration charge : 52 salaries, 6 entites, 6 applications, 77 materiels, 8 tickets, des remises et restitutions signees (PDF scelles).")
