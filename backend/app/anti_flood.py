@@ -203,7 +203,7 @@ def purger_compteurs_notification(now: datetime | None = None, *, db_engine=None
         ).rowcount or 0
         cles_c = session.exec(
             select(CompteurEnvoi.categorie, CompteurEnvoi.fenetre_debut)
-            .where(CompteurEnvoi.fenetre_debut < limite_seau).limit(lot)
+            .where(CompteurEnvoi.fenetre_debut <= limite_seau).limit(lot)
         ).all()
         cles_c = [tuple(ligne) for ligne in cles_c]
         n2 = 0

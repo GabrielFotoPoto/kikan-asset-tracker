@@ -713,7 +713,7 @@ class EcheanceNotification(SQLModel, table=True):
     Survit a un redemarrage et vaut pour toutes les instances (contrairement aux anciens compteurs en memoire)."""
     __tablename__ = "echeance_notification"
     cle: str = Field(primary_key=True, max_length=64)
-    expire_le: NaiveDatetime
+    expire_le: NaiveDatetime = Field(index=True)
 
 
 class CompteurEnvoi(SQLModel, table=True):
@@ -721,7 +721,7 @@ class CompteurEnvoi(SQLModel, table=True):
     en cours (fenetre fixe alignee sur l'epoque, pas glissante : voir docs/TICKETS.md)."""
     __tablename__ = "compteur_envoi"
     categorie: str = Field(primary_key=True, max_length=40)
-    fenetre_debut: NaiveDatetime = Field(primary_key=True)
+    fenetre_debut: NaiveDatetime = Field(primary_key=True, index=True)
     nombre: int = 0
 
 
