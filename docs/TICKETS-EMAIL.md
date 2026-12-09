@@ -36,6 +36,18 @@ La note ne recopie **que** les mots-clés de la table trouvés dans le mail et l
 
 Un numéro trouvé dans le texte peut être inconnu, hors du périmètre du jeton (`422`, `api_v1.py:1780` et `:1788`) ou affecté à un autre salarié (`409`, `backend/app/tickets.py:329-339`). Sans précaution, ce refus ferait perdre le mail (il est déjà marqué lu). Le flux réessaie donc **le même `id_externe` sans matériel** (nœud « Reessayer sans materiel »), **seulement si** un matériel était envoyé **et** que la réponse est `409` ou `422` dont le message parle du matériel (nœud « Echec lie au materiel ? ») ; la note le dit : « refusé par Kikan (inconnu, hors périmètre ou affecté à un autre salarié) ». Toute autre erreur (`429` plafond par expéditeur, `5xx`, délai dépassé, `401`, `422` sans rapport avec le matériel comme l'expéditeur inconnu) mène au nœud **« Echec Kikan »** : l'exécution reste en erreur, visible dans n8n, sans second essai. Le choix de la note (avec ou sans mention du matériel) est porté par chaque mail (champ `sansMateriel`, nœud « Marquer sans materiel »), donc plusieurs mails dans la même exécution ne se mélangent pas.
 
+## Modèle de menace des plafonds de créations
+
+Kikan est prévu **sur site** : normalement, seuls des utilisateurs locaux écrivent à la boîte de support. La protection contre l'inondation reste nécessaire, parce que le danger vient de l'intérieur ou d'une erreur, pas d'un inconnu d'Internet. Trois scénarios, et ce qui les arrête :
+
+| Scénario | Ce qui arrive | Ce qui l'arrête |
+|---|---|---|
+| **Boîte interne compromise** qui inonde la boîte de support | Des centaines de mails en peu de temps, avec un expéditeur interne valide (donc reconnu par Kikan) | Plafond **par expéditeur** (lot 3 : 20 par heure) et plafond **par source de jeton** (ce lot : 60 par heure sur le canal `email`) ; le flux n8n refuse d'attendre un plafond horaire et note le mail en échec, rejouable |
+| **Phishing reçu puis transféré en masse** par des salariés | Beaucoup de salariés différents transfèrent le même mail : aucun expéditeur ne dépasse son plafond, mais le total est énorme | Plafond **par source de jeton** (filet global, indépendant du nombre d'expéditeurs) ; regroupement de campagne (lot 2) pour que des mails identiques ne fassent qu'un ticket |
+| **Erreur de règle ou boucle de messagerie** (réponse automatique, règle de transfert mal écrite) | Une boucle renvoie le même flux de mails sans fin, avec des expéditeurs légitimes | Les deux plafonds ; le flux n8n traite un mail à la fois (60 par minute au plus) et note ce qu'il écarte ; le rejeu d'un `id_externe` déjà créé ne crée rien |
+
+Ce que les plafonds **ne font pas** : distinguer un mail légitime d'un mail malveillant, ni protéger d'un jeton volé utilisé sur le canal `api` (le canal est déclaré par l'appelant : plafonnez-le à part avec `KIKAN_TICKETS_PLAFOND_API_PAR_HEURE` ou révoquez le jeton). Un plafond trop bas retarde de vrais tickets (les mails restent rejouables), trop haut laisse passer une inondation : réglez-le sur le volume réel de votre boîte de support.
+
 ## Principes de sécurité et d'idempotence
 
 1. **Jeton dédié à droits minimaux** : créez dans *Paramétrage > Intégrations* un jeton avec le système `mail_bridge` et les droits **`tickets_ecriture`** (créer le ticket) et **`tickets_interne`** (écrire la note interne). Aucun droit `tickets_lecture` n'est nécessaire. Sans `tickets_interne`, la création marche mais la note échoue en `403` : l'exécution n8n s'arrête en erreur sur le dernier nœud, le ticket existe sans note.
