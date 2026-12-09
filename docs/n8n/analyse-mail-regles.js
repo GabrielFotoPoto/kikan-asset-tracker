@@ -175,6 +175,11 @@ function trouverInventaire(texte, regles) {
   return Array.from(vus.values());
 }
 
+// Un numero d'inventaire (ex. DEMO-PC-0000) contient des mots-cles de la table (pc) : on le retire avant de chercher la nature.
+function sansInventaire(texte, regles) {
+  return regles.inventaire.reduce((t, motif) => t.replace(new RegExp(motif, 'gi'), ' '), texte);
+}
+
 // Nombre de numeros cites : borne pour que la note reste sous la limite de Kikan, le total reste dit.
 function citerNumeros(numeros, regles) {
   const max = regles.limites.numerosCites;
@@ -204,8 +209,8 @@ function construireNote(r, regles, sansMateriel) {
 function analyserMail(sujet, texte, regles = REGLES) {
   const titre = nettoyerTitre(sujet, regles);
   const description = nettoyerDescription(texte, regles);
-  const titreN = titre === regles.repli.titre ? ' ' : normaliser(titre); // le titre de repli n'est pas un indice
-  const corpsN = normaliser(texteUtile(description));
+  const titreN = titre === regles.repli.titre ? ' ' : normaliser(sansInventaire(titre, regles)); // le titre de repli n'est pas un indice
+  const corpsN = normaliser(sansInventaire(texteUtile(description), regles));
 
   const nature = choisirNature(titreN, corpsN, regles);
   const securite = proposerSecurite(titreN, normaliser(description), regles);
