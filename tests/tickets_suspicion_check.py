@@ -121,11 +121,16 @@ def nettoyer():
         s.commit()
 
 
-def fenetre_campagne(admin, heures):
-    """Regroupement des mails identiques (lot 2) : desactive par defaut ; rend la valeur d'avant."""
+def reglage_campagne(admin, heures, seuil=None):
+    """Regroupement des mails identiques (lots 2 et 2 bis) : fenetre en heures (0 = desactive) et seuil de tickets identiques avant
+    de regrouper ; rend les valeurs d'avant."""
     _, courant = appel("GET", "/parametres/tickets", jeton=admin)
-    appel("PUT", "/parametres/tickets", {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}, admin)
-    return courant.get("campagne_fenetre_heures", 0)
+    corps = {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}
+    if seuil is not None:
+        corps["campagne_seuil"] = seuil
+    statut, rep = appel("PUT", "/parametres/tickets", corps, admin)
+    assert statut == 200, (statut, rep)
+    return courant["campagne_fenetre_heures"], courant["campagne_seuil"]
 
 
 def a_qualifier(admin):
@@ -157,11 +162,11 @@ def fiche(admin, ticket_id):
 def main():
     nettoyer()
     admin = connexion(ADMIN_USER, ADMIN_PASS)
-    fenetre_initiale = fenetre_campagne(admin, 0)  # regroupement desactive, sauf dans le bloc campagne
+    fenetre_initiale, seuil_initial = reglage_campagne(admin, 0)  # regroupement desactive, sauf dans les blocs campagne
     try:
         essais(admin)
     finally:
-        fenetre_campagne(admin, fenetre_initiale)
+        reglage_campagne(admin, fenetre_initiale, seuil_initial)
         nettoyer()
     print(f"\n{ok_count} PASS, {fail_count} FAIL")
     sys.exit(1 if fail_count else 0)
@@ -291,7 +296,7 @@ def essais(admin):
     show("un ticket suspect annule ne compte plus", a_qualifier(admin) == avant - 1, a_qualifier(admin))
 
     print("== C5 Campagne : le parent compte une fois ==")
-    fenetre_campagne(admin, 24)
+    reglage_campagne(admin, 24, 1)  # seuil de 1 : le regroupement commence au deuxieme mail identique
     avant = a_qualifier_v1(compteur)
     objet = "ZZSU Votre colis est bloque cliquez ici"
     statut, parent = mail(outil, "zzsu-c1", "phishing", titre=objet, extra={"demandeur_email": ADRESSE})
@@ -312,7 +317,16 @@ def essais(admin):
          fiche(admin, parent2["id"])["suspicion_securite"] == "phishing" and a_qualifier_v1(compteur) == avant + 1, (statut, suite))
     statut, rejeu = mail(outil, "zzsu-d2", "phishing", titre=objet2, extra={"demandeur_email": ADRESSE})
     show("rejeu d'un mail regroupe : inchange, compteur inchange", rejeu.get("resultat") == "inchange" and a_qualifier_v1(compteur) == avant + 1, (statut, rejeu))
-    fenetre_campagne(admin, 0)
+
+    print("== C5 bis Seuil de regroupement par defaut (5) : sous le seuil, chaque mail suspect est un ticket ==")
+    reglage_campagne(admin, 24, 5)
+    avant = a_qualifier_v1(compteur)
+    objet3 = "ZZSU Mettez a jour votre mot de passe maintenant"
+    reponses = [mail(outil, f"zzsu-e{i}", "phishing", titre=objet3, extra={"demandeur_email": ADRESSE}) for i in range(1, 8)]
+    show("sept mails suspects identiques : cinq tickets, deux mails regroupes",
+         [r[1].get("resultat") for r in reponses].count("cree") == 5 and sum(1 for r in reponses if r[1].get("regroupe")) == 2, [r[1].get("resultat") for r in reponses])
+    show("le chiffre monte de 5 (un par ticket sous le seuil), pas de 7 : limite connue et documentee", a_qualifier_v1(compteur) == avant + 5, a_qualifier_v1(compteur))
+    reglage_campagne(admin, 0)
 
     print("== C8 Perimetre du compteur et liste ==")
     show("un jeton d'une autre entite ne voit aucun de ces tickets : compteur 0", a_qualifier_v1(compteur_autre) == 0, a_qualifier_v1(compteur_autre))
