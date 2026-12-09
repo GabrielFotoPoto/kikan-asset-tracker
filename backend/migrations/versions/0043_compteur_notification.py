@@ -33,7 +33,9 @@ import sqlalchemy as sa
 
 
 revision: str = "0043"
-down_revision: Union[str, None] = "0042"
+# A repointer sur "0042" quand la PR #519 (suspicion de securite, revision 0042_ticket_suspicion) sera fusionnee sur
+# main : pour l'instant 0042 n'existe sur aucune branche fusionnee, donc la chaine doit repartir de 0041.
+down_revision: Union[str, None] = "0041"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
