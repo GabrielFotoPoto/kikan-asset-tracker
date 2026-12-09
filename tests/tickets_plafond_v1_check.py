@@ -154,10 +154,13 @@ def essais(admin):
     jeton_lecture = creer_jeton(admin, "ZZPT lecture", "zzpt_l", ["tickets_lecture"], ent["id"])
 
     print(f"== Jusqu'au plafond de {PLAFOND} creations par heure (canal email) ==")
-    # Le premier mail est le parent d'une campagne (meme objet, meme salarie, meme nature) : la suite le retrouvera.
-    codes = [appel("PUT", "/v1/tickets/zzpt-a-0", {"nature_code": "autre", "titre": TITRE_SECRET, "canal": "email",
-                                                    "demandeur_email": "alice.zzpt@exemple.test"}, jeton_a)[0]]
-    codes += [put_ticket(jeton_a, f"zzpt-a-{i}")[0] for i in range(1, PLAFOND)]
+    # Les 5 premiers mails sont identiques (meme objet, meme salarie, meme nature) : le seuil de campagne (5) est atteint,
+    # le suivant sera regroupe (lot 2 bis). Les autres ont chacun un objet distinct.
+    SEUIL_CAMPAGNE = 5
+    codes = [appel("PUT", f"/v1/tickets/zzpt-a-{i}", {"nature_code": "autre", "titre": TITRE_SECRET, "canal": "email",
+                                                       "demandeur_email": "alice.zzpt@exemple.test"}, jeton_a)[0]
+             for i in range(SEUIL_CAMPAGNE)]
+    codes += [put_ticket(jeton_a, f"zzpt-a-{i}")[0] for i in range(SEUIL_CAMPAGNE, PLAFOND)]
     show(f"les {PLAFOND} premieres creations par email passent", all(c in (200, 201) for c in codes), set(codes))
     show(f"{PLAFOND} tickets crees en base pour ce jeton", nombre_tickets("zzpt_a") == PLAFOND, nombre_tickets("zzpt_a"))
 
