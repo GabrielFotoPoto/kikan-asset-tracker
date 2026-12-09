@@ -486,7 +486,7 @@ Réutilisation de `backend/app/mailer.py` et `backend/app/reminders.py` (avec d�
   - Passage à `signale` ou escalade en `incident` -> alerte immédiate aux destinataires sécurité / IT.
 - **Notes internes** : l'ajout d'une note interne ne déclenche aucun e-mail vers le salarié et ne modifie pas `maj_publique_le`.
 - **Mode d'envoi des e-mails immédiats** : `reminders.py` est un cycle quotidien, il ne convient pas. Ces e-mails partent en tâche de fond après la réponse HTTP (comme `/auth/forgot`), pour qu'un serveur SMTP lent ne bloque pas l'utilisateur.
-  - **Plafond anti-rafale** : au plus un e-mail par ticket et par destinataire toutes les 10 minutes, et un plafond horaire global vers la liste IT ; au-delà, les événements sont regroupés dans le récapitulatif quotidien. Un salarié ne peut donc pas inonder la boîte de l'informatique.
+  - **Plafonds anti-rafale** : au plus un e-mail par ticket, destinataire et catégorie toutes les 10 minutes, puis un quota horaire par catégorie de notification (détail et réglages : section *Anti-inondation* ci-dessous). Un salarié, une boîte compromise ou une boucle de messagerie ne peuvent donc pas inonder les salariés ni l'informatique, et une rafale de bruit ne masque pas un incident de sécurité.
   - **Pas de file de reprise** : si le SMTP est en panne, l'e-mail immédiat est perdu (échec tracé dans l'audit). Rien ne repose sur l'e-mail seul : la page Tickets affiche un compteur des tickets nouveaux et des événements de sécurité non qualifiés.
 - **Rappels planifiés (`reminders.py`)** :
   - Récapitulatif quotidien IT : tickets `nouveau` non pris en charge et tickets dépassant le délai cible (en heures calendaires).
@@ -494,6 +494,25 @@ Réutilisation de `backend/app/mailer.py` et `backend/app/reminders.py` (avec d�
   - Alerte délai 72h : incident de sécurité avec `violation_donnees_potentielle = true` et `notification_dpo_le` vide.
 
 ---
+
+### Anti-inondation des tickets par e-mail et des notifications (lot 3, chantier phishing de masse)
+
+Kikan est sur site, mais l'inondation reste possible : boîte interne compromise, hameçonnage transféré en masse par les salariés, boucle de messagerie. Chaque ticket créé par e-mail enverrait sinon un accusé au demandeur et, selon son niveau, une alerte à l'informatique. Les protections suivantes sont toutes réglables par variables d'environnement (valeurs par défaut entre parenthèses ; `docker-compose.yml` et `.env.example`) :
+
+| Protection | Réglage | Effet |
+|---|---|---|
+| Plafond de créations par expéditeur (canal `email`) | `KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE` (20 ; 0 = sans plafond) | au-delà, `PUT /api/v1/tickets/{id_externe}` répond **429** avec `Retry-After` (secondes) et **ne crée rien** ; l'expéditeur est le salarié trouvé par `demandeur_email` |
+| Accusé « Ticket créé » agrégé | `KIKAN_ACCUSE_FENETRE_MIN` (60), `KIKAN_ACCUSES_MAX_PAR_HEURE` (100) | au plus **un accusé par salarié et par fenêtre** (les tickets suivants du même salarié ne renvoient rien ; ils restent visibles dans son portail) et un plafond horaire global vers les salariés |
+| Autres e-mails vers les salariés (réponse, résolution) | `KIKAN_MAIL_SALARIES_MAX_PAR_HEURE` (300) | seau séparé des accusés : une rafale d'accusés ne prive pas un salarié de la réponse de l'informatique |
+| Alertes vers l'informatique : un seau par catégorie | `KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE` (30), `KIKAN_ALERTES_SIGNALE_MAX_PAR_HEURE` (30), `KIKAN_ALERTES_INCIDENT_MAX_PAR_HEURE` (30) | le **bruit** (réponse d'un salarié...), les **signalements** de sécurité et les **incidents confirmés** ont chacun leur quota : une rafale de bruit ou de signalements ne masque jamais l'alerte d'un incident confirmé |
+
+Choix et justifications :
+- **429 plutôt qu'une mise en attente** : une file de tickets en attente stockerait du contenu non vérifié d'un expéditeur qui inonde (nouvelle table, nouvelle donnée personnelle, purge à prévoir) et la vider créerait la même inondation plus tard. Le 429 ne stocke rien. Contrepartie : dans le flux n8n d'exemple, le mail est déjà marqué lu quand Kikan répond 429 (voir [TICKETS-EMAIL.md](TICKETS-EMAIL.md)) ; il reste dans la boîte et dans l'exécution n8n en erreur, et peut être rejoué (remettre le mail en non lu) une fois l'expéditeur identifié comme légitime ou le plafond relevé.
+- **Le plafond par expéditeur se compte en base** (tickets `canal = email` de l'heure écoulée) : il survit au redémarrage et vaut pour toutes les instances. Il est **souple de quelques unités** sous requêtes simultanées (aucun verrou). Il ne vise pas le canal `api` ni `it`, ni un ticket sans demandeur (la limite par jeton relève d'un autre lot) ; un mail d'expéditeur inconnu ou ambigu reste refusé (`422`) sans rien créer.
+- **Les seaux de notification sont en mémoire**, par instance, et vidés au redémarrage (comme avant, mais séparés par catégorie). Si la persistance devient nécessaire (instances multiples, redémarrages fréquents), la piste sobre est une table `compteur_envoi (seau, fenetre_debut, nombre)` incrémentée par `INSERT ... ON CONFLICT DO UPDATE`, purgée au-delà d'une heure ; non faite ici, faute de besoin démontré.
+- **Une seule alerte par campagne qualifiée** : l'alerte de sécurité accepte un paramètre `regroupement` (identifiant opaque d'une campagne, `tickets.alerter_securite_en_fond(..., regroupement=...)`). Renseigné, une seule alerte part par campagne, destinataire et catégorie sur 24 h, quel que soit le nombre de tickets ; une escalade (signalé puis incident) alerte de nouveau. **Limite** : tant que le lot de regroupement de campagne n'est pas fusionné, rien ne renseigne ce paramètre : une alerte part par ticket signalé, dans la limite du quota « signalé » (30 par heure par défaut), au-delà les signalements restent visibles dans la liste des tickets et l'indicateur « Sécurité à qualifier », sans e-mail.
+- **Audit sans donnée personnelle** : `ticket_plafond_email` (cible `salarie#<identifiant interne>`, acteur `api:<nom du jeton>`) et `notifications_plafond` (cible : nom de la catégorie), **au plus une fois par heure et par cible**. Les refus intermédiaires sont comptés et cités dans la trace suivante (`refus_non_traces=N`). Jamais d'adresse ni de contenu de mail.
+- **Pas de nouvelle donnée conservée** : aucun champ ni table ; seuls des compteurs en mémoire et deux types d'entrées dans le journal d'audit existant (conservation et purge du journal inchangées).
 
 ## 10. Rapports statistiques et KPI
 
@@ -584,6 +603,7 @@ Conformément aux pratiques de Kikan (pile isolée `kiktest`, aucune touche à l
 - `tests/api_tickets_check.py` : parité entre l'interface et `/v1` (mêmes transitions, mêmes refus), droits des jetons (`tickets_lecture`, `tickets_ecriture`, `tickets_interne`), portée par entité, idempotence par `id_externe`, tickets de sécurité sans texte libre, dossier sécurité jamais renvoyé, création par adresse e-mail (fiche unique acceptée, aucune ou plusieurs fiches refusées), `canal = email` marqué non vérifié, même e-mail soumis deux fois = un seul ticket.
 - Dans `tests/portail_demandeur_check.py` et `tests/sso_check.py` : compte invité refusé, deux fiches avec la même adresse refusées, liaison par `sso_oid` après la première connexion, lien d'activation valable 72 h, règles de combinaison du §3.4.
 - Dans `tests/mail_check.py` : aucune notification sur note interne, plafond anti-rafale, envoi en tâche de fond.
+- Dans `tests/anti_flood_check.py` et `backend/tests/test_anti_flood.py` : plafond par expéditeur (429, `Retry-After`, autre expéditeur et autre canal non touchés, audit une fois par heure), un accusé par salarié et par fenêtre, quotas séparés, incident alerté sous rafale de bruit, une alerte par campagne.
 - Extension des suites transversales existantes : `tests/scope_check.py` (inventaire des nouvelles routes), `tests/security_check.py`, `tests/purge_check.py` (anonymisation tickets + quarantaine `A_PURGER/` des PJ ; après purge d'un salarié sorti : plus aucun lien vers lui dans `tickets`, compte supprimé, textes du dossier sécurité effacés, KPI inchangés ; référence remplacée par `ANON-<id>`, horodatages ramenés au mois, MTTA et MTTR identiques avant et après anonymisation, numéro de ticket jamais réattribué ; suppression des lignes anonymisées à l'échéance des statistiques ; suppression directe d'une fiche salarié ayant des tickets : mêmes effets que la purge, aucun ticket orphelin avec texte), `tests/verrous_check.py` (double clic sur transition et numérotation).
 
 ---

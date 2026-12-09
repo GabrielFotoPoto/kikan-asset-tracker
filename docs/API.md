@@ -37,6 +37,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
   sans rien révéler.
 - **Pagination** : les listes se lisent par pages avec `limit` et `offset` ; une page qui contient `limit` éléments peut avoir une suite (relire avec `offset` augmenté de `limit` jusqu'à une page plus courte). `GET /v1/comptes` et `GET /v1/jetons` renvoient en plus le total avant pagination dans l'en-tête `X-Total-Count` (exposé en CORS aux origines autorisées), le corps restant un tableau.
 - **Débit** : 300 requêtes par minute et par jeton (réponse `429` avec `Retry-After: 60` au-delà) ; 100 éléments au plus par lot.
+- **Création de tickets par e-mail** : au plus 20 par heure et par expéditeur (`canal = email`, réglable : `KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE`) ; au-delà, `PUT /v1/tickets/{id_externe}` répond `429` avec `Retry-After` (secondes) sans rien créer. Un ticket déjà créé (même `id_externe`) reste `inchange`.
 - **Surcharge** : toutes les connexions à la base occupées pendant 30 s (réglable) : `503` avec `Retry-After` (secondes). Réessayer après ce délai ; une écriture par `id_externe` se rejoue sans doublon, une écriture sans `id_externe` (statut, commentaire) se relit avant d'être rejouée.
 - Toute utilisation est tracée dans le journal d'audit (nom du jeton, compteurs), jamais le contenu des messages ni le jeton.
 

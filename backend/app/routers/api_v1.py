@@ -30,7 +30,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, arrivees, attachments as att_svc,
+from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
@@ -1863,7 +1863,8 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
 @router.put("/tickets/{id_externe}", response_model=TicketEcritureOut,
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
-                        "resultat inchange.",
+                        "resultat inchange. Canal e-mail : au plus 20 creations par heure et par expediteur (reglable, "
+                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer"}),
             openapi_extra=_droit("tickets_ecriture"))
@@ -1954,6 +1955,8 @@ def put_ticket_v1(
     if not auth.scope.allows(effective_ent):
         raise HTTPException(404, "Entité hors périmètre du jeton")
 
+    if data.canal == "email" and user is not None:
+        anti_flood.verifier_plafond_tickets_email(session, user.id, auth.actor)
     demandeur_verifie = data.canal == "api"
     hors_aff_crea = False
     if user is not None and asset is not None and data.materiel_hors_affectation:
@@ -1994,6 +1997,7 @@ def put_ticket_v1(
         background.add_task(
             tickets_svc.envoyer_notification_ticket,
             ticket.id, ticket.reference, ticket.criticite, "Ticket créé", user.email,
+            categorie=anti_flood.ACCUSE,
         )
     if ticket.niveau_securite == "signale":
         dests = tickets_svc.destinataires_alerte_securite(session)
