@@ -21,7 +21,7 @@ Hors integration continue (il faut Docker et l'image n8n) : a rejouer a la main 
   python tests/n8n_banc_reel.py [image n8n, par defaut docker.n8n.io/n8nio/n8n:2.44.6, la version verifiee]
 
 Ce qui est execute pour de vrai : les noeuds Code, Set, IF, Switch, Wait, Loop Over Items et HTTP Request du flux, avec les reprises
-(retryOnFail), l'attente du Retry-After, la boucle de reprise et le bilan de fin de lot. Ce qui est remplace : le declencheur IMAP (un noeud Code
+classees par le flux (429, 503, erreur reseau, delai depasse), l'attente du Retry-After, la boucle de reprise et le bilan de fin de lot. Ce qui est remplace : le declencheur IMAP (un noeud Code
 "Mails de test" rend des mails fictifs de meme forme que le format resolved) et l'adresse de Kikan (un faux serveur sur ce poste).
 Le faux Kikan ecoute sur un port libre choisi au hasard, toutes interfaces (le conteneur n8n le joint par l'adresse de la machine hote)
 et refuse toute requete sans le jeton fictif. Aucun secret : le jeton envoye est une valeur fictive. Donnees fictives (@exemple.test, DEMO-*). Code de sortie 1 si un controle echoue.
@@ -89,6 +89,8 @@ class FauxKikan(BaseHTTPRequestHandler):
             return self.repondre(401, {"detail": "non authentifie"})
         if titre.startswith("LIMITE") and fois == 1:
             return self.repondre(429, {"detail": "trop de requetes"}, {"Retry-After": "2"})
+        if titre.startswith("SATURE") and fois == 1:
+            return self.repondre(503, {"detail": "service sature"}, {"Retry-After": "8"})
         if titre.startswith("TARD") and fois == 1:
             CREES.add(self.path.rsplit("/", 1)[-1])  # le ticket est cree, mais la reponse arrive apres le delai de n8n (30 s)
             time.sleep(34)
@@ -181,7 +183,7 @@ def main():
     try:
         print("== Lot de mails varies dans un vrai n8n ==")
         mails = [mail("OK un"), mail("LIMITE deux"), mail("PANNE trois"), mail("MATERIEL quatre"), mail("OK cinq"),
-                 mail("GROS six", texte="x" * 250000), mail("INCONNU sept"), mail("PLAFOND huit")]
+                 mail("SATURE neuf"), mail("GROS six", texte="x" * 250000), mail("INCONNU sept"), mail("PLAFOND huit")]
         debut = time.time()
         sortie = executer(mails)
         duree = time.time() - debut
@@ -193,10 +195,12 @@ def main():
                  and appels("PANNE trois")[1][4] - appels("PANNE trois")[0][4] >= 5, appels("PANNE trois"))
         verifier("materiel refuse (422) : second PUT sans materiel", len(appels("MATERIEL quatre")) == 2
                  and appels("MATERIEL quatre")[0][3] and not appels("MATERIEL quatre")[1][3], appels("MATERIEL quatre"))
+        verifier("503 avec Retry-After de 8 s : un second PUT au plus tot 8 s apres (plus que les 5 s de la reprise espacee)",
+                 len(appels("SATURE neuf")) == 2 and appels("SATURE neuf")[1][4] - appels("SATURE neuf")[0][4] >= 8, appels("SATURE neuf"))
         verifier("mail de 250 000 caracteres : aucun appel a Kikan", len(appels("GROS six")) == 0)
         verifier("expediteur inconnu (422) : un seul PUT, pas de reprise", len(appels("INCONNU sept")) == 1)
         verifier("plafond horaire de Kikan (429, Retry-After 3600) : un seul PUT, pas d'attente d'une heure", len(appels("PLAFOND huit")) == 1)
-        verifier("notes internes : une pour chaque ticket cree (5)", len([j for j in JOURNAL if j[0] == "POST"]) == 5, len([j for j in JOURNAL if j[0] == "POST"]))
+        verifier("notes internes : une pour chaque ticket cree (6)", len([j for j in JOURNAL if j[0] == "POST"]) == 6, len([j for j in JOURNAL if j[0] == "POST"]))
         verifier("le bilan fait echouer l'execution une fois, avec l'identifiant de chacun des 3 mails en echec (trop gros, inconnu, plafond)",
                  "3 mail(s) sans ticket ou sans note interne" in sortie and all(id_mail(f"{t}") in sortie for t in ("GROS six", "INCONNU sept", "PLAFOND huit")), sortie[-900:])
         print("--- sortie n8n (fin) ---")

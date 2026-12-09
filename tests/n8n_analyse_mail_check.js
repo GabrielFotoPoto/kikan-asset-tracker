@@ -411,14 +411,14 @@ test('classer : 2xx = ok, avec le resultat et la reference de Kikan', () => {
   assert.equal(decider(unMail(), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0042' })).decision, 'ok');
 });
 
-test('classer : 429 avec Retry-After en secondes (decimal accepte), 120 au plus = attendre ; sinon (long, vide, date, texte) = echec sans attendre', () => {
+test('classer : 429 avec Retry-After en secondes (decimal accepte), 60 au plus = attendre ; sinon (long, vide, date, texte) = echec sans attendre', () => {
   const court = decider(unMail(), rep(429, {}, { 'retry-after': '60' }));
   assert.deepEqual([court.decision, court.attenteSec], ['attendre', 60]);
-  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '120' })).decision, 'attendre');
+  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '60' })).decision, 'attendre');
   assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '0' })).attenteSec, 1, 'jamais zero : on laisse respirer Kikan');
   assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '1.5' })).attenteSec, 2, 'un delai decimal est arrondi au-dessus');
   assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '30.0' })).attenteSec, 30);
-  for (const h of [{ 'retry-after': '121' }, { 'retry-after': '3600' }, {}, { 'retry-after': '' }, { 'retry-after': '  ' }, { 'retry-after': '-5' }, { 'retry-after': '.5' },
+  for (const h of [{ 'retry-after': '61' }, { 'retry-after': '120' }, { 'retry-after': '3600' }, {}, { 'retry-after': '' }, { 'retry-after': '  ' }, { 'retry-after': '-5' }, { 'retry-after': '.5' },
     { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }]) {
     const s = decider(unMail(), rep(429, {}, h));
     assert.equal(s.decision, 'echec', JSON.stringify(h));
@@ -436,6 +436,21 @@ test('classer : 5xx ou erreur reseau = reprise espacee (5, 15, 45 s), puis echec
   const fin = decider(unMail({ essai: 4 }), reseau);
   assert.deepEqual([fin.decision, fin.statut, fin.raison], ['echec', null, 'Kikan injoignable ou delai depasse']);
   assert.doesNotMatch(JSON.stringify(fin), /ECONNREFUSED|10\.0\.0\.5/, 'ni adresse ni detail reseau dans la sortie');
+});
+
+test('classer : un 503 de saturation avec Retry-After : on ne repasse pas avant, ni au-dela d\'une minute', () => {
+  assert.equal(decider(unMail({ essai: 1 }), rep(503, {}, { 'retry-after': '30' })).attenteSec, 30);
+  assert.equal(decider(unMail({ essai: 1 }), rep(503, {}, { 'retry-after': '2' })).attenteSec, 5, 'jamais moins que la reprise espacee');
+  assert.equal(decider(unMail({ essai: 3 }), rep(503, {}, { 'retry-after': '10' })).attenteSec, 45);
+  const trop = decider(unMail({ essai: 1 }), rep(503, {}, { 'retry-after': '600' }));
+  assert.deepEqual([trop.decision, trop.raison], ['echec', 'Kikan indisponible']);
+});
+
+test('classer : le refus lie au materiel se lit dans le message de Kikan, jamais dans l\'echo de la saisie', () => {
+  const validation = rep(422, { detail: [{ type: 'string_too_long', loc: ['body', 'titre'], msg: 'String should have at most 200 characters', input: 'Mon materiel asset_identifiant PC-0042 est casse' }] });
+  assert.equal(decider(unMail(), validation).decision, 'echec', 'le texte du mail ne pilote pas la decision');
+  const champ = rep(422, { detail: [{ type: 'value_error', loc: ['body', 'asset_identifiant'], msg: 'Value error', input: 'x' }] });
+  assert.equal(decider(unMail(), champ).decision, 'materiel', 'le champ en cause est dans loc');
 });
 
 test('classer : un refus 4xx n\'est jamais repete (un expediteur inconnu = un seul appel)', () => {
@@ -469,6 +484,8 @@ test('classer : « inchange » apres une reponse perdue (5xx, erreur reseau) = t
   assert.equal(premier.reponsePerdue, true);
   const renvoi = decider({ ...premier, essai: 2 }, rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' }));
   assert.equal(renvoi.ecrireNote, true, 'le ticket existe, la note n\'a jamais ete ecrite');
+  assert.equal(decider({ ...premier, essai: 2 }, rep(200, { resultat: 'modifie', reference: 'TKT-2026-0001' })).ecrireNote, true, 'le ticket a ete modifie entre les deux envois : sa note manque aussi');
+  assert.equal(decider(unMail({ essai: 1 }), rep(200, { resultat: 'modifie', reference: 'TKT-2026-0001' })).ecrireNote, false);
   const reseau = decider(unMail({ essai: 1 }), { error: { message: 'timeout of 30000ms exceeded' } });
   assert.equal(reseau.reponsePerdue, true);
   assert.equal(decider({ ...reseau, essai: 2 }, rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, true);
