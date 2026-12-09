@@ -37,6 +37,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGE = sys.argv[1] if len(sys.argv) > 1 else "docker.n8n.io/n8nio/n8n:latest"
 PORT = 18080
+CREES = set()  # identifiants externes deja crees : un rejeu rend "inchange", comme Kikan
+ETAT = {"plafond_leve": False, "note_ko": False}
 JOURNAL = []  # (methode, id externe ou reference, titre, materiel envoye)
 VUS = {}
 verrou = threading.Lock()
@@ -68,6 +70,8 @@ class FauxKikan(BaseHTTPRequestHandler):
         self.rfile.read(taille)
         with verrou:
             JOURNAL.append(("POST", self.path, "", False, time.time()))
+        if ETAT["note_ko"]:
+            return self.repondre(500, {"detail": "erreur interne"})
         self.repondre(201, {"id": 1})
 
     def do_PUT(self):
@@ -82,7 +86,9 @@ class FauxKikan(BaseHTTPRequestHandler):
             return self.repondre(401, {"detail": "non authentifie"})
         if titre.startswith("LIMITE") and fois == 1:
             return self.repondre(429, {"detail": "trop de requetes"}, {"Retry-After": "2"})
-        if titre.startswith("PLAFOND"):
+        if titre.startswith("EPUISE"):
+            return self.repondre(429, {"detail": "limite"}, {"Retry-After": "1"})
+        if titre.startswith("PLAFOND") and not ETAT["plafond_leve"]:
             return self.repondre(429, {"detail": "plafond"}, {"Retry-After": "3600"})
         if titre.startswith("PANNE") and fois == 1:
             return self.repondre(500, {"detail": "erreur interne"})
@@ -90,6 +96,10 @@ class FauxKikan(BaseHTTPRequestHandler):
             return self.repondre(422, {"detail": "Mat\u00e9riel introuvable dans le p\u00e9rim\u00e8tre"})
         if titre.startswith("INCONNU"):
             return self.repondre(422, {"detail": "Salari\u00e9 actif introuvable ou ambigu pour cette adresse e-mail"})
+        identifiant = self.path.rsplit("/", 1)[-1]
+        if identifiant in CREES:
+            return self.repondre(200, {"resultat": "inchange", "reference": "TKT-2026-0000"})
+        CREES.add(identifiant)
         return self.repondre(201, {"resultat": "cree", "reference": "TKT-2026-%04d" % len(JOURNAL)})
 
 
@@ -119,7 +129,9 @@ def preparer_flux(mails, port):
     return flux
 
 
-def executer(mails, port=PORT):
+def executer(mails, port=PORT, garder_etat=False):
+    if not garder_etat:
+        CREES.clear()
     JOURNAL.clear()
     VUS.clear()
     with tempfile.TemporaryDirectory() as dossier:
@@ -160,16 +172,41 @@ def main():
         verifier("expediteur inconnu (422) : un seul PUT, pas de reprise", len(appels("INCONNU sept")) == 1)
         verifier("plafond horaire de Kikan (429, Retry-After 3600) : un seul PUT, pas d'attente d'une heure", len(appels("PLAFOND huit")) == 1)
         verifier("notes internes : une pour chaque ticket cree (5)", len([j for j in JOURNAL if j[0] == "POST"]) == 5, len([j for j in JOURNAL if j[0] == "POST"]))
-        verifier("l'execution finit en erreur (mails ecartes ou refuses visibles)", "rror" in sortie, sortie[-600:])
+        verifier("le bilan fait echouer l'execution une fois, avec les identifiants des mails en echec", "mail(s) sans ticket ou sans note interne" in sortie and sortie.count("mail-") >= 3, sortie[-600:])
         print("--- sortie n8n (fin) ---")
         print(sortie[-700:])
+
+        print("== Ordre defavorable : les echecs d'abord, un echec apres plusieurs reprises ==")
+        sortie = executer([mail("INCONNU un"), mail("EPUISE deux"), mail("MATERIEL trois"), mail("LIMITE quatre"), mail("OK cinq")])
+        verifier("echec apres quatre envois (429 repete, Retry-After 1 s)", len(appels("EPUISE deux")) == 4, len(appels("EPUISE deux")))
+        verifier("les mails sains du meme lot sont tous crees malgre les echecs (3 notes)",
+                 len([j for j in JOURNAL if j[0] == "POST"]) == 3 and len(appels("MATERIEL trois")) == 2 and len(appels("LIMITE quatre")) == 2
+                 and len(appels("OK cinq")) == 1, (len([j for j in JOURNAL if j[0] == "POST"]), [(j[2], j[3]) for j in JOURNAL if j[0] == "PUT"]))
 
         print("== Kikan injoignable (port ferme) ==")
         debut = time.time()
         sortie = executer([mail("OK injoignable")], port=PORT + 1)
         duree = time.time() - debut
-        verifier("trois tentatives espacees de 5 s au moins (retryOnFail), puis echec sans ticket ni note",
-                 "Kikan n a pas cree le ticket" in sortie and not JOURNAL and duree >= 10, sortie[-300:])
+        verifier("trois tentatives espacees de 5 s au moins (retryOnFail), puis bilan en erreur avec l'identifiant du mail, sans ticket ni note",
+                 "mail(s) sans ticket ou sans note interne : mail-" in sortie and not JOURNAL and duree >= 10, sortie[-300:])
+
+        print("== Note interne refusee : jamais rejouee, signalee au bilan ==")
+        ETAT["note_ko"] = True
+        sortie = executer([mail("OK note"), mail("OK suite")])
+        ETAT["note_ko"] = False
+        verifier("deux tickets crees, une seule tentative de note par ticket (un POST n'est pas rejoue)",
+                 len(appels("OK note")) == 1 and len(appels("OK suite")) == 1 and len([j for j in JOURNAL if j[0] == "POST"]) == 2)
+        verifier("le bilan signale les notes non ecrites, avec l'identifiant des mails", "note interne non ecrite" in sortie, sortie[-300:])
+
+        print("== Rejeu a la main apres un echec : sans doublon ==")
+        ETAT["plafond_leve"] = False
+        executer([mail("PLAFOND neuf")])
+        verifier("premier passage : refuse (plafond), un seul PUT, aucune note", len(appels("PLAFOND neuf")) == 1 and not [j for j in JOURNAL if j[0] == "POST"])
+        ETAT["plafond_leve"] = True
+        executer([mail("PLAFOND neuf")], garder_etat=True)
+        verifier("rejeu du meme mail apres la levee du plafond : ticket cree, une note", len(appels("PLAFOND neuf")) == 1 and len([j for j in JOURNAL if j[0] == "POST"]) == 1)
+        executer([mail("PLAFOND neuf")], garder_etat=True)
+        verifier("second rejeu : rien de nouveau (resultat inchange, aucune seconde note)", len(appels("PLAFOND neuf")) == 1 and not [j for j in JOURNAL if j[0] == "POST"])
         print(f"   duree {duree:.0f} s (demarrage de n8n compris)")
     finally:
         serveur.shutdown()
@@ -177,4 +214,5 @@ def main():
     sys.exit(1 if echecs else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

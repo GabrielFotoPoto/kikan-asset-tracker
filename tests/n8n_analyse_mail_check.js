@@ -249,41 +249,84 @@ test('flux : le noeud Code embarque exactement le module teste', () => {
   assert.ok(js.startsWith(source + MARQUEUR), 'le noeud Code differe de docs/n8n/analyse-mail-regles.js (node tests/n8n_analyse_mail_check.js --regenerer)');
 });
 
-test('flux : declencheur au format resolved, puis analyse, garde-fous, creation, decision, note interne', () => {
+test('flux : declencheur au format resolved, un mail a la fois, analyse, creation, decision, note interne, bilan', () => {
   const declencheur = noeud('Email Trigger (IMAP)');
   assert.equal(declencheur.parameters.format, 'resolved');
   assert.equal(declencheur.typeVersion, 2.2, 'version 2.2 : lots de 20 mails et repere sur l\'identifiant du dernier mail');
   assert.deepEqual(cibles('Email Trigger (IMAP)'), [nomNoeudCode]);
-  assert.deepEqual(cibles(nomNoeudCode), ['Mail a traiter ?']);
+  assert.deepEqual(cibles(nomNoeudCode), ['Un mail a la fois']);
+  const boucle = noeud('Un mail a la fois');
+  assert.equal(boucle.type, 'n8n-nodes-base.splitInBatches');
+  assert.equal(boucle.parameters.batchSize, 1);
+  assert.deepEqual(cibles('Un mail a la fois', 0), ['Bilan du lot'], 'sortie « termine » : le bilan, une fois tous les mails traites');
+  assert.deepEqual(cibles('Un mail a la fois', 1), ['Mail a traiter ?']);
   assert.deepEqual(cibles('Mail a traiter ?', 0), ['Preparer essai']);
-  assert.deepEqual(cibles('Mail a traiter ?', 1), ['Mail ecarte']);
+  assert.deepEqual(cibles('Mail a traiter ?', 1), ['Noter l echec']);
   assert.deepEqual(cibles('Preparer essai'), ['Creer ticket Kikan']);
   assert.deepEqual(cibles('Creer ticket Kikan', 0), ['Classer la reponse']);
-  assert.deepEqual(cibles('Creer ticket Kikan', 1), ['Echec Kikan']);
+  assert.deepEqual(cibles('Creer ticket Kikan', 1), ['Noter l echec']);
   assert.deepEqual(cibles('Classer la reponse'), ['Que faire de la reponse ?']);
   // ok, attendre, materiel, echec : quatre sorties, aucune reponse n'est abandonnee
   assert.equal(noeud('Que faire de la reponse ?').parameters.numberOutputs, 4);
   assert.deepEqual(cibles('Que faire de la reponse ?', 0), ['Ticket cree avec note ?']);
   assert.deepEqual(cibles('Que faire de la reponse ?', 1), ['Attendre avant de reessayer']);
   assert.deepEqual(cibles('Que faire de la reponse ?', 2), ['Preparer essai']);
-  assert.deepEqual(cibles('Que faire de la reponse ?', 3), ['Echec Kikan']);
+  assert.deepEqual(cibles('Que faire de la reponse ?', 3), ['Noter l echec']);
   assert.deepEqual(cibles('Attendre avant de reessayer'), ['Preparer essai']);
   assert.deepEqual(cibles('Ticket cree avec note ?', 0), ['Ajouter la note interne']);
-  for (const nom of ['Echec Kikan', 'Mail ecarte']) assert.equal(noeud(nom).type, 'n8n-nodes-base.stopAndError', nom);
+  assert.deepEqual(cibles('Ticket cree avec note ?', 1), ['Pause entre deux mails']);
+  assert.deepEqual(cibles('Ajouter la note interne'), ['Noter la note']);
+  assert.deepEqual(cibles('Noter la note'), ['Pause entre deux mails']);
+  assert.deepEqual(cibles('Noter l echec'), ['Pause entre deux mails']);
+  assert.deepEqual(cibles('Pause entre deux mails'), ['Un mail a la fois'], 'chaque mail revient a la boucle : le suivant ne part qu\'apres');
+  assert.deepEqual(cibles('Bilan du lot'), []);
   assert.equal(flux.nodes.filter((n) => n.type === 'n8n-nodes-base.emailReadImap').length, 1);
 });
 
-test('flux : les executions en erreur gardent le mail entier pour etre rejouees', () => {
+test('flux : aucun noeud Stop and Error (il arreterait les autres mails du lot) ; l\'echec est note puis signale une fois, au bilan', () => {
+  assert.equal(flux.nodes.filter((n) => n.type === 'n8n-nodes-base.stopAndError').length, 0);
   assert.equal(flux.settings.saveDataErrorExecution, 'all');
   assert.equal(flux.settings.saveExecutionProgress, true);
-  const message = (nom) => noeud(nom).parameters.errorMessage;
-  assert.match(message('Mail ecarte'), /idExterne/);
-  assert.match(message('Echec Kikan'), /idExterne/);
-  // le message d'erreur ne reprend jamais le contenu du mail ni l'adresse de l'expediteur
-  for (const nom of ['Mail ecarte', 'Echec Kikan']) assert.doesNotMatch(message(nom), /\.(from|desc|titre|text|subject)\b/, nom);
+  assert.equal(noeud('Pause entre deux mails').parameters.unit, 'seconds');
+  assert.ok(noeud('Pause entre deux mails').parameters.amount >= 1, 'au plus un mail par seconde : 3 appels par mail, sous 300 par minute');
 });
 
-test('flux : appels a Kikan - reponse complete sans erreur sur 4xx et 5xx, reprises sur erreur reseau, cadence limitee', () => {
+const jsCode = (nom) => noeud(nom).parameters.jsCode;
+
+test('bilan : aucun echec = les elements passent ; des echecs = une seule erreur avec identifiants, statut et raison, sans contenu', () => {
+  const bilan = (items) => new Function('$input', jsCode('Bilan du lot'))({ all: () => items.map((json) => ({ json })) });
+  const sains = [{ idExterne: 'mail-a' }, { idExterne: 'mail-b', reference: 'TKT-2026-0001' }];
+  assert.equal(bilan(sains).length, 2);
+  assert.throws(() => bilan([...sains, { idExterne: 'mail-c', echec: true, statut: 422, raison: 'refus de Kikan' }, { idExterne: 'mail-d', echec: true, statut: null, raison: 'mail ecarte (plafond)' }]),
+    (e) => /2 mail\(s\) sans ticket ou sans note interne/.test(e.message) && e.message.includes('mail-c (422, refus de Kikan)')
+      && e.message.includes('mail-d (sans statut, mail ecarte (plafond))') && !e.message.includes('mail-a') && !/exemple\.test|titre|desc/.test(e.message));
+  const nombreux = Array.from({ length: 25 }, (_, i) => ({ idExterne: `mail-${i}`, echec: true, statut: 500, raison: 'Kikan indisponible' }));
+  assert.throws(() => bilan(nombreux), (e) => e.message.startsWith('25 mail(s)') && e.message.includes(' ; ...') && !e.message.includes('mail-24'));
+});
+
+test('noter l\'echec : l\'identifiant, le statut et la raison seulement, jamais le contenu du mail', () => {
+  const noter = (json, essai = { idExterne: 'mail-pre' }) => new Function('$json', '$', jsCode('Noter l echec'))(json, () => ({ item: { json: essai } })).json;
+  assert.deepEqual(noter({ idExterne: 'mail-x', ecarte: 'plafond', titre: 'Secret', from: 'a@exemple.test' }), { idExterne: 'mail-x', echec: true, statut: null, raison: 'mail ecarte (plafond)' });
+  assert.deepEqual(noter({ idExterne: 'mail-y', statut: 422, raison: 'refus de Kikan', desc: 'Secret' }), { idExterne: 'mail-y', echec: true, statut: 422, raison: 'refus de Kikan' });
+  // erreur reseau : la sortie d'erreur du noeud HTTP ne porte que l'erreur, l'identifiant vient de « Preparer essai »
+  assert.deepEqual(noter({ error: { message: 'connect ECONNREFUSED 10.0.0.5:443' } }), { idExterne: 'mail-pre', echec: true, statut: null, raison: 'connect ECONNREFUSED 10.0.0.5:443' });
+  const sansLien = new Function('$json', '$', jsCode('Noter l echec'))({ error: { message: 'x'.repeat(500) } }, () => ({ get item() { throw new Error('Paired item data unavailable'); } })).json;
+  assert.equal(sansLien.idExterne, 'inconnu');
+  assert.equal(sansLien.raison.length, 200);
+});
+
+test('noter la note : la note n\'est jamais rejouee, un echec est signale avec le ticket deja cree', () => {
+  const noter = (rep) => new Function('$input', '$', jsCode('Noter la note'))({ item: { json: rep } }, () => ({ item: { json: { reference: 'TKT-2026-0007', idExterne: 'mail-z' } } })).json;
+  assert.deepEqual(noter({ statusCode: 201 }), { idExterne: 'mail-z', reference: 'TKT-2026-0007' });
+  assert.deepEqual(noter({ statusCode: 500 }), { idExterne: 'mail-z', echec: true, statut: 500, raison: 'ticket TKT-2026-0007 cree, note interne non ecrite' });
+  assert.equal(noter({ error: 'x' }).echec, true);
+  const note = noeud('Ajouter la note interne');
+  assert.notEqual(note.retryOnFail, true, 'un POST n\'est pas idempotent : pas de reprise automatique');
+  assert.equal(note.onError, 'continueRegularOutput');
+  assert.deepEqual(note.parameters.options.response.response, { fullResponse: true, neverError: true });
+});
+
+test('flux : appel de creation - reponse complete sans erreur sur 4xx et 5xx, reprises sur erreur reseau seulement', () => {
   const put = noeud('Creer ticket Kikan');
   assert.equal(put.onError, 'continueErrorOutput');
   assert.equal(put.retryOnFail, true);
@@ -291,11 +334,6 @@ test('flux : appels a Kikan - reponse complete sans erreur sur 4xx et 5xx, repri
   assert.equal(put.waitBetweenTries, 5000);
   assert.deepEqual(put.parameters.options.response.response, { fullResponse: true, neverError: true });
   assert.ok(put.parameters.options.timeout <= 60000);
-  assert.ok(put.parameters.options.batching.batch.batchInterval >= 500);
-  const note = noeud('Ajouter la note interne');
-  assert.equal(note.retryOnFail, true);
-  assert.ok(note.maxTries >= 2 && note.waitBetweenTries >= 1000);
-  assert.ok(note.parameters.options.batching.batch.batchInterval >= 500);
 });
 
 test('flux : ce qui part vers Kikan ne contient ni signaler_securite ni nature issue du texte brut, canal email', () => {
@@ -315,7 +353,7 @@ test('flux : le jeton n\'apparait que dans l\'en-tete Authorization, jamais en d
   assert.doesNotMatch(texte, /kik_[0-9a-f]{8,}/);
 });
 
-const executerAnalyse = (items) => new Function('require', '$input', noeud(nomNoeudCode).parameters.jsCode)(require, { all: () => items });
+const executerAnalyse = (items) => new Function('require', '$input', jsCode(nomNoeudCode))(require, { all: () => items });
 const mailFictif = (sujet, texte, extra = {}) => ({ json: { messageId: `<${sujet.slice(0, 20)}@exemple.test>`, subject: sujet, text: texte, from: { value: [{ address: 'Camille.Martin0@Exemple.test' }] }, ...extra } });
 
 test('flux : le noeud Code, execute comme dans n8n, produit un element par mail avec un identifiant stable', () => {
@@ -359,7 +397,7 @@ test('flux : au plus 20 mails traites par execution, les suivants sont ecartes (
 });
 
 // --- Decision apres la reponse de Kikan : le noeud « Classer la reponse », execute comme dans n8n ---
-const CODE_CLASSER = noeud('Classer la reponse').parameters.jsCode;
+const CODE_CLASSER = jsCode('Classer la reponse');
 function classer(reponses) {
   // reponses : [{ base, rep }] ; `base` est la sortie de « Preparer essai », `rep` la reponse complete du noeud HTTP
   const $ = (nom) => {
@@ -379,11 +417,13 @@ test('classer : 2xx = ok, avec le resultat et la reference de Kikan', () => {
   assert.equal(decider(unMail(), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0042' })).decision, 'ok');
 });
 
-test('classer : 429 avec Retry-After court = attendre ce delai ; au-dela de 120 s ou sans delai lisible = echec sans attendre', () => {
+test('classer : 429 avec Retry-After en secondes, 120 au plus = attendre ; sinon (long, vide, date, texte) = echec sans attendre', () => {
   const court = decider(unMail(), rep(429, {}, { 'retry-after': '60' }));
   assert.deepEqual([court.decision, court.attenteSec], ['attendre', 60]);
+  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '120' })).decision, 'attendre');
   assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '0' })).attenteSec, 1, 'jamais zero : on laisse respirer Kikan');
-  for (const h of [{ 'retry-after': '3600' }, {}, { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }]) {
+  for (const h of [{ 'retry-after': '121' }, { 'retry-after': '3600' }, {}, { 'retry-after': '' }, { 'retry-after': '  ' }, { 'retry-after': '-5' }, { 'retry-after': '1.5' },
+    { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }]) {
     const s = decider(unMail(), rep(429, {}, h));
     assert.equal(s.decision, 'echec', JSON.stringify(h));
     assert.match(s.raison, /429/);
@@ -453,9 +493,10 @@ test('flux : l\'attente lit le delai calcule, en secondes', () => {
   assert.deepEqual(noeud('Preparer essai').parameters.assignments.assignments.map((x) => x.name), ['essai']);
 });
 
-test('flux : la note choisit sa version par mail, sans etat global du workflow', () => {
+test('flux : la note vient du mail en cours, sans etat global ni lien d\'element avec un noeud eloigne', () => {
   const texte = JSON.stringify(flux);
   assert.doesNotMatch(texte, /isExecuted|getWorkflowStaticData/);
-  const note = noeud('Ajouter la note interne').parameters.jsonBody;
-  assert.match(note, /\$json\.sansMateriel \? \$\('Analyser le mail \(regles\)'\)\.item\.json\.noteSansMateriel : \$\('Analyser le mail \(regles\)'\)\.item\.json\.note/);
+  assert.equal(noeud('Ajouter la note interne').parameters.jsonBody.includes("$json.sansMateriel ? $json.noteSansMateriel : $json.note"), true);
+  assert.match(noeud('Ticket cree avec note ?').parameters.conditions.conditions[1].leftValue, /\$json\.note/);
+  assert.doesNotMatch(noeud('Ajouter la note interne').parameters.jsonBody + noeud('Ticket cree avec note ?').parameters.conditions.conditions[1].leftValue, /\$\('/);
 });
