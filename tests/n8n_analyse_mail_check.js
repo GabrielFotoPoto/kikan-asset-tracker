@@ -310,6 +310,7 @@ test('noter l\'echec : l\'identifiant, le statut et la raison seulement, jamais 
   assert.deepEqual(noter({ idExterne: 'mail-y', statut: 422, raison: 'refus de Kikan', desc: 'Secret' }), { idExterne: 'mail-y', echec: true, statut: 422, raison: 'refus de Kikan' });
   // erreur reseau : la sortie d'erreur du noeud HTTP ne porte que l'erreur, l'identifiant vient de « Preparer essai »
   assert.deepEqual(noter({ error: { message: 'connect ECONNREFUSED 10.0.0.5:443' } }), { idExterne: 'mail-pre', echec: true, statut: null, raison: 'connect ECONNREFUSED 10.0.0.5:443' });
+  assert.equal(noter({ error: 'socket hang up' }).raison, 'socket hang up');
   const sansLien = new Function('$json', '$', jsCode('Noter l echec'))({ error: { message: 'x'.repeat(500) } }, () => ({ get item() { throw new Error('Paired item data unavailable'); } })).json;
   assert.equal(sansLien.idExterne, 'inconnu');
   assert.equal(sansLien.raison.length, 200);
@@ -375,8 +376,8 @@ test('flux : le noeud Code, execute comme dans n8n, produit un element par mail 
 
 test('flux : un mail trop volumineux est ecarte sans analyse ni contenu, a la limite il est traite', () => {
   const [limite, gros, enormeSujet] = executerAnalyse([
-    mailFictif('Ecran', 'x'.repeat(200000 - 'Ecran'.length)),
-    mailFictif('Ecran gros', 'x'.repeat(200000 - 'Ecran gros'.length + 1)),
+    mailFictif('Ecran', 'x'.repeat(100000 - 'Ecran'.length)),
+    mailFictif('Ecran gros', 'x'.repeat(100000 - 'Ecran gros'.length + 1)),
     mailFictif('S'.repeat(250000), 'court'),
   ]);
   assert.equal(limite.json.ecarte, '');
@@ -398,18 +399,17 @@ test('flux : au plus 20 mails traites par execution, les suivants sont ecartes (
 
 // --- Decision apres la reponse de Kikan : le noeud « Classer la reponse », execute comme dans n8n ---
 const CODE_CLASSER = jsCode('Classer la reponse');
-function classer(reponses) {
-  // reponses : [{ base, rep }] ; `base` est la sortie de « Preparer essai », `rep` la reponse complete du noeud HTTP
+function classer(base, reponse) {
+  // `base` est la sortie de « Preparer essai », `reponse` la reponse complete du noeud HTTP (un mail a la fois)
   const $ = (nom) => {
     assert.equal(nom, 'Preparer essai');
-    return { itemMatching: (i) => ({ json: reponses[i].base }) };
+    return { item: { json: base } };
   };
-  const sortie = new Function('$', '$input', CODE_CLASSER)($, { all: () => reponses.map((r) => ({ json: r.rep })) });
-  return sortie.map((s) => s.json);
+  return new Function('$', '$input', CODE_CLASSER)($, { item: { json: reponse } }).json;
 }
 const unMail = (extra = {}) => ({ idExterne: 'mail-x', titre: 'Ecran', essai: 1, asset_identifiant: 'PC-0042', ...extra });
 const rep = (statusCode, body = {}, headers = {}) => ({ statusCode, body, headers });
-const decider = (base, reponse) => classer([{ base, rep: reponse }])[0];
+const decider = (base, reponse) => classer(base, reponse);
 
 test('classer : 2xx = ok, avec le resultat et la reference de Kikan', () => {
   const s = decider(unMail(), rep(201, { resultat: 'cree', reference: 'TKT-2026-0042' }));
@@ -431,10 +431,9 @@ test('classer : 429 avec Retry-After en secondes, 120 au plus = attendre ; sinon
   assert.equal(decider(unMail({ essai: 4 }), rep(429, {}, { 'retry-after': '5' })).decision, 'echec', 'au plus quatre envois');
 });
 
-test('classer : 5xx ou absence de statut = reprise espacee (5, 15, 45 s), puis echec au quatrieme envoi', () => {
+test('classer : 5xx = reprise espacee (5, 15, 45 s), puis echec au quatrieme envoi', () => {
   assert.deepEqual([1, 2, 3].map((essai) => decider(unMail({ essai }), rep(503)).attenteSec), [5, 15, 45]);
   assert.equal(decider(unMail({ essai: 4 }), rep(500)).decision, 'echec');
-  assert.equal(decider(unMail(), { body: 'x' }).decision, 'attendre');
 });
 
 test('classer : un refus 4xx n\'est jamais repete (un expediteur inconnu = un seul appel)', () => {
@@ -462,16 +461,22 @@ test('classer : nouvelle tentative sans materiel seulement si un materiel etait 
   assert.equal(decider(unMail(), rep(500, { detail: 'Matériel' })).decision, 'attendre');
 });
 
-test('classer : tous les mails a reprendre attendent le meme delai, le plus long (le noeud Wait ne lit que le premier element)', () => {
-  const sorties = classer([
-    { base: unMail({ idExterne: 'a' }), rep: rep(429, {}, { 'retry-after': '2' }) },
-    { base: unMail({ idExterne: 'b' }), rep: rep(201, { resultat: 'cree', reference: 'TKT-2026-0001' }) },
-    { base: unMail({ idExterne: 'c' }), rep: rep(500) },
-    { base: unMail({ idExterne: 'd' }), rep: rep(422, { detail: 'Salarié actif introuvable' }) },
-  ]);
-  assert.deepEqual(sorties.map((s) => s.decision), ['attendre', 'ok', 'attendre', 'echec']);
-  assert.deepEqual(sorties.filter((s) => s.decision === 'attendre').map((s) => s.attenteSec), [5, 5]);
-  assert.deepEqual(sorties.map((s) => s.idExterne), ['a', 'b', 'c', 'd'], 'chaque reponse retrouve son mail');
+test('classer : un renvoi qui rend « inchange » est une creation dont la reponse est perdue : la note doit etre ecrite', () => {
+  assert.equal(decider(unMail(), rep(201, { resultat: 'cree', reference: 'TKT-2026-0001' })).ecrireNote, true);
+  assert.equal(decider(unMail({ essai: 2 }), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, true, 'renvoi apres une reponse perdue');
+  assert.equal(decider(unMail({ essai: 1 }), rep(200, { resultat: 'inchange', reference: 'TKT-2026-0001' })).ecrireNote, false, 'mail deja traite par une autre execution : pas de seconde note');
+  assert.equal(decider(unMail(), rep(422, {})).ecrireNote, false);
+  assert.equal(decider(unMail(), rep(429, {}, { 'retry-after': '1' })).ecrireNote, false);
+  const condition = noeud('Ticket cree avec note ?').parameters.conditions.conditions[0];
+  assert.match(condition.leftValue, /\$json\.ecrireNote/);
+});
+
+test('classer : le materiel retire compte comme un envoi : jamais plus de quatre envois, quel que soit le chemin', () => {
+  const refusMateriel = rep(422, { detail: 'Matériel introuvable dans le périmètre' });
+  assert.equal(decider(unMail({ essai: 3 }), refusMateriel).decision, 'materiel');
+  const trop = decider(unMail({ essai: 4 }), refusMateriel);
+  assert.equal(trop.decision, 'echec', 'pas de cinquieme envoi');
+  assert.equal(trop.raison, 'refus de Kikan');
 });
 
 test('classer : la sortie ne reprend pas le detail de la reponse de Kikan', () => {

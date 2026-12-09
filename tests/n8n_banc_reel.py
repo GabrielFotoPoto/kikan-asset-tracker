@@ -18,15 +18,18 @@
 """Banc MANUEL du flux n8n docs/TICKETS-EMAIL-N8N.json dans un vrai n8n (Docker), contre un FAUX Kikan local.
 
 Hors integration continue (il faut Docker et l'image n8n) : a rejouer a la main apres une modification du flux.
-  python tests/n8n_banc_reel.py [image n8n, par defaut docker.n8n.io/n8nio/n8n:latest]
+  python tests/n8n_banc_reel.py [image n8n, par defaut docker.n8n.io/n8nio/n8n:2.44.6, la version verifiee]
 
-Ce qui est execute pour de vrai : les noeuds Code, Set, IF, Switch, Wait, HTTP Request et Stop and Error du flux, avec les reprises
-(retryOnFail), l'attente du Retry-After et la boucle de reprise. Ce qui est remplace : le declencheur IMAP (un noeud Code
+Ce qui est execute pour de vrai : les noeuds Code, Set, IF, Switch, Wait, Loop Over Items et HTTP Request du flux, avec les reprises
+(retryOnFail), l'attente du Retry-After, la boucle de reprise et le bilan de fin de lot. Ce qui est remplace : le declencheur IMAP (un noeud Code
 "Mails de test" rend des mails fictifs de meme forme que le format resolved) et l'adresse de Kikan (un faux serveur sur ce poste).
-Aucun secret : le jeton envoye est une valeur fictive. Donnees fictives (@exemple.test, DEMO-*). Code de sortie 1 si un controle echoue.
+Le faux Kikan ecoute sur un port libre choisi au hasard, toutes interfaces (le conteneur n8n le joint par l'adresse de la machine hote)
+et refuse toute requete sans le jeton fictif. Aucun secret : le jeton envoye est une valeur fictive. Donnees fictives (@exemple.test, DEMO-*). Code de sortie 1 si un controle echoue.
 """
+import hashlib
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,11 +38,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMAGE = sys.argv[1] if len(sys.argv) > 1 else "docker.n8n.io/n8nio/n8n:latest"
-PORT = 18080
+IMAGE = sys.argv[1] if len(sys.argv) > 1 else "docker.n8n.io/n8nio/n8n:2.44.6"
+PORT = 0  # choisi au demarrage (voir main)
 CREES = set()  # identifiants externes deja crees : un rejeu rend "inchange", comme Kikan
 ETAT = {"plafond_leve": False, "note_ko": False}
-JOURNAL = []  # (methode, id externe ou reference, titre, materiel envoye)
+JOURNAL = []  # (methode, id externe ou chemin, titre, materiel envoye, heure)
 VUS = {}
 verrou = threading.Lock()
 echecs = 0
@@ -86,6 +89,9 @@ class FauxKikan(BaseHTTPRequestHandler):
             return self.repondre(401, {"detail": "non authentifie"})
         if titre.startswith("LIMITE") and fois == 1:
             return self.repondre(429, {"detail": "trop de requetes"}, {"Retry-After": "2"})
+        if titre.startswith("PERDU") and fois == 1:
+            CREES.add(self.path.rsplit("/", 1)[-1])  # le ticket est cree, mais la reponse se perd
+            return self.repondre(500, {"detail": "erreur interne apres l'enregistrement"})
         if titre.startswith("EPUISE"):
             return self.repondre(429, {"detail": "limite"}, {"Retry-After": "1"})
         if titre.startswith("PLAFOND") and not ETAT["plafond_leve"]:
@@ -101,6 +107,17 @@ class FauxKikan(BaseHTTPRequestHandler):
             return self.repondre(200, {"resultat": "inchange", "reference": "TKT-2026-0000"})
         CREES.add(identifiant)
         return self.repondre(201, {"resultat": "cree", "reference": "TKT-2026-%04d" % len(JOURNAL)})
+
+
+def id_mail(sujet):
+    """Identifiant externe que le flux calcule pour le mail fictif de ce sujet."""
+    return "mail-" + hashlib.sha256(f"<{sujet}@exemple.test>".encode()).hexdigest()[:40]
+
+
+def port_ferme():
+    with socket.socket() as sock:
+        sock.bind(("0.0.0.0", 0))
+        return sock.getsockname()[1]
 
 
 def mail(sujet, texte="Bonjour, mon ecran ne s allume plus.", numero="DEMO-PC-0001"):
@@ -129,7 +146,8 @@ def preparer_flux(mails, port):
     return flux
 
 
-def executer(mails, port=PORT, garder_etat=False):
+def executer(mails, port=None, garder_etat=False):
+    port = port or PORT
     if not garder_etat:
         CREES.clear()
     JOURNAL.clear()
@@ -151,7 +169,9 @@ def appels(sujet, methode="PUT"):
 
 
 def main():
-    serveur = ThreadingHTTPServer(("0.0.0.0", PORT), FauxKikan)
+    global PORT
+    serveur = ThreadingHTTPServer(("0.0.0.0", 0), FauxKikan)
+    PORT = serveur.server_address[1]
     threading.Thread(target=serveur.serve_forever, daemon=True).start()
     try:
         print("== Lot de mails varies dans un vrai n8n ==")
@@ -172,7 +192,8 @@ def main():
         verifier("expediteur inconnu (422) : un seul PUT, pas de reprise", len(appels("INCONNU sept")) == 1)
         verifier("plafond horaire de Kikan (429, Retry-After 3600) : un seul PUT, pas d'attente d'une heure", len(appels("PLAFOND huit")) == 1)
         verifier("notes internes : une pour chaque ticket cree (5)", len([j for j in JOURNAL if j[0] == "POST"]) == 5, len([j for j in JOURNAL if j[0] == "POST"]))
-        verifier("le bilan fait echouer l'execution une fois, avec les identifiants des mails en echec", "mail(s) sans ticket ou sans note interne" in sortie and sortie.count("mail-") >= 3, sortie[-600:])
+        verifier("le bilan fait echouer l'execution une fois, avec l'identifiant de chacun des 3 mails en echec (trop gros, inconnu, plafond)",
+                 "3 mail(s) sans ticket ou sans note interne" in sortie and all(id_mail(f"{t}") in sortie for t in ("GROS six", "INCONNU sept", "PLAFOND huit")), sortie[-900:])
         print("--- sortie n8n (fin) ---")
         print(sortie[-700:])
 
@@ -185,10 +206,15 @@ def main():
 
         print("== Kikan injoignable (port ferme) ==")
         debut = time.time()
-        sortie = executer([mail("OK injoignable")], port=PORT + 1)
+        sortie = executer([mail("OK injoignable")], port=port_ferme())
         duree = time.time() - debut
         verifier("trois tentatives espacees de 5 s au moins (retryOnFail), puis bilan en erreur avec l'identifiant du mail, sans ticket ni note",
-                 "mail(s) sans ticket ou sans note interne : mail-" in sortie and not JOURNAL and duree >= 10, sortie[-300:])
+                 "1 mail(s) sans ticket ou sans note interne : " + id_mail("OK injoignable") in sortie and not JOURNAL and duree >= 10, sortie[-300:])
+
+        print("== Reponse perdue apres la creation : la note est quand meme ecrite, une seule fois ==")
+        executer([mail("PERDU un")])
+        verifier("deux envois (500 puis inchange), un seul ticket, une note", len(appels("PERDU un")) == 2 and len([j for j in JOURNAL if j[0] == "POST"]) == 1,
+                 ([(j[0], j[2]) for j in JOURNAL]))
 
         print("== Note interne refusee : jamais rejouee, signalee au bilan ==")
         ETAT["note_ko"] = True
@@ -196,7 +222,8 @@ def main():
         ETAT["note_ko"] = False
         verifier("deux tickets crees, une seule tentative de note par ticket (un POST n'est pas rejoue)",
                  len(appels("OK note")) == 1 and len(appels("OK suite")) == 1 and len([j for j in JOURNAL if j[0] == "POST"]) == 2)
-        verifier("le bilan signale les notes non ecrites, avec l'identifiant des mails", "note interne non ecrite" in sortie, sortie[-300:])
+        verifier("le bilan signale les 2 notes non ecrites, avec l'identifiant des mails",
+                 "2 mail(s) sans ticket ou sans note interne" in sortie and id_mail("OK note") in sortie and id_mail("OK suite") in sortie, sortie[-400:])
 
         print("== Rejeu a la main apres un echec : sans doublon ==")
         ETAT["plafond_leve"] = False
