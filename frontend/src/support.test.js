@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { statut } from "./statuts.js";
 import {
   actionsSecurite, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
-  corpsRechercheTickets, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteDelai72h,
+  corpsRechercheTickets, estCampagne, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
   transitionsTicket, versSaisieLocale,
 } from "./support.js";
 
@@ -185,4 +185,16 @@ test("styles.css : les classes d'avant du domaine sont retirées", () => {
   for (const classe of ["chip", "btn-petit", "depot-fichier", "filtres", "badge-group"]) {
     assert.ok(!new RegExp(`(^|[\\s,}])\\.${classe}\\b(?!-)`, "m").test(css), `.${classe} encore définie`);
   }
+});
+
+test("campagne : un ticket qui regroupe plusieurs mails, la precision de Securite a qualifier", () => {
+  assert.equal(estCampagne({ nb_mails: 1 }), false);
+  assert.equal(estCampagne({ nb_mails: 37 }), true);
+  assert.equal(estCampagne({}), false);
+  assert.equal(libelleMails(1), "1 mail");
+  assert.equal(libelleMails(37), "37 mails");
+  assert.equal(texteCampagnesSecurite({ securite_campagnes: 0, securite_campagnes_mails: 0 }), null);
+  assert.equal(texteCampagnesSecurite({}), null);
+  assert.equal(texteCampagnesSecurite({ securite_campagnes: 1, securite_campagnes_mails: 37 }), "dont 1 campagne de 37 mails");
+  assert.equal(texteCampagnesSecurite({ securite_campagnes: 2, securite_campagnes_mails: 52 }), "dont 2 campagnes (52 mails)");
 });

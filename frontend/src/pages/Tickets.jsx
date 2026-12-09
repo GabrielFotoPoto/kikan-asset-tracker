@@ -30,7 +30,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, compter, libelleCanalTicket } from "../format.js";
-import { corpsRechercheTickets, identifiantMateriel, nomMateriel } from "../support.js";
+import { corpsRechercheTickets, estCampagne, identifiantMateriel, libelleMails, nomMateriel, texteCampagnesSecurite } from "../support.js";
 import { conserverAssetPourSalarie, listeMaterielProposee, grouperParType } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = {
@@ -176,7 +176,10 @@ export default function Tickets() {
     {
       cle: "titre", titre: "Titre et nature", rendu: (t) => (
         <div className="k-pile k-serre">
-          <strong>{t.titre}</strong>
+          <span className="k-badges">
+            <strong>{t.titre}</strong>
+            {estCampagne(t) && <BadgeStatut ton="info">{libelleMails(t.nb_mails)}</BadgeStatut>}
+          </span>
           <span className="muted">{t.nature_libelle} - {libelleCanalTicket(t.canal)}{t.demandeur_verifie ? "" : " (non vérifié)"}</span>
         </div>
       ),
@@ -220,7 +223,8 @@ export default function Tickets() {
           <CarteChiffre valeur={compteurs.en_cours} libelle="En cours" />
           <CarteChiffre valeur={compteurs.en_attente} libelle="En attente" />
           <CarteChiffre valeur={compteurs.securite_a_qualifier} libelle="Sécurité à qualifier"
-                        alerte={compteurs.securite_a_qualifier > 0} aide={compteurs.securite_a_qualifier > 0 ? "À qualifier en priorité" : undefined} />
+                        alerte={compteurs.securite_a_qualifier > 0} aide={compteurs.securite_a_qualifier > 0
+                          ? ["À qualifier en priorité", texteCampagnesSecurite(compteurs)].filter(Boolean).join(", ") : undefined} />
           <CarteChiffre valeur={compteurs.hors_delai} libelle="Délai cible dépassé"
                         alerte={compteurs.hors_delai > 0} aide={compteurs.hors_delai > 0 ? "Délai de traitement dépassé" : undefined} />
         </ul>

@@ -94,6 +94,7 @@ class TicketsParametresUpdate(BaseModel):
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO, le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
     campagne_fenetre_heures: int | None = Field(default=None, ge=0, le=campagnes.FENETRE_MAX)
+    campagne_seuil: int | None = Field(default=None, ge=campagnes.SEUIL_MIN, le=campagnes.SEUIL_MAX)
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -289,6 +290,8 @@ def compter_tickets(session: Session, scope: Scope) -> dict:
                 func.count().filter(Ticket.statut == "en_attente"),
                 func.count().filter(Ticket.statut == "resolu"),
                 func.count().filter(Ticket.niveau_securite == "signale"),
+                func.count().filter(Ticket.niveau_securite == "signale", Ticket.nb_mails > 1),
+                func.coalesce(func.sum(Ticket.nb_mails).filter(Ticket.niveau_securite == "signale", Ticket.nb_mails > 1), 0),
                 func.count().filter(_conditions_hors_delai(delais, now)),
             ),
             Ticket.entite_id,
@@ -297,7 +300,7 @@ def compter_tickets(session: Session, scope: Scope) -> dict:
             Ticket.statut.notin_(svc.STATUTS_FINAUX),
         )
     ).one()
-    nouveaux, en_cours, en_attente, resolus, securite_a_qualifier, hors_delai = ligne
+    nouveaux, en_cours, en_attente, resolus, securite_a_qualifier, campagnes_a_qualifier, mails_campagnes, hors_delai = ligne
     return {
         "nouveaux": nouveaux,
         "en_cours": en_cours,
@@ -305,6 +308,8 @@ def compter_tickets(session: Session, scope: Scope) -> dict:
         "resolus": resolus,
         "ouverts": nouveaux + en_cours + en_attente,
         "securite_a_qualifier": securite_a_qualifier,
+        "securite_campagnes": campagnes_a_qualifier,
+        "securite_campagnes_mails": int(mails_campagnes),
         "hors_delai": hors_delai,
     }
 
@@ -926,4 +931,5 @@ def put_tickets_parametres(
         pj_taille_max_mio=data.pj_taille_max_mio,
         pj_plafond_global_mio=data.pj_plafond_global_mio,
         campagne_fenetre_heures=data.campagne_fenetre_heures,
+        campagne_seuil=data.campagne_seuil,
     )

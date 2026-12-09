@@ -20,7 +20,7 @@
 // Logique d'affichage du domaine Support et portail (Tickets, fiche ticket, Mes tickets, Mon materiel) : fonctions pures,
 // testees par support.test.js. Les regles metier (transitions permises, droits, niveaux de securite) restent au serveur ;
 // ici, des libelles, des choix de presentation et la validation des parametres d'adresse.
-import { libelleSecuriteTicket, libelleStatutTicket } from "./format.js";
+import { compter, libelleSecuriteTicket, libelleStatutTicket } from "./format.js";
 
 export const PIECES_JOINTES_MAX = 5;
 export const FORMATS_PIECES_JOINTES = ".png,.jpg,.jpeg,.webp,.pdf,.txt,.log";
@@ -99,6 +99,18 @@ export function texteDelai72h(iso, maintenant = Date.now()) {
   if (Number.isNaN(d.getTime())) return null;
   const heures = Math.round((d.getTime() + 72 * 3600 * 1000 - maintenant) / (3600 * 1000));
   return heures >= 0 ? `environ ${heures} h restantes` : "délai indicatif de 72 h dépassé";
+}
+
+// Campagne de mails identiques : un ticket qui en regroupe plusieurs (nb_mails vient du serveur, jamais calcule ici).
+export const estCampagne = (ticket) => Number(ticket?.nb_mails) > 1;
+export const libelleMails = (n) => compter(n, "mail");
+
+// Precision sous « Securite a qualifier » : combien de ces tickets sont des campagnes, et leur nombre de mails.
+export function texteCampagnesSecurite(compteurs) {
+  const n = Number(compteurs?.securite_campagnes) || 0;
+  if (n === 0) return null;
+  const mails = Number(compteurs.securite_campagnes_mails) || 0;
+  return n === 1 ? `dont 1 campagne de ${libelleMails(mails)}` : `dont ${n} campagnes (${libelleMails(mails)})`;
 }
 
 export const tailleFichier = (octets) => `${Math.max(1, Math.round((Number(octets) || 0) / 1024))} Kio`;

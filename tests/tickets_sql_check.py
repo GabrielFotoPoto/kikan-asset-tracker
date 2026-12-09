@@ -112,6 +112,8 @@ def compteurs_python(session, scope):
         "nouveaux": n("nouveau"), "en_cours": n("en_cours"), "en_attente": n("en_attente"), "resolus": n("resolu"),
         "ouverts": n("nouveau") + n("en_cours") + n("en_attente"),
         "securite_a_qualifier": sum(1 for t in rows if t.niveau_securite == "signale"),
+        "securite_campagnes": len([t for t in rows if t.niveau_securite == "signale" and t.nb_mails > 1]),
+        "securite_campagnes_mails": sum(t.nb_mails for t in rows if t.niveau_securite == "signale" and t.nb_mails > 1),
         "hors_delai": sum(1 for t in rows if svc.est_hors_delai(t, delais, now)),
     }
 
@@ -154,7 +156,7 @@ def peupler():
             s.add(Ticket(
                 reference=f"{MARQUEUR}-{i:04d}", entite_id=ent.id if ent else None, nature_code="autre", criticite=crit,
                 statut=statut, titre=f"{MARQUEUR} ticket {i}", niveau_securite=niveau, cree_le=cree, duree_attente_sec=attente,
-                anonymise_le=now if anonyme else None,
+                anonymise_le=now if anonyme else None, nb_mails={2: 4, 6: 3}.get(i, 1),  # 2 et 6 : campagnes a qualifier
             ))
         # Volume pour la pagination : des dates egales, que seul l'identifiant departage.
         for i in range(150):
@@ -178,7 +180,11 @@ def verifier_compteurs_et_page(ent_a, ent_b):
         cible_b = compter_tickets(s, Scope(False, frozenset({ent_b})))
         verifier("entite B : 1 securite, 2 hors delai, 1 resolu (anonymise, ferme et annule ignores)",
                  cible_b["securite_a_qualifier"] == 1 and cible_b["hors_delai"] == 2 and cible_b["resolus"] == 1, cible_b)
+        verifier("entite B : une campagne a qualifier de 3 mails",
+                 cible_b["securite_campagnes"] == 1 and cible_b["securite_campagnes_mails"] == 3, cible_b)
         cible_a = compter_tickets(s, Scope(False, frozenset({ent_a})))
+        verifier("entite A : une campagne a qualifier de 4 mails",
+                 cible_a["securite_campagnes"] == 1 and cible_a["securite_campagnes_mails"] == 4, cible_a)
         verifier("entite A : 2 hors delai ; l'attente cumulee et le statut en_attente evitent le retard",
                  cible_a["hors_delai"] == 2 and cible_a["en_attente"] == 1, cible_a)
 
