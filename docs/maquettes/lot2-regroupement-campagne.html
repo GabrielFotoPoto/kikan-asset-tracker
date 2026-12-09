@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette - regroupement de campagne (lot 2) - à valider</title>
+<style>
+  /* Jetons repris de frontend/src/styles.css (charte « Clarté ») : mêmes valeurs, clair et Nuit. Aucune donnée réelle. */
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f2f2f5, #0c1222); --card: light-dark(#ffffff, #111a2e); --surface-2: light-dark(#f6f6f8, #182338);
+    --ink: light-dark(#1c1c1e, #e2e8f0); --ink-2: light-dark(#3a3a3e, #c3cede); --muted: light-dark(#636369, #9aa8bd);
+    --line: light-dark(#e0e0e6, #263145); --field: light-dark(#86868d, #7588a3); --input-bg: light-dark(#ffffff, #0a1020);
+    --brand: light-dark(#0a58cc, #06b6d4); --on-brand: light-dark(#ffffff, #0c1222); --focus: light-dark(#0a58cc, #06b6d4);
+    --info-bg: light-dark(#eef4fd, #0e2a33); --info-line: light-dark(#c9d8f2, #1d4a56); --soft-ink: light-dark(#0b3f94, #7ddcea);
+    --ok-bg: light-dark(#e3f4e9, #0d2b22); --ok-line: light-dark(#b5dcc3, #1d4a3a); --ok-ink: light-dark(#12602f, #35d39d);
+    --warn: light-dark(#854600, #ffd166); --warn-bg: light-dark(#fff3d9, #2e230d); --warn-line: light-dark(#efd391, #5e4a1c);
+    --danger: light-dark(#a3231a, #ff8a80); --danger-bg: light-dark(#fdecea, #331516); --danger-line: light-dark(#f0b8b3, #6b2a2c);
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+    --r-1: 8px; --r-2: 12px; --r-pilule: 999px; --fs-1: 0.8125rem; --fs-2: 0.9375rem; --fs-3: 1.0625rem; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: var(--sp-5); background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; display: grid; gap: var(--sp-5); }
+  h1 { font-size: 1.5rem; margin: 0; } h2 { font-size: 1.15rem; margin: 0 0 var(--sp-3); } h3 { font-size: 1rem; margin: 0 0 var(--sp-2); }
+  p { margin: 0 0 var(--sp-2); }
+  .muted { color: var(--muted); font-size: var(--fs-2); }
+  .bandeau { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); border-radius: var(--r-1); padding: var(--sp-3) var(--sp-4); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--sp-4) var(--sp-5); }
+  .k-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px var(--sp-2); border-radius: var(--r-pilule); border: 1px solid transparent;
+    font-size: var(--fs-1); font-weight: 600; line-height: 1.4; white-space: nowrap; background: var(--surface-2); color: var(--ink-2); }
+  .k-badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .k-badge.info { background: var(--info-bg); color: var(--soft-ink); border-color: var(--info-line); }
+  .k-badge.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-line); }
+  .k-badge.attention { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+  .k-badge.danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line); }
+  .k-badges { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+  th, td { text-align: left; padding: var(--sp-3) var(--sp-3); border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: var(--fs-1); }
+  .pile { display: grid; gap: 2px; }
+  .encadre { border: 1px solid var(--info-line); background: var(--info-bg); border-radius: var(--r-1); padding: var(--sp-3) var(--sp-4); color: var(--ink); }
+  .encadre strong { color: var(--soft-ink); }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: var(--sp-2) 0 0; font-size: var(--fs-2); }
+  dt { color: var(--muted); } dd { margin: 0; }
+  .note { border-left: 3px solid var(--line); padding: var(--sp-1) var(--sp-3); margin: var(--sp-2) 0; font-size: var(--fs-2); }
+  .note .qui { color: var(--muted); font-size: var(--fs-1); }
+  label { display: block; font-weight: 600; margin-bottom: var(--sp-1); }
+  select { min-height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--field); border-radius: var(--r-1); background: var(--input-bg); color: var(--ink); font: inherit; }
+  .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-3); }
+  .carte { border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--sp-3) var(--sp-4); background: var(--surface-2); }
+  .carte .chiffre { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+  ol, ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-5); } li { margin-bottom: var(--sp-1); }
+  .etiquette { display: inline-block; font-size: var(--fs-1); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: var(--sp-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Regroupement de campagne : maquette à valider</h1>
+    <p class="muted">Lot 2 anti-phishing de masse. Maquette statique, <strong>rien n'est codé dans l'interface</strong> : le backend et l'API sont livrés, l'écran attend votre validation. Données fictives (DEMO-*, @exemple.test). Badges, tons et espacements repris de la charte « Clarté » (<code>BadgeStatut</code>, <code>.k-badge</code>).</p>
+  </header>
+
+  <div class="bandeau" role="note"><strong>Principe.</strong> Les mails suivants d'une campagne <strong>ne créent pas de ticket</strong> : ils s'ajoutent au ticket parent (compteur <code>nb_mails</code> et une note interne par mail, plafonnée). Il n'y a donc pas de « lien vers le parent » à afficher sur un mail regroupé : le seul objet visible est le parent, qui dit combien de mails il porte.</div>
+
+  <section aria-labelledby="m1">
+    <span class="etiquette">Écran 1 - Tickets &gt; liste (informatique)</span>
+    <h2 id="m1">Un badge « 37 mails » sur le parent</h2>
+    <p class="muted">Ajout : un badge <code>info</code> à côté du titre quand <code>nb_mails</code> est supérieur à 1. Le libellé est toujours écrit (la couleur ne porte pas seule l'information). Pas de colonne en plus.</p>
+    <table>
+      <thead><tr><th>Ticket</th><th>Salarié et matériel</th><th>Criticité</th><th>Statut</th><th>Sécurité</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><div class="pile"><span><strong>TKT-2026-0142</strong></span>
+            <span><span class="k-badges">DEMO : Facture impayée, régularisez maintenant <span class="k-badge info">37 mails</span></span></span>
+            <span class="muted">Autre - e-mail (non vérifié)</span></div></td>
+          <td><div class="pile"><span>DEMO Alice</span></div></td>
+          <td><span class="k-badge attention">Moyenne</span></td>
+          <td><span class="k-badges"><span class="k-badge info">Nouveau</span></span></td>
+          <td><span class="k-badge danger">Signalé</span></td>
+        </tr>
+        <tr>
+          <td><div class="pile"><span><strong>TKT-2026-0141</strong></span><span>DEMO : Écran noir au démarrage</span><span class="muted">Panne matériel - portail</span></div></td>
+          <td><div class="pile"><span>DEMO Bob</span><span class="muted">DEMO Lenovo T14</span></div></td>
+          <td><span class="k-badge attention">Haute</span></td>
+          <td><span class="k-badges"><span class="k-badge">En cours</span></span></td>
+          <td>-</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="muted" style="margin-top:var(--sp-3)">Variante possible : un filtre « Campagnes (plus d'un mail) » dans la barre de filtres. Non proposé par défaut (une case de plus à maintenir).</p>
+  </section>
+
+  <section aria-labelledby="m2">
+    <span class="etiquette">Écran 2 - Fiche d'un ticket parent (informatique)</span>
+    <h2 id="m2">Un encadré « Campagne » dans la fiche</h2>
+    <p class="muted">Affiché seulement si <code>nb_mails</code> &gt; 1, au-dessus des notes. Il n'apporte aucune donnée nouvelle : compteur, première réception (déjà <code>cree_le</code>) et fenêtre de regroupement réglée.</p>
+    <div class="encadre" role="group" aria-label="Campagne">
+      <strong>Campagne : 37 mails regroupés dans ce ticket</strong>
+      <dl>
+        <dt>Premier mail</dt><dd>9 décembre 2026, 10:12</dd>
+        <dt>Fenêtre</dt><dd>48 h depuis le premier mail (réglable de 24 à 72 h)</dd>
+        <dt>Après la résolution</dt><dd>un nouveau mail identique ouvre un nouveau ticket</dd>
+        <dt>Sécurité</dt><dd>une campagne compte <strong>1</strong> dans « Sécurité à qualifier », quel que soit le nombre de mails</dd>
+      </dl>
+      <p class="muted" style="margin-top:var(--sp-2)">Le regroupement ne change ni la nature, ni la criticité, ni le niveau de sécurité. Qualifier ce ticket en « phishing » reste un geste de l'informatique.</p>
+    </div>
+    <h3 style="margin-top:var(--sp-4)">Notes internes</h3>
+    <div class="note"><span class="qui">Système, 10:14</span><br>Mail n°2 de la même campagne reçu le 2026-12-09 10:14 UTC (nature annoncée : autre, criticité annoncée : moyenne). Aucun ticket créé.</div>
+    <div class="note"><span class="qui">Système, 10:15</span><br>Mail n°3 de la même campagne reçu le 2026-12-09 10:15 UTC (nature annoncée : autre, criticité annoncée : moyenne). Aucun ticket créé.</div>
+    <div class="note"><span class="qui">Système, 10:31</span><br>Plus d'une note par mail au-delà de 25 mails : le compteur nb_mails continue de croître, sans nouvelle note.</div>
+  </section>
+
+  <section aria-labelledby="m3">
+    <span class="etiquette">Écran 3 - Paramétrage &gt; Tickets</span>
+    <h2 id="m3">Un réglage « Regroupement des campagnes »</h2>
+    <p class="muted">Dans le bloc des paramètres globaux des tickets (à côté de la clôture automatique). <strong>Désactivé par défaut</strong> : un regroupement trop large absorberait des demandes légitimes ; l'informatique l'active en connaissance de cause.</p>
+    <label for="fenetre">Regroupement des mails d'une même campagne</label>
+    <select id="fenetre"><option>Désactivé (défaut)</option><option>24 heures</option><option selected>48 heures</option><option>72 heures</option></select>
+    <p class="muted" style="margin-top:var(--sp-2)">Aide courte sous le champ : « Des mails de même objet, de même domaine d'expéditeur et de la même entité, reçus par e-mail dans cette durée, rejoignent le premier ticket au lieu d'en créer un chacun. Les signalements de sécurité gardent leur propre ticket. »</p>
+  </section>
+
+  <section aria-labelledby="m4">
+    <span class="etiquette">Écran 4 - Accueil (option, à trancher)</span>
+    <h2 id="m4">« Sécurité à qualifier » : un ticket par campagne</h2>
+    <p class="muted">Le compteur compte déjà le parent seul, puisque les mails suivants ne sont pas des tickets. Option : préciser le volume sous le chiffre.</p>
+    <div class="grille">
+      <div class="carte"><div class="muted">Sécurité à qualifier</div><div class="chiffre">3</div><div class="muted">dont 1 campagne de 37 mails</div></div>
+      <div class="carte"><div class="muted">Nouveaux</div><div class="chiffre">5</div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="m5">
+    <span class="etiquette">À valider</span>
+    <h2 id="m5">Points qui demandent votre avis</h2>
+    <ol>
+      <li>Badge « N mails » dans la liste et encadré « Campagne » dans la fiche : oui, non, ou à modifier ?</li>
+      <li>Réglage dans Paramétrage &gt; Tickets, <strong>désactivé par défaut</strong> : d'accord, ou actif à 48 h par défaut ?</li>
+      <li>Précision « dont 1 campagne de 37 mails » sur l'accueil : oui ou non ?</li>
+      <li>Filtre « Campagnes » dans la liste : utile ou superflu ?</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
