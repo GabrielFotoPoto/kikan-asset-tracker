@@ -177,6 +177,7 @@ def charger_parametres(session: Session) -> dict:
         "pj_taille_max_mio": att_svc.taille_max_mio(session),
         "pj_plafond_global_mio": att_svc.plafond_global_mio(session),
         "campagne_fenetre_heures": campagnes.fenetre_heures(session),
+        "campagne_seuil": campagnes.seuil_mails(session),
     }
 
 
@@ -189,11 +190,14 @@ def sauver_parametres(
     pj_taille_max_mio: int | None = None,
     pj_plafond_global_mio: int | None = None,
     campagne_fenetre_heures: int | None = None,
+    campagne_seuil: int | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes
     if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
             campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
         raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
+    if campagne_seuil is not None and not campagnes.SEUIL_MIN <= campagne_seuil <= campagnes.SEUIL_MAX:
+        raise HTTPException(422, f"Seuil de regroupement de campagne hors bornes ({campagnes.SEUIL_MIN} à {campagnes.SEUIL_MAX} mails)")
     if not (0 <= cloture_jours <= CLOTURE_AUTO_MAX):
         raise HTTPException(422, f"Délai de clôture auto hors bornes (0 à {CLOTURE_AUTO_MAX} jours)")
     valides: dict[str, int] = {}
@@ -217,6 +221,8 @@ def sauver_parametres(
         appsettings.put(session, att_svc.PLAFOND_GLOBAL_KEY, str(pj_plafond_global_mio))
     if campagne_fenetre_heures is not None:
         appsettings.put(session, campagnes.FENETRE_KEY, str(campagne_fenetre_heures))
+    if campagne_seuil is not None:
+        appsettings.put(session, campagnes.SEUIL_KEY, str(campagne_seuil))
     session.commit()
     audit(actor, "tickets_parametres_maj")
     return charger_parametres(session)

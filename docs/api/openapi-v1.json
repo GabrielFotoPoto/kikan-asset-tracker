@@ -3066,6 +3066,16 @@
           "securite_a_qualifier": {
             "title": "Securite A Qualifier",
             "type": "integer"
+          },
+          "securite_campagnes": {
+            "description": "Parmi securite_a_qualifier, tickets qui regroupent plusieurs mails d'une campagne",
+            "title": "Securite Campagnes",
+            "type": "integer"
+          },
+          "securite_campagnes_mails": {
+            "description": "Total des mails regroupes dans ces tickets (nb_mails)",
+            "title": "Securite Campagnes Mails",
+            "type": "integer"
           }
         },
         "required": [
@@ -3075,6 +3085,8 @@
           "resolus",
           "ouverts",
           "securite_a_qualifier",
+          "securite_campagnes",
+          "securite_campagnes_mails",
           "hors_delai"
         ],
         "title": "CompteursTicketsOut",
@@ -7932,8 +7944,13 @@
       "ParametresTicketsLuOut": {
         "properties": {
           "campagne_fenetre_heures": {
-            "description": "Fenetre de regroupement des mails d'une campagne : 0 = desactive (defaut), sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1",
+            "description": "Fenetre de regroupement des mails d'une campagne : 48 par defaut, 0 = desactive, sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1",
             "title": "Campagne Fenetre Heures",
+            "type": "integer"
+          },
+          "campagne_seuil": {
+            "description": "Nombre de tickets d'une campagne (meme objet, meme domaine, meme entite, dans la fenetre) a partir duquel les mails suivants sont regroupes dans le premier ticket : 5 par defaut, 1 a 50",
+            "title": "Campagne Seuil",
             "type": "integer"
           },
           "cloture_auto_jours": {
@@ -7961,7 +7978,8 @@
           "delais_cibles_heures",
           "pj_taille_max_mio",
           "pj_plafond_global_mio",
-          "campagne_fenetre_heures"
+          "campagne_fenetre_heures",
+          "campagne_seuil"
         ],
         "title": "ParametresTicketsLuOut",
         "type": "object"

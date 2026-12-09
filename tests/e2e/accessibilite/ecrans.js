@@ -17,7 +17,7 @@
 // contraire a celui du systeme), simuler (async (page) => {...} : reponses simulees posees avant le chargement, voir
 // simulations.js). Signature et parcours de depart : premiers elements du jeu de demonstration (cycleDeVie) ;
 // voir tests/e2e/README.md.
-import { departEnCours, remiseNonSignee, ticketIncident } from "../captures/catalogue.js";
+import { departEnCours, remiseNonSignee, ticketCampagne, ticketIncident } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
@@ -317,6 +317,7 @@ export const ECRANS = [
   { nom: "besoins", chemin: "/besoins" },
   { nom: "tickets", chemin: "/tickets" },
   { nom: "ticket-detail", chemin: ticketIncident },
+  { nom: "ticket-detail-campagne", chemin: ticketCampagne },
   { nom: "remises", chemin: "/remises" },
   { nom: "chartes", chemin: "/chartes" },
   { nom: "sorties", chemin: "/sorties" },
@@ -402,6 +403,7 @@ export const ECRANS = [
   { nom: "support-tickets-feuille", chemin: "/tickets", preparer: feuilleNouveauTicket },
   { nom: "support-tickets-320px", chemin: "/tickets", largeur: 320 },
   { nom: "support-ticket-detail-320px", chemin: ticketIncident, largeur: 320 },
+  { nom: "support-ticket-campagne-320px", chemin: ticketCampagne, largeur: 320 },
   { nom: "support-portail-feuille", chemin: "/mes-tickets", session: "demandeur", preparer: feuilleTicketPortail },
   { nom: "support-portail-ticket", chemin: ticketDuPortail, session: "demandeur" },
   { nom: "support-portail-ticket-320px", chemin: ticketDuPortail, session: "demandeur", largeur: 320 },
