@@ -643,7 +643,7 @@ qui délègue. Le rôle `lecture` peut déléguer uniquement les lectures du tab
 | `GET /v1/materiel/retours-stock` | `retours_stock_lecture` | informatique, RH, lecture | Identifiants des matériels restitués encore en stock |
 | `GET /v1/renouvellements` | `renouvellements_lecture` | informatique | Matériel et échéances, filtre `horizon_mois` de 0 à 24 (3 par défaut) |
 | `GET /v1/tickets/{reference}/pieces-jointes/{pj_id}` | `pieces_jointes_tickets_lecture` | informatique | Téléchargement tracé, nom neutre, `nosniff`. Ticket sensible exclu |
-| `GET /v1/tickets/compteurs` | `compteurs_tickets_lecture` | informatique | Compteurs agrégés du périmètre |
+| `GET /v1/tickets/compteurs` | `compteurs_tickets_lecture` | informatique | Compteurs agrégés du périmètre (calculés par la base en une requête, sans charger les tickets) |
 | `GET /v1/stats` | `stats_parc_lecture` | informatique, RH, lecture | Statistiques agrégées du parc |
 | `GET /v1/stats/tickets` | `stats_tickets_lecture` | informatique | Statistiques agrégées, filtres `nature` et `criticite` |
 | `GET /v1/previsions` | `previsions_lecture` | informatique, RH, lecture | Budget agrégé et volumes de renouvellement |
