@@ -30,7 +30,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
-from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, arrivees, attachments as att_svc,
+from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.37.0"
+API_V1_VERSION = "1.38.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1925,9 +1925,12 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
 @router.put("/tickets/{id_externe}", response_model=TicketEcritureOut,
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
-                        "resultat inchange.",
+                        "resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, "
+                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
-                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer"}),
+                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
+                                429: "Trop de requetes pour ce jeton (Retry-After, une minute) ; canal e-mail : plafond de "
+                                     "creations par expediteur atteint (Retry-After, de 1 a 3600 secondes)"}),
             openapi_extra=_droit("tickets_ecriture"))
 def put_ticket_v1(
     id_externe: str,
@@ -2020,6 +2023,8 @@ def put_ticket_v1(
     if not auth.scope.allows(effective_ent):
         raise HTTPException(404, "Entité hors périmètre du jeton")
 
+    if data.canal == "email" and user is not None:
+        anti_flood.verifier_plafond_tickets_email(session, user.id, auth.actor)
     demandeur_verifie = data.canal == "api"
     empreinte = campagnes.empreinte_du_mail(
         session, canal=data.canal, signaler_securite=data.signaler_securite, nature_code=data.nature_code,
@@ -2069,6 +2074,7 @@ def put_ticket_v1(
         background.add_task(
             tickets_svc.envoyer_notification_ticket,
             ticket.id, ticket.reference, ticket.criticite, "Ticket créé", user.email,
+            categorie=anti_flood.ACCUSE,
         )
     if ticket.niveau_securite == "signale":
         dests = tickets_svc.destinataires_alerte_securite(session)
