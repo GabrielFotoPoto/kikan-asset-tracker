@@ -7929,8 +7929,13 @@
         "title": "ParametresTicketsIn",
         "type": "object"
       },
-      "ParametresTicketsOut": {
+      "ParametresTicketsLuOut": {
         "properties": {
+          "campagne_fenetre_heures": {
+            "description": "Fenetre de regroupement des mails d'une campagne : 0 = desactive (defaut), sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1",
+            "title": "Campagne Fenetre Heures",
+            "type": "integer"
+          },
           "cloture_auto_jours": {
             "title": "Cloture Auto Jours",
             "type": "integer"
@@ -7955,9 +7960,10 @@
           "cloture_auto_jours",
           "delais_cibles_heures",
           "pj_taille_max_mio",
-          "pj_plafond_global_mio"
+          "pj_plafond_global_mio",
+          "campagne_fenetre_heures"
         ],
-        "title": "ParametresTicketsOut",
+        "title": "ParametresTicketsLuOut",
         "type": "object"
       },
       "ParcoursArriveeOut": {
@@ -12362,6 +12368,11 @@
             "title": "Nature Code",
             "type": "string"
           },
+          "nb_mails": {
+            "description": "Mails regroupes dans ce ticket (le premier compris) : 1 hors campagne ; une campagne de masse compte pour un seul ticket, les mails suivants n'en creent pas",
+            "title": "Nb Mails",
+            "type": "integer"
+          },
           "niveau_securite": {
             "description": "Valeurs : aucun, signale, incident, sans_suite",
             "title": "Niveau Securite",
@@ -12416,6 +12427,7 @@
           "canal",
           "demandeur_verifie",
           "niveau_securite",
+          "nb_mails",
           "texte_masque",
           "titre",
           "description",
@@ -12454,6 +12466,18 @@
             "title": "Id Externe",
             "type": "string"
           },
+          "nb_mails": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mails du ticket parent apres ce mail, seulement si regroupe",
+            "title": "Nb Mails"
+          },
           "reference": {
             "anyOf": [
               {
@@ -12465,6 +12489,12 @@
             ],
             "description": "Null pour une creation simulee",
             "title": "Reference"
+          },
+          "regroupe": {
+            "default": false,
+            "description": "Vrai pour un mail d'une campagne deja ouverte (meme objet, meme domaine d'expediteur, meme entite, dans la fenetre reglee) : aucun ticket cree, resultat = modifie, id et reference sont ceux du ticket parent",
+            "title": "Regroupe",
+            "type": "boolean"
           },
           "resultat": {
             "enum": [
@@ -12583,6 +12613,11 @@
             "title": "Nature Code",
             "type": "string"
           },
+          "nb_mails": {
+            "description": "Mails regroupes dans ce ticket (le premier compris) : 1 hors campagne ; une campagne de masse compte pour un seul ticket, les mails suivants n'en creent pas",
+            "title": "Nb Mails",
+            "type": "integer"
+          },
           "niveau_securite": {
             "description": "Valeurs : aucun, signale, incident, sans_suite",
             "title": "Niveau Securite",
@@ -12637,6 +12672,7 @@
           "canal",
           "demandeur_verifie",
           "niveau_securite",
+          "nb_mails",
           "texte_masque",
           "titre",
           "description",
@@ -14093,7 +14129,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.36.0"
+    "version": "1.37.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -27187,7 +27223,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ParametresTicketsOut"
+                  "$ref": "#/components/schemas/ParametresTicketsLuOut"
                 }
               }
             },

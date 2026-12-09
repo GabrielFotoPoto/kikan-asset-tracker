@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
-from .. import attachments as att_svc, filestore, tickets as svc
+from .. import attachments as att_svc, campagnes, filestore, tickets as svc
 from ..asset_catalog import fold
 from ..audit import audit
 from ..auth import audit_actor, demandeur_dep, require_roles
@@ -93,6 +93,7 @@ class TicketsParametresUpdate(BaseModel):
     delais_cibles_heures: dict[str, int] = Field(default_factory=dict)
     pj_taille_max_mio: int | None = Field(default=None, ge=att_svc.TAILLE_MAX_MIN_MIO, le=att_svc.TAILLE_MAX_MAX_MIO)
     pj_plafond_global_mio: int | None = Field(default=None, ge=att_svc.PLAFOND_GLOBAL_MIN_MIO, le=att_svc.PLAFOND_GLOBAL_MAX_MIO)
+    campagne_fenetre_heures: int | None = Field(default=None, ge=0, le=campagnes.FENETRE_MAX)
 
 
 class SecuriteNiveauUpdate(BaseModel):
@@ -159,6 +160,7 @@ def _serialize_ticket(
         "canal": ticket.canal,
         "demandeur_verifie": ticket.demandeur_verifie,
         "niveau_securite": ticket.niveau_securite,
+        "nb_mails": ticket.nb_mails,
         "cree_le": ticket.cree_le.isoformat() if ticket.cree_le else None,
         "premiere_reponse_le": ticket.premiere_reponse_le.isoformat() if ticket.premiere_reponse_le else None,
         "en_attente_depuis": ticket.en_attente_depuis.isoformat() if ticket.en_attente_depuis else None,
@@ -923,4 +925,5 @@ def put_tickets_parametres(
         data.delais_cibles_heures,
         pj_taille_max_mio=data.pj_taille_max_mio,
         pj_plafond_global_mio=data.pj_plafond_global_mio,
+        campagne_fenetre_heures=data.campagne_fenetre_heures,
     )
