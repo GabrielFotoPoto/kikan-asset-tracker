@@ -23,7 +23,8 @@ Deux mecanismes :
 - notifications (accuse par salarie, un e-mail par ticket/campagne et destinataire, seaux horaires par categorie) : persistees
   dans `echeance_notification` (fin de fenetre de deduplication) et `compteur_envoi` (seau horaire par categorie, fenetre fixe
   alignee sur l'epoque Unix, pas glissante : volontairement sobre, cf. docs/TICKETS.md). Survivent a un redemarrage et valent
-  pour toutes les instances. Cle opaque (condensat SHA-256) : jamais une adresse ni un contenu de mail en clair.
+  pour toutes les instances. Cle opaque (HMAC-SHA-256, cle secrete `KIKAN_SECRET_KEY` comme auth._cle_hmac) : jamais une
+  adresse ni un contenu de mail en clair, et non re-identifiable sans la cle secrete de l'installation.
 
 Le seau horaire est incremente par une seule instruction SQL atomique (INSERT ... ON CONFLICT DO UPDATE ... WHERE nombre <
 plafond ... RETURNING), qui ne depasse jamais le plafond meme sous forte concurrence. L'emplacement d'une alerte partagee
@@ -39,6 +40,7 @@ du salarie, au plus une fois par heure et par cible (les refus supplementaires s
 from __future__ import annotations
 
 import hashlib
+import hmac
 import math
 import os
 import threading
@@ -52,6 +54,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 
 from .audit import audit
+from .auth import SECRET
 from .db import engine_annexe
 from .models import CompteurEnvoi, EcheanceNotification, Ticket, User, utcnow
 
@@ -131,9 +134,11 @@ def tracer_plafond(action: str, cible: str, detail: str, *, acteur: str = "syste
 
 
 def cle_echeance(*parties: object) -> str:
-    """Condensat SHA-256 opaque identifiant une fenetre de deduplication : jamais l'adresse ni le contenu en clair."""
+    """Condensat HMAC-SHA-256 opaque (cle secrete applicative, comme auth._cle_hmac) identifiant une fenetre de
+    deduplication : jamais l'adresse ni le contenu en clair, et non re-identifiable sans la cle secrete de
+    l'installation (contrairement a un simple SHA-256, devinable par dictionnaire d'adresses)."""
     brut = "|".join(str(p) for p in parties)
-    return hashlib.sha256(brut.encode()).hexdigest()
+    return hmac.new(SECRET.encode(), brut.encode(), hashlib.sha256).hexdigest()
 
 
 def _fenetre_debut(maintenant: datetime) -> datetime:
@@ -191,21 +196,28 @@ def _incrementer_seau(session: Session, categorie: str, fenetre_debut: datetime,
 def purger_compteurs_notification(now: datetime | None = None, *, db_engine=None, lot: int = PURGE_LOT_COMPTEURS) -> int:
     """Supprime par lots bornes les echeances expirees et les seaux de fenetres closes (planificateur, reminders.tick).
 
-    Ne manipule que des cles opaques et des horodatages (aucune adresse ni contenu de mail)."""
+    FOR UPDATE SKIP LOCKED (comme auth._supprimer_lot_jetons_revoques_expires), ordre stable (cle, puis categorie et
+    fenetre_debut) : une purge concurrente ne bloque jamais sur une ligne verrouillee par autoriser_notification (cle_alerte
+    puis cle_ticket ou cle_accuse) et ne peut donc jamais former d'interblocage (40P01) avec elle ; elle saute la ligne et la
+    reprend au prochain passage. Ne manipule que des cles opaques et des horodatages (aucune adresse ni contenu de mail)."""
     maintenant = now or utcnow()
     limite_seau = maintenant - timedelta(seconds=HEURE_SEC)
     eng = db_engine or engine_annexe
     with Session(eng) as session:
-        a_purger_e = select(EcheanceNotification.cle).where(EcheanceNotification.expire_le <= maintenant).limit(lot)
+        a_purger_e = (
+            select(EcheanceNotification.cle).where(EcheanceNotification.expire_le <= maintenant)
+            .order_by(EcheanceNotification.cle).limit(lot).with_for_update(skip_locked=True)
+        )
         n1 = session.exec(
             delete(EcheanceNotification).where(EcheanceNotification.cle.in_(a_purger_e))
             .execution_options(synchronize_session=False)
         ).rowcount or 0
-        cles_c = session.exec(
+        a_purger_c = (
             select(CompteurEnvoi.categorie, CompteurEnvoi.fenetre_debut)
-            .where(CompteurEnvoi.fenetre_debut <= limite_seau).limit(lot)
-        ).all()
-        cles_c = [tuple(ligne) for ligne in cles_c]
+            .where(CompteurEnvoi.fenetre_debut <= limite_seau)
+            .order_by(CompteurEnvoi.categorie, CompteurEnvoi.fenetre_debut).limit(lot).with_for_update(skip_locked=True)
+        )
+        cles_c = [tuple(ligne) for ligne in session.exec(a_purger_c).all()]
         n2 = 0
         if cles_c:
             n2 = session.exec(
