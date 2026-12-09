@@ -103,7 +103,7 @@ TRANSITIONS_DEMANDEUR: dict[str, set[str]] = {
 _CODE_NATURE_RE = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
 # Anti-rafale e-mail : voir anti_flood.py (un e-mail par ticket et destinataire toutes les 10 min, un accuse par salarie et par
-# fenetre, un seau horaire par categorie de notification, en memoire).
+# fenetre, un seau horaire par categorie de notification, persiste en base).
 EVT_INCIDENT = "Incident de sécurité confirmé"
 EVT_SIGNALE = "Événement de sécurité signalé"
 

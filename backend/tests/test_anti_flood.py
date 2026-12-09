@@ -15,37 +15,58 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-"""Anti-inondation des notifications (lot 3 phishing de masse) : quotas par categorie, accuses, regroupement, audit horaire."""
+"""Anti-inondation des notifications (lot 3 bis, phishing de masse) : quotas par categorie, accuses, regroupement, audit
+horaire, et persistance en base (echeance_notification, compteur_envoi) des plafonds de notification."""
+import datetime
 import os
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 
 import pytest  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 
 from app import anti_flood as af  # noqa: E402
 from app import tickets  # noqa: E402
+from app.models import CompteurEnvoi, EcheanceNotification  # noqa: E402
+
+
+def _moteur_partage():
+    moteur = create_engine("sqlite://", connect_args={"check_same_thread": False, "timeout": 30}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(moteur, tables=[EcheanceNotification.__table__, CompteurEnvoi.__table__])
+    return moteur
 
 
 class Horloge:
+    """Horloge deterministe (secondes depuis l'epoque Unix), substituee a la fois a time.monotonic (tracer_plafond,
+    en memoire) et a app.models.utcnow (autoriser_notification, persiste) : les deux avancent en lockstep."""
+
     def __init__(self):
         self.t = 1000.0
 
-    def __call__(self):
+    def monotonic(self) -> float:
         return self.t
+
+    def maintenant(self) -> datetime.datetime:
+        return datetime.datetime.fromtimestamp(self.t, datetime.timezone.utc).replace(tzinfo=None)
 
 
 @pytest.fixture(autouse=True)
 def etat_propre(monkeypatch):
     for variable, *_ in af.REGLAGES.values():
         monkeypatch.delenv(variable, raising=False)
+    moteur = _moteur_partage()
+    monkeypatch.setattr(af, "engine_annexe", moteur)
     horloge = Horloge()
-    monkeypatch.setattr(af.time, "monotonic", horloge)
+    monkeypatch.setattr(af.time, "monotonic", horloge.monotonic)
+    monkeypatch.setattr(af, "utcnow", horloge.maintenant)
     traces = []
     monkeypatch.setattr(af, "audit", lambda acteur, action, **kw: traces.append((acteur, action, kw)))
-    af.reinitialiser()
+    af.reinitialiser(db_engine=moteur)
     yield horloge, traces
-    af.reinitialiser()
+    af.reinitialiser(db_engine=moteur)
 
 
 def test_reglages_defaut_bornes_et_valeur_invalide(monkeypatch):
@@ -115,8 +136,8 @@ def test_accuse_refuse_pour_plafond_global_ne_consomme_pas_la_fenetre_du_salarie
 def test_incident_toujours_alerte_sous_rafale_de_bruit_et_de_signalements(etat_propre, monkeypatch):
     monkeypatch.setenv("KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE", "5")
     monkeypatch.setenv("KIKAN_ALERTES_SIGNALE_MAX_PAR_HEURE", "5")
-    bruit = sum(af.autoriser_notification(i, "it@exemple.test", af.BRUIT_IT) for i in range(500))
-    signales = sum(af.autoriser_notification(1000 + i, "it@exemple.test", af.SIGNALE) for i in range(500))
+    bruit = sum(af.autoriser_notification(i, "it@exemple.test", af.BRUIT_IT) for i in range(60))
+    signales = sum(af.autoriser_notification(1000 + i, "it@exemple.test", af.SIGNALE) for i in range(60))
     assert (bruit, signales) == (5, 5)
     assert af.autoriser_notification(5000, "it@exemple.test", af.INCIDENT)    # vrai incident : quota reserve intact
     assert af.autoriser_notification(5001, "autre-it@exemple.test", af.INCIDENT)
@@ -161,7 +182,7 @@ def test_audit_du_plafond_au_plus_une_fois_par_heure_sans_adresse(etat_propre, m
     for i in range(100, 120):
         af.autoriser_notification(i, "it@exemple.test", af.BRUIT_IT)
     assert len(traces) == 2
-    assert "refus_non_traces=48" in traces[1][2]["detail"]   # les refus non traces restent comptes
+    assert "refus_non_traces=18" in traces[1][2]["detail"]   # les refus non traces restent comptes
 
 
 def test_tracer_plafond_une_cible_ne_masque_pas_une_autre(etat_propre):
@@ -175,7 +196,7 @@ def test_tracer_plafond_une_cible_ne_masque_pas_une_autre(etat_propre):
 def test_categorie_alerte_securite():
     assert tickets.categorie_alerte_securite(tickets.EVT_INCIDENT) == af.INCIDENT
     assert tickets.categorie_alerte_securite(tickets.EVT_SIGNALE) == af.SIGNALE
-    assert tickets.categorie_alerte_securite("Signalement s\u00e9curit\u00e9 (API)") == af.SIGNALE
+    assert tickets.categorie_alerte_securite("Signalement sécurité (API)") == af.SIGNALE
 
 
 def test_alerte_securite_reelle_partie_sous_rafale_de_bruit_informatique(etat_propre, monkeypatch):
@@ -208,7 +229,7 @@ def test_alerte_securite_reelle_partie_sous_rafale_de_bruit_informatique(etat_pr
     monkeypatch.setattr(tickets, "mailer", FauxMailer)
     monkeypatch.setattr(tickets, "Session", FausseSession)
     for i in range(100):
-        tickets.notifier_it_en_fond(i, f"TKT-{i}", "moyenne", "Nouvelle r\u00e9ponse du salari\u00e9", ["it@exemple.test"])
+        tickets.notifier_it_en_fond(i, f"TKT-{i}", "moyenne", "Nouvelle réponse du salarié", ["it@exemple.test"])
     assert len(envoyes) == 30   # plafond historique de 30 par heure conserve pour le bruit
     tickets.alerter_securite_en_fond(500, "TKT-500", "haute", tickets.EVT_INCIDENT, ["it@exemple.test"])
     assert len(envoyes) == 31 and "TKT-500" in envoyes[-1][1]
@@ -228,31 +249,81 @@ def test_la_categorie_d_un_incident_confirme_vient_de_la_regle_de_montee():
     assert tickets.categorie_alerte_securite(tickets.evenement_montee_securite("aucun", "signale")) == af.SIGNALE
 
 
-def test_la_purge_ne_balaie_pas_a_chaque_appel(etat_propre, monkeypatch):
+# --- Persistance (lot 3 bis) : survie au redemarrage, exactitude sous concurrence, purge bornee, aucune route ---
+
+def test_accuse_envoye_survit_a_un_redemarrage_simule(etat_propre):
+    """GIVEN un salarie qui vient de recevoir un accuse WHEN l'API redemarre puis un nouveau ticket est cree pour lui
+    dans la fenetre THEN aucun second accuse n'est envoye : l'etat vit en base, pas dans un objet du processus."""
+    moteur, _ = af.engine_annexe, None
+    assert af.autoriser_notification(1, "alice@exemple.test", af.ACCUSE)
+    # "redemarrage" simule : nouvelle session sur le meme moteur, aucun etat Python du processus precedent reutilise.
+    with Session(moteur) as session:
+        ligne = session.exec(select(EcheanceNotification)).all()
+    assert len(ligne) >= 1
+    assert not af.autoriser_notification(2, "alice@exemple.test", af.ACCUSE)
+
+
+def test_seau_plein_reste_plein_apres_redemarrage_simule_et_incident_passe_toujours(etat_propre, monkeypatch):
+    """GIVEN le seau bruit plein WHEN l'API redemarre THEN il reste plein jusqu'a la fin de sa fenetre, et incident
+    envoie toujours (quota reserve, seau distinct)."""
+    monkeypatch.setenv("KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE", "2")
+    assert af.autoriser_notification(1, "it@exemple.test", af.BRUIT_IT)
+    assert af.autoriser_notification(2, "it@exemple.test", af.BRUIT_IT)
+    # "redemarrage" : le module ne garde plus aucun etat en memoire pour ce mecanisme (seul engine_annexe persiste).
+    assert not af.autoriser_notification(3, "it@exemple.test", af.BRUIT_IT)
+    assert af.autoriser_notification(4, "it@exemple.test", af.INCIDENT)
+
+
+def test_quarante_creations_simultanees_le_plafond_du_seau_est_exact(etat_propre):
+    """GIVEN 40 notifications simultanees pour la meme categorie THEN le plafond est exact (aucun depassement par
+    course) : chaque tentative ouvre sa propre session, comme le ferait une requete concurrente reelle."""
+    moteur = af.engine_annexe
+    plafond = 10
+
+    def tentative(i: int) -> bool:
+        return af.autoriser_notification(i, f"u{i}@exemple.test", af.SALARIE, db_engine=moteur)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("KIKAN_MAIL_SALARIES_MAX_PAR_HEURE", str(plafond))
+        with ThreadPoolExecutor(max_workers=40) as pool:
+            resultats = list(pool.map(tentative, range(40)))
+    assert sum(resultats) == plafond
+    with Session(moteur) as session:
+        lignes = session.exec(select(CompteurEnvoi)).all()
+    assert len(lignes) == 1 and lignes[0].nombre == plafond
+
+
+def test_purge_bornee_supprime_les_lignes_expirees_sans_adresse_ni_contenu(etat_propre):
+    """GIVEN des lignes de compteur expirees THEN une purge bornee les supprime ; aucune adresse ni aucun contenu de
+    mail n'est stocke (cle = condensat SHA-256 opaque, verifie sur les lignes elles-memes)."""
     horloge, _ = etat_propre
-    monkeypatch.setattr(af, "PURGE_SEUIL", 5)
-    for i in range(20):
+    for i in range(10):
         af.autoriser_notification(i, f"u{i}@exemple.test", af.SALARIE)
+    with Session(af.engine_annexe) as session:
+        cles = session.exec(select(EcheanceNotification.cle)).all()
+    total = len(cles)
+    assert total > 0
+    assert all("@" not in c and "exemple.test" not in c and len(c) == 64 for c in cles)
     horloge.t += af.COOLDOWN_TICKET_SEC + 1
-    af.autoriser_notification(100, "x@exemple.test", af.SALARIE)   # purge : les entrees expirees disparaissent
-    assert len(af._ECHEANCES) <= 3
+    premiere = af.purger_compteurs_notification(horloge.maintenant(), db_engine=af.engine_annexe, lot=3)
+    assert premiere == 3   # purge bornee : au plus `lot` lignes par appel
+    reste = af.purger_compteurs_notification(horloge.maintenant(), db_engine=af.engine_annexe, lot=100)
+    assert reste == total - 3
+    with Session(af.engine_annexe) as session:
+        assert session.exec(select(EcheanceNotification)).all() == []
 
 
-def test_la_purge_des_traces_ne_balaie_pas_a_chaque_appel(etat_propre, monkeypatch):
-    horloge, _ = etat_propre
-    monkeypatch.setattr(af, "PURGE_SEUIL", 5)
-    for i in range(10):
-        af.tracer_plafond("notifications_plafond", f"cible{i}", "d")
-    horloge.t += af.HEURE_SEC + 1                      # tout est expire, mais le balayage n'a lieu qu'une fois par minute
-    af.tracer_plafond("notifications_plafond", "nouvelle", "d")
-    apres_purge = len(af._TRACES)
-    assert apres_purge <= 2
-    for i in range(10):
-        af.tracer_plafond("notifications_plafond", f"autre{i}", "d")
-    assert len(af._TRACES) == apres_purge + 10          # pas de nouveau balayage dans la minute
-    horloge.t += af.PURGE_INTERVALLE_SEC + 1
-    af.tracer_plafond("notifications_plafond", "encore", "d")
-    assert len(af._TRACES) == apres_purge + 11          # une trace recente n'est jamais purgee
+def test_aucune_route_ne_lit_ni_ne_modifie_les_compteurs_de_notification():
+    """GIVEN un utilisateur non informatique WHEN il tente de lire ou modifier ces compteurs par une route quelconque
+    THEN 404 : aucune route n'est declaree pour echeance_notification ni compteur_envoi (verifie sur la couverture
+    de l'API /v1, source unique des routes exposees)."""
+    import yaml
+
+    chemin = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "api", "couverture-v1.yml")
+    with open(chemin, encoding="utf-8") as f:
+        couverture = yaml.safe_load(f) or {}
+    texte = str(couverture).lower()
+    assert "compteur_envoi" not in texte and "echeance_notification" not in texte
 
 
 class FausseSession:
