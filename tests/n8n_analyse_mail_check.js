@@ -97,7 +97,7 @@ const CAS = [
     sujet: 'Petite question sur mon clavier', texte: 'Quand vous pouvez : une touche du clavier coince.',
     attendu: { nature_code: 'panne_materiel', criticite: 'faible' } },
   { nom: 'deux numeros d inventaire : aucun retenu',
-    sujet: 'Ecrans HS', texte: 'PC-0042 et PC-0043 ont le meme probleme d\'ecran.',
+    sujet: 'Ecrans HS', texte: 'Mes deux PC, PC-0042 et PC-0043 ont le meme probleme d\'ecran.',
     attendu: { nature_code: 'panne_materiel', asset_identifiant: null }, verifier: (r) => assert.match(r.note, /Plusieurs numéros d'inventaire trouvés, aucun retenu : PC-0042, PC-0043/) },
   { nom: 'matricule de salarie pris pour un numero d inventaire : non',
     sujet: 'Wifi instable', texte: 'Le wifi se coupe. Matricule DEMO-0001, Camille Martin.',
@@ -142,6 +142,17 @@ test('une table modifiee change le resultat : les regles ne sont codees en dur q
   const r = analyserMail('Baie de brassage', 'Le chantier à l\'arrêt depuis hier.', regles);
   assert.equal(r.nature_code, 'reseau');
   assert.equal(r.criticite, 'haute');
+});
+
+test('un numero d inventaire ne fausse pas la nature (mot-cle pc de DEMO-PC-0000)', () => {
+  const corps = 'Mot de passe oublié, mdp refusé, écran de connexion bloqué.';
+  assert.equal(analyserMail('Aide', corps).nature_code, 'acces_compte');
+  const avec = analyserMail('Aide', `Poste DEMO-PC-0000. ${corps}`);
+  assert.equal(avec.nature_code, 'acces_compte');
+  assert.equal(avec.asset_identifiant, 'DEMO-PC-0000');
+  assert.equal(analyserMail('Aide', `${corps} Poste PC-0042.`).nature_code, 'acces_compte');
+  assert.equal(analyserMail('Panne', 'Mon PC ne démarre plus.').nature_code, 'panne_materiel');
+  assert.equal(analyserMail('Panne', 'Mon PC ne démarre plus, poste DEMO-PC-0000.').nature_code, 'panne_materiel');
 });
 
 test('robustesse : entrees inattendues sans exception', () => {
