@@ -66,10 +66,25 @@ node --test tests/n8n_analyse_mail_check.js        # règles et flux
 node tests/n8n_analyse_mail_check.js --regenerer   # après avoir modifié docs/n8n/analyse-mail-regles.js : recopie dans le flux
 ```
 
+## Campagne de mails identiques (regroupement)
+
+Un hameçonnage de masse envoie des dizaines de mails identiques à la boîte de support : sans regroupement, autant de tickets, de mails « Ticket créé » et de lignes à trier. Kikan sait les regrouper **côté serveur**, sans rien changer au flux n8n (l'`id_externe` reste le haché du `Message-ID`).
+
+- **Désactivé par défaut.** Réglage *fenêtre de regroupement* (`campagne_fenetre_heures` : `0` désactivé, ou 24 à 72 heures), lu par `GET /api/v1/parametres/tickets` et écrit par l'écran (`PUT /parametres/tickets`, rôle informatique).
+- **Qui est regroupé** : un mail de canal `email`, d'une nature **non** sécurité et sans `signaler_securite`, dont l'objet normalisé (préfixes `RE`, `TR`, `FW` retirés, casse, accents et ponctuation ignorés ; au moins 12 caractères, ni « Demande par e-mail » ni « Sans objet ») et le **domaine** de l'adresse du salarié désigné sont ceux d'un ticket **ouvert** (`nouveau`, `en_cours`, `en_attente`) de la **même entité**, créé depuis moins de la fenêtre. Tout autre mail suit le chemin ordinaire et garde son ticket.
+- **Ce qui se passe** : le premier mail crée le ticket parent (réponse `cree`). Les suivants répondent **`resultat = regroupe`** avec `id`, `reference` et `nb_mails` du parent, **sans créer de ticket**, sans mail « Ticket créé » ni alerte, et ajoutent une **note interne** (« Mail n°N de la même campagne reçu le ... (nature annoncée : ..., criticité annoncée : ...) », jamais un mot du mail ni une adresse ; plafond de 25 notes, le compteur continue). Rejouer un mail déjà regroupé répond `inchange` (rien n'est compté deux fois). Le flux n'ajoute sa note d'analyse que si le résultat est `cree` : un mail regroupé n'en ajoute pas.
+- **Ce qui ne change pas** : la nature, la criticité et le niveau de sécurité du parent. Le parent reste à qualifier par l'informatique ; « Sécurité à qualifier » compte la campagne **une seule fois** (le parent, jamais les mails regroupés).
+- **Un parent résolu, clos, annulé ou hors fenêtre** n'accueille plus rien : le mail suivant ouvre un nouveau parent.
+- **Essai** : `?dry_run=1` simule le regroupement sans rien écrire. L'expéditeur inconnu reste refusé (`422`) avant tout regroupement.
+- **Limite** : l'empreinte ne porte pas sur le lien principal du mail (un lien interne commun fondrait des demandes sans rapport) : une campagne qui change d'objet à chaque mail n'est pas regroupée.
+
+Concurrence : deux mails simultanés de la même campagne sont sérialisés par un verrou consultatif par empreinte ; un seul crée le parent (testé avec 30 appels simultanés, `tests/campagne_check.py`).
+
 ## Données personnelles (RGPD)
 
 - **Kikan** garde le titre et le texte brut du mail (elle ne garde ni l'adresse de l'expéditeur, ni les en-têtes, ni les pièces jointes, que le flux ne transmet pas) ; un ticket clos est anonymisé après 24 mois par défaut (voir [RGPD.md](RGPD.md)). La **note interne** ajoute des mots-clés de la table et un numéro d'inventaire ; elle suit la vie du ticket.
 - **n8n** conserve le mail entier dans ses exécutions et **la boîte** garde le mail (il est seulement marqué lu) : ce n'est pas traité par Kikan. La durée de conservation des exécutions et la purge de la boîte relèvent de votre structure et doivent figurer à son registre. Réduisez la conservation des exécutions n8n et purgez la boîte.
+- **Regroupement de campagne** : Kikan ne garde pour un mail regroupé que son `id_externe` (le haché du `Message-ID`), sa date de réception et un compteur ; l'empreinte du parent est un HMAC non réversible sans la clé du serveur. Tout part avec le ticket (anonymisation : empreinte et mails regroupés effacés, le compteur numérique reste pour les statistiques).
 - Aucun contenu de mail n'est envoyé à un service extérieur par ce flux.
 
 ## Exemple d'appel `curl`

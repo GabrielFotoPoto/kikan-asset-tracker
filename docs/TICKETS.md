@@ -196,6 +196,19 @@ Toutes les clés étrangères sont indexées (cohérence avec la migration `0024
 | `anonymise_le` | `TIMESTAMP NULL` | renseigné lors de la purge RGPD ; la ligne anonymisée ne sert plus qu'aux KPI et est **supprimée définitivement** à l'échéance de conservation des statistiques (§12) |
 | `maj_le` | `TIMESTAMP NOT NULL` | toute modification, notes internes comprises ; **jamais renvoyé au `demandeur`** (il révélerait l'activité interne) |
 | `maj_publique_le` | `TIMESTAMP NOT NULL` | dernier changement visible du salarié (statut, commentaire public, pièce jointe) ; c'est la date affichée dans le portail |
+| `empreinte_campagne` | `VARCHAR(64) NULL` | HMAC-SHA-256 hexadécimal (clé dérivée de `KIKAN_SECRET_KEY`) de l'entité, du domaine de l'expéditeur et de l'objet normalisé, posé à la création d'un ticket de canal `email` quand le regroupement est actif (`campagnes.py`) ; index partiel (valeurs non nulles). Jamais renvoyé par une API ni écrit dans un journal ; **mis à `NULL` à la résolution, à la clôture, à l'annulation et à l'anonymisation** |
+| `nb_mails` | `INTEGER NOT NULL` | défaut `1` : mails portés par ce ticket, le premier compris ; les mails suivants d'une campagne l'incrémentent sans créer de ticket. Conservé après anonymisation (compteur sans donnée personnelle) ; renvoyé à l'informatique et aux jetons `tickets_lecture`, jamais au demandeur |
+
+### 4.3 bis `ticket_mails_regroupes` (mails d'une campagne, sans ticket propre)
+| Champ | Type | Contraintes / Notes |
+|---|---|---|
+| `id` | PK | |
+| `ticket_id` | `INTEGER NOT NULL` | FK `tickets.id ON DELETE CASCADE`, indexé : le ticket parent |
+| `systeme` | `VARCHAR(100) NOT NULL` | système du jeton qui a écrit le mail |
+| `externe_id` | `VARCHAR(100) NOT NULL` | `id_externe` du mail (le haché du `Message-ID` côté flux n8n) ; unique avec `systeme` : rejouer le mail ne le compte pas deux fois |
+| `recu_le` | `TIMESTAMP NOT NULL` | date de réception |
+
+> Ni expéditeur, ni objet, ni texte. Les lignes sont **supprimées à l'anonymisation** du parent (et en cascade avec lui). Règles de regroupement : [TICKETS-EMAIL.md](TICKETS-EMAIL.md), section « Campagne de mails identiques ». Réglage : `tickets_campagne_fenetre_h` (0 désactivé, ou 24 à 72 h ; **0 par défaut**).
 
 ### 4.4 `ticket_comments`
 | Champ | Type | Contraintes / Notes |
@@ -463,6 +476,7 @@ Un salarié peut vouloir écrire à une adresse de support plutôt que d'ouvrir 
 - **Ce que la brique externe prend en charge** : lecture de la boîte, filtrage (domaine interne uniquement, réponses automatiques, spam, boucles), réduction du HTML en texte brut, envoi des pièces jointes par la route du §7 (mêmes contrôles).
 - **L'adresse de l'expéditeur n'est pas une identité** : un ticket arrivé par e-mail n'ouvre aucun droit. Le salarié ne le retrouve dans son portail qu'après s'être authentifié normalement, et l'informatique voit le bandeau « expéditeur non vérifié ».
 - **Analyse du mail, hors de Kikan** : le flux d'exemple lit le texte du mail avec des **règles** (mots-clés, sans IA, rien n'est envoyé à un service en ligne) pour proposer la nature, la criticité, le matériel et un titre nettoyé, et écrit ce qu'il a détecté dans une **note interne** du ticket (droit `tickets_interne` du jeton en plus de `tickets_ecriture`). **Une nature de sécurité n'est jamais appliquée par l'analyse** : elle est seulement proposée dans la note, l'informatique l'applique. Kikan revalide tout côté serveur. Une analyse par un modèle de langage **local** reste possible plus tard, avec les mêmes règles : sortie limitée aux listes fermées de Kikan, simple suggestion que l'informatique valide, jamais de contenu d'e-mail vers un service en ligne. Détail : [TICKETS-EMAIL.md](TICKETS-EMAIL.md).
+- **Campagne de mails identiques** : un hameçonnage de masse ne doit pas créer des dizaines de tickets. Kikan regroupe côté serveur les mails de même objet et de même domaine d'expéditeur, dans une fenêtre réglable de 24 à 72 h (désactivé par défaut) : le premier crée le ticket parent, les suivants ne créent rien (`resultat = regroupe`, compteur `nb_mails`, note interne). « Sécurité à qualifier » compte la campagne une seule fois. Détail et limites : [TICKETS-EMAIL.md](TICKETS-EMAIL.md).
 - **RGPD** : la boîte mail et l'outil d'automatisation traitent des données personnelles hors de Kikan ; leur conservation (purge de la boîte, journaux du flux) relève de la structure et doit figurer à son registre.
 - **Livrable** : `docs/TICKETS-EMAIL.md` et le flux n8n importable `docs/TICKETS-EMAIL-N8N.json` (boîte mail vers ticket, analyse par règles, note interne). Livré après G7 ; **essayé sur une boîte de test locale**, non vérifié sur une vraie boîte.
 

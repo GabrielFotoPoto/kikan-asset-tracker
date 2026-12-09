@@ -34,7 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Session, select
 
-from . import appsettings, mailer
+from . import appsettings, campagnes, mailer
 from .audit import audit
 from .auth import audit_actor
 from .charte import assainir_texte
@@ -42,7 +42,7 @@ from .db import engine_annexe
 from .detentions import detenteur_actuel_actif
 from .docname import heure_locale, jour_local
 from .models import (
-    Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketNature, TicketSecurityDetail, User, utcnow,
+    Account, Asset, Assignment, Role, Ticket, TicketComment, TicketCompteur, TicketMailRegroupe, TicketNature, TicketSecurityDetail, User, utcnow,
 )
 
 log = logging.getLogger("kikan.tickets")
@@ -183,6 +183,7 @@ def charger_parametres(session: Session) -> dict:
         "delais_cibles_heures": delais_cibles(session),
         "pj_taille_max_mio": att_svc.taille_max_mio(session),
         "pj_plafond_global_mio": att_svc.plafond_global_mio(session),
+        "campagne_fenetre_heures": campagnes.fenetre_heures(session),
     }
 
 
@@ -194,8 +195,12 @@ def sauver_parametres(
     *,
     pj_taille_max_mio: int | None = None,
     pj_plafond_global_mio: int | None = None,
+    campagne_fenetre_heures: int | None = None,
 ) -> dict:
     from . import attachments as att_svc
+    if campagne_fenetre_heures is not None and campagne_fenetre_heures != campagnes.FENETRE_DESACTIVE and not (
+            campagnes.FENETRE_MIN <= campagne_fenetre_heures <= campagnes.FENETRE_MAX):
+        raise HTTPException(422, f"Fenêtre de regroupement de campagne hors bornes (0 pour désactiver, ou {campagnes.FENETRE_MIN} à {campagnes.FENETRE_MAX} h)")
     if not (0 <= cloture_jours <= CLOTURE_AUTO_MAX):
         raise HTTPException(422, f"Délai de clôture auto hors bornes (0 à {CLOTURE_AUTO_MAX} jours)")
     valides: dict[str, int] = {}
@@ -217,6 +222,8 @@ def sauver_parametres(
         appsettings.put(session, att_svc.TAILLE_MAX_KEY, str(pj_taille_max_mio))
     if pj_plafond_global_mio is not None:
         appsettings.put(session, att_svc.PLAFOND_GLOBAL_KEY, str(pj_plafond_global_mio))
+    if campagne_fenetre_heures is not None:
+        appsettings.put(session, campagnes.FENETRE_KEY, str(campagne_fenetre_heures))
     session.commit()
     audit(actor, "tickets_parametres_maj")
     return charger_parametres(session)
@@ -361,6 +368,7 @@ def creer_ticket(
     signaler_securite: bool = False,
     materiel_hors_affectation: bool = False,
     entite_id_override: int | None = None,
+    empreinte_campagne: str | None = None,
     actor_name: str | None = None,
     commit: bool = True,
 ) -> Ticket:
@@ -423,6 +431,7 @@ def creer_ticket(
         canal=canal,
         demandeur_verifie=demandeur_verifie,
         niveau_securite=niveau,
+        empreinte_campagne=empreinte_campagne,
         cree_le=now,
         maj_le=now,
         maj_publique_le=now,
@@ -590,6 +599,8 @@ def changer_statut(
         ticket.ferme_le = now
 
     ticket.statut = nouveau_statut
+    if nouveau_statut in ("resolu", "ferme", "annule"):
+        ticket.empreinte_campagne = None  # un parent resolu n'accueille plus de mail : l'empreinte ne sert plus
     ticket.maj_le = now
     ticket.maj_publique_le = now
     session.add(ticket)
@@ -1003,6 +1014,9 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
 
     for comment in session.exec(select(TicketComment).where(TicketComment.ticket_id == ticket.id)).all():
         session.delete(comment)
+    for mail in session.exec(select(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == ticket.id)).all():
+        session.delete(mail)
+    ticket.empreinte_campagne = None
 
     sec = session.get(TicketSecurityDetail, ticket.id)
     if sec:
