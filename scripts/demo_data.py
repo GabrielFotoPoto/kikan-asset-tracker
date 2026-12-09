@@ -511,6 +511,7 @@ def charger():
             s.add(tk)
             if tid == t4["id"]:  # le courriel suspect est une campagne : 37 mails regroupes (lot 2), deux notes comme le fait le serveur
                 tk.nb_mails = 37
+                tk.canal = "email"  # une campagne arrive toujours par e-mail
                 for n in (2, 3):
                     s.add(TicketComment(ticket_id=tid, auteur_account_id=None, interne=True, cree_le=cree, contenu=(
                         f"Mail n{n} de la meme campagne recu (nature annoncee : autre, criticite annoncee : moyenne). "

@@ -361,6 +361,18 @@ show("rejeu d'un id_externe regroupe en canal api : inchange, sur le meme parent
      s == 200 and api_["resultat"] == "inchange" and api_["reference"] == ref_ic, (s, api_))
 show("rejeu en canal api : aucun ticket cree", len(j("GET", "/v1/tickets?limit=500", token=tok_ro_a)[1]) == nb_avant)
 
+print("== 7 ter. Concurrence avec un seuil de 5 ==")
+ecrire_seuil(5)
+SUJET_S5 = "ZZ Remboursement en attente : saisissez vos coordonnees"
+res = lancer(14, lambda i: mail(f"ZZCA-RACE5-{i}", SUJET_S5, mel[cles[i % 3]], tok_rw_a))
+etats = [etat(r[1]) for r in res]
+show("14 mails simultanes, seuil 5 : tous acceptes, exactement 5 tickets crees et 9 regroupes",
+     all(r[0] == 200 for r in res) and etats.count("cree") == 5 and etats.count("regroupe") == 9, etats)
+refs5 = [r[1]["reference"] for r in res if etat(r[1]) == "cree"]
+nb5 = sorted(fiche(r, tok_int_a)[1]["nb_mails"] for r in refs5)
+show("les 9 regroupes sont tous dans un seul ticket (le premier) : nb_mails 1, 1, 1, 1 et 10", nb5 == [1, 1, 1, 1, 10], nb5)
+ecrire_seuil(1)
+
 print("== 8. Securite a qualifier : une campagne = un ticket ==")
 base = compteurs()["securite_a_qualifier"]
 SUJET4 = "ZZ Message de la direction : virement a effectuer"

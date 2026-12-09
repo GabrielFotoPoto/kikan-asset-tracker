@@ -140,7 +140,7 @@ def trouver_parent(session: Session, empreinte: str, now: datetime) -> Ticket | 
     Les tickets de la campagne sont les tickets ouverts de meme empreinte crees dans la fenetre. Tant qu'il y en a moins que le
     seuil, chaque mail garde son ticket ; a partir du seuil, les mails suivants rejoignent le PREMIER ticket de la campagne (le
     plus ancien encore ouvert : celui qui ancre la fenetre, le meme pour tous les mails, donc stable). Les tickets deja crees ne
-    sont pas fusionnes apres coup. Verrouille (rang 7). Aucun parent si le regroupement vient d'etre desactive."""
+    sont pas fusionnes apres coup. Verrouille (rang 7). Limite connue : un agent peut resoudre un ticket de la campagne entre le decompte et la selection (le verrou consultatif ne le couvre pas) ; le mail est alors regroupe avec un ticket ouvert de moins que le seuil, sans perte ni double compte (SECURITY.md). Aucun parent si le regroupement vient d'etre desactive."""
     fenetre_h = fenetre_heures(session)
     if fenetre_h == FENETRE_DESACTIVE:
         return None
