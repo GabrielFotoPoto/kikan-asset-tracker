@@ -19,7 +19,8 @@
 
 Plafond par defaut : 20 tickets par heure et par expediteur (KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE). Les quotas de notification
 (accuses, alertes), persistes en base depuis le lot 3 bis, sont testes avec une base sqlite partagee (y compris survie a un
-redemarrage simule et exactitude sous concurrence) dans backend/tests/test_anti_flood.py."""
+redemarrage simule et exactitude sous concurrence) dans backend/tests/test_anti_flood.py, et sur PostgreSQL reel avec un vrai
+redemarrage du conteneur API dans tests/anti_flood_concurrence_postgresql_check.py."""
 import json
 import os
 import sys
