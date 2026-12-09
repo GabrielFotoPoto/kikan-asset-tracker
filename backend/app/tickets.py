@@ -905,6 +905,7 @@ def cloturer_tickets_resolus_echus(session: Session, now: datetime | None = None
     count = 0
     for ticket in rows:
         ticket.statut = "ferme"
+        ticket.empreinte_campagne = None  # defense en profondeur : deja effacee a la resolution
         ticket.ferme_le = now
         ticket.maj_le = now
         ticket.maj_publique_le = now

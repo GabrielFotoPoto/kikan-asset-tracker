@@ -1909,8 +1909,10 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
             campagnes.regrouper(session, parent, systeme=auth.systeme, externe_id=ext_id, nature_code=data.nature_code,
                                 criticite=data.criticite, now=now)
     except IntegrityError:  # meme id_externe envoye en meme temps avec un autre objet : la cle unique le compte une seule fois
-        session.refresh(parent)
-        return _reponse_parent_v1(parent, ext_id, resultats.INCHANGE, dry_run)
+        deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)
+        if deja is None:
+            raise
+        return _mail_deja_regroupe_v1(session, auth, deja, ext_id, dry_run)
     reponse = _reponse_parent_v1(parent, ext_id, resultats.MODIFIE, dry_run, regroupe=True)
     if dry_run:
         session.rollback()
@@ -1940,7 +1942,7 @@ def put_ticket_v1(
     if not ext_id or len(ext_id) > 100:
         raise HTTPException(422, "id_externe invalide (1 à 100 caractères)")
 
-    deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id) if data.canal == "email" else None
+    deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)  # le rejeu d'un mail regroupe est inchange, quel que soit le canal
     if deja is not None:
         return _mail_deja_regroupe_v1(session, auth, deja, ext_id, dry_run)
 

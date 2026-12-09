@@ -111,6 +111,7 @@ def compteurs():
 
 
 tok_it = login(ADMIN_USER, ADMIN_PASS)["access_token"]
+FENETRE_INITIALE = j("GET", "/parametres/tickets", token=tok_it)[1].get("campagne_fenetre_heures", 0)
 DOMAINE = "exemple.test"
 
 print("== 1. Mise en place ==")
@@ -286,6 +287,24 @@ ref3 = next(r[1]["reference"] for r in res if r[1].get("reference"))
 s, f = fiche(ref3, tok_int_a)
 show("nb_mails = 2 apres ces rejeux", f.get("nb_mails") == 2, f.get("nb_mails"))
 
+print("== 7 bis. Meme id_externe en parallele avec deux objets, rejeu en autre canal ==")
+SUJET_A = "ZZ Alerte de securite : confirmez votre identite A"
+SUJET_B = "ZZ Alerte de securite : confirmez votre identite B"
+s, pa_ = mail("ZZCA-IC-PA", SUJET_A, mel["alice"], tok_rw_a)
+s, pb_ = mail("ZZCA-IC-PB", SUJET_B, mel["alice"], tok_rw_a)
+res = lancer(10, lambda i: mail("ZZCA-IC-MEME", SUJET_A if i % 2 else SUJET_B, mel["bob"], tok_rw_a))
+etats = [etat(r[1]) for r in res]
+show("meme id_externe, deux objets, 10 appels simultanes : tous 200, un seul regroupe, les autres inchange",
+     all(r[0] == 200 for r in res) and etats.count("regroupe") == 1 and etats.count("inchange") == 9, (etats, [r[0] for r in res]))
+total = fiche(pa_["reference"], tok_int_a)[1]["nb_mails"] + fiche(pb_["reference"], tok_int_a)[1]["nb_mails"]
+show("le mail n'est compte qu'une fois dans l'ensemble des parents (1 + 1 + 1)", total == 3, total)
+ref_ic = next(r[1]["reference"] for r in res if etat(r[1]) == "regroupe")
+nb_avant = len(j("GET", "/v1/tickets?limit=500", token=tok_ro_a)[1])
+s, api_ = mail("ZZCA-IC-MEME", SUJET_A, mel["bob"], tok_rw_a, canal="api")
+show("rejeu d'un id_externe regroupe en canal api : inchange, sur le meme parent",
+     s == 200 and api_["resultat"] == "inchange" and api_["reference"] == ref_ic, (s, api_))
+show("rejeu en canal api : aucun ticket cree", len(j("GET", "/v1/tickets?limit=500", token=tok_ro_a)[1]) == nb_avant)
+
 print("== 8. Securite a qualifier : une campagne = un ticket ==")
 base = compteurs()["securite_a_qualifier"]
 SUJET4 = "ZZ Message de la direction : virement a effectuer"
@@ -387,6 +406,27 @@ with _S(engine) as ses:
 s, x = mail("ZZCA-C1-2", "RE : " + SUJET.upper(), mel["bob"], tok_rw_a)
 show("apres anonymisation : un mail identique n'est plus regroupe (nouveau parent)",
      s == 200 and x["resultat"] == "cree", (s, x))
+
+print("== 12. Cloture automatique et empreinte ==")
+SUJET7 = "ZZ Mot de passe expire : renouvelez-le maintenant"
+s, p7 = mail("ZZCA-CLO-1", SUJET7, mel["alice"], tok_rw_a)
+with _S(engine) as ses:
+    t = ses.get(Ticket, p7["id"])
+    t.statut = "resolu"
+    t.resolu_le = utcnow() - timedelta(days=400)
+    ses.add(t)
+    ses.commit()
+    show("ticket resolu avec une empreinte residuelle (etat force en base)", t.empreinte_campagne is not None)
+    from app.tickets import cloturer_tickets_resolus_echus
+    cloturer_tickets_resolus_echus(ses)
+with _S(engine) as ses:
+    t = ses.get(Ticket, p7["id"])
+    show("cloture automatique : ferme et empreinte effacee", t.statut == "ferme" and t.empreinte_campagne is None,
+         (t.statut, t.empreinte_campagne))
+
+ecrire_fenetre(FENETRE_INITIALE)
+s, par = j("GET", "/parametres/tickets", token=tok_it)
+show("fenetre remise a sa valeur initiale en fin de script", par.get("campagne_fenetre_heures") == FENETRE_INITIALE, par)
 
 print(f"\nBilan : {ok_count} PASS, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)
