@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.41.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.40.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
