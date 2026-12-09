@@ -3,7 +3,7 @@
 Cette API permet à un **outil externe** (inventaire, script, connecteur maison) d'envoyer du matériel et des salariés vers
 Kikan, **sans compte humain**. Elle s'authentifie par **jeton**, ne supprime jamais rien et ne crée pas de remises signées.
 
-**Version courante du contrat `/v1` : 1.36.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
+**Version courante du contrat `/v1` : 1.38.0** (constante `API_V1_VERSION`, `backend/app/routers/api_v1.py:74` ; distincte de la version de l'application ; historique dans le `CHANGELOG`).
 
 Ce document explique les règles techniques. Pour mettre en place un assistant IA local en tant qu'administrateur (sans prérequis de développement), voir le [guide administrateur assistant IA](GUIDE-ASSISTANT-IA.md). **Le détail des champs (entrées et sorties), des droits et des erreurs de chaque route est dans
 le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Contrat OpenAPI](#contrat-openapi-détail-des-champs)).
@@ -37,6 +37,7 @@ le contrat OpenAPI [`docs/api/openapi-v1.json`](api/openapi-v1.json)** (voir [Co
   sans rien révéler.
 - **Pagination** : les listes se lisent par pages avec `limit` et `offset` ; une page qui contient `limit` éléments peut avoir une suite (relire avec `offset` augmenté de `limit` jusqu'à une page plus courte). `GET /v1/comptes` et `GET /v1/jetons` renvoient en plus le total avant pagination dans l'en-tête `X-Total-Count` (exposé en CORS aux origines autorisées), le corps restant un tableau.
 - **Débit** : 300 requêtes par minute et par jeton (réponse `429` avec `Retry-After: 60` au-delà) ; 100 éléments au plus par lot.
+- **Création de tickets par e-mail** : au plus 20 par heure et par expéditeur (`canal = email`, réglable : `KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE`) ; au-delà, `PUT /v1/tickets/{id_externe}` répond `429` avec `Retry-After` (secondes) sans rien créer. Un ticket déjà créé (même `id_externe`) reste `inchange`.
 - **Surcharge** : toutes les connexions à la base occupées pendant 30 s (réglable) : `503` avec `Retry-After` (secondes). Réessayer après ce délai ; une écriture par `id_externe` se rejoue sans doublon, une écriture sans `id_externe` (statut, commentaire) se relit avant d'être rejouée.
 - Toute utilisation est tracée dans le journal d'audit (nom du jeton, compteurs), jamais le contenu des messages ni le jeton.
 

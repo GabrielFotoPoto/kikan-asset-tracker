@@ -500,6 +500,8 @@ Le détail (règles d'anonymisation, durées, traçabilité, sauvegardes, limite
 Dans **Paramétrage, E-mails** : serveur SMTP, expéditeur, adresse de liste, **rappels** (renouvellements, départs, matériel non restitué, besoins, purge, revue des accès) et **rapport mensuel**.
 Chaque personne ne reçoit que ce qui concerne son périmètre.
 
+**Anti-inondation** : pour qu'une rafale de messages (hameçonnage transféré en masse, boîte compromise, boucle de messagerie) ne noie ni les salariés ni l'informatique, Kikan limite les envois. Un salarié reçoit **au plus un accusé « Ticket créé » par heure** (ses autres tickets restent visibles dans son portail). Une même alerte n'est envoyée qu'une fois par ticket et par destinataire toutes les 10 minutes. Les alertes de sécurité (signalement, incident confirmé) ont leur **propre quota**, séparé des autres alertes : une rafale de messages courants ne masque jamais un incident. Un même expéditeur ne peut créer qu'un nombre limité de tickets par e-mail par heure ; au-delà, la passerelle reçoit une erreur `429` et aucun ticket n'est créé. Les plafonds se règlent dans `.env` (voir [TICKETS.md](TICKETS.md), section *Anti-inondation*) ; un dépassement est tracé au plus une fois par heure dans le journal d'audit, sans adresse ni contenu.
+
 ![Réglages des e-mails](captures/emails-reglages.png)
 
 ### 7.3 Personnaliser l'icône de l'application
