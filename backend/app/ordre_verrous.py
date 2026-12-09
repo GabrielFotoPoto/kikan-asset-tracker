@@ -23,6 +23,8 @@ le bas, jamais en sens inverse :
 
   1. verrou consultatif de brique (pg_advisory_xact_lock) : 4_100_831 pour comptes, jetons et entites ; les autres briques
      (connecteurs, exploitation, revues et RGPD, parametrage, lots d'integration) ont leur propre cle et ne se croisent pas ;
+     le regroupement de campagne (campagnes.py) prend `pg_advisory_xact_lock(4_100_851, hashtext(empreinte))`, forme a deux entiers
+     distincte de la forme a un seul : un verrou par campagne, pris avant la ligne du ticket parent (rang 7) ;
   2. ligne ApiToken (revocation d'un jeton, ouverture d'une delegation) ;
   3. lignes User (le salarie vise : depart, cloture, remise, suppression), par identifiant croissant ;
   4. lignes Account, TOUJOURS en une seule requete ORDER BY accounts.id : le compte de la personne, le compte de connexion du

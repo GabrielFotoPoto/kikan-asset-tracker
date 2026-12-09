@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, arrivees, attachments as att_svc,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
+               campagnes, echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
@@ -55,7 +55,7 @@ from .. import suppressions_api, suppressions_regles
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
                       CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
-                      TicketNature, User)
+                      TicketNature, User, utcnow)
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.37.0"
+API_V1_VERSION = "1.38.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -325,6 +325,8 @@ class TicketOut(BaseModel):
     canal: str = Field(description="Valeurs : " + ", ".join(tickets_svc.CANAUX))
     demandeur_verifie: bool
     niveau_securite: str = Field(description="Valeurs : " + ", ".join(tickets_svc.NIVEAUX_SECURITE))
+    nb_mails: int = Field(description="Mails regroupes dans ce ticket (le premier compris) : 1 hors campagne ; une campagne "
+                                      "de masse compte pour un seul ticket, les mails suivants n'en creent pas")
     texte_masque: bool = Field(description="Vrai pour un ticket de securite : titre, description et commentaires masques")
     titre: str | None
     description: str | None
@@ -347,6 +349,10 @@ class TicketEcritureOut(BaseModel):
     id_externe: str
     canal: str
     demandeur_verifie: bool
+    regroupe: bool = Field(default=False, description=(
+        "Vrai pour un mail d'une campagne deja ouverte (meme objet, meme domaine d'expediteur, meme entite, dans la fenetre "
+        "reglee) : aucun ticket cree, resultat = modifie, id et reference sont ceux du ticket parent"))
+    nb_mails: int | None = Field(default=None, description="Mails du ticket parent apres ce mail, seulement si regroupe")
 
 
 class CommentaireCreeOut(BaseModel):
@@ -1719,6 +1725,7 @@ def _ticket_v1_dict(
         "canal": ticket.canal,
         "demandeur_verifie": ticket.demandeur_verifie,
         "niveau_securite": ticket.niveau_securite,
+        "nb_mails": ticket.nb_mails,
         "texte_masque": sensible,
         "titre": None if sensible else ticket.titre,
         "description": None if sensible else ticket.description,
@@ -1863,6 +1870,61 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
     return _ticket_v1_dict(ticket, ents=ents, id_externe=link.externe_id if link else None, comments=comments)
 
 
+def _reponse_parent_v1(parent: Ticket, ext_id: str, resultat: str, dry_run: bool, *, regroupe: bool = False) -> dict:
+    return {"simulation": dry_run, "resultat": resultat, "id": None if dry_run else parent.id, "reference": parent.reference,
+            "id_externe": ext_id, "canal": parent.canal, "demandeur_verifie": parent.demandeur_verifie,
+            "regroupe": regroupe, "nb_mails": parent.nb_mails if regroupe else None}
+
+
+def _mail_deja_regroupe_v1(session: Session, auth: ApiAuth, deja, ext_id: str, dry_run: bool) -> dict:
+    """Rejeu d'un mail deja regroupe : rien n'est ecrit (ni compteur, ni note). Parent anonymise ou hors perimetre : 404."""
+    parent = session.get(Ticket, deja.ticket_id)
+    if not parent or parent.anonymise_le is not None or not auth.scope.allows(parent.entite_id):
+        raise HTTPException(404, "Ticket introuvable")
+    return _reponse_parent_v1(parent, ext_id, resultats.INCHANGE, dry_run)
+
+
+def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: User | None, asset: Asset | None, ext_id: str,
+                       empreinte: str, dry_run: bool) -> dict | None:
+    """Regroupe le mail dans le parent de sa campagne (aucun ticket cree) ; None si aucune campagne ouverte : l'appelant cree
+    alors le ticket parent, sous le meme verrou (le verrou tient jusqu'au commit de l'appelant). Les controles de la creation
+    (texte, materiel d'un autre salarie) valent aussi pour un mail regroupe : le resultat ne depend pas de l'etat de la campagne."""
+    tickets_svc.nettoyer_texte(data.description, 5000, champ="description")
+    tickets_svc.verifier_materiel_salarie(session, user.id if user else None, asset.id if asset else None,
+                                          materiel_hors_affectation=data.materiel_hors_affectation)
+    campagnes.verrouiller(session, empreinte)
+    # Relecture sous verrou : un rejeu simultane du meme mail ne doit ni creer deux parents ni compter deux fois.
+    deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)
+    if deja is not None:
+        return _mail_deja_regroupe_v1(session, auth, deja, ext_id, dry_run)
+    lien = integration.get_link(session, auth.systeme, "ticket", ext_id)
+    if lien is not None:
+        parent = session.get(Ticket, lien.kikan_id)
+        if not parent or parent.anonymise_le is not None or not auth.scope.allows(parent.entite_id):
+            raise HTTPException(404, "Ticket introuvable")
+        return _reponse_parent_v1(parent, ext_id, resultats.INCHANGE, dry_run)
+    now = utcnow()
+    parent = campagnes.trouver_parent(session, empreinte, now)
+    if parent is None:
+        return None
+    try:
+        with session.begin_nested():
+            campagnes.regrouper(session, parent, systeme=auth.systeme, externe_id=ext_id, nature_code=data.nature_code,
+                                criticite=data.criticite, now=now)
+    except IntegrityError:  # meme id_externe envoye en meme temps avec un autre objet : la cle unique le compte une seule fois
+        deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)
+        if deja is None:
+            raise
+        return _mail_deja_regroupe_v1(session, auth, deja, ext_id, dry_run)
+    reponse = _reponse_parent_v1(parent, ext_id, resultats.MODIFIE, dry_run, regroupe=True)
+    if dry_run:
+        session.rollback()
+        return reponse
+    session.commit()
+    audit(auth.actor, "ticket_regroupement", target=parent.reference, detail=f"canal={parent.canal} nb_mails={reponse['nb_mails']}")
+    return reponse
+
+
 @router.put("/tickets/{id_externe}", response_model=TicketEcritureOut,
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
@@ -1883,6 +1945,10 @@ def put_ticket_v1(
     ext_id = (id_externe or "").strip()
     if not ext_id or len(ext_id) > 100:
         raise HTTPException(422, "id_externe invalide (1 à 100 caractères)")
+
+    deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)  # le rejeu d'un mail regroupe est inchange, quel que soit le canal
+    if deja is not None:
+        return _mail_deja_regroupe_v1(session, auth, deja, ext_id, dry_run)
 
     existing_link = integration.get_link(session, auth.systeme, "ticket", ext_id)
     if existing_link is not None:
@@ -1958,16 +2024,24 @@ def put_ticket_v1(
     if not auth.scope.allows(effective_ent):
         raise HTTPException(404, "Entité hors périmètre du jeton")
 
-    # Apres les controles de perimetre (un 404 ou un 422 reste un 404 ou un 422) et avant toute ecriture.
-    plafond_tickets.refuser_si_atteint(session, auth, data.canal)
     identite = plafond_tickets.identite(auth)  # lue avant un rollback, qui expire le jeton de la session
     demandeur_verifie = data.canal == "api"
-    hors_aff_crea = False
-    if user is not None and asset is not None and data.materiel_hors_affectation:
-        from ..detentions import detenteur_actuel_actif
-        det = detenteur_actuel_actif(session, asset.id)
-        hors_aff_crea = bool(det is not None and det != user.id)
     try:
+        empreinte = campagnes.empreinte_du_mail(
+            session, canal=data.canal, signaler_securite=data.signaler_securite, nature_code=data.nature_code,
+            criticite=data.criticite, titre=tickets_svc.nettoyer_texte(data.titre, 200, champ="titre"),
+            adresse_demandeur=user.email if user else None, entite_id=effective_ent)
+        if empreinte is not None:
+            regroupe = _regrouper_mail_v1(session, auth, data, user, asset, ext_id, empreinte, dry_run)
+            if regroupe is not None:
+                return regroupe  # un mail regroupe ne cree aucun ticket : il n'est ni compte ni refuse par le plafond
+        hors_aff_crea = False
+        if user is not None and asset is not None and data.materiel_hors_affectation:
+            from ..detentions import detenteur_actuel_actif
+            det = detenteur_actuel_actif(session, asset.id)
+            hors_aff_crea = bool(det is not None and det != user.id)
+        # Apres les controles de perimetre (un 404 ou un 422 reste un 404 ou un 422), apres le regroupement et avant toute ecriture.
+        plafond_tickets.controler(session, auth, data.canal)
         with session.begin_nested():
             ticket = tickets_svc.creer_ticket(
                 session, None,
@@ -1982,6 +2056,7 @@ def put_ticket_v1(
                 signaler_securite=data.signaler_securite,
                 materiel_hors_affectation=data.materiel_hors_affectation,
                 entite_id_override=ent_override,
+                empreinte_campagne=empreinte,
                 actor_name=auth.actor,
                 commit=False,
             )
@@ -1990,7 +2065,7 @@ def put_ticket_v1(
             # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
             plafond_tickets.controler(session, auth, data.canal, creation_en_cours=True)
     except plafond_tickets.PlafondCreationsAtteint as refus:
-        session.rollback()   # libere le verrou du compteur avant d'ecrire la trace d'audit
+        session.rollback()   # libere les verrous (compteur de tickets, campagne) avant d'ecrire la trace d'audit
         plafond_tickets.tracer(identite, refus)
         raise
     if dry_run:
@@ -2252,6 +2327,12 @@ class ParametresTicketsOut(BaseModel):
     delais_cibles_heures: dict[str, int]
     pj_taille_max_mio: int
     pj_plafond_global_mio: int
+
+
+class ParametresTicketsLuOut(ParametresTicketsOut):
+    campagne_fenetre_heures: int = Field(description="Fenetre de regroupement des mails d'une campagne : 0 = desactive "
+                                                     "(defaut), sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, "
+                                                     "sans ecriture par /v1")
 
 
 class ParametresTicketsEcritsOut(ParametresTicketsOut):
@@ -2531,7 +2612,7 @@ def modifier_nature_ticket_v1(request: Request, data: NatureModificationIn,
     return reponse
 
 
-@router.get("/parametres/tickets", response_model=ParametresTicketsOut,
+@router.get("/parametres/tickets", response_model=ParametresTicketsLuOut,
             summary="Lire les parametres globaux des tickets (cloture auto, delais cibles, quotas PJ)",
             responses=_erreurs({403: LECTURE_PARAMETRAGE}), openapi_extra=_droit("parametrage_lecture"))
 def lire_parametres_tickets_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):

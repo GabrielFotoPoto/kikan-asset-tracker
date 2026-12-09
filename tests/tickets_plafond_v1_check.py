@@ -41,7 +41,7 @@ from sqlalchemy import delete, update  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
-from app.models import ApiToken, ApiTokenScope, Entite, ExternalLink, Ticket, utcnow  # noqa: E402
+from app.models import ApiToken, ApiTokenScope, Entite, ExternalLink, Ticket, User, utcnow  # noqa: E402
 
 BASE = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
 ADMIN_USER = os.environ["TEST_ADMIN_USER"]
@@ -108,9 +108,17 @@ def nettoyer():
         s.exec(delete(Ticket).where(Ticket.id.in_(tickets)))
         s.exec(delete(ExternalLink).where(ExternalLink.systeme.startswith("zzpt_")))
         s.exec(delete(ApiTokenScope).where(ApiTokenScope.token_id.in_(jetons)))
+        s.exec(delete(User).where(User.matricule == "ZZPT-001"))
         s.exec(delete(ApiToken).where(ApiToken.nom.startswith("ZZPT")))
         s.exec(delete(Entite).where(Entite.code == "ZZPT"))
         s.commit()
+
+
+def fenetre_campagne(admin, heures):
+    """Regroupement des mails identiques (lot 2) : desactive par defaut ; rend la valeur d'avant."""
+    _, courant, _ = appel("GET", "/parametres/tickets", jeton=admin)
+    appel("PUT", "/parametres/tickets", {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}, admin)
+    return courant.get("campagne_fenetre_heures", 0)
 
 
 def nombre_tickets(systeme, canal="email"):
@@ -124,15 +132,32 @@ def nombre_tickets(systeme, canal="email"):
 def main():
     nettoyer()
     admin = connexion(ADMIN_USER, ADMIN_PASS)
+    fenetre_initiale = fenetre_campagne(admin, 24)
+    try:
+        essais(admin)
+    finally:
+        fenetre_campagne(admin, fenetre_initiale)
+        nettoyer()
+    print(f"\n{ok_count} PASS, {fail_count} FAIL")
+    sys.exit(1 if fail_count else 0)
+
+
+def essais(admin):
     statut, ent, _ = appel("POST", "/entites", {"code": "ZZPT", "nom": "ZZPT Entite fictive"}, admin)
     assert statut in (200, 201), ent
+    statut, salarie, _ = appel("POST", "/users", {"matricule": "ZZPT-001", "nom": "ZZPT_Dupont", "prenom": "Alice",
+                                                     "email": "alice.zzpt@exemple.test", "entite_id": ent["id"]}, admin)
+    assert statut in (200, 201), salarie
     droits = ["tickets_lecture", "tickets_ecriture"]
     jeton_a = creer_jeton(admin, "ZZPT A", "zzpt_a", droits, ent["id"])
     jeton_b = creer_jeton(admin, "ZZPT B", "zzpt_b", droits, ent["id"])
     jeton_lecture = creer_jeton(admin, "ZZPT lecture", "zzpt_l", ["tickets_lecture"], ent["id"])
 
     print(f"== Jusqu'au plafond de {PLAFOND} creations par heure (canal email) ==")
-    codes = [put_ticket(jeton_a, f"zzpt-a-{i}", titre=TITRE_SECRET if i == 0 else None)[0] for i in range(PLAFOND)]
+    # Le premier mail est le parent d'une campagne (meme objet, meme salarie, meme nature) : la suite le retrouvera.
+    codes = [appel("PUT", "/v1/tickets/zzpt-a-0", {"nature_code": "autre", "titre": TITRE_SECRET, "canal": "email",
+                                                    "demandeur_email": "alice.zzpt@exemple.test"}, jeton_a)[0]]
+    codes += [put_ticket(jeton_a, f"zzpt-a-{i}")[0] for i in range(1, PLAFOND)]
     show(f"les {PLAFOND} premieres creations par email passent", all(c in (200, 201) for c in codes), set(codes))
     show(f"{PLAFOND} tickets crees en base pour ce jeton", nombre_tickets("zzpt_a") == PLAFOND, nombre_tickets("zzpt_a"))
 
@@ -148,6 +173,11 @@ def main():
     statut, corps, _ = appel("PUT", "/v1/tickets/zzpt-a-hors", {"nature_code": "autre", "titre": "ZZPT hors perimetre", "canal": "email",
                                                                 "entite_code": "ZZPT-INEXISTANTE"}, jeton_a)
     show("a plafond atteint, une entite introuvable reste un 404 (les controles de perimetre passent avant le plafond)", statut == 404, (statut, corps))
+
+    statut, corps, _ = appel("PUT", "/v1/tickets/zzpt-a-campagne", {"nature_code": "autre", "titre": TITRE_SECRET, "canal": "email",
+                                                                    "demandeur_email": "alice.zzpt@exemple.test"}, jeton_a)
+    show("a plafond atteint, un mail identique a une campagne ouverte est regroupe (aucun ticket cree) : ni compte ni refuse",
+         statut == 200 and corps.get("resultat") == "modifie" and nombre_tickets("zzpt_a") == PLAFOND, (statut, corps, nombre_tickets("zzpt_a")))
 
     print("== Rejeu d'un id_externe deja cree : ni compte, ni refuse ==")
     statut, corps, _ = put_ticket(jeton_a, "zzpt-a-0", titre=TITRE_SECRET)
@@ -211,9 +241,6 @@ def main():
     statut, _, _ = put_ticket(None, "zzpt-x-1")
     show("sans jeton : 401", statut == 401, statut)
 
-    nettoyer()
-    print(f"\n{ok_count} PASS, {fail_count} FAIL")
-    sys.exit(1 if fail_count else 0)
 
 
 main()
