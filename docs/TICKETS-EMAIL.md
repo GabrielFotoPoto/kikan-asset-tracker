@@ -21,6 +21,16 @@ Un salarié écrit à la boîte de support. n8n relève le mail, l'**analyse par
 
 **La sécurité n'est jamais appliquée automatiquement.** Un mail qui parle de vol, de perte, d'hameçonnage ou de message suspect ne reçoit **jamais** la nature `perte_vol_materiel` ni `message_suspect`, ni `signaler_securite` : ces choix déclencheraient le niveau « signalé », l'alerte e-mail de sécurité et le masquage du texte (`backend/app/tickets.py:407`). Le ticket garde la nature `autre`, et la note interne **propose** la nature de sécurité, avec les mots-clés trouvés. L'informatique vérifie, puis applique le niveau de sécurité depuis la fiche du ticket (section « Sécurité »). Le flux n'envoie d'ailleurs jamais `signaler_securite` ; un test le vérifie (`tests/n8n_analyse_mail_check.js`).
 
+**Une suspicion est signalée, sans rien appliquer.** Quand l'analyse propose une nature de sécurité, le flux envoie en plus `suspicion_securite` : `vol` pour `perte_vol_materiel`, `phishing` pour `message_suspect`, sinon `aucune`. Kikan la range dans un indicateur **distinct** de `niveau_securite` : le ticket **compte dans « Sécurité à qualifier »** tant que l'informatique ne l'a ni qualifié ni effacé, mais il n'y a **ni alerte e-mail de sécurité, ni masquage du texte, ni dossier de sécurité** (ces effets restent attachés au niveau, que seule l'informatique applique). Règles côté serveur :
+
+- elle n'est posée qu'**à la création** et uniquement sur le canal `email` (`422` sur le canal `api`, `422` hors de la liste fermée `aucune`, `phishing`, `vol`) ; un jeton outil n'a besoin d'aucun droit de plus que `tickets_ecriture` ;
+- un **rejeu** d'un `id_externe` déjà créé ne la modifie ni ne l'efface : **un jeton outil ne peut jamais l'effacer** ni la changer ;
+- seule l'informatique l'efface (`DELETE /tickets/{id}/securite/suspicion`, sans effet si elle est déjà vide) ou la transforme en qualification (`POST /tickets/{id}/securite/niveau`, qui la remplace) ; salarié, RH et lecture reçoivent `403` ;
+- **un ticket compte une fois**, quelle que soit la raison (signalé, ou suspect et non qualifié) ; un ticket annulé ou fermé ne compte plus ;
+- **campagne** (regroupement du lot 2, désactivé par défaut) : le **parent** compte une fois, les mails regroupés ne créent aucun ticket ; un mail suspect qui rejoint un parent sans suspicion ni qualification la lui donne, pour que le signal ne se perde pas derrière un premier mail anodin.
+
+**Limites connues.** Le chiffre ne dit pas la taille d'une campagne (le nombre de mails est sur la fiche du parent). Tant que le regroupement de campagne est désactivé (réglage `campagne_fenetre_heures` à 0), chaque mail suspect est un ticket et ajoute 1 au chiffre : le plafond par expéditeur (20 par heure) et celui par source de jeton (60 par heure) bornent alors la hausse. L'analyse est faite de mots-clés : un faux positif gonfle le chiffre jusqu'à ce que l'informatique efface la suspicion. Le marqueur dans la liste et la fiche du ticket (badge, filtre, bouton d'effacement) attend sa validation : voir `docs/maquettes/lot1-suspicion-securite.html` ; en attendant, le filtre `suspicion_securite` de la liste (API) et le chiffre existent.
+
 Kikan **revalide tout côté serveur** (liste fermée des natures, des criticités, périmètre du matériel) : l'analyse ne fait que proposer.
 
 ### Ce que dit la note interne
@@ -83,7 +93,7 @@ Ce que les plafonds **ne font pas** : distinguer un mail légitime d'un mail mal
 
 Tout se règle dans **une seule table**, `REGLES`, en tête du nœud Code « Analyser le mail (regles) » (source commentée : [n8n/analyse-mail-regles.js](n8n/analyse-mail-regles.js)) :
 
-- `natures` : pour chaque code, la liste des mots-clés. `securite: true` marque les natures qui ne sont **jamais** appliquées ; ne le retirez pas.
+- `natures` : pour chaque code, la liste des mots-clés. `securite: true` marque les natures qui ne sont **jamais** appliquées ; ne le retirez pas. `suspicion` (`vol` ou `phishing`) donne la valeur envoyée à Kikan pour une nature de sécurité ; toute autre valeur vaut `aucune`.
 - `criticites` : formules de `critique`, `haute` et `faible`. Une formule de faible urgence (« pas urgent ») **et** une d'urgence dans le même mail donnent `moyenne` (douteux).
 - `inventaire` : les formes de vos numéros d'inventaire (colonne *Identifiant interne*). **À adapter** : celles fournies (`DEMO-PC-0001`, `PC-0042`) sont des exemples. Un numéro de matricule ou un code tiers de même forme (la première forme, `XX-XXX-0000`, est large : un numéro de contrat `FR-ABC-1234` est capté aussi) serait refusé par Kikan (voir plus haut), sans perte du mail ; s'il côtoie un vrai numéro, l'ambiguïté fait qu'aucun n'est retenu. Resserrez la forme à vos préfixes réels.
 - `seuil`, `poids`, `limites`, `repli` : score minimal, poids de l'objet face au corps, tailles, valeurs de repli.

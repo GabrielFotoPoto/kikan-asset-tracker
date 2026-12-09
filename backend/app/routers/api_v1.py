@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.39.0"
+API_V1_VERSION = "1.40.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1676,6 +1676,11 @@ class TicketPut(BaseModel):
     criticite: str = Field(default="moyenne", max_length=20)
     canal: str = Field(default="api", pattern="^(api|email)$")
     signaler_securite: bool = False
+    suspicion_securite: Literal["aucune", "phishing", "vol"] = Field(
+        default="aucune",
+        description="Canal email, creation seulement : suspicion relevee par l'analyse du mail. Elle compte dans « Securite a qualifier » "
+                    "sans appliquer de niveau (ni alerte, ni masquage) ; seule l'informatique l'efface ou la qualifie. Ignoree sur un "
+                    "ticket existant ; refusee (422) sur le canal api.")
     demandeur_email: str | None = Field(default=None, max_length=200)
     demandeur_matricule: str | None = Field(default=None, max_length=50)
     demandeur_id_externe: str | None = Field(default=None, max_length=100)
@@ -1911,7 +1916,7 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
     try:
         with session.begin_nested():
             campagnes.regrouper(session, parent, systeme=auth.systeme, externe_id=ext_id, nature_code=data.nature_code,
-                                criticite=data.criticite, now=now)
+                                criticite=data.criticite, suspicion=data.suspicion_securite, now=now)
     except IntegrityError:  # meme id_externe envoye en meme temps avec un autre objet : la cle unique le compte une seule fois
         deja = campagnes.mail_deja_regroupe(session, auth.systeme, ext_id)
         if deja is None:
@@ -1930,7 +1935,9 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
             summary="Creer un ticket ou modifier sa nature, sa criticite ou son materiel (idempotent par id_externe)",
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
                         "resultat inchange. Canal e-mail : creations plafonnees par heure et par expediteur (20 par defaut, "
-                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation.",
+                        "KIKAN_TICKETS_EMAIL_MAX_PAR_HEURE) ; au-dela, 429 avec Retry-After (secondes), sans creation. "
+                        "suspicion_securite (canal e-mail, creation seulement) : le ticket compte dans « Securite a qualifier » "
+                        "sans niveau de securite, ni alerte, ni masquage.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
                                 429: PLAFOND_CREATIONS_TICKETS}),
@@ -2061,6 +2068,7 @@ def put_ticket_v1(
                 materiel_hors_affectation=data.materiel_hors_affectation,
                 entite_id_override=ent_override,
                 empreinte_campagne=empreinte,
+                suspicion_securite=data.suspicion_securite,
                 actor_name=auth.actor,
                 commit=False,
             )
@@ -2080,7 +2088,8 @@ def put_ticket_v1(
         }
     session.commit()
     session.refresh(ticket)
-    audit(auth.actor, "ticket_creation", target=ticket.reference, detail=f"canal={ticket.canal} nature={ticket.nature_code}")
+    audit(auth.actor, "ticket_creation", target=ticket.reference,
+          detail=f"canal={ticket.canal} nature={ticket.nature_code}" + (f" suspicion={ticket.suspicion_securite}" if ticket.suspicion_securite != "aucune" else ""))
     if hors_aff_crea and asset is not None and user is not None:
         tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, asset.id, user.id)
     if user and user.email:

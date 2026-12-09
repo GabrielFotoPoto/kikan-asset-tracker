@@ -50,6 +50,8 @@ STATUTS_FINAUX = ("ferme", "annule")
 CRITICITES = ("faible", "moyenne", "haute", "critique")
 CANAUX = ("portail", "it", "api", "email")
 NIVEAUX_SECURITE = ("aucun", "signale", "incident", "sans_suite")
+# Suspicion posee par l'analyse d'un mail : un indicateur, jamais un niveau (ni alerte, ni masquage, ni dossier de securite).
+SUSPICIONS_SECURITE = ("aucune", "phishing", "vol")
 SOUS_CATEGORIES_SECURITE = ("phishing", "perte_vol_materiel", "malware", "acces_non_autorise", "fuite_donnees", "autre")
 CNIL_STATUTS = ("a_evaluer", "oui", "non")
 
@@ -362,6 +364,7 @@ def creer_ticket(
     materiel_hors_affectation: bool = False,
     entite_id_override: int | None = None,
     empreinte_campagne: str | None = None,
+    suspicion_securite: str = "aucune",
     actor_name: str | None = None,
     commit: bool = True,
 ) -> Ticket:
@@ -372,6 +375,10 @@ def creer_ticket(
         raise HTTPException(422, "Criticité invalide")
     if canal not in CANAUX:
         raise HTTPException(422, "Canal invalide")
+    if suspicion_securite not in SUSPICIONS_SECURITE:
+        raise HTTPException(422, "Suspicion de sécurité invalide")
+    if suspicion_securite != "aucune" and canal != "email":
+        raise HTTPException(422, "Une suspicion de sécurité n'est posée que par l'analyse d'un mail (canal email)")
 
     clean_titre = nettoyer_texte(titre, 200, requis=True, champ="titre")
     clean_desc = nettoyer_texte(description, 5000, requis=False, champ="description")
@@ -424,6 +431,7 @@ def creer_ticket(
         canal=canal,
         demandeur_verifie=demandeur_verifie,
         niveau_securite=niveau,
+        suspicion_securite="aucune" if niveau != "aucun" else suspicion_securite,  # deja qualifie : rien a verifier de plus
         empreinte_campagne=empreinte_campagne,
         cree_le=now,
         maj_le=now,
@@ -718,6 +726,7 @@ def changer_niveau_securite(
         sec.sous_categorie = sous_categorie
 
     ticket.niveau_securite = nouveau_niveau
+    ticket.suspicion_securite = "aucune"  # la qualification (meme sans suite) remplace la suspicion
     ticket.maj_le = now
     if ancien == "aucun":
         ticket.maj_publique_le = now
@@ -732,6 +741,27 @@ def changer_niveau_securite(
     if ecrire_audit:
         audit(_actor_label(actor_account, actor_name), "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
     return ticket, sec
+
+
+def effacer_suspicion_securite(
+    session: Session, actor_account: Account, ticket_id: int, *, ecrire_audit: bool = True,
+) -> tuple[Ticket, str]:
+    """Efface la suspicion de securite d'un ticket (informatique seulement : l'appelant porte la garde de role). Sans effet, sans erreur,
+    s'il n'y en a pas. Ne change ni le niveau de securite, ni le statut, ni la date de mise a jour publique. Renvoie (ticket, suspicion effacee)."""
+    ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
+    if not ticket or ticket.anonymise_le is not None:
+        raise HTTPException(404, "Ticket introuvable")
+    ancienne = ticket.suspicion_securite
+    if ancienne == "aucune":
+        return ticket, ancienne
+    ticket.suspicion_securite = "aucune"
+    ticket.maj_le = utcnow()
+    session.add(ticket)
+    session.commit()
+    session.refresh(ticket)
+    if ecrire_audit:
+        audit(_actor_label(actor_account, None), "ticket_suspicion_effacee", target=ticket.reference, detail=f"suspicion={ancienne}")
+    return ticket, ancienne
 
 
 def _to_utc_naive(dt: datetime | None) -> datetime | None:
@@ -1017,6 +1047,7 @@ def anonymiser_ticket(session: Session, ticket: Ticket, now: datetime | None = N
     for mail in session.exec(select(TicketMailRegroupe).where(TicketMailRegroupe.ticket_id == ticket.id)).all():
         session.delete(mail)
     ticket.empreinte_campagne = None
+    ticket.suspicion_securite = "aucune"
 
     sec = session.get(TicketSecurityDetail, ticket.id)
     if sec:

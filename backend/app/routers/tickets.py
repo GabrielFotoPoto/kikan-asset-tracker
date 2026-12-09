@@ -160,6 +160,7 @@ def _serialize_ticket(
         "canal": ticket.canal,
         "demandeur_verifie": ticket.demandeur_verifie,
         "niveau_securite": ticket.niveau_securite,
+        "suspicion_securite": ticket.suspicion_securite,
         "nb_mails": ticket.nb_mails,
         "cree_le": ticket.cree_le.isoformat() if ticket.cree_le else None,
         "premiere_reponse_le": ticket.premiere_reponse_le.isoformat() if ticket.premiere_reponse_le else None,
@@ -277,6 +278,13 @@ def _conditions_hors_delai(delais: dict[str, int], now: datetime):
     return and_(Ticket.statut.in_(("nouveau", "en_cours")), or_(*par_criticite, autres))
 
 
+def _securite_a_qualifier():
+    """Condition SQL de « Securite a qualifier » : signale par un salarie ou par l'informatique, ou suspecte par l'analyse d'un mail et
+    pas encore qualifiee. Un ticket compte une fois, quelle que soit la raison (le parent d'une campagne, jamais ses mails regroupes)."""
+    return or_(Ticket.niveau_securite == "signale",
+               and_(Ticket.niveau_securite == "aucun", Ticket.suspicion_securite != "aucune"))
+
+
 def compter_tickets(session: Session, scope: Scope) -> dict:
     """Compteurs des tickets ouverts calcules par la base (une requete agregee) : aucun ticket n'est charge en memoire."""
     now = utcnow()
@@ -288,7 +296,7 @@ def compter_tickets(session: Session, scope: Scope) -> dict:
                 func.count().filter(Ticket.statut == "en_cours"),
                 func.count().filter(Ticket.statut == "en_attente"),
                 func.count().filter(Ticket.statut == "resolu"),
-                func.count().filter(Ticket.niveau_securite == "signale"),
+                func.count().filter(_securite_a_qualifier()),
                 func.count().filter(_conditions_hors_delai(delais, now)),
             ),
             Ticket.entite_id,
@@ -318,6 +326,7 @@ class RechercheTicketsIn(BaseModel):
     criticite: str | None = Field(default=None, max_length=40)
     canal: str | None = Field(default=None, max_length=40)
     niveau_securite: str | None = Field(default=None, max_length=40)
+    suspicion_securite: str | None = Field(default=None, max_length=40)
     user_id: int | None = None
     asset_id: int | None = None
     limit: int = Field(default=50, ge=1, le=200)
@@ -336,6 +345,7 @@ def list_tickets(
     criticite: str | None = None,
     canal: str | None = None,
     niveau_securite: str | None = None,
+    suspicion_securite: str | None = None,
     user_id: int | None = None,
     asset_id: int | None = None,
     q: str | None = Query(default=None, include_in_schema=False),
@@ -350,7 +360,7 @@ def list_tickets(
         raise HTTPException(400, "La recherche de tickets se fait par POST /tickets/recherche : le terme ne doit pas figurer dans l'adresse")
     # model_construct : les parametres sont deja valides par Query, et une valeur longue ne doit pas finir en 500.
     filtres = RechercheTicketsIn.model_construct(statut=statut, nature=nature, criticite=criticite, canal=canal, niveau_securite=niveau_securite,
-                                                 user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
+                                                 suspicion_securite=suspicion_securite, user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
     return _lister_tickets(filtres, ctx, session)
 
 
@@ -378,6 +388,8 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
             filtres.append(Ticket.canal == f.canal)
         if f.niveau_securite:
             filtres.append(Ticket.niveau_securite == f.niveau_securite)
+        if f.suspicion_securite:
+            filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
         if f.user_id is not None:
             filtres.append(Ticket.user_id == f.user_id)
         if f.asset_id is not None:
@@ -905,6 +917,18 @@ def post_ticket_securite_niveau(
                 svc.alerter_securite_en_fond, ticket.id, ticket.reference, ticket.criticite, evt, dests,
             )
     return _serialize_securite(sec, ticket.niveau_securite)
+
+
+@router.delete("/tickets/{ticket_id}/securite/suspicion", dependencies=[Depends(require_roles("informatique"))])
+def delete_ticket_suspicion(
+    ticket_id: int,
+    session: Session = Depends(get_session),
+    admin: Account = Depends(require_roles("informatique")),
+):
+    """Efface la suspicion posee par l'analyse d'un mail : l'informatique a verifie, il n'y a rien a qualifier. Pour confirmer une
+    alerte reelle, l'informatique qualifie le ticket (POST /tickets/{id}/securite/niveau), ce qui remplace aussi la suspicion."""
+    ticket, ancienne = svc.effacer_suspicion_securite(session, admin, ticket_id)
+    return {"ticket_id": ticket.id, "suspicion_securite": ticket.suspicion_securite, "suspicion_precedente": ancienne}
 
 
 @router.get("/parametres/tickets", dependencies=[Depends(require_roles("informatique"))])

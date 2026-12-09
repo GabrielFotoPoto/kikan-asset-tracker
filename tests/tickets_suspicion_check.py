@@ -1,0 +1,338 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Claude, Anthropic).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+"""Suspicion de securite comptee dans \u00ab Securite a qualifier \u00bb (lot 1 anti-hameconnage de masse) : PUT /v1/tickets/{id_externe}.
+
+Criteres verifies (GIVEN / WHEN / THEN) :
+  C1  un jeton outil (canal email) pose une suspicion a la creation : ticket cree, niveau_securite reste \u00ab aucun \u00bb, aucun dossier de
+      securite, ticket lisible (non masque), compteur +1 ; la meme chose pour \u00ab vol \u00bb ; \u00ab aucune \u00bb ne compte pas.
+  C2  la suspicion est refusee hors canal email (422), hors liste fermee (422), et n'est jamais comptee par une simulation.
+  C3  un ticket deja signale (signaler_securite) compte une seule fois ; sa suspicion est vide.
+  C4  le rejeu d'un id_externe ne modifie pas la suspicion (ni effacement, ni changement) : un jeton outil ne l'efface pas.
+  C5  campagne : le parent compte une fois, quel que soit le nombre de mails regroupes ; un mail suspect rejoignant un parent sans
+      suspicion la lui donne (le compteur ne monte alors qu'une fois).
+  C6  droits : seule l'informatique efface (DELETE /tickets/{id}/securite/suspicion) ; demandeur, rh, lecture et jeton : refus ; ticket
+      inconnu : 404 ; l'effacement est idempotent ; le salarie ne voit jamais la suspicion.
+  C7  qualifier le ticket (signale puis sans suite) remplace la suspicion ; un ticket annule ne compte plus.
+  C8  le compteur /v1/tickets/compteurs respecte le perimetre du jeton ; la liste filtre par suspicion_securite (informatique).
+  C9  l'audit de creation porte la suspicion, sans adresse ni titre ; refus 401 et 403.
+
+Usage :
+  docker exec -i -e TEST_ADMIN_USER=admin -e TEST_ADMIN_PASSWORD=... kiktest-api python - < tests/tickets_suspicion_check.py
+
+Donnees fictives marquees ZZSU (nettoyage en fin de passage). Code de sortie 1 si un test echoue.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/app")
+
+from sqlalchemy import delete  # noqa: E402
+from sqlmodel import Session, select  # noqa: E402
+
+from app.db import engine  # noqa: E402
+from app.models import (  # noqa: E402
+    Account, ApiToken, ApiTokenScope, AuditLog, Entite, ExternalLink, Ticket, TicketSecurityDetail, User,
+)
+
+BASE = os.environ.get("TEST_BASE_URL", "http://127.0.0.1:8000")
+ADMIN_USER = os.environ["TEST_ADMIN_USER"]
+ADMIN_PASS = os.environ["TEST_ADMIN_PASSWORD"]
+MDP = "TestPassword123!"
+ADRESSE = "alice.zzsu@exemple.test"
+TITRE = "ZZSU objet confidentiel du mail"
+ok_count = 0
+fail_count = 0
+
+
+def show(label, cond, detail=""):
+    global ok_count, fail_count
+    if cond:
+        ok_count += 1
+        print(f"PASS  {label}")
+    else:
+        fail_count += 1
+        print(f"FAIL  {label} -- {str(detail)[:300]}")
+
+
+def appel(methode, chemin, corps=None, jeton=None):
+    donnees = json.dumps(corps).encode("utf-8") if corps is not None else None
+    entetes = {"Content-Type": "application/json"} if corps is not None else {}
+    if jeton:
+        entetes["Authorization"] = f"Bearer {jeton}"
+    req = urllib.request.Request(BASE + chemin, data=donnees, headers=entetes, method=methode)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as rep:
+            brut = rep.read()
+            return rep.status, (json.loads(brut) if brut else None)
+    except urllib.error.HTTPError as err:
+        brut = err.read()
+        try:
+            return err.code, (json.loads(brut) if brut else None)
+        except ValueError:
+            return err.code, brut.decode("utf-8", "replace")
+
+
+def connexion(nom, mdp):
+    statut, corps = appel("POST", "/auth/login", {"username": nom, "password": mdp})
+    assert statut == 200, (statut, corps)
+    return corps["access_token"]
+
+
+def creer_jeton(admin, nom, source, droits, entite_id):
+    statut, corps = appel("POST", "/integrations/tokens", {
+        "nom": nom, "source": source, "droits": droits, "portee_globale": False, "entites": [entite_id], "jours": 30,
+    }, admin)
+    assert statut in (200, 201), (statut, corps)
+    return corps["jeton"]
+
+
+def nettoyer():
+    with Session(engine) as s:
+        entites = select(Entite.id).where(Entite.code.in_(["ZZSU", "ZZSU2"]))
+        tickets = select(Ticket.id).where(Ticket.entite_id.in_(entites))
+        jetons = select(ApiToken.id).where(ApiToken.nom.startswith("ZZSU"))
+        utilisateurs = select(User.id).where(User.matricule.startswith("ZZSU-"))
+        s.exec(delete(TicketSecurityDetail).where(TicketSecurityDetail.ticket_id.in_(tickets)))
+        s.exec(delete(ExternalLink).where(ExternalLink.systeme.startswith("zzsu_")))
+        s.exec(delete(Ticket).where(Ticket.entite_id.in_(entites)))
+        s.exec(delete(ApiTokenScope).where(ApiTokenScope.token_id.in_(jetons)))
+        s.exec(delete(ApiToken).where(ApiToken.nom.startswith("ZZSU")))
+        s.exec(delete(Account).where((Account.user_id.in_(utilisateurs)) | (Account.username.startswith("zzsu_"))))
+        s.exec(delete(User).where(User.matricule.startswith("ZZSU-")))
+        s.exec(delete(Entite).where(Entite.code.in_(["ZZSU", "ZZSU2"])))
+        s.commit()
+
+
+def fenetre_campagne(admin, heures):
+    """Regroupement des mails identiques (lot 2) : desactive par defaut ; rend la valeur d'avant."""
+    _, courant = appel("GET", "/parametres/tickets", jeton=admin)
+    appel("PUT", "/parametres/tickets", {"cloture_auto_jours": courant["cloture_auto_jours"], "campagne_fenetre_heures": heures}, admin)
+    return courant.get("campagne_fenetre_heures", 0)
+
+
+def a_qualifier(admin):
+    statut, corps = appel("GET", "/tickets/compteurs", jeton=admin)
+    assert statut == 200, (statut, corps)
+    return corps["securite_a_qualifier"]
+
+
+def a_qualifier_v1(jeton):
+    statut, corps = appel("GET", "/v1/tickets/compteurs", jeton=jeton)
+    assert statut == 200, (statut, corps)
+    return corps["securite_a_qualifier"]
+
+
+def mail(jeton, id_externe, suspicion=None, titre=None, canal="email", dry_run=False, extra=None):
+    corps = {"nature_code": "autre", "titre": titre or f"ZZSU ticket {id_externe}", "canal": canal, "entite_code": "ZZSU"}
+    if suspicion is not None:
+        corps["suspicion_securite"] = suspicion
+    corps.update(extra or {})
+    return appel("PUT", f"/v1/tickets/{id_externe}" + ("?dry_run=true" if dry_run else ""), corps, jeton)
+
+
+def fiche(admin, ticket_id):
+    statut, corps = appel("GET", f"/tickets/{ticket_id}", jeton=admin)
+    assert statut == 200, (statut, corps)
+    return corps
+
+
+def main():
+    nettoyer()
+    admin = connexion(ADMIN_USER, ADMIN_PASS)
+    fenetre_initiale = fenetre_campagne(admin, 0)  # regroupement desactive, sauf dans le bloc campagne
+    try:
+        essais(admin)
+    finally:
+        fenetre_campagne(admin, fenetre_initiale)
+        nettoyer()
+    print(f"\n{ok_count} PASS, {fail_count} FAIL")
+    sys.exit(1 if fail_count else 0)
+
+
+def essais(admin):
+    statut, ent = appel("POST", "/entites", {"code": "ZZSU", "nom": "ZZSU Entite fictive"}, admin)
+    assert statut in (200, 201), ent
+    statut, ent2 = appel("POST", "/entites", {"code": "ZZSU2", "nom": "ZZSU2 Autre entite"}, admin)
+    assert statut in (200, 201), ent2
+    statut, salarie = appel("POST", "/users", {"matricule": "ZZSU-001", "nom": "ZZSU_Dupont", "prenom": "Alice",
+                                               "email": ADRESSE, "entite_id": ent["id"]}, admin)
+    assert statut in (200, 201), salarie
+    for nom, role in (("zzsu_rh", "rh"), ("zzsu_lec", "lecture")):
+        appel("POST", "/auth/accounts", {"username": nom, "password": MDP, "role": role}, admin)
+    jeton_rh, jeton_lec = connexion("zzsu_rh", MDP), connexion("zzsu_lec", MDP)
+    _, prov = appel("POST", f"/users/{salarie['id']}/compte-demandeur", {"mode": "mot_de_passe"}, admin)
+    provisoire = connexion(prov["username"], prov["mot_de_passe_provisoire"])
+    _, changement = appel("POST", "/auth/change-password", {
+        "old_password": prov["mot_de_passe_provisoire"], "new_password": "MotDePasseAlice2026!"}, provisoire)
+    demandeur = changement["access_token"]
+
+    droits = ["tickets_lecture", "tickets_ecriture"]
+    outil = creer_jeton(admin, "ZZSU outil", "zzsu_a", droits, ent["id"])
+    compteur = creer_jeton(admin, "ZZSU compteur", "zzsu_c", ["compteurs_tickets_lecture"], ent["id"])
+    compteur_autre = creer_jeton(admin, "ZZSU compteur autre entite", "zzsu_d", ["compteurs_tickets_lecture"], ent2["id"])
+    lecture_seule = creer_jeton(admin, "ZZSU lecture", "zzsu_l", ["tickets_lecture"], ent["id"])
+    courant = a_qualifier(admin)
+    show("point de depart : aucun ticket de test ne compte dans le perimetre du jeton", a_qualifier_v1(compteur) == 0, a_qualifier_v1(compteur))
+
+    print("== C1 Un jeton outil pose une suspicion a la creation (canal email) ==")
+    statut, rep = mail(outil, "zzsu-1", "phishing", titre=TITRE, extra={"demandeur_email": ADRESSE})
+    show("PUT canal email + suspicion phishing : cree (200)", statut == 200 and rep["resultat"] == "cree", (statut, rep))
+    t1 = fiche(admin, rep["id"])
+    show("le niveau de securite reste \u00ab aucun \u00bb : aucune nature de securite appliquee", t1["niveau_securite"] == "aucun", t1["niveau_securite"])
+    show("la fiche porte suspicion_securite = phishing", t1["suspicion_securite"] == "phishing", t1["suspicion_securite"])
+    with Session(engine) as s:
+        dossier = s.get(TicketSecurityDetail, rep["id"])
+    show("aucun dossier de securite n'est cree (pas de qualification, pas de delai de qualification)", dossier is None)
+    statut, brut = appel("GET", f"/v1/tickets/{rep['reference']}", jeton=outil)
+    show("le ticket reste lisible par un jeton de lecture : ni 404 ni masquage du titre", statut == 200 and brut.get("titre") == TITRE, (statut, brut))
+    show("le compteur \u00ab Securite a qualifier \u00bb monte de 1", a_qualifier(admin) == courant + 1, a_qualifier(admin))
+    show("compteur exact dans le perimetre d'un jeton /v1 : 1", a_qualifier_v1(compteur) == 1, a_qualifier_v1(compteur))
+
+    statut, rep_vol = mail(outil, "zzsu-2", "vol")
+    show("suspicion \u00ab vol \u00bb : cree, compteur +1 (2 au total)", statut == 200 and a_qualifier_v1(compteur) == 2, (statut, rep_vol))
+    statut, rep_aucune = mail(outil, "zzsu-3", "aucune")
+    show("suspicion \u00ab aucune \u00bb : cree, ne compte pas", statut == 200 and a_qualifier_v1(compteur) == 2, (statut, rep_aucune))
+    statut, rep_sans = mail(outil, "zzsu-4")
+    show("sans suspicion (client existant) : comportement inchange, ne compte pas",
+         statut == 200 and fiche(admin, rep_sans["id"])["suspicion_securite"] == "aucune" and a_qualifier_v1(compteur) == 2, (statut, rep_sans))
+
+    print("== C2 Valeurs et canaux refuses ==")
+    statut, rep = mail(outil, "zzsu-api", "phishing", canal="api")
+    show("suspicion sur le canal api : 422, rien cree", statut == 422 and a_qualifier_v1(compteur) == 2, (statut, rep))
+    statut, rep = mail(outil, "zzsu-invalide", "incident")
+    show("valeur hors liste fermee : 422", statut == 422, (statut, rep))
+    statut, rep = mail(outil, "zzsu-simulation", "phishing", dry_run=True)
+    show("simulation (dry_run) : cree en simulation, ne compte pas", statut == 200 and rep["simulation"] is True and a_qualifier_v1(compteur) == 2, (statut, rep))
+
+    print("== C3 Un ticket deja signale compte une seule fois ==")
+    avant = a_qualifier_v1(compteur)
+    statut, rep = mail(outil, "zzsu-signale", "phishing", extra={"signaler_securite": True})
+    t = fiche(admin, rep["id"])
+    show("signaler_securite + suspicion : niveau \u00ab signale \u00bb, suspicion vide", t["niveau_securite"] == "signale" and t["suspicion_securite"] == "aucune", t)
+    show("il compte une fois (+1, pas +2)", a_qualifier_v1(compteur) == avant + 1, a_qualifier_v1(compteur))
+
+    print("== C4 Le rejeu ne change pas la suspicion ==")
+    avant = a_qualifier_v1(compteur)
+    statut, rep = mail(outil, "zzsu-1", "aucune", titre=TITRE, extra={"demandeur_email": ADRESSE})
+    show("rejeu avec suspicion \u00ab aucune \u00bb : inchange (le jeton outil n'efface pas)", statut == 200 and rep["resultat"] == "inchange", (statut, rep))
+    statut, rep = mail(outil, "zzsu-1", "vol", titre=TITRE, extra={"demandeur_email": ADRESSE, "criticite": "haute"})
+    ticket_1 = fiche(admin, t1["id"])
+    show("rejeu avec une autre suspicion ou une criticite changee : la suspicion reste \u00ab phishing \u00bb", ticket_1["suspicion_securite"] == "phishing", ticket_1)
+    show("le compteur n'a pas bouge", a_qualifier_v1(compteur) == avant, a_qualifier_v1(compteur))
+
+    print("== C6 Droits et effacement ==")
+    chemin = f"/tickets/{t1['id']}/securite/suspicion"
+    for nom, jeton in (("salarie (demandeur)", demandeur), ("rh", jeton_rh), ("lecture", jeton_lec)):
+        statut, _ = appel("DELETE", chemin, jeton=jeton)
+        show(f"effacement par {nom} : 403", statut == 403, statut)
+        statut, _ = appel("GET", "/tickets/compteurs", jeton=jeton)
+        show(f"compteurs de securite lus par {nom} : 403", statut == 403, statut)
+    statut, _ = appel("DELETE", chemin)
+    show("effacement sans authentification : 401", statut == 401, statut)
+    statut, _ = appel("DELETE", chemin, jeton=outil)
+    show("effacement avec un jeton outil /v1 : refuse (401 ou 403)", statut in (401, 403), statut)
+    statut, _ = appel("POST", f"/v1/tickets/{rep_vol['reference']}/securite/niveau", {"niveau_securite": "signale"}, outil)
+    show("qualification par un jeton outil : 403", statut == 403, statut)
+    show("la suspicion n'a pas boug\u00e9 apres ces refus", fiche(admin, t1["id"])["suspicion_securite"] == "phishing")
+    statut, vue = appel("GET", f"/tickets/{t1['id']}", jeton=demandeur)
+    show("le salarie voit son ticket sans aucun champ de suspicion ni de niveau (signalement_securite faux)",
+         statut == 200 and "suspicion_securite" not in vue and "niveau_securite" not in vue and vue.get("signalement_securite") is False, (statut, vue))
+    statut, liste = appel("GET", "/tickets", jeton=demandeur)
+    show("la liste du salarie ne contient aucun champ de suspicion",
+         statut == 200 and all("suspicion_securite" not in i for i in liste["items"]), (statut, liste))
+    statut, liste = appel("GET", "/tickets?suspicion_securite=phishing", jeton=demandeur)
+    show("le salarie ne peut pas filtrer par suspicion (filtre ignore : il garde sa seule liste)",
+         statut == 200 and all("suspicion_securite" not in i for i in liste["items"]), statut)
+    statut, _ = appel("DELETE", "/tickets/999999999/securite/suspicion", jeton=admin)
+    show("ticket inconnu : 404", statut == 404, statut)
+
+    avant = a_qualifier(admin)
+    statut, rep = appel("DELETE", chemin, jeton=admin)
+    show("l'informatique efface : 200, suspicion vide, precedente = phishing",
+         statut == 200 and rep["suspicion_securite"] == "aucune" and rep["suspicion_precedente"] == "phishing", (statut, rep))
+    show("le compteur baisse de 1", a_qualifier(admin) == avant - 1, a_qualifier(admin))
+    statut, rep = appel("DELETE", chemin, jeton=admin)
+    show("effacer deux fois : 200 sans effet (idempotent), compteur inchange",
+         statut == 200 and rep["suspicion_precedente"] == "aucune" and a_qualifier(admin) == avant - 1, (statut, rep))
+    statut, rep_rejeu = mail(outil, "zzsu-1", "phishing", titre=TITRE, extra={"demandeur_email": ADRESSE})
+    show("un rejeu apres effacement ne la repose pas (l'informatique a tranche)",
+         fiche(admin, t1["id"])["suspicion_securite"] == "aucune" and a_qualifier(admin) == avant - 1, (statut, rep_rejeu))
+
+    print("== C7 Qualifier ou annuler ==")
+    id_vol = rep_vol["id"]
+    avant = a_qualifier(admin)
+    statut, sec = appel("POST", f"/tickets/{id_vol}/securite/niveau", {"niveau_securite": "signale"}, admin)
+    f = fiche(admin, id_vol)
+    show("qualifier en \u00ab signale \u00bb : la suspicion est remplacee, le ticket compte toujours une fois",
+         statut == 200 and f["niveau_securite"] == "signale" and f["suspicion_securite"] == "aucune" and a_qualifier(admin) == avant, (statut, f))
+    appel("POST", f"/tickets/{id_vol}/securite/niveau", {"niveau_securite": "sans_suite"}, admin)
+    show("classe sans suite : ne compte plus", a_qualifier(admin) == avant - 1, a_qualifier(admin))
+    statut, rep_a = mail(outil, "zzsu-annule", "phishing")
+    avant = a_qualifier(admin)
+    appel("POST", f"/tickets/{rep_a['id']}/statut", {"statut": "annule"}, admin)
+    show("un ticket suspect annule ne compte plus", a_qualifier(admin) == avant - 1, a_qualifier(admin))
+
+    print("== C5 Campagne : le parent compte une fois ==")
+    fenetre_campagne(admin, 24)
+    avant = a_qualifier_v1(compteur)
+    objet = "ZZSU Votre colis est bloque cliquez ici"
+    statut, parent = mail(outil, "zzsu-c1", "phishing", titre=objet, extra={"demandeur_email": ADRESSE})
+    codes = [mail(outil, f"zzsu-c{i}", "phishing", titre=objet, extra={"demandeur_email": ADRESSE}) for i in range(2, 7)]
+    show("six mails suspects identiques : un parent et cinq regroupes", statut == 200 and all(c[0] == 200 and c[1].get("regroupe") for c in codes), (statut, codes[:1]))
+    show("la campagne compte une fois (+1, pas +6)", a_qualifier_v1(compteur) == avant + 1, a_qualifier_v1(compteur))
+    show("le parent porte nb_mails = 6 et la suspicion", fiche(admin, parent["id"])["nb_mails"] == 6 and fiche(admin, parent["id"])["suspicion_securite"] == "phishing")
+
+    avant = a_qualifier_v1(compteur)
+    objet2 = "ZZSU Facture de decembre"
+    statut, parent2 = mail(outil, "zzsu-d1", "aucune", titre=objet2, extra={"demandeur_email": ADRESSE})
+    show("campagne dont le premier mail est anodin : ne compte pas", statut == 200 and a_qualifier_v1(compteur) == avant, (statut, parent2))
+    statut, suite = mail(outil, "zzsu-d2", "phishing", titre=objet2, extra={"demandeur_email": ADRESSE})
+    show("un mail suspect rejoint ce parent : il lui donne la suspicion (le signal ne se perd pas), compteur +1",
+         statut == 200 and suite.get("regroupe") and fiche(admin, parent2["id"])["suspicion_securite"] == "phishing" and a_qualifier_v1(compteur) == avant + 1, (statut, suite))
+    statut, suite = mail(outil, "zzsu-d3", "vol", titre=objet2, extra={"demandeur_email": ADRESSE})
+    show("un autre mail suspect de la meme campagne : le parent garde sa suspicion, compteur inchange",
+         fiche(admin, parent2["id"])["suspicion_securite"] == "phishing" and a_qualifier_v1(compteur) == avant + 1, (statut, suite))
+    statut, rejeu = mail(outil, "zzsu-d2", "phishing", titre=objet2, extra={"demandeur_email": ADRESSE})
+    show("rejeu d'un mail regroupe : inchange, compteur inchange", rejeu.get("resultat") == "inchange" and a_qualifier_v1(compteur) == avant + 1, (statut, rejeu))
+    fenetre_campagne(admin, 0)
+
+    print("== C8 Perimetre du compteur et liste ==")
+    show("un jeton d'une autre entite ne voit aucun de ces tickets : compteur 0", a_qualifier_v1(compteur_autre) == 0, a_qualifier_v1(compteur_autre))
+    statut, liste = appel("GET", "/tickets?suspicion_securite=phishing&limit=200", jeton=admin)
+    refs = {i["reference"] for i in liste["items"]}
+    show("la liste de l'informatique filtre par suspicion_securite", statut == 200 and parent["reference"] in refs and all(i["suspicion_securite"] == "phishing" for i in liste["items"]), (statut, len(refs)))
+    statut, liste = appel("POST", "/tickets/recherche", {"q": "ZZSU", "suspicion_securite": "phishing", "limit": 200}, admin)
+    show("la recherche accepte le meme filtre", statut == 200 and all(i["suspicion_securite"] == "phishing" for i in liste["items"]), (statut, liste))
+    statut, _ = appel("GET", "/v1/tickets/compteurs", jeton=lecture_seule)
+    show("un jeton sans le droit compteurs_tickets_lecture : 403 sur le compteur", statut == 403, statut)
+    statut, _ = appel("GET", "/v1/tickets/compteurs")
+    show("compteur /v1 sans jeton : 401", statut == 401, statut)
+
+    print("== C9 Audit sans donnee personnelle ==")
+    with Session(engine) as s:
+        lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_creation", AuditLog.target == t1["reference"])).all()
+        details = " ".join(l.detail or "" for l in lignes)
+    show("l'audit de creation porte la suspicion", "suspicion=phishing" in details, details)
+    show("ni adresse, ni objet de mail dans l'audit", "exemple" not in details and "confidentiel" not in details, details)
+
+
+if __name__ == "__main__":
+    main()
