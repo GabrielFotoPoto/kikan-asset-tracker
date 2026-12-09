@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.38.0"
+API_V1_VERSION = "1.39.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2322,9 +2322,10 @@ class ParametresTicketsOut(BaseModel):
 
 
 class ParametresTicketsLuOut(ParametresTicketsOut):
-    campagne_fenetre_heures: int = Field(description="Fenetre de regroupement des mails d'une campagne : 0 = desactive "
-                                                     "(defaut), sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, "
-                                                     "sans ecriture par /v1")
+    campagne_fenetre_heures: int = Field(description="Fenetre de regroupement des mails d'une campagne : 48 par defaut, 0 = desactive, "
+                                                     "sinon 24 a 72 heures depuis le premier mail ; reglage par l'ecran, sans ecriture par /v1")
+    campagne_seuil: int = Field(description="Nombre de tickets d'une campagne (meme objet, meme domaine, meme entite, dans la fenetre) "
+                                            "a partir duquel les mails suivants sont regroupes dans le premier ticket : 5 par defaut, 1 a 50")
 
 
 class ParametresTicketsEcritsOut(ParametresTicketsOut):

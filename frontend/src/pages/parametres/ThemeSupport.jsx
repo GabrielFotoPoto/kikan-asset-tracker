@@ -388,6 +388,8 @@ function TicketsSettings({ setErr, setMsg }) {
     delais_cibles_heures: { critique: 4, haute: 24, moyenne: 72, faible: 120 },
     pj_taille_max_mio: 5,
     pj_plafond_global_mio: 2048,
+    campagne_fenetre_heures: 48,
+    campagne_seuil: 5,
   });
   const [natures, setNatures] = useState([]);
   const [ref, setRef] = useState(null);   // reglages du dernier enregistrement
@@ -400,6 +402,8 @@ function TicketsSettings({ setErr, setMsg }) {
     ),
     pj_taille_max_mio: Number(cfg.pj_taille_max_mio ?? 5),
     pj_plafond_global_mio: Number(cfg.pj_plafond_global_mio ?? 2048),
+    campagne_fenetre_heures: Number(cfg.campagne_fenetre_heures ?? 48),
+    campagne_seuil: Number(cfg.campagne_seuil ?? 5),
   });
 
   const load = async () => {
@@ -455,7 +459,7 @@ function TicketsSettings({ setErr, setMsg }) {
 
   return (
     <>
-      <CarteParametre titre="Clôture automatique et délais cibles indicatifs"
+      <CarteParametre titre="Clôture, délais cibles et regroupement des campagnes"
         aide="Les délais cibles sont en heures calendaires (indicatifs). La clôture automatique (0 = désactivée) ne s'applique jamais aux tickets de sécurité."
         modifie={estModifie(ref, corps())} onEnregistrer={saveCfg} onAnnuler={() => setCfg(JSON.parse(ref))}>
         <div className="k-grille-form">
@@ -470,6 +474,17 @@ function TicketsSettings({ setErr, setMsg }) {
             <Champ key={c} libelle={`Délai cible ${c} (heures)`} type="number" min="1" max="720" value={cfg.delais_cibles_heures[c] ?? ""}
                    onChange={(e) => setCfg({ ...cfg, delais_cibles_heures: { ...cfg.delais_cibles_heures, [c]: e.target.value } })} />
           ))}
+          <Champ libelle="Regroupement des mails d'une même campagne" element="select" value={cfg.campagne_fenetre_heures ?? 48}
+                 onChange={(e) => setCfg({ ...cfg, campagne_fenetre_heures: e.target.value })}
+                 aide="Des mails de même objet, de même entité et de même domaine d'expéditeur, reçus par e-mail dans cette durée, finissent dans le premier ticket au lieu d'en créer un chacun. Les signalements de sécurité gardent leur propre ticket.">
+            <option value="0">Désactivé</option>
+            <option value="24">24 heures</option>
+            <option value="48">48 heures (défaut)</option>
+            <option value="72">72 heures</option>
+          </Champ>
+          <Champ libelle="Seuil de regroupement (tickets, 1 à 50)" type="number" min="1" max="50" required value={cfg.campagne_seuil ?? 5}
+                 onChange={(e) => setCfg({ ...cfg, campagne_seuil: e.target.value })}
+                 aide="Sous ce nombre de tickets identiques, chaque mail garde le sien (5 par défaut). À partir du seuil, les mails suivants sont regroupés dans le premier ticket de la campagne." />
         </div>
       </CarteParametre>
 
