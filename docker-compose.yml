@@ -45,6 +45,9 @@ services:
       KIKAN_LOGIN_COMPTE_WINDOW_SEC: ${KIKAN_LOGIN_COMPTE_WINDOW_SEC:-300}
       # Proxys dont l'API accepte X-Real-IP. Vide = le seul conteneur web de cette pile (nginx), retrouve par son nom.
       KIKAN_TRUSTED_PROXIES: ${KIKAN_TRUSTED_PROXIES:-}
+      # Plafond de creations de tickets par jeton d'API et par heure (0 = pas de plafond) : voir .env.example.
+      KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE: ${KIKAN_TICKETS_PLAFOND_EMAIL_PAR_HEURE:-60}
+      KIKAN_TICKETS_PLAFOND_API_PAR_HEURE: ${KIKAN_TICKETS_PLAFOND_API_PAR_HEURE:-0}
       KIKAN_MAX_IMPORT_MB: ${KIKAN_MAX_IMPORT_MB:-5}
       KIKAN_MAX_IMPORT_ROWS: ${KIKAN_MAX_IMPORT_ROWS:-20000}
       # Connexions a la base (voir .env.example) : pool principal, attente maximale, pool annexe du journal d'audit.

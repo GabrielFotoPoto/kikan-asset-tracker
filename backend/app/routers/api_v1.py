@@ -34,7 +34,7 @@ from .. import (acces_api, acces_regles, acces_service, apparence_chartes_api, a
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                echeance_api, echeance_regles, integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
-               remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
+               plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
 from ..docname import jour_local, normaliser_acronyme
@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.36.0"
+API_V1_VERSION = "1.36.1"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -113,6 +113,9 @@ ECRITURE_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : confirm
                     "par lot ou non confirmable)")
 TROP_EN_ATTENTE = (f"Trop de requetes pour ce jeton ; jeton assistant : deja {regles.MAX_EN_ATTENTE} confirmations en attente "
                    "pour la personne (une correction de la meme cible reste possible)")
+PLAFOND_CREATIONS_TICKETS = ("Trop de requetes pour ce jeton (Retry-After : une minute), ou plafond de creations de tickets par heure "
+                             "atteint pour le canal (60 par heure pour email par defaut, reglable ; Retry-After : secondes avant la "
+                             "prochaine place, une heure au plus). Rejouer un id_externe deja cree n'est ni compte ni refuse.")
 INTROUVABLE = "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
 # Contrat de PUT /v1/users/{id_externe} : la liaison d'une fiche existante (integration.upsert_user, integration.match_user).
 LIER_SALARIE = ("Lie une fiche existante sans creer de doublon : si cet id_externe n'est pas encore lie, Kikan cherche une fiche "
@@ -1865,7 +1868,8 @@ def get_ticket_v1(reference: str, auth: ApiAuth = Depends(api_auth), session: Se
             description="Un ticket existant ferme, annule ou de securite (signale, incident) n'est pas modifie : "
                         "resultat inchange.",
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
-                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer"}),
+                                409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
+                                429: PLAFOND_CREATIONS_TICKETS}),
             openapi_extra=_droit("tickets_ecriture"))
 def put_ticket_v1(
     id_externe: str,
@@ -1937,6 +1941,7 @@ def put_ticket_v1(
             "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
         }
 
+    plafond_tickets.refuser_si_atteint(session, auth, data.canal)
     user = _resolve_v1_demandeur(session, auth, data)
     asset = _resolve_v1_asset(session, auth, data)
     ent_override: int | None = None
@@ -1979,6 +1984,8 @@ def put_ticket_v1(
         )
         session.add(ExternalLink(systeme=auth.systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
         session.flush()
+        # Relecture apres la numerotation (verrou du compteur annuel) : deux creations simultanees ne depassent pas le plafond.
+        plafond_tickets.refuser_si_atteint(session, auth, data.canal, creation_en_cours=True)
     if dry_run:
         session.rollback()
         return {
