@@ -20,6 +20,14 @@ Kikan (GPL-3.0-or-later) gere le suivi d'actifs, les remises signees PAdES, les 
 - PR empilees (`delete_branch_on_merge=false`) : recibler la PR enfant (`gh pr edit N --base main`) AVANT de fusionner la parente avec `--delete-branch`, sinon GitHub ferme la PR enfant.
 - Niveaux de risque T0 / T1 / T2, briefs et roles : voir [docs/METHODE-DEV.md](docs/METHODE-DEV.md).
 
+## Methode commune de developpement
+- Methode generale (cadrage, lots, tests, PR) : depot prive ConfIA, `regles/COMMUN.md`, deja chargee dans le fichier global de chaque IA ; ce depot ne la recopie pas. Rappel des points essentiels, a appliquer sans qu'on le redemande :
+- Cadrage d'un lot : *Hors perimetre*, *Criteres* au format GIVEN/WHEN/THEN (un comportement observable par critere, dont au moins un cas d'erreur ou de droits, chaque critere devenant un test) et *Alternatives ecartees* (une ligne chacune).
+- Si le travail depasse le cadrage : signaler et s'arreter, jamais l'absorber ni reduire un critere en silence. Lot de plus d'une session : `PROGRESS.md` dans son clone, exclu de la PR (`.git/info/exclude`).
+- Description de PR dans l'ordre : Intention, Hors perimetre, Criteres, Verifie, Non verifie, puis le diff.
+- Aucune nouvelle dependance sans accord explicite (nom, licence, maintenance, audit). Chercher l'existant avant d'ecrire du code.
+- Code lisible (clean code) : noms explicites, fonctions courtes a responsabilite unique, pas de duplication ni de code mort ; un commentaire n'explique que le pourquoi.
+
 ## Identite Git des bots
 - Tout commit d'un bot utilise l'identite noreply GitHub `Gabriel Chollet <9866280+GabrielFotoPoto@users.noreply.github.com>`, configuree en **local** dans chaque clone avant le premier commit (`git config --local user.name "Gabriel Chollet"` et `git config --local user.email "9866280+GabrielFotoPoto@users.noreply.github.com"`).
 - Jamais en `--global`, jamais l'adresse privee de l'utilisateur (sinon GitHub refuse le push avec `GH007` et l'adresse fuiterait dans l'historique).
