@@ -88,7 +88,7 @@ print("== 1. Setup ==")
 s, ent, _ = j("POST", "/entites", {"code": "ZZFLD", "nom": "ZZ Flood"}, tok_it)
 assert s in (200, 201), ent
 ids = {}
-for cle, matricule in (("alice", "ZZFLD-A"), ("bob", "ZZFLD-B"), ("carol", "ZZFLD-C")):
+for cle, matricule in (("alice", "ZZFLD-A"), ("bob", "ZZFLD-B"), ("carol", "ZZFLD-C"), ("dora", "ZZFLD-D")):
     s, u, _ = j("POST", "/users", {
         "matricule": matricule, "nom": f"ZZFLD_{cle.upper()}", "prenom": f"ZZ_{cle}",
         "email": f"zzfld.{cle}@exemple.test", "entite_id": ent["id"],
@@ -176,6 +176,24 @@ cree = resultats.count(200)
 show(f"40 mails simultanes de Carol : exactement {PLAFOND} tickets crees", cree == PLAFOND and nb_tickets_email(ids["carol"]) == PLAFOND,
      (cree, nb_tickets_email(ids["carol"])))
 show("les autres sont refuses en 429 (aucune autre erreur)", resultats.count(429) == 40 - PLAFOND, sorted(set(resultats)))
+
+print("== 8. Campagne de mails identiques (regroupement du lot 2) : un ticket, aucun 429 ==")
+_, reglage_init, _ = j("GET", "/parametres/tickets", token=tok_it)
+fenetre_init = reglage_init.get("campagne_fenetre_heures", 0)
+j("PUT", "/parametres/tickets", {"cloture_auto_jours": reglage_init["cloture_auto_jours"], "campagne_fenetre_heures": 24}, tok_it)
+try:
+    sorties = []
+    for i in range(PLAFOND + 5):
+        corps = {"nature_code": "autre", "titre": "ZZ Campagne identique de test", "canal": "email",
+                 "demandeur_email": "zzfld.dora@exemple.test"}
+        sorties.append(j("PUT", f"/v1/tickets/ZZ-FLD-D-{i}", corps, tok_rw))
+    statuts = [r[0] for r in sorties]
+    show(f"{PLAFOND + 5} mails identiques de Dora : aucun refus (le regroupement ne cree pas de ticket)",
+         statuts == [200] * (PLAFOND + 5), sorted(set(statuts)))
+    show("un seul ticket cree, les autres regroupes dans le parent", nb_tickets_email(ids["dora"]) == 1
+         and sum(1 for r in sorties if r[1] and r[1].get("regroupe")) == PLAFOND + 4, nb_tickets_email(ids["dora"]))
+finally:
+    j("PUT", "/parametres/tickets", {"cloture_auto_jours": reglage_init["cloture_auto_jours"], "campagne_fenetre_heures": fenetre_init}, tok_it)
 
 print(f"\nResultat : {ok_count} OK, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)
