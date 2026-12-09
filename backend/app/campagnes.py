@@ -152,12 +152,16 @@ def trouver_parent(session: Session, empreinte: str, now: datetime) -> Ticket | 
 
 
 def regrouper(session: Session, parent: Ticket, *, systeme: str, externe_id: str, nature_code: str, criticite: str,
-              now: datetime | None = None) -> int:
+              suspicion: str = "aucune", now: datetime | None = None) -> int:
     """Compte un mail de plus dans `parent` (verrouille par l'appelant) et ajoute une note interne ; renvoie nb_mails.
-    Ne cree aucun ticket et ne modifie ni nature, ni criticite, ni niveau de securite."""
+    Ne cree aucun ticket et ne modifie ni nature, ni criticite, ni niveau de securite. Seule exception, vers plus de prudence : un mail
+    suspect rejoignant un parent sans suspicion ni qualification la lui donne (le parent compte une fois dans « Securite a qualifier »,
+    et la suspicion d'un mail ne se perd pas parce qu'un mail anodin l'a precede)."""
     now = now or utcnow()
     parent.nb_mails += 1
     parent.maj_le = now
+    if suspicion != "aucune" and parent.suspicion_securite == "aucune" and parent.niveau_securite == "aucun":
+        parent.suspicion_securite = suspicion
     session.add(parent)
     session.add(TicketMailRegroupe(ticket_id=parent.id, systeme=systeme, externe_id=externe_id, recu_le=now))
     note = None

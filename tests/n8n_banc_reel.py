@@ -42,6 +42,7 @@ IMAGE = sys.argv[1] if len(sys.argv) > 1 else "docker.n8n.io/n8nio/n8n:2.44.6"
 PORT = 0  # choisi au demarrage (voir main)
 CREES = set()  # identifiants externes deja crees : un rejeu rend "inchange", comme Kikan
 ETAT = {"plafond_leve": False, "note_ko": False}
+SUSPICIONS = {}  # titre -> corps recu, sans suspicion_securite = None
 JOURNAL = []  # (methode, id externe ou chemin, titre, materiel envoye, heure)
 VUS = {}
 verrou = threading.Lock()
@@ -83,6 +84,7 @@ class FauxKikan(BaseHTTPRequestHandler):
         titre = corps.get("titre", "")
         with verrou:
             VUS[titre] = VUS.get(titre, 0) + 1
+            SUSPICIONS[titre] = corps.get("suspicion_securite")
             fois = VUS[titre]
             JOURNAL.append(("PUT", self.path.rsplit("/", 1)[-1], titre, "asset_identifiant" in corps, time.time()))
         if self.headers.get("Authorization") != "Bearer jeton-fictif-de-banc":
@@ -238,6 +240,12 @@ def main():
                  len(appels("OK note")) == 1 and len(appels("OK suite")) == 1 and len([j for j in JOURNAL if j[0] == "POST"]) == 2)
         verifier("le bilan signale les 2 notes non ecrites, avec l'identifiant des mails",
                  "2 mail(s) sans ticket ou sans note interne" in sortie and id_mail("OK note") in sortie and id_mail("OK suite") in sortie, sortie[-400:])
+
+        print("== Suspicion de securite : envoyee a Kikan, jamais un niveau ==")
+        executer([mail("SUSPECT vol", "On m a vole mon portable dans le train."), mail("SUSPECT hameconnage", "J ai recu un mail de phishing, j ai clique sur le lien."),
+                  mail("ANODIN ecran", "Mon ecran ne s allume plus.")])
+        verifier("vol -> vol, message suspect -> phishing, mail ordinaire -> aucune",
+                 (SUSPICIONS.get("SUSPECT vol"), SUSPICIONS.get("SUSPECT hameconnage"), SUSPICIONS.get("ANODIN ecran")) == ("vol", "phishing", "aucune"), SUSPICIONS)
 
         print("== Rejeu a la main apres un echec : sans doublon ==")
         ETAT["plafond_leve"] = False

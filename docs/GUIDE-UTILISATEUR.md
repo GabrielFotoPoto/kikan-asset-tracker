@@ -524,6 +524,7 @@ L'écran **Paramétrage** range ses quinze sections en **quatre thèmes** (Réf�
 
   ![Fiche d'un ticket qui regroupe une campagne](captures/tickets-detail-campagne.png)
 
+- **Suspicion de sécurité (mail vers ticket)** : quand l'analyse du mail repère un hameçonnage ou un vol, le ticket est compté dans le chiffre **Sécurité à qualifier** de la page Tickets, **sans** niveau de sécurité : pas d'alerte e-mail, pas de masquage du texte. À vous de la vérifier : qualifiez le ticket (section Sécurité de la fiche) ou, si c'est une fausse alerte, effacez la suspicion (interface : à venir après validation de la maquette `docs/maquettes/lot1-suspicion-securite.html` ; API : `DELETE /tickets/{id}/securite/suspicion`). Le salarié n'en voit rien.
 - **Onglet Tickets** : règle la clôture automatique après résolution (7 jours par défaut, 0 pour désactiver, jamais appliquée aux tickets de sécurité), la taille max et le plafond global des pièces jointes, les délais cibles indicatifs par criticité, le regroupement des mails d'une même campagne (fenêtre et seuil, voir plus haut) et le catalogue des natures (avec bascule *Auto-sécurité*).
 
 ![Paramétrage - section Tickets](captures/parametrage-tickets.png)

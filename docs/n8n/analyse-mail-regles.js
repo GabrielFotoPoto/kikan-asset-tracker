@@ -24,7 +24,9 @@
 // Mots-cles : ecrits sans accent ni majuscule ; les apostrophes et les tirets valent une espace ; "*" en fin de mot accepte
 // n'importe quelle fin ("bloqu*" couvre bloque, bloquee, bloquant).
 // Le resultat n'est qu'une PROPOSITION : Kikan revalide tout cote serveur (listes fermees de natures et de criticites).
-// Une nature de securite (perte ou vol, message suspect) n'est jamais appliquee : elle est seulement proposee dans la note.
+// Une nature de securite (perte ou vol, message suspect) n'est jamais appliquee : elle est proposee dans la note et signalee a Kikan
+// par une SUSPICION (champ suspicion_securite : vol ou phishing), qui compte le ticket dans « Securite a qualifier » sans appliquer
+// de niveau de securite ; seule l'informatique la qualifie ou l'efface.
 
 const REGLES = {
   repli: { nature: 'autre', criticite: 'moyenne', titre: 'Demande par e-mail' },
@@ -39,9 +41,9 @@ const REGLES = {
   inventaire: ['(?<![\\w-])[A-Z]{2,6}-[A-Z]{1,6}-\\d{3,6}(?![\\w-])', '(?<![\\w-])(?:PC|LT|ECR|TEL|IMP)-\\d{3,6}(?![\\w-])'],
   prefixesTitre: ['re', 'tr', 'fw', 'fwd', 'rv'],
   natures: [
-    { code: 'perte_vol_materiel', securite: true, mots: [
+    { code: 'perte_vol_materiel', securite: true, suspicion: 'vol', mots: [
       'vol', 'vole', 'volee', 'voles', 'volees', 'voleur', 'cambriol*', 'egare*', 'disparu*', 'perte de mon', 'perdu mon', 'perdu ma' ] },
-    { code: 'message_suspect', securite: true, mots: [
+    { code: 'message_suspect', securite: true, suspicion: 'phishing', mots: [
       'phishing', 'hameconnage', 'suspect*', 'frauduleu*', 'arnaque*', 'escroquerie', 'usurpation', 'rancon*', 'piratage',
       'pirate', 'compte compromis', 'clique sur le lien', 'ai clique' ] },
     { code: 'panne_materiel', securite: false, mots: [
@@ -144,7 +146,7 @@ function choisirNature(titreN, corpsN, regles) {
 
 function proposerSecurite(titreN, corpsComplet, regles) {
   const trouves = regles.natures.filter((n) => n.securite)
-    .map((n) => ({ code: n.code, ...score(n.mots, titreN, corpsComplet, regles) }))
+    .map((n) => ({ code: n.code, suspicion: n.suspicion, ...score(n.mots, titreN, corpsComplet, regles) }))
     .filter((n) => n.points >= regles.seuilSecurite)
     .sort((a, b) => b.points - a.points);
   return trouves.length ? trouves[0] : null;
@@ -190,7 +192,7 @@ function citerNumeros(numeros, regles) {
 function construireNote(r, regles, sansMateriel) {
   const lignes = [];
   if (r.securite_proposee) {
-    lignes.push(`Nature de sécurité proposée : ${r.securite_proposee} (mots-clés : ${r.indices.securite.join(', ')}). NON appliquée : l'informatique la vérifie et, si elle se confirme, applique le niveau de sécurité depuis la fiche du ticket.`);
+    lignes.push(`Nature de sécurité proposée : ${r.securite_proposee} (mots-clés : ${r.indices.securite.join(', ')}). NON appliquée : le ticket est compté dans « Sécurité à qualifier » (suspicion : ${r.suspicion_securite}) ; l'informatique la vérifie et, si elle se confirme, applique le niveau de sécurité depuis la fiche du ticket.`);
   }
   if (r.indices.nature.length && !r.securite_proposee) lignes.push(`Nature retenue : ${r.nature_code} (mots-clés : ${r.indices.nature.join(', ')}).`);
   else if (r.indices.natureDouteuse && !r.securite_proposee) lignes.push(`Nature douteuse : valeur de repli « ${r.nature_code} » conservée.`);
@@ -226,6 +228,8 @@ function analyserMail(sujet, texte, regles = REGLES) {
     criticite: criticite.code,
     asset_identifiant: numeros.length === 1 ? numeros[0] : null,
     securite_proposee: securite ? securite.code : null,
+    // Liste fermee de Kikan : toute autre valeur de la table (faute de frappe) vaut « aucune » plutot qu'un refus du ticket entier.
+    suspicion_securite: securite && ['phishing', 'vol'].includes(securite.suspicion) ? securite.suspicion : 'aucune',
     indices: {
       nature: nature.mots, natureDouteuse: nature.douteux,
       criticite: criticite.mots, criticiteDouteuse: criticite.douteux,
