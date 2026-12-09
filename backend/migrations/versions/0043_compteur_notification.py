@@ -20,7 +20,8 @@
 Remplace les compteurs en memoire (par processus, vides au redemarrage) decrits dans anti_flood.py : les
 plafonds de notification (accuse par salarie, ticket/campagne par destinataire et categorie, seaux horaires
 par categorie) survivent desormais a un redemarrage et valent pour toutes les instances. Aucune adresse ni
-contenu de mail en clair : la cle est un condensat SHA-256. Les deux tables sont purgees par lots bornes
+contenu de mail en clair : la cle est un condensat HMAC-SHA-256 (cle secrete applicative), non re-identifiable
+sans la cle secrete de l'installation. Les deux tables sont purgees par lots bornes
 (anti_flood.purger_compteurs_notification).
 Retour arriere : les deux tables sont supprimees (les compteurs en cours sont remis a zero, sans impact sur
 les tickets ni les comptes).
@@ -31,8 +32,8 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "0042"
-down_revision: Union[str, None] = "0041"
+revision: str = "0043"
+down_revision: Union[str, None] = "0042"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

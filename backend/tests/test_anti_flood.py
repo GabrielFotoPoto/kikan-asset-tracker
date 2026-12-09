@@ -84,6 +84,18 @@ def test_reglages_defaut_bornes_et_valeur_invalide(monkeypatch):
     assert af.reglage(af.BRUIT_IT) == 1   # un seau ne peut pas etre ferme : minimum 1
 
 
+def test_cle_echeance_est_un_hmac_non_reidentifiable_sans_la_cle_secrete(monkeypatch):
+    """GIVEN la meme adresse THEN la cle differe selon KIKAN_SECRET_KEY (HMAC-SHA-256) : un simple SHA-256 (sans cle)
+    donnerait toujours la meme empreinte, retrouvable par dictionnaire d'adresses ; ce n'est pas le cas ici."""
+    import hashlib
+
+    cle_a = af.cle_echeance("accuse", "alice@exemple.test")
+    assert cle_a != hashlib.sha256(b"accuse|alice@exemple.test").hexdigest()
+    monkeypatch.setattr(af, "SECRET", "une-autre-cle-secrete-de-test-au-moins-32-caracteres")
+    cle_b = af.cle_echeance("accuse", "alice@exemple.test")
+    assert cle_a != cle_b
+
+
 def test_un_email_par_ticket_destinataire_et_categorie_puis_de_nouveau_apres_10_min(etat_propre):
     horloge, _ = etat_propre
     assert af.autoriser_notification(1, "A@exemple.test", af.SALARIE)
@@ -299,7 +311,7 @@ def test_quarante_creations_simultanees_le_plafond_du_seau_est_exact(etat_propre
 
 def test_purge_bornee_supprime_les_lignes_expirees_sans_adresse_ni_contenu(etat_propre):
     """GIVEN des lignes de compteur expirees THEN une purge bornee les supprime ; aucune adresse ni aucun contenu de
-    mail n'est stocke (cle = condensat SHA-256 opaque, verifie sur les lignes elles-memes)."""
+    mail n'est stocke (cle = condensat HMAC-SHA-256 opaque, verifie sur les lignes elles-memes)."""
     horloge, _ = etat_propre
     for i in range(10):
         af.autoriser_notification(i, f"u{i}@exemple.test", af.SALARIE)
@@ -315,6 +327,26 @@ def test_purge_bornee_supprime_les_lignes_expirees_sans_adresse_ni_contenu(etat_
     assert reste == total - 3
     with Session(af.engine_annexe) as session:
         assert session.exec(select(EcheanceNotification)).all() == []
+
+
+def test_purge_bornee_supprime_aussi_les_seaux_de_fenetres_closes(etat_propre, monkeypatch):
+    """GIVEN un seau (compteur_envoi) dont la fenetre horaire est close THEN la purge bornee le supprime aussi (pas
+    seulement echeance_notification, cf. critere 4) ; le seau de la fenetre en cours n'est jamais touche."""
+    horloge, _ = etat_propre
+    monkeypatch.setenv("KIKAN_ALERTES_BRUIT_MAX_PAR_HEURE", "5")
+    for i in range(5):
+        assert af.autoriser_notification(i, f"it{i}@exemple.test", af.BRUIT_IT)
+    with Session(af.engine_annexe) as session:
+        assert len(session.exec(select(CompteurEnvoi)).all()) == 1
+    horloge.t += af.HEURE_SEC + 1   # la fenetre horaire du seau ci-dessus est desormais close
+    assert af.autoriser_notification(99, "it99@exemple.test", af.BRUIT_IT)   # ouvre le seau de la fenetre suivante
+    with Session(af.engine_annexe) as session:
+        assert len(session.exec(select(CompteurEnvoi)).all()) == 2   # l'ancien seau clos et le nouveau coexistent
+    purges = af.purger_compteurs_notification(horloge.maintenant(), db_engine=af.engine_annexe)
+    assert purges >= 1
+    with Session(af.engine_annexe) as session:
+        restants = session.exec(select(CompteurEnvoi)).all()
+    assert len(restants) == 1   # seul le seau clos a ete purge, celui de la fenetre en cours reste
 
 
 def test_aucune_route_ne_lit_ni_ne_modifie_les_compteurs_de_notification():
