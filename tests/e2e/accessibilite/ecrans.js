@@ -18,7 +18,7 @@
 // simulations.js). Signature et parcours de depart : premiers elements du jeu de demonstration (cycleDeVie) ;
 // voir tests/e2e/README.md.
 import {
-  departEnCours, ficheSuspecte, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketCampagne, ticketIncident,
+  departEnCours, ficheSuspecte, filtrerSuspicion, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketCampagne, ticketIncident,
 } from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import {
@@ -349,6 +349,8 @@ export const ECRANS = [
   { nom: "portail-mon-materiel", chemin: "/mon-materiel", session: "demandeur" },
   // Marqueur de suspicion : badges de la liste, fiche suspecte et confirmation, fiche dont la suspicion est ecartee (cree des tickets fictifs)
   { nom: "tickets-suspicion", chemin: listeSuspecte },
+  { nom: "tickets-suspicion-filtre", chemin: listeSuspecte, preparer: filtrerSuspicion("active") },
+  { nom: "tickets-suspicion-filtre-vide", chemin: listeSuspecte, preparer: filtrerSuspicion("active", "incident") },
   { nom: "ticket-detail-suspicion", chemin: ficheSuspecte("anna") },
   { nom: "ticket-detail-suspicion-confirmation", chemin: ficheSuspecte("lucas"), preparer: ouvrirConfirmationSuspicion },
   { nom: "ticket-detail-suspicion-ecartee", chemin: ficheSuspecte("marc") },

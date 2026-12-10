@@ -29,6 +29,7 @@ Criteres verifies (GIVEN / WHEN / THEN) :
       inconnu : 404 ; l'effacement est idempotent ; le salarie ne voit jamais la suspicion.
   C7  qualifier le ticket (signale puis sans suite) remplace la suspicion ; un ticket annule ne compte plus.
   C8  le compteur /v1/tickets/compteurs respecte le perimetre du jeton ; la liste filtre par suspicion_securite (informatique).
+  C11 filtre Suspicion de la liste (active, phishing, vol, ecartee) : 422 hors liste fermee, le salarie l'ignore (reponse identique) et n'a pas la recherche (404).
   C9  l'audit de creation porte la suspicion, sans adresse ni titre ; refus 401 et 403.
 
 Usage :
@@ -40,6 +41,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, "/app")
@@ -426,6 +428,112 @@ def essais(admin):
     show("un jeton sans le droit compteurs_tickets_lecture : 403 sur le compteur", statut == 403, statut)
     statut, _ = appel("GET", "/v1/tickets/compteurs")
     show("compteur /v1 sans jeton : 401", statut == 401, statut)
+
+    print("== C11 Filtre Suspicion de la liste (active, phishing, vol, ecartee) ==")
+    reglage_campagne(admin, 0)
+    _, f_phi = mail(outil, "zzsu-f-phi", "phishing", titre="ZZSUFILTRE hameconnage haute", extra={"criticite": "haute"})
+    _, f_vol = mail(outil, "zzsu-f-vol", "vol", titre="ZZSUFILTRE vol")
+    _, f_eca = mail(outil, "zzsu-f-eca", "vol", titre="ZZSUFILTRE ecartee")
+    appel("DELETE", f"/tickets/{f_eca['id']}/securite/suspicion", jeton=admin)
+    _, f_aucune = mail(outil, "zzsu-f-aucune", None, titre="ZZSUFILTRE ordinaire")
+    qualifies = set()
+    for suffixe, niveaux in (("sig", ("signale",)), ("inc", ("signale", "incident")), ("ss", ("signale", "sans_suite"))):
+        _, f_q = mail(outil, f"zzsu-f-q{suffixe}", "phishing", titre=f"ZZSUFILTRE qualifie {suffixe}")
+        for niveau in niveaux:
+            statut, _ = appel("POST", f"/tickets/{f_q['id']}/securite/niveau", {"niveau_securite": niveau}, admin)
+            assert statut == 200, (niveau, statut)
+        qualifies.add(f_q["reference"])
+
+    def refs_filtre(corps=None, requete=""):
+        """Statut, references des tickets ZZSUFILTRE rendus et total (POST /tickets/recherche si corps, sinon GET /tickets)."""
+        if corps is not None:
+            statut, liste = appel("POST", "/tickets/recherche", dict({"q": "ZZSUFILTRE", "limit": 200}, **corps), admin)
+        else:
+            statut, liste = appel("GET", f"/tickets?limit=200{requete}", jeton=admin)
+        if statut != 200:
+            return statut, None, None
+        return statut, {i["reference"] for i in liste["items"] if "ZZSUFILTRE" in i["titre"]}, liste["total"]
+
+    active = {f_phi["reference"], f_vol["reference"]}
+    statut, refs, total = refs_filtre({"suspicion_securite": "active"})
+    show("C1 POST recherche, suspicion = active : seuls hameconnage et vol, avec le total",
+         statut == 200 and refs == active and total == 2, (statut, refs, total))
+    statut, refs, _ = refs_filtre(requete="&suspicion_securite=active")
+    show("C1 GET /tickets, suspicion = active : phishing et vol, ni ecartee, ni aucune, ni qualifie",
+         statut == 200 and active <= refs and not ({f_eca["reference"], f_aucune["reference"]} | qualifies) & refs, (statut, refs))
+    statut, liste = appel("GET", "/tickets?suspicion_securite=active&limit=200", jeton=admin)
+    show("C1 GET /tickets, suspicion = active : chaque ticket rendu est phishing ou vol et le total les compte tous",
+         statut == 200 and all(i["suspicion_securite"] in ("phishing", "vol") for i in liste["items"]) and liste["total"] == len(liste["items"]), (statut, liste))
+    statut, refs, total = refs_filtre({"suspicion_securite": "ecartee"})
+    show("C2 suspicion = ecartee : seul le ticket ecarte", statut == 200 and refs == {f_eca["reference"]} and total == 1, (statut, refs, total))
+    statut, refs, _ = refs_filtre({"suspicion_securite": "phishing"})
+    show("suspicion = phishing : seulement le hameconnage (filtre existant inchange)", statut == 200 and refs == {f_phi["reference"]}, (statut, refs))
+    statut, refs, _ = refs_filtre({"suspicion_securite": "vol"})
+    show("suspicion = vol : seulement le vol (l'ecarte n'en fait plus partie)", statut == 200 and refs == {f_vol["reference"]}, (statut, refs))
+    statut, refs, total = refs_filtre({})
+    show("C3 sans filtre de suspicion : les 7 tickets, liste d'aujourd'hui", statut == 200 and total == 7 and len(refs) == 7, (statut, total))
+    statut, refs, _ = refs_filtre(requete="&suspicion_securite=")
+    show("C3 parametre vide : ignore, comme sans parametre", statut == 200 and len(refs) == 7, (statut, refs))
+    statut, refs, _ = refs_filtre({"suspicion_securite": "active", "statut": "nouveau", "criticite": "haute"})
+    show("C4 active + statut Nouveau + criticite Haute : les filtres s'ajoutent (ET)", statut == 200 and refs == {f_phi["reference"]}, (statut, refs))
+    statut, refs, total = refs_filtre({"suspicion_securite": "active", "statut": "resolu"})
+    show("C5 active + statut sans ticket : liste vide, total 0", statut == 200 and refs == set() and total == 0, (statut, refs, total))
+    # Incident et Sans suite ne s'obtiennent que par la qualification (tickets.py, changer_niveau_securite), qui remplace la suspicion :
+    # quelle que soit la valeur du filtre, la combinaison est toujours vide (c'est ce que l'interface explique).
+    for niveau in ("incident", "sans_suite"):
+        for valeur in ("active", "phishing", "vol", "ecartee"):
+            statut, refs, total = refs_filtre({"suspicion_securite": valeur, "niveau_securite": niveau})
+            show(f"C6 suspicion {valeur} + securite {niveau} : toujours vide (qualifier remplace la suspicion)",
+                 statut == 200 and refs == set() and total == 0, (statut, refs, total))
+    statut, refs, total = refs_filtre({"suspicion_securite": "active", "niveau_securite": "signale"})
+    show("C6 active + securite signale, tickets signales par la qualification : vide (hors lot : un ticket signale par sa nature peut garder sa suspicion)",
+         statut == 200 and refs == set() and total == 0, (statut, refs, total))
+    statut, refs, _ = refs_filtre({"suspicion_securite": "active", "niveau_securite": "aucun"})
+    show("active + securite Ordinaires : les tickets suspects non qualifies", statut == 200 and refs == active, (statut, refs))
+
+    for valeur in ("bidon", "Active", "aucune", "phishing,vol", "active ", "' OR 1=1 --"):
+        statut, rep = appel("POST", "/tickets/recherche", {"q": "ZZSUFILTRE", "suspicion_securite": valeur}, admin)
+        show(f"C7 POST recherche, valeur hors liste fermee {valeur!r} : 422 sans reprendre la valeur",
+             statut == 422 and "bidon" not in json.dumps(rep) and "OR 1=1" not in json.dumps(rep), (statut, rep))
+    for valeur in ("bidon", "Active", "aucune", "phishing,vol"):
+        statut, rep = appel("GET", "/tickets?suspicion_securite=" + urllib.parse.quote(valeur), jeton=admin)
+        show(f"C7 GET /tickets, valeur hors liste fermee {valeur!r} : 422", statut == 422, (statut, rep))
+    statut, rep = appel("POST", "/tickets/recherche", {"q": "ZZSUFILTRE", "suspicion_securite": "x" * 41}, admin)
+    show("C7 valeur trop longue : refusee (422)", statut == 422, statut)
+    # Parametre repete : sans garde, la derniere valeur gagnerait et une valeur hors liste passerait en 200.
+    for repete in ("bidon&suspicion_securite=active", "phishing&suspicion_securite=vol", "active&suspicion_securite=active",
+                   "active&suspicion_securite=bidon", "&suspicion_securite=active"):
+        statut, rep = appel("GET", "/tickets?suspicion_securite=" + repete, jeton=admin)
+        show(f"C7 GET /tickets, parametre repete ?suspicion_securite={repete} : 422 pour l'informatique",
+             statut == 422 and "bidon" not in json.dumps(rep), (statut, rep))
+    # Une vraie liste JSON n'est pas une valeur : refusee, sans reprendre ce qui a ete envoye.
+    for liste in (["active"], ["ZZREFLET"], ["phishing", "vol"]):
+        statut, rep = appel("POST", "/tickets/recherche", {"q": "ZZSUFILTRE", "suspicion_securite": liste}, admin)
+        show(f"C7 POST recherche, liste JSON {liste!r} : 422 sans reprendre la valeur",
+             statut == 422 and "ZZREFLET" not in json.dumps(rep) and "phishing" not in json.dumps(rep), (statut, rep))
+
+    statut, sans = appel("GET", "/tickets?limit=200", jeton=demandeur)
+    show("point de depart salarie : sa liste existe et ne porte aucun champ de suspicion ni de niveau",
+         statut == 200 and sans["items"] and all("suspicion_securite" not in i and "niveau_securite" not in i for i in sans["items"]), (statut, sans))
+    for valeur in ("active", "phishing", "ecartee", "bidon", "Active", "x" * 100):
+        statut, avec = appel("GET", "/tickets?limit=200&suspicion_securite=" + valeur, jeton=demandeur)
+        show(f"C8 salarie, ?suspicion_securite={valeur[:12]} : parametre ignore, reponse identique a sans parametre, sans 422",
+             statut == 200 and avec == sans, (statut, avec if statut != 200 else ""))
+    for repete in ("bidon&suspicion_securite=active", "phishing&suspicion_securite=vol", "active&suspicion_securite=active"):
+        statut, avec = appel("GET", "/tickets?limit=200&suspicion_securite=" + repete, jeton=demandeur)
+        show(f"C8 salarie, parametre repete ?suspicion_securite={repete} : ignore, reponse identique a sans parametre, sans 422",
+             statut == 200 and avec == sans, (statut, avec if statut != 200 else ""))
+    statut, _ = appel("POST", "/tickets/recherche", {"q": "", "suspicion_securite": "active"}, demandeur)
+    show("C9 salarie : POST /tickets/recherche refuse (404), valeur valide", statut == 404, statut)
+    statut, _ = appel("POST", "/tickets/recherche", {"q": "", "suspicion_securite": "bidon"}, demandeur)
+    show("C9 salarie : POST /tickets/recherche refuse (404), valeur invalide : pas de 422 qui renseignerait", statut == 404, statut)
+    statut, _ = appel("POST", "/tickets/recherche", {"suspicion_securite": "active"})
+    show("POST /tickets/recherche sans jeton : 401", statut == 401, statut)
+    for nom, jeton in (("rh", jeton_rh), ("lecture", jeton_lec)):
+        statut, _ = appel("GET", "/tickets?suspicion_securite=active", jeton=jeton)
+        show(f"role {nom} : GET /tickets refuse (403 ou 404), filtre ou non", statut in (403, 404), statut)
+        statut, _ = appel("POST", "/tickets/recherche", {"suspicion_securite": "active"}, jeton)
+        show(f"role {nom} : POST /tickets/recherche refuse (403 ou 404)", statut in (403, 404), statut)
 
     print("== C9 Audit sans donnee personnelle ==")
     with Session(engine) as s:

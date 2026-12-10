@@ -27,8 +27,8 @@ import { fileURLToPath } from "node:url";
 import { statut } from "./statuts.js";
 import {
   actionsSecurite, estFinal, formatDuree, identifiantMateriel, materielPreselectionne, mentionMessage, messageNiveauSecurite,
-  corpsRechercheTickets, estCampagne, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
-  transitionsTicket, versSaisieLocale,
+  corpsRechercheTickets, estCampagne, filtresSansResultatPossible, libelleMails, messageTransition, nomMateriel, peutAjouterPieceJointe, securiteActive, tailleFichier, texteCampagnesSecurite, texteDelai72h,
+  SUSPICIONS_FILTRE, transitionsTicket, versSaisieLocale,
 } from "./support.js";
 
 test("transitions de l'informatique : une seule action principale par état, rien sur un ticket clos", () => {
@@ -132,11 +132,55 @@ test("matériel : identifiant et nom affichés", () => {
 
 test("filtres de la liste vers le corps de la recherche : seuls les filtres remplis partent", () => {
   assert.deepEqual(corpsRechercheTickets(), {});
-  assert.deepEqual(corpsRechercheTickets({ statut: "", nature: "", criticite: "", securite: "", q: "" }), {});
+  assert.deepEqual(corpsRechercheTickets({ statut: "", nature: "", criticite: "", securite: "", suspicion: "", q: "" }), {});
   assert.deepEqual(corpsRechercheTickets({ statut: "en_cours", securite: "incident", q: "  Nom Fictif  " }),
     { statut: "en_cours", niveau_securite: "incident", q: "Nom Fictif" });
   assert.deepEqual(corpsRechercheTickets({ nature: "panne_materiel", criticite: "haute", q: "   " }),
     { nature: "panne_materiel", criticite: "haute" });
+});
+
+test("filtre Suspicion : la valeur du serveur part dans suspicion_securite, « Toutes » n'envoie rien, les filtres s'ajoutent", () => {
+  for (const valeur of ["active", "phishing", "vol", "ecartee"]) {
+    assert.deepEqual(corpsRechercheTickets({ suspicion: valeur }), { suspicion_securite: valeur }, valeur);
+  }
+  assert.deepEqual(corpsRechercheTickets({ suspicion: "" }), {});
+  assert.deepEqual(corpsRechercheTickets({ suspicion: "active", statut: "nouveau", criticite: "haute" }),
+    { statut: "nouveau", criticite: "haute", suspicion_securite: "active" });
+});
+
+test("filtre Suspicion : l'explication ne concerne que les combinaisons toujours vides (Incident ou Sans suite)", () => {
+  for (const suspicion of ["active", "phishing", "vol", "ecartee"]) {
+    for (const securite of ["incident", "sans_suite"]) {
+      assert.equal(filtresSansResultatPossible({ suspicion, securite }), true, `${suspicion} + ${securite}`);
+    }
+    for (const securite of ["", "aucun", "signale"]) {
+      assert.equal(filtresSansResultatPossible({ suspicion, securite }), false, `${suspicion} + ${securite}`);
+    }
+  }
+  assert.equal(filtresSansResultatPossible({ suspicion: "", securite: "incident" }), false);
+  assert.equal(filtresSansResultatPossible({ suspicion: "bidon", securite: "incident" }), false);
+  assert.equal(filtresSansResultatPossible(), false);
+});
+
+test("Tickets : un champ « Suspicion » étiqueté, Toutes d'abord, cinq options dans l'ordre validé", () => {
+  const source = readFileSync(join(ici, "pages/Tickets.jsx"), "utf-8");
+  const champ = source.match(/<Champ libelle="Suspicion"[\s\S]*?<\/Champ>/);
+  assert.ok(champ, "champ Suspicion absent");
+  assert.ok(/element="select"/.test(champ[0]) && /value=\{filtres\.suspicion\}/.test(champ[0]), "select lié au filtre");
+  assert.ok(/<option value="">Toutes<\/option>/.test(champ[0]), "option Toutes");
+  assert.deepEqual(SUSPICIONS_FILTRE.map(([k]) => k), ["active", "phishing", "vol", "ecartee"]);
+  assert.deepEqual(SUSPICIONS_FILTRE.map(([, v]) => v), ["Active", "Hameçonnage", "Vol", "Écartée"]);
+  assert.ok(source.indexOf('libelle="Sécurité"') < source.indexOf('libelle="Suspicion"'), "Suspicion à côté de Sécurité");
+});
+
+// Le seul « suspicion » du portail est la phrase d'urgence (suspicion de compromission, dite par le salarié lui-même) : rien du
+// marqueur ni du filtre de l'informatique (champ du serveur, badge, filtre, aide) n'y apparait.
+test("portail salarié : ni filtre, ni marqueur, ni champ de suspicion de sécurité dans Mes tickets", () => {
+  for (const fichier of ["pages/MesTickets.jsx", "pages/MonTicketDetail.jsx"]) {
+    const source = readFileSync(join(ici, fichier), "utf-8");
+    assert.ok(!/suspicion_securite|BadgeSuspicion|etatSuspicion|SUSPICIONS_FILTRE|libelle="Suspicion"/.test(source), fichier + " : marqueur ou filtre de suspicion");
+    assert.ok(!/k-filtres|<select/.test(source), fichier + " : filtres trouvés");
+  }
 });
 
 // Le terme cherche dans Tickets (souvent un nom de salarie) ne part plus dans l'adresse (GET /tickets?q=) : il resterait

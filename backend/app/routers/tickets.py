@@ -22,7 +22,7 @@ Toute la logique metier est deleguee a app/tickets.py.
 """
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
@@ -346,6 +346,7 @@ LECTURES_PAR_POST = {"/tickets/recherche"}
 
 @router.get("/tickets", dependencies=[Depends(require_roles("informatique", "demandeur"))])
 def list_tickets(
+    request: Request,
     statut: str | None = None,
     nature: str | None = None,
     criticite: str | None = None,
@@ -364,6 +365,10 @@ def list_tickets(
     recevrait sinon la liste entiere en la croyant filtree. La recherche passe par POST /tickets/recherche."""
     if q is not None:
         raise HTTPException(400, "La recherche de tickets se fait par POST /tickets/recherche : le terme ne doit pas figurer dans l'adresse")
+    # Parametre repete : FastAPI garde la derniere valeur, qui passerait la liste fermee. Refuse pour l'informatique ; le salarie
+    # l'ignore comme tout le reste (reponse identique, rien ne revele que le filtre existe).
+    if ctx[0].role != Role.demandeur and len(request.query_params.getlist("suspicion_securite")) > 1:
+        raise HTTPException(422, "Suspicion de sécurité invalide")
     # model_construct : les parametres sont deja valides par Query, et une valeur longue ne doit pas finir en 500.
     filtres = RechercheTicketsIn.model_construct(statut=statut, nature=nature, criticite=criticite, canal=canal, niveau_securite=niveau_securite,
                                                  suspicion_securite=suspicion_securite, user_id=user_id, asset_id=asset_id, limit=limit, offset=offset)
@@ -395,7 +400,12 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
         if f.niveau_securite:
             filtres.append(Ticket.niveau_securite == f.niveau_securite)
         if f.suspicion_securite:
-            filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
+            if f.suspicion_securite not in svc.FILTRES_SUSPICION:
+                raise HTTPException(422, "Suspicion de sécurité invalide")
+            if f.suspicion_securite == svc.SUSPICION_FILTRE_ACTIVE:
+                filtres.append(Ticket.suspicion_securite.in_(svc.SUSPICIONS_ACTIVES))
+            else:
+                filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
         if f.user_id is not None:
             filtres.append(Ticket.user_id == f.user_id)
         if f.asset_id is not None:
