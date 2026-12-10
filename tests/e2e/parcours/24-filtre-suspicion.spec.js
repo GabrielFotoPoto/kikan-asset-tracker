@@ -11,14 +11,14 @@
  */
 
 // Filtre « Suspicion » de la liste des tickets : valeurs Active, Hameçonnage, Vol, Écartée, combinaison avec les autres filtres,
-// états vides (dont la phrase pour Active + sécurité qualifiée), pilotage au clavier, absence de filtre côté salarié.
+// états vides (dont la phrase pour une suspicion + Incident ou Sans suite), pilotage au clavier, absence de filtre côté salarié.
 // Les tickets suspects arrivent par l'API /v1 avec un jeton d'écriture ; données fictives (@exemple.test).
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { apiGet, apiPost, PASSAGE } from "../lib/session.js";
 
 const ENTETES = { "X-Kikan-Request": "1" };
-const PHRASE_QUALIFIEE = "n'a plus de suspicion : ce filtre ne se combine pas avec un niveau de sécurité";
+const PHRASE_QUALIFIEE = "n'a plus de suspicion : cette combinaison ne donne jamais de ticket";
 let compteur = 0;
 
 async function preparer(page, playwright) {
@@ -108,7 +108,7 @@ test("F1 F2 F3 F4 Liste : Active, Écartée, Toutes et combinaison avec Statut e
   }
 });
 
-test("F5 F6 États vides : message actuel, et phrase seulement pour Active avec une sécurité qualifiée", async ({ page, playwright }) => {
+test("F5 F6 États vides : message actuel, et phrase seulement pour une suspicion avec Incident ou Sans suite", async ({ page, playwright }) => {
   const { mail, marque, fermer } = await preparer(page, playwright);
   try {
     await mail("phishing", `Lien de connexion douteux ${marque}`);
@@ -122,13 +122,27 @@ test("F5 F6 États vides : message actuel, et phrase seulement pour Active avec 
     await expect(page.getByText(PHRASE_QUALIFIEE)).toHaveCount(0);
 
     await filtrer(page, "Statut", "");
-    await filtrer(page, "Sécurité", "incident");
-    await expect(compte(page)).toHaveText("0 ticket");
-    await expect(page.getByRole("heading", { name: "Aucun ticket ne correspond" })).toBeVisible();
-    await expect(page.getByText(PHRASE_QUALIFIEE)).toBeVisible();
-    await expect(page.getByText("Retirez un filtre ou modifiez la recherche.")).toBeVisible();
+    // Incident et Sans suite ne s'obtiennent que par la qualification, qui remplace la suspicion : toujours vide, avec la phrase.
+    for (const securite of ["incident", "sans_suite"]) {
+      for (const suspicion of ["active", "phishing", "vol", "ecartee"]) {
+        await filtrer(page, "Suspicion", suspicion);
+        await filtrer(page, "Sécurité", securite);
+        await expect(compte(page), `${suspicion} + ${securite}`).toHaveText("0 ticket");
+        await expect(page.getByRole("heading", { name: "Aucun ticket ne correspond" })).toBeVisible();
+        await expect(page.getByText(PHRASE_QUALIFIEE), `${suspicion} + ${securite}`).toBeVisible();
+        await expect(page.getByText("Retirez un filtre ou modifiez la recherche.")).toBeVisible();
+      }
+    }
 
-    await filtrer(page, "Suspicion", "vol");
+    // « À qualifier » (signalé) n'a pas la phrase : une suspicion peut y rester (nature qui signale la sécurité).
+    await filtrer(page, "Suspicion", "active");
+    await filtrer(page, "Sécurité", "signale");
+    await expect(page.getByRole("heading", { name: "Aucun ticket ne correspond" })).toBeVisible();
+    await expect(page.getByText(PHRASE_QUALIFIEE)).toHaveCount(0);
+
+    // Sans suspicion choisie, Incident seul n'a pas la phrase non plus.
+    await filtrer(page, "Suspicion", "");
+    await filtrer(page, "Sécurité", "incident");
     await expect(page.getByText(PHRASE_QUALIFIEE)).toHaveCount(0);
   } finally {
     await fermer();

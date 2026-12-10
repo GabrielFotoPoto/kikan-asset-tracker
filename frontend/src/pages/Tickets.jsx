@@ -39,7 +39,7 @@ const FORMULAIRE_VIDE = {
   titre: "", description: "", signaler_securite: false,
 };
 
-const EXPLICATION_SUSPICION_QUALIFIEE = "Un ticket qualifié (signalé, incident ou sans suite) n'a plus de suspicion : ce filtre ne se combine pas avec un niveau de sécurité.";
+const EXPLICATION_SUSPICION_QUALIFIEE = "Un ticket classé Incident ou Sans suite n'a plus de suspicion : cette combinaison ne donne jamais de ticket.";
 
 const SECURITE = [["signale", "À qualifier (signalé)"], ["incident", "Incident"], ["sans_suite", "Sans suite"], ["aucun", "Ordinaires"]];
 

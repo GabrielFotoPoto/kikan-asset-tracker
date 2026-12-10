@@ -541,11 +541,11 @@ L'écran **Paramétrage** range ses quinze sections en **quatre thèmes** (Réf�
 
     ![Fiche d'un ticket dont la suspicion est écartée](captures/suspicion-ecartee.png)
 
-  - **Filtrer la liste par suspicion** : le champ **Suspicion**, à côté de **Sécurité**, propose *Toutes*, *Active* (hameçonnage ou vol), *Hameçonnage*, *Vol* et *Écartée*. Il se combine avec les autres filtres (par exemple *Active* avec le statut *Nouveau*). Un ticket qualifié (signalé, incident ou sans suite) n'a plus de suspicion : *Active* avec un niveau de sécurité qualifié ne montre donc aucun ticket, et la liste vide le dit.
+  - **Filtrer la liste par suspicion** : le champ **Suspicion**, à côté de **Sécurité**, propose *Toutes*, *Active* (hameçonnage ou vol), *Hameçonnage*, *Vol* et *Écartée*. Il se combine avec les autres filtres (par exemple *Active* avec le statut *Nouveau*). Un ticket classé *Incident* ou *Sans suite* n'a plus de suspicion : un choix de suspicion (*Active*, *Hameçonnage*, *Vol* ou *Écartée*) avec l'un de ces deux niveaux ne montre donc aucun ticket, et la liste vide le dit.
 
     ![Liste des tickets filtrée sur la suspicion active](captures/suspicion-filtre.png)
 
-    ![Aucun ticket : suspicion active et niveau de sécurité qualifié](captures/suspicion-filtre-vide.png)
+    ![Aucun ticket : suspicion active et niveau Incident](captures/suspicion-filtre-vide.png)
 - **Onglet Tickets** : règle la clôture automatique après résolution (7 jours par défaut, 0 pour désactiver, jamais appliquée aux tickets de sécurité), la taille max et le plafond global des pièces jointes, les délais cibles indicatifs par criticité, le regroupement des mails d'une même campagne (fenêtre et seuil, voir plus haut) et le catalogue des natures (avec bascule *Auto-sécurité*).
 
 ![Paramétrage - section Tickets](captures/parametrage-tickets.png)

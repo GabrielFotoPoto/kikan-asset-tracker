@@ -170,12 +170,13 @@ export function corpsRechercheTickets({ statut, nature, criticite, securite, sus
 // Filtre « Suspicion » de la liste (informatique) : « active » (hameconnage ou vol) est une valeur du serveur, jamais stockee ; les autres
 // sont les etats stockes. Libelles courts : « Active » tient dans un champ de 180 px.
 export const SUSPICIONS_FILTRE = [["active", "Active"], ["phishing", "Hameçonnage"], ["vol", "Vol"], ["ecartee", "Écartée"]];
-const NIVEAUX_SECURITE_QUALIFIES = ["signale", "incident", "sans_suite"];
+const NIVEAUX_SECURITE_SANS_SUSPICION = ["incident", "sans_suite"];
 
-// « Active » avec un niveau de securite qualifie : qualifier un ticket remplace sa suspicion (le serveur ne la garde pas), la liste
-// est vide. Sert a le dire sous l'etat vide, sans bloquer la combinaison.
+// Une valeur de « Suspicion » avec « Incident » ou « Sans suite » : ces deux niveaux ne s'obtiennent que par la qualification, qui
+// remplace la suspicion (tickets.py, changer_niveau_securite), donc la liste est toujours vide. « Signale » n'en fait pas partie :
+// un ticket peut y arriver par sa nature en gardant sa suspicion. Sert a le dire sous l'etat vide, sans bloquer la combinaison.
 export const filtresSansResultatPossible = ({ suspicion, securite } = {}) =>
-  suspicion === "active" && NIVEAUX_SECURITE_QUALIFIES.includes(securite);
+  SUSPICIONS_FILTRE.some(([valeur]) => valeur === suspicion) && NIVEAUX_SECURITE_SANS_SUSPICION.includes(securite);
 
 // Materiel a preselectionner depuis le lien « Signaler un problème » de Mon materiel (?asset=) : un identifiant entier,
 // parmi le materiel affecte au salarie (GET /mon-espace/materiel). Sinon "" : le parametre est ignore sans message.

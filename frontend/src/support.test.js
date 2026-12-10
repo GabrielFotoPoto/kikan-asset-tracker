@@ -148,14 +148,17 @@ test("filtre Suspicion : la valeur du serveur part dans suspicion_securite, « T
     { statut: "nouveau", criticite: "haute", suspicion_securite: "active" });
 });
 
-test("filtre Suspicion : l'explication ne concerne que « Active » avec un niveau de sécurité qualifié", () => {
-  for (const securite of ["signale", "incident", "sans_suite"]) {
-    assert.equal(filtresSansResultatPossible({ suspicion: "active", securite }), true, securite);
+test("filtre Suspicion : l'explication ne concerne que les combinaisons toujours vides (Incident ou Sans suite)", () => {
+  for (const suspicion of ["active", "phishing", "vol", "ecartee"]) {
+    for (const securite of ["incident", "sans_suite"]) {
+      assert.equal(filtresSansResultatPossible({ suspicion, securite }), true, `${suspicion} + ${securite}`);
+    }
+    for (const securite of ["", "aucun", "signale"]) {
+      assert.equal(filtresSansResultatPossible({ suspicion, securite }), false, `${suspicion} + ${securite}`);
+    }
   }
-  for (const securite of ["", "aucun"]) assert.equal(filtresSansResultatPossible({ suspicion: "active", securite }), false, securite);
-  for (const suspicion of ["", "phishing", "vol", "ecartee"]) {
-    assert.equal(filtresSansResultatPossible({ suspicion, securite: "incident" }), false, suspicion);
-  }
+  assert.equal(filtresSansResultatPossible({ suspicion: "", securite: "incident" }), false);
+  assert.equal(filtresSansResultatPossible({ suspicion: "bidon", securite: "incident" }), false);
   assert.equal(filtresSansResultatPossible(), false);
 });
 

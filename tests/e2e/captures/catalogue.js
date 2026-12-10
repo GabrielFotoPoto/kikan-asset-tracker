@@ -947,7 +947,7 @@ export const CAPTURES = [
     ];
   }),
   { nom: "suspicion-confirmation", chemin: ficheSuspecte("lucas"), hauteur: 1100, preparer: ouvrirConfirmationSuspicion },
-  // Filtre « Suspicion » : « Active » ne garde que le hameconnage et le vol ; avec un niveau qualifie, la liste est vide et le dit
+  // Filtre « Suspicion » : « Active » ne garde que le hameconnage et le vol ; avec Incident ou Sans suite, la liste est toujours vide et le dit
   { nom: "suspicion-filtre", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active") },
   { nom: "suspicion-filtre-vide", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active", "incident") },
 ];

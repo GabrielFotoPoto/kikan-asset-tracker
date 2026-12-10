@@ -478,9 +478,16 @@ def essais(admin):
     show("C4 active + statut Nouveau + criticite Haute : les filtres s'ajoutent (ET)", statut == 200 and refs == {f_phi["reference"]}, (statut, refs))
     statut, refs, total = refs_filtre({"suspicion_securite": "active", "statut": "resolu"})
     show("C5 active + statut sans ticket : liste vide, total 0", statut == 200 and refs == set() and total == 0, (statut, refs, total))
-    for niveau in ("signale", "incident", "sans_suite"):
-        statut, refs, total = refs_filtre({"suspicion_securite": "active", "niveau_securite": niveau})
-        show(f"C6 active + securite {niveau} : toujours vide (qualifier remplace la suspicion)", statut == 200 and refs == set() and total == 0, (statut, refs, total))
+    # Incident et Sans suite ne s'obtiennent que par la qualification (tickets.py, changer_niveau_securite), qui remplace la suspicion :
+    # quelle que soit la valeur du filtre, la combinaison est toujours vide (c'est ce que l'interface explique).
+    for niveau in ("incident", "sans_suite"):
+        for valeur in ("active", "phishing", "vol", "ecartee"):
+            statut, refs, total = refs_filtre({"suspicion_securite": valeur, "niveau_securite": niveau})
+            show(f"C6 suspicion {valeur} + securite {niveau} : toujours vide (qualifier remplace la suspicion)",
+                 statut == 200 and refs == set() and total == 0, (statut, refs, total))
+    statut, refs, total = refs_filtre({"suspicion_securite": "active", "niveau_securite": "signale"})
+    show("C6 active + securite signale, tickets signales par la qualification : vide (hors lot : un ticket signale par sa nature peut garder sa suspicion)",
+         statut == 200 and refs == set() and total == 0, (statut, refs, total))
     statut, refs, _ = refs_filtre({"suspicion_securite": "active", "niveau_securite": "aucun"})
     show("active + securite Ordinaires : les tickets suspects non qualifies", statut == 200 and refs == active, (statut, refs))
 
