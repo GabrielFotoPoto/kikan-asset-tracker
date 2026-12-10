@@ -453,7 +453,7 @@ show("salarie : voit le ticket parent de son mail, sans nb_mails ni empreinte",
 s, _ = j("PUT", "/v1/tickets/ZZCA-D-5", corps, tok_sal)
 show("salarie : /v1 refuse (401)", s == 401, s)
 s, _ = j("PUT", "/parametres/tickets", {"cloture_auto_jours": 7, "campagne_fenetre_heures": 24}, tok_sal)
-show("salarie : reglage de la fenetre refuse (403)", s == 403, s)
+show("salarie : reglage de la fenetre refuse (404, portail)", s == 404, s)
 
 print("== 11. Journal d'audit, anonymisation ==")
 with _S(engine) as ses:

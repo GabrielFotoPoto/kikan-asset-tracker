@@ -564,9 +564,9 @@ show("Kikan.Demandeur : compte cree et lie a user_id (portee_globale=False)",
      tok_dem1 is not None and a_dem1 is not None and a_dem1["role"] == "demandeur"
      and a_dem1["user_id"] == u_ok["id"] and a_dem1["portee_globale"] is False
      and a_dem1["source_auth"] == "sso" and a_dem1["sso_lie"] is True, a_dem1)
-show("Kikan.Demandeur : acces /mon-espace/materiel (200) et refus /users (403)",
+show("Kikan.Demandeur : acces /mon-espace/materiel (200) et refus /users (404)",
      j("GET", "/mon-espace/materiel", token=tok_dem1)[0] == 200
-     and j("GET", "/users", token=tok_dem1)[0] == 403)
+     and j("GET", "/users", token=tok_dem1)[0] == 404)
 
 # 2. Liaison stable par sso_oid apres changement d'e-mail sur la fiche et dans le jeton
 j("PUT", f"/users/{u_ok['id']}", {"email": "zzg4b.salarie1.nouveau@exemple.test"}, ADM)

@@ -559,7 +559,7 @@ def test_champs_accueil_inclus_dans_projections_vue_salarie():
 
 
 def test_garde_role_refuse_role_hors_liste_en_404():
-    """require_roles_or_404 refuse en 404 tout role hors ROLES_ACCUEIL (demandeur recoit 403 en amont via ALLOWED_FOR_DEMANDEUR)."""
+    """require_roles_or_404 refuse en 404 tout role hors ROLES_ACCUEIL (le demandeur recoit 404 en amont via ALLOWED_FOR_DEMANDEUR, journalise)."""
     garde = require_roles_or_404(*accueil_router.ROLES_ACCUEIL)
     for role_ok in (Role.informatique, Role.rh, Role.lecture):
         acc = Account(username="u_" + role_ok.value, role=role_ok, hashed_password="x")

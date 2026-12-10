@@ -98,12 +98,12 @@ def main():
     st_s, sec1 = call("GET", f"/tickets/{t1['id']}/securite", token=tok_it)
     show("Dossier ticket_security_details cree des le signalement", st_s == 200 and sec1["signale_par"] == "demandeur" and sec1["niveau_securite"] == "signale")
 
-    # 2. Etancheite : demandeur, rh et lecture -> 403 sur GET/PUT /securite et POST /securite/niveau
-    for label, tok in (("demandeur", tok_dem), ("rh", tok_rh), ("lecture", tok_lec)):
+    # 2. Etancheite : rh et lecture -> 403, le salarie (portail) -> 404, sur GET/PUT /securite et POST /securite/niveau
+    for label, tok, attendu in (("demandeur", tok_dem, 404), ("rh", tok_rh, 403), ("lecture", tok_lec, 403)):
         st_g, _ = call("GET", f"/tickets/{t1['id']}/securite", token=tok)
         st_u, _ = call("PUT", f"/tickets/{t1['id']}/securite", {"cause_racine": "hack"}, tok)
         st_p, _ = call("POST", f"/tickets/{t1['id']}/securite/niveau", {"niveau_securite": "sans_suite"}, tok)
-        show(f"Etancheite dossier securite ({label}) -> 403", st_g == 403 and st_u == 403 and st_p == 403, f"{st_g},{st_u},{st_p}")
+        show(f"Etancheite dossier securite ({label}) -> {attendu}", st_g == attendu and st_u == attendu and st_p == attendu, f"{st_g},{st_u},{st_p}")
 
     # Annulation refusee sur ticket 'signale' non qualifie (409)
     st_ann_bad, _ = call("POST", f"/tickets/{t1['id']}/statut", {"statut": "annule"}, tok_dem)

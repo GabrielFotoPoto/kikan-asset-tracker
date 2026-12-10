@@ -307,7 +307,8 @@ from app import purge as purge_mod  # noqa: E402
 from app.auth import hash_password  # noqa: E402
 from app.models import Account, AuditLog, Role, utcnow  # noqa: E402
 
-# 1. Droits d'acces : anonyme (401), rh / lecture / demandeur (403)
+# 1. Droits d'acces : anonyme (401), rh / lecture / demandeur (403). Le demandeur de test garde son mot de passe provisoire
+# (jamais change) : sa 403 est celle du mot de passe provisoire, pas du portail (404 hors liste blanche, voir portail_demandeur_check).
 s_anon, _ = call("POST", "/rgpd/purge-audit", {})
 show("anonyme : POST /rgpd/purge-audit -> 401", s_anon == 401, f"HTTP {s_anon}")
 s_anon_r, _ = call("PUT", "/rgpd/retention", {"mois": 36, "retention_audit_mois": 12})

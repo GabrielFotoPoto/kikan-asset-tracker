@@ -31,7 +31,7 @@ from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
 from .audit import audit
-from .auth import IS_PROD, MUTATING, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
+from .auth import IS_PROD, MUTATING, SCOPE_REFUS_PORTAIL, LoginLimiter, actor_from_request, client_ip, ensure_bootstrap_account
 from .config import settings
 from .db import PLACES_REQUETES, engine, init_db
 from . import auth as auth_mod, horloge, journal_securise, proxies_confiance, reminders, siem, signing, webhooks
@@ -276,9 +276,9 @@ logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansIdentifiantV1())
 async def audit_and_headers(request: Request, call_next):
     response = await call_next(request)
     path = chemin_journalise(request)
-    # Journal : toute ecriture, et tout refus d'acces (401/403). Jamais de corps de requete
-    # (mots de passe, donnees personnelles). Les connexions sont journalisees dans /auth/login.
-    denied = response.status_code in (401, 403)
+    # Journal : toute ecriture, et tout refus d'acces (401/403, et le 404 du portail salarie : SCOPE_REFUS_PORTAIL). Jamais de
+    # corps de requete (mots de passe, donnees personnelles). Les connexions sont journalisees dans /auth/login.
+    denied = response.status_code in (401, 403) or bool(request.scope.get(SCOPE_REFUS_PORTAIL))
     lecture_par_post = getattr(request.scope.get("route"), "path", None) in LECTURES_PAR_POST  # recherche : une lecture, comme un GET
     if path != "/health" and path != "/auth/login" and (
         (request.method in MUTATING and not denied and not lecture_par_post) or (denied and _denial_loggable(client_ip(request), actor_from_request(request)))

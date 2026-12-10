@@ -391,6 +391,9 @@ _bearer = HTTPBearer(auto_error=False)
 
 # Tant que le mot de passe est provisoire, seules ces routes sont accessibles.
 ALLOWED_WHEN_PASSWORD_MUST_CHANGE = {"/auth/me", "/auth/change-password"}
+# Cle de la portee de la requete posee quand le portail refuse une route a un salarie : le middleware d'audit journalise
+# alors ce refus bien que la reponse soit un 404 (il ne trace sinon que les 401 et 403).
+SCOPE_REFUS_PORTAIL = "kikan_refus_portail"
 # Refus par defaut pour le role demandeur : seules ces routes (gabarits FastAPI) lui sont accessibles.
 ALLOWED_FOR_DEMANDEUR = {
     "/auth/me",
@@ -567,7 +570,9 @@ def get_current_account(
         route = request.scope.get("route")
         route_path = getattr(route, "path", None)
         if route_path not in ALLOWED_FOR_DEMANDEUR:
-            raise HTTPException(403, "Accès réservé")
+            # 404 identique a celui d'une route inconnue : la route ne revele pas son existence, mais la tentative est tracee.
+            request.scope[SCOPE_REFUS_PORTAIL] = True
+            raise HTTPException(404, "Not Found")
     return account
 
 

@@ -18,7 +18,7 @@
 """Notes libres d'un materiel (RGPD, minimisation) : seul le role informatique les recoit, sur toutes les lectures internes
 (liste /assets, fiche /assets/{id}, materiel detenu /lifecycle/holdings/{id}). Pour rh et lecture, le champ est ABSENT
 (ni vide ni null). L'etat des remises (CSV) et le contrat /v1 ne portent jamais la note. Couvre aussi : 404 hors portee pour
-des comptes rh et lecture restreints a une entite, 403 pour le demandeur, aucune note dans la palette ni dans le parcours de
+des comptes rh et lecture restreints a une entite, 404 pour le demandeur (portail), aucune note dans la palette ni dans le parcours de
 depart, et la lecture de valeurs historiques au-dela des bornes d'ecriture (pas de 500).
 
 Usage :
@@ -206,7 +206,7 @@ for role in ("rh", "lecture"):
     s, fiche = jget(f"/assets/{actif_a.get('id')}", tok)
     show(f"{role} restreint a A : materiel de A lisible sans champ notes", s == 200 and "notes" not in fiche, f"HTTP {s}")
 
-# --- Demandeur (portail salarie) : les lectures internes du parc lui sont refusees (403) ---
+# --- Demandeur (portail salarie) : les lectures internes du parc lui sont refusees (404) ---
 s, b = call("POST", f"/users/{uid_b}/compte-demandeur", {"mode": "mot_de_passe"}, ADM)
 prov = json.loads(b) if s == 201 else {}
 s, b = call("POST", "/auth/login", {"username": prov.get("username"), "password": prov.get("mot_de_passe_provisoire")})
@@ -217,7 +217,7 @@ TOK_DEM = json.loads(b).get("access_token") if s == 200 else None
 show("demandeur de test connecte", bool(TOK_DEM), f"HTTP {s}")
 for chemin in ("/assets", f"/assets/{actif_b.get('id')}", f"/lifecycle/holdings/{uid_b}"):
     s, b = call("GET", chemin, token=TOK_DEM)
-    show(f"demandeur : {chemin.split('/')[1]} -> 403 sans la note", s == 403 and NOTE_B.encode() not in b, f"HTTP {s}")
+    show(f"demandeur : {chemin.split('/')[1]} -> 404 sans la note", s == 404 and NOTE_B.encode() not in b, f"HTTP {s}")
 
 # --- Autres lectures qui affichent un materiel : la palette et le parcours de depart ne portent jamais la note ---
 for role in ("informatique", "rh", "lecture"):
