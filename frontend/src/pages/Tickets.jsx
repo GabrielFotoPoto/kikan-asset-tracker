@@ -23,6 +23,7 @@ import { api, champErreur, errorText } from "../api.js";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import BadgeSuspicion from "../components/charte/BadgeSuspicion.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
@@ -30,7 +31,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, compter, libelleCanalTicket } from "../format.js";
-import { corpsRechercheTickets, estCampagne, identifiantMateriel, libelleMails, nomMateriel, texteCampagnesSecurite } from "../support.js";
+import { corpsRechercheTickets, estCampagne, etatSuspicion, identifiantMateriel, libelleMails, nomMateriel, texteCampagnesSecurite } from "../support.js";
 import { conserverAssetPourSalarie, listeMaterielProposee, grouperParType } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = {
@@ -203,7 +204,12 @@ export default function Tickets() {
     },
     {
       cle: "securite", titre: "Sécurité",
-      rendu: (t) => (t.niveau_securite !== "aucun" ? <BadgeStatut domaine="ticket_securite" code={t.niveau_securite} /> : "-"),
+      rendu: (t) => (t.niveau_securite === "aucun" && !etatSuspicion(t) ? "-" : (
+        <span className="k-badges">
+          {t.niveau_securite !== "aucun" && <BadgeStatut domaine="ticket_securite" code={t.niveau_securite} />}
+          <BadgeSuspicion ticket={t} />
+        </span>
+      )),
     },
   ];
 

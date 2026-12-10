@@ -17,7 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
@@ -25,6 +25,7 @@ import { CartePiecesJointes, EnteteTicket, ListeMessages } from "../components/F
 import { Feedback } from "../components/Notifications.jsx";
 import { Loading } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
+import BadgeSuspicion, { IconeSuspicion } from "../components/charte/BadgeSuspicion.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import { useDialogueSuppression } from "../components/charte/DialogueSuppression.jsx";
@@ -32,8 +33,8 @@ import Segmente from "../components/charte/Segmente.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, formaterDateHeure, libelleCanalTicket, libelleCriticiteTicket, libelleSecuriteTicket } from "../format.js";
 import {
-  actionsSecurite, estCampagne, estFinal, formatDuree, messageNiveauSecurite, messageTransition, securiteActive, texteDelai72h,
-  libelleMails, transitionsTicket, versSaisieLocale,
+  MESSAGE_SUSPICION_ECARTEE, actionsSecurite, descriptionSuspicion, estCampagne, estFinal, etatSuspicion, formatDuree, messageNiveauSecurite,
+  messageTransition, peutEcarterSuspicion, securiteActive, texteDelai72h, libelleMails, transitionsTicket, versSaisieLocale,
 } from "../support.js";
 
 const SOUS_CATEGORIES = [
@@ -79,6 +80,8 @@ export default function TicketDetail() {
   const [interne, setInterne] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [vignettes, setVignettes] = useState({});
+  const titreSuspicion = useRef(null);
+  const [focusApresEcartement, setFocusApresEcartement] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -108,6 +111,14 @@ export default function TicketDetail() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Le bouton disparait une fois la suspicion ecartee : le focus passe au titre de l'encadre plutot que de se perdre.
+  useEffect(() => {
+    if (focusApresEcartement && etatSuspicion(ticket)?.etat === "ecartee") {
+      titreSuspicion.current?.focus();
+      setFocusApresEcartement(false);
+    }
+  }, [focusApresEcartement, ticket]);
+
   // Un appel, son message de reussite puis le rechargement ; une erreur s'affiche en notification.
   const agir = async (appel, message, { compteurs = false } = {}) => {
     setErr(null); setMsg(null);
@@ -134,6 +145,22 @@ export default function TicketDetail() {
 
   const changerNiveau = (niveau) =>
     agir(() => api.post(`/tickets/${id}/securite/niveau`, { niveau_securite: niveau }), messageNiveauSecurite(niveau), { compteurs: true });
+
+  const ecarterSuspicion = async () => {
+    if (!(await confirmer({
+      title: `Écarter la suspicion « ${etatSuspicion(ticket).libelle} » ?`,
+      message: <>Ticket <span className="k-id">{ticket.reference}</span>. La suspicion est retirée et le ticket quitte « Sécurité à qualifier ».</>,
+      details: (
+        <ul className="k-liste-puces">
+          <li>L'analyse du mail ne la reposera pas, même pour les prochains mails de la même campagne.</li>
+          <li>L'action est enregistrée au journal d'audit.</li>
+        </ul>
+      ),
+      confirmLabel: "Écarter la suspicion",
+    }))) return;
+    const ok = await agir(() => api.del(`/tickets/${id}/securite/suspicion`), MESSAGE_SUSPICION_ECARTEE, { compteurs: true });
+    if (ok) setFocusApresEcartement(true);
+  };
 
   const publier = async (e) => {
     e.preventDefault();
@@ -186,6 +213,7 @@ export default function TicketDetail() {
 
   const clos = estFinal(ticket.statut);
   const transitions = transitionsTicket(ticket.statut);
+  const suspicion = etatSuspicion(ticket);
   const champ = (cle) => (e) => setDossier({ ...dossier, [cle]: e.target.value });
 
   return (
@@ -196,6 +224,7 @@ export default function TicketDetail() {
         badges={<>
           <BadgeStatut domaine="ticket" code={ticket.statut} />
           <BadgeStatut domaine="ticket_criticite" code={ticket.criticite}>Criticité : {libelleCriticiteTicket(ticket.criticite)}</BadgeStatut>
+          <BadgeSuspicion ticket={ticket} />
           {ticket.niveau_securite !== "aucun" && (
             <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>Sécurité : {libelleSecuriteTicket(ticket.niveau_securite)}</BadgeStatut>
           )}
@@ -289,6 +318,20 @@ export default function TicketDetail() {
               <BadgeStatut domaine="ticket_securite" code={ticket.niveau_securite}>Niveau : {libelleSecuriteTicket(ticket.niveau_securite)}</BadgeStatut>
             </div>
             <p className="k-aide">Réservé à l'informatique.</p>
+            {suspicion && (
+              <section className={suspicion.etat === "posee" ? "k-encadre attention" : "k-encadre neutre"} aria-labelledby="titre-suspicion">
+                <div className="k-texte-encadre">
+                  <h3 id="titre-suspicion" ref={titreSuspicion} tabIndex={-1} className="k-titre-encadre k-avec-icone">
+                    <IconeSuspicion ecartee={suspicion.etat === "ecartee"} />
+                    {suspicion.etat === "posee" ? `Suspicion : ${suspicion.libelle}` : "Suspicion écartée"}
+                  </h3>
+                  <p>{descriptionSuspicion(ticket)}</p>
+                </div>
+                {peutEcarterSuspicion(ticket) && (
+                  <Bouton petit aria-describedby="titre-suspicion" onClick={ecarterSuspicion}>Écarter la suspicion</Bouton>
+                )}
+              </section>
+            )}
             {!clos && (
               <div className="k-rangee">
                 {actionsSecurite(ticket.niveau_securite).map((a) => (

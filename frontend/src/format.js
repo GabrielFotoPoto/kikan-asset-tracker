@@ -44,6 +44,12 @@ export const SECURITE_TICKET_LABELS = {
   sans_suite: "Sans suite",
 };
 
+// Suspicion posee par l'analyse d'un mail (valeurs du serveur : phishing, vol ; « ecartee » est un etat, pas une nature).
+export const SUSPICION_TICKET_LABELS = {
+  phishing: "Hameçonnage",
+  vol: "Vol",
+};
+
 export const CANAL_TICKET_LABELS = {
   portail: "Portail",
   it: "IT",
@@ -64,6 +70,10 @@ export function libelleStatutTicket(code) {
 
 export function libelleCriticiteTicket(code) {
   return CRITICITE_TICKET_LABELS[code] || code || "-";
+}
+
+export function libelleSuspicion(code) {
+  return SUSPICION_TICKET_LABELS[code] || code || "-";
 }
 
 export function libelleSecuriteTicket(code) {

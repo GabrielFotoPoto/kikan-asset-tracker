@@ -17,7 +17,9 @@
 // contraire a celui du systeme), simuler (async (page) => {...} : reponses simulees posees avant le chargement, voir
 // simulations.js). Signature et parcours de depart : premiers elements du jeu de demonstration (cycleDeVie) ;
 // voir tests/e2e/README.md.
-import { departEnCours, remiseNonSignee, ticketCampagne, ticketIncident } from "../captures/catalogue.js";
+import {
+  departEnCours, ficheSuspecte, listeSuspecte, ouvrirConfirmationSuspicion, remiseNonSignee, ticketCampagne, ticketIncident,
+} from "../captures/catalogue.js";
 import { apiGet } from "../lib/session.js";
 import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
@@ -345,6 +347,11 @@ export const ECRANS = [
   { nom: "tableau-de-bord-theme-choisi", chemin: "/", themeChoisi: true },
   { nom: "portail-mes-tickets", chemin: "/mes-tickets", session: "demandeur" },
   { nom: "portail-mon-materiel", chemin: "/mon-materiel", session: "demandeur" },
+  // Marqueur de suspicion : badges de la liste, fiche suspecte et confirmation, fiche dont la suspicion est ecartee (cree des tickets fictifs)
+  { nom: "tickets-suspicion", chemin: listeSuspecte },
+  { nom: "ticket-detail-suspicion", chemin: ficheSuspecte("anna") },
+  { nom: "ticket-detail-suspicion-confirmation", chemin: ficheSuspecte("lucas"), preparer: ouvrirConfirmationSuspicion },
+  { nom: "ticket-detail-suspicion-ecartee", chemin: ficheSuspecte("marc") },
   // Tableaux a champs par ligne, remplis (donnees de demonstration ou reponses simulees fictives)
   { nom: "acces-salarie", chemin: "/acces", preparer: accesDunSalarie },
   { nom: "comptes-modification", chemin: "/comptes", preparer: compteEnModification },

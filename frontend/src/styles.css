@@ -727,6 +727,11 @@ textarea.k-saisie { padding: var(--sp-2) var(--sp-3); min-height: 88px; resize: 
 .k-badge.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-line); }
 .k-badge.attention { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 .k-badge.danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line); }
+/* Suspicion de securite : hypothese de l'analyse du mail (pointille ambre), puis decision de l'informatique (bordure pleine neutre). */
+.k-badge.suspicion { background: var(--warn-bg); color: var(--warn); border: 1.5px dashed var(--warn); }
+.k-badge.ecartee { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--field); font-weight: 500; }
+.k-badge.suspicion::before, .k-badge.ecartee::before { display: none; }
+.k-badge svg { flex: none; width: 14px; height: 14px; }
 
 /* ---- Accueil : en-tete a halo radial (limite a l'en-tete, jamais sur les surfaces de lecture), champ central, puces et cartes d'attention ---- */
 .k-entete-accueil { display: flex; flex-direction: column; gap: var(--sp-2);
@@ -920,6 +925,7 @@ dialog.palette::backdrop { background: var(--voile); }
   border: 1px solid var(--info-line); border-radius: var(--r-1); background: var(--info-bg); color: var(--soft-ink); font-size: var(--fs-2); }
 .k-encadre.attention { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn); }
 .k-encadre.danger { border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger); }
+.k-encadre.neutre { border-color: var(--line); background: var(--surface-2); color: var(--ink-2); }
 .k-liste-puces { margin: var(--sp-1) 0; padding-left: var(--sp-5); }
 .k-pile.k-serre { gap: var(--sp-1); }
 .k-vues { margin-bottom: var(--sp-4); }
@@ -1031,6 +1037,11 @@ dialog.palette::backdrop { background: var(--voile); }
 .k-formulaire.k-formulaire-large { max-width: none; }
 /* Titre d'un encadre « A traiter » : meme couleur que le texte de l'encadre (paire deja verifiee). */
 .k-titre-encadre { margin: 0 0 var(--sp-1); font-size: var(--fs-3); color: inherit; }
+.k-texte-encadre { flex: 1 1 260px; margin: 0; }
+.k-texte-encadre p { margin: 2px 0 0; }
+/* Titre d'encadre a icone : margin: 0 pour l'emporter sur « .main h3 ». */
+.k-titre-encadre.k-avec-icone { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-2); }
+.k-titre-encadre svg { flex: none; width: 16px; height: 16px; }
 /* Chiffres cles poses dans une carte : fond secondaire et filet, sans ombre (pas de carte flottante dans une carte). */
 .k-chiffres-carte { margin-bottom: var(--sp-3); }
 .k-chiffres-carte .k-chiffre { background: var(--surface-2); box-shadow: none; }

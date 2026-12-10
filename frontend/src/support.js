@@ -20,7 +20,7 @@
 // Logique d'affichage du domaine Support et portail (Tickets, fiche ticket, Mes tickets, Mon materiel) : fonctions pures,
 // testees par support.test.js. Les regles metier (transitions permises, droits, niveaux de securite) restent au serveur ;
 // ici, des libelles, des choix de presentation et la validation des parametres d'adresse.
-import { compter, libelleSecuriteTicket, libelleStatutTicket } from "./format.js";
+import { compter, libelleSecuriteTicket, libelleStatutTicket, libelleSuspicion } from "./format.js";
 
 export const PIECES_JOINTES_MAX = 5;
 export const FORMATS_PIECES_JOINTES = ".png,.jpg,.jpeg,.webp,.pdf,.txt,.log";
@@ -71,6 +71,33 @@ export const actionsSecurite = (niveau) => ACTIONS_SECURITE[niveau] || [];
 export const messageNiveauSecurite = (niveau) => `Niveau de sécurité passé à « ${libelleSecuriteTicket(niveau)} ».`;
 // Signale ou incident : le dossier demande une attention (cadre rouge de la carte, badge en ton danger).
 export const securiteActive = (niveau) => niveau === "signale" || niveau === "incident";
+
+// Suspicion de securite posee par l'analyse d'un mail (champ « suspicion_securite », reserve a l'informatique : absent de la
+// reponse du portail). « ecartee » : l'informatique a verifie et ecarte ; la nature n'est alors plus conservee par le serveur.
+export const MESSAGE_SUSPICION_ECARTEE = "Suspicion écartée.";
+
+export function etatSuspicion(ticket) {
+  const code = ticket?.suspicion_securite;
+  if (!code || code === "aucune") return null;
+  if (code === "ecartee") return { etat: "ecartee" };
+  return { etat: "posee", code, libelle: libelleSuspicion(code) };
+}
+
+// Le bouton « Ecarter la suspicion » : une suspicion posee, sur un ticket encore ouvert (le serveur reste juge du droit).
+export const peutEcarterSuspicion = (ticket) => etatSuspicion(ticket)?.etat === "posee" && !estFinal(ticket.statut);
+
+// Texte de l'encadre de la fiche. L'API ne fournit ni la date ni l'auteur de l'ecartement : aucune date n'est affichee.
+export function descriptionSuspicion(ticket) {
+  const etat = etatSuspicion(ticket);
+  if (!etat) return null;
+  if (etat.etat === "ecartee") {
+    return "Écartée par l'informatique. L'analyse du mail ne la posera plus sur ce ticket ni sur le reste de sa campagne.";
+  }
+  const base = "Posée par l'analyse automatique du mail.";
+  if (estFinal(ticket.statut)) return `${base} Le ticket est clos.`;
+  if (ticket.niveau_securite !== "aucun") return base;
+  return `${base} Aucun niveau de sécurité n'est appliqué : qualifiez le ticket, ou écartez la suspicion si le mail est légitime.`;
+}
 
 // Duree lisible (delais de prise en charge et de resolution) : « 42 s », « 12 min », « 3 h 05 min ».
 export function formatDuree(sec) {
