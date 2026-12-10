@@ -19,7 +19,7 @@
 
 Route interne de l'interface. La recherche est aussi disponible via /v1/recherche. POST et non GET : le terme cherche
 (souvent un nom ou un matricule) voyage dans le corps de la requete, jamais dans l'URL ni dans les journaux d'acces.
-Le portail salarie (role demandeur) n'a pas de palette : sa liste blanche le refuse (403 journalise, auth.py) ; tout autre
+Le portail salarie (role demandeur) n'a pas de palette : sa liste blanche le refuse (404 journalise, auth.py) ; tout autre
 role hors TOUS_LES_AGENTS recoit 404.
 """
 from fastapi import APIRouter, Depends
