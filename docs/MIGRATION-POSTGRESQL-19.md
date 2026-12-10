@@ -1,7 +1,9 @@
 # Migration de PostgreSQL 16 vers 19
 
-Cette page s'applique à la première version de Kikan qui embarque **PostgreSQL 19** (voir le [CHANGELOG](../CHANGELOG.md)) : la base passe de la
-version majeure 16 à la 19. **Une mise à jour ordinaire (`docker compose up -d`, `scripts/update.sh`) ne suffit pas** : suivez cette procédure.
+Cette page s'applique à la première version de Kikan qui embarque **PostgreSQL 19**, la **0.14.0** (voir le [CHANGELOG](../CHANGELOG.md)) : la base passe
+de la version majeure 16 à la 19, donc **de la 0.13.x à la 0.14.0 ou plus**. **Une mise à jour ordinaire (`docker compose up -d`,
+`scripts/update.sh`) ne suffit pas** : suivez cette procédure. La seule consigne de retour arrière de la 0.13.0 (remettre `KIKAN_VERSION` à la version
+précédente) **ne vaut pas ici** : voir « Retour arrière » plus bas.
 
 ## Pourquoi une procédure à part
 
@@ -10,7 +12,7 @@ version majeure 16 à la 19. **Une mise à jour ordinaire (`docker compose up -d
   `/var/lib/postgresql` (et non plus `/var/lib/postgresql/data`). Avec l'ancien point de montage, l'image 19 **refuse de démarrer** (message
   « in 18+, these Docker images are configured to store database data in a format ... ») sans rien modifier.
 - Kikan utilise pour cela sa propre sauvegarde : l'export `pg_dump` (format personnalisé) fait avec la version 16 se restaure dans la 19 avec
-  `pg_restore` 19, et le même outil sert au retour arrière. Le nouveau compose utilise un **nouveau volume** (`kikan_pgdata19`) : l'ancien
+  `pg_restore` 19 ; l'archive de l'étape 1 sert aussi de filet de sécurité pour le retour arrière. Le nouveau compose utilise un **nouveau volume** (`kikan_pgdata19`) : l'ancien
   (`kikan_pgdata`) reste intact et sert de filet de sécurité.
 
 ## Avant de commencer
@@ -21,13 +23,23 @@ version majeure 16 à la 19. **Une mise à jour ordinaire (`docker compose up -d
 - Prévoyez de l'espace disque pour **deux copies** de la base (ancien et nouveau volume) pendant la période d'observation.
 - Le fichier `.env` n'est pas modifié (le mot de passe `POSTGRES_PASSWORD` reste le même).
 - Si vous utilisez les images publiées (méthode A) sans `COMPOSE_FILE` dans `.env`, ajoutez `-f docker-compose.yml -f docker-compose.ghcr.yml` à chaque
-  commande `docker compose` ci-dessous. Sous Windows, remplacez `scripts/restore.sh` par `scripts\restore.ps1 -Archive ... -Identity ...
-  -SansSauvegardeDeSecurite`.
+  commande `docker compose` ci-dessous (si `COMPOSE_FILE` est dans `.env`, ne l'ajoutez pas : `docker compose` le lit seul). `scripts/restore.sh` et
+  `scripts\restore.ps1` choisissent seuls les fichiers compose de la même façon que `scripts/update.sh` : images publiées (`KIKAN_VERSION` dans `.env`
+  ou dossier sans dépôt Git) = les deux fichiers, sauf `COMPOSE_FILE` ; sources = `docker-compose.yml`. Sous Windows, remplacez `scripts/restore.sh`
+  par `scripts\restore.ps1 -Archive ... -Identity ... -SansSauvegardeDeSecurite`.
+- **Gardez les anciens fichiers compose jusqu'à l'étape 2** (ne faites pas `git pull`, ne remplacez rien avant). Avec les nouveaux fichiers en place,
+  `docker compose run backup` recréerait la base sur le volume neuf `kikan_pgdata19` (vide) et **sauvegarderait une base vide**. Si vous avez déjà
+  récupéré la nouvelle version, remettez d'abord les anciens fichiers (`git checkout <tag précédent> -- docker-compose.yml docker-compose.ghcr.yml` ;
+  sans dépôt Git, les deux fichiers de la version précédente).
+- **`scripts/update.sh` ne remplace pas les fichiers compose** en mode images publiées : quand la version visée est la 0.14.0 ou une suivante (ou que
+  la branche amont attend `kikan_pgdata19`, en mode sources) et que la base en service est encore sur `kikan_pgdata`, il **s'arrête avant toute
+  sauvegarde, tout téléchargement et tout redémarrage** (la pile continue de tourner) et renvoie ici. Il n'existe pas de `update.ps1` : sous Windows,
+  suivez directement cette procédure (aucun script ne la remplace).
 
 ## Procédure
 
 1. **Arrêter l'API et le web, puis sauvegarder** (avec la version encore en place, pour qu'aucune écriture ne se perde entre la sauvegarde et le
-   changement) :
+   changement ; la sauvegarde de `scripts/update.sh` n'est pas lancée dans ce cas, mais si vous en avez une faite API en marche, refaites-la ici) :
    ```bash
    docker compose stop api web
    docker compose --profile backup run --rm backup backup
@@ -37,7 +49,7 @@ version majeure 16 à la 19. **Une mise à jour ordinaire (`docker compose up -d
    Copiez l'archive **hors du serveur**. Ne passez pas à l'étape suivante sans cette archive.
 2. **Récupérer la nouvelle version, sans la démarrer** : méthode B, `git pull --ff-only` ; méthode A, remplacez `docker-compose.yml` et
    `docker-compose.ghcr.yml` par ceux de la version et renseignez `KIKAN_VERSION=X.Y.Z` dans `.env`. Si vous avez lancé `scripts/update.sh`, il s'est
-   arrêté de lui-même après la sauvegarde (message « PostgreSQL 19 ») : reprenez ici.
+   arrêté de lui-même (message « PostgreSQL 19 ») avant toute sauvegarde et tout changement : vous avez suivi l'étape 1, continuez ici.
 3. **Arrêter la pile, sans supprimer les volumes**, puis construire ou télécharger les images :
    ```bash
    docker compose down            # surtout PAS "down -v" : cela supprimerait aussi l'ancienne base
@@ -66,16 +78,27 @@ version majeure 16 à la 19. **Une mise à jour ordinaire (`docker compose up -d
 
 ## Retour arrière
 
-Tant que l'ancien volume existe, vous revenez à l'état de l'étape 1 (les données saisies depuis le démarrage de la 19 sont perdues) :
+**Ce retour arrière n'est pas celui d'une mise à jour ordinaire** (celui de la 0.13.0 : remettre `KIKAN_VERSION` à la version précédente et relancer
+`up`). Entre la 0.13.x et la 0.14.0 le volume de la base change : remettre seulement l'ancienne `KIKAN_VERSION` laisserait le compose de la 0.14.0, donc
+la base 19 sur le volume `kikan_pgdata19`. Il faut remettre **les fichiers compose de la version précédente**.
 
-```bash
-docker compose down
-git checkout <version précédente>     # méthode A : remettre les anciens fichiers compose et l'ancien KIKAN_VERSION dans .env
-docker compose up -d --build
-```
+Tant que l'ancien volume `kikan_pgdata` existe, vous revenez à l'état de l'étape 1 : les données saisies depuis le démarrage de la 19 sont **perdues**
+(reporter un export de la base 19 dans la 16 n'est ni prévu ni vérifié : ne l'essayez pas).
 
-Le compose précédent relit l'ancien volume `kikan_pgdata`, resté intact. Si ce volume avait disparu, restaurez l'archive de l'étape 1 sur une base 16
-vierge ([SAUVEGARDE.md](SAUVEGARDE.md), « Reprise après sinistre »).
+1. Arrêter la pile **avec les fichiers compose de la 0.14.0 encore en place** (mêmes options `-f` qu'à l'étape 3), sans supprimer les volumes :
+   ```bash
+   docker compose down            # surtout PAS "down -v"
+   ```
+2. Remettre la version précédente (X.Y.Z = la version d'origine, ex. 0.13.0) : méthode B, `git checkout <tag X.Y.Z>` ; méthode A, remplacer
+   `docker-compose.yml` et `docker-compose.ghcr.yml` par ceux de la version X.Y.Z (`git checkout <tag X.Y.Z> -- docker-compose.yml docker-compose.ghcr.yml`
+   dans un dépôt, ou le téléchargement de ces deux fichiers à ce tag) et remettre `KIKAN_VERSION=X.Y.Z` dans `.env`.
+3. Redémarrer : méthode B, `docker compose up -d --build` ; méthode A, `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` puis `up -d
+   --no-build` (sans `-f` si `COMPOSE_FILE` est dans `.env`). Le compose précédent relit l'ancien volume `kikan_pgdata`, resté intact.
+   `scripts/update.sh X.Y.Z` refuse ce retour (« retour arrière ») sans `--forcer-version` : préférez les commandes ci-dessus.
+4. Vérifier : `docker compose exec db psql -U kikan -d kikan -tAc "show server_version"` doit afficher `16.x`, et `/health` la version X.Y.Z.
+
+Si l'ancien volume avait disparu, restaurez l'archive de l'étape 1 sur une base 16 vierge ([SAUVEGARDE.md](SAUVEGARDE.md), « Reprise après sinistre »),
+après les étapes 1 et 2 ci-dessus.
 
 ## Après la période d'observation
 
@@ -96,7 +119,13 @@ Les anciennes archives de sauvegarde chiffrées suivent la politique de rétenti
   migrée par Kikan et remplie de données fictives se restaure dans PostgreSQL 19 avec les options de la sauvegarde de Kikan (`--clean --if-exists
   --no-owner --no-privileges`) ; tous les comptages de tables et la version de migration sont identiques ; l'API démarre sur la base restaurée.
   `tests/backup_check.py` vérifie l'archive chiffrée de bout en bout sur PostgreSQL 19.
-- **Vérifié par simulation** (`tests/hygiene_check.py`, avec un faux Docker) : `scripts/update.sh` refuse de démarrer une base 19 vierge quand l'ancien
-  volume existe.
+- **Vérifié par simulation** (`tests/hygiene_check.py`, avec un faux Docker et un faux Git) : `scripts/update.sh` s'arrête avant toute sauvegarde, tout
+  téléchargement et tout démarrage, quand la base en service est sur l'ancien volume et que les fichiers compose en place attendent `kikan_pgdata19`,
+  quand la version visée en images publiées est la 0.14.0 ou plus alors que les fichiers compose sont restés en PostgreSQL 16, ou quand la branche amont
+  (mode sources) les change ; il laisse passer une version antérieure (0.13.x) et une base déjà migrée. `scripts/restore.sh` passe les deux fichiers
+  compose en images publiées et aucun `-f` avec `COMPOSE_FILE` ou en mode sources. `scripts/restore.ps1` : même comportement vérifié à la main
+  (Windows PowerShell 5.1, faux `docker`), sans test automatique.
+- **Vérifié par un essai réel jetable** (projet Docker `kikmajtest`, supprimé ensuite) : avec le nouveau compose en place, `docker compose run backup`
+  recrée la base sur le volume neuf `kikan_pgdata19` ; c'est la raison de l'ordre « sauvegarde avant de changer les fichiers compose ».
 - **Non vérifié** : la procédure complète sur une installation réelle (grosse base, partage SMB réel, délai d'interruption mesuré). Faites-en d'abord
   l'essai sur une copie, comme pour toute reprise ([SAUVEGARDE.md](SAUVEGARDE.md), « Essai complet de restauration »).

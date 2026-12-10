@@ -171,7 +171,8 @@ if (ROOT / "scripts/update.sh").is_file():
         fake_docker.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         fake_docker.chmod(0o755)
         fake_curl = bin_d / "curl"
-        fake_curl.write_text('#!/usr/bin/env bash\necho \'{"status":"ok","version":"0.6.0"}\'\n', encoding="utf-8")
+        fake_curl.write_text('#!/usr/bin/env bash\nv="$(cat "$(dirname "$0")/../faux_health_version.txt" 2>/dev/null || echo 0.6.0)"\n'
+                             'echo "{\\"status\\":\\"ok\\",\\"version\\":\\"$v\\"}"\n', encoding="utf-8")
         fake_curl.chmod(0o755)
         env_sim = {**os.environ, "PATH": f"{bin_d}:{os.environ.get('PATH', '')}"}
 
@@ -217,11 +218,12 @@ if (ROOT / "scripts/update.sh").is_file():
         args_log = Path(tmpd) / "docker_args.log"
         fake_docker.write_text('#!/usr/bin/env bash\necho "$*" >> "$(dirname "$0")/../docker_args.log"\nexit 0\n', encoding="utf-8")
 
-        def _compose_calls(env_text):
+        def _compose_calls(env_text, version="0.6.0"):
             env_p.write_text(env_text, encoding="utf-8")
             env_p.chmod(0o600)
             args_log.write_text("", encoding="utf-8")
-            res = _run_upd("0.6.0", "--oui", "--sans-sauvegarde")
+            (Path(tmpd) / "faux_health_version.txt").write_text(version, encoding="utf-8")
+            res = _run_upd(version, "--oui", "--sans-sauvegarde")
             calls = [c for c in args_log.read_text(encoding="utf-8").splitlines()
                      if c.startswith("compose") and (" pull" in c or " up " in f"{c} ")]
             return res, calls
@@ -248,14 +250,15 @@ if (ROOT / "scripts/update.sh").is_file():
             'esac\n'
             'exit 0\n', encoding="utf-8")
 
-        def _garde_pg19(volumes, mount):
+        def _garde_pg19(volumes, mount, version="0.6.0"):
             (Path(tmpd) / "faux_volumes.txt").write_text(volumes, encoding="utf-8")
             (Path(tmpd) / "faux_mount.txt").write_text(mount, encoding="utf-8")
-            return _compose_calls("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n")
+            return _compose_calls("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.5.0\n", version)
 
         r_g1, calls_g1 = _garde_pg19("kikan_pgdata19\nkikan_certs\n", "kikan_kikan_pgdata \n")
         show("update.sh : base 16 en service et compose PostgreSQL 19 : arret avant tout pull ou up, rien redemarre",
-             r_g1.returncode != 0 and "PostgreSQL 19" in r_g1.stderr and "MIGRATION-POSTGRESQL-19" in r_g1.stderr and not calls_g1,
+             r_g1.returncode != 0 and "PostgreSQL 19" in r_g1.stderr and "MIGRATION-POSTGRESQL-19" in r_g1.stderr and not calls_g1
+             and "etape 1" in r_g1.stderr and "etape 3" not in r_g1.stderr and "base vide" in r_g1.stderr,
              f"rc={r_g1.returncode} appels={calls_g1} err={r_g1.stderr.strip()[:120]}")
         r_g2, calls_g2 = _garde_pg19("kikan_pgdata19\nkikan_certs\n", "kikan_kikan_pgdata19 \n")
         show("update.sh : base deja migree (volume kikan_pgdata19) : la mise a jour continue",
@@ -266,6 +269,93 @@ if (ROOT / "scripts/update.sh").is_file():
         r_g4, calls_g4 = _garde_pg19("kikan_pgdata19\n", "")
         show("update.sh : volume de la base non reconnu : la garde ne s applique pas",
              r_g4.returncode == 0 and len(calls_g4) >= 2, f"rc={r_g4.returncode} appels={calls_g4}")
+        # Mode images publiees : le script ne remplace pas les fichiers compose, restes en PostgreSQL 16 quand on vise la 0.14.0 ou plus.
+        for version, attendu_stop in (("0.14.0", True), ("0.14.0-rc.1", True), ("0.15.2", True), ("0.13.1", False)):
+            r_v, calls_v = _garde_pg19("kikan_pgdata\nkikan_certs\n", "kikan_kikan_pgdata \n", version)
+            show(f"update.sh : images publiees {version}, compose reste PostgreSQL 16 : " + ("arret avant pull et up" if attendu_stop else "la mise a jour continue"),
+                 (r_v.returncode != 0 and "ne remplace pas les fichiers docker-compose" in r_v.stderr and "etape 1" in r_v.stderr and not calls_v)
+                 if attendu_stop else (r_v.returncode == 0 and len(calls_v) >= 2),
+                 f"rc={r_v.returncode} appels={calls_v} err={r_v.stderr.strip()[:120]}")
+        r_v2, calls_v2 = _garde_pg19("kikan_pgdata19\n", "kikan_kikan_pgdata19 \n", "0.14.0")
+        show("update.sh : images publiees 0.14.0, base deja sur kikan_pgdata19 : la mise a jour continue",
+             r_v2.returncode == 0 and len(calls_v2) >= 2, f"rc={r_v2.returncode} appels={calls_v2}")
+        # L'arret precede la sauvegarde : aucune sauvegarde (faite API en marche, donc a refaire) n'est lancee.
+        (Path(tmpd) / "faux_volumes.txt").write_text("kikan_pgdata\n", encoding="utf-8")
+        (Path(tmpd) / "faux_mount.txt").write_text("kikan_kikan_pgdata \n", encoding="utf-8")
+        env_p.write_text("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.13.0\nKIKAN_BACKUP_RECIPIENT=age1test\n", encoding="utf-8")
+        env_p.chmod(0o600)
+        args_log.write_text("", encoding="utf-8")
+        r_b = _run_upd("0.14.0", "--oui")
+        show("update.sh : arret PostgreSQL 19 avant toute sauvegarde (aucun appel backup)",
+             r_b.returncode != 0 and "backup" not in args_log.read_text(encoding="utf-8"),
+             f"rc={r_b.returncode} err={r_b.stderr.strip()[:120]}")
+        # Mode sources : un faux git sert le docker-compose.yml de la branche amont ; le git pull n'est lance qu'apres la garde.
+        fake_git = bin_d / "git"
+        fake_git.write_text(
+            '#!/usr/bin/env bash\n'
+            'D="$(dirname "$0")/.."\n'
+            'echo "git $*" >> "$D/docker_args.log"\n'
+            'case "$1" in\n'
+            '  show) cat "$D/faux_amont.txt" ;;\n'
+            'esac\n'
+            'exit 0\n', encoding="utf-8")
+        fake_git.chmod(0o755)
+
+        def _sources(amont):
+            (Path(tmpd) / "faux_amont.txt").write_text(amont, encoding="utf-8")
+            env_p.write_text("POSTGRES_PASSWORD=test\n", encoding="utf-8")
+            env_p.chmod(0o600)
+            args_log.write_text("", encoding="utf-8")
+            return _run_upd("--sources", "--oui", "--sans-sauvegarde"), args_log.read_text(encoding="utf-8")
+
+        r_s1, log_s1 = _sources("volumes:\n  kikan_pgdata19:\n")
+        show("update.sh : sources, la branche amont attend PostgreSQL 19 : arret avant git pull et avant up",
+             r_s1.returncode != 0 and "git fetch" in log_s1 and "git pull" not in log_s1 and " up " not in f"{log_s1} " and "etape 1" in r_s1.stderr,
+             f"rc={r_s1.returncode} log={log_s1.strip()[:160]} err={r_s1.stderr.strip()[:120]}")
+        r_s2, log_s2 = _sources("volumes:\n  kikan_pgdata:\n")
+        show("update.sh : sources, la branche amont reste en PostgreSQL 16 : git pull puis mise a jour",
+             r_s2.returncode == 0 and "git pull --ff-only" in log_s2 and " up " in f"{log_s2} ", f"rc={r_s2.returncode} log={log_s2.strip()[:160]}")
+        fake_git.unlink()
+
+    # scripts/restore.sh : memes fichiers compose que update.sh (images publiees : -f docker-compose.yml -f docker-compose.ghcr.yml, sauf
+    # COMPOSE_FILE ou depot Git), joue avec un faux docker sur une copie.
+    with tempfile.TemporaryDirectory() as tmpr:
+        shutil.copytree(ROOT / "scripts", Path(tmpr) / "scripts")
+        (Path(tmpr) / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+        (Path(tmpr) / "docker-compose.ghcr.yml").write_text("services: {}\n", encoding="utf-8")
+        (Path(tmpr) / "identity.txt").write_text("AGE-SECRET-KEY-FICTIVE\n", encoding="utf-8")
+        bin_r = Path(tmpr) / "bin"
+        bin_r.mkdir()
+        faux = bin_r / "docker"
+        faux.write_text('#!/usr/bin/env bash\necho "$*" >> "$(dirname "$0")/../docker_args.log"\nexit 0\n', encoding="utf-8")
+        faux.chmod(0o755)
+        log_r = Path(tmpr) / "docker_args.log"
+        env_r = {k: v for k, v in os.environ.items() if k != "COMPOSE_FILE"}
+        env_r["PATH"] = f"{bin_r}:{os.environ.get('PATH', '')}"
+
+        def _restore(env_text, depot_git, *extra):
+            (Path(tmpr) / ".env").write_text(env_text, encoding="utf-8")
+            git_dir = Path(tmpr) / ".git"
+            if depot_git:
+                git_dir.mkdir(exist_ok=True)
+            elif git_dir.exists():
+                git_dir.rmdir()
+            log_r.write_text("", encoding="utf-8")
+            res = subprocess.run(["bash", str(Path(tmpr) / "scripts/restore.sh"), "archive.tar.gz.age", str(Path(tmpr) / "identity.txt"), *extra],
+                                 cwd=tmpr, env=env_r, input="RESTAURER\n", capture_output=True, text=True)
+            return res, [c for c in log_r.read_text(encoding="utf-8").splitlines() if c.startswith("compose")]
+
+        r1, c1 = _restore("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.14.0\n", False, "--sans-sauvegarde-de-securite")
+        show("restore.sh : images publiees (KIKAN_VERSION, sans COMPOSE_FILE) : les deux fichiers compose passes a chaque appel",
+             r1.returncode == 0 and len(c1) >= 3 and all("-f docker-compose.yml -f docker-compose.ghcr.yml" in c for c in c1),
+             f"rc={r1.returncode} appels={c1} err={r1.stderr.strip()[:120]}")
+        r2, c2 = _restore("POSTGRES_PASSWORD=test\nKIKAN_VERSION=0.14.0\nCOMPOSE_FILE=docker-compose.yml:docker-compose.ghcr.yml\n", False,
+                          "--sans-sauvegarde-de-securite")
+        show("restore.sh : COMPOSE_FILE du .env respecte (aucun -f)",
+             r2.returncode == 0 and len(c2) >= 3 and all(" -f " not in f" {c} " for c in c2), f"rc={r2.returncode} appels={c2}")
+        r3, c3 = _restore("POSTGRES_PASSWORD=test\n", True)
+        show("restore.sh : depot Git sans KIKAN_VERSION (methode sources) : aucun -f, sauvegarde de securite comprise",
+             r3.returncode == 0 and len(c3) >= 4 and all(" -f " not in f" {c} " for c in c3), f"rc={r3.returncode} appels={c3}")
 if (ROOT / "tests/run_all.sh").is_file():
     # Garde-fous de tests/run_all.sh, joues sur une copie avec un faux docker (aucune pile reelle touchee) et des secrets fictifs.
     import shutil
