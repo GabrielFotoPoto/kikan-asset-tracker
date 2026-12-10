@@ -353,9 +353,9 @@ stateDiagram-v2
     aucune --> vol : Mail de campagne suspect (parent sans suspicion ni qualification)
     phishing --> ecartee : Ecartement par l'IT (audit, niveau inchange)
     vol --> ecartee : Ecartement par l'IT (audit, niveau inchange)
-    phishing --> aucune : Qualification IT ou anonymisation du ticket
-    vol --> aucune : Qualification IT ou anonymisation du ticket
-    ecartee --> aucune : Qualification IT ou anonymisation du ticket
+    phishing --> aucune : Qualification IT, passage en signale par une modification (ancienne valeur dans l'audit) ou anonymisation du ticket
+    vol --> aucune : Qualification IT, passage en signale par une modification (ancienne valeur dans l'audit) ou anonymisation du ticket
+    ecartee --> aucune : Qualification IT, passage en signale par une modification (ancienne valeur dans l'audit) ou anonymisation du ticket
     phishing --> phishing : Mails suivants de la campagne (inchangee)
     vol --> vol : Mails suivants de la campagne (inchangee)
     ecartee --> ecartee : Mails suivants de la campagne (decision tenue)
