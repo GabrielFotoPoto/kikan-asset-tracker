@@ -5,6 +5,9 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+### Documentation
+- **Protocole d'audit RGAA : regroupements de champs corrigés (docs seules, écart E7, issue #166)** : `docs/AUDIT-RGAA-PROTOCOLE.md` (critère 11.5) citait des `optgroup` dans `Assignments.jsx` et `Comptes.jsx`, qui n'ont que des `fieldset` ; les `optgroup` sont dans `Tickets.jsx` et `MesTickets.jsx`. L'écart E7 de `docs/AUDIT-RGAA-SYNTHESE.md` est marqué corrigé.
+
 ## [0.14.0] - 2026-12-10
 
 ### À savoir avant la mise à jour
