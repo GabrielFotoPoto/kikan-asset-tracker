@@ -22,6 +22,7 @@
 //   session  "demandeur" : portail salarie (session creee par lib/session-demandeur.setup.js)
 // Les deux seules captures qui restent manuelles sont produites hors de l'interface web : le rendu PNG du PDF d'echange
 // (echange-document) et l'interface Mailpit (emails-recapitulatif-recu) ; voir tests/e2e/README.md.
+import { request as requeteExterne } from "@playwright/test";
 import { simulerRevueEnCours, simulerWebhooks } from "../accessibilite/simulations.js";
 import { apiGet, apiPost } from "../lib/session.js";
 import {
@@ -43,6 +44,48 @@ export async function ticketCampagne(page) {
   if (!campagne) throw new Error("aucune campagne (nb_mails > 1) dans le jeu de demonstration");
   return `/tickets/${campagne.id}`;
 }
+
+// Marqueur de suspicion : quatre mails fictifs arrivent par l'API /v1 (jeton d'ecriture, comme la passerelle n8n), puis l'informatique
+// ecarte la suspicion du dernier. Cree une seule fois par passage, apres le reste du catalogue (ces tickets s'ajoutent a la liste).
+let ticketsSuspects = null;
+async function creerTicketsSuspects(page) {
+  if (ticketsSuspects) return ticketsSuspects;
+  const entite = await apiPost(page.request, "/entites", { code: "DEMO-SUSP", nom: "Entité de démonstration (suspicion)" });
+  const jeton = await apiPost(page.request, "/integrations/tokens", {
+    nom: "Passerelle mail (démonstration)", source: "demo-suspicion", droits: ["tickets_lecture", "tickets_ecriture"], portee_globale: true, jours: 1,
+  });
+  const externe = await requeteExterne.newContext({ baseURL: process.env.KIKAN_E2E_BASE_URL, ignoreHTTPSErrors: true });
+  try {
+    const mails = [
+      ["anna", "Anna", "phishing", "Facture à régler en urgence", "Bonjour, merci de régler la facture jointe avant ce soir. Cliquez sur le lien pour confirmer."],
+      ["lucas", "Lucas", "vol", "Ordinateur portable introuvable", "Mon ordinateur portable a disparu de mon bureau ce matin."],
+      ["marc", "Marc", "phishing", "Newsletter fournisseur", "Offre du mois de notre fournisseur habituel."],
+      ["nina", "Nina", "aucune", "Imprimante du 2e étage", "L'imprimante du 2e étage n'imprime plus."],
+    ];
+    const tickets = {};
+    for (const [i, [prenom, nom, suspicion, titre, description]] of mails.entries()) {
+      const email = `${prenom}.demo@exemple.test`;
+      await apiPost(page.request, "/users", { matricule: `DEMO-SUSP-${i + 1}`, nom: "Demo", prenom: nom, email, entite_id: entite.id, statut: "actif" });
+      const r = await externe.put(`/api/v1/tickets/demo-suspicion-${i + 1}`, {
+        headers: { Authorization: `Bearer ${jeton.jeton}` },
+        data: { nature_code: "autre", titre, description, canal: "email", demandeur_email: email, suspicion_securite: suspicion },
+      });
+      if (!r.ok()) throw new Error(`ticket de suspicion ${titre} : ${r.status()}`);
+      tickets[prenom] = await r.json();
+    }
+    await page.request.delete(`/api/tickets/${tickets.marc.id}/securite/suspicion`, { headers: { "X-Kikan-Request": "1" } });
+    ticketsSuspects = tickets;
+  } finally {
+    await externe.dispose();
+  }
+  return ticketsSuspects;
+}
+export const ficheSuspecte = (prenom) => async (page) => `/tickets/${(await creerTicketsSuspects(page))[prenom].id}`;
+export const listeSuspecte = async (page) => { await creerTicketsSuspects(page); return "/tickets"; };
+export const ouvrirConfirmationSuspicion = async (page) => {
+  await page.getByRole("button", { name: "Écarter la suspicion" }).click();
+  await page.getByRole("dialog", { name: /Écarter la suspicion/ }).waitFor();
+};
 
 // Cycle de vie (lot 5) : premiers elements du jeu de demonstration dans l'etat voulu. Un salarie en depart qui detient
 // encore du materiel (le constat de non-restitution est alors propose), une remise non signee, un salarie qui a des
@@ -882,4 +925,14 @@ export const CAPTURES = [
   { nom: "webhooks-etat-en-echec", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("en_echec") },
   { nom: "webhooks-etat-desactive", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("desactive") },
   { nom: "webhooks-configuration-refusee", chemin: "/parametres?onglet=evenements-sortants", cadre: "contenu", hauteur: 1100, simuler: simulerWebhooks("configuration_refusee") },
+  // Marqueur de suspicion de securite : en dernier, car il ajoute des tickets au jeu de demonstration
+  ...["light", "dark"].flatMap((theme) => {
+    const sombre = theme === "dark" ? "-sombre" : "";
+    return [
+      { nom: `suspicion-liste${sombre}`, chemin: listeSuspecte, theme, hauteur: 1400 },
+      { nom: `suspicion-fiche${sombre}`, chemin: ficheSuspecte("anna"), theme, hauteur: 1100 },
+      { nom: `suspicion-ecartee${sombre}`, chemin: ficheSuspecte("marc"), theme, hauteur: 1100 },
+    ];
+  }),
+  { nom: "suspicion-confirmation", chemin: ficheSuspecte("lucas"), hauteur: 1100, preparer: ouvrirConfirmationSuspicion },
 ];

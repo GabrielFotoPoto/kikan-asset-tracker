@@ -524,7 +524,22 @@ L'écran **Paramétrage** range ses quinze sections en **quatre thèmes** (Réf�
 
   ![Fiche d'un ticket qui regroupe une campagne](captures/tickets-detail-campagne.png)
 
-- **Suspicion de sécurité (mail vers ticket)** : quand l'analyse du mail repère un hameçonnage ou un vol, le ticket est compté dans le chiffre **Sécurité à qualifier** de la page Tickets, **sans** niveau de sécurité : pas d'alerte e-mail, pas de masquage du texte. À vous de la vérifier : qualifiez le ticket (section Sécurité de la fiche) ou, si c'est une fausse alerte, écartez la suspicion : elle ne reviendra pas avec les mails suivants de la même campagne (interface : à venir après validation de la maquette `docs/maquettes/lot1-suspicion-securite.html` ; API : `DELETE /tickets/{id}/securite/suspicion`). Le salarié n'en voit rien.
+- **Suspicion de sécurité (mail vers ticket)** : quand l'analyse du mail repère un hameçonnage ou un vol, le ticket est compté dans le chiffre **Sécurité à qualifier** de la page Tickets, **sans** niveau de sécurité : pas d'alerte e-mail, pas de masquage du texte. À vous de la vérifier : qualifiez le ticket (section Sécurité de la fiche) ou, si c'est une fausse alerte, écartez la suspicion : elle ne reviendra pas avec les mails suivants de la même campagne. Le salarié n'en voit rien.
+  - **Dans la liste**, la colonne **Sécurité** porte un badge ambre à bordure en pointillé et à icône de bouclier, « Suspicion : Hameçonnage » ou « Suspicion : Vol ». Il se pose à côté de « Signalé » sans le remplacer, y compris sur le ticket parent d'une campagne.
+
+    ![Liste des tickets avec les badges de suspicion](captures/suspicion-liste.png)
+
+  - **Dans la fiche**, le même badge est dans l'en-tête, et la carte **Sécurité et dossier d'investigation** montre un encadré d'attention avec le bouton **Écarter la suspicion** (informatique seulement, absent d'un ticket clos).
+
+    ![Fiche d'un ticket suspect](captures/suspicion-fiche.png)
+
+  - **Confirmation** : une fenêtre demande de confirmer, sans motif à saisir (le focus est sur *Annuler*) ; l'action est enregistrée au journal d'audit. Le message « Suspicion écartée. » est annoncé aux lecteurs d'écran.
+
+    ![Confirmation avant d'écarter la suspicion](captures/suspicion-confirmation.png)
+
+  - **Une fois écartée**, la suspicion reste visible : badge neutre à coche « Suspicion écartée » dans la liste, encadré neutre « Écartée par l'informatique » dans la fiche, sans bouton (on ne la repose pas à la main). La date et l'auteur de l'écartement ne sont pas affichés : l'API ne les fournit pas encore (voir la section Suspicion de [TICKETS.md](TICKETS.md)).
+
+    ![Fiche d'un ticket dont la suspicion est écartée](captures/suspicion-ecartee.png)
 - **Onglet Tickets** : règle la clôture automatique après résolution (7 jours par défaut, 0 pour désactiver, jamais appliquée aux tickets de sécurité), la taille max et le plafond global des pièces jointes, les délais cibles indicatifs par criticité, le regroupement des mails d'une même campagne (fenêtre et seuil, voir plus haut) et le catalogue des natures (avec bascule *Auto-sécurité*).
 
 ![Paramétrage - section Tickets](captures/parametrage-tickets.png)
