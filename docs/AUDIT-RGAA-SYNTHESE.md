@@ -91,7 +91,7 @@ Par thème (consolidé) :
 | E4 | **Taille du catalogue axe** : `ACCESSIBILITE.md` annonçait 134 entrées (268 audits) ; A et B comptaient 154 entrées (151 noms distincts, 302 audits) ; un `grep -c "nom:"` sur `ecrans.js` n'inclut pas la boucle `SECTIONS_PARAMETRAGE` | **Réconcilié (lot P5-18, 2026-12-10)** : mesuré par `bash tests/e2e/run_e2e.sh --accessibilite` sur `main` -> **166 entrées distinctes** (151 littérales + 15 sections de paramétrage), soit **332 audits axe-core** (0 violation critique, grave, moyenne ou mineure). `ACCESSIBILITE.md` mis à jour |
 | E5 | **Hint de A sur 10.14** (« 10.14 pour la tâche B » à propos des cartes empilées) | B classe 10.14 non applicable (aucun contenu affiché au survol ou au focus) ; le contenu `::before` est statique. Le défaut reste rattaché à 5.6 et 5.7 |
 | E6 | **Défauts « D1 » à « D13 » numérotés dans chaque rapport** : trois « D1 » différents | Renumérotés S01 à S33 en section 2, avec la correspondance |
-| E7 | Le protocole cite des `optgroup` dans `Assignments.jsx` et `Comptes.jsx` (C : ce sont des `fieldset`, 0 `optgroup` dans `frontend/src`) | Protocole à corriger (P5-18) ; décompte non affecté |
+| E7 | Le protocole cite des `optgroup` dans `Assignments.jsx` et `Comptes.jsx` (C : ce sont des `fieldset`, 0 `optgroup` dans `frontend/src`) | Corrigé dans le protocole (ligne 200) ; décompte non affecté |
 | E8 | B signale la spec `10-charte.spec.js:457` (hauteur de ligne Compact 50 px au lieu de 40 px) qui échoue sur le poste de test de C | Non rattaché à un critère ; à rejouer en CI avant le lot P5-10 |
 
 ### 1.6 Essai humain partiel de la 0.13.0-rc.1 (consigné le 2026-12-05)
