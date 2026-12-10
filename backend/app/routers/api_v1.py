@@ -2095,7 +2095,7 @@ def put_ticket_v1(
     session.commit()
     session.refresh(ticket)
     audit(auth.actor, "ticket_creation", target=ticket.reference,
-          detail=f"canal={ticket.canal} nature={ticket.nature_code}" + (f" suspicion={ticket.suspicion_securite}" if ticket.suspicion_securite != "aucune" else ""))
+          detail=tickets_svc.detail_creation(ticket.canal, ticket.nature_code, ticket.suspicion_securite, data.suspicion_securite))
     if hors_aff_crea and asset is not None and user is not None:
         tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, asset.id, user.id)
     if user and user.email:

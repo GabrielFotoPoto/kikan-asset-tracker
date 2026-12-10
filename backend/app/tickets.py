@@ -692,6 +692,17 @@ def _remplacer_suspicion(ticket: Ticket) -> str | None:
     return ancienne if ancienne != "aucune" else None
 
 
+def detail_creation(canal: str, nature_code: str, suspicion_stockee: str, suspicion_annoncee: str) -> str:
+    """Detail de l'entree d'audit ticket_creation (voie /v1) : codes et categorie, jamais d'adresse ni d'objet.
+    Un ticket deja qualifie ne stocke pas la suspicion du mail : elle est notee ici (suspicion_annoncee) pour ne pas disparaitre."""
+    detail = f"canal={canal} nature={nature_code}"
+    if suspicion_stockee != "aucune":
+        return f"{detail} suspicion={suspicion_stockee}"
+    if suspicion_annoncee != "aucune":
+        return f"{detail} suspicion_annoncee={suspicion_annoncee}"
+    return detail
+
+
 def detail_suspicion_effacee(ancienne: str, nouvelle: str) -> str:
     """Detail de l'entree d'audit d'une suspicion effacee : deux categories, jamais d'adresse ni d'objet (aussi utilise par la migration 0044)."""
     return f"suspicion={ancienne}->{nouvelle}"
