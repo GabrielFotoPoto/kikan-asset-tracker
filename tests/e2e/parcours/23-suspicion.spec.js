@@ -211,7 +211,7 @@ test("S8 Salarié : aucune trace de la suspicion, ni dans l'interface ni dans la
         expect(Object.keys(vueApi)).not.toContain("suspicion_securite");
         expect(Object.keys(vueApi)).not.toContain("nb_mails");
       }
-      expect((await contexte.request.delete(`/api/tickets/${ticket.id}/securite/suspicion`, { headers: ENTETES })).status()).toBe(403);
+      expect((await contexte.request.delete(`/api/tickets/${ticket.id}/securite/suspicion`, { headers: ENTETES })).status()).toBe(404);
     } finally {
       await contexte.close();
     }

@@ -145,7 +145,8 @@ show("meme serialisation qu'un GET /tickets (ticket de securite compris)", s == 
 print("== Droits par role ==")
 for role in ("rh", "lecture", "demandeur"):
     s, _ = call("POST", RECHERCHE, {"q": NOM}, TOK[role])
-    show(f"{role} : POST /tickets/recherche refuse (403)", s == 403, s)
+    attendu = 404 if role == "demandeur" else 403  # le portail salarie repond 404 hors de sa liste blanche
+    show(f"{role} : POST /tickets/recherche refuse ({attendu})", s == attendu, s)
 s, _ = call("POST", RECHERCHE, {"q": NOM})
 show("sans authentification : 401", s == 401, s)
 

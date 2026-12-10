@@ -245,11 +245,12 @@ def essais(admin):
 
     print("== C6 Droits et effacement ==")
     chemin = f"/tickets/{t1['id']}/securite/suspicion"
-    for nom, jeton in (("salarie (demandeur)", demandeur), ("rh", jeton_rh), ("lecture", jeton_lec)):
+    # Le salarie est arrete par le portail (404, comme une route inconnue) ; RH et lecture par la garde de role (403).
+    for nom, jeton, attendu in (("salarie (demandeur)", demandeur, 404), ("rh", jeton_rh, 403), ("lecture", jeton_lec, 403)):
         statut, _ = appel("DELETE", chemin, jeton=jeton)
-        show(f"effacement par {nom} : 403", statut == 403, statut)
+        show(f"effacement par {nom} : {attendu}", statut == attendu, statut)
         statut, _ = appel("GET", "/tickets/compteurs", jeton=jeton)
-        show(f"compteurs de securite lus par {nom} : 403", statut == 403, statut)
+        show(f"compteurs de securite lus par {nom} : {attendu}", statut == attendu, statut)
     statut, _ = appel("DELETE", chemin)
     show("effacement sans authentification : 401", statut == 401, statut)
     statut, _ = appel("DELETE", chemin, jeton=outil)
@@ -362,9 +363,9 @@ def essais(admin):
         show("aucun dossier de securite cree par l'ecartement ni par les mails suivants", s.get(TicketSecurityDetail, parent4["id"]) is None)
 
     chemin = f"/tickets/{parent4['id']}/securite/suspicion"
-    for nom, jeton in (("salarie (demandeur)", demandeur), ("rh", jeton_rh), ("lecture", jeton_lec)):
+    for nom, jeton, attendu in (("salarie (demandeur)", demandeur, 404), ("rh", jeton_rh, 403), ("lecture", jeton_lec, 403)):
         statut, _ = appel("DELETE", chemin, jeton=jeton)
-        show(f"{nom} ne peut pas toucher a une suspicion ecartee : 403", statut == 403, statut)
+        show(f"{nom} ne peut pas toucher a une suspicion ecartee : {attendu}", statut == attendu, statut)
     statut, _ = appel("DELETE", chemin, jeton=outil)
     show("jeton outil : DELETE refuse (401 ou 403)", statut in (401, 403), statut)
     statut, rep = mail(outil, "zzsu-f1", "ecartee", titre=objet4, extra={"demandeur_email": ADRESSE})

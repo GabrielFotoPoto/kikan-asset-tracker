@@ -255,9 +255,9 @@ try:
     show("connexion LDAP reussie -> role strictement demandeur (jamais IT)",
          s_ok == 200 and r_ok["role"] == "demandeur", r_ok)
     tok_alice = r_ok["access_token"]
-    show("session LDAP demandeur : /mon-espace/materiel (200) et /users (403)",
+    show("session LDAP demandeur : /mon-espace/materiel (200) et /users (404)",
          j("GET", "/mon-espace/materiel", token=tok_alice)[0] == 200
-         and j("GET", "/users", token=tok_alice)[0] == 403)
+         and j("GET", "/users", token=tok_alice)[0] == 404)
 
     # Liaison stable par external_uid apres changement d'e-mail sur User
     j("PUT", f"/users/{u_alice['id']}", {"email": "zzg5.alice.renomme@exemple.test"}, tok_it)

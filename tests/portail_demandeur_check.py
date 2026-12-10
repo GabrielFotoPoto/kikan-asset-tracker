@@ -72,12 +72,12 @@ def login(u, p):
 
 
 # Garde-fou : sous ce nombre, l'inventaire ne voit plus les routes de l'application (ex. changement de FastAPI) et
-# le controle "tout est 403 pour un demandeur" passerait a vide, comme avant ce correctif (0 route vue).
+# le controle "tout est 404 pour un demandeur" passerait a vide, comme avant ce correctif (0 route vue).
 INVENTAIRE_MINIMUM = 150
 
 # Documentation de FastAPI : exposee seulement en developpement (la pile de test), absente en production.
 DOCUMENTATION_FASTAPI = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
-# Routes publiques (sans compte, donc pas de refus 403 a attendre), avec leur motif. Chacune doit exister et ne pas
+# Routes publiques (sans compte, donc pas de refus 404 du portail a attendre), avec leur motif. Chacune doit exister et ne pas
 # dependre de get_current_account (verifie par verifier_routes_publiques) : l'exemption ne peut pas masquer une route protegee.
 ROUTES_PUBLIQUES = {
     "/health": "sonde de sante du conteneur",
@@ -258,8 +258,8 @@ def main():
 
     st_ms_self, _ = call("GET", f"/tickets/materiel-salarie/{ua['id']}", token=tok_a)
     st_ms_other, _ = call("GET", f"/tickets/materiel-salarie/{ub['id']}", token=tok_a)
-    show("Demandeur A refuse sur GET /tickets/materiel-salarie/{id} (soi et autre -> 403)",
-         st_ms_self == 403 and st_ms_other == 403, f"{st_ms_self},{st_ms_other}")
+    show("Demandeur A : GET /tickets/materiel-salarie/{id} (soi et autre) -> 404 comme une route inconnue",
+         st_ms_self == 404 and st_ms_other == 404, f"{st_ms_self},{st_ms_other}")
 
     # Reprise auto en_attente -> en_cours sur reponse publique du demandeur
     call("POST", f"/tickets/{tb['id']}/statut", {"statut": "en_cours"}, tok_it)
@@ -273,19 +273,33 @@ def main():
     show("Routes publiques exemptees : toutes existent et aucune n'exige de compte", not anomalies, str(anomalies))
     inventaire = routes_a_inventorier(app)
     show(f"Inventaire : au moins {INVENTAIRE_MINIMUM} routes vues ({len(inventaire)})", len(inventaire) >= INVENTAIRE_MINIMUM)
+    st_inconnue, corps_inconnue = call("GET", "/zz-route-inconnue", token=tok_a)
+    show("Route inconnue pour un salarie : 404 {'detail': 'Not Found'}", st_inconnue == 404 and corps_inconnue == {"detail": "Not Found"},
+         f"{st_inconnue} {corps_inconnue}")
+    with Session(engine) as s:
+        avant_refus = len(s.exec(select(AuditLog).where(AuditLog.actor == f"dem-{pa['account_id']}", AuditLog.status == 404)).all())
     leaks = []
     for method, path in inventaire:
         concrete = re.sub(r"\{[^}]+\}", "1", path)
-        st_r, _ = call(method, concrete, {} if method in ("POST", "PUT", "PATCH") else None, tok_a)
-        if st_r != 403:
+        st_r, corps_r = call(method, concrete, {} if method in ("POST", "PUT", "PATCH") else None, tok_a)
+        if st_r != 404 or corps_r != corps_inconnue:
             leaks.append((method, path, st_r))
-    show(f"Inventaire complet routes hors liste blanche ({len(inventaire)} routes) -> toutes 403", len(leaks) == 0, str(leaks[:5]))
+    show(f"Inventaire complet routes hors liste blanche ({len(inventaire)} routes) -> toutes 404, corps identique a une route inconnue",
+         len(leaks) == 0, str(leaks[:5]))
+    # Critere de trace : ces refus sont journalises (statut 404, acteur pseudonyme) et plafonnes a 60 par minute comme les 403.
+    with Session(engine) as s:
+        refus = s.exec(select(AuditLog).where(AuditLog.actor == f"dem-{pa['account_id']}", AuditLog.status == 404)).all()
+    nouveaux = len(refus) - avant_refus
+    show(f"Refus du portail journalises (statut 404) et plafonnes a 60 par minute ({nouveaux} lignes pour {len(inventaire)} requetes)",
+         1 <= nouveaux <= 60, f"{nouveaux}")
+    show("Aucune ligne de refus ne porte l'e-mail du salarie ni de corps de requete",
+         all("example.invalid" not in f"{x.actor} {x.target or ''} {x.detail or ''}" for x in refus))
 
-    # Page A propos accessible en lecture au demandeur, mais /apropos/mise-a-jour reste 403
+    # Page A propos accessible en lecture au demandeur, mais /apropos/mise-a-jour est refusee (404)
     st_ap, ap_data = call("GET", "/apropos", token=tok_a)
     st_ap_maj, _ = call("GET", "/apropos/mise-a-jour", token=tok_a)
-    show("GET /apropos accessible au demandeur (200) et /apropos/mise-a-jour refuse (403)",
-         st_ap == 200 and isinstance(ap_data, dict) and "version" in ap_data and st_ap_maj == 403,
+    show("GET /apropos accessible au demandeur (200) et /apropos/mise-a-jour refuse (404)",
+         st_ap == 200 and isinstance(ap_data, dict) and "version" in ap_data and st_ap_maj == 404,
          f"{st_ap},{st_ap_maj}")
 
     # Methodes IT interdites sur chemins partages + creation demandeur via /auth/accounts refusee

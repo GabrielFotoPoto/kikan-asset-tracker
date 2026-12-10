@@ -124,7 +124,8 @@ for role_name, tok in (("rh", tok_rh), ("lecture", tok_lec), ("demandeur", tok_d
     s_json, _ = j("GET", "/stats/tickets", token=tok)
     s_csv, _, _ = raw_req("GET", "/stats/tickets?format=csv", token=tok)
     s_xlsx, _, _ = raw_req("GET", "/stats/tickets?format=xlsx", token=tok)
-    show(f"role {role_name} refuse (403) en JSON/CSV/XLSX", s_json == 403 and s_csv == 403 and s_xlsx == 403,
+    attendu = 404 if role_name == "demandeur" else 403  # le portail salarie repond 404 hors de sa liste blanche
+    show(f"role {role_name} refuse ({attendu}) en JSON/CSV/XLSX", s_json == attendu and s_csv == attendu and s_xlsx == attendu,
          f"{s_json}/{s_csv}/{s_xlsx}")
 
 s_pdf, _, _ = raw_req("GET", "/stats/tickets?format=pdf", token=tok_it)

@@ -213,7 +213,7 @@ for _label, _tok, _cles_c, _avec_sortis in (
          and set(_dep.keys()) == _cles_dep
          and _ok_champs,
          f"HTTP {_s_tb} {_j_tb}")
-# Portail salarie (role demandeur) : refuse 403 sur GET /accueil et GET /accueil/compteurs par ALLOWED_FOR_DEMANDEUR.
+# Portail salarie (role demandeur) : 404 (comme une route inconnue) hors ALLOWED_FOR_DEMANDEUR, tentative journalisee.
 _dem_uid = None
 _dem_acc_id = None
 try:
@@ -238,18 +238,26 @@ try:
             _tok_dem = None
         _s_da, _, _ = call("GET", "/accueil", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dc, _, _ = call("GET", "/accueil/compteurs", token=_tok_dem) if _tok_dem else (0, b"", {})
-        show("demandeur: GET /accueil et /accueil/compteurs -> 403",
-             _s_da == 403 and _s_dc == 403, f"HTTP {_s_da}/{_s_dc}")
+        show("demandeur: GET /accueil et /accueil/compteurs -> 404",
+             _s_da == 404 and _s_dc == 404, f"HTTP {_s_da}/{_s_dc}")
+        _s_dt1, _b_dt1, _ = call("GET", "/tickets/compteurs", token=_tok_dem) if _tok_dem else (0, b"", {})
+        _s_dt2, _, _ = call("DELETE", "/tickets/1/securite/suspicion", token=_tok_dem) if _tok_dem else (0, b"", {})
+        _s_dinc, _b_dinc, _ = call("GET", "/zz-route-inconnue", token=_tok_dem) if _tok_dem else (0, b"", {})
+        show("demandeur: GET /tickets/compteurs et DELETE /tickets/{id}/securite/suspicion -> 404, corps identique a une route inconnue",
+             _s_dt1 == 404 and _s_dt2 == 404 and _s_dinc == 404 and _b_dt1 == _b_dinc,
+             f"HTTP {_s_dt1}/{_s_dt2}/{_s_dinc}")
+        _s_dan, _, _ = call("GET", "/tickets/compteurs")
+        show("anonyme: GET /tickets/compteurs -> 401 (inchange)", _s_dan == 401, f"HTTP {_s_dan}")
         _s_du_list, _b_du_list, _ = call("GET", "/users", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dm, _b_dm, _ = call("GET", "/mon-espace/materiel", token=_tok_dem) if _tok_dem else (0, b"", {})
         show("demandeur : /users refuse et activite absente du portail",
-             _s_du_list == 403 and _s_dm == 200 and b'"derniere_activite"' not in _b_du_list + _b_dm)
+             _s_du_list == 404 and _s_dm == 200 and b'"derniere_activite"' not in _b_du_list + _b_dm)
         _s_de, _, _ = call("GET", "/webhooks/etat", token=_tok_dem) if _tok_dem else (0, b"", {})
         _s_dt, _, _ = call("POST", "/webhooks/test", None, _tok_dem) if _tok_dem else (0, b"", {})
-        # Le role demandeur est arrete avant la garde de la route, par la regle generale du portail (403 pour toute route
-        # hors ALLOWED_FOR_DEMANDEUR, comme /parametres/revue-acces) : la garde 404 ne s'applique qu'aux roles agents.
-        show("demandeur: GET /webhooks/etat et POST /webhooks/test -> 403 (regle generale du portail)",
-             _s_de == 403 and _s_dt == 403, f"HTTP {_s_de}/{_s_dt}")
+        # Le role demandeur est arrete avant la garde de la route, par la regle generale du portail (404 pour toute route
+        # hors ALLOWED_FOR_DEMANDEUR, comme /parametres/revue-acces).
+        show("demandeur: GET /webhooks/etat et POST /webhooks/test -> 404 (regle generale du portail)",
+             _s_de == 404 and _s_dt == 404, f"HTTP {_s_de}/{_s_dt}")
 finally:
     if _dem_acc_id is not None:
         call("PUT", f"/auth/accounts/{_dem_acc_id}", {"actif": False}, adm)
@@ -454,6 +462,8 @@ show("verrouillage journalise", any(x["action"] == "login_bloque" for x in logs)
 show("ecritures journalisees avec l'auteur",
      any(x["action"].startswith("POST /") and x["actor"] == ADMIN_USER for x in logs))
 show("refus d'acces journalises", any(x["status"] == 403 for x in logs))
+show("refus du portail salarie (404) journalises sous un acteur pseudonyme dem-<id>",
+     any(x["status"] == 404 and x["actor"].startswith("dem-") and x["action"].startswith("GET /") for x in logs))
 blob = json.dumps(logs)
 show("aucun mot de passe dans le journal", TEST_PW not in blob and ADMIN_PW not in blob)
 show("saisie d'un compte inconnu absente du journal (ni en clair ni en minuscules)",
