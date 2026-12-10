@@ -197,7 +197,7 @@ Aucun média temporel ou non temporel (`video`, `audio`, `source`, `embed`, `obj
 | 11.2 | Étiquette associée pertinente | à vérifier à la main (jugement) | humain | non testé |
 | 11.3 | Étiquettes cohérentes pour un champ répété de même fonction | à vérifier à la main (bot : comparer les libellés entre écrans, ex. recherche, filtres) | bot + humain | non testé |
 | 11.4 | Étiquette et champ accolés | à vérifier à la main (bot : lecture du code et du rendu, proximité visuelle) | bot + humain | non testé |
-| 11.5 | Champs de même nature regroupés si nécessaire | à vérifier à la main ; `fieldset`/`optgroup` présents dans le code (ex. `frontend/src/pages/Assignments.jsx`, `Comptes.jsx`) : vérifier la pertinence des regroupements | bot + humain | non testé |
+| 11.5 | Champs de même nature regroupés si nécessaire | à vérifier à la main ; `fieldset` présents dans `frontend/src/pages/Assignments.jsx` et `Comptes.jsx` ; `optgroup` présents dans `frontend/src/pages/Tickets.jsx` et `MesTickets.jsx` : vérifier la pertinence des regroupements | bot + humain | non testé |
 | 11.6 | Chaque regroupement de champs a une légende | à vérifier à la main (bot : lecture du code, `legend` associée au `fieldset`) | bot | non testé |
 | 11.7 | Légende de regroupement pertinente | à vérifier à la main (jugement) | humain | non testé |
 | 11.8 | Items de même nature d'une liste de choix regroupés de manière pertinente | à vérifier à la main (bot : `optgroup` dans les `select`, listes de la palette) | bot + humain | non testé |

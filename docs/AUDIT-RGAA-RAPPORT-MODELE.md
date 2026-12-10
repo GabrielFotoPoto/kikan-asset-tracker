@@ -11,7 +11,8 @@
 >
 > **Règle de statut** : « partiellement conforme » seulement si l'audit exécuté le justifie (taux de conformité calculé
 > sur l'échantillon selon la méthodologie RGAA). Jamais « totalement conforme » sans audit complet des 106 critères sur
-> l'échantillon. En cas de doute, « non conforme ».
+> l'échantillon. Les critères non évalués par un humain restent notés non évalués (`NT`), acceptés comme tels (décision
+> du 2026-12-04) et jamais marqués conformes, sans changer le statut « non conforme ». En cas de doute, « non conforme ».
 
 Copier ce fichier vers `docs/audit/<date>-audit-rgaa.md` (ou un emplacement choisi par l'organisme) pour l'exécution réelle.
 Ne pas modifier ce modèle avec des résultats.
@@ -91,8 +92,10 @@ Reprendre sans les contredire les limites connues de [ACCESSIBILITE.md](ACCESSIB
 - Signature manuscrite sur canevas : nécessite un pointage ; alternative intégrée (mode confirmation,
   `KIKAN_SIGNATURE_MANUSCRITE_OBLIGATOIRE=false`), moins probante ; choix relève de l'organisme et du DPO.
   [à compléter : résultat de l'audit de l'alternative]
-- Documents PDF scellés (PAdES) et exports `.xlsx` : non audités PDF/UA à ce stade ; lot P4b ; informations consultables
-  dans les écrans HTML. [à compléter : résultat 13.3 / 13.4]
+- Documents PDF (remise, échange, restitution, quatre rapports) et exports `.xlsx` : PDF balisés PDF/UA-1 et vérifiés en
+  CI par veraPDF (neuf échantillons fictifs), exports `.xlsx` avec objet tableau, titre et langue (`build_table`), mais
+  audit humain incomplet pour les PDF et absent pour les classeurs ; informations consultables dans les écrans HTML.
+  [à compléter : résultat 13.3 / 13.4]
 - Pages de connexion Microsoft 365 / Entra ID (SSO) : hors périmètre applicatif (éditeur tiers, tenant).
   [à compléter : signalement à l'organisme le cas échéant]
 - Contenus non accessibles pour charge disproportionnée ou dérogation : [à compléter, motivé selon l'article 47 et le
