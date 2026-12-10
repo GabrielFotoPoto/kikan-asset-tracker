@@ -446,7 +446,8 @@ show("tickets_creation seul : POST pieces-jointes -> 403", s_refus_pj == 403, s_
 s, _ = j("PUT", "/v1/tickets/ZZ-CREATION-HORS-PERIMETRE", {
     "nature_code": "panne_materiel", "titre": "ZZ Hors perimetre", "demandeur_matricule": "ZZG7-B1",
 }, tok_creation_a)
-show("tickets_creation : salarie hors perimetre du jeton -> 404 neutre", s == 404, s)
+show("tickets_creation : salarie hors perimetre du jeton -> 422 neutre (meme message qu'un matricule inexistant)",
+     s == 422, s)
 
 s, dry_new = j("PUT", "/v1/tickets/ZZ-CREATION-DRY?dry_run=1", {
     "nature_code": "panne_materiel", "titre": "ZZ Creation simulee", "demandeur_matricule": "ZZG7-A1",
