@@ -32,6 +32,10 @@ Criteres verifies (GIVEN / WHEN / THEN) :
   C11 filtre Suspicion de la liste (active, phishing, vol, ecartee) : 422 hors liste fermee, le salarie l'ignore (reponse identique) et n'a pas la recherche (404).
   C12 passage en signale par une modification du ticket (nature de securite) : la suspicion est effacee (aucune), l'audit garde la valeur
       precedente ; une modification sans effet sur le niveau la laisse ; salarie, rh, lecture : refus ; meme regle par PUT /v1.
+  C13 qualification : l'ancienne suspicion est tracee (ticket_suspicion_effacee), une seule fois, pas quand elle etait deja aucune ; refus de
+      droits et d'etat sans trace.
+  C14 migration 0044 : les tickets qualifies (signale, incident, sans suite) perdent leur suspicion active, avec une entree d'audit chainee
+      par ticket (acteur systeme) ; ecartee et non qualifies intacts ; chaine d'audit valide ; rejouable ; retour arriere sans effet.
   C9  l'audit de creation porte la suspicion, sans adresse ni titre ; refus 401 et 403.
 
 Usage :
@@ -48,9 +52,12 @@ import urllib.request
 
 sys.path.insert(0, "/app")
 
-from sqlalchemy import delete  # noqa: E402
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from sqlalchemy import delete, text, update  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
+from app import audit_chaine  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (  # noqa: E402
     Account, ApiToken, ApiTokenScope, AuditLog, Entite, ExternalLink, Ticket, TicketSecurityDetail, User,
@@ -155,6 +162,12 @@ def mail(jeton, id_externe, suspicion=None, titre=None, canal="email", dry_run=F
         corps["suspicion_securite"] = suspicion
     corps.update(extra or {})
     return appel("PUT", f"/v1/tickets/{id_externe}" + ("?dry_run=true" if dry_run else ""), corps, jeton)
+
+
+def traces_suspicion(reference):
+    with Session(engine) as s:
+        lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == reference).order_by(AuditLog.id)).all()
+    return [l.detail for l in lignes]
 
 
 def fiche(admin, ticket_id):
@@ -584,6 +597,90 @@ def essais(admin):
         lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == rep_v["reference"])).all()
         details = " ".join(l.detail or "" for l in lignes)
     show("la voie /v1 trace aussi la valeur precedente", "suspicion=phishing->aucune" in details, details)
+
+    print("== C13 Qualification : l'ancienne suspicion reste dans l'audit ==")
+    statut, rep_q = mail(outil, "zzsu-q1", "phishing", titre="ZZSU qualifie avec suspicion")
+    statut, _ = appel("POST", f"/tickets/{rep_q['id']}/securite/niveau", {"niveau_securite": "signale"}, admin)
+    f = fiche(admin, rep_q["id"])
+    show("GIVEN une suspicion phishing WHEN l'informatique qualifie le ticket THEN suspicion = aucune",
+         statut == 200 and f["suspicion_securite"] == "aucune" and f["niveau_securite"] == "signale", (statut, f["suspicion_securite"]))
+    details = traces_suspicion(rep_q["reference"])
+    show("l'audit garde la valeur precedente, une seule fois, sans donnee personnelle",
+         details == ["suspicion=phishing->aucune"], details)
+    statut, _ = appel("POST", f"/tickets/{rep_q['id']}/securite/niveau", {"niveau_securite": "incident"}, admin)
+    show("une deuxieme qualification (signale vers incident) n'ajoute aucune trace de suspicion", traces_suspicion(rep_q["reference"]) == details, traces_suspicion(rep_q["reference"]))
+    statut, rep_n = mail(outil, "zzsu-q2", "aucune")
+    appel("POST", f"/tickets/{rep_n['id']}/securite/niveau", {"niveau_securite": "signale"}, admin)
+    show("GIVEN aucune suspicion WHEN le ticket est qualifie THEN pas de trace de suspicion", traces_suspicion(rep_n["reference"]) == [], traces_suspicion(rep_n["reference"]))
+    statut, rep_r = mail(outil, "zzsu-q3", "vol")
+    chemin_q = f"/tickets/{rep_r['id']}/securite/niveau"
+    for nom, jeton, attendu in (("salarie (demandeur)", demandeur, (403, 404)), ("rh", jeton_rh, (403,)), ("lecture", jeton_lec, (403,)), ("sans jeton", None, (401,))):
+        statut, _ = appel("POST", chemin_q, {"niveau_securite": "signale"}, jeton)
+        show(f"GIVEN {nom} WHEN il tente de qualifier THEN refus {attendu}", statut in attendu, statut)
+    f = fiche(admin, rep_r["id"])
+    show("apres ces refus : suspicion intacte, aucune trace", f["suspicion_securite"] == "vol" and traces_suspicion(rep_r["reference"]) == [], f)
+    statut, _ = appel("POST", chemin_q, {"niveau_securite": "aucun"}, admin)
+    show("qualification refusee par l'etat (retour a aucun : 409) : suspicion intacte, aucune trace",
+         statut == 409 and fiche(admin, rep_r["id"])["suspicion_securite"] == "vol" and traces_suspicion(rep_r["reference"]) == [], statut)
+
+    print("== C14 Migration 0044 : rattrapage des tickets qualifies et suspects ==")
+    cas = {}
+    for cle, suspicion in (("a", "phishing"), ("b", "vol"), ("c", "phishing"), ("d", "phishing"), ("e", "phishing"), ("f", "aucune")):
+        statut, rep_m = mail(outil, f"zzsu-m{cle}", suspicion)
+        assert statut == 200, rep_m
+        cas[cle] = rep_m
+    appel("DELETE", f"/tickets/{cas['e']['id']}/securite/suspicion", jeton=admin)  # ecartee : decision de l'informatique, a laisser
+    with Session(engine) as sess:  # etat que l'ancien code pouvait laisser : qualifie ET suspect (ecrit en base, hors du code actuel)
+        for cle, niveau in (("a", "signale"), ("b", "incident"), ("c", "sans_suite"), ("e", "signale"), ("f", "signale")):
+            sess.exec(update(Ticket).where(Ticket.id == cas[cle]["id"]).values(niveau_securite=niveau))
+        sess.commit()
+    avant = {cle: fiche(admin, rep_m["id"]) for cle, rep_m in cas.items()}
+    show("point de depart : les trois tickets qualifies portent une suspicion active, le quatrieme attend, le cinquieme est ecarte",
+         [avant[c]["suspicion_securite"] for c in "abcdef"] == ["phishing", "vol", "phishing", "phishing", "ecartee", "aucune"],
+         [avant[c]["suspicion_securite"] for c in "abcdef"])
+    with Session(engine) as sess:
+        rapport_avant = audit_chaine.verifier_chaine(sess)
+    cfg = Config("/app/alembic.ini")
+    command.downgrade(cfg, "0043")
+    with Session(engine) as sess:
+        version = sess.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        lignes = sess.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target.in_([cas[c]["reference"] for c in "abcdf"]))).all()
+    show("retour arriere a 0043 : sans effet sur les donnees ni sur l'audit (rien supprime)", version == "0043" and len(lignes) == 0, (version, len(lignes)))
+    command.upgrade(cfg, "head")
+    apres = {cle: fiche(admin, rep_m["id"]) for cle, rep_m in cas.items()}
+    show("GIVEN un ticket qualifie avec suspicion WHEN la migration passe THEN suspicion = aucune (signale, incident, sans suite)",
+         [apres[c]["suspicion_securite"] for c in "abc"] == ["aucune"] * 3, [apres[c]["suspicion_securite"] for c in "abc"])
+    show("GIVEN un ticket non qualifie, ecarte ou sans suspicion THEN la migration n'y touche pas",
+         [apres[c]["suspicion_securite"] for c in "def"] == ["phishing", "ecartee", "aucune"], [apres[c]["suspicion_securite"] for c in "def"])
+    show("ni le niveau ni la date de mise a jour des tickets ne bougent",
+         all(apres[c]["niveau_securite"] == avant[c]["niveau_securite"] and apres[c]["maj_le"] == avant[c]["maj_le"] for c in cas), "")
+    attendu = {"a": "suspicion=phishing->aucune", "b": "suspicion=vol->aucune", "c": "suspicion=phishing->aucune"}
+    with Session(engine) as sess:
+        traces = {c: sess.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == cas[c]["reference"])).all() for c in cas}
+    show("une entree d'audit par ticket rattrape, acteur systeme, ancienne valeur dans le detail",
+         all(len(traces[c]) == 1 and traces[c][0].actor == "systeme" and traces[c][0].detail == attendu[c] for c in "abc"), {c: len(traces[c]) for c in cas})
+    show("aucune trace d'effacement vers aucune pour les tickets laisses tels quels (l'ecartement de e garde sa propre trace)",
+         all(l.detail != "suspicion=phishing->aucune" for c in "def" for l in traces[c]) and traces["d"] == [] and traces["f"] == []
+         and [l.detail for l in traces["e"]] == ["suspicion=phishing->ecartee"], {c: [l.detail for l in traces[c]] for c in "def"})
+    show("les entrees sont sans adresse ni objet", all("exemple" not in (traces[c][0].detail or "") and traces[c][0].ip is None for c in "abc"), "")
+    with Session(engine) as sess:
+        rapport_apres = audit_chaine.verifier_chaine(sess)
+        chaine_ok = True
+        for c in "abc":  # la base de test partagee peut deja porter une rupture d'une autre suite : on controle donc les lignes ajoutees elles-memes
+            r = traces[c][0]
+            attendu_hmac = audit_chaine.calculer_empreinte(chaine_seq=r.chaine_seq, chaine_precedent=r.chaine_precedent, ts=r.ts, actor=r.actor,
+                                                           action=r.action, target=r.target, status=r.status, ip=r.ip, detail=r.detail, confirme_par=r.confirme_par)
+            precedente = sess.exec(select(AuditLog).where(AuditLog.chaine_seq == r.chaine_seq - 1)).first()
+            chaine_ok = chaine_ok and r.chaine_empreinte == attendu_hmac and precedente is not None and r.chaine_precedent == precedente.chaine_empreinte
+    show("les trois entrees sont chainees : empreinte HMAC recalculee identique, suite contigue a la ligne precedente", chaine_ok, "")
+    show("la verification de la chaine ne trouve aucune rupture nouvelle (valide si elle l'etait avant)",
+         rapport_apres["premiere_rupture_id"] == rapport_avant["premiere_rupture_id"] and (rapport_avant["statut"] != "ok" or rapport_apres["statut"] == "ok"),
+         (rapport_avant["premiere_rupture_id"], rapport_apres["premiere_rupture_id"], rapport_apres["statut"]))
+    command.downgrade(cfg, "0043")
+    command.upgrade(cfg, "head")
+    with Session(engine) as sess:
+        retraces = sess.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target.in_([cas[c]["reference"] for c in "abc"]))).all()
+    show("rejouer la migration ne trace rien de plus (idempotente)", len(retraces) == 3, len(retraces))
 
     print("== C9 Audit sans donnee personnelle ==")
     with Session(engine) as s:

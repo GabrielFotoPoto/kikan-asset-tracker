@@ -692,8 +692,13 @@ def _remplacer_suspicion(ticket: Ticket) -> str | None:
     return ancienne if ancienne != "aucune" else None
 
 
+def detail_suspicion_effacee(ancienne: str, nouvelle: str) -> str:
+    """Detail de l'entree d'audit d'une suspicion effacee : deux categories, jamais d'adresse ni d'objet (aussi utilise par la migration 0044)."""
+    return f"suspicion={ancienne}->{nouvelle}"
+
+
 def auditer_suspicion_effacee(actor: str, reference: str, ancienne: str, nouvelle: str) -> None:
-    audit(actor, "ticket_suspicion_effacee", target=reference, detail=f"suspicion={ancienne}->{nouvelle}")
+    audit(actor, "ticket_suspicion_effacee", target=reference, detail=detail_suspicion_effacee(ancienne, nouvelle))
 
 
 def changer_niveau_securite(
@@ -755,7 +760,7 @@ def changer_niveau_securite(
         sec.sous_categorie = sous_categorie
 
     ticket.niveau_securite = nouveau_niveau
-    _remplacer_suspicion(ticket)  # la qualification (meme sans suite) remplace la suspicion
+    suspicion_remplacee = _remplacer_suspicion(ticket)  # la qualification (meme sans suite) remplace la suspicion
     ticket.maj_le = now
     if ancien == "aucun":
         ticket.maj_publique_le = now
@@ -768,7 +773,10 @@ def changer_niveau_securite(
     else:
         session.flush()
     if ecrire_audit:
-        audit(_actor_label(actor_account, actor_name), "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
+        acteur = _actor_label(actor_account, actor_name)
+        audit(acteur, "ticket_securite_niveau", target=ticket.reference, detail=f"{ancien}->{nouveau_niveau}")
+        if suspicion_remplacee:
+            auditer_suspicion_effacee(acteur, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
     return ticket, sec
 
 
