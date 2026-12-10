@@ -151,3 +151,10 @@ def test_effacer_sans_suspicion_active_ne_change_rien(etat):
     session = SessionEffacement(ticket)
     rendu, ancienne = tickets.effacer_suspicion_securite(session, SimpleNamespace(id=1, username="zz"), 3, ecrire_audit=False)
     assert rendu.suspicion_securite == etat and ancienne == etat and not session.valide
+
+
+@pytest.mark.parametrize("avant, rendu", [("phishing", "phishing"), ("vol", "vol"), ("ecartee", "ecartee"), ("aucune", None)])
+def test_une_decision_de_securite_remplace_la_suspicion_et_rend_l_ancienne_valeur(avant, rendu):
+    ticket = SimpleNamespace(suspicion_securite=avant)
+    assert tickets._remplacer_suspicion(ticket) == rendu
+    assert ticket.suspicion_securite == "aucune"

@@ -30,6 +30,8 @@ Criteres verifies (GIVEN / WHEN / THEN) :
   C7  qualifier le ticket (signale puis sans suite) remplace la suspicion ; un ticket annule ne compte plus.
   C8  le compteur /v1/tickets/compteurs respecte le perimetre du jeton ; la liste filtre par suspicion_securite (informatique).
   C11 filtre Suspicion de la liste (active, phishing, vol, ecartee) : 422 hors liste fermee, le salarie l'ignore (reponse identique) et n'a pas la recherche (404).
+  C12 passage en signale par une modification du ticket (nature de securite) : la suspicion est effacee (aucune), l'audit garde la valeur
+      precedente ; une modification sans effet sur le niveau la laisse ; salarie, rh, lecture : refus ; meme regle par PUT /v1.
   C9  l'audit de creation porte la suspicion, sans adresse ni titre ; refus 401 et 403.
 
 Usage :
@@ -395,6 +397,7 @@ def essais(admin):
     f4 = fiche(admin, parent4["id"])
     show("passage en signale par la nature (modifier_ticket) : compte une fois (+1), la suspicion ecartee ne le compte pas en double",
          statut == 200 and f4["niveau_securite"] == "signale" and a_qualifier_v1(compteur) == avant + 1, (statut, f4["niveau_securite"]))
+    show("la suspicion ecartee est remplacee par aucune au passage en signale, comme a la qualification", f4["suspicion_securite"] == "aucune", f4["suspicion_securite"])
     show("la campagne passee en signale compte une fois : securite_campagnes +1 et securite_campagnes_mails +4",
          campagnes_v1() == (campagnes_avant[0] + 1, campagnes_avant[1] + 4), (campagnes_avant, campagnes_v1()))
     statut, _ = appel("POST", f"/tickets/{parent4['id']}/securite/niveau", {"niveau_securite": "sans_suite"}, admin)
@@ -486,7 +489,7 @@ def essais(admin):
             show(f"C6 suspicion {valeur} + securite {niveau} : toujours vide (qualifier remplace la suspicion)",
                  statut == 200 and refs == set() and total == 0, (statut, refs, total))
     statut, refs, total = refs_filtre({"suspicion_securite": "active", "niveau_securite": "signale"})
-    show("C6 active + securite signale, tickets signales par la qualification : vide (hors lot : un ticket signale par sa nature peut garder sa suspicion)",
+    show("C6 active + securite signale, tickets signales par la qualification : vide (C12 : un ticket signale par sa nature perd aussi sa suspicion)",
          statut == 200 and refs == set() and total == 0, (statut, refs, total))
     statut, refs, _ = refs_filtre({"suspicion_securite": "active", "niveau_securite": "aucun"})
     show("active + securite Ordinaires : les tickets suspects non qualifies", statut == 200 and refs == active, (statut, refs))
@@ -534,6 +537,53 @@ def essais(admin):
         show(f"role {nom} : GET /tickets refuse (403 ou 404), filtre ou non", statut in (403, 404), statut)
         statut, _ = appel("POST", "/tickets/recherche", {"suspicion_securite": "active"}, jeton)
         show(f"role {nom} : POST /tickets/recherche refuse (403 ou 404)", statut in (403, 404), statut)
+
+    print("== C12 Passage en signale par une modification : la suspicion est effacee, la trace reste dans l'audit ==")
+    nature_secu = "perte_vol_materiel"  # nature de la migration 0025 dont signale_securite est vrai
+    statut, rep_s = mail(outil, "zzsu-s1", "phishing", titre="ZZSU signale par nature", extra={"demandeur_email": ADRESSE})
+    avant = a_qualifier(admin)
+    statut, _ = appel("PUT", f"/tickets/{rep_s['id']}", {"nature_code": nature_secu}, admin)
+    f = fiche(admin, rep_s["id"])
+    show("GIVEN une suspicion phishing WHEN l'informatique passe le ticket en signale (nature de securite) THEN suspicion = aucune",
+         statut == 200 and f["niveau_securite"] == "signale" and f["suspicion_securite"] == "aucune", (statut, f["niveau_securite"], f["suspicion_securite"]))
+    show("le ticket compte toujours une fois dans \u00ab Securite a qualifier \u00bb (signale, plus de double compte)", a_qualifier(admin) == avant, a_qualifier(admin))
+    with Session(engine) as s:
+        lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == rep_s["reference"])).all()
+        details = " ".join(l.detail or "" for l in lignes)
+    show("l'audit garde la valeur precedente (suspicion=phishing->aucune), sans donnee personnelle",
+         "suspicion=phishing->aucune" in details and "exemple" not in details and "confidentiel" not in details and "signale par nature" not in details, details)
+    statut, liste = appel("GET", "/tickets?suspicion_securite=active&niveau_securite=signale&limit=200", jeton=admin)
+    show("le filtre Suspicion active ne retrouve plus ce ticket signale", statut == 200 and rep_s["reference"] not in {i["reference"] for i in liste["items"]}, statut)
+
+    statut, rep_b = mail(outil, "zzsu-s2", "vol")
+    statut, _ = appel("PUT", f"/tickets/{rep_b['id']}", {"criticite": "haute"}, admin)
+    f = fiche(admin, rep_b["id"])
+    show("GIVEN une suspicion WHEN la modification ne touche pas au niveau de securite (criticite) THEN la suspicion est inchangee",
+         statut == 200 and f["niveau_securite"] == "aucun" and f["suspicion_securite"] == "vol" and f["criticite"] == "haute", (statut, f["niveau_securite"], f["suspicion_securite"]))
+    statut, _ = appel("PUT", f"/tickets/{rep_b['id']}", {"nature_code": "autre"}, admin)
+    show("une nature sans securite ne touche pas non plus a la suspicion", statut == 200 and fiche(admin, rep_b["id"])["suspicion_securite"] == "vol", statut)
+
+    statut, rep_d = mail(outil, "zzsu-s3", "phishing", extra={"demandeur_email": ADRESSE})
+    chemin_d = f"/tickets/{rep_d['id']}"
+    for nom, jeton, attendu in (("salarie (demandeur), comportement conserve", demandeur, 403), ("rh", jeton_rh, 403), ("lecture", jeton_lec, 403)):
+        statut, _ = appel("PUT", chemin_d, {"nature_code": nature_secu}, jeton)
+        show(f"GIVEN {nom} WHEN il tente de passer le ticket en signale THEN refus {attendu}", statut == attendu, statut)
+    statut, _ = appel("PUT", "/tickets/999999999", {"nature_code": nature_secu}, demandeur)
+    show("la reponse refusee au salarie est la meme pour un ticket inexistant (rien ne revele l'existence)", statut == 403, statut)
+    statut, _ = appel("PUT", chemin_d, {"nature_code": nature_secu})
+    show("sans authentification : 401", statut == 401, statut)
+    f = fiche(admin, rep_d["id"])
+    show("apres ces refus : ni niveau ni suspicion n'ont bouge", f["niveau_securite"] == "aucun" and f["suspicion_securite"] == "phishing", f)
+
+    statut, rep_v = mail(outil, "zzsu-s4", "phishing", extra={"demandeur_email": ADRESSE})
+    statut, rep = mail(outil, "zzsu-s4", "phishing", extra={"demandeur_email": ADRESSE, "nature_code": nature_secu})
+    f = fiche(admin, rep_v["id"])
+    show("PUT /v1 (jeton outil) qui change la nature en securite : meme regle, suspicion = aucune",
+         statut == 200 and rep["resultat"] == "modifie" and f["niveau_securite"] == "signale" and f["suspicion_securite"] == "aucune", (statut, rep, f["suspicion_securite"]))
+    with Session(engine) as s:
+        lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == rep_v["reference"])).all()
+        details = " ".join(l.detail or "" for l in lignes)
+    show("la voie /v1 trace aussi la valeur precedente", "suspicion=phishing->aucune" in details, details)
 
     print("== C9 Audit sans donnee personnelle ==")
     with Session(engine) as s:
