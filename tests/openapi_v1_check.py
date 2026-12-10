@@ -174,7 +174,7 @@ def verifier_document(doc, texte_commite, texte_exporte):
         # Premiere garde de la route (la plus a gauche) : auth.need("x") ou auth.need_un("x", "y", ...) (l'un ou l'autre
         # droit ouvre la route, issue #483) ; une garde plus loin dans le corps (ex. tickets_interne, modification d'un
         # ticket existant) n'est pas le droit declare par la route.
-        exige = re.search(r'auth\.need(?:_un)?\(\s*((?:"\w+"\s*,?\s*)+)\)', source)
+        exige = re.search(r'auth\.need(?:_un)?\(([^)]*)\)', source)
         exige_set = set(re.findall(r'"(\w+)"', exige.group(1))) if exige else set()
         declare = op.get("x-kikan-droit")
         declare_set = set(declare) if isinstance(declare, list) else ({declare} if declare else set())
