@@ -281,6 +281,12 @@ def essais(admin):
     show("un rejeu apres effacement ne la repose pas (l'informatique a tranche)",
          fiche(admin, t1["id"])["suspicion_securite"] == "ecartee" and a_qualifier(admin) == avant - 1, (statut, rep_rejeu))
 
+    with Session(engine) as s:
+        lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target == t1["reference"])).all()
+        details = " ".join(l.detail or "" for l in lignes)
+    show("l'audit de l'effacement dit que la suspicion est devenue ecartee, sans donnee personnelle",
+         "suspicion=phishing->ecartee" in details and "exemple" not in details and "confidentiel" not in details, details)
+
     print("== C7 Qualifier ou annuler ==")
     id_vol = rep_vol["id"]
     avant = a_qualifier(admin)

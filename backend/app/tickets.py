@@ -763,7 +763,7 @@ def effacer_suspicion_securite(
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     ancienne = ticket.suspicion_securite
-    if ancienne not in ("phishing", "vol"):
+    if ancienne == "aucune" or ancienne not in SUSPICIONS_SECURITE:  # rien d'actif : aucune ou deja ecartee
         return ticket, ancienne
     ticket.suspicion_securite = SUSPICION_ECARTEE
     ticket.maj_le = utcnow()
@@ -771,7 +771,7 @@ def effacer_suspicion_securite(
     session.commit()
     session.refresh(ticket)
     if ecrire_audit:
-        audit(_actor_label(actor_account, None), "ticket_suspicion_effacee", target=ticket.reference, detail=f"suspicion={ancienne}")
+        audit(_actor_label(actor_account, None), "ticket_suspicion_effacee", target=ticket.reference, detail=f"suspicion={ancienne}->{SUSPICION_ECARTEE}")
     return ticket, ancienne
 
 
