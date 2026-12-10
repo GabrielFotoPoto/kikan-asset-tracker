@@ -42,6 +42,7 @@ from .. import tickets as tickets_svc, xlsx_io
 from ..auth import get_current_account, require_roles
 from ..csv_io import ecrire_csv
 from ..docname import heure_locale, jour_local
+from ..libelles_export import LIBELLES
 from ..scope import Scope, restreindre_entite, scope_dep
 from ..db import get_session
 from ..theme import BLEU_MARQUE
@@ -215,7 +216,7 @@ STATUTS = {"stock": "En stock", "affecte": "Affecte", "reforme": "Reforme", "ren
 
 def _sections(s: dict) -> list[tuple[str, list[str], list[list]]]:
     """Le meme contenu pour les trois formats : (titre, en-tetes, lignes)."""
-    sections = [("Synthese", ["Indicateur", "Valeur"], [
+    sections = [("Synthese", [LIBELLES["indicateur"], LIBELLES["valeur"]], [
         ["Actifs au total", s["actifs_total"]],
         ["Salaries actifs", s["taux_equipement"]["salaries_actifs"]],
         ["Salaries actifs equipes", s["taux_equipement"]["equipes"]],
@@ -231,15 +232,15 @@ def _sections(s: dict) -> list[tuple[str, list[str], list[list]]]:
     sections += [
         ("Actifs par statut", ["Statut", "Nombre"],
          [[STATUTS.get(k, k), v] for k, v in sorted(s["actifs_par_statut"].items())]),
-        ("Modeles les plus distribues", ["Type", "Marque", "Modele", "Nombre"],
+        ("Modeles les plus distribues", ["Type", "Marque", LIBELLES["modele"], "Nombre"],
          [[i["type"], i["marque"], i["modele"], i["count"]] for i in s["top_modeles"]]),
-        ("Materiel affecte par entite", ["Entite", "Nombre"], [[i["entite"], i["count"]] for i in s["par_entite"]]),
+        ("Materiel affecte par entite", [LIBELLES["entite"], "Nombre"], [[i["entite"], i["count"]] for i in s["par_entite"]]),
         ("Materiel affecte par service", ["Service", "Nombre"],
          [[s["par_service_masque"], ""]] if "par_service_masque" in s else [[i["service"], i["count"]] for i in s["par_service"]]),
     ]
     r = s["renouvellements"]
     sections.append((f"Renouvellements du {r['du']} au {r['au']} ({r['count']})",
-                     ["Id interne", "Type", "Marque", "Modele", "Echeance"],
+                     ["Id interne", "Type", "Marque", LIBELLES["modele"], LIBELLES["echeance"]],
                      [[i["identifiant_interne"] or "", i["type"] or "", i["marque"] or "", i["modele"] or "", i["echeance"]]
                       for i in r["items"]]))
     return sections
@@ -260,7 +261,7 @@ def _libelle_filtres(f: dict) -> str:
 
 def _csv(s: dict) -> bytes:
     """Format long : une ligne par valeur (Rubrique ; Libelle ; Valeur), simple a filtrer dans un tableur."""
-    return ecrire_csv([["Rubrique", "Libelle", "Valeur"],
+    return ecrire_csv([[LIBELLES["rubrique"], LIBELLES["libelle"], LIBELLES["valeur"]],
                        *([_safe_cell(titre), _safe_cell(" / ".join(str(c) for c in ligne[:-1])), _safe_cell(ligne[-1])]
                          for titre, _entetes, lignes in _sections(s) for ligne in lignes)])
 
@@ -268,7 +269,7 @@ def _csv(s: dict) -> bytes:
 def _xlsx(s: dict) -> bytes:
     lignes = [[titre, " / ".join(str(c) for c in ligne[:-1]), ligne[-1]]
               for titre, _, bloc in _sections(s) for ligne in bloc]
-    return xlsx_io.build_table("Statistiques", ["Rubrique", "Libelle", "Valeur"], lignes)
+    return xlsx_io.build_table("Statistiques", [LIBELLES["rubrique"], LIBELLES["libelle"], LIBELLES["valeur"]], lignes)
 
 
 def _pdf(s: dict, jour: str, template: dict | None = None) -> bytes:
@@ -612,7 +613,7 @@ def _sections_tickets(s: dict) -> list[tuple[str, list[list]]]:
 
 
 def _csv_tickets(s: dict) -> bytes:
-    return ecrire_csv([["Rubrique", "Indicateur", "Valeur"],
+    return ecrire_csv([[LIBELLES["rubrique"], LIBELLES["indicateur"], LIBELLES["valeur"]],
                        *([_safe_cell(titre), _safe_cell(libelle), _safe_cell(valeur)]
                          for titre, lignes in _sections_tickets(s) for libelle, valeur in lignes)])
 
@@ -623,7 +624,7 @@ def _xlsx_tickets(s: dict) -> bytes:
         for titre, bloc in _sections_tickets(s)
         for libelle, valeur in bloc
     ]
-    return xlsx_io.build_table("Statistiques tickets", ["Rubrique", "Indicateur", "Valeur"], lignes)
+    return xlsx_io.build_table("Statistiques tickets", [LIBELLES["rubrique"], LIBELLES["indicateur"], LIBELLES["valeur"]], lignes)
 
 
 @router.get("/tickets", dependencies=[Depends(require_roles("informatique"))])

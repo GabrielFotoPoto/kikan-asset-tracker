@@ -176,7 +176,7 @@ show("RH limite : export sans filtre ne contient pas B", s == 200 and b"ZZST-B" 
 print("== Exports ==")
 q = "?entite_id=%d&du=2025-01-01&au=2025-12-31" % EA
 s, b = raw("/stats?format=csv&entite_id=%d&du=2025-01-01&au=2025-12-31" % EA)
-show("CSV : 200 avec BOM et entete", s == 200 and b.startswith("\ufeffRubrique;Libelle;Valeur".encode()), b[:40])
+show("CSV : 200 avec BOM et entete", s == 200 and b.startswith("\ufeffRubrique;Libell\u00e9;Valeur".encode()), b[:40])
 show("CSV : sections attendues", all(t in b.decode() for t in ("Synthese", "Mouvements de la periode")))
 s, b2 = raw("/stats?format=csv&entite_id=%d" % EA)
 show("CSV : renouvellements a venir presents", s == 200 and "Renouvellements du" in b2.decode() and "ZZST-ID-A" in b2.decode(), b2[:60])

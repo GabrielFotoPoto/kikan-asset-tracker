@@ -168,7 +168,7 @@ def test_colonnes_rapport_lecture_sans_service():
     assert [k for k, _ in COLUMNS_LECTURE] == [k for k, _ in COLUMNS if k != "service"]
     ligne = {k: "ZZ" for k, _ in COLUMNS_LECTURE}
     entete = _csv([ligne], COLUMNS_LECTURE).decode("utf-8-sig").splitlines()[0]
-    assert "Service" not in entete and "Entite" in entete
+    assert "Service" not in entete and "Entité" in entete
 
 
 def test_colonnes_revue_lecture_sans_service():
