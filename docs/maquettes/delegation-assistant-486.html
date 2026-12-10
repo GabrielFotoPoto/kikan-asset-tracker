@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette - confier la conversation à un assistant (« À valider ») - à valider</title>
+<style>
+  /* Jetons repris de frontend/src/styles.css (charte « Clarté », clair et Nuit). Données fictives uniquement (DEMO-*, @exemple.test). */
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f2f2f5, #0c1222); --card: light-dark(#ffffff, #111a2e); --surface-2: light-dark(#f6f6f8, #182338);
+    --ink: light-dark(#1c1c1e, #e2e8f0); --ink-2: light-dark(#3a3a3e, #c3cede); --muted: light-dark(#636369, #9aa8bd);
+    --line: light-dark(#e0e0e6, #263145); --field: light-dark(#86868d, #7588a3); --input-bg: light-dark(#ffffff, #0a1020);
+    --brand: light-dark(#0a58cc, #06b6d4); --on-brand: light-dark(#ffffff, #0c1222); --focus: light-dark(#0a58cc, #06b6d4);
+    --info-bg: light-dark(#eef4fd, #0e2a33); --info-line: light-dark(#c9d8f2, #1d4a56); --soft-ink: light-dark(#0b3f94, #7ddcea);
+    --ok: light-dark(#0f6b34, #6ee7a0); --ok-bg: light-dark(#e6f6ec, #0f2a1b); --ok-line: light-dark(#a9dcbc, #20563a);
+    --warn: light-dark(#854600, #ffd166); --warn-bg: light-dark(#fff3d9, #2e230d); --warn-line: light-dark(#efd391, #5e4a1c);
+    --danger: light-dark(#a3231a, #ff8a80); --danger-bg: light-dark(#fdecea, #331516); --danger-line: light-dark(#f0b8b3, #6b2a2c);
+    --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+    --r-1: 8px; --r-2: 12px; --r-pilule: 999px; --fs-1: 0.8125rem; --fs-2: 0.9375rem; --fs-3: 1.0625rem; }
+  :root[data-theme="clair"] { color-scheme: light; }
+  :root[data-theme="nuit"] { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: var(--sp-5); background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; display: grid; gap: var(--sp-5); }
+  h1 { font-size: 1.5rem; margin: 0; } h2 { font-size: 1.15rem; margin: 0 0 var(--sp-3); } h3 { font-size: 1.0625rem; margin: 0 0 var(--sp-2); }
+  p { margin: 0 0 var(--sp-2); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .muted { color: var(--muted); font-size: var(--fs-2); }
+  .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .bandeau { background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); border-radius: var(--r-1); padding: var(--sp-3) var(--sp-4); }
+  section.etat { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--sp-4) var(--sp-5); }
+  .etiquette { display: inline-block; font-size: var(--fs-1); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: var(--sp-2); }
+  .sommaire { margin: 0; padding-left: var(--sp-5); } .sommaire a { color: var(--brand); }
+  .notes { margin: var(--sp-3) 0 0; padding: var(--sp-3) var(--sp-4); border-left: 3px solid var(--info-line); background: var(--info-bg); border-radius: 0 var(--r-1) var(--r-1) 0; font-size: var(--fs-2); }
+  .notes strong { color: var(--soft-ink); } .notes ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-5); } .notes li { margin-bottom: 2px; }
+  /* Cadre d'écran : le bloc « Assistant » tel qu'il apparaît en tête de la page « À valider ». */
+  .ecran { border: 1px dashed var(--field); border-radius: var(--r-2); padding: var(--sp-4); background: var(--bg); display: grid; gap: var(--sp-3); }
+  .ecran-titre { font-size: var(--fs-1); color: var(--muted); margin: 0; }
+  .bloc { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--sp-4); }
+  .bloc.actif { border-color: var(--ok-line); }
+  .rangee { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: var(--sp-3); }
+  .btn { min-height: 40px; padding: 0 var(--sp-4); border-radius: var(--r-1); border: 1px solid var(--field); background: var(--input-bg); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .btn.principal { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
+  .btn.danger { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
+  .btn[disabled] { opacity: 0.6; cursor: not-allowed; }
+  fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+  legend { font-weight: 700; padding: 0; margin-bottom: var(--sp-2); }
+  .choix { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-1); margin-bottom: var(--sp-2); background: var(--input-bg); }
+  .choix input { margin: 4px 0 0; width: 20px; height: 20px; flex: none; accent-color: var(--brand); }
+  .choix label { font-weight: 600; display: block; } .choix .muted { display: block; font-weight: 400; }
+  .msg { border-radius: var(--r-1); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--info-line); background: var(--info-bg); color: var(--ink); margin-bottom: var(--sp-3); }
+  .msg strong { display: block; color: var(--soft-ink); }
+  .msg.attention { border-color: var(--warn-line); background: var(--warn-bg); } .msg.attention strong { color: var(--warn); }
+  .msg.danger { border-color: var(--danger-line); background: var(--danger-bg); } .msg.danger strong { color: var(--danger); }
+  .msg.ok { border-color: var(--ok-line); background: var(--ok-bg); } .msg.ok strong { color: var(--ok); }
+  .k-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px var(--sp-2); border-radius: var(--r-pilule); border: 1px solid transparent; font-size: var(--fs-1); font-weight: 600; line-height: 1.4; white-space: nowrap; background: var(--surface-2); color: var(--ink-2); }
+  .k-badge::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .k-badge.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
+  .k-badge.attention { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+  /* Le code : lisible en chasse fixe, sélectionnable d'un geste, jamais tronqué. */
+  .code-champ { display: block; width: 100%; padding: var(--sp-3); border: 2px solid var(--field); border-radius: var(--r-1); background: var(--input-bg); color: var(--ink);
+    font: 1rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; resize: none; }
+  .compte-rebours { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.5rem; }
+  .compte-rebours.proche { color: var(--warn); }
+  .barre { height: 8px; border-radius: var(--r-pilule); background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; margin-top: var(--sp-2); }
+  .barre > span { display: block; height: 100%; background: var(--brand); }
+  .barre.proche > span { background: var(--warn); }
+  dl.faits { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: var(--sp-2) 0; }
+  dl.faits dt { color: var(--muted); } dl.faits dd { margin: 0; }
+  ol.pas { margin: var(--sp-2) 0 0; padding-left: var(--sp-5); } ol.pas li { margin-bottom: var(--sp-1); }
+  .demo { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px dashed var(--line); font-size: var(--fs-1); color: var(--muted); }
+  .demo .btn { min-height: 32px; font-weight: 500; font-size: var(--fs-1); }
+  .annonce-apercu { margin-top: var(--sp-2); font-size: var(--fs-1); color: var(--muted); }
+  .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-4); }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+  th, td { text-align: left; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); vertical-align: top; } th { color: var(--muted); font-weight: 600; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: no-preference) { .barre > span { transition: width 1s linear; } }
+  @media (max-width: 520px) { body { padding: var(--sp-3); } section.etat { padding: var(--sp-3); } dl.faits { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Confier la conversation à un assistant : maquette à valider</h1>
+    <p class="muted">Issue #486, option A choisie le 2026-12-10. Maquette statique et autonome : <strong>rien n'est codé dans l'application</strong>. Quelques boutons marchent pour montrer le focus, la copie et le compte à rebours ; le thème suit le système (ou le bouton ci-contre).
+      <button type="button" class="btn" id="bascule-theme" aria-pressed="false" style="min-height:32px;margin-left:var(--sp-2)">Forcer le thème Nuit</button></p>
+  </header>
+
+  <div class="bandeau" role="note"><strong>Principe.</strong> Dans « À valider », la personne connectée confie sa conversation à <strong>un de ses assistants</strong> pour <strong>30 minutes au plus</strong>. Kikan affiche un <strong>code secret une seule fois</strong> ; la personne le colle dans son assistant. Le code reste <strong>en mémoire de la page</strong> : jamais dans l'adresse, un journal ou le stockage du navigateur. L'assistant lit et prépare ; <strong>rien n'est écrit sans le clic de la personne</strong>. Toutes les données ci-dessous sont fictives.</div>
+
+  <nav aria-label="États de la maquette">
+    <ol class="sommaire">
+      <li><a href="#e1">Aucune délégation</a></li>
+      <li><a href="#e2">Choix de l'assistant</a></li>
+      <li><a href="#e3">Code affiché une seule fois</a></li>
+      <li><a href="#e4">Délégation active et temps restant</a></li>
+      <li><a href="#e5">Délégation terminée ou expirée</a></li>
+      <li><a href="#e6">Erreurs : aucun assistant, refus</a></li>
+      <li><a href="#e7">Points à valider</a></li>
+    </ol>
+  </nav>
+
+  <!-- ===== 1 ===== -->
+  <section class="etat" aria-labelledby="t1" id="e1">
+    <span class="etiquette">État 1 - À valider &gt; aucune délégation</span>
+    <h2 id="t1">Le bloc « Assistant » en tête de la page, sans délégation</h2>
+    <div class="ecran">
+      <p class="ecran-titre">Page « À valider » (profil RH, rh.demo@exemple.test) - le bloc est placé avant la liste des demandes.</p>
+      <div class="bloc">
+        <h3>Votre assistant</h3>
+        <p>Aucun assistant n'agit pour vous en ce moment.</p>
+        <p class="muted">Vous confiez votre conversation à un assistant pour 30 minutes au plus. Il lit et prépare avec vos droits, jamais plus ; chaque écriture attend votre clic ici.</p>
+        <div class="rangee"><button type="button" class="btn principal">Confier à un assistant</button></div>
+      </div>
+      <div class="bloc"><h3>Demandes à valider</h3><p class="muted">Aucune demande en attente.</p></div>
+    </div>
+    <div class="notes"><strong>Choix de conception.</strong>
+      <ul>
+        <li>Le bouton reste un seul « Confier à un assistant » ; l'assistant se choisit à l'étape suivante (un clic de plus, mais la même page pour 1 ou 5 assistants). Avec un seul assistant, l'écran suivant le présélectionne.</li>
+        <li>L'entrée « À valider » du menu doit alors <strong>rester visible dès qu'un assistant est disponible</strong> pour le profil (aujourd'hui elle n'apparaît qu'avec une demande ou une délégation : le bouton serait introuvable). Point 1 à valider.</li>
+      </ul></div>
+  </section>
+
+  <!-- ===== 2 ===== -->
+  <section class="etat" aria-labelledby="t2" id="e2">
+    <span class="etiquette">État 2 - Choix de l'assistant</span>
+    <h2 id="t2">Choisir parmi mes assistants</h2>
+    <div class="ecran">
+      <p class="ecran-titre">Le bloc se déplie sur place ; le focus va sur le groupe de choix (légende « Choisissez l'assistant »).</p>
+      <form class="bloc" onsubmit="return false" aria-labelledby="t2b">
+        <h3 id="t2b">Confier la conversation</h3>
+        <fieldset>
+          <legend>Choisissez l'assistant</legend>
+          <div class="choix"><input type="radio" name="assistant" id="a1" checked aria-describedby="a1d"><div><label for="a1">Assistant RH démo</label><span class="muted" id="a1d">Agit avec vos droits de profil RH, jamais plus.</span></div></div>
+          <div class="choix"><input type="radio" name="assistant" id="a2" aria-describedby="a2d"><div><label for="a2">Assistant lecture démo</label><span class="muted" id="a2d">Agit avec vos droits de profil RH, jamais plus.</span></div></div>
+        </fieldset>
+        <div class="msg"><strong>Avant de continuer</strong>Durée : <strong style="display:inline;color:inherit">30 minutes au plus</strong>, et jamais au-delà de votre session. La délégation s'arrête à votre déconnexion. Si cet assistant avait déjà une délégation ouverte, elle prend fin et son ancien code ne marche plus.</div>
+        <div class="rangee"><button type="submit" class="btn principal">Générer le code</button><button type="button" class="btn">Annuler</button></div>
+      </form>
+    </div>
+    <div class="notes"><strong>Contenu de la liste.</strong>
+      <ul>
+        <li>Seulement le <strong>nom</strong> du jeton assistant : ni empreinte, ni secret, ni droits détaillés, ni entités.</li>
+        <li>Un profil RH ou lecture ne voit <strong>que ses assistants autorisés</strong> (rôle délégant du jeton compatible avec son profil, jeton actif et non expiré). La liste complète des jetons reste réservée à l'informatique (<code>/integrations/tokens</code>) : une route personnelle est à créer (voir le cadrage).</li>
+        <li>Accessibilité : vrai groupe de boutons radio (flèches du clavier), nom + aide reliés par <code>aria-describedby</code>, Entrée valide.</li>
+      </ul></div>
+  </section>
+
+  <!-- ===== 3 ===== -->
+  <section class="etat" aria-labelledby="t3" id="e3">
+    <span class="etiquette">État 3 - Code affiché une seule fois</span>
+    <h2 id="t3">Le code de délégation</h2>
+    <div class="ecran">
+      <p class="ecran-titre">Réponse <span class="mono">201</span> : le focus se place sur le champ du code (lecture seule, sélectionné). Essayez « Copier le code » puis « Masquer le code ».</p>
+      <div class="bloc" id="bloc-code">
+        <div id="zone-code">
+          <h3 id="t3b">Votre code de délégation pour « Assistant RH démo »</h3>
+          <div class="msg attention" role="note"><strong>Ne partagez pas votre écran et ne le photographiez pas.</strong>Ce code donne la main à l'assistant pendant 30 minutes. Il n'est affiché <strong style="display:inline;color:inherit">qu'une seule fois</strong> : si vous fermez ou rechargez la page, il disparaît et vous devrez en générer un autre.</div>
+          <label for="code" class="visually-hidden">Code de délégation (à coller dans votre assistant)</label>
+          <textarea id="code" class="code-champ" rows="2" readonly spellcheck="false" autocomplete="off">kdg_DEMO-FICTIF-0000000000000000000000000000000</textarea>
+          <p class="muted" style="margin-top:var(--sp-2)">Valeur fictive de la maquette ; un vrai code est aléatoire, 47 caractères, et commence par <span class="mono">kdg_</span>.</p>
+          <ol class="pas">
+            <li>Copiez le code.</li>
+            <li>Collez-le dans le champ « Code de délégation » de votre assistant.</li>
+            <li>Revenez ici : les demandes de l'assistant arrivent dans « À valider », vous les validez d'un clic.</li>
+          </ol>
+          <div class="rangee">
+            <button type="button" class="btn principal" id="copier">Copier le code</button>
+            <button type="button" class="btn" id="masquer">J'ai collé le code : le masquer</button>
+          </div>
+          <p class="muted" style="margin-top:var(--sp-2)">Le code expire avec la délégation, à <strong>14:32</strong> (dans 30 minutes). Ni l'adresse de la page, ni le stockage du navigateur, ni un journal ne le contiennent. Kikan ne garde que son empreinte.</p>
+        </div>
+        <div id="zone-masque" hidden>
+          <h3 id="t3c" tabindex="-1">Code masqué</h3>
+          <div class="msg ok" role="status"><strong>Le code n'est plus affiché.</strong>Il a été effacé de la page. Pour en obtenir un autre, confiez de nouveau la conversation : l'ancien code cessera de fonctionner.</div>
+          <div class="rangee"><button type="button" class="btn" id="reafficher-demo">Revoir la maquette du code</button></div>
+        </div>
+        <p class="visually-hidden" role="status" id="statut-copie"></p>
+        <p class="muted" id="apercu-copie" hidden>Annonce vocale : « Code copié. Collez-le dans votre assistant. »</p>
+      </div>
+    </div>
+    <div class="notes"><strong>Accessibilité et secret.</strong>
+      <ul>
+        <li>Focus sur le code à l'apparition (champ en lecture seule, atteignable au clavier, texte sélectionné) : un lecteur d'écran le lit, un clic droit ou Ctrl+C marche aussi. Le nom accessible dit à quoi sert le code.</li>
+        <li>Copier : un vrai bouton ; le résultat est annoncé en zone <code>role="status"</code> (« Code copié ») et affiché, sans toast qui disparaît. Si le presse-papiers est refusé, le texte reste sélectionné et le message invite à faire Ctrl+C.</li>
+        <li>Le code ne vit que dans une variable d'état de la page : pas d'URL, pas de <code>localStorage</code>, <code>sessionStorage</code> ni cookie, pas d'audit ni de journal. « Masquer » le vide ; changer de page ou recharger aussi.</li>
+        <li>Limite assumée : le presse-papiers du poste n'est pas effaçable de façon fiable par une page web ; l'avertissement et la durée de 30 minutes en bornent l'effet.</li>
+        <li>Contraste : texte du code en <code>--ink</code> sur <code>--input-bg</code> ; avertissement en texte plein (pas seulement une couleur).</li>
+      </ul></div>
+  </section>
+
+  <!-- ===== 4 ===== -->
+  <section class="etat" aria-labelledby="t4" id="e4">
+    <span class="etiquette">État 4 - Délégation active</span>
+    <h2 id="t4">Temps restant et « Mettre fin »</h2>
+    <div class="ecran">
+      <p class="ecran-titre">Après masquage du code, ou au rechargement de la page : la délégation active se relit côté serveur (le code, lui, ne revient jamais).</p>
+      <div class="bloc actif" id="bloc-actif">
+        <div id="zone-active">
+          <h3 id="t4b">Votre assistant <span class="k-badge ok">Délégation active</span></h3>
+          <dl class="faits">
+            <dt>Assistant</dt><dd>Assistant RH démo</dd>
+            <dt>Agit pour vous jusqu'à</dt><dd><strong>14:32</strong></dd>
+            <dt>Temps restant</dt><dd><span class="compte-rebours" id="cr" role="timer" aria-label="Temps restant avant la fin de la délégation">24 min 10 s</span></dd>
+          </dl>
+          <div class="barre" id="barre" aria-hidden="true"><span id="barre-v" style="width:80%"></span></div>
+          <p class="msg attention" id="alerte-proche" hidden style="margin-top:var(--sp-3)"><strong>Moins de 5 minutes.</strong>La délégation se termine bientôt ; les demandes non validées seront annulées. Pour continuer, confiez de nouveau la conversation (nouveau code).</p>
+          <p class="muted" style="margin-top:var(--sp-2)"><span id="nb-attente">2 demandes</span> de l'assistant en attente de votre clic : <a href="#e4" style="color:var(--brand)">voir les demandes</a>.</p>
+          <div class="rangee" id="rangee-fin"><button type="button" class="btn danger" id="fin">Mettre fin</button></div>
+          <div id="confirm-fin" hidden>
+            <div class="msg danger" role="alertdialog" aria-labelledby="cf-t" aria-describedby="cf-d" style="margin-top:var(--sp-3)"><strong id="cf-t">Mettre fin à la délégation ?</strong><span id="cf-d">L'assistant ne pourra plus rien lire pour vous et ses 2 demandes en attente seront annulées.</span>
+              <span class="rangee"><button type="button" class="btn danger" id="fin-oui">Oui, mettre fin</button><button type="button" class="btn" id="fin-non">Garder la délégation</button></span></div>
+          </div>
+        </div>
+        <div id="zone-terminee-demo" hidden>
+          <h3 id="t4c" tabindex="-1">La délégation a pris fin</h3>
+          <div class="msg" role="status"><strong>Vous avez mis fin à la délégation.</strong>L'assistant ne peut plus rien lire pour vous. 2 demandes en attente ont été annulées.</div>
+          <div class="rangee"><button type="button" class="btn" id="refaire-demo">Revoir la délégation active</button></div>
+        </div>
+      </div>
+      <div class="demo" id="demo-cr">Démo (n'existe pas dans l'application) : <button type="button" class="btn" id="saut">Sauter à 5 min restantes</button><br>
+        <span class="annonce-apercu" id="apercu">Annonce vocale : aucune pour l'instant.</span></div>
+      <p class="visually-hidden" role="status" id="annonce"></p>
+    </div>
+    <div class="duo" style="margin-top:var(--sp-4)">
+      <div class="bloc actif"><h3>Variante : limitée par la session <span class="k-badge ok">Délégation active</span></h3>
+        <dl class="faits"><dt>Assistant</dt><dd>Assistant lecture démo</dd><dt>Agit pour vous jusqu'à</dt><dd><strong>14:10</strong> (fin de votre session)</dd><dt>Temps restant</dt><dd><span class="compte-rebours proche">7 min 30 s</span></dd></dl>
+        <p class="muted">La délégation ne dépasse jamais la session : la date de fin affichée est celle qui vient en premier, avec la raison.</p></div>
+      <div class="notes" style="margin:0"><strong>Compte à rebours sans harcèlement.</strong>
+        <ul>
+          <li>Le chiffre qui défile est un <code>role="timer"</code> : il n'est <strong>pas annoncé à chaque seconde</strong> (aucun <code>aria-live</code>).</li>
+          <li>Une phrase courte est annoncée (zone <code>role="status"</code> polie) seulement à <strong>10 min, 5 min, 1 min</strong> et à la fin. Le message « Moins de 5 minutes » s'affiche aussi à l'écran, en texte (pas seulement la couleur).</li>
+          <li>Avec <code>prefers-reduced-motion</code>, la barre ne s'anime pas. Le temps restant se recalcule à partir de l'heure de fin (pas d'un décompte qui dérive).</li>
+          <li>« Mettre fin » demande une confirmation, car les demandes en attente sont annulées ; le focus va sur « Oui, mettre fin », et revient sur le bouton si on garde.</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <!-- ===== 5 ===== -->
+  <section class="etat" aria-labelledby="t5" id="e5">
+    <span class="etiquette">État 5 - Délégation terminée ou expirée</span>
+    <h2 id="t5">La délégation a pris fin</h2>
+    <div class="duo">
+      <div class="ecran">
+        <p class="ecran-titre">Compte à rebours arrivé à zéro (ou rechargement après la fin).</p>
+        <div class="bloc">
+          <h3>Votre assistant</h3>
+          <div class="msg" role="status"><strong>La délégation de « Assistant RH démo » a pris fin.</strong>Les 30 minutes sont écoulées. L'assistant ne peut plus rien lire pour vous ; 1 demande non validée a été annulée.</div>
+          <div class="rangee"><button type="button" class="btn principal">Confier de nouveau</button></div>
+        </div>
+      </div>
+      <div class="ecran">
+        <p class="ecran-titre">Fin déclenchée par Kikan (déconnexion, nouveau mot de passe, compte désactivé, jeton révoqué).</p>
+        <div class="bloc">
+          <h3>Votre assistant</h3>
+          <div class="msg attention" role="status"><strong>La délégation de « Assistant lecture démo » a été coupée.</strong>Votre session s'est terminée ou l'assistant a été révoqué. Rien n'a été écrit sans votre clic.</div>
+          <div class="rangee"><button type="button" class="btn principal">Confier à un assistant</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="notes"><strong>Notes.</strong>
+      <ul>
+        <li>Le message de fin est dans une zone <code>role="status"</code> : annoncé une fois, sans voler le focus. Le focus reste sur le bloc, ou revient sur « Confier de nouveau » après l'action « Mettre fin ».</li>
+        <li>Le motif est dit en une phrase, sans nom de personne, sans contenu de demande. Les lignes de délégation expirées sont purgées côté serveur après 24 h (inchangé).</li>
+        <li>Pas de bouton « Prolonger » : continuer = nouvelle délégation, donc nouveau code (voir le cadrage, alternatives écartées).</li>
+      </ul></div>
+  </section>
+
+  <!-- ===== 6 ===== -->
+  <section class="etat" aria-labelledby="t6" id="e6">
+    <span class="etiquette">État 6 - Erreurs</span>
+    <h2 id="t6">Aucun assistant disponible, refus de droits</h2>
+    <div class="duo">
+      <div class="ecran">
+        <p class="ecran-titre">A. Aucun assistant autorisé pour ce profil (liste personnelle vide).</p>
+        <div class="bloc">
+          <h3>Votre assistant</h3>
+          <div class="msg"><strong>Aucun assistant n'est disponible pour votre profil.</strong>Demandez à l'informatique d'autoriser un assistant pour votre rôle (page Intégrations, jetons assistant). Le bouton « Confier » n'apparaît pas tant qu'il n'y en a aucun.</div>
+        </div>
+      </div>
+      <div class="ecran">
+        <p class="ecran-titre">B. Refus à la génération du code (réponse <span class="mono">404</span> uniforme).</p>
+        <div class="bloc">
+          <h3>Confier la conversation</h3>
+          <div class="msg danger" role="alert"><strong>Cet assistant n'est pas disponible.</strong>Il a peut-être été révoqué, être arrivé à échéance ou ne plus être autorisé pour votre profil. Choisissez-en un autre ou contactez l'informatique.</div>
+          <div class="rangee"><button type="button" class="btn principal">Choisir un autre assistant</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="duo" style="margin-top:var(--sp-4)">
+      <div class="ecran">
+        <p class="ecran-titre">C. Profil sans droit de délégation (demandeur, hors des rôles rh, informatique, lecture).</p>
+        <div class="bloc"><h3>Demandes à valider</h3><p class="muted">Aucun bloc « Assistant » : la page n'affiche rien. Appelée directement, la route répond <span class="mono">404</span>, comme pour un assistant inconnu.</p></div>
+      </div>
+      <div class="notes" style="margin:0"><strong>Messages d'erreur.</strong>
+        <ul>
+          <li>B est volontairement vague : Kikan ne dit pas <em>pourquoi</em> (jeton inconnu, révoqué, mauvais rôle), pour ne pas faire deviner l'existence ou les droits d'un jeton.</li>
+          <li>B est annoncé en <code>role="alert"</code> (action de la personne, résultat immédiat) ; le focus revient sur le groupe de choix.</li>
+          <li>Aucun message ne contient de nom de salarié, de secret ou d'empreinte.</li>
+          <li>Session expirée pendant l'action : message général déjà existant de Kikan (inchangé).</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <!-- ===== 7 ===== -->
+  <section class="etat" aria-labelledby="t7" id="e7">
+    <span class="etiquette">À valider par l'utilisateur</span>
+    <h2 id="t7">Trois points à trancher</h2>
+    <table>
+      <thead><tr><th scope="col">Point</th><th scope="col">Recommandation</th><th scope="col">Autre choix</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">1. Entrée « À valider » du menu</th><td>Visible pour les profils rh, informatique et lecture dès qu'un assistant leur est disponible, sans badge tant qu'il n'y a rien à valider.</td><td>Inchangée (demande ou délégation seulement) : le bouton serait inatteignable la première fois.</td></tr>
+        <tr><th scope="row">2. Code visible d'emblée</th><td>Affiché dès la génération, avec l'avertissement et « Copier » : le chemin normal est copier-coller sans relire le code.</td><td>Masqué par défaut avec un bouton « Afficher » (protège d'un regard, coûte un clic et un risque de confusion).</td></tr>
+        <tr><th scope="row">3. Continuer après 30 minutes</th><td>Nouvelle délégation, donc nouveau code (le serveur ne prolonge jamais).</td><td>Bouton « Prolonger » : demande une nouvelle route et un nouveau contrat de sécurité.</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  // Thème forcé (démo seulement).
+  var racine = document.documentElement, bt = $("bascule-theme");
+  bt.addEventListener("click", function () {
+    var nuit = racine.getAttribute("data-theme") !== "nuit";
+    racine.setAttribute("data-theme", nuit ? "nuit" : "clair");
+    bt.setAttribute("aria-pressed", String(nuit));
+    bt.textContent = nuit ? "Revenir au thème clair" : "Forcer le thème Nuit";
+  });
+
+  // État 3 : focus sur le code, copie, masquage.
+  var code = $("code"), statutCopie = $("statut-copie"), apercuCopie = $("apercu-copie");
+  function selectionnerCode() { code.focus(); code.select(); }
+  $("copier").addEventListener("click", function () {
+    var fini = function (ok) {
+      statutCopie.textContent = ok ? "Code copié. Collez-le dans votre assistant." : "Copie refusée par le navigateur : le code est sélectionné, faites Ctrl+C.";
+      apercuCopie.textContent = "Annonce vocale : « " + statutCopie.textContent + " »"; apercuCopie.hidden = false;
+      if (!ok) { selectionnerCode(); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code.value).then(function () { fini(true); }, function () { fini(false); }); }
+    else { fini(false); }
+  });
+  $("masquer").addEventListener("click", function () {
+    code.value = ""; $("zone-code").hidden = true; $("zone-masque").hidden = false; $("t3c").focus();
+  });
+  $("reafficher-demo").addEventListener("click", function () {
+    code.value = "kdg_DEMO-FICTIF-0000000000000000000000000000000"; $("zone-masque").hidden = true; $("zone-code").hidden = false; selectionnerCode();
+  });
+
+  // État 4 : compte à rebours calculé depuis l'heure de fin, annonces à 10, 5, 1 minute et à la fin.
+  var fin = Date.now() + (24 * 60 + 10) * 1000, total = 30 * 60 * 1000, annonces = { 10: false, 5: false, 1: false, 0: false };
+  var cr = $("cr"), barre = $("barre"), barreV = $("barre-v"), annonce = $("annonce"), apercu = $("apercu");
+  function texte(s) { var m = Math.floor(s / 60); return m + " min " + (s % 60 < 10 ? "0" : "") + (s % 60) + " s"; }
+  function dire(msg) { annonce.textContent = msg; apercu.textContent = "Annonce vocale : « " + msg + " »"; }
+  function tick() {
+    var reste = Math.max(0, Math.round((fin - Date.now()) / 1000)), min = reste / 60;
+    cr.textContent = texte(reste);
+    barreV.style.width = Math.min(100, Math.max(0, (fin - Date.now()) / total * 100)) + "%";
+    var proche = reste <= 300; cr.classList.toggle("proche", proche); barre.classList.toggle("proche", proche); $("alerte-proche").hidden = !proche || reste === 0;
+    [[10, "Il reste 10 minutes de délégation."], [5, "Il reste 5 minutes de délégation."], [1, "Il reste 1 minute de délégation."]].forEach(function (p) {
+      if (!annonces[p[0]] && min <= p[0] && reste > 0) { annonces[p[0]] = true; dire(p[1]); }
+    });
+    if (reste === 0 && !annonces[0]) { annonces[0] = true; dire("La délégation a pris fin."); cr.textContent = "terminée"; }
+  }
+  tick(); setInterval(tick, 1000);
+  $("saut").addEventListener("click", function () { fin = Date.now() + 300 * 1000 + 900; annonces = { 10: true, 5: false, 1: false, 0: false }; tick(); });
+
+  // Mettre fin : confirmation puis état terminé.
+  $("fin").addEventListener("click", function () { $("rangee-fin").hidden = true; $("confirm-fin").hidden = false; $("fin-oui").focus(); });
+  $("fin-non").addEventListener("click", function () { $("confirm-fin").hidden = true; $("rangee-fin").hidden = false; $("fin").focus(); });
+  $("fin-oui").addEventListener("click", function () { $("zone-active").hidden = true; $("zone-terminee-demo").hidden = false; $("t4c").focus(); dire("La délégation a pris fin."); });
+  $("refaire-demo").addEventListener("click", function () {
+    $("zone-terminee-demo").hidden = true; $("zone-active").hidden = false; $("confirm-fin").hidden = true; $("rangee-fin").hidden = false; $("t4b").setAttribute("tabindex", "-1"); $("t4b").focus();
+  });
+})();
+</script>
+</body>
+</html>
