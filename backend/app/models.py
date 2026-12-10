@@ -704,6 +704,27 @@ class TicketCompteur(SQLModel, table=True):
     dernier_numero: int = 0
 
 
+# --- Anti-inondation des notifications persiste (lot 3 bis, chantier phishing de masse) : voir anti_flood.py ---
+
+class EcheanceNotification(SQLModel, table=True):
+    """Fin de fenetre de deduplication d'une notification (ticket/campagne, accuse par salarie, emplacement de seau).
+
+    Cle opaque (condensat SHA-256, jamais une adresse ou un contenu de mail en clair) : voir anti_flood.cle_echeance.
+    Survit a un redemarrage et vaut pour toutes les instances (contrairement aux anciens compteurs en memoire)."""
+    __tablename__ = "echeance_notification"
+    cle: str = Field(primary_key=True, max_length=64)
+    expire_le: NaiveDatetime = Field(index=True)
+
+
+class CompteurEnvoi(SQLModel, table=True):
+    """Seau horaire des notifications par categorie (lot 3 bis), persiste : nombre d'envois dans la fenetre d'une heure
+    en cours (fenetre fixe alignee sur l'epoque, pas glissante : voir docs/TICKETS.md)."""
+    __tablename__ = "compteur_envoi"
+    categorie: str = Field(primary_key=True, max_length=40)
+    fenetre_debut: NaiveDatetime = Field(primary_key=True, index=True)
+    nombre: int = 0
+
+
 class Ticket(SQLModel, table=True):
     __tablename__ = "tickets"
     __table_args__ = (UniqueConstraint("reference"),

@@ -17,36 +17,54 @@
 
 """Anti-inondation (lot 3 du chantier phishing de masse) : creations de tickets par e-mail et notifications.
 
-Deux mecanismes, volontairement sobres :
+Deux mecanismes :
 - plafond de creations par expediteur (canal e-mail) : compte les tickets en base (donc survit au redemarrage et vaut pour
   toutes les instances), refus 429 avec Retry-After ;
-- seaux d'envoi d'e-mails en memoire (fenetre glissante d'une heure) : un seau par categorie de notification, pour qu'un
-  flot de messages sans gravite ne prive jamais un vrai incident de son alerte. Les compteurs sont vides au redemarrage
-  (et propres a chaque instance) : c'est une limite connue, documentee dans docs/TICKETS.md.
+- notifications (accuse par salarie, un e-mail par ticket/campagne et destinataire, seaux horaires par categorie) : persistees
+  dans `echeance_notification` (fin de fenetre de deduplication) et `compteur_envoi` (seau horaire par categorie, fenetre fixe
+  alignee sur l'epoque Unix, pas glissante : volontairement sobre, cf. docs/TICKETS.md). Survivent a un redemarrage et valent
+  pour toutes les instances. Cle opaque (HMAC-SHA-256, cle secrete `KIKAN_SECRET_KEY` comme auth._cle_hmac) : jamais une
+  adresse ni un contenu de mail en clair, et non re-identifiable sans la cle secrete de l'installation.
+
+Le seau horaire est incremente par une seule instruction SQL atomique (INSERT ... ON CONFLICT DO UPDATE ... WHERE nombre <
+plafond ... RETURNING), qui ne depasse jamais le plafond meme sous forte concurrence. L'emplacement d'une alerte partagee
+par plusieurs destinataires (cle_alerte) est reclame par la meme technique : le premier reclamant consomme le seau, les
+suivants reutilisent l'emplacement sans le consommer de nouveau. Les cooldowns par ticket/campagne et par salarie (accuse)
+restent une simple verification puis ecriture (sans verrou) : une collision exacte entre deux notifications du meme ticket
+et du meme destinataire au meme instant est un cas rarissime et sans consequence de securite (au plus un e-mail en double),
+contrairement au seau qui doit rester un plafond strict.
 
 Aucune adresse e-mail ni contenu de message dans le journal d'audit : seulement le nom du seau ou l'identifiant interne
 du salarie, au plus une fois par heure et par cible (les refus supplementaires sont comptes et cites dans la trace suivante).
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import math
 import os
 import threading
 import time
-from collections import deque
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
+from sqlalchemy import delete, tuple_
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session, select
 
 from .audit import audit
-from .models import Ticket, User, utcnow
+from .auth import SECRET
+from .db import engine_annexe
+from .models import CompteurEnvoi, EcheanceNotification, Ticket, User, utcnow
 
 HEURE_SEC = 3600
 CAMPAGNE_FENETRE_SEC = 24 * HEURE_SEC  # une alerte par campagne qualifiee et par categorie : voir regroupement
 COOLDOWN_TICKET_SEC = 600              # un e-mail par ticket, destinataire et categorie toutes les 10 minutes
-PURGE_SEUIL = 2000                     # au-dela, les entrees expirees sont purgees (empreinte memoire bornee)
+PURGE_SEUIL = 2000                     # au-dela, les traces d'audit (en memoire) sont purgees (empreinte bornee)
 PURGE_INTERVALLE_SEC = 60              # au plus un balayage par minute : le verrou ne reste pas tenu a chaque envoi
+PURGE_LOT_COMPTEURS = 500              # lignes supprimees au plus par appel de purger_compteurs_notification
+_EPOQUE = datetime(1970, 1, 1)
 
 # Categories de notification : chacune a son propre seau, donc son propre quota.
 ACCUSE = "accuse"          # "Ticket cree" envoye au demandeur
@@ -68,10 +86,7 @@ REGLAGES = {
 }
 
 _VERROU = threading.Lock()
-_ECHEANCES: dict[tuple, float] = {}              # cle -> instant (monotonic) de fin de la fenetre
-_SEAUX: dict[str, deque[float]] = {}             # categorie -> instants des envois de la derniere heure
 _TRACES: dict[tuple[str, str], tuple[float, int]] = {}  # (action, cible) -> (dernier audit, refus depuis)
-_DERNIERE_PURGE = [0.0]
 _DERNIERE_PURGE_TRACES = [0.0]
 
 
@@ -86,22 +101,16 @@ def reglage(nom: str) -> int:
     return max(mini, min(maxi, valeur))
 
 
-def reinitialiser() -> None:
-    """Vide tous les compteurs (tests)."""
+def reinitialiser(*, db_engine=None) -> None:
+    """Vide les traces en memoire et les compteurs persistes (tests, tickets.reset_mail_limits)."""
     with _VERROU:
-        _ECHEANCES.clear()
-        _SEAUX.clear()
         _TRACES.clear()
-        _DERNIERE_PURGE[0] = 0.0
         _DERNIERE_PURGE_TRACES[0] = 0.0
-
-
-def _purger(maintenant: float) -> None:
-    if maintenant - _DERNIERE_PURGE[0] < PURGE_INTERVALLE_SEC:
-        return
-    _DERNIERE_PURGE[0] = maintenant
-    for cle in [c for c, fin in _ECHEANCES.items() if fin <= maintenant]:
-        del _ECHEANCES[cle]
+    eng = db_engine or engine_annexe
+    with Session(eng) as session:
+        session.exec(delete(EcheanceNotification))
+        session.exec(delete(CompteurEnvoi))
+        session.commit()
 
 
 def tracer_plafond(action: str, cible: str, detail: str, *, acteur: str = "systeme") -> bool:
@@ -124,45 +133,142 @@ def tracer_plafond(action: str, cible: str, detail: str, *, acteur: str = "syste
     return True
 
 
+def cle_echeance(*parties: object) -> str:
+    """Condensat HMAC-SHA-256 opaque (cle secrete applicative, comme auth._cle_hmac) identifiant une fenetre de
+    deduplication : jamais l'adresse ni le contenu en clair, et non re-identifiable sans la cle secrete de
+    l'installation (contrairement a un simple SHA-256, devinable par dictionnaire d'adresses)."""
+    brut = "|".join(str(p) for p in parties)
+    return hmac.new(SECRET.encode(), brut.encode(), hashlib.sha256).hexdigest()
+
+
+def _fenetre_debut(maintenant: datetime) -> datetime:
+    """Debut de la fenetre horaire fixe (alignee sur l'epoque Unix, pas glissante) contenant `maintenant`."""
+    secondes = int((maintenant - _EPOQUE).total_seconds())
+    return _EPOQUE + timedelta(seconds=(secondes // HEURE_SEC) * HEURE_SEC)
+
+
+def _upsert(session: Session, modele):
+    bind = session.get_bind()
+    return sqlite_insert(modele) if bind.dialect.name == "sqlite" else pg_insert(modele)
+
+
+def _echeance_active(session: Session, cle: str, maintenant: datetime) -> bool:
+    """Lecture simple (sans verrou) : une collision exacte entre deux appels concurrents sur la meme cle est tolerable
+    (au plus un e-mail en double par ticket/salarie, jamais un depassement de seau)."""
+    expire_le = session.exec(select(EcheanceNotification.expire_le).where(EcheanceNotification.cle == cle)).first()
+    return expire_le is not None and expire_le > maintenant
+
+
+def _fixer_echeance(session: Session, cle: str, expire_le: datetime) -> None:
+    """Ecrit (sans condition) la nouvelle fin de fenetre : appele uniquement sur le chemin de succes."""
+    stmt = _upsert(session, EcheanceNotification).values(cle=cle, expire_le=expire_le)
+    stmt = stmt.on_conflict_do_update(index_elements=["cle"], set_={"expire_le": expire_le})
+    session.exec(stmt)
+
+
+def _reclamer_echeance(session: Session, cle: str, maintenant: datetime, expire_le: datetime) -> bool:
+    """Reclame atomiquement une cle libre (ou expiree) : True si elle etait libre et desormais reservee jusqu'a expire_le,
+    False si une reservation active existe deja (un autre destinataire detient l'emplacement)."""
+    stmt = _upsert(session, EcheanceNotification).values(cle=cle, expire_le=expire_le)
+    stmt = (
+        stmt.on_conflict_do_update(
+            index_elements=["cle"], set_={"expire_le": expire_le},
+            where=EcheanceNotification.__table__.c.expire_le <= maintenant,
+        ).returning(EcheanceNotification.cle)
+    )
+    return session.exec(stmt).first() is not None
+
+
+def _incrementer_seau(session: Session, categorie: str, fenetre_debut: datetime, plafond: int) -> bool:
+    """Incremente atomiquement le seau de la categorie pour cette fenetre si strictement sous le plafond (une seule
+    instruction SQL : jamais de depassement, meme sous forte concurrence)."""
+    stmt = _upsert(session, CompteurEnvoi).values(categorie=categorie, fenetre_debut=fenetre_debut, nombre=1)
+    stmt = (
+        stmt.on_conflict_do_update(
+            index_elements=["categorie", "fenetre_debut"],
+            set_={"nombre": CompteurEnvoi.__table__.c.nombre + 1},
+            where=CompteurEnvoi.__table__.c.nombre < plafond,
+        ).returning(CompteurEnvoi.nombre)
+    )
+    return session.exec(stmt).first() is not None
+
+
+def purger_compteurs_notification(now: datetime | None = None, *, db_engine=None, lot: int = PURGE_LOT_COMPTEURS) -> int:
+    """Supprime par lots bornes les echeances expirees et les seaux de fenetres closes (planificateur, reminders.tick).
+
+    FOR UPDATE SKIP LOCKED (comme auth._supprimer_lot_jetons_revoques_expires), ordre stable (cle, puis categorie et
+    fenetre_debut) : une purge concurrente ne bloque jamais sur une ligne verrouillee par autoriser_notification (cle_alerte
+    puis cle_ticket ou cle_accuse) et ne peut donc jamais former d'interblocage (40P01) avec elle ; elle saute la ligne et la
+    reprend au prochain passage. Ne manipule que des cles opaques et des horodatages (aucune adresse ni contenu de mail)."""
+    maintenant = now or utcnow()
+    limite_seau = maintenant - timedelta(seconds=HEURE_SEC)
+    eng = db_engine or engine_annexe
+    with Session(eng) as session:
+        a_purger_e = (
+            select(EcheanceNotification.cle).where(EcheanceNotification.expire_le <= maintenant)
+            .order_by(EcheanceNotification.cle).limit(lot).with_for_update(skip_locked=True)
+        )
+        n1 = session.exec(
+            delete(EcheanceNotification).where(EcheanceNotification.cle.in_(a_purger_e))
+            .execution_options(synchronize_session=False)
+        ).rowcount or 0
+        a_purger_c = (
+            select(CompteurEnvoi.categorie, CompteurEnvoi.fenetre_debut)
+            .where(CompteurEnvoi.fenetre_debut <= limite_seau)
+            .order_by(CompteurEnvoi.categorie, CompteurEnvoi.fenetre_debut).limit(lot).with_for_update(skip_locked=True)
+        )
+        cles_c = [tuple(ligne) for ligne in session.exec(a_purger_c).all()]
+        n2 = 0
+        if cles_c:
+            n2 = session.exec(
+                delete(CompteurEnvoi).where(tuple_(CompteurEnvoi.categorie, CompteurEnvoi.fenetre_debut).in_(cles_c))
+                .execution_options(synchronize_session=False)
+            ).rowcount or 0
+        session.commit()
+        return int(n1) + n2
+
+
 def autoriser_notification(
-    ticket_id: int, destinataire: str, categorie: str, *, regroupement: str | None = None,
+    ticket_id: int, destinataire: str, categorie: str, *, regroupement: str | None = None, db_engine=None,
 ) -> bool:
-    """Decide si un e-mail de notification part : toutes les conditions sont verifiees puis consommees d'un seul bloc.
+    """Decide si un e-mail de notification part : toutes les conditions sont verifiees puis consommees d'une seule traite.
 
     - un e-mail par (ticket, destinataire, categorie) toutes les 10 minutes ; avec `regroupement` (identifiant opaque d'une
       campagne qualifiee, fourni par le regroupement de campagne), un seul par (campagne, destinataire, categorie) et par
       24 h, quel que soit le ticket : point d'accroche du lot de regroupement ;
     - accuse : un par salarie et par fenetre (KIKAN_ACCUSE_FENETRE_MIN) ;
     - un plafond horaire par categorie (seau), compte **par alerte** (ticket ou campagne) et non par destinataire : une alerte
-      envoyee a dix comptes informatique use un seul emplacement, et le refus d'un seau ne touche jamais les autres."""
+      envoyee a dix comptes informatique use un seul emplacement, et le refus d'un seau ne touche jamais les autres.
+
+    Persiste dans `echeance_notification` et `compteur_envoi` (survit a un redemarrage, vaut pour toutes les instances)."""
     dest = destinataire.strip().lower()
-    maintenant = time.monotonic()
+    maintenant = utcnow()
     if regroupement:
-        cle_ticket, duree_ticket = ("campagne", regroupement, dest, categorie), CAMPAGNE_FENETRE_SEC
+        cle_ticket, duree_ticket = cle_echeance("campagne", regroupement, dest, categorie), CAMPAGNE_FENETRE_SEC
     else:
-        cle_ticket, duree_ticket = ("ticket", ticket_id, dest, categorie), COOLDOWN_TICKET_SEC
-    cle_accuse = ("accuse", dest)
-    cle_alerte = ("alerte", categorie, regroupement or ticket_id)
+        cle_ticket, duree_ticket = cle_echeance("ticket", ticket_id, dest, categorie), COOLDOWN_TICKET_SEC
+    cle_accuse = cle_echeance("accuse", dest) if categorie == ACCUSE else None
+    cle_alerte = cle_echeance("alerte", categorie, regroupement or ticket_id)
     plafond = reglage(categorie)
-    with _VERROU:
-        if len(_ECHEANCES) > PURGE_SEUIL:
-            _purger(maintenant)
-        if _ECHEANCES.get(cle_ticket, 0.0) > maintenant:
+    fenetre_debut = _fenetre_debut(maintenant)
+
+    eng = db_engine or engine_annexe
+    with Session(eng) as session:
+        if _echeance_active(session, cle_ticket, maintenant):
             return False
-        if categorie == ACCUSE and _ECHEANCES.get(cle_accuse, 0.0) > maintenant:
+        if cle_accuse and _echeance_active(session, cle_accuse, maintenant):
             return False
-        seau = _SEAUX.setdefault(categorie, deque())
-        while seau and seau[0] <= maintenant - HEURE_SEC:
-            seau.popleft()
-        emplacement_deja_pris = _ECHEANCES.get(cle_alerte, 0.0) > maintenant   # un autre destinataire de la meme alerte
-        plein = len(seau) >= plafond and not emplacement_deja_pris
-        if not plein:
-            if not emplacement_deja_pris:
-                seau.append(maintenant)
-                _ECHEANCES[cle_alerte] = maintenant + duree_ticket
-            _ECHEANCES[cle_ticket] = maintenant + duree_ticket
-            if categorie == ACCUSE:
-                _ECHEANCES[cle_accuse] = maintenant + reglage("accuse_fenetre") * 60
+
+        reclame = _reclamer_echeance(session, cle_alerte, maintenant, maintenant + timedelta(seconds=duree_ticket))
+        envoye = True
+        if reclame and not _incrementer_seau(session, categorie, fenetre_debut, plafond):
+            session.rollback()
+            envoye = False
+        if envoye:
+            _fixer_echeance(session, cle_ticket, maintenant + timedelta(seconds=duree_ticket))
+            if cle_accuse:
+                _fixer_echeance(session, cle_accuse, maintenant + timedelta(minutes=reglage("accuse_fenetre")))
+            session.commit()
             return True
     tracer_plafond("notifications_plafond", categorie, f"seau={categorie} plafond={plafond}/h")
     return False
