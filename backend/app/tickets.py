@@ -52,6 +52,9 @@ CANAUX = ("portail", "it", "api", "email")
 NIVEAUX_SECURITE = ("aucun", "signale", "incident", "sans_suite")
 # Suspicion posee par l'analyse d'un mail : un indicateur, jamais un niveau (ni alerte, ni masquage, ni dossier de securite).
 SUSPICIONS_SECURITE = ("aucune", "phishing", "vol")
+# Etat pose par la seule informatique, en effacant une suspicion : elle a verifie et ecarte. Hors de SUSPICIONS_SECURITE (l'entree des
+# jetons outil) : un mail ne la pose ni ne la leve, et le regroupement de campagne ne la remplace jamais. Ne compte pas.
+SUSPICION_ECARTEE = "ecartee"
 SOUS_CATEGORIES_SECURITE = ("phishing", "perte_vol_materiel", "malware", "acces_non_autorise", "fuite_donnees", "autre")
 CNIL_STATUTS = ("a_evaluer", "oui", "non")
 
@@ -752,15 +755,17 @@ def changer_niveau_securite(
 def effacer_suspicion_securite(
     session: Session, actor_account: Account, ticket_id: int, *, ecrire_audit: bool = True,
 ) -> tuple[Ticket, str]:
-    """Efface la suspicion de securite d'un ticket (informatique seulement : l'appelant porte la garde de role). Sans effet, sans erreur,
-    s'il n'y en a pas. Ne change ni le niveau de securite, ni le statut, ni la date de mise a jour publique. Renvoie (ticket, suspicion effacee)."""
+    """Ecarte la suspicion de securite d'un ticket (informatique seulement : l'appelant porte la garde de role) : elle passe a
+    « ecartee », que les mails suivants de la meme campagne ne remplacent pas. Sans effet, sans erreur, s'il n'y a pas de suspicion
+    active (aucune ou deja ecartee). Ne change ni le niveau de securite, ni le statut, ni la date de mise a jour publique.
+    Renvoie (ticket, suspicion effacee ; l'etat courant s'il n'y avait rien a effacer)."""
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
         raise HTTPException(404, "Ticket introuvable")
     ancienne = ticket.suspicion_securite
-    if ancienne == "aucune":
+    if ancienne not in ("phishing", "vol"):
         return ticket, ancienne
-    ticket.suspicion_securite = "aucune"
+    ticket.suspicion_securite = SUSPICION_ECARTEE
     ticket.maj_le = utcnow()
     session.add(ticket)
     session.commit()

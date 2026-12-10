@@ -271,15 +271,15 @@ def essais(admin):
 
     avant = a_qualifier(admin)
     statut, rep = appel("DELETE", chemin, jeton=admin)
-    show("l'informatique efface : 200, suspicion vide, precedente = phishing",
-         statut == 200 and rep["suspicion_securite"] == "aucune" and rep["suspicion_precedente"] == "phishing", (statut, rep))
+    show("l'informatique efface : 200, suspicion ecartee (etat distinct de \u00ab aucune \u00bb), precedente = phishing",
+         statut == 200 and rep["suspicion_securite"] == "ecartee" and rep["suspicion_precedente"] == "phishing", (statut, rep))
     show("le compteur baisse de 1", a_qualifier(admin) == avant - 1, a_qualifier(admin))
     statut, rep = appel("DELETE", chemin, jeton=admin)
     show("effacer deux fois : 200 sans effet (idempotent), compteur inchange",
-         statut == 200 and rep["suspicion_precedente"] == "aucune" and a_qualifier(admin) == avant - 1, (statut, rep))
+         statut == 200 and rep["suspicion_precedente"] == "ecartee" and rep["suspicion_securite"] == "ecartee" and a_qualifier(admin) == avant - 1, (statut, rep))
     statut, rep_rejeu = mail(outil, "zzsu-1", "phishing", titre=TITRE, extra={"demandeur_email": ADRESSE})
     show("un rejeu apres effacement ne la repose pas (l'informatique a tranche)",
-         fiche(admin, t1["id"])["suspicion_securite"] == "aucune" and a_qualifier(admin) == avant - 1, (statut, rep_rejeu))
+         fiche(admin, t1["id"])["suspicion_securite"] == "ecartee" and a_qualifier(admin) == avant - 1, (statut, rep_rejeu))
 
     print("== C7 Qualifier ou annuler ==")
     id_vol = rep_vol["id"]
@@ -327,6 +327,67 @@ def essais(admin):
          [r[1].get("resultat") for r in reponses].count("cree") == 5 and sum(1 for r in reponses if r[1].get("regroupe")) == 2, [r[1].get("resultat") for r in reponses])
     show("le chiffre monte de 5 (un par ticket sous le seuil), pas de 7 : limite connue et documentee", a_qualifier_v1(compteur) == avant + 5, a_qualifier_v1(compteur))
     reglage_campagne(admin, 0)
+
+    print("== C10 Suspicion ecartee par l'informatique : elle tient pour toute la campagne (E1) ==")
+    reglage_campagne(admin, 24, 1)
+    objet4 = "ZZSU Alerte votre compte est suspendu"
+    statut, parent4 = mail(outil, "zzsu-f1", "phishing", titre=objet4, extra={"demandeur_email": ADRESSE})
+    avant = a_qualifier_v1(compteur)
+    statut, rep = appel("DELETE", f"/tickets/{parent4['id']}/securite/suspicion", jeton=admin)
+    show("l'informatique ecarte la suspicion du parent (faux positif) : etat \u00ab ecartee \u00bb, compteur -1",
+         statut == 200 and rep["suspicion_securite"] == "ecartee" and a_qualifier_v1(compteur) == avant - 1, (statut, rep))
+    suites = [mail(outil, f"zzsu-f{i}", suspicion, titre=objet4, extra={"demandeur_email": ADRESSE})
+              for i, suspicion in ((2, "phishing"), (3, "vol"), (4, "phishing"))]
+    f4 = fiche(admin, parent4["id"])
+    show("trois mails suspects suivants de la campagne : regroupes, comptes dans le parent",
+         all(c[0] == 200 and c[1].get("regroupe") for c in suites) and f4["nb_mails"] == 4, (suites[0], f4["nb_mails"]))
+    show("la suspicion ne revient pas : le parent reste \u00ab ecartee \u00bb", f4["suspicion_securite"] == "ecartee", f4["suspicion_securite"])
+    show("le compteur reste exact (inchange), ni +1 ni +3", a_qualifier_v1(compteur) == avant - 1 and a_qualifier(admin) >= 0, a_qualifier_v1(compteur))
+    show("ni alerte ni masquage : niveau \u00ab aucun \u00bb, aucun dossier de securite, titre lisible",
+         f4["niveau_securite"] == "aucun" and appel("GET", f"/v1/tickets/{parent4['reference']}", jeton=outil)[1].get("titre") == objet4, f4["niveau_securite"])
+    with Session(engine) as s:
+        show("aucun dossier de securite cree par l'ecartement ni par les mails suivants", s.get(TicketSecurityDetail, parent4["id"]) is None)
+
+    chemin = f"/tickets/{parent4['id']}/securite/suspicion"
+    for nom, jeton in (("salarie (demandeur)", demandeur), ("rh", jeton_rh), ("lecture", jeton_lec)):
+        statut, _ = appel("DELETE", chemin, jeton=jeton)
+        show(f"{nom} ne peut pas toucher a une suspicion ecartee : 403", statut == 403, statut)
+    statut, _ = appel("DELETE", chemin, jeton=outil)
+    show("jeton outil : DELETE refuse (401 ou 403)", statut in (401, 403), statut)
+    statut, rep = mail(outil, "zzsu-f1", "ecartee", titre=objet4, extra={"demandeur_email": ADRESSE})
+    show("le jeton outil ne peut pas poser \u00ab ecartee \u00bb : valeur hors liste fermee, 422", statut == 422, (statut, rep))
+    for valeur in ("aucune", "phishing", "vol"):
+        mail(outil, "zzsu-f1", valeur, titre=objet4, extra={"demandeur_email": ADRESSE})
+    show("rejeux du parent avec aucune, phishing ou vol : la suspicion reste \u00ab ecartee \u00bb (le jeton ne la leve pas)",
+         fiche(admin, parent4["id"])["suspicion_securite"] == "ecartee" and a_qualifier_v1(compteur) == avant - 1)
+    show("les refus n'ont pas change l'etat ni le compteur", fiche(admin, parent4["id"])["suspicion_securite"] == "ecartee")
+
+    statut, liste = appel("GET", "/tickets?suspicion_securite=ecartee&limit=200", jeton=admin)
+    show("la liste de l'informatique filtre par suspicion = ecartee",
+         statut == 200 and parent4["reference"] in {i["reference"] for i in liste["items"]} and all(i["suspicion_securite"] == "ecartee" for i in liste["items"]), statut)
+    statut, liste = appel("POST", "/tickets/recherche", {"q": "ZZSU", "suspicion_securite": "ecartee", "limit": 200}, admin)
+    show("la recherche accepte le meme filtre", statut == 200 and any(i["id"] == parent4["id"] for i in liste["items"]), statut)
+    statut, liste = appel("GET", "/tickets?suspicion_securite=phishing&limit=200", jeton=admin)
+    show("une suspicion ecartee n'apparait plus dans le filtre phishing", parent4["reference"] not in {i["reference"] for i in liste["items"]}, statut)
+    statut, vue = appel("GET", f"/tickets/{parent4['id']}", jeton=demandeur)
+    show("le salarie ne voit pas la suspicion ecartee (404 ou fiche sans champ de suspicion)",
+         statut == 404 or (statut == 200 and "suspicion_securite" not in vue), (statut, vue))
+
+    avant = a_qualifier_v1(compteur)
+    statut, _ = appel("PUT", f"/tickets/{parent4['id']}", {"nature_code": "perte_vol_materiel"}, admin)
+    f4 = fiche(admin, parent4["id"])
+    show("passage en signale par la nature (modifier_ticket) : compte une fois (+1), la suspicion ecartee ne le compte pas en double",
+         statut == 200 and f4["niveau_securite"] == "signale" and a_qualifier_v1(compteur) == avant + 1, (statut, f4["niveau_securite"]))
+    statut, _ = appel("POST", f"/tickets/{parent4['id']}/securite/niveau", {"niveau_securite": "sans_suite"}, admin)
+    show("classe sans suite : ne compte plus", statut == 200 and a_qualifier_v1(compteur) == avant, statut)
+
+    reglage_campagne(admin, 0)
+    statut, simple = mail(outil, "zzsu-g1", "vol")
+    avant = a_qualifier_v1(compteur)
+    appel("DELETE", f"/tickets/{simple['id']}/securite/suspicion", jeton=admin)
+    statut, _ = appel("POST", f"/tickets/{simple['id']}/statut", {"statut": "annule"}, admin)
+    show("un ticket \u00ab ecartee \u00bb annule (changer_statut) : accepte, compteur inchange (il ne comptait deja plus)",
+         statut == 200 and a_qualifier_v1(compteur) == avant - 1 and fiche(admin, simple["id"])["suspicion_securite"] == "ecartee", (statut, a_qualifier_v1(compteur), avant))
 
     print("== C8 Perimetre du compteur et liste ==")
     show("un jeton d'une autre entite ne voit aucun de ces tickets : compteur 0", a_qualifier_v1(compteur_autre) == 0, a_qualifier_v1(compteur_autre))

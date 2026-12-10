@@ -156,7 +156,8 @@ def regrouper(session: Session, parent: Ticket, *, systeme: str, externe_id: str
     """Compte un mail de plus dans `parent` (verrouille par l'appelant) et ajoute une note interne ; renvoie nb_mails.
     Ne cree aucun ticket et ne modifie ni nature, ni criticite, ni niveau de securite. Seule exception, vers plus de prudence : un mail
     suspect rejoignant un parent sans suspicion ni qualification la lui donne (le parent compte une fois dans « Securite a qualifier »,
-    et la suspicion d'un mail ne se perd pas parce qu'un mail anodin l'a precede)."""
+    et la suspicion d'un mail ne se perd pas parce qu'un mail anodin l'a precede). Un parent dont l'informatique a ecarte la
+    suspicion (« ecartee ») la garde : sa decision tient pour toute la campagne."""
     now = now or utcnow()
     parent.nb_mails += 1
     parent.maj_le = now

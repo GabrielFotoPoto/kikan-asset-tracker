@@ -281,9 +281,10 @@ def _conditions_hors_delai(delais: dict[str, int], now: datetime):
 
 def _securite_a_qualifier():
     """Condition SQL de « Securite a qualifier » : signale par un salarie ou par l'informatique, ou suspecte par l'analyse d'un mail et
-    pas encore qualifiee. Un ticket compte une fois, quelle que soit la raison (le parent d'une campagne, jamais ses mails regroupes)."""
+    ni qualifiee ni ecartee par l'informatique (« ecartee » ne compte pas ; « != aucune » reste en tete pour l'index partiel). Un ticket compte une fois, quelle que soit la raison (le parent d'une campagne, jamais ses mails regroupes)."""
     return or_(Ticket.niveau_securite == "signale",
-               and_(Ticket.niveau_securite == "aucun", Ticket.suspicion_securite != "aucune"))
+               and_(Ticket.niveau_securite == "aucun", Ticket.suspicion_securite != "aucune",
+                    Ticket.suspicion_securite != svc.SUSPICION_ECARTEE))
 
 
 def compter_tickets(session: Session, scope: Scope) -> dict:
@@ -930,7 +931,8 @@ def delete_ticket_suspicion(
     session: Session = Depends(get_session),
     admin: Account = Depends(require_roles("informatique")),
 ):
-    """Efface la suspicion posee par l'analyse d'un mail : l'informatique a verifie, il n'y a rien a qualifier. Pour confirmer une
+    """Ecarte la suspicion posee par l'analyse d'un mail (elle passe a « ecartee », tenue pour toute la campagne) : l'informatique a
+    verifie, il n'y a rien a qualifier. Pour confirmer une
     alerte reelle, l'informatique qualifie le ticket (POST /tickets/{id}/securite/niveau), ce qui remplace aussi la suspicion."""
     ticket, ancienne = svc.effacer_suspicion_securite(session, admin, ticket_id)
     return {"ticket_id": ticket.id, "suspicion_securite": ticket.suspicion_securite, "suspicion_precedente": ancienne}
