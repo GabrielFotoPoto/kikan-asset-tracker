@@ -25,16 +25,16 @@ précédente) **ne vaut pas ici** : voir « Retour arrière » plus bas.
 - Si vous utilisez les images publiées (méthode A) sans `COMPOSE_FILE` dans `.env`, ajoutez `-f docker-compose.yml -f docker-compose.ghcr.yml` à chaque
   commande `docker compose` ci-dessous (si `COMPOSE_FILE` est dans `.env`, ne l'ajoutez pas : `docker compose` le lit seul). `scripts/restore.sh` et
   `scripts\restore.ps1` choisissent seuls les fichiers compose de la même façon que `scripts/update.sh` : images publiées (`KIKAN_VERSION` dans `.env`
-  ou dossier sans dépôt Git) = les deux fichiers, sauf `COMPOSE_FILE` ; sources = `docker-compose.yml`. Sous Windows, remplacez `scripts/restore.sh`
-  par `scripts\restore.ps1 -Archive ... -Identity ... -SansSauvegardeDeSecurite`.
+  ou dossier sans dépôt Git) = les deux fichiers, sauf `COMPOSE_FILE` ; sources = `docker-compose.yml`. `scripts\restore.ps1` est l'équivalent PowerShell de `scripts/restore.sh`
+  (`-Archive ... -Identity ... -SansSauvegardeDeSecurite`).
 - **Gardez les anciens fichiers compose jusqu'à l'étape 2** (ne faites pas `git pull`, ne remplacez rien avant). Avec les nouveaux fichiers en place,
   `docker compose run backup` recréerait la base sur le volume neuf `kikan_pgdata19` (vide) et **sauvegarderait une base vide**. Si vous avez déjà
   récupéré la nouvelle version, remettez d'abord les anciens fichiers (`git checkout <tag précédent> -- docker-compose.yml docker-compose.ghcr.yml` ;
   sans dépôt Git, les deux fichiers de la version précédente).
 - **`scripts/update.sh` ne remplace pas les fichiers compose** en mode images publiées : quand la version visée est la 0.14.0 ou une suivante (ou que
   la branche amont attend `kikan_pgdata19`, en mode sources) et que la base en service est encore sur `kikan_pgdata`, il **s'arrête avant toute
-  sauvegarde, tout téléchargement et tout redémarrage** (la pile continue de tourner) et renvoie ici. Il n'existe pas de `update.ps1` : sous Windows,
-  suivez directement cette procédure (aucun script ne la remplace).
+  sauvegarde, tout téléchargement et tout redémarrage** (la pile continue de tourner) et renvoie ici. Kikan tourne en conteneurs : la mise à jour passe par `scripts/update.sh`, lancé
+  depuis un shell bash sur l'hôte des conteneurs ; il n'y a pas d'`update.ps1` (décision de l'utilisateur).
 
 ## Procédure
 
