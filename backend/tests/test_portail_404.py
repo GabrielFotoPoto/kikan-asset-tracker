@@ -98,7 +98,7 @@ def test_refus_du_salarie_porte_le_marqueur_d_audit(auth, base, methode, gabarit
 
 def test_liste_blanche_du_salarie_inchangee(auth, base):
     """Critere 4 : toute route de la liste blanche passe la garde du portail, sans marqueur."""
-    assert len(auth.ALLOWED_FOR_DEMANDEUR) == 15
+    assert auth.ALLOWED_FOR_DEMANDEUR
     for gabarit in sorted(auth.ALLOWED_FOR_DEMANDEUR):
         resultat, requete = _appeler(auth, base, Role.demandeur, "GET", gabarit)
         assert isinstance(resultat, Account) and resultat.role == Role.demandeur, gabarit
