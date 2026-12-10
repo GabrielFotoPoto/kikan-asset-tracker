@@ -500,6 +500,17 @@ def essais(admin):
         show(f"C7 GET /tickets, valeur hors liste fermee {valeur!r} : 422", statut == 422, (statut, rep))
     statut, rep = appel("POST", "/tickets/recherche", {"q": "ZZSUFILTRE", "suspicion_securite": "x" * 41}, admin)
     show("C7 valeur trop longue : refusee (422)", statut == 422, statut)
+    # Parametre repete : sans garde, la derniere valeur gagnerait et une valeur hors liste passerait en 200.
+    for repete in ("bidon&suspicion_securite=active", "phishing&suspicion_securite=vol", "active&suspicion_securite=active",
+                   "active&suspicion_securite=bidon", "&suspicion_securite=active"):
+        statut, rep = appel("GET", "/tickets?suspicion_securite=" + repete, jeton=admin)
+        show(f"C7 GET /tickets, parametre repete ?suspicion_securite={repete} : 422 pour l'informatique",
+             statut == 422 and "bidon" not in json.dumps(rep), (statut, rep))
+    # Une vraie liste JSON n'est pas une valeur : refusee, sans reprendre ce qui a ete envoye.
+    for liste in (["active"], ["ZZREFLET"], ["phishing", "vol"]):
+        statut, rep = appel("POST", "/tickets/recherche", {"q": "ZZSUFILTRE", "suspicion_securite": liste}, admin)
+        show(f"C7 POST recherche, liste JSON {liste!r} : 422 sans reprendre la valeur",
+             statut == 422 and "ZZREFLET" not in json.dumps(rep) and "phishing" not in json.dumps(rep), (statut, rep))
 
     statut, sans = appel("GET", "/tickets?limit=200", jeton=demandeur)
     show("point de depart salarie : sa liste existe et ne porte aucun champ de suspicion ni de niveau",
@@ -507,6 +518,10 @@ def essais(admin):
     for valeur in ("active", "phishing", "ecartee", "bidon", "Active", "x" * 100):
         statut, avec = appel("GET", "/tickets?limit=200&suspicion_securite=" + valeur, jeton=demandeur)
         show(f"C8 salarie, ?suspicion_securite={valeur[:12]} : parametre ignore, reponse identique a sans parametre, sans 422",
+             statut == 200 and avec == sans, (statut, avec if statut != 200 else ""))
+    for repete in ("bidon&suspicion_securite=active", "phishing&suspicion_securite=vol", "active&suspicion_securite=active"):
+        statut, avec = appel("GET", "/tickets?limit=200&suspicion_securite=" + repete, jeton=demandeur)
+        show(f"C8 salarie, parametre repete ?suspicion_securite={repete} : ignore, reponse identique a sans parametre, sans 422",
              statut == 200 and avec == sans, (statut, avec if statut != 200 else ""))
     statut, _ = appel("POST", "/tickets/recherche", {"q": "", "suspicion_securite": "active"}, demandeur)
     show("C9 salarie : POST /tickets/recherche refuse (404), valeur valide", statut == 404, statut)
