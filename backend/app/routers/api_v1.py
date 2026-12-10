@@ -1984,6 +1984,7 @@ def put_ticket_v1(
                 "canal": ticket.canal, "demandeur_verifie": ticket.demandeur_verifie,
             }
         niveau_avant = ticket.niveau_securite
+        suspicion_avant = ticket.suspicion_securite
         hors_aff_upd = False
         if asset_changed and asset_upd is not None and ticket.user_id is not None:
             from ..detentions import detenteur_actuel_actif
@@ -2004,6 +2005,8 @@ def put_ticket_v1(
             session.commit()
             session.refresh(ticket)
             audit(auth.actor, "ticket_maj", target=ticket.reference, detail=f"id_externe={ext_id}")
+            if suspicion_avant != ticket.suspicion_securite:
+                tickets_svc.auditer_suspicion_effacee(auth.actor, ticket.reference, suspicion_avant, ticket.suspicion_securite)
             if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
                 tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, ticket.asset_id, ticket.user_id)
             if niveau_avant == "aucun" and ticket.niveau_securite == "signale":

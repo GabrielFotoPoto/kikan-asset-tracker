@@ -495,6 +495,7 @@ def modifier_ticket(
         raise HTTPException(404, "Ticket introuvable")
     if ticket.statut in STATUTS_FINAUX:
         raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
+    suspicion_remplacee: str | None = None
 
     if nature_code is not None:
         nature = session.exec(select(TicketNature).where(TicketNature.code == nature_code)).first()
@@ -503,6 +504,7 @@ def modifier_ticket(
         ticket.nature_code = nature.code
         if nature.signale_securite and ticket.niveau_securite == "aucun":
             ticket.niveau_securite = "signale"
+            suspicion_remplacee = _remplacer_suspicion(ticket)
             if not session.get(TicketSecurityDetail, ticket.id):
                 session.add(TicketSecurityDetail(
                     ticket_id=ticket.id, signale_le=utcnow(), signale_par="informatique",
@@ -552,6 +554,8 @@ def modifier_ticket(
         session.refresh(ticket)
         actor = _actor_label(actor_account, actor_name)
         audit(actor, "ticket_maj", target=ticket.reference)
+        if suspicion_remplacee:
+            auditer_suspicion_effacee(actor, ticket.reference, suspicion_remplacee, ticket.suspicion_securite)
         if hors_affectation_utilise and ticket.asset_id is not None and ticket.user_id is not None:
             auditer_materiel_hors_affectation(actor, ticket.reference, ticket.asset_id, ticket.user_id)
     else:
@@ -680,6 +684,18 @@ def ajouter_commentaire(
 
 # --- Dossier d'investigation securite (lot G2, IT uniquement) ---
 
+def _remplacer_suspicion(ticket: Ticket) -> str | None:
+    """Une decision humaine de securite (qualification, ou passage en « signale » par une modification) remplace la suspicion
+    automatique par « aucune ». Rend la suspicion remplacee, ou None s'il n'y en avait pas, pour que l'appelant la trace."""
+    ancienne = ticket.suspicion_securite
+    ticket.suspicion_securite = "aucune"
+    return ancienne if ancienne != "aucune" else None
+
+
+def auditer_suspicion_effacee(actor: str, reference: str, ancienne: str, nouvelle: str) -> None:
+    audit(actor, "ticket_suspicion_effacee", target=reference, detail=f"suspicion={ancienne}->{nouvelle}")
+
+
 def changer_niveau_securite(
     session: Session,
     actor_account: Account | None,
@@ -739,7 +755,7 @@ def changer_niveau_securite(
         sec.sous_categorie = sous_categorie
 
     ticket.niveau_securite = nouveau_niveau
-    ticket.suspicion_securite = "aucune"  # la qualification (meme sans suite) remplace la suspicion
+    _remplacer_suspicion(ticket)  # la qualification (meme sans suite) remplace la suspicion
     ticket.maj_le = now
     if ancien == "aucun":
         ticket.maj_publique_le = now
@@ -775,7 +791,7 @@ def effacer_suspicion_securite(
     session.commit()
     session.refresh(ticket)
     if ecrire_audit:
-        audit(_actor_label(actor_account, None), "ticket_suspicion_effacee", target=ticket.reference, detail=f"suspicion={ancienne}->{SUSPICION_ECARTEE}")
+        auditer_suspicion_effacee(_actor_label(actor_account, None), ticket.reference, ancienne, SUSPICION_ECARTEE)
     return ticket, ancienne
 
 

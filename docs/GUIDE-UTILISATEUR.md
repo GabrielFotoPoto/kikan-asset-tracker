@@ -524,7 +524,7 @@ L'écran **Paramétrage** range ses quinze sections en **quatre thèmes** (Réf�
 
   ![Fiche d'un ticket qui regroupe une campagne](captures/tickets-detail-campagne.png)
 
-- **Suspicion de sécurité (mail vers ticket)** : quand l'analyse du mail repère un hameçonnage ou un vol, le ticket est compté dans le chiffre **Sécurité à qualifier** de la page Tickets, **sans** niveau de sécurité : pas d'alerte e-mail, pas de masquage du texte. À vous de la vérifier : qualifiez le ticket (section Sécurité de la fiche) ou, si c'est une fausse alerte, écartez la suspicion : elle ne reviendra pas avec les mails suivants de la même campagne. Le salarié n'en voit rien.
+- **Suspicion de sécurité (mail vers ticket)** : quand l'analyse du mail repère un hameçonnage ou un vol, le ticket est compté dans le chiffre **Sécurité à qualifier** de la page Tickets, **sans** niveau de sécurité : pas d'alerte e-mail, pas de masquage du texte. À vous de la vérifier : qualifiez le ticket (section Sécurité de la fiche) ou, si c'est une fausse alerte, écartez la suspicion (passer le ticket en « Signalé », y compris en choisissant une nature de sécurité, efface aussi la suspicion : la décision est prise) : elle ne reviendra pas avec les mails suivants de la même campagne. Le salarié n'en voit rien.
   - **Dans la liste**, la colonne **Sécurité** porte un badge ambre à bordure en pointillé et à icône de bouclier, « Suspicion : Hameçonnage » ou « Suspicion : Vol ». Il se pose à côté de « Signalé » sans le remplacer, y compris sur le ticket parent d'une campagne.
 
     ![Liste des tickets avec les badges de suspicion](captures/suspicion-liste.png)
