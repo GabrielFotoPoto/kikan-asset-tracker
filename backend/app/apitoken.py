@@ -51,7 +51,7 @@ from .scope import GLOBAL, Scope, compute_scope, expand_scope
 PREFIX = "kik_"
 DROITS = (
     "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-    "tickets_lecture", "tickets_ecriture", "tickets_interne",
+    "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_interne",
     "referentiels_lecture", "postes_demande", "arrivees_ecriture", "users_correction",
     "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
     "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
@@ -102,6 +102,11 @@ class ApiAuth:
 
     def need(self, droit: str) -> None:
         if not self.has(droit):
+            raise HTTPException(403, "Droit insuffisant pour ce jeton")
+
+    def need_un(self, *droits: str) -> None:
+        """Comme need, mais satisfait des que l'un des droits donnes est present (route ouverte par l'un OU l'autre)."""
+        if not any(self.has(d) for d in droits):
             raise HTTPException(403, "Droit insuffisant pour ce jeton")
 
     @property

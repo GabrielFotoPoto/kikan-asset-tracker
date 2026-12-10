@@ -171,13 +171,19 @@ def verifier_document(doc, texte_commite, texte_exporte):
         if not {"401", "429"} <= set(op["responses"]):
             sans_erreurs.append(f"{methode} {chemin}")
         source = inspect.getsource(routes_v1[(methode, chemin)]) if (methode, chemin) in routes_v1 else ""
-        exige = re.search(r'auth\.need\("(\w+)"\)', source)
+        # Premiere garde de la route (la plus a gauche) : auth.need("x") ou auth.need_un("x", "y", ...) (l'un ou l'autre
+        # droit ouvre la route, issue #483) ; une garde plus loin dans le corps (ex. tickets_interne, modification d'un
+        # ticket existant) n'est pas le droit declare par la route.
+        exige = re.search(r'auth\.need(?:_un)?\(\s*((?:"\w+"\s*,?\s*)+)\)', source)
+        exige_set = set(re.findall(r'"(\w+)"', exige.group(1))) if exige else set()
         declare = op.get("x-kikan-droit")
-        if (exige.group(1) if exige else None) != declare or (declare is not None and declare not in DROITS):
-            droits_faux.append(f"{methode} {chemin} : declare {declare}, exige {exige.group(1) if exige else None}")
+        declare_set = set(declare) if isinstance(declare, list) else ({declare} if declare else set())
+        if exige_set != declare_set or not declare_set <= set(DROITS):
+            droits_faux.append(f"{methode} {chemin} : declare {declare}, exige {sorted(exige_set) or None}")
     show("chaque operation decrit sa reponse (modele de sortie)", not sans_sortie, sans_sortie)
     show("chaque operation documente 401 et 429", not sans_erreurs, sans_erreurs)
-    show("x-kikan-droit = droit exige par le code (auth.need), pour chaque operation", not droits_faux, droits_faux)
+    show("x-kikan-droit = droit(s) exige(s) par le code (auth.need ou auth.need_un), pour chaque operation",
+         not droits_faux, droits_faux)
     manquants = [f"{m} {c}" for m, c in ECRITURES_TICKET_REFUSEES_SI_SECURITE
                  if "securite" not in operations.get((m, c), {}).get("responses", {}).get("403", {}).get("description", "")]
     show("403 des ecritures sur un ticket de securite documente (statut, commentaires, pieces jointes)", not manquants, manquants)
@@ -208,8 +214,11 @@ def verifier_guide(doc, texte_contrat):
     manquantes = [r for r in REGLES_ATTENDUES if r not in guide]
     show("regles transverses presentes (jeton, perimetre 404, dry_run, id_externe, referentiels, confirmation, exclusions, debit)",
          not manquantes, manquantes)
+    def _droit_txt(d):
+        return "/".join(d) if isinstance(d, list) else d  # l'un OU l'autre droit (issue #483)
+
     droits = [f"{m} {c}" for (m, c), op in operations_de(doc).items()
-              if op.get("x-kikan-droit") and f"- {m.upper()} {c} | {op['x-kikan-droit']} |" not in guide]
+              if op.get("x-kikan-droit") and f"- {m.upper()} {c} | {_droit_txt(op['x-kikan-droit'])} |" not in guide]
     show("droit de chaque route repris dans le guide", not droits, droits)
     show("guide sans URL, adresse e-mail ou IP", not anomalies_de_contenu(guide), anomalies_de_contenu(guide)[:3])
     tokens_guide, tokens_contrat = len(guide) // 4, len(texte_contrat) // 4
