@@ -82,6 +82,18 @@ async function creerTicketsSuspects(page) {
 }
 export const ficheSuspecte = (prenom) => async (page) => `/tickets/${(await creerTicketsSuspects(page))[prenom].id}`;
 export const listeSuspecte = async (page) => { await creerTicketsSuspects(page); return "/tickets"; };
+// Filtre « Suspicion » de la liste : choisit la valeur (et un niveau de securite) puis attend la liste rechargee.
+export const filtrerSuspicion = (valeur, securite) => async (page) => {
+  const recharge = () => page.waitForResponse((r) => r.url().endsWith("/api/tickets/recherche") && r.request().method() === "POST");
+  if (securite) {
+    const reponse = recharge();
+    await page.getByRole("combobox", { name: "Sécurité", exact: true }).selectOption(securite);
+    await reponse;
+  }
+  const reponse = recharge();
+  await page.getByRole("combobox", { name: "Suspicion", exact: true }).selectOption(valeur);
+  await reponse;
+};
 export const ouvrirConfirmationSuspicion = async (page) => {
   await page.getByRole("button", { name: "Écarter la suspicion" }).click();
   await page.getByRole("dialog", { name: /Écarter la suspicion/ }).waitFor();
@@ -935,4 +947,7 @@ export const CAPTURES = [
     ];
   }),
   { nom: "suspicion-confirmation", chemin: ficheSuspecte("lucas"), hauteur: 1100, preparer: ouvrirConfirmationSuspicion },
+  // Filtre « Suspicion » : « Active » ne garde que le hameconnage et le vol ; avec un niveau qualifie, la liste est vide et le dit
+  { nom: "suspicion-filtre", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active") },
+  { nom: "suspicion-filtre-vide", chemin: listeSuspecte, hauteur: 1000, preparer: filtrerSuspicion("active", "incident") },
 ];

@@ -395,7 +395,12 @@ def _lister_tickets(f: RechercheTicketsIn, ctx, session: Session) -> dict:
         if f.niveau_securite:
             filtres.append(Ticket.niveau_securite == f.niveau_securite)
         if f.suspicion_securite:
-            filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
+            if f.suspicion_securite not in svc.FILTRES_SUSPICION:
+                raise HTTPException(422, "Suspicion de sécurité invalide")
+            if f.suspicion_securite == svc.SUSPICION_FILTRE_ACTIVE:
+                filtres.append(Ticket.suspicion_securite.in_(svc.SUSPICIONS_ACTIVES))
+            else:
+                filtres.append(Ticket.suspicion_securite == f.suspicion_securite)
         if f.user_id is not None:
             filtres.append(Ticket.user_id == f.user_id)
         if f.asset_id is not None:

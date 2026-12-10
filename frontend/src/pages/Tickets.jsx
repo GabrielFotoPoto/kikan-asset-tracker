@@ -31,13 +31,15 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { useCompteurs } from "../compteurs.jsx";
 import { CRITICITE_TICKET_LABELS, STATUT_TICKET_LABELS, compter, libelleCanalTicket } from "../format.js";
-import { corpsRechercheTickets, estCampagne, etatSuspicion, identifiantMateriel, libelleMails, nomMateriel, texteCampagnesSecurite } from "../support.js";
+import { SUSPICIONS_FILTRE, corpsRechercheTickets, estCampagne, etatSuspicion, filtresSansResultatPossible, identifiantMateriel, libelleMails, nomMateriel, texteCampagnesSecurite } from "../support.js";
 import { conserverAssetPourSalarie, listeMaterielProposee, grouperParType } from "../ticketsMateriel.js";
 
 const FORMULAIRE_VIDE = {
   nature_code: "", criticite: "moyenne", user_id: "", asset_id: "", materiel_hors_affectation: false,
   titre: "", description: "", signaler_securite: false,
 };
+
+const EXPLICATION_SUSPICION_QUALIFIEE = "Un ticket qualifié (signalé, incident ou sans suite) n'a plus de suspicion : ce filtre ne se combine pas avec un niveau de sécurité.";
 
 const SECURITE = [["signale", "À qualifier (signalé)"], ["incident", "Incident"], ["sans_suite", "Sans suite"], ["aucun", "Ordinaires"]];
 
@@ -56,7 +58,7 @@ export default function Tickets() {
   const [assets, setAssets] = useState([]);
   const [assetsSalarie, setAssetsSalarie] = useState([]);
   const [err, setErr] = useState(null);
-  const [filtres, setFiltres] = useState({ statut: "", nature: "", criticite: "", securite: "", q: "" });
+  const [filtres, setFiltres] = useState({ statut: "", nature: "", criticite: "", securite: "", suspicion: "", q: "" });
   const [feuilleOuverte, setFeuilleOuverte] = useState(() => searchParams.get("nouveau") === "1");
   const [form, setForm] = useState(FORMULAIRE_VIDE);
   const [errFeuille, setErrFeuille] = useState(null);
@@ -256,6 +258,10 @@ export default function Tickets() {
             <option value="">Tous</option>
             {SECURITE.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Champ>
+          <Champ libelle="Suspicion" element="select" value={filtres.suspicion} onChange={filtrer("suspicion")}>
+            <option value="">Toutes</option>
+            {SUSPICIONS_FILTRE.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </Champ>
         </div>
       </section>
 
@@ -267,7 +273,7 @@ export default function Tickets() {
         {items === null ? <Loading label="Chargement des tickets" />
           : items.length === 0 ? (
             <Empty title={filtresActifs ? "Aucun ticket ne correspond" : "Aucun ticket"}
-                   hint={filtresActifs ? "Retirez un filtre ou modifiez la recherche." : "Les tickets créés ici ou depuis le portail salarié apparaîtront ici."} />
+                   hint={filtresActifs ? [filtresSansResultatPossible(filtres) && EXPLICATION_SUSPICION_QUALIFIEE, "Retirez un filtre ou modifiez la recherche."].filter(Boolean).join(" ") : "Les tickets créés ici ou depuis le portail salarié apparaîtront ici."} />
           ) : (
             <>
               <p className="muted">Entrée ou un clic ouvre la fiche d'un ticket.</p>

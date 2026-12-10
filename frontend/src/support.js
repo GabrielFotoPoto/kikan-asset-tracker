@@ -156,15 +156,26 @@ export const mentionMessage = (c) => (c.interne
 
 // Filtres de la liste des tickets vers le corps de POST /tickets/recherche (seuls les filtres remplis partent). Le terme,
 // souvent un nom de salarie, reste dans le corps : jamais dans l'adresse, les journaux d'acces ni l'historique du navigateur.
-export function corpsRechercheTickets({ statut, nature, criticite, securite, q } = {}) {
+export function corpsRechercheTickets({ statut, nature, criticite, securite, suspicion, q } = {}) {
   const corps = {};
   if (statut) corps.statut = statut;
   if (nature) corps.nature = nature;
   if (criticite) corps.criticite = criticite;
   if (securite) corps.niveau_securite = securite;
+  if (suspicion) corps.suspicion_securite = suspicion;
   if (q && q.trim()) corps.q = q.trim();
   return corps;
 }
+
+// Filtre « Suspicion » de la liste (informatique) : « active » (hameconnage ou vol) est une valeur du serveur, jamais stockee ; les autres
+// sont les etats stockes. Libelles courts : « Active » tient dans un champ de 180 px.
+export const SUSPICIONS_FILTRE = [["active", "Active"], ["phishing", "Hameçonnage"], ["vol", "Vol"], ["ecartee", "Écartée"]];
+const NIVEAUX_SECURITE_QUALIFIES = ["signale", "incident", "sans_suite"];
+
+// « Active » avec un niveau de securite qualifie : qualifier un ticket remplace sa suspicion (le serveur ne la garde pas), la liste
+// est vide. Sert a le dire sous l'etat vide, sans bloquer la combinaison.
+export const filtresSansResultatPossible = ({ suspicion, securite } = {}) =>
+  suspicion === "active" && NIVEAUX_SECURITE_QUALIFIES.includes(securite);
 
 // Materiel a preselectionner depuis le lien « Signaler un problème » de Mon materiel (?asset=) : un identifiant entier,
 // parmi le materiel affecte au salarie (GET /mon-espace/materiel). Sinon "" : le parametre est ignore sans message.

@@ -55,6 +55,10 @@ SUSPICIONS_SECURITE = ("aucune", "phishing", "vol")
 # Etat pose par la seule informatique, en effacant une suspicion : elle a verifie et ecarte. Hors de SUSPICIONS_SECURITE (l'entree des
 # jetons outil) : un mail ne la pose ni ne la leve, et le regroupement de campagne ne la remplace jamais. Ne compte pas.
 SUSPICION_ECARTEE = "ecartee"
+# Valeurs du filtre « Suspicion » de la liste (informatique) : « active » regroupe les deux suspicions posees et n'est jamais stockee.
+SUSPICION_FILTRE_ACTIVE = "active"
+SUSPICIONS_ACTIVES = ("phishing", "vol")
+FILTRES_SUSPICION = (SUSPICION_FILTRE_ACTIVE, *SUSPICIONS_ACTIVES, SUSPICION_ECARTEE)
 SOUS_CATEGORIES_SECURITE = ("phishing", "perte_vol_materiel", "malware", "acces_non_autorise", "fuite_donnees", "autre")
 CNIL_STATUTS = ("a_evaluer", "oui", "non")
 
