@@ -34,6 +34,7 @@ import Feuille from "../components/charte/Feuille.jsx";
 import PanneauDetail from "../components/charte/PanneauDetail.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { compter, formaterDate, pluriel } from "../format.js";
+import { localeActive } from "../i18n.js";
 import { messageMateriel } from "../materiel.js";
 import { choixStatutMateriel, identifiantMateriel, mentionRetour, nomMateriel, statutFige } from "../parc.js";
 import { codesStatut, statut } from "../statuts.js";
@@ -223,7 +224,7 @@ export default function Assets() {
     .catch(() => notify.err("Copie impossible : copiez l'adresse dans la barre du navigateur."));
 
   const typesDispos = useMemo(
-    () => [...new Set((items || []).map((a) => a.type).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")),
+    () => [...new Set((items || []).map((a) => a.type).filter(Boolean))].sort((a, b) => a.localeCompare(b, localeActive())),
     [items]);
   const visibles = useMemo(() => {
     const termes = fold(saisie).split(/\s+/).filter(Boolean);

@@ -20,6 +20,8 @@
 // Logique pure de l'avertissement de fin de session (lot P5-e) : le temps restant vient du serveur (GET /auth/session), jamais
 // de l'horloge du navigateur ni du cookie HttpOnly. Aucune prolongation ici : elle ne part que d'un clic (AvertissementSession.jsx).
 
+import { localeActive } from "./i18n.js";
+
 export const CLE_SESSION_EXPIREE = "kikan_session_expiree";
 const LECTURE_MAX_MS = 5 * 60 * 1000;
 
@@ -49,7 +51,7 @@ export function decompte(secondes) {
 }
 
 export function heureFin(maintenant, restantS) {
-  return new Date(maintenant.getTime() + restantS * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return new Date(maintenant.getTime() + restantS * 1000).toLocaleTimeString(localeActive(), { hour: "2-digit", minute: "2-digit" });
 }
 
 // Message « Session expiree » sur l'ecran de connexion : indicateur propre a l'onglet, lu une seule fois, sans donnee personnelle.

@@ -26,11 +26,10 @@ import Bouton from "../components/charte/Bouton.jsx";
 import CarteChiffre from "../components/charte/CarteChiffre.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter, formaterDate, pluriel } from "../format.js";
+import { compter, formaterDate, formaterMontant, pluriel } from "../format.js";
 import { largeurBarre } from "../parc.js";
 
-const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
-const montant = (v) => <span className="chiffres">{eur.format(v)}</span>;
+const montant = (v) => <span className="chiffres">{formaterMontant(v)}</span>;
 
 function Repartition({ id, titre, items, cle, label }) {
   const colonnes = [
@@ -143,10 +142,10 @@ export default function Previsions() {
       <Feedback err={err} />
       {filtres}
       <ul className="k-chiffres k-chiffres-montants" aria-label="Chiffres clés">
-        <CarteChiffre valeur={eur.format(t.montant)} libelle="Budget estimé" aide={`Du ${formaterDate(p.periode.du)} au ${formaterDate(p.periode.au)}`} />
+        <CarteChiffre valeur={formaterMontant(t.montant)} libelle="Budget estimé" aide={`Du ${formaterDate(p.periode.du)} au ${formaterDate(p.periode.au)}`} />
         <CarteChiffre valeur={t.nombre} libelle="Matériels à renouveler" />
         <CarteChiffre valeur={t.sans_estimation} libelle="Sans estimation de coût" />
-        <CarteChiffre valeur={p.en_retard.nombre} libelle="Échéances dépassées avant la période" aide={eur.format(p.en_retard.montant)} />
+        <CarteChiffre valeur={p.en_retard.nombre} libelle="Échéances dépassées avant la période" aide={formaterMontant(p.en_retard.montant)} />
       </ul>
       {(t.sans_estimation > 0 || p.couts_renseignes === 0) && (
         <div className="card" role="status">

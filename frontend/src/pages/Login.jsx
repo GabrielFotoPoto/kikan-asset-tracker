@@ -19,6 +19,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, errorText, setSession } from "../api.js";
+import { t } from "../i18n.js";
 import { messageConnexion } from "../connexion.js";
 import { consommerSessionExpiree } from "../sessionChrono.js";
 import { MessageErreur } from "../components/State.jsx";
@@ -121,7 +122,7 @@ export default function Login({ onLogin, icone }) {
               <input ref={champMotDePasse} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </label>
             <button type="submit" disabled={busy} className={sso.actif ? "ghost login-envoi" : "login-envoi"}>
-              {busy ? "Connexion..." : "Se connecter"}
+              {busy ? t("connexion.en_cours") : t("connexion.se_connecter")}
             </button>
             {resetDispo && (
               <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>Mot de passe oublié ?</button>
@@ -129,7 +130,7 @@ export default function Login({ onLogin, icone }) {
           </form>
         ) : (
           <p className="muted login-secours">
-            <button type="button" className="lien" onClick={() => setShowLocal(true)}>Connexion de secours (mot de passe)</button>
+            <button type="button" className="lien" onClick={() => setShowLocal(true)}>{t("connexion.secours")}</button>
           </p>
         )}
       </div>

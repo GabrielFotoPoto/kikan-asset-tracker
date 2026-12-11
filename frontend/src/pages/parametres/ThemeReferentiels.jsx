@@ -28,7 +28,7 @@ import Champ from "../../components/charte/Champ.jsx";
 import Feuille from "../../components/charte/Feuille.jsx";
 import Segmente from "../../components/charte/Segmente.jsx";
 import Tableau from "../../components/charte/Tableau.jsx";
-import { compter, pluriel } from "../../format.js";
+import { compter, formaterMontant, pluriel } from "../../format.js";
 import ParametresPostes from "../ParametresPostes.jsx";
 
 // Theme « Referentiels metier » : les listes que Kikan propose partout (types, categories de besoin et leurs gammes,
@@ -189,7 +189,6 @@ function Couts({ setErr, setMsg }) {
   const [couts, setCouts] = useState([]);
   const [types, setTypes] = useState([]);
   const [f, setF] = useState(vide);
-  const eur = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 
   const load = () => {
     api.get("/parametres/couts").then(setCouts).catch((e) => setErr(errorText(e)));
@@ -210,7 +209,7 @@ function Couts({ setErr, setMsg }) {
   const libelleCout = (c) => (c.modele ? `${c.type} : ${c.marque} ${c.modele}` : c.type);
   const remove = async (c) => {
     setErr(null); setMsg(null);
-    if (!(await demanderSuppression({ quoi: "ce coût", elements: [{ cle: c.id, libelle: libelleCout(c), detail: eur.format(c.montant) }] }))) return;
+    if (!(await demanderSuppression({ quoi: "ce coût", elements: [{ cle: c.id, libelle: libelleCout(c), detail: formaterMontant(c.montant) }] }))) return;
     try { await api.del(`/parametres/couts/${c.id}`); setMsg("Coût supprimé."); load(); } catch (ex) { setErr(errorText(ex)); }
   };
   const sansCout = types.filter((t) => t.utilise > 0 && !couts.some((c) => !c.modele && c.type.toLowerCase() === t.nom.toLowerCase()));
@@ -218,7 +217,7 @@ function Couts({ setErr, setMsg }) {
   const colonnes = [
     { cle: "type", titre: "Type" },
     { cle: "exception", titre: "Exception (marque / modèle)", rendu: (c) => (c.modele ? `${c.marque} ${c.modele}` : <span className="muted">tout le type</span>) },
-    { cle: "montant", titre: "Montant", classe: "k-nombre", rendu: (c) => eur.format(c.montant) },
+    { cle: "montant", titre: "Montant", classe: "k-nombre", rendu: (c) => formaterMontant(c.montant) },
     { cle: "utilise", titre: "Matériels concernés", classe: "k-nombre" },
     { cle: "actions", titre: "Action", classe: "k-actions", rendu: (c) => (
       <Bouton petit variante="danger-discret" aria-label={`Supprimer le coût ${libelleCout(c)}`} onClick={() => remove(c)}>Supprimer…</Bouton>
