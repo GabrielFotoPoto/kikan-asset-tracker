@@ -25,18 +25,18 @@ import { consommerSessionExpiree } from "../sessionChrono.js";
 import { MessageErreur } from "../components/State.jsx";
 
 // Motifs de refus renvoyes par la connexion Microsoft 365 (?sso_erreur=...).
-const SSO_ERRORS = {
-  role: "Votre compte Microsoft 365 n'a pas de rôle Kikan (Kikan.IT, Kikan.RH ou Kikan.Demandeur) : contactez l'administrateur.",
-  mfa: "L'authentification multifacteur Microsoft est requise pour accéder à Kikan.",
-  compte: "Accès non provisionné dans Kikan : contactez l'administrateur.",
-  jeton: "La réponse de Microsoft n'a pas pu être vérifiée. Réessayez ; si le problème persiste, contactez l'administrateur.",
-  session: "La connexion a expiré ou a été interrompue. Réessayez.",
-  idp: "Microsoft a refusé ou annulé la connexion.",
-  echange: "L'échange avec Microsoft a échoué. Réessayez ou contactez l'administrateur.",
-  reseau: "Microsoft est injoignable depuis le serveur Kikan. Contactez l'administrateur.",
-  config: "La connexion Microsoft 365 n'est pas correctement configurée. Contactez l'administrateur.",
-  desactive: "La connexion Microsoft 365 est désactivée. Utilisez votre identifiant et mot de passe ou contactez l'administrateur.",
-  trop_de_tentatives: "Trop de tentatives, réessayez dans quelques minutes.",
+const SSO_ERROR_KEYS = {
+  role: "cadre.connexion.sso_erreur.role",
+  mfa: "cadre.connexion.sso_erreur.mfa",
+  compte: "cadre.connexion.sso_erreur.compte",
+  jeton: "cadre.connexion.sso_erreur.jeton",
+  session: "cadre.connexion.sso_erreur.session",
+  idp: "cadre.connexion.sso_erreur.idp",
+  echange: "cadre.connexion.sso_erreur.echange",
+  reseau: "cadre.connexion.sso_erreur.reseau",
+  config: "cadre.connexion.sso_erreur.config",
+  desactive: "cadre.connexion.sso_erreur.desactive",
+  trop_de_tentatives: "cadre.connexion.sso_erreur.trop_de_tentatives",
 };
 
 export default function Login({ onLogin, icone }) {
@@ -54,8 +54,8 @@ export default function Login({ onLogin, icone }) {
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("sso_erreur");
-    if (code) setErr(SSO_ERRORS[code] || "La connexion Microsoft 365 a échoué.");
-    else if (consommerSessionExpiree()) setErr("Session expirée, reconnectez-vous.");
+    if (code) setErr(SSO_ERROR_KEYS[code] ? t(SSO_ERROR_KEYS[code]) : t("cadre.connexion.sso_echec"));
+    else if (consommerSessionExpiree()) setErr(t("cadre.connexion.session_expiree"));
     api.get("/auth/reset/config").then((c) => setResetDispo(!!c.disponible)).catch(() => {});
     api.get("/auth/sso/config")
       .then((c) => { setSso(c); setShowLocal(!c.actif || c.mode_local === "autorise"); })
@@ -93,39 +93,39 @@ export default function Login({ onLogin, icone }) {
       <div className="card login">
         <img className="login-icone" src={icone} alt="" />
         <h1 className="login-titre">Kikan</h1>
-        <p className="muted sans-marge-haut">Suivi des actifs - connexion</p>
+        <p className="muted sans-marge-haut">{t("cadre.connexion.sous_titre")}</p>
         <MessageErreur>{err}</MessageErreur>
 
         {sso.actif && (
           <button type="button" className="login-sso" onClick={() => { window.location.href = "/api/auth/sso/login"; }}>
-            Se connecter avec Microsoft 365
+            {t("cadre.connexion.sso")}
           </button>
         )}
 
         {oubli ? (
           <form className="login-form" onSubmit={demander}>
-            <p className="muted login-note">Saisissez votre identifiant ou votre adresse e-mail : un lien de réinitialisation vous sera envoyé.</p>
+            <p className="muted login-note">{t("cadre.connexion.oubli_note")}</p>
             {info && <p className="ok-msg" role="status">{info}</p>}
-            <label>Identifiant ou e-mail
+            <label>{t("cadre.connexion.identifiant_ou_email")}
               <input value={ident} autoComplete="username" onChange={(e) => setIdent(e.target.value)} autoFocus required />
             </label>
-            <button type="submit" disabled={busy || !!info}>{busy ? "Envoi..." : "Envoyer le lien"}</button>
-            <button type="button" className="lien" onClick={() => { setOubli(false); setErr(null); setInfo(null); }}>Retour à la connexion</button>
+            <button type="submit" disabled={busy || !!info}>{busy ? t("cadre.connexion.envoi_en_cours") : t("cadre.connexion.envoyer_lien")}</button>
+            <button type="button" className="lien" onClick={() => { setOubli(false); setErr(null); setInfo(null); }}>{t("cadre.connexion.retour")}</button>
           </form>
         ) : showLocal ? (
           <form className="login-form" onSubmit={submit}>
-            {sso.actif && <p className="muted login-note">Compte de secours (mot de passe)</p>}
-            <label>Identifiant
+            {sso.actif && <p className="muted login-note">{t("cadre.connexion.compte_secours")}</p>}
+            <label>{t("cadre.connexion.identifiant")}
               <input value={username} autoComplete="username" onChange={(e) => setUsername(e.target.value)} autoFocus={!sso.actif} required />
             </label>
-            <label>Mot de passe
+            <label>{t("cadre.connexion.mot_de_passe")}
               <input ref={champMotDePasse} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </label>
             <button type="submit" disabled={busy} className={sso.actif ? "ghost login-envoi" : "login-envoi"}>
               {busy ? t("cadre.connexion.en_cours") : t("cadre.connexion.se_connecter")}
             </button>
             {resetDispo && (
-              <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>Mot de passe oublié ?</button>
+              <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>{t("cadre.connexion.mot_de_passe_oublie")}</button>
             )}
           </form>
         ) : (
