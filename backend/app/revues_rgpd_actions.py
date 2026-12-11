@@ -39,7 +39,7 @@ from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
 from .docname import jour_local
-from .models import Account, Application, Entite, Setting
+from .models import Account, Application, Entite, Setting, UserApplication
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -112,6 +112,41 @@ def _executer_revue(session, contenu, account, acteur, etat_attendu) -> dict:
     _tracer(session, acteur, "revue_lancee", target=f"revue/{revue.id}", detail=f"{contenu['acces']} acces a revoir",
             confirme_par=account.username)
     return {"resultat": CREE, "id": revue.id, "etat": etat}
+
+
+# --- Retrait direct depuis Anomalies ---
+
+def _situation_retrait(session: Session, item: dict) -> tuple[dict, dict]:
+    """Rejoue la verification de revue_acces._retirer_dans_session sans ecrire : identifiant inconnu = 404 (tout le lot) ;
+    acces deja retire = refuse (raison), sans bloquer le reste. Situation comparable (ids a retirer, ids refuses)."""
+    ids = list(dict.fromkeys(item.get("acces_ids") or []))
+    if not ids:
+        raise arrivees.Refus(422, "Aucun accès à retirer")
+    if len(ids) > regles.MAX_LOT_RETRAIT:
+        raise arrivees.Refus(422, f"Au plus {regles.MAX_LOT_RETRAIT} accès par lot")
+    rows = session.exec(select(UserApplication).where(UserApplication.id.in_(ids))).all()
+    if len(rows) != len(ids):
+        raise arrivees.Refus(404, "Accès introuvable")
+    a_retirer = sorted(ua.id for ua in rows if ua.acces)
+    refuses = sorted(ua.id for ua in rows if not ua.acces)
+    situation = {"a_retirer": a_retirer, "refuses": refuses}
+    contenu = {"acces_ids": ids, "nb_retires": len(a_retirer), "nb_refuses": len(refuses)}
+    return situation, contenu
+
+
+def _executer_retrait(session, contenu, account, acteur, etat_attendu) -> dict:
+    situation, _ = _situation_retrait(session, contenu)
+    if empreinte_etat(situation) != etat_attendu:
+        raise arrivees.Refus(409, "situation modifiee")
+    try:
+        rapport = revue_acces.retirer_anomalies(session, account, contenu["acces_ids"], commit=False)
+    except HTTPException as exc:
+        raise _refus(exc) from exc
+    if rapport["retires"]:
+        _tracer(session, acteur, "revue_retrait_anomalie", target="revues/anomalies",
+               detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)",
+               confirme_par=account.username)
+    return {"resultat": MODIFIE if rapport["retires"] else INCHANGE, "id": 0, "etat": etat_attendu}
 
 
 # --- Periode de la revue ---
@@ -195,6 +230,10 @@ def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) ->
     if genre == regles.REVUE_CREATION:
         situation, contenu = _situation_revue(session, item)
         etat, resultat = empreinte_etat(situation), CREE
+    elif genre == regles.RETRAIT_ANOMALIES:
+        situation, contenu = _situation_retrait(session, item)
+        etat = empreinte_etat(situation)
+        resultat = MODIFIE if situation["a_retirer"] else INCHANGE
     elif genre == regles.RGPD_CONSERVATION:
         actuelles, nouvelles, champs = _situation_conservation(session, item)
         if champs:
@@ -205,7 +244,7 @@ def preparer(session: Session, genre: str, item: dict, scope, *, profil: str) ->
         contenu = _situation_periode(session, genre, item)
         etat = empreinte_etat(contenu)
         resultat = MODIFIE if contenu["periode_mois"] != contenu["periode_actuelle"] else INCHANGE
-    apercu = {c: v for c, v in contenu.items() if c not in ("entite_ids", "application_ids")}
+    apercu = {c: v for c, v in contenu.items() if c not in ("entite_ids", "application_ids", "acces_ids")}
     return {"resultat": resultat, "id": None if resultat == CREE else 0, "etat": etat, "apercu": apercu,
             "contenu": contenu}
 
@@ -227,6 +266,8 @@ def executer(session: Session, genre: str, contenu: dict, scope, *, profil: str,
     _verrouiller(session, genre)
     if genre == regles.REVUE_CREATION:
         return _executer_revue(session, contenu, account, acteur, etat_attendu)
+    if genre == regles.RETRAIT_ANOMALIES:
+        return _executer_retrait(session, contenu, account, acteur, etat_attendu)
     if genre == regles.RGPD_CONSERVATION:
         return _executer_conservation(session, contenu, account, acteur, etat_attendu)
     return _executer_periode(session, genre, contenu, account, acteur, etat_attendu)

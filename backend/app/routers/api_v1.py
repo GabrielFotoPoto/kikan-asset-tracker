@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.41.0"
+API_V1_VERSION = "1.42.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4758,6 +4758,12 @@ class RevueCreationIn(BaseModel):
     application_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(default_factory=list, max_length=200)
 
 
+class RetraitAnomaliesLotIn(BaseModel):
+    """Identifiants des acces (UserApplication) a retirer, un ou plusieurs (GET /v1/revues/anomalies)."""
+    model_config = ConfigDict(extra="forbid")
+    acces_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(min_length=1, max_length=500)
+
+
 class PeriodeRevueIn(BaseModel):
     """Periode de la revue en mois. Pas de reference SMSI par l'API (texte libre) : a saisir a l'ecran si besoin."""
     model_config = ConfigDict(extra="forbid")
@@ -4823,6 +4829,20 @@ def lancer_revue_v1(request: Request, data: RevueCreationIn, dry_run: bool = Fal
                     session: Session = Depends(get_session)):
     auth.need("revues_action")
     return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.REVUE_CREATION, data.model_dump(mode="json"),
+                                dry_run)
+
+
+@router.post("/revues/anomalies/retirer", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
+             summary="Retirer un ou plusieurs acces en anomalie, apres validation",
+             description=("Jeton assistant, ?dry_run=true puis validation humaine. Reserve au role informatique (comme a "
+                          "l'ecran) : rh et lecture sont refuses. Si un seul identifiant est inexistant, tout le lot est "
+                          "refuse avec 404 ; un acces deja retire est liste dans la carte sans bloquer le reste du lot."),
+             responses=_erreurs({403: ECRITURE_REVUES_RGPD, 404: "Accès introuvable", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("revues_action"))
+def retirer_anomalies_v1(request: Request, data: RetraitAnomaliesLotIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                         session: Session = Depends(get_session)):
+    auth.need("revues_action")
+    return _preparer_revue_rgpd(request, session, auth, revues_rgpd_regles.RETRAIT_ANOMALIES, data.model_dump(mode="json"),
                                 dry_run)
 
 

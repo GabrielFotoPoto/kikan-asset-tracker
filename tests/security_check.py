@@ -160,6 +160,7 @@ for name, tok in (("lecture", lect), ("rh", rh)):
         ("POST", "/import/lots/1/annuler", {}),
         ("POST", "/revues", {"titre": "x"}),
         ("POST", "/revues/1/cloturer", {}),
+        ("POST", "/revues/anomalies/retirer", {"ids": [1]}),
         ("GET", "/revues/retraits", None),
         ("POST", "/revues/retraits/confirmer", {"ids": [1]}),
         ("GET", "/revues/1/rapport", None),

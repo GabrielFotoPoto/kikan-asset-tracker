@@ -265,6 +265,16 @@ show("supprimer l'acces d'un salarie hors portee -> 404", s == 404)
 s, r = j("DELETE", "/user-applications/%d" % ua, token=RA)
 show("supprimer un acces dans la portee", s == 204)
 
+print("== Retrait direct depuis Anomalies (#558) : informatique seul, sans restriction de portee ==")
+s, r = j("POST", "/users/%d/applications" % users["B"]["id"], {"application_id": apps["B"]["id"], "acces": True})
+ua_b = r["id"]
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b]}, token=RA)
+show("retrait depuis Anomalies refuse a rh, meme dans sa propre portee", s == 403, s)
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b]})
+show("informatique retire un acces d'une filiale hors de toute portee (toujours global)", s == 200 and r["retires"] == [ua_b], r)
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua]})
+show("identifiant deja supprime -> lot refuse en 404", s == 404, r)
+
 print("== Entites et chartes ==")
 s, rows = j("GET", "/entites", token=RA)
 show("liste des entites RH A : A et son site", ids_of(rows) == {EA, EA1}, sorted(ids_of(rows)))

@@ -121,6 +121,64 @@ def anomalies(session: Session, scope: Scope, today: date | None = None) -> list
     return out
 
 
+def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int]) -> dict:
+    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses")."""
+    wanted = list(dict.fromkeys(acces_ids))
+    stmt = (select(UserApplication, User, Application)
+            .join(User, User.id == UserApplication.user_id)
+            .join(Application, Application.id == UserApplication.application_id)
+            .where(UserApplication.id.in_(wanted)))
+    rows = session.exec(stmt).all()
+    if len(rows) != len(wanted):
+        raise HTTPException(404, "Accès introuvable")
+    today = jour_local()
+    now = datetime.utcnow()
+    retires: list[int] = []
+    refuses: list[dict] = []
+    a_retirer = []
+    for ua, u, a in rows:
+        if not ua.acces:
+            refuses.append({"acces_id": ua.id, "raison": "accès déjà retiré"})
+            continue
+        a_retirer.append((ua, u, a))
+    if a_retirer:
+        revue = RevueAcces(titre=f"Retrait direct depuis Anomalies du {today:%d/%m/%Y}", statut="cloturee",
+                           cree_par=account.username, cloture_par=account.username, cloture_le=now,
+                           perimetre={"entites": sorted({u.entite_id for _, u, _ in a_retirer if u.entite_id is not None}),
+                                      "applications": sorted({a.id for _, _, a in a_retirer})})
+        session.add(revue)
+        session.flush()
+        for ua, u, a in a_retirer:
+            ua.acces = False
+            ua.date_maj = now
+            session.add(ua)
+            session.add(RevueLigne(revue_id=revue.id, user_id=u.id, user_application_id=ua.id, entite_id=u.entite_id,
+                                   matricule=u.matricule, application=a.nom, anomalie=_anomalie(u, a, today),
+                                   decision="a_retirer", decide_par=account.username, decide_le=now, retrait="a_faire"))
+            retires.append(ua.id)
+        session.flush()
+    return {"retires": retires, "refuses": refuses}
+
+
+def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], *, commit: bool = True) -> dict:
+    """Retire directement un ou plusieurs acces en anomalie (onglet Anomalies). Un identifiant inconnu refuse tout le lot
+    (404, comme suppression-lot). Un acces deja retire entre temps est liste dans "refuses" avec sa raison, sans bloquer le
+    reste du lot (rapport par ligne). Reutilise le mecanisme de retrait existant (RevueLigne.retrait = "a_faire", lu par
+    GET /revues/retraits) via une revue "support" cloturee sans rapport PDF (ce n'est pas une campagne) : GET/POST
+    /revues/retraits* et la purge RGPD s'appliquent sans modification.
+
+    commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici ; revues_rgpd_actions trace dans le meme
+    point de sauvegarde que l'ecran, apres avoir elle-meme compare la situation attendue."""
+    if not commit:
+        return _retirer_dans_session(session, account, acces_ids)
+    rapport = _retirer_dans_session(session, account, acces_ids)
+    session.commit()
+    if rapport["retires"]:
+        audit(account.username, "revue_retrait_anomalie", target="revues/anomalies",
+             detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)")
+    return rapport
+
+
 def _filtrer_acces(stmt, scope: Scope, entite_id: int | None = None, application_id: int | None = None):
     stmt = (stmt.join(User, User.id == UserApplication.user_id)
             .join(Application, Application.id == UserApplication.application_id))

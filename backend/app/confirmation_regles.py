@@ -141,6 +141,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/sso/tester-config"): connecteurs.SSO_TEST,
                 ("POST", "/v1/webhooks/test"): connecteurs.WEBHOOKS_TEST,
                 ("POST", "/v1/revues"): revues_rgpd.REVUE_CREATION,
+                ("POST", "/v1/revues/anomalies/retirer"): revues_rgpd.RETRAIT_ANOMALIES,
                 ("PUT", "/v1/parametres/revue-acces"): revues_rgpd.REVUE_PERIODE,
                 ("PUT", "/v1/parametres/revue-acces/applications/{application_id}"): revues_rgpd.REVUE_PERIODE_APPLICATION,
                 ("PUT", "/v1/rgpd/retention"): revues_rgpd.RGPD_CONSERVATION,
@@ -636,6 +637,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite"
     if genre == revues_rgpd.REVUE_PERIODE_APPLICATION:
         return f"revues/periode/applications/{contenu['application_id']}"
+    if genre == revues_rgpd.RETRAIT_ANOMALIES:
+        return f"revues/anomalies/retirer/{suppressions.empreinte_ids(contenu.get('acces_ids') or [])}"
     if genre in revues_rgpd.GENRES:
         return f"revues_rgpd/{genre}"
     if genre in comptes_entites.GENRES:
