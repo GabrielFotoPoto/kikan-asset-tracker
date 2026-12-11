@@ -17,16 +17,18 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from "./i18n.js";
+
 // Structure de navigation unique : la barre laterale et le fil d'Ariane s'y appuient. La palette Ctrl K recoit ses pages et
 // actions du serveur (backend/app/palette_registre.py), aligne sur SECTIONS par un test de contrat (pytest).
 // roles : seuls ces roles voient l'entree ; sauf : ces roles ne la voient pas ; badge : cle d'un compteur (NavPrincipale).
 const IT = ["informatique"];
 
-export const ACCUEIL = { to: "/", label: "Aujourd'hui" };
+export const ACCUEIL = { to: "/", get label() { return t("cadre.nav.accueil"); } };
 
 // Confirmations proposees par un assistant (lot 0c-2) : entree en tete, seulement si le compte a une demande en attente ou
 // une delegation active (voir aValiderVisible dans confirmations.js).
-export const A_VALIDER = { to: "/a-valider", label: "À valider" };
+export const A_VALIDER = { to: "/a-valider", get label() { return t("cadre.nav.a_valider"); } };
 
 // 5 espaces (refonte Nuit, lot B1) : Aujourd'hui (ACCUEIL) + Parc, Personnes, Support (direct), Administration.
 // Aucune page supprimee ni URL perdue : les pages jumelles fusionnent en vues d'une meme destination (lots B2 a B5 ;
@@ -104,48 +106,71 @@ export function routeVisible(path, role) {
   return !entree || visible(entree.item, role);
 }
 
+const CLES_ENTREES = {
+  "/materiel": "cadre.nav.item.materiel",
+  "/besoins": "cadre.nav.item.besoins",
+  "/remises": "cadre.nav.item.remises",
+  "/statistiques": "cadre.nav.item.statistiques",
+  "/utilisateurs": "cadre.nav.item.utilisateurs",
+  "/entites": "cadre.nav.item.entites",
+  "/acces": "cadre.nav.item.acces",
+  "/sorties": "cadre.nav.item.sorties",
+  "/chartes": "cadre.nav.item.chartes",
+  "/tickets": "cadre.nav.item.tickets",
+  "/parametres": "cadre.nav.item.parametres",
+  "/comptes": "cadre.nav.item.comptes",
+  "/rgpd": "cadre.nav.item.rgpd",
+  "/import": "cadre.nav.item.import",
+  "/journal": "cadre.nav.item.journal",
+  "/stockage": "cadre.nav.item.stockage",
+};
+
+export const libelleSection = (s) => t(`cadre.nav.section.${s.id}`);
+export const libelleEntree = (item) => (CLES_ENTREES[item.to] ? t(CLES_ENTREES[item.to]) : item.label);
+
 // Pages hors menu : chemin, puis fil d'Ariane (to absent = page courante ou section sans page).
 const AUTRES = [
-  ["/signer", [{ label: "Parc" }, { label: "Remises", to: "/remises" }, { label: "Signature" }]],
-  ["/renouveler", [{ label: "Parc" }, { label: "Matériel", to: "/materiel" }, { label: "Renouveler" }]],
-  ["/arrivee", [{ label: "Personnes" }, { label: "Salariés", to: "/utilisateurs" }, { label: "Parcours d'arrivée" }]],
-  ["/depart", [{ label: "Personnes" }, { label: "Arrivées et départs", to: "/sorties" }, { label: "Parcours de départ" }]],
-  ["/a-valider", [{ label: "À valider" }]],
-  ["/confirmations", [{ label: "À valider", to: "/a-valider" }, { label: "Confirmation" }]],
-  ["/compte", [{ label: "Mon compte" }]],
-  ["/a-propos", [{ label: "À propos" }]],
+  ["/signer", [{ cle: "cadre.nav.section.parc" }, { cle: "cadre.nav.item.remises", to: "/remises" }, { cle: "cadre.nav.signature" }]],
+  ["/renouveler", [{ cle: "cadre.nav.section.parc" }, { cle: "cadre.nav.item.materiel", to: "/materiel" }, { cle: "cadre.nav.renouveler" }]],
+  ["/arrivee", [{ cle: "cadre.nav.section.personnes" }, { cle: "cadre.nav.item.utilisateurs", to: "/utilisateurs" }, { cle: "cadre.nav.parcours_arrivee" }]],
+  ["/depart", [{ cle: "cadre.nav.section.personnes" }, { cle: "cadre.nav.item.sorties", to: "/sorties" }, { cle: "cadre.nav.parcours_depart" }]],
+  ["/a-valider", [{ cle: "cadre.nav.a_valider" }]],
+  ["/confirmations", [{ cle: "cadre.nav.a_valider", to: "/a-valider" }, { cle: "cadre.nav.confirmation" }]],
+  ["/compte", [{ cle: "cadre.nav.mon_compte" }]],
+  ["/a-propos", [{ cle: "cadre.app.a_propos" }]],
 ];
 
 export function fil(pathname) {
   if (pathname === "/") return [{ label: ACCUEIL.label }];
   const trouve = sectionDe(pathname);
-  if (trouve) return [{ label: trouve.section.label }, { label: trouve.item.label }];
+  if (trouve) return [{ label: libelleSection(trouve.section) }, { label: libelleEntree(trouve.item) }];
   const autre = AUTRES.find(([p]) => pathname === p || pathname.startsWith(p + "/"));
-  return autre ? autre[1] : [];
+  return autre ? autre[1].map(({ cle, to }) => (to ? { label: t(cle), to } : { label: t(cle) })) : [];
 }
 
 // Titre de l'onglet du navigateur (WCAG 2.4.2) : « Page - Kikan », tire du fil d'Ariane ; fiches et portail salarie a part.
 const TITRES_HORS_FIL = [
-  ["/tickets/", "Fiche ticket"],
-  ["/mes-tickets/", "Mon ticket"],
-  ["/mes-tickets", "Mes tickets"],
-  ["/mon-materiel", "Mon matériel"],
+  ["/tickets/", "cadre.nav.fiche_ticket"],
+  ["/mes-tickets/", "cadre.nav.mon_ticket"],
+  ["/mes-tickets", "cadre.nav.mes_tickets"],
+  ["/mon-materiel", "cadre.nav.mon_materiel"],
 ];
 
 export function titreDocument(pathname) {
   const special = TITRES_HORS_FIL.find(([p]) => (p.endsWith("/") ? pathname.startsWith(p) : pathname === p));
-  const libelle = special ? special[1] : fil(pathname).at(-1)?.label;
+  const libelle = special ? t(special[1]) : fil(pathname).at(-1)?.label;
   return libelle ? `${libelle} - Kikan` : "Kikan";
 }
 
 export const TITRE_INTROUVABLE = "Page introuvable - Kikan";
+export const titreIntrouvable = () => t("cadre.titre.introuvable");
 
 export function titreEcran(pathname, user, introuvable = false) {
   if (!user) {
-    if (pathname === "/sso") return "Connexion Microsoft 365 - Kikan";
-    if (pathname === "/reinitialisation") return "Réinitialisation du mot de passe - Kikan";
-    return "Connexion - Kikan";
+    if (pathname === "/sso") return t("cadre.titre.sso");
+    if (pathname === "/reinitialisation") return t("cadre.titre.reinitialisation");
+    return t("cadre.titre.connexion");
   }
-  if (user.mustChange) return "Changement de mot de passe - Kikan";
-  return introuvable ? TITRE_INTROUVABLE : titreDocument(pathname);
+  if (user.mustChange) return t("cadre.titre.changement_mdp");
+  return introuvable ? titreIntrouvable() : titreDocument(pathname);
 }
