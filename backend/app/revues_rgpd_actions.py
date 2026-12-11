@@ -39,7 +39,7 @@ from . import revues_rgpd_actions_regles as regles
 from .confirmation_regles import empreinte_etat
 from .audit import ecrire_dans_session
 from .docname import jour_local
-from .models import Account, Application, Entite, Setting, UserApplication
+from .models import Account, Application, Entite, Setting, User, UserApplication
 from .parametrage_regles import refus_admin
 from .resultats import CREE, INCHANGE, MODIFIE
 from .routers import revue_periode as periode_ui, rgpd as rgpd_ui
@@ -118,10 +118,16 @@ def _executer_revue(session, contenu, account, acteur, etat_attendu) -> dict:
 
 # --- Retrait direct depuis Anomalies ---
 
-def _situation_retrait(session: Session, item: dict, scope) -> tuple[dict, dict]:
+def _situation_retrait(session: Session, item: dict, scope, *, verrouiller: bool = False) -> tuple[dict, dict]:
     """Rejoue la verification de revue_acces._retirer_dans_session sans ecrire : identifiant inconnu ou hors de `scope`
     = 404 (tout le lot, meme reponse uniforme) ; acces deja retire ou sans anomalie = refuse (raison), sans bloquer le
-    reste. Situation comparable (ids a retirer, ids refuses)."""
+    reste. Situation comparable (ids a retirer, ids refuses).
+
+    verrouiller=True (clic de confirmation) : verrouille d'abord les lignes visees (SELECT FOR UPDATE), puis calcule la
+    situation sur cette lecture verrouillee, pour que l'empreinte comparee par _executer_retrait soit celle que le verrou
+    protege jusqu'a l'ecriture ; un retrait concurrent sur les memes lignes attend la fin de cette transaction au lieu de
+    s'intercaler entre la comparaison et l'ecriture (BLOQUANT, revue PR #571). verrouiller=False (simulation /v1) : aucune
+    ecriture, donc aucun verrou."""
     ids = list(dict.fromkeys(item.get("acces_ids") or []))
     if not ids:
         raise arrivees.Refus(422, "Aucun accès à retirer")
@@ -131,6 +137,8 @@ def _situation_retrait(session: Session, item: dict, scope) -> tuple[dict, dict]
             .join(User, User.id == UserApplication.user_id)
             .join(Application, Application.id == UserApplication.application_id)
             .where(UserApplication.id.in_(ids)))
+    if verrouiller:
+        stmt = stmt.with_for_update()
     rows = session.exec(stmt).all()
     if len(rows) != len(ids) or any(not scope.allows(u.entite_id) for _, u, _ in rows):
         raise arrivees.Refus(404, "Accès introuvable")
@@ -147,7 +155,7 @@ def _situation_retrait(session: Session, item: dict, scope) -> tuple[dict, dict]
 
 
 def _executer_retrait(session, contenu, scope, account, acteur, etat_attendu) -> dict:
-    situation, _ = _situation_retrait(session, contenu, scope)
+    situation, _ = _situation_retrait(session, contenu, scope, verrouiller=True)
     if empreinte_etat(situation) != etat_attendu:
         raise arrivees.Refus(409, "situation modifiee")
     try:

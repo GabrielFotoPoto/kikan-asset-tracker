@@ -50,7 +50,8 @@ OPERATION_DU_GENRE = {op.split(".", 1)[0]: op for op in OPERATIONS}
 CHAMPS = {
     REVUE_CREATION: (("titre", "Titre"), ("echeance", "Date limite"), ("entites", "Entités"), ("applications", "Applications"),
                      ("acces", "Accès à revoir"), ("anomalies", "Anomalies signalées")),
-    RETRAIT_ANOMALIES: (("nb_retires", "Accès à retirer"), ("nb_refuses", "Accès déjà retirés (ignorés)")),
+    RETRAIT_ANOMALIES: (("nb_retires", "Accès à retirer"),
+                        ("nb_refuses", "Accès non retirés (déjà retirés ou actifs sans anomalie, ignorés)")),
     REVUE_PERIODE: (("periode_actuelle", "Période actuelle (mois)"), ("periode_mois", "Nouvelle période (mois)"),
                     ("allongement", "Allongement (la prochaine revue sera plus tardive)")),
     REVUE_PERIODE_APPLICATION: (("application_id", "Application (numéro)"), ("application", "Application"),

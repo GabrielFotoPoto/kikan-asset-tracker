@@ -61,6 +61,15 @@ from .signing import seal_pdf
 from .polices_pdf import feuille_de_styles, style_tableau
 
 DECISIONS = ("a_traiter", "maintenu", "a_retirer")
+
+
+def perimetre_public(perimetre: dict | None) -> dict | None:
+    """Perimetre expose a l'ecran et dans l'API (/v1) : jamais ENTITE_HORS_PERIMETRE_SUPPORT, qui n'est pas une entite
+    reelle et ne doit jamais s'afficher (revue PR #571). revue_periode.est_complete/couvre_application lisent le
+    perimetre BRUT (avec la sentinelle) : ne jamais leur passer ce perimetre filtre."""
+    if not perimetre:
+        return perimetre
+    return {**perimetre, "entites": [e for e in perimetre.get("entites") or [] if e != ENTITE_HORS_PERIMETRE_SUPPORT]}
 ECHEANCE_PREAVIS_JOURS = 7
 RETRAIT_DELAI_JOURS = 7
 
@@ -130,9 +139,10 @@ def anomalies(session: Session, scope: Scope, today: date | None = None) -> list
 def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL) -> dict:
     """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
     inconnu OU hors de la portee (`scope`) refuse tout le lot avec le meme 404 uniforme, comme suppression-lot : jamais
-    de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (SELECT FOR UPDATE)
-    pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat ecrit
-    par le premier une fois son verrou relache."""
+    de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (SELECT FOR UPDATE,
+    rang 7 de app/ordre_verrous.py : lignes metier, apres les comptes deja verrouilles par confirmations.valider pour ce
+    genre) pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat
+    ecrit par le premier une fois son verrou relache."""
     wanted = list(dict.fromkeys(acces_ids))
     stmt = (select(UserApplication, User, Application)
             .join(User, User.id == UserApplication.user_id)

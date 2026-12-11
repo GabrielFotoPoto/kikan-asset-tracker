@@ -235,3 +235,27 @@ def test_revue_support_sans_entite_ne_repousse_pas_lecheance_periodique(engine_m
         assert revue_acces.derniere_complete(session) is None
         revue = revue_acces.cloturees(session)[0]
         assert revue.perimetre["entites"] == [revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT]
+
+
+def test_perimetre_public_retire_la_sentinelle_hors_perimetre_support():
+    """Revue PR #571 : la sentinelle technique ne doit jamais s'afficher a l'ecran ni dans l'API (jamais "#-1" comme
+    entite). revue_periode.est_complete, lui, continue de lire le perimetre BRUT (non filtre)."""
+    sentinelle = revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT
+    perimetre = {"entites": [sentinelle], "applications": [7]}
+    assert revue_acces.perimetre_public(perimetre) == {"entites": [], "applications": [7]}
+    perimetre_mixte = {"entites": [3, sentinelle, 5], "applications": []}
+    assert revue_acces.perimetre_public(perimetre_mixte) == {"entites": [3, 5], "applications": []}
+    assert revue_acces.perimetre_public(None) is None
+    assert revue_acces.perimetre_public({}) == {}
+
+
+def test_perimetre_libelle_n_affiche_jamais_la_sentinelle():
+    """Revue PR #571 : la carte d'une revue "support" (retrait direct depuis Anomalies, salaries sans entite) ne montre
+    jamais "#-1" comme entite."""
+    from app.routers.revues import _perimetre_libelle
+
+    sentinelle = revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT
+    perimetre = {"entites": [sentinelle], "applications": []}
+    libelle = _perimetre_libelle(perimetre, complete=False, entites={}, applications={})
+    assert f"#{sentinelle}" not in libelle
+    assert libelle == "toutes applications, toutes entit" + chr(0xe9) + "s"

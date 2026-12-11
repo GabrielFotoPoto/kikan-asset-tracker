@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.42.0"
+API_V1_VERSION = "1.43.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -238,6 +238,11 @@ class ConfirmationProposeeOut(BaseModel):
     recapitulatif: list[ChampRecapitulatif] = Field(description="Tous les champs de l'operation tels que Kikan les montrera")
 
 
+class RetraitAnomalieRefusOut(BaseModel):
+    acces_id: int
+    raison: str
+
+
 class ConfirmationStatutOut(BaseModel):
     id: str
     operation: str = Field(description="Valeurs : " + ", ".join(regles.OPERATIONS))
@@ -251,6 +256,12 @@ class ConfirmationStatutOut(BaseModel):
     effet: Literal[resultats.EFFETS] | None = Field(default=None, description=(
         "Validee seulement : ce que Kikan a ecrit (supprime : retrait d'un acces applicatif). Contrat 1.12.0"))
     reference: str | None = Field(description="Validee seulement : identifiant Kikan de l'element ecrit (meme valeur a chaque relecture)")
+    retires: list[int] | None = Field(default=None, description=(
+        "retrait_anomalies validee seulement : identifiants des acces retires (rapport par ligne, null pour les autres "
+        "operations). Contrat 1.43.0"))
+    refuses: list[RetraitAnomalieRefusOut] | None = Field(default=None, description=(
+        "retrait_anomalies validee seulement : acces non retires (deja retires ou sans anomalie) avec leur raison, null "
+        "pour les autres operations. Contrat 1.43.0"))
 
 
 class ResultatElement(BaseModel):
@@ -4054,7 +4065,7 @@ def revue_v1(revue_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depen
     auth.need("revues_lecture")
     r, compteurs = revues_ui.revue_visible(session, auth.scope, revue_id)
     return {"id": r.id, "titre": r.titre, "statut": r.statut, "cree_le": r.cree_le, "echeance": r.echeance,
-            "cloture_le": r.cloture_le, "perimetre": r.perimetre, "rapport": bool(r.rapport_ref),
+            "cloture_le": r.cloture_le, "perimetre": revue_acces.perimetre_public(r.perimetre), "rapport": bool(r.rapport_ref),
             "empreinte": r.rapport_empreinte, **compteurs}
 
 

@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.42.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.43.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -149,7 +149,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ConfigEmailsOut : config:ReglagesEmailsOut, mot_de_passe_defini:bool, lien_defini:bool, pret:bool, derniere_execution:str?, dernier_resultat:str?, derniere_erreur:bool
 - ConfigGlpiOut : config:ReglagesGlpiOut, jeton_defini:bool, jeton_application_defini:bool, configure:bool
 - ConfirmationProposeeOut : id:str, statut:en_attente, operation:str, empreinte:str, expire_le:date-time, recapitulatif:[ChampRecapitulatif]
-- ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?
+- ConfirmationStatutOut : id:str, operation:str, statut:en_attente|validee|refusee|expiree|annulee, motif:str?, expire_le:date-time, resultat:cree|modifie|lie?, effet:cree|modifie|lie|supprime?, reference:str?, retires:[int]?, refuses:[RetraitAnomalieRefusOut]?
 - ConservationOut : mois:int, delai_grace_jours:int, retention_tickets_clos_mois:int, retention_violations_mois:int, retention_stats_tickets_mois:int, retention_audit_mois:int
 - CorrectionOut : simulation:bool, resultat:modifie|inchange, id:int, id_externe:str, champs:[str], champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - CoutRemplacementEcritOut : simulation:bool, resultat:str, id:int?, type:str, marque:str?, modele:str?, montant:num, utilise:int, confirmation:ConfirmationProposeeOut?
@@ -262,6 +262,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ResultatElement : id_externe:str?, resultat:cree|modifie|inchange|lie|conflit|refuse, id:int?, message:str?, champs_ignores:[str]?, confirmation:ConfirmationProposeeOut?
 - RetourStockOut : asset_id:int, retour_le:date-time?
 - RetraitAccesOut : simulation:bool, resultat:supprime, id:int, salarie_id_externe:str?, application_id:int, acces:bool, confirmation:ConfirmationProposeeOut?
+- RetraitAnomalieRefusOut : acces_id:int, raison:str
 - RetraitOut : id:int, revue_id:int, revue:str, cloture_le:date-time?, matricule:str?, salarie:str?, application:str
 - RevueDetailOut : total:int, a_traiter:int, maintenu:int, a_retirer:int, anomalies:int, id:int, titre:str, statut:en_cours|cloturee, cree_le:date-time, echeance:date?, cloture_le:date-time?, perimetre:PerimetreRevueOut?, rapport:bool, empreinte:str?
 - RevueEnCoursOut : id:int, titre:str, echeance:date?, complete:bool, echeance_si_cloturee_aujourdhui:date?
