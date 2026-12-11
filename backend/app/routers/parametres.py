@@ -35,6 +35,7 @@ from ..auth import get_current_account, require_roles
 from ..catalogs import MAX_NAME, homonyme
 from ..db import get_session
 from ..filestore import active_name
+from ..langue import CLE_LANGUE, LangueIn
 from .branding import ICON_KEY
 from ..models import Account, Asset, AssetType, Besoin, BesoinCategorie, CoutRemplacement, Service, Setting, User, utcnow
 from ..pdfgen import build_receipt
@@ -373,6 +374,15 @@ def delete_icone(session: Session = Depends(get_session), account: Account = Dep
     _set_setting(session, ICON_KEY, None)
     session.commit()
     audit(account.username, "parametrage", target="parametres/icone", detail="icone supprimee")
+
+
+@router.put("/langue")
+def set_langue(data: LangueIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
+    """Langue de toute l'instance (fr ou en), lue sans session par GET /branding. Valeur hors liste blanche : 422."""
+    _set_setting(session, CLE_LANGUE, data.langue)
+    session.commit()
+    audit(account.username, "parametrage", target="parametres/langue", detail=f"langue de l'instance : {data.langue}")
+    return {"langue": data.langue}
 
 
 @router.get("/pdf/logo")

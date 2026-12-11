@@ -14,7 +14,7 @@
 #                                     signature-humaine  signature du salarie, ecrans de la tablette, decision de revue d'acces
 #                                                        (attestation humaine, valeur de preuve) ;
 #                                     portail-salarie    libre-service du salarie connecte ;
-#                                     technique          sonde de sante ;
+#                                     technique          sonde de sante, langue de l'instance (reglage d'affichage, aucun besoin machine identifie) ;
 #                                     acces-machine      creation d'un jeton d'API, changement de son mode ou de son usage, delegation
 #                                                        d'une conversation : une IA ne fabrique jamais de nouvel acces machine,
 #                                                        n'elargit pas celui d'un jeton et ne se delegue rien ;
@@ -389,6 +389,10 @@ routes:
   "PUT /parametres/icone":
     v1: "PUT /v1/parametres/icone"
     note: "Droit parametrage_ecriture : informatique, portee globale, jeton assistant sous confirmation prouvee (0c, 1a)."
+  "PUT /parametres/langue":
+    exclusion:
+      categorie: technique
+      motif: "Langue de l'interface (puis des mails et des PDF) de toute l'instance, fr ou en : choix d'administration pris par l'humain dans l'interface ; aucun besoin d'API identifié pour une brique, à rouvrir si un usage apparaît (#539, L2)."
   "DELETE /parametres/icone":
     v1: "DELETE /v1/parametres/icone"
     note: "Risque élevé (suppression) : droit parametrage_suppression, informatique, portee globale, jeton assistant sous confirmation prouvée (0c, 1a)."

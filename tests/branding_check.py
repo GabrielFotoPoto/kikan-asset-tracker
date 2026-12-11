@@ -114,7 +114,7 @@ j("DELETE", "/parametres/icone")
 
 print("== Lecture publique ==")
 s, b = call("GET", "/branding", None, None)
-show("sans session, sans icone : /branding repond 200 avec icone nulle", s == 200 and json.loads(b) == {"icone": None}, b)
+show("sans session, sans icone : /branding repond 200 avec icone nulle", s == 200 and json.loads(b) == {"icone": None, "langue": "fr"}, b)
 s, b = call("GET", "/branding/icone", None, None)
 show("sans icone : /branding/icone repond 404", s == 404, s)
 
@@ -180,9 +180,44 @@ print("== Suppression ==")
 s, r = call("DELETE", "/parametres/icone", None, ADM)
 show("suppression", s == 204, r)
 s, b = call("GET", "/branding", None, None)
-show("apres suppression : icone nulle", json.loads(b) == {"icone": None})
+show("apres suppression : icone nulle", json.loads(b)["icone"] is None)
 s, b = call("GET", "/branding/icone", None, None)
 show("apres suppression : 404", s == 404)
+
+print("== Langue de l'instance (#539, L2) ==")
+s, b = call("GET", "/branding", None, None)
+show("sans reglage : langue fr, lue sans session", s == 200 and json.loads(b).get("langue") == "fr", b)
+
+
+def evenements_langue():
+    return [x for x in j("GET", "/audit?limit=200")[1] if (x.get("target") or "") == "parametres/langue"]
+
+
+avant = len(evenements_langue())
+s, r = j("PUT", "/parametres/langue", {"langue": "en"})
+show("informatique : bascule en en", s == 200 and r == {"langue": "en"}, r)
+s, b = call("GET", "/branding", None, None)
+show("GET /branding sans session renvoie en", s == 200 and json.loads(b)["langue"] == "en", b)
+apres_admin = evenements_langue()
+show("un evenement d'audit en francais, sans donnee personnelle", len(apres_admin) == avant + 1
+     and any("langue de l'instance : en" in (x.get("detail") or "") for x in apres_admin), apres_admin[:1])
+for role in ("rh", "lecture"):
+    t = login("sec_br_" + role, PW)
+    s, r = j("PUT", "/parametres/langue", {"langue": "fr"}, t)
+    show("%s : changement de langue refuse (403)" % role, s == 403, r)
+s, r = call("PUT", "/parametres/langue", {"langue": "fr"}, None)
+show("sans session : 401", s == 401, s)
+for valeur in ("de", "", None, "EN", "en-GB", 1):
+    s, r = j("PUT", "/parametres/langue", {"langue": valeur})
+    show("valeur %r refusee (422)" % (valeur,), s == 422, r)
+s, r = j("PUT", "/parametres/langue", {})
+show("corps sans langue : 422", s == 422, r)
+s, b = call("GET", "/branding", None, None)
+show("les refus ne changent pas la langue", json.loads(b)["langue"] == "en", b)
+show("aucun evenement d'audit pour un refus", len(evenements_langue()) == avant + 1)
+s, r = j("PUT", "/parametres/langue", {"langue": "fr"})
+s, b = call("GET", "/branding", None, None)
+show("remise a fr par le meme reglage", s == 200 and json.loads(b)["langue"] == "fr", b)
 
 print("%d echec(s)" % fails)
 sys.exit(1 if fails else 0)

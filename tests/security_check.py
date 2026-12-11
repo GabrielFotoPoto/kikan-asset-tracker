@@ -258,6 +258,10 @@ try:
         # hors ALLOWED_FOR_DEMANDEUR, comme /parametres/revue-acces).
         show("demandeur: GET /webhooks/etat et POST /webhooks/test -> 404 (regle generale du portail)",
              _s_de == 404 and _s_dt == 404, f"HTTP {_s_de}/{_s_dt}")
+        _s_dl, _, _ = call("PUT", "/parametres/langue", {"langue": "en"}, _tok_dem) if _tok_dem else (0, b"", {})
+        _s_bl, _b_bl, _ = call("GET", "/branding")
+        show("demandeur: PUT /parametres/langue -> 404 (regle generale du portail), langue inchangee",
+             _s_dl == 404 and b'"langue":"fr"' in _b_bl.replace(b" ", b""), f"HTTP {_s_dl}")
         # Delegation de conversation (#486) : le demandeur ne la voit pas et ne l'ouvre pas, comme une route inconnue.
         _rep_dd = [call(m, p, {"token_id": 1} if m == "POST" else None, token=_tok_dem) if _tok_dem else (0, b"", {})
                    for m, p in (("GET", "/delegations/assistants"), ("GET", "/delegations"), ("GET", "/delegations/terminees"),
