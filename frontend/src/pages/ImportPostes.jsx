@@ -23,15 +23,8 @@ import { GroupeReglages } from "../components/Reglages.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { octetsEnBase64 } from "../fichiers.js";
-import { compter, pluriel } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { EXEMPLE_CSV, aCreer, resultatImport } from "../postes.js";
-
-const COLONNES = [
-  { cle: "ligne", titre: "Ligne", classe: "k-nombre" },
-  { cle: "code", titre: "Code", rendu: (l) => <span className="k-id">{l.code || "-"}</span> },
-  { cle: "libelle", titre: "Libellé" },
-  { cle: "resultat", titre: "Résultat", rendu: resultatImport },
-];
 
 // Parametrage > Postes : import d'une liste de postes en CSV (lot 0b-2). Simulation d'abord ; l'import reel cree seulement
 // les postes nouveaux et il est refuse si le fichier a change depuis la simulation.
@@ -39,6 +32,13 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
   const [contenu, setContenu] = useState(null);
   const [nom, setNom] = useState("");
   const [rapport, setRapport] = useState(null);
+
+  const colonnes = [
+    { cle: "ligne", titre: t("exploitation.import_postes.col_ligne"), classe: "k-nombre" },
+    { cle: "code", titre: t("exploitation.import_postes.col_code"), rendu: (l) => <span className="k-id">{l.code || "-"}</span> },
+    { cle: "libelle", titre: t("exploitation.import_postes.col_libelle") },
+    { cle: "resultat", titre: t("exploitation.import_postes.col_resultat"), rendu: resultatImport },
+  ];
 
   const choisir = async (e) => {
     setRapport(null); setErr(null);
@@ -57,7 +57,11 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
         const crees = r.resume.cree || 0;
         const ignores = r.resume.ignore || 0;
         const refuses = r.resume.refuse || 0;
-        setMsg(`Import terminé : ${compter(crees, "poste")} ${pluriel(crees, "créé")}, ${ignores} ${pluriel(ignores, "ignoré")}, ${refuses} ${pluriel(refuses, "refusé")}.`);
+        setMsg(t("exploitation.import_postes.msg_termine", {
+          crees: tn("exploitation.import_postes.postes_crees", crees),
+          ignores: tn("exploitation.import_postes.postes_ignores", ignores),
+          refuses: tn("exploitation.import_postes.postes_refuses", refuses),
+        }));
         onImporte();
       }
     } catch (ex) { setErr(errorText(ex)); }
@@ -65,30 +69,29 @@ export default function ImportPostes({ setErr, setMsg, onImporte }) {
 
   const n = aCreer(rapport);
   return (
-    <GroupeReglages titre="Importer une liste de postes (CSV)"
+    <GroupeReglages titre={t("exploitation.import_postes.titre")}
       aide={<>
-        Pour la première installation. Fichier CSV d'Excel (UTF-8 ou Windows-1252), séparateur point-virgule, une ligne d'en-tête <code>code;libelle;alias</code>.
-        Alias séparés par des virgules ; un code vide est proposé depuis le libellé. Une ligne dont le code existe déjà est ignorée :
-        l'import ne modifie ni ne désactive jamais un poste existant. Le fichier ne contient aucune donnée personnelle.
+        {t("exploitation.import_postes.aide_avant_code")}{" "}<code>code;libelle;alias</code>{t("exploitation.import_postes.aide_apres_code")}
       </>}>
-      <pre className="k-exemple" tabIndex={0} role="region" aria-label="Exemple de fichier CSV">{EXEMPLE_CSV}</pre>
+      <pre className="k-exemple" tabIndex={0} role="region" aria-label={t("exploitation.import_postes.exemple_aria")}>{EXEMPLE_CSV}</pre>
       <div className="k-rangee">
         <label className="k-btn k-btn-secondaire k-depot">
           <input type="file" className="visually-hidden" accept=".csv,text/csv" onChange={choisir} />
-          {nom ? "Changer de fichier CSV…" : "Choisir le fichier CSV des postes…"}
+          {nom ? t("exploitation.import_postes.changer_fichier") : t("exploitation.import_postes.choisir_fichier")}
         </label>
         {nom && <span className="k-id k-coupe">{nom}</span>}
-        <Bouton disabled={!contenu} onClick={() => envoyer(true)}>Simuler</Bouton>
-        <Bouton variante="principal" disabled={n === 0} onClick={() => envoyer(false)}>Importer {compter(n, "poste")}</Bouton>
+        <Bouton disabled={!contenu} onClick={() => envoyer(true)}>{t("exploitation.import_postes.simuler")}</Bouton>
+        <Bouton variante="principal" disabled={n === 0} onClick={() => envoyer(false)}>{tn("exploitation.import_postes.importer_n", n)}</Bouton>
       </div>
       {rapport && (
         <div className="k-pile k-espace-haut">
           <p className="muted">
-            {rapport.simulation ? `Simulation de ${nom} : rien n'est encore écrit.` : `Import de ${nom} réalisé.`}
-            {rapport.simulation && " L'import réel est refusé si le fichier a changé depuis la simulation."}
+            {rapport.simulation
+              ? t("exploitation.import_postes.rapport_simulation", { nom })
+              : t("exploitation.import_postes.rapport_importe", { nom })}
           </p>
           {rapport.mention_encodage && <p className="k-encadre attention">{rapport.mention_encodage}</p>}
-          <Tableau legende="Résultat ligne par ligne" legendeMasquee colonnes={COLONNES} lignes={rapport.lignes} cleLigne={(l) => l.ligne} empilable />
+          <Tableau legende={t("exploitation.import_postes.legende_resultat")} legendeMasquee colonnes={colonnes} lignes={rapport.lignes} cleLigne={(l) => l.ligne} empilable />
         </div>
       )}
     </GroupeReglages>
