@@ -29,7 +29,8 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter, formaterDate, formaterDateHeure, pluriel } from "../format.js";
+import { formaterDate, formaterDateHeure } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { tonDeClasse } from "../personnes.js";
 import {
   applicationsDues, badgeEtat, badgeEtatApplication, libellePeriode, messageEncadre, texteEcheance,
@@ -52,15 +53,19 @@ export default function Revues() {
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const go = (t) => { setTab(t); setErr(null); setMsg(null); };
-  const tabs = [["anomalies", "Anomalies"], ["acces", "Qui a accès à quoi"], ["revues", "Revues"], ...(it ? [["retraits", "Retraits à confirmer"]] : [])];
+  const tabs = [
+    ["anomalies", t("chartes.revues.tab_anomalies")],
+    ["acces", t("chartes.revues.tab_acces")],
+    ["revues", t("chartes.revues.tab_revues")],
+    ...(it ? [["retraits", t("chartes.revues.tab_retraits")]] : []),
+  ];
   return (
     <div>
-      <h1>Revue des accès</h1>
+      <h1>{t("chartes.revues.titre_page")}</h1>
       <p className="k-intro">
-        Contrôle périodique des droits d'accès aux applications (ISO 27001, A.5.18) : repérer les accès qui ne devraient plus exister, faire valider
-        chaque accès par les RH de l'entité, puis conserver un rapport scellé de la revue.
+        {t("chartes.revues.intro")}
       </p>
-      <Segmente libelle="Vue de la revue des accès" options={tabs} valeur={tab} onChange={go} className="k-vues" />
+      <Segmente libelle={t("chartes.revues.libelle_vues")} options={tabs} valeur={tab} onChange={go} className="k-vues" />
       <Feedback err={err} msg={msg} />
       {tab === "anomalies" && <Anomalies setErr={setErr} setMsg={setMsg} />}
       {tab === "acces" && <AccesRapport setErr={setErr} />}
@@ -70,9 +75,9 @@ export default function Revues() {
   );
 }
 
-const colMatricule = { cle: "matricule", titre: "Matricule", rendu: (l) => (l.matricule ? <span className="k-id">{l.matricule}</span> : "-") };
-const colSalarie = { cle: "salarie", titre: "Salarié", rendu: (l) => l.salarie || "-" };
-const colAnomalie = { cle: "anomalie", titre: "Anomalie", rendu: (l) => (l.anomalie ? <BadgeStatut ton="danger">{l.anomalie}</BadgeStatut> : "-") };
+const colMatricule = () => ({ cle: "matricule", titre: t("chartes.revues.col_matricule"), rendu: (l) => (l.matricule ? <span className="k-id">{l.matricule}</span> : "-") });
+const colSalarie = () => ({ cle: "salarie", titre: t("chartes.revues.col_salarie"), rendu: (l) => l.salarie || "-" });
+const colAnomalie = () => ({ cle: "anomalie", titre: t("chartes.revues.col_anomalie"), rendu: (l) => (l.anomalie ? <BadgeStatut ton="danger">{l.anomalie}</BadgeStatut> : "-") });
 
 function Anomalies({ setErr, setMsg }) {
   const { user } = useAuth();
@@ -113,14 +118,14 @@ function Anomalies({ setErr, setMsg }) {
     });
     if (ok) retirer(ids);
   };
-  if (!data) return <Loading label="Chargement des anomalies" />;
+  if (!data) return <Loading label={t("chartes.revues.chargement_anomalies")} />;
   const colSalarieLien = {
-    cle: "salarie", titre: "Salarié",
+    cle: "salarie", titre: t("chartes.revues.col_salarie"),
     rendu: (a) => (a.salarie ? <Link to="/utilisateurs" state={{ q: a.matricule || a.salarie }}>{a.salarie}</Link> : "-"),
   };
   const colonnes = [
-    colMatricule, it ? colSalarieLien : colSalarie,
-    { cle: "entite", titre: "Entité", rendu: (a) => a.entite || "-" }, { cle: "application", titre: "Application" }, colAnomalie,
+    colMatricule(), colSalarieLien,
+    { cle: "entite", titre: t("chartes.commun.entite"), rendu: (a) => a.entite || "-" }, { cle: "application", titre: t("chartes.commun.application") }, colAnomalie(),
     ...(it ? [{
       cle: "action", titre: "Action",
       rendu: (a) => <Bouton petit variante="danger" onClick={() => retirerUn(a)}>Retirer l'accès…</Bouton>,
@@ -128,9 +133,9 @@ function Anomalies({ setErr, setMsg }) {
   ];
   return (
     <section className="card k-pile" aria-labelledby="titre-anomalies">
-      <h2 id="titre-anomalies">Accès à vérifier ({data.count})</h2>
-      <p className="muted">Accès actifs d'un salarié sorti ou dont la date de sortie est dépassée, ou vers une application désactivée. Sur votre périmètre.</p>
-      {data.count === 0 ? <p className="muted">Aucune anomalie.</p> : (
+      <h2 id="titre-anomalies">{t("chartes.revues.titre_anomalies", { count: data.count })}</h2>
+      <p className="muted">{t("chartes.revues.desc_anomalies")}</p>
+      {data.count === 0 ? <p className="muted">{t("chartes.revues.aucune_anomalie")}</p> : (
         <>
           {it && (
             <div className="k-rangee">
@@ -141,7 +146,7 @@ function Anomalies({ setErr, setMsg }) {
               </Bouton>
             </div>
           )}
-          <Tableau legende="Accès à vérifier" legendeMasquee colonnes={colonnes} lignes={data.anomalies} cleLigne={(a) => a.acces_id} empilable
+          <Tableau legende={t("chartes.revues.legende_anomalies")} legendeMasquee colonnes={colonnes} lignes={data.anomalies} cleLigne={(a) => a.acces_id} empilable
                    selection={it ? { choisis: picked, basculer, cocherTout, libelle: (a) => `${a.salarie || a.matricule || a.acces_id} - ${a.application}` } : undefined} />
         </>
       )}
@@ -162,33 +167,33 @@ function AccesRapport({ setErr }) {
   }, [entite, appli]);
   const exp = (format) => { const p = q(); p.set("format", format); downloadFile("/revues/acces?" + p, `kikan-acces.${format}`).catch((e) => setErr(errorText(e))); };
   const colonnes = [
-    colMatricule, colSalarie,
-    { cle: "entite", titre: "Entité", rendu: (r) => r.entite || "-" },
-    { cle: "statut_salarie", titre: "Statut", rendu: (r) => <BadgeStatut domaine="salarie" code={r.statut_salarie} /> },
-    { cle: "application", titre: "Application" },
-    { cle: "acces", titre: "Accès", rendu: (r) => <BadgeStatut ton={r.acces === "oui" ? "ok" : "neutre"}>{r.acces === "oui" ? "Oui" : "Non"}</BadgeStatut> },
-    { cle: "note", titre: "Précision", rendu: (r) => r.note || "-" },
-    colAnomalie,
+    colMatricule(), colSalarie(),
+    { cle: "entite", titre: t("chartes.commun.entite"), rendu: (r) => r.entite || "-" },
+    { cle: "statut_salarie", titre: t("chartes.revues.col_statut"), rendu: (r) => <BadgeStatut domaine="salarie" code={r.statut_salarie} /> },
+    { cle: "application", titre: t("chartes.commun.application") },
+    { cle: "acces", titre: t("chartes.acces.col_acces"), rendu: (r) => <BadgeStatut ton={r.acces === "oui" ? "ok" : "neutre"}>{r.acces === "oui" ? t("chartes.revues.oui") : t("chartes.revues.non")}</BadgeStatut> },
+    { cle: "note", titre: t("chartes.revues.col_precision"), rendu: (r) => r.note || "-" },
+    colAnomalie(),
   ];
   return (
     <section className="card k-pile" aria-labelledby="titre-qui-a-acces">
-      <h2 id="titre-qui-a-acces">Qui a accès à quoi</h2>
+      <h2 id="titre-qui-a-acces">{t("chartes.revues.tab_acces")}</h2>
       <div className="k-filtres">
-        <Champ libelle="Entité" element="select" value={entite} onChange={(e) => setEntite(e.target.value)}>
-          <option value="">Toutes</option>{ents.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
+        <Champ libelle={t("chartes.commun.entite")} element="select" value={entite} onChange={(e) => setEntite(e.target.value)}>
+          <option value="">{t("chartes.commun.toutes")}</option>{ents.map((e) => <option key={e.id} value={e.id}>{e.nom}</option>)}
         </Champ>
-        <Champ libelle="Application" element="select" value={appli} onChange={(e) => setAppli(e.target.value)}>
-          <option value="">Toutes</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.nom}</option>)}
+        <Champ libelle={t("chartes.commun.application")} element="select" value={appli} onChange={(e) => setAppli(e.target.value)}>
+          <option value="">{t("chartes.commun.toutes")}</option>{apps.map((a) => <option key={a.id} value={a.id}>{a.nom}</option>)}
         </Champ>
       </div>
       <div className="k-rangee">
-        <Bouton petit onClick={() => exp("xlsx")}>Exporter (Excel)</Bouton>
-        <Bouton petit onClick={() => exp("csv")}>Exporter (CSV)</Bouton>
+        <Bouton petit onClick={() => exp("xlsx")}>{t("chartes.revues.exporter_excel")}</Bouton>
+        <Bouton petit onClick={() => exp("csv")}>{t("chartes.revues.exporter_csv")}</Bouton>
       </div>
-      {!rows ? <Loading label="Chargement des accès" /> : rows.length === 0 ? <p className="muted">Aucun accès.</p> : (
-        <Tableau legende="Accès aux applications" legendeMasquee colonnes={colonnes} lignes={rows.slice(0, LIGNES_MAX)} cleLigne={(r) => r.rang} empilable />
+      {!rows ? <Loading label={t("chartes.revues.chargement_acces")} /> : rows.length === 0 ? <p className="muted">{t("chartes.revues.aucun_acces")}</p> : (
+        <Tableau legende={t("chartes.revues.legende_acces")} legendeMasquee colonnes={colonnes} lignes={rows.slice(0, LIGNES_MAX)} cleLigne={(r) => r.rang} empilable />
       )}
-      {rows && rows.length > LIGNES_MAX && <p className="muted">{rows.length} accès : les {LIGNES_MAX} premiers sont affichés, l'export contient tout.</p>}
+      {rows && rows.length > LIGNES_MAX && <p className="muted">{t("chartes.revues.limite_acces", { total: rows.length, max: LIGNES_MAX })}</p>}
     </section>
   );
 }
@@ -210,26 +215,26 @@ function Campagnes({ it, setErr, setMsg }) {
   };
   const colonnes = [
     {
-      cle: "titre", titre: "Revue", rendu: (r) => (
-        <span className="k-pile k-serre"><span>{r.titre}</span><span className="muted">lancée le {formaterDateHeure(r.cree_le)} par {r.cree_par}</span></span>
+      cle: "titre", titre: t("chartes.revues.col_revue"), rendu: (r) => (
+        <span className="k-pile k-serre"><span>{r.titre}</span><span className="muted">{t("chartes.revues.lancee_le_par", { date: formaterDateHeure(r.cree_le), par: r.cree_par })}</span></span>
       ),
     },
     {
-      cle: "statut", titre: "État", rendu: (r) => (r.statut === "cloturee"
-        ? <BadgeStatut ton="ok">{`Clôturée le ${jour(r.cloture_le)}`}</BadgeStatut>
+      cle: "statut", titre: t("chartes.acces.etat"), rendu: (r) => (r.statut === "cloturee"
+        ? <BadgeStatut ton="ok">{t("chartes.revues.cloturee_le", { date: jour(r.cloture_le) })}</BadgeStatut>
         : <BadgeStatut domaine="revue" code={r.statut} />),
     },
     {
-      cle: "perimetre", titre: "Périmètre", rendu: (r) => (r.complete ? <BadgeStatut ton="ok">Complète</BadgeStatut> : (
-        <span className="k-pile k-serre"><BadgeStatut ton="attention">Partielle</BadgeStatut><span className="muted">{r.perimetre_libelle}</span></span>
+      cle: "perimetre", titre: t("chartes.revues.col_perimetre"), rendu: (r) => (r.complete ? <BadgeStatut ton="ok">{t("chartes.revues.perimetre_complete")}</BadgeStatut> : (
+        <span className="k-pile k-serre"><BadgeStatut ton="attention">{t("chartes.revues.perimetre_partielle")}</BadgeStatut><span className="muted">{r.perimetre_libelle}</span></span>
       )),
     },
-    { cle: "echeance", titre: "Échéance", classe: "chiffres", rendu: (r) => formaterDate(r.echeance) },
-    { cle: "total", titre: "Accès", classe: "k-nombre" },
-    { cle: "a_traiter", titre: "À traiter", classe: "k-nombre" },
-    { cle: "maintenu", titre: "Maintenus", classe: "k-nombre" },
-    { cle: "a_retirer", titre: "À retirer", classe: "k-nombre" },
-    { cle: "ouvrir", titre: "Action", classe: "k-actions", rendu: (r) => <Bouton petit onClick={() => setSel(r.id)}>Ouvrir</Bouton> },
+    { cle: "echeance", titre: t("chartes.revues.col_echeance"), classe: "chiffres", rendu: (r) => formaterDate(r.echeance) },
+    { cle: "total", titre: t("chartes.acces.col_acces"), classe: "k-nombre" },
+    { cle: "a_traiter", titre: t("chartes.revues.col_a_traiter"), classe: "k-nombre" },
+    { cle: "maintenu", titre: t("chartes.revues.col_maintenus"), classe: "k-nombre" },
+    { cle: "a_retirer", titre: t("chartes.revues.col_a_retirer"), classe: "k-nombre" },
+    { cle: "ouvrir", titre: t("chartes.commun.action"), classe: "k-actions", rendu: (r) => <Bouton petit onClick={() => setSel(r.id)}>{t("chartes.revues.ouvrir")}</Bouton> },
   ];
   return (
     <div>
@@ -242,13 +247,13 @@ function Campagnes({ it, setErr, setMsg }) {
       )}
       {it && periodique && !enCours && (
         <Lancer dateProposee={periodique.date_limite_proposee} preselection={preselection}
-          onDone={(id) => { setMsg("Revue lancée."); setPreselection(null); load(); setSel(id); }} setErr={setErr} />
+          onDone={(id) => { setMsg(t("chartes.revues.msg_lancee")); setPreselection(null); load(); setSel(id); }} setErr={setErr} />
       )}
       <section className="card k-pile" aria-labelledby="titre-revues">
-        <h2 id="titre-revues">Revues</h2>
-        {list === null ? <Loading label="Chargement des revues" />
-          : list.length === 0 ? <p className="muted">Aucune revue pour le moment.</p>
-          : <Tableau legende="Revues des accès" legendeMasquee colonnes={colonnes} lignes={list} empilable />}
+        <h2 id="titre-revues">{t("chartes.revues.tab_revues")}</h2>
+        {list === null ? <Loading label={t("chartes.revues.chargement_revues")} />
+          : list.length === 0 ? <p className="muted">{t("chartes.revues.aucune_revue")}</p>
+          : <Tableau legende={t("chartes.revues.legende_revues")} legendeMasquee colonnes={colonnes} lignes={list} empilable />}
       </section>
     </div>
   );
@@ -260,21 +265,21 @@ function RevuePeriodique({ situation: s, it, onAllerAuLancement }) {
   return (
     <section className="card k-pile" aria-labelledby="revue-periodique">
       <div className="k-entete-liste">
-        <h2 id="revue-periodique">Revue périodique</h2>
+        <h2 id="revue-periodique">{t("chartes.revues.titre_periodique")}</h2>
         <BadgeEtat badge={badgeEtat(s.etat, s.jours_restants)} />
       </div>
       <dl className="k-liste-def">
-        <dt>Période (selon le SMSI)</dt>
-        <dd><strong>{libellePeriode(s.periode_mois)}</strong>{it && <> <Link to="/parametres?onglet=revue-acces">modifier dans Paramétrage</Link></>}</dd>
-        <dt>Dernière revue complète</dt>
-        <dd>{s.derniere_complete ? `${s.derniere_complete.titre}, clôturée le ${jour(s.derniere_complete.cloture_le)}` : "aucune"}</dd>
-        <dt>Prochaine échéance</dt>
+        <dt>{t("chartes.revues.periode_smsi")}</dt>
+        <dd><strong>{libellePeriode(s.periode_mois)}</strong>{it && <> <Link to="/parametres?onglet=revue-acces">{t("chartes.revues.modifier_parametrage")}</Link></>}</dd>
+        <dt>{t("chartes.revues.derniere_complete")}</dt>
+        <dd>{s.derniere_complete ? t("chartes.acces.derniere_revue", { titre: s.derniere_complete.titre, date: jour(s.derniere_complete.cloture_le) }) : t("chartes.commun.aucune")}</dd>
+        <dt>{t("chartes.acces.prochaine_echeance")}</dt>
         <dd><strong>{texteEcheance(s.echeance)}</strong></dd>
       </dl>
       {message && (
         <div className={`k-encadre ${TON_ENCADRE[message.niveau] || "info"}`}>
           <span>{message.texte}</span>
-          {it && message.lancer && <Bouton petit onClick={onAllerAuLancement}>Aller au lancement de la revue</Bouton>}
+          {it && message.lancer && <Bouton petit onClick={onAllerAuLancement}>{t("chartes.revues.aller_lancement")}</Bouton>}
         </div>
       )}
     </section>
@@ -286,26 +291,25 @@ function EcheancesApplications({ applications, peutPreselectionner, onPreselecti
   const dues = applicationsDues(applications);
   const colonnes = [
     {
-      cle: "nom", titre: "Application", rendu: (a) => (
-        <span className="k-pile k-serre"><span>{a.nom}</span>{!a.acces_actifs && <span className="muted">aucun accès actif</span>}</span>
+      cle: "nom", titre: t("chartes.commun.application"), rendu: (a) => (
+        <span className="k-pile k-serre"><span>{a.nom}</span>{!a.acces_actifs && <span className="muted">{t("chartes.revues.aucun_acces_actif")}</span>}</span>
       ),
     },
-    { cle: "periode", titre: "Période", rendu: (a) => libellePeriode(a.periode_mois) },
-    { cle: "derniere", titre: "Dernière revue la couvrant", rendu: (a) => (a.derniere_revue ? `${a.derniere_revue.titre}, ${jour(a.derniere_revue.cloture_le)}` : "aucune") },
-    { cle: "echeance", titre: "Prochaine échéance", classe: "chiffres", rendu: (a) => (a.echeance ? formaterDate(a.echeance) : "dès maintenant") },
-    { cle: "etat", titre: "État", rendu: (a) => <BadgeEtat badge={badgeEtatApplication(a.etat, a.jours_restants)} /> },
+    { cle: "periode", titre: t("chartes.acces.periode"), rendu: (a) => libellePeriode(a.periode_mois) },
+    { cle: "derniere", titre: t("chartes.revues.derniere_revue_couvrant"), rendu: (a) => (a.derniere_revue ? `${a.derniere_revue.titre}, ${jour(a.derniere_revue.cloture_le)}` : t("chartes.commun.aucune")) },
+    { cle: "echeance", titre: t("chartes.acces.prochaine_echeance"), classe: "chiffres", rendu: (a) => (a.echeance ? formaterDate(a.echeance) : t("chartes.acces.des_maintenant")) },
+    { cle: "etat", titre: t("chartes.acces.etat"), rendu: (a) => <BadgeEtat badge={badgeEtatApplication(a.etat, a.jours_restants)} /> },
   ];
   return (
     <section className="card k-pile" aria-labelledby="echeances-applications">
-      <h2 id="echeances-applications">Échéances par application</h2>
+      <h2 id="echeances-applications">{t("chartes.revues.titre_echeances_apps")}</h2>
       <p className="muted">
-        Applications qui ont une période de revue propre (catalogue des applications, page Accès applicatifs). Une application est couverte par une revue
-        clôturée qui l'incluait pour toutes les entités (aucune application cochée = toutes).
+        {t("chartes.revues.desc_echeances_apps")}
       </p>
-      <Tableau legende="Échéances par application" legendeMasquee colonnes={colonnes} lignes={applications} cleLigne={(a) => a.application_id} empilable />
+      <Tableau legende={t("chartes.revues.titre_echeances_apps")} legendeMasquee colonnes={colonnes} lignes={applications} cleLigne={(a) => a.application_id} empilable />
       {peutPreselectionner && dues.length > 0 && (
         <div className="k-rangee">
-          <Bouton petit onClick={() => onPreselection(dues)}>Présélectionner les applications dues dans « Lancer une revue » ({dues.length})</Bouton>
+          <Bouton petit onClick={() => onPreselection(dues)}>{t("chartes.revues.preselectionner_dues", { count: dues.length })}</Bouton>
         </div>
       )}
     </section>
@@ -315,7 +319,7 @@ function EcheancesApplications({ applications, peutPreselectionner, onPreselecti
 function Lancer({ dateProposee, preselection, onDone, setErr }) {
   const [ents, setEnts] = useState([]);
   const [apps, setApps] = useState([]);
-  const [titre, setTitre] = useState(`Revue des accès ${new Date().getFullYear()}`);
+  const [titre, setTitre] = useState(() => t("chartes.revues.lancer_titre_defaut", { annee: new Date().getFullYear() }));
   const [echeance, setEcheance] = useState(dateProposee || "");
   const [entIds, setEntIds] = useState([]);
   const [appIds, setAppIds] = useState([]);
@@ -330,35 +334,34 @@ function Lancer({ dateProposee, preselection, onDone, setErr }) {
   };
   return (
     <section className="card" id="lancer-revue" aria-labelledby="titre-lancer">
-      <h2 id="titre-lancer" tabIndex={-1}>Lancer une revue</h2>
+      <h2 id="titre-lancer" tabIndex={-1}>{t("chartes.revues.lancer_titre")}</h2>
       <form className="k-pile" onSubmit={go}>
         <div className="k-grille-form">
-          <Champ libelle="Titre" value={titre} maxLength={120} onChange={(e) => setTitre(e.target.value)} />
-          <Champ libelle="Date limite (facultatif)" type="date" value={echeance} onChange={(e) => setEcheance(e.target.value)}
-                 aide="Proposée d'après l'échéance périodique." />
+          <Champ libelle={t("chartes.revues.champ_titre")} value={titre} maxLength={120} onChange={(e) => setTitre(e.target.value)} />
+          <Champ libelle={t("chartes.revues.champ_date_limite")} type="date" value={echeance} onChange={(e) => setEcheance(e.target.value)}
+                 aide={t("chartes.revues.aide_date_limite")} />
         </div>
         <div className="k-deux-colonnes">
           <fieldset className="k-groupe-cases">
-            <legend>Entités concernées</legend>
-            <p className="k-aide">Aucune cochée = toutes, sous-entités comprises.</p>
+            <legend>{t("chartes.revues.entites_concernees")}</legend>
+            <p className="k-aide">{t("chartes.revues.aide_entites")}</p>
             <ul className="k-liste-cases">{ents.map((x) => (
               <li key={x.id}><label className="k-case"><input type="checkbox" checked={entIds.includes(x.id)} onChange={() => toggle(entIds, setEntIds, x.id)} />{x.nom}</label></li>
             ))}</ul>
           </fieldset>
           <fieldset className="k-groupe-cases">
-            <legend>Applications concernées</legend>
-            <p className="k-aide">Aucune cochée = toutes.</p>
+            <legend>{t("chartes.revues.apps_concernees")}</legend>
+            <p className="k-aide">{t("chartes.revues.aide_apps")}</p>
             <ul className="k-liste-cases">{apps.map((a) => (
               <li key={a.id}><label className="k-case"><input type="checkbox" checked={appIds.includes(a.id)} onChange={() => toggle(appIds, setAppIds, a.id)} />{a.nom}</label></li>
             ))}</ul>
           </fieldset>
         </div>
         <p className="k-aide">
-          Une revue <strong>complète</strong> (toutes les entités, et toutes les applications à période globale : aucune case cochée suffit) repousse l'échéance périodique.
-          Une application à période propre est couverte par toute revue de <strong>toutes les entités</strong> qui l'inclut.
+          {t("chartes.revues.aide_lancer_1")}<strong>{t("chartes.revues.aide_lancer_complete")}</strong>{t("chartes.revues.aide_lancer_2")}<strong>{t("chartes.revues.aide_lancer_toutes_entites")}</strong>{t("chartes.revues.aide_lancer_3")}
         </p>
         <div className="k-rangee">
-          <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={!titre.trim()}>Lancer la revue</Bouton>
+          <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée" disabled={!titre.trim()}>{t("chartes.revues.lancer_btn")}</Bouton>
         </div>
       </form>
     </section>
@@ -387,86 +390,94 @@ function Detail({ id, it, back, setErr, setMsg }) {
   const titrePose = useRef(false);
   useEffect(() => { if (rev && !titrePose.current) { titrePose.current = true; titre.current?.focus(); } }, [rev]);
   const run = async (fn, ok) => { setErr(null); setMsg(null); try { const r = await fn(); if (ok) setMsg(ok(r)); await load(); } catch (e) { setErr(errorText(e)); } };
-  const decide = (decision) => run(() => api.post(`/revues/${id}/decisions`, { ids: [...picked], decision, commentaire: comment || null }), (r) => `${compter(r.mises_a_jour, "ligne")} ${pluriel(r.mises_a_jour, "mise")} à jour.`);
+  const decide = (decision) => run(() => api.post(`/revues/${id}/decisions`, { ids: [...picked], decision, commentaire: comment || null }), (r) => tn("chartes.revues.mises_a_jour", r.mises_a_jour));
   const cloturer = async () => {
     const ok = await confirm({
-      title: "Clôturer la revue ?",
-      message: "Les accès « à retirer » passent à « non » dans Kikan et un rapport PDF scellé est enregistré. La revue ne pourra plus être modifiée.",
-      confirmLabel: "Clôturer la revue",
+      title: t("chartes.revues.confirmer_cloturer_titre"),
+      message: t("chartes.revues.confirmer_cloturer_msg"),
+      confirmLabel: t("chartes.revues.confirmer_cloturer_btn"),
       danger: true,  // irreversible : Ctrl Entree ne confirme pas, le focus part sur Annuler
     });
-    if (ok) run(() => api.post(`/revues/${id}/cloturer`, {}), (r) => `Revue clôturée : ${r.acces_retires} accès ${pluriel(r.acces_retires, "passé")} à non, rapport scellé enregistré.`);
+    if (ok) run(() => api.post(`/revues/${id}/cloturer`, {}), (r) => tn("chartes.revues.cloturee_acces", r.acces_retires));
   };
   const basculer = (l) => setPicked((cur) => { const n = new Set(cur); if (n.has(l.id)) n.delete(l.id); else n.add(l.id); return n; });
   const cocherTout = (valeur) => setPicked(valeur ? new Set(data.lignes.map((l) => l.id)) : new Set());
-  if (!rev) return <Loading label="Chargement de la revue" />;
+  if (!rev) return <Loading label={t("chartes.revues.chargement_revue")} />;
   const open = rev.statut === "en_cours";
   const decidable = canDecide && open;
   const nb = picked.size;
   const colonnes = [
-    colMatricule, colSalarie,
-    { cle: "application", titre: "Application" },
-    { cle: "note", titre: "Précision", rendu: (l) => l.note || "-" },
-    colAnomalie,
-    { cle: "decision", titre: "Décision", rendu: (l) => <BadgeStatut domaine="decision_revue" code={l.decision} /> },
-    { cle: "decide_par", titre: "Par", rendu: (l) => l.decide_par || "-" },
-    { cle: "commentaire", titre: "Commentaire", rendu: (l) => l.commentaire || "-" },
+    colMatricule(), colSalarie(),
+    { cle: "application", titre: t("chartes.commun.application") },
+    { cle: "note", titre: t("chartes.revues.col_precision"), rendu: (l) => l.note || "-" },
+    colAnomalie(),
+    { cle: "decision", titre: t("chartes.revues.col_decision"), rendu: (l) => <BadgeStatut domaine="decision_revue" code={l.decision} /> },
+    { cle: "decide_par", titre: t("chartes.revues.col_par"), rendu: (l) => l.decide_par || "-" },
+    { cle: "commentaire", titre: t("chartes.revues.col_commentaire"), rendu: (l) => l.commentaire || "-" },
   ];
   return (
     <div>
-      <p><Bouton variante="discret" onClick={back}><span aria-hidden="true">{"‹"}</span> Retour aux revues</Bouton></p>
+      <p><Bouton variante="discret" onClick={back}><span aria-hidden="true">{"‹"}</span>{t("chartes.revues.retour_revues")}</Bouton></p>
       <section className="card k-pile" aria-labelledby="titre-revue">
         <div className="k-entete-liste">
           <h2 id="titre-revue" ref={titre} tabIndex={-1}>{rev.titre}</h2>
           <BadgeStatut domaine="revue" code={rev.statut} />
         </div>
         <p className="muted">
-          Lancée le {formaterDateHeure(rev.cree_le)} par {rev.cree_par}{rev.echeance ? `, à terminer avant le ${formaterDate(rev.echeance)}` : ""}
-          {rev.cloture_le ? `. Clôturée le ${formaterDateHeure(rev.cloture_le)} par ${rev.cloture_par}` : ""}.
+          {t("chartes.revues.detail_lancee", { date: formaterDateHeure(rev.cree_le), par: rev.cree_par })}
+          {rev.echeance ? t("chartes.revues.detail_echeance", { date: formaterDate(rev.echeance) }) : ""}
+          {rev.cloture_le ? t("chartes.revues.detail_cloturee", { date: formaterDateHeure(rev.cloture_le), par: rev.cloture_par }) : ""}.
         </p>
-        <p>{rev.total} accès dans votre périmètre : <strong>{rev.a_traiter}</strong> à traiter, {rev.maintenu} {pluriel(rev.maintenu, "maintenu")}, {rev.a_retirer} à retirer, {compter(rev.anomalies, "anomalie")}.</p>
+        <p>
+          {t("chartes.revues.resume_acces_debut", { total: rev.total })}<strong>{rev.a_traiter}</strong>
+          {t("chartes.revues.resume_a_traiter", {
+            maintenu: tn("chartes.revues.maintenu", rev.maintenu),
+            a_retirer: rev.a_retirer,
+            anomalies: tn("chartes.revues.anomalie", rev.anomalies),
+          })}
+        </p>
         {it && (open || rev.rapport) && (
           <div className="k-rangee">
-            {open && <Bouton onClick={cloturer}>Clôturer la revue…</Bouton>}
+            {open && <Bouton onClick={cloturer}>{t("chartes.revues.cloturer_btn")}</Bouton>}
             {!open && rev.rapport && (
-              <Bouton onClick={() => downloadFile(`/revues/${id}/rapport`, `revue-acces-${id}.pdf`).catch((e) => setErr(errorText(e)))}>Télécharger le rapport scellé (PDF)</Bouton>
+              <Bouton onClick={() => downloadFile(`/revues/${id}/rapport`, `revue-acces-${id}.pdf`).catch((e) => setErr(errorText(e)))}>{t("chartes.revues.telecharger_rapport")}</Bouton>
             )}
           </div>
         )}
-        {it && open && <p className="k-aide">La clôture n'est possible que lorsque tous les accès sont décidés ; les accès « à retirer » passent alors à « non » dans Kikan et un rapport PDF scellé est enregistré.</p>}
-        {rev.empreinte && <p className="muted">Empreinte du rapport (SHA-256) : <span className="k-id">{rev.empreinte}</span></p>}
+        {it && open && <p className="k-aide">{t("chartes.revues.aide_cloture")}</p>}
+        {rev.empreinte && <p className="muted">{t("chartes.revues.empreinte_rapport")}<span className="k-id">{rev.empreinte}</span></p>}
       </section>
-      <section className="card k-pile" aria-label="Accès de la revue">
+      <section className="card k-pile" aria-label={t("chartes.revues.aria_acces_revue")}>
         <div className="k-filtres">
-          <Champ libelle="Afficher" element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
-            <option value="a_traiter">À traiter</option><option value="anomalies">Anomalies</option><option value="">Tous</option>
-            <option value="maintenu">Maintenus</option><option value="a_retirer">À retirer</option>
+          <Champ libelle={t("chartes.revues.afficher")} element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
+            <option value="a_traiter">{t("chartes.revues.filtre_a_traiter")}</option><option value="anomalies">{t("chartes.revues.tab_anomalies")}</option><option value="">{t("chartes.revues.filtre_tous")}</option>
+            <option value="maintenu">{t("chartes.revues.filtre_maintenus")}</option><option value="a_retirer">{t("chartes.revues.filtre_a_retirer")}</option>
           </Champ>
-          <Champ libelle="Rechercher dans la revue" type="search" placeholder="Nom, matricule, application" value={q}
+          <Champ libelle={t("chartes.revues.rechercher_revue")} type="search" placeholder={t("chartes.revues.rechercher_placeholder")} value={q}
                  onChange={(e) => setQ(e.target.value)} className="k-filtre-large" />
         </div>
         {decidable && (
           <div className="k-pile">
-            <Champ libelle="Commentaire de la décision (facultatif)" className="k-champ-moyen" maxLength={200} value={comment} onChange={(e) => setComment(e.target.value)} />
+            <Champ libelle={t("chartes.revues.commentaire_decision")} className="k-champ-moyen" maxLength={200} value={comment} onChange={(e) => setComment(e.target.value)} />
             <div className="k-rangee">
-              <strong role="status">{nb} {pluriel(nb, "sélectionné")}</strong>
-              <Bouton variante="principal" disabled={!nb} onClick={() => decide("maintenu")}>Maintenir ({nb})</Bouton>
-              <Bouton variante="danger-discret" disabled={!nb} onClick={() => decide("a_retirer")}>À retirer ({nb})</Bouton>
-              <Bouton disabled={!nb} onClick={() => decide("a_traiter")}>Remettre à traiter</Bouton>
+              <strong role="status">{tn("chartes.revues.selectionne", nb)}</strong>
+              <Bouton variante="principal" disabled={!nb} onClick={() => decide("maintenu")}>{t("chartes.revues.btn_maintenir", { nb })}</Bouton>
+              <Bouton variante="danger-discret" disabled={!nb} onClick={() => decide("a_retirer")}>{t("chartes.revues.btn_a_retirer", { nb })}</Bouton>
+              <Bouton disabled={!nb} onClick={() => decide("a_traiter")}>{t("chartes.revues.btn_remettre")}</Bouton>
               {/* Sous 760 px, la case d'en-tete du tableau disparait avec les en-tetes : ce bouton la remplace. */}
               {data.lignes.length > 0 && (
                 <Bouton variante="discret" onClick={() => cocherTout(nb !== data.lignes.length)}>
-                  {nb === data.lignes.length ? "Tout décocher" : "Tout cocher"}
+                  {nb === data.lignes.length ? t("chartes.revues.tout_decocher") : t("chartes.revues.tout_cocher")}
                 </Bouton>
               )}
             </div>
           </div>
         )}
-        {data.lignes.length === 0 ? <p className="muted">Aucune ligne pour ce filtre.</p> : (
-          <Tableau legende="Lignes d'accès de la revue" legendeMasquee colonnes={colonnes} lignes={data.lignes} empilable
+        {data.lignes.length === 0 ? <p className="muted">{t("chartes.revues.aucune_ligne")}</p> : (
+          <Tableau legende={t("chartes.revues.legende_lignes")} legendeMasquee colonnes={colonnes} lignes={data.lignes} empilable
                    selection={decidable ? { choisis: picked, basculer, cocherTout, libelle: (l) => `${l.salarie || l.matricule || l.id} - ${l.application}` } : undefined} />
         )}
-        {data.total > data.lignes.length && <p className="muted">{data.total} lignes : les {data.lignes.length} premières sont affichées, affinez le filtre.</p>}
+        {data.total > data.lignes.length && <p className="muted">{t("chartes.revues.limite_lignes", { total: data.total, affichees: data.lignes.length })}</p>}
       </section>
     </div>
   );
@@ -482,33 +493,33 @@ function Retraits({ setErr, setMsg }) {
   const cocherTout = (valeur) => setPicked(valeur ? new Set((rows || []).map((r) => r.id)) : new Set());
   const confirmer = async () => {
     setErr(null); setMsg(null);
-    try { const r = await api.post("/revues/retraits/confirmer", { ids: [...picked] }); setMsg(`${compter(r.confirmes, "retrait")} ${pluriel(r.confirmes, "confirmé")}.`); load(); } catch (e) { setErr(errorText(e)); }
+    try { const r = await api.post("/revues/retraits/confirmer", { ids: [...picked] }); setMsg(tn("chartes.revues.retrait_confirme", r.confirmes)); load(); } catch (e) { setErr(errorText(e)); }
   };
   const colonnes = [
-    colMatricule, colSalarie,
-    { cle: "application", titre: "Application" },
+    colMatricule(), colSalarie(),
+    { cle: "application", titre: t("chartes.commun.application") },
     {
-      cle: "revue", titre: "Revue", rendu: (r) => (
-        <span className="k-pile k-serre"><span>{r.revue}</span><span className="muted">clôturée le {formaterDateHeure(r.cloture_le)}</span></span>
+      cle: "revue", titre: t("chartes.revues.col_revue"), rendu: (r) => (
+        <span className="k-pile k-serre"><span>{r.revue}</span><span className="muted">{t("chartes.revues.revue_cloturee_le", { date: formaterDateHeure(r.cloture_le) })}</span></span>
       ),
     },
-    { cle: "commentaire", titre: "Commentaire", rendu: (r) => r.commentaire || "-" },
+    { cle: "commentaire", titre: t("chartes.revues.col_commentaire"), rendu: (r) => r.commentaire || "-" },
   ];
-  if (!rows) return <Loading label="Chargement des retraits" />;
+  if (!rows) return <Loading label={t("chartes.revues.chargement_retraits")} />;
   return (
     <section className="card k-pile" aria-labelledby="titre-retraits">
-      <h2 id="titre-retraits">Retraits à effectuer dans les applications ({rows.length})</h2>
-      <p className="muted">Kikan est un registre : ces accès sont passés à « non » ici, mais le droit doit encore être retiré dans l'application concernée. Confirmez une fois l'action faite.</p>
-      {rows.length === 0 ? <p className="muted">Aucun retrait en attente.</p> : (
+      <h2 id="titre-retraits">{t("chartes.revues.titre_retraits", { count: rows.length })}</h2>
+      <p className="muted">{t("chartes.revues.desc_retraits")}</p>
+      {rows.length === 0 ? <p className="muted">{t("chartes.revues.aucun_retrait")}</p> : (
         <>
           <div className="k-rangee">
-            <strong role="status">{picked.size} {pluriel(picked.size, "sélectionné")}</strong>
-            <Bouton variante="principal" disabled={!picked.size} onClick={confirmer}>Retiré dans le système ({picked.size})</Bouton>
+            <strong role="status">{tn("chartes.revues.selectionne", picked.size)}</strong>
+            <Bouton variante="principal" disabled={!picked.size} onClick={confirmer}>{t("chartes.revues.btn_retire_systeme", { nb: picked.size })}</Bouton>
             <Bouton variante="discret" onClick={() => cocherTout(picked.size !== rows.length)}>
-              {picked.size === rows.length ? "Tout décocher" : "Tout cocher"}
+              {picked.size === rows.length ? t("chartes.revues.tout_decocher") : t("chartes.revues.tout_cocher")}
             </Bouton>
           </div>
-          <Tableau legende="Retraits à confirmer" legendeMasquee colonnes={colonnes} lignes={rows} empilable
+          <Tableau legende={t("chartes.revues.legende_retraits")} legendeMasquee colonnes={colonnes} lignes={rows} empilable
                    selection={{ choisis: picked, basculer, cocherTout, libelle: (r) => `${r.salarie || r.matricule || r.id} - ${r.application}` }} />
         </>
       )}
