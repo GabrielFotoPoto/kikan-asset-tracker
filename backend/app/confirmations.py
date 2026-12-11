@@ -345,6 +345,8 @@ def fins_recentes(session: Session, account: Account) -> list[dict]:
     for d, token in lignes:
         motif = "expiree" if d.terminee_le is None else (d.motif_fin or "coupee")
         fin_le = d.expire_le if motif == "expiree" else d.terminee_le
+        if fin_le < limite:   # une echeance ancienne puis une coupure : la ligne est recente, la fin ne l'est pas
+            continue
         fins.append({"id": d.id, "assistant": {"id": token.id, "nom": token.nom}, "motif": motif, "fin_le": fin_le})
     return sorted(fins, key=lambda f: (f["fin_le"], f["id"]), reverse=True)
 

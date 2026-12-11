@@ -79,6 +79,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   const garde = useRef(creerGardeLectures());
   const assistantsLus = useRef(false);
   const finsRechargeesLues = useRef(false);
+  const generations = useRef(0);                     // une nouvelle delegation efface les fins : une lecture plus ancienne ne les remet pas
 
   useEffect(() => { vivant.current = true; return () => { vivant.current = false; }; }, []);
 
@@ -107,8 +108,9 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       if (!finsRechargeesLues.current) {
         // Premiere lecture de la page (ouverture ou rechargement) : les fins des dernieres minutes, avec le motif du serveur.
         finsRechargeesLues.current = true;
+        const generation = generations.current;
         api.get("/delegations/terminees").then((t) => {
-          if (!vivant.current) return;
+          if (!vivant.current || generation !== generations.current) return;
           const apresRechargement = finsAuRechargement(t, vues.current);
           setFins((anciennes) => (anciennes.length ? anciennes : apresRechargement));
         }).catch(() => { finsRechargeesLues.current = false; });   // relue a la relecture suivante
@@ -205,6 +207,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     setEnvoi(true);
     setRefus(false);
     setErreurOuverture(null);
+    generations.current += 1;
     try {
       const assistantChoisi = (assistants || []).find((a) => a.id === choix);
       const r = await garde.current.pendant(async () => {

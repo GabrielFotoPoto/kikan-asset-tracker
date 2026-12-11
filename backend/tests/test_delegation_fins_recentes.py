@@ -220,3 +220,26 @@ def test_une_coupure_apres_l_echeance_reste_une_echeance(confirmations, session)
     session.refresh(d)
     vue = confirmations.fins_recentes(session, rh)
     assert [(f["motif"], f["fin_le"]) for f in vue] == [("expiree", d.expire_le)]
+
+
+def test_une_echeance_ancienne_puis_une_coupure_n_est_plus_une_fin_recente(confirmations, session):
+    """Echue depuis 8 h, la delegation est terminee par une deconnexion : la ligne est recente, la fin ne l'est pas."""
+    rh = _compte(session, "rh")
+    d = _delegation(session, rh, _assistant(session, "DEMO-ASSIST-RH"))
+    _vieillir(session, d, 8 * 60)
+    session.add(RevokedToken(jti=d.jti, expire_le=utcnow() + datetime.timedelta(hours=1)))
+    session.commit()
+    session.refresh(d)
+    assert d.terminee_le is not None and d.motif_fin == "expiree"
+    assert confirmations.fins_recentes(session, rh) == []
+
+
+def test_une_echeance_recente_puis_une_nouvelle_delegation_ne_laisse_pas_de_fin(confirmations, session):
+    rh = _compte(session, "rh")
+    jeton = _assistant(session, "DEMO-ASSIST-RH")
+    d = _delegation(session, rh, jeton)
+    _vieillir(session, d, 22)
+    confirmations.creer_delegation(session, rh, "k" * 32, utcnow() + datetime.timedelta(hours=1), jeton.id)
+    session.refresh(d)
+    assert d.motif_fin == "remplacee"
+    assert confirmations.fins_recentes(session, rh) == []
