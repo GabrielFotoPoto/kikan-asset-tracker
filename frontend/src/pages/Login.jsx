@@ -122,7 +122,7 @@ export default function Login({ onLogin, icone }) {
               <input ref={champMotDePasse} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             </label>
             <button type="submit" disabled={busy} className={sso.actif ? "ghost login-envoi" : "login-envoi"}>
-              {busy ? t("connexion.en_cours") : t("connexion.se_connecter")}
+              {busy ? t("cadre.connexion.en_cours") : t("cadre.connexion.se_connecter")}
             </button>
             {resetDispo && (
               <button type="button" className="lien lien-petit" onClick={() => { setOubli(true); setErr(null); }}>Mot de passe oublié ?</button>
@@ -130,7 +130,7 @@ export default function Login({ onLogin, icone }) {
           </form>
         ) : (
           <p className="muted login-secours">
-            <button type="button" className="lien" onClick={() => setShowLocal(true)}>{t("connexion.secours")}</button>
+            <button type="button" className="lien" onClick={() => setShowLocal(true)}>{t("cadre.connexion.secours")}</button>
           </p>
         )}
       </div>

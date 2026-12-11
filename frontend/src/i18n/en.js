@@ -16,12 +16,31 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-// English dictionary (en-GB). Same keys and {parameters} as fr.js (parity test: i18n.test.js).
-// A key missing here falls back to the French text at runtime, never to the raw key.
+// English dictionary (en-GB) : assembles the domains in ./en/. Same keys and {parameters} as fr.js (parity test: i18n.test.js).
+// Parametres : {nom}. Pluriel : paire "cle.one" / "cle.other" avec {n} (voir tn() dans ../i18n.js).
+import commun from "./en/commun.js";
+import cadre from "./en/cadre.js";
+import accueil from "./en/accueil.js";
+import materiel from "./en/materiel.js";
+import comptes from "./en/comptes.js";
+import parcours from "./en/parcours.js";
+import tickets from "./en/tickets.js";
+import chartes from "./en/chartes.js";
+import parametrage from "./en/parametrage.js";
+import jetons from "./en/jetons.js";
+import exploitation from "./en/exploitation.js";
+import erreurs from "./en/erreurs.js";
 export default {
-  "connexion.se_connecter": "Sign in",
-  "connexion.en_cours": "Signing in...",
-  "connexion.secours": "Fallback sign-in (password)",
-  "commun.resultats.one": "{n} result",
-  "commun.resultats.other": "{n} results",
+  ...commun,
+  ...cadre,
+  ...accueil,
+  ...materiel,
+  ...comptes,
+  ...parcours,
+  ...tickets,
+  ...chartes,
+  ...parametrage,
+  ...jetons,
+  ...exploitation,
+  ...erreurs,
 };

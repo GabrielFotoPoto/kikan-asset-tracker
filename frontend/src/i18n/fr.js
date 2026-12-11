@@ -16,13 +16,31 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-// Dictionnaire francais : langue par defaut et langue de repli. Cles plates "domaine.element".
+// Dictionnaire francais : langue par defaut et langue de repli. Assemble les domaines de ./fr/ (une cle = "domaine.element").
 // Parametres : {nom}. Pluriel : paire "cle.one" / "cle.other" avec {n} (voir tn() dans ../i18n.js).
-// Toute cle ajoutee ici doit l'etre aussi dans en.js (test de parite : i18n.test.js).
+import commun from "./fr/commun.js";
+import cadre from "./fr/cadre.js";
+import accueil from "./fr/accueil.js";
+import materiel from "./fr/materiel.js";
+import comptes from "./fr/comptes.js";
+import parcours from "./fr/parcours.js";
+import tickets from "./fr/tickets.js";
+import chartes from "./fr/chartes.js";
+import parametrage from "./fr/parametrage.js";
+import jetons from "./fr/jetons.js";
+import exploitation from "./fr/exploitation.js";
+import erreurs from "./fr/erreurs.js";
 export default {
-  "connexion.se_connecter": "Se connecter",
-  "connexion.en_cours": "Connexion...",
-  "connexion.secours": "Connexion de secours (mot de passe)",
-  "commun.resultats.one": "{n} résultat",
-  "commun.resultats.other": "{n} résultats",
+  ...commun,
+  ...cadre,
+  ...accueil,
+  ...materiel,
+  ...comptes,
+  ...parcours,
+  ...tickets,
+  ...chartes,
+  ...parametrage,
+  ...jetons,
+  ...exploitation,
+  ...erreurs,
 };

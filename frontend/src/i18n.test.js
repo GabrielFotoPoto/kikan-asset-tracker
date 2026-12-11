@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { readdirSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fr from "./i18n/fr.js";
@@ -52,7 +53,7 @@ describe("parite des dictionnaires (criteres 9 et 10)", () => {
 
   it("une cle ajoutee d'un seul cote est detectee par la comparaison des cles", () => {
     const enIncomplet = { ...en };
-    delete enIncomplet["connexion.se_connecter"];
+    delete enIncomplet["cadre.connexion.se_connecter"];
     assert.notDeepEqual(Object.keys(enIncomplet).sort(), Object.keys(fr).sort());
   });
 
@@ -66,11 +67,37 @@ describe("parite des dictionnaires (criteres 9 et 10)", () => {
   });
 });
 
+describe("domaines : un fichier par lot d'interface, sans collision", () => {
+  const dossier = (langue) => new URL(`./i18n/${langue}/`, import.meta.url);
+  const domaines = readdirSync(dossier("fr")).filter((n) => n.endsWith(".js")).map((n) => n.slice(0, -3)).sort();
+  const charger = async (langue, domaine) => (await import(`./i18n/${langue}/${domaine}.js`)).default;
+
+  it("fr/ et en/ ont les memes fichiers", () => {
+    assert.deepEqual(readdirSync(dossier("en")).filter((n) => n.endsWith(".js")).map((n) => n.slice(0, -3)).sort(), domaines);
+  });
+
+  it("chaque cle porte le nom de son domaine, et a les memes cles dans les deux langues", async () => {
+    for (const domaine of domaines) {
+      const cles = Object.keys(await charger("fr", domaine)).sort();
+      assert.deepEqual(Object.keys(await charger("en", domaine)).sort(), cles, `parite du domaine ${domaine}`);
+      for (const cle of cles) assert.ok(cle.startsWith(`${domaine}.`), `${cle} n'est pas dans le domaine ${domaine}`);
+    }
+  });
+
+  it("fr.js et en.js assemblent tous les domaines, sans cle ecrasee", async () => {
+    for (const [langue, dico] of [["fr", fr], ["en", en]]) {
+      let total = 0;
+      for (const domaine of domaines) total += Object.keys(await charger(langue, domaine)).length;
+      assert.equal(Object.keys(dico).length, total, `${langue} : un domaine manque dans l'assemblage ou une cle est en double`);
+    }
+  });
+});
+
 describe("langue active (critere 6)", () => {
   it("le francais est la langue par defaut", () => {
     assert.equal(langueActive(), "fr");
     assert.equal(localeActive(), "fr-FR");
-    assert.equal(t("connexion.se_connecter"), "Se connecter");
+    assert.equal(t("cadre.connexion.se_connecter"), "Se connecter");
   });
 
   it("en anglais, l'attribut lang du document et le libelle temoin de la connexion passent en anglais", () => {
@@ -79,7 +106,7 @@ describe("langue active (critere 6)", () => {
     appliquerLangue(doc);
     assert.equal(doc.documentElement.lang, "en");
     assert.equal(localeActive(), "en-GB");
-    assert.equal(t("connexion.se_connecter"), "Sign in");
+    assert.equal(t("cadre.connexion.se_connecter"), "Sign in");
   });
 
   it("une valeur hors liste blanche retombe sur le francais, jamais recopiee", () => {
