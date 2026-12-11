@@ -58,7 +58,7 @@ Chaque critère devient un test (pytest, sécurité/droits, Vitest, parcours Pla
 13. GIVEN une délégation active WHEN il reste 10, 5 puis 1 minute THEN une phrase courte est annoncée à chacun de ces seuils (zone `role="status"` polie) et **aucune annonce n'a lieu à chaque seconde** (le chiffre qui défile n'est pas une zone `aria-live`) ; sous 5 minutes un message écrit « Moins de 5 minutes » s'ajoute.
 14. GIVEN une délégation active et 2 demandes en attente WHEN la personne clique « Mettre fin » puis confirme THEN la délégation se termine, les 2 demandes sont annulées, le message « La délégation a pris fin » est annoncé et le focus est sur un élément utile ; si elle choisit « Garder », rien ne change et le focus revient sur « Mettre fin ».
 15. GIVEN une délégation active WHEN la session se ferme, le mot de passe change, le compte est désactivé ou le jeton révoqué THEN l'écran affiche « La délégation a été coupée » (motif en une phrase, sans nom de personne ni contenu de demande).
-16. GIVEN la fin à zéro du compte à rebours WHEN le temps est écoulé THEN l'écran passe à « La délégation a pris fin » sans action de la personne, et un rechargement montre la même chose.
+16. GIVEN la fin à zéro du compte à rebours WHEN le temps est écoulé THEN l'écran passe à « La délégation a pris fin » sans action de la personne, et un rechargement montre la même chose (couvert par l'issue #546 : `GET /delegations/terminees`, motif donné par le serveur, 10 minutes).
 
 **Entrée du menu**
 

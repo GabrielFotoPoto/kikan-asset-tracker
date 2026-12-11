@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import event, func, inspect, or_
+from sqlalchemy import and_, event, func, inspect, or_
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
@@ -209,7 +209,7 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
     for ancienne in session.exec(select(ApiDelegation).where(
             ApiDelegation.account_id == account.id, ApiDelegation.token_id == token.id,
             ApiDelegation.terminee_le.is_(None)).order_by(ApiDelegation.id)).all():
-        _terminer_delegation(session, ancienne)
+        _terminer_delegation(session, ancienne, fin="remplacee")
     maintenant = utcnow()
     secret = PREFIXE_DELEGATION + secrets.token_urlsafe(32)
     d = ApiDelegation(secret_hash=_empreinte_secret(secret), token_id=token.id, account_id=account.id, jti=jti,
@@ -223,9 +223,12 @@ def creer_delegation(session: Session, account: Account, jti: str, fin_session: 
     return d, secret
 
 
-def _terminer_delegation(session: Session, d: ApiDelegation, motif: str = "delegation_terminee") -> int:
-    """Termine la delegation et annule ses confirmations en attente. Retourne le nombre de confirmations annulees."""
+def _terminer_delegation(session: Session, d: ApiDelegation, *, fin: str, motif: str = "delegation_terminee") -> int:
+    """Termine la delegation et annule ses confirmations en attente. Retourne le nombre de confirmations annulees.
+    fin : pourquoi (terminee, coupee, remplacee), gardee pour que la personne la relise apres un rechargement ; une
+    delegation deja arrivee a echeance se lit "expiree" quoi qu'il arrive ensuite."""
     d.terminee_le = utcnow()
+    d.motif_fin = "expiree" if fin != "remplacee" and d.expire_le <= d.terminee_le else fin
     session.add(d)
     annulees = 0
     for conf in session.execute(select(Confirmation).where(Confirmation.delegation_id == d.id,
@@ -268,7 +271,8 @@ def _terminer_delegations_visees(session, *, jtis: Collection[str] = frozenset()
                                  .order_by(ApiDelegation.id).execution_options(populate_existing=True)).scalars().all()
         for d in visees:
             jeton_revoque = d.token_id in jetons
-            annulees = _terminer_delegation(session, d, "delegation_terminee" if jeton_revoque else "session_fermee")
+            annulees = _terminer_delegation(session, d, fin="coupee",
+                                            motif="delegation_terminee" if jeton_revoque else "session_fermee")
             _differer(session, "systeme", "delegation_terminee", target=f"delegations/{d.id}",
                       detail=f"{'jeton revoque' if jeton_revoque else 'session fermee'}, "
                              f"{annulees} confirmation(s) en attente annulee(s)")
@@ -298,7 +302,7 @@ def terminer_delegation(session: Session, account: Account, delegation_id: int) 
     session.exec(select(Account.id).where(Account.id == account.id).with_for_update()).one()
     session.refresh(d)
     if d.terminee_le is None:
-        annulees = _terminer_delegation(session, d)
+        annulees = _terminer_delegation(session, d, fin="terminee")
         session.commit()
         audit(account.username, "delegation_terminee", target=f"delegations/{d.id}",
               detail=f"{annulees} confirmation(s) en attente annulee(s)")
@@ -321,6 +325,28 @@ def delegations_en_cours(session: Session, account: Account) -> list[dict]:
                           .where(*_en_cours(account, utcnow())).order_by(ApiDelegation.expire_le, ApiDelegation.id)).all()
     return [{"id": d.id, "assistant": {"id": token.id, "nom": token.nom}, "expire_le": d.expire_le}
             for d, token in lignes if jeton_assistant_utilisable(token, account)]
+
+
+def fins_recentes(session: Session, account: Account) -> list[dict]:
+    """Delegations du compte finies depuis peu (FENETRE_FIN_VISIBLE), la plus recente d'abord : identifiant, assistant (id,
+    nom), motif (terminee, expiree, coupee) et heure de fin. De quoi redire « la delegation a pris fin » apres un
+    rechargement. Jamais le secret, l'empreinte ni la session ; une delegation remplacee par une nouvelle n'est pas une fin.
+    Sans motif enregistre (ligne anterieure a la colonne), la lecture la plus prudente : coupee."""
+    if not account.actif:
+        return []
+    maintenant = utcnow()
+    limite = maintenant - regles.FENETRE_FIN_VISIBLE
+    echue = and_(ApiDelegation.terminee_le.is_(None), ApiDelegation.expire_le <= maintenant, ApiDelegation.expire_le >= limite)
+    terminee = and_(ApiDelegation.terminee_le >= limite,
+                    or_(ApiDelegation.motif_fin.is_(None), ApiDelegation.motif_fin != "remplacee"))
+    lignes = session.exec(select(ApiDelegation, ApiToken).join(ApiToken, ApiDelegation.token_id == ApiToken.id)
+                          .where(ApiDelegation.account_id == account.id, or_(echue, terminee))).all()
+    fins = []
+    for d, token in lignes:
+        motif = "expiree" if d.terminee_le is None else (d.motif_fin or "coupee")
+        fin_le = d.expire_le if motif == "expiree" else d.terminee_le
+        fins.append({"id": d.id, "assistant": {"id": token.id, "nom": token.nom}, "motif": motif, "fin_le": fin_le})
+    return sorted(fins, key=lambda f: (f["fin_le"], f["id"]), reverse=True)
 
 
 def delegations_actives(session: Session, account: Account) -> int:

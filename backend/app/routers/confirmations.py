@@ -129,6 +129,13 @@ def lister_delegations(nav: SessionNavigateur = Depends(session_navigateur), ses
     return confirmations.delegations_en_cours(session, nav.account)
 
 
+@router.get("/delegations/terminees")
+def lister_delegations_terminees(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
+    """Ses delegations finies depuis quelques minutes (assistant, motif, heure de fin) : de quoi redire apres un rechargement
+    qu'elle a pris fin. Jamais le secret."""
+    return confirmations.fins_recentes(session, nav.account)
+
+
 @router.post("/delegations", status_code=201)
 def ouvrir_delegation(data: DelegationIn, nav: SessionNavigateur = Depends(session_navigateur),
                       session: Session = Depends(get_session)):

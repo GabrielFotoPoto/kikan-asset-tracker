@@ -869,6 +869,9 @@ class ApiDelegation(SQLModel, table=True):
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     expire_le: NaiveDatetime = Field(index=True)
     terminee_le: Optional[NaiveDatetime] = None
+    # Pourquoi elle a fini, sans detail : terminee (la personne), coupee (Kikan : session, compte, jeton) ou remplacee (par une
+    # nouvelle delegation du meme jeton). Vide tant qu'elle court et apres une simple expiration (alors l'heure de fin suffit).
+    motif_fin: Optional[str] = Field(default=None, max_length=20)
 
 
 class Confirmation(SQLModel, table=True):
