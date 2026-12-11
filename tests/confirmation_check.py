@@ -597,6 +597,112 @@ show("meme materiel resimule : inchange, aucune confirmation", s == 200 and r["r
 s, r = call("POST", "/v1/referentiels/postes/demandes", {"libelle": "ZZCF poste demande"}, bearer=ASSIST_INFO, delegation=DEL_INFO)
 show("demande d'ajout de poste permise sans confirmation (l'informatique la valide ensuite)", s == 202, (s, r))
 
+print("== Lecture personnelle : assistants disponibles et delegations en cours (#486) ==")
+from app.auth import create_access_token  # noqa: E402
+from app.models import Role  # noqa: E402
+
+
+def noms_zzcf(liste):
+    return sorted(a["nom"] for a in liste if a["nom"].startswith("ZZCF"))
+
+
+def assistants(compte):
+    return call("GET", "/delegations/assistants", cookie=COOKIE[compte])
+
+
+ASSIST_LEC, VUE_LEC = jeton("ZZCF Assistant lecture", usage="assistant", roles_delegants=["lecture"],
+                            droits=["stats_parc_lecture"])
+ASSIST_REV, VUE_REV = jeton("ZZCF Assistant revoque", usage="assistant", roles_delegants=["rh"])
+ASSIST_EXP, VUE_EXP = jeton("ZZCF Assistant expire", usage="assistant", roles_delegants=["rh"])
+s, r = assistants("sec_cf_rh")
+show("rh : liste personnelle = ses assistants, seulement id et nom", s == 200 and all(set(a) == {"id", "nom"} for a in r)
+     and noms_zzcf(r) == ["ZZCF Assistant RH", "ZZCF Assistant expire", "ZZCF Assistant revoque", "ZZCF Outil converti"], r)
+s, r = assistants("sec_cf_info")
+show("informatique : seulement les assistants de son role, jamais un jeton outil", s == 200
+     and noms_zzcf(r) == ["ZZCF Assistant DSI"], r)
+s, r = assistants("sec_cf_lec")
+show("lecture : seulement les assistants qui incluent lecture (jamais la liste complete des jetons)", s == 200
+     and noms_zzcf(r) == ["ZZCF Assistant lecture"] and all(set(a) == {"id", "nom"} for a in r), r)
+s, r = call("GET", "/integrations/tokens", cookie=COOKIE["sec_cf_rh"])
+show("la liste complete des jetons reste fermee a rh (403)", s == 403, s)
+maj(ApiToken, VUE_REV["id"], actif=False)
+maj(ApiToken, VUE_EXP["id"], expire_le=utcnow().date() - timedelta(days=1))
+s, r = assistants("sec_cf_rh")
+show("jeton revoque ou expire : absent de la liste", s == 200 and "ZZCF Assistant revoque" not in noms_zzcf(r)
+     and "ZZCF Assistant expire" not in noms_zzcf(r) and "ZZCF Assistant RH" in noms_zzcf(r), r)
+s1, r1 = call("POST", "/delegations", {"token_id": VUE_REV["id"]}, cookie=COOKIE["sec_cf_rh"])
+s2, r2 = call("POST", "/delegations", {"token_id": VUE_EXP["id"]}, cookie=COOKIE["sec_cf_rh"])
+s3, r3 = call("POST", "/delegations", {"token_id": 999999999}, cookie=COOKIE["sec_cf_rh"])
+show("assistant revoque ou expire entre la liste et le clic : 404 identique a un jeton inconnu, sans motif",
+     s1 == s2 == s3 == 404 and r1 == r2 == r3 == {"detail": "Assistant introuvable"}, (s1, r1, s2, r2, s3, r3))
+
+for chemin in ("/delegations/assistants", "/delegations"):
+    s, r = call("GET", chemin)
+    show(f"GET {chemin} sans session -> 401", s == 401, s)
+    s, r = call("GET", chemin, bearer=JWT["sec_cf_rh"])
+    show(f"GET {chemin} avec la session en en-tete Bearer -> 401 (navigateur seulement)", s == 401, (s, r))
+    s, r = call("GET", chemin, bearer=ASSIST)
+    show(f"GET {chemin} avec un jeton d'API assistant -> 401", s == 401, (s, r))
+    s, r = call("GET", chemin, bearer=OUTIL)
+    show(f"GET {chemin} avec un jeton d'API outil -> 401", s == 401, (s, r))
+
+with Session(engine) as s_:
+    s_.add(Account(username="sec_cf_dem@exemple.test", role=Role.demandeur, actif=True, hashed_password="x", user_id=None))
+    s_.commit()
+JETON_DEM = create_access_token("sec_cf_dem@exemple.test", Role.demandeur.value, 0, act="dem-zz")
+s_inconnue, r_inconnue = call("GET", "/delegations/zz-inconnue", cookie=JETON_DEM)
+for methode, chemin, corps in (("GET", "/delegations/assistants", None), ("GET", "/delegations", None),
+                               ("POST", "/delegations", {"token_id": TID})):
+    s, r = call(methode, chemin, corps, cookie=JETON_DEM)
+    show(f"demandeur : {methode} {chemin} -> 404 neutre, comme une route inconnue", s == 404 and s_inconnue == 404
+         and r == r_inconnue, (s, r))
+
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
+AVANT = [d for d in r if d["assistant"]["nom"] == "ZZCF Assistant RH"] if s == 200 else None
+show("avant ouverture : aucune delegation en cours pour cet assistant", s == 200 and AVANT == [], r)
+s, r = call("POST", "/delegations", {"token_id": TID}, cookie=COOKIE["sec_cf_rh"])
+SECRET_1, ID_1 = (r["delegation"], r["id"]) if s == 201 else (None, None)
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
+UNE = [d for d in r if d["assistant"]["nom"] == "ZZCF Assistant RH"] if s == 200 else []
+show("delegation en cours : id, assistant (id, nom) et heure de fin, rien d'autre", len(UNE) == 1
+     and set(UNE[0]) == {"id", "assistant", "expire_le"} and UNE[0]["id"] == ID_1
+     and UNE[0]["assistant"] == {"id": TID, "nom": "ZZCF Assistant RH"}, r)
+show("la lecture ne montre jamais le code (ni l'empreinte)", bool(SECRET_1) and SECRET_1 not in json.dumps(r)
+     and "kdg_" not in json.dumps(r) and "secret" not in json.dumps(r), r)
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh2"])
+show("la delegation d'un compte n'est jamais vue par un autre", s == 200 and not any(d["id"] == ID_1 for d in r), r)
+s, r = call("GET", "/confirmations/compteur", cookie=COOKIE["sec_cf_rh"])
+show("le compteur compte les memes delegations que la liste", s == 200 and r["delegations_actives"] == len(
+    call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])[1]), r)
+s, r = call("POST", "/delegations", {"token_id": TID}, cookie=COOKIE["sec_cf_rh"])
+SECRET_2, ID_2 = (r["delegation"], r["id"]) if s == 201 else (None, None)
+s_old, _ = call("GET", "/v1/me", bearer=ASSIST, delegation=SECRET_1)
+s_new, _ = call("GET", "/v1/me", bearer=ASSIST, delegation=SECRET_2)
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
+UNE = [d for d in r if d["assistant"]["nom"] == "ZZCF Assistant RH"] if s == 200 else []
+show("nouvelle delegation du meme assistant : l'ancienne prend fin, son code est refuse, une seule reste affichee",
+     s_old == 401 and s_new == 200 and [d["id"] for d in UNE] == [ID_2], (s_old, s_new, r))
+c1, c2 = simuler("zzcf-ecran1", deleg=SECRET_2), simuler("zzcf-ecran2", deleg=SECRET_2)
+s, r = call("POST", f"/delegations/{ID_2}/terminer", None, cookie=COOKIE["sec_cf_rh"])
+show("Mettre fin : 204 et les 2 demandes en attente sont annulees", s == 204 and c1 and c2
+     and conf_db(c1["id"]).statut == "annulee" and conf_db(c2["id"]).statut == "annulee", (s, r))
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
+show("apres Mettre fin : plus de delegation affichee", s == 200 and not any(d["id"] == ID_2 for d in r), r)
+s, r = call("POST", "/delegations", {"token_id": TID}, cookie=COOKIE["sec_cf_rh"])
+ID_3 = r.get("id") if s == 201 else None
+maj(ApiDelegation, ID_3, expire_le=utcnow() - timedelta(seconds=1))
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
+show("delegation echue : plus affichee (meme sans purge)", s == 200 and not any(d["id"] == ID_3 for d in r), r)
+s, r = call("POST", "/delegations", {"token_id": TID}, cookie=COOKIE["sec_cf_rh"])
+ID_4 = r.get("id") if s == 201 else None
+s, _ = call("POST", "/auth/logout", None, cookie=COOKIE["sec_cf_rh"])
+COOKIE["sec_cf_rh"] = JWT["sec_cf_rh"] = login("sec_cf_rh", PW)
+s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
+show("deconnexion : la delegation ouverte avant n'est plus affichee", s == 200 and not any(d["id"] == ID_4 for d in r), r)
+with Session(engine) as s_:
+    fuites = [a.id for a in s_.exec(select(AuditLog)).all() if SECRET_1 in (a.detail or "") or SECRET_2 in (a.detail or "")]
+show("les codes n'apparaissent dans aucune ligne d'audit", not fuites, fuites)
+
 print("== Purge ==")
 from app import confirmations as service  # noqa: E402
 s, r = call("POST", "/delegations", {"token_id": TID}, cookie=COOKIE["sec_cf_rh"])

@@ -115,7 +115,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -258,6 +258,11 @@ try:
         # hors ALLOWED_FOR_DEMANDEUR, comme /parametres/revue-acces).
         show("demandeur: GET /webhooks/etat et POST /webhooks/test -> 404 (regle generale du portail)",
              _s_de == 404 and _s_dt == 404, f"HTTP {_s_de}/{_s_dt}")
+        # Delegation de conversation (#486) : le demandeur ne la voit pas et ne l'ouvre pas, comme une route inconnue.
+        _rep_dd = [call(m, p, {"token_id": 1} if m == "POST" else None, token=_tok_dem) if _tok_dem else (0, b"", {})
+                   for m, p in (("GET", "/delegations/assistants"), ("GET", "/delegations"), ("POST", "/delegations"))]
+        show("demandeur: GET /delegations/assistants, GET /delegations et POST /delegations -> 404, corps identique a une route inconnue",
+             all(r[0] == 404 and r[1] == _b_dinc for r in _rep_dd), f"HTTP {[r[0] for r in _rep_dd]}")
 finally:
     if _dem_acc_id is not None:
         call("PUT", f"/auth/accounts/{_dem_acc_id}", {"actif": False}, adm)
@@ -798,6 +803,14 @@ if _v1_raw:
         _s_v1_acc, _, _ = call("GET", "/accueil/compteurs", token=_v1_raw)
         show("jeton /v1 refuse sur GET /accueil/compteurs (session navigateur uniquement) -> 401",
              _s_v1_acc == 401, f"HTTP {_s_v1_acc}")
+        # Delegation de conversation (#486) : lecture reservee a la session du navigateur (cookie), jamais a un jeton.
+        for _p_dl in ("/delegations/assistants", "/delegations"):
+            _s_dl_api, _, _ = call("GET", _p_dl, token=_v1_raw)
+            _s_dl_ses, _, _ = call("GET", _p_dl, token=adm)
+            show(f"GET {_p_dl} : jeton d'API ou session en Authorization -> 401 (cookie du navigateur seulement)",
+                 _s_dl_api == 401 and _s_dl_ses == 401, f"HTTP {_s_dl_api}/{_s_dl_ses}")
+        _s_dl_post, _, _ = call("POST", "/delegations", {"token_id": 1}, token=_v1_raw)
+        show("POST /delegations avec un jeton d'API -> 401", _s_dl_post == 401, f"HTTP {_s_dl_post}")
         _s_v1_tb, _, _ = call("GET", "/accueil", token=_v1_raw)
         show("jeton /v1 refuse sur GET /accueil (session navigateur uniquement) -> 401",
              _s_v1_tb == 401, f"HTTP {_s_v1_tb}")

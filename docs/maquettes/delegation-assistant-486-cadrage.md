@@ -10,7 +10,7 @@ Maquette à valider : [delegation-assistant-486.html](delegation-assistant-486.h
 
 ## État de l'existant (relu dans le code de `main`)
 
-- Routes serveur déjà livrées : `POST /confirmations/delegations` (201, renvoie `id`, `delegation` = secret affiché une fois, `expire_le`) et `POST /confirmations/delegations/{id}/terminer` (204) : `backend/app/routers/confirmations.py:120-133`.
+- Routes serveur déjà livrées : `POST /delegations` (201, renvoie `id`, `delegation` = secret affiché une fois, `expire_le`) et `POST /delegations/{id}/terminer` (204) : `backend/app/routers/confirmations.py:120-133`.
 - Garde-fous serveur : le secret n'est stocké qu'en empreinte, 30 minutes au plus (`DUREE_DELEGATION`, `backend/app/confirmation_regles.py:42`), jamais au-delà de la session, une seule délégation active par compte et par jeton, fin automatique à la déconnexion, au changement de mot de passe, à la désactivation du compte ou à la révocation du jeton (`backend/app/confirmations.py:189-292`). Jeton inconnu, révoqué, expiré ou hors rôle : `404` « Assistant introuvable » (même réponse).
 - Rôles qui peuvent déléguer : `rh`, `informatique`, `lecture` (`ROLES_DELEGANTS`, `confirmation_regles.py:47`). Un jeton assistant porte `confirmation_requise` et `roles_delegants` (`backend/app/models.py:543-545`).
 - Interface : `frontend/src/confirmations.js:343-345` ne fait que décider si l'entrée « À valider » est visible (une demande en attente ou une délégation active), et `GET /confirmations/compteur` ne renvoie que le nombre de délégations actives. **Aucun bouton, aucun écran de délégation.** Le guide `docs/GUIDE-ASSISTANT-IA.md:155-156` marque ce bouton « À confirmer ».
@@ -50,7 +50,7 @@ Chaque critère devient un test (pytest, sécurité/droits, Vitest, parcours Pla
 8. GIVEN le code affiché WHEN la personne active « Copier le code » au clavier THEN le presse-papiers contient exactement le code et un message de statut « Code copié » est annoncé (zone `role="status"`) ; si la copie est refusée, le code est sélectionné et un message invite à faire Ctrl+C.
 9. GIVEN un assistant révoqué ou plus autorisé entre l'affichage de la liste et le clic WHEN la personne génère le code THEN `404` côté serveur, message « Cet assistant n'est pas disponible » en `role="alert"` qui ne dit pas pourquoi, et aucun code affiché.
 10. GIVEN une délégation déjà active pour le même assistant WHEN la personne en génère une nouvelle THEN l'ancienne prend fin, son code n'est plus accepté, et l'écran n'affiche qu'une délégation active pour cet assistant.
-11. GIVEN un compte `demandeur` WHEN il appelle `POST /confirmations/delegations` THEN `404` « Assistant introuvable », la même réponse qu'un jeton inconnu (comportement actuel de `creer_delegation`, test de droits à ajouter) ; ce profil ne voit aucun bloc « Assistant ».
+11. GIVEN un compte `demandeur` WHEN il appelle `POST /delegations`, `GET /delegations` ou `GET /delegations/assistants` THEN `404` **neutre du portail** (`Not Found`, identique à une route inconnue : la liste blanche `ALLOWED_FOR_DEMANDEUR` répond avant la route) ; ce profil ne voit aucun bloc « Assistant ». Précisé le 2026-12-11 après le second avis de #541 : le texte d'origine annonçait « Assistant introuvable » (réponse de `creer_delegation` pour un jeton inconnu, qui reste celle d'un compte rh, informatique ou lecture).
 
 **Délégation active, fin**
 
