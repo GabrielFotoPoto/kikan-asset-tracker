@@ -20,6 +20,8 @@
 // Tri et pagination des listes, cote navigateur. Fonctions pures : elles se testent sans navigateur
 // (node --test frontend/src/tableau.test.js).
 
+import { parLocale } from "./i18n.js";
+
 export const TAILLES = [10, 20, 50];
 export const TAILLE_DEFAUT = 20;
 
@@ -44,9 +46,9 @@ export function memoriserTaille(n) {
   try { window.localStorage.setItem(CLE_TAILLE, String(n)); } catch { /* navigation privee ou stockage bloque */ }
 }
 
-// Comparaison francaise, insensible a la casse et aux accents, avec les nombres compares comme des nombres
+// Comparaison dans la langue de l'instance, insensible a la casse et aux accents, avec les nombres compares comme des nombres
 // (PC-2 avant PC-10).
-const collator = new Intl.Collator("fr", { numeric: true, sensitivity: "base" });
+export const collateur = parLocale((locale) => new Intl.Collator(locale.split("-")[0], { numeric: true, sensitivity: "base" }));
 
 const vide = (v) => v === null || v === undefined || String(v).trim() === "";
 
@@ -63,7 +65,7 @@ export function trier(items, cle, sens = "asc") {
     if (vide(va) !== vide(vb)) return vide(va) ? 1 : -1;
     const ordre = vide(va) ? 0
       : typeof va === "number" && typeof vb === "number" ? va - vb
-      : collator.compare(String(va), String(vb));
+      : collateur().compare(String(va), String(vb));
     return ordre * dir || (a.id ?? 0) - (b.id ?? 0);
   });
 }

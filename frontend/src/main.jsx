@@ -21,7 +21,11 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
+import { appliquerLangue } from "./i18n.js";
 import "./styles.css";
+
+// Langue de l'instance : francais tant que le reglage d'administration n'est pas branche (lot suivant).
+appliquerLangue();
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

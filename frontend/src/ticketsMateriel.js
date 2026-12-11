@@ -17,6 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { localeActive } from "./i18n.js";
+
 /**
  * Regles de selection du materiel dans le formulaire de creation de ticket IT.
  * - Sans salarie choisi : tout le parc est propose.
@@ -47,6 +49,6 @@ export function grouperParType(actifs) {
     groupes.get(type).push(a);
   }
   return [...groupes]
-    .sort(([x], [y]) => (x === SANS_TYPE) - (y === SANS_TYPE) || x.localeCompare(y, "fr"))
+    .sort(([x], [y]) => (x === SANS_TYPE) - (y === SANS_TYPE) || x.localeCompare(y, localeActive()))
     .map(([type, liste]) => ({ type, actifs: liste }));
 }

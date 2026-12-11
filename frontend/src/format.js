@@ -21,6 +21,8 @@
  * Formatage des dates (JJ/MM/AAAA et JJ/MM/AAAA HH:MM) et libelles lisibles des statuts.
  */
 
+import { parLocale } from "./i18n.js";
+
 export const STATUT_TICKET_LABELS = {
   nouveau: "Nouveau",
   en_cours: "En cours",
@@ -132,9 +134,19 @@ export function compter(n, singulier, plurielMot = `${singulier}s`) {
 }
 
 /**
- * Formate une date en francais complet avec majuscule initiale (ex. « Mercredi 2 decembre 2026 »).
+ * Formate une date en toutes lettres dans la langue de l'instance, avec majuscule initiale (ex. « Mercredi 2 decembre 2026 »).
  */
+const formateurDateLongue = parLocale((locale) => new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+const formateurMontant = parLocale((locale) => new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }));
+
 export function formaterDateLongue(d = new Date()) {
-  const brut = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
+  const brut = formateurDateLongue().format(d);
   return brut ? brut[0].toUpperCase() + brut.slice(1) : "";
+}
+
+/**
+ * Formate un montant en euros selon la langue de l'instance (1 234,50 EUR en francais, 1,234.50 en anglais ; la devise ne change pas).
+ */
+export function formaterMontant(valeur) {
+  return formateurMontant().format(valeur);
 }

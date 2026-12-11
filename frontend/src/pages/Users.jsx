@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, champErreur, errorText } from "../api.js";
 import { acronymePropose } from "../translitteration.js";
+import { localeActive } from "../i18n.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { libellePoste, optionsPoste } from "../postes.js";
@@ -149,7 +150,7 @@ export default function Users() {
   const servicesDispos = useMemo(() => {
     if (!detaille) return [];
     return [...new Set([...services, ...(items || []).map((u) => u.service).filter(Boolean)])]
-      .sort((a, b) => a.localeCompare(b, "fr"));
+      .sort((a, b) => a.localeCompare(b, localeActive()));
   }, [detaille, services, items]);
   const stats = useMemo(() => statsStatutsSalaries(items, { detaille }), [items, detaille]);
   const visibles = useMemo(() => filtrerListeSalaries(lignes, {
