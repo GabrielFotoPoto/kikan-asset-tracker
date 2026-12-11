@@ -29,7 +29,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 
 from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session, select
@@ -46,6 +46,7 @@ from .audit import audit
 from .auth import MUTATING, client_ip
 from .db import get_session
 from .models import Account, ApiDelegation, ApiToken, ApiTokenScope
+from .docname import jour_local
 from .scope import GLOBAL, Scope, compute_scope, expand_scope
 
 PREFIX = "kik_"
@@ -233,7 +234,7 @@ def api_auth(request: Request, session: Session = Depends(get_session),
     token = session.exec(select(ApiToken).where(ApiToken.token_hash == empreinte)).first()
     # Recherche indexee par empreinte SHA-256 en base, puis verification en temps constant (hygiene).
     if (token is None or not hmac.compare_digest(token.token_hash, empreinte)
-            or not token.actif or token.expire_le < date.today()):
+            or not token.actif or token.expire_le < jour_local()):
         raise HTTPException(401, JETON_INVALIDE)
     _refuser_hors_reseau(request, token)
     _throttle(token.id)

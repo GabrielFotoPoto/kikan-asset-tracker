@@ -30,7 +30,7 @@ import secrets
 from collections.abc import Collection
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 
 from fastapi import HTTPException
 from sqlalchemy import and_, event, func, inspect, or_
@@ -44,7 +44,7 @@ from . import (ordre_verrous, acces_api, apparence_chartes_api, arrivees, besoin
 from .asset_catalog import AssetCatalog
 from .audit import audit
 from .catalogs import nom_actif
-from .docname import acronyme_defaut
+from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
                      Confirmation, CoutRemplacement, Entite, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
@@ -187,7 +187,7 @@ def delegation_valide(session: Session, token: ApiToken, secret: str | None) -> 
 
 
 def jeton_assistant_utilisable(token: ApiToken | None, account: Account) -> bool:
-    return (token is not None and token.actif and token.confirmation_requise and token.expire_le >= date.today()
+    return (token is not None and token.actif and token.confirmation_requise and token.expire_le >= jour_local()
             and _role(account) in regles.roles_de(token.roles_delegants) and _role(account) in regles.ROLES_DELEGANTS)
 
 
@@ -313,7 +313,7 @@ def _en_cours(account: Account, maintenant: datetime) -> tuple:
     _delegation_en_cours, le role delegant etant verifie ensuite par jeton_assistant_utilisable."""
     return (ApiDelegation.account_id == account.id, ApiDelegation.terminee_le.is_(None), ApiDelegation.expire_le > maintenant,
             ApiDelegation.token_epoch == account.token_epoch, ApiDelegation.jti.not_in(select(RevokedToken.jti)),
-            ApiToken.actif.is_(True), ApiToken.confirmation_requise.is_(True), ApiToken.expire_le >= maintenant.date())
+            ApiToken.actif.is_(True), ApiToken.confirmation_requise.is_(True), ApiToken.expire_le >= jour_local(maintenant))
 
 
 def delegations_en_cours(session: Session, account: Account) -> list[dict]:
@@ -361,7 +361,7 @@ def assistants_disponibles(session: Session, account: Account) -> list[dict]:
     if not account.actif:
         return []
     jetons = session.exec(select(ApiToken).where(ApiToken.actif.is_(True), ApiToken.confirmation_requise.is_(True),
-                                                 ApiToken.expire_le >= utcnow().date())
+                                                 ApiToken.expire_le >= jour_local(utcnow()))
                           .order_by(ApiToken.nom, ApiToken.id)).all()
     return [{"id": token.id, "nom": token.nom} for token in jetons if jeton_assistant_utilisable(token, account)]
 

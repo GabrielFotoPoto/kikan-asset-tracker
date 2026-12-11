@@ -16,7 +16,6 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 """Administration des integrations : jetons d'API (informatique uniquement)."""
-from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -24,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlmodel import Session, func, select
 
 from .. import jetons_duree, jetons_reseau
+from ..docname import jour_local
 from ..apitoken import DROITS, digest, new_token
 from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, DROITS_RESERVES_OUTIL, ROLE_DROITS, ROLES_DELEGANTS, roles_de
 from ..audit import audit
@@ -132,7 +132,7 @@ def _view(session: Session, t: ApiToken, entite_ids: list[int] | None = None) ->
     return {"id": t.id, "nom": t.nom, "prefixe": t.prefixe, "source": t.source, "droits": t.droits.split(","),
             "portee_globale": t.portee_globale, "mode_strict": t.mode_strict, "entites": entite_ids, "expire_le": t.expire_le, "actif": t.actif,
             "usage": "assistant" if t.confirmation_requise else "outil", "roles_delegants": sorted(roles_de(t.roles_delegants)),
-            "expire": t.expire_le < date.today(), "cree_par": t.cree_par, "cree_par_account_id": t.cree_par_account_id,
+            "expire": t.expire_le < jour_local(), "cree_par": t.cree_par, "cree_par_account_id": t.cree_par_account_id,
             "cree_le": t.cree_le,
             "derniere_utilisation": t.derniere_utilisation, "utilisations": t.utilisations,
             "hebergement": t.hebergement, "ips_autorisees": (t.ips_autorisees or "").split(",") if t.ips_autorisees else []}
