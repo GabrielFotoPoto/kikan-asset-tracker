@@ -23,6 +23,7 @@ import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { annonceResultats, groupesPalette, optionSuivante } from "../palette.js";
 import { estOuverturePalette, libelleTouche } from "../raccourcis.js";
+import { t } from "../i18n.js";
 
 // Palette de commande (Ctrl K) et champ central de l'accueil : pages, actions et recherche viennent toutes de
 // POST /palette, deja filtrees par le serveur selon le role et le perimetre du compte (rien n'est ajoute ici).
@@ -148,7 +149,7 @@ export function ListeResultatsPalette({
   actif,
   surSurvol,
   surChoix,
-  etiquetteListe = "Résultats",
+  etiquetteListe = t("cadre.palette.etiquette_liste"),
 }) {
   let rangGlobal = -1;
   return (
@@ -187,8 +188,8 @@ export function ListeResultatsPalette({
 // Champ central « Que voulez-vous faire ? » de l'ecran Aujourd'hui : reutilise POST /palette sans nouvel endpoint.
 export function RecherchePaletteIntegree({
   id = "accueil-recherche",
-  placeholder = "Que voulez-vous faire ?",
-  etiquette = "Que voulez-vous faire ? Rechercher un salarié, un matériel, une page ou une action",
+  placeholder = t("cadre.palette.accueil_placeholder"),
+  etiquette = t("cadre.palette.accueil_etiquette"),
 }) {
   const { user } = useAuth();
   const { ouvrir } = usePalette();
@@ -263,14 +264,14 @@ export function RecherchePaletteIntegree({
           actif={actif}
           surSurvol={setActif}
           surChoix={choisir}
-          etiquetteListe="Résultats de la recherche"
+          etiquetteListe={t("cadre.palette.etiquette_liste_recherche")}
         />
         {!aplati.length && !attente && <div className="palette-vide">{annonceResultats(0, terme)}</div>}
         <div className="palette-pied">
-          <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> parcourir</span>
-          <span><kbd>Entrée</kbd> ouvrir</span>
-          <span><kbd>Échap</kbd> fermer</span>
-          {user?.role !== "informatique" && <span className="palette-portee">Limité à votre périmètre</span>}
+          <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> {t("cadre.palette.pied_parcourir")}</span>
+          <span><kbd>{t("cadre.palette.touche_entree")}</kbd> {t("cadre.palette.pied_ouvrir")}</span>
+          <span><kbd>{t("cadre.palette.touche_echap")}</kbd> {t("cadre.palette.pied_fermer")}</span>
+          {user?.role !== "informatique" && <span className="palette-portee">{t("cadre.palette.portee_limitee")}</span>}
         </div>
       </div>
       <div role="status" aria-live="polite" className="visually-hidden">
@@ -320,7 +321,7 @@ export function PaletteProvider({ children }) {
         <dialog
           ref={dialogRef}
           className="palette"
-          aria-label="Palette de commande"
+          aria-label={t("cadre.palette.dialog_label")}
           onCancel={(e) => { e.preventDefault(); fermer(); }}
           onClick={(e) => { if (e.target === e.currentTarget) fermer(); }}
         >
@@ -330,20 +331,20 @@ export function PaletteProvider({ children }) {
               ref={champRef}
               type="text"
               role="combobox"
-              aria-label="Rechercher une page, une action, du matériel ou un salarié"
+              aria-label={t("cadre.palette.champ_label")}
               aria-expanded={aplati.length > 0}
               aria-controls="pal-liste"
               aria-autocomplete="list"
               aria-activedescendant={aplati.length ? "pal-opt-" + actif : undefined}
               autoComplete="off"
               spellCheck="false"
-              placeholder="Page, action, matériel ou salarié"
+              placeholder={t("cadre.palette.champ_placeholder")}
               value={saisie}
               maxLength={80}
               onChange={(e) => setSaisie(e.target.value)}
               onKeyDown={(e) => surTouche(e)}
             />
-            <kbd aria-hidden="true">Échap</kbd>
+            <kbd aria-hidden="true">{t("cadre.palette.touche_echap")}</kbd>
           </div>
           <ListeResultatsPalette
             idListe="pal-liste"
@@ -352,16 +353,16 @@ export function PaletteProvider({ children }) {
             actif={actif}
             surSurvol={setActif}
             surChoix={choisir}
-            etiquetteListe="Résultats"
+            etiquetteListe={t("cadre.palette.etiquette_liste")}
           />
           {!aplati.length && !attente && <div className="palette-vide">{annonceResultats(0, terme)}</div>}
           {/* Zone presente des l'ouverture et vide jusqu'a la premiere reponse : l'annonce suivante est bien lue. */}
           <div role="status" className="visually-hidden">{reponse && !chargement ? annonceResultats(aplati.length, terme) : ""}</div>
           <div className="palette-pied">
-            <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> parcourir</span>
-            <span><kbd>Entrée</kbd> ouvrir</span>
-            <span><kbd>Échap</kbd> fermer</span>
-            {user.role !== "informatique" && <span className="palette-portee">Limité à votre périmètre</span>}
+            <span><kbd>{"↑"}</kbd> <kbd>{"↓"}</kbd> {t("cadre.palette.pied_parcourir")}</span>
+            <span><kbd>{t("cadre.palette.touche_entree")}</kbd> {t("cadre.palette.pied_ouvrir")}</span>
+            <span><kbd>{t("cadre.palette.touche_echap")}</kbd> {t("cadre.palette.pied_fermer")}</span>
+            {user.role !== "informatique" && <span className="palette-portee">{t("cadre.palette.portee_limitee")}</span>}
           </div>
         </dialog>
       )}

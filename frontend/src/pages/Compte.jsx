@@ -27,14 +27,20 @@ import Feuille from "../components/charte/Feuille.jsx";
 import Interrupteur from "../components/charte/Interrupteur.jsx";
 import Segmente from "../components/charte/Segmente.jsx";
 import { enregistrerLettres, lettresActives, libelleTouche } from "../raccourcis.js";
-import { appliquerTheme, CHOIX_THEME, lireTheme } from "../theme.js";
+import { appliquerTheme, choixTheme, lireTheme } from "../theme.js";
+import { t } from "../i18n.js";
 
-const LIBELLE_ROLE = { informatique: "Informatique", rh: "Ressources humaines", lecture: "Lecture seule", demandeur: "Salarié" };
-const RACCOURCIS = [
-  ["Ctrl K", "Ouvrir la palette : aller à une page, lancer une action, chercher du matériel ou un salarié"],
-  ["Ctrl Entrée", "Valider le formulaire en cours (sauf une suppression, qui se confirme avec son bouton)"],
-  ["Échap", "Fermer la palette, une fenêtre ou un panneau"],
-  ["↑ ↓ Début Fin", "Parcourir une liste qui a le focus ; Entrée ouvre la ligne"],
+const CLE_ROLE = {
+  informatique: "cadre.roles.informatique",
+  rh: "cadre.roles.rh",
+  lecture: "cadre.roles.lecture",
+  demandeur: "cadre.roles.demandeur",
+};
+const RACCOURCIS_CLES = [
+  ["cadre.compte.raccourci.palette_touches", "cadre.compte.raccourci.palette_effet"],
+  ["cadre.compte.raccourci.valider_touches", "cadre.compte.raccourci.valider_effet"],
+  ["cadre.compte.raccourci.echap_touches", "cadre.compte.raccourci.echap_effet"],
+  ["cadre.compte.raccourci.liste_touches", "cadre.compte.raccourci.liste_effet"],
 ];
 
 export default function Compte() {
@@ -56,11 +62,11 @@ export default function Compte() {
   const submit = async (e) => {
     e.preventDefault();
     setErr(null); setMsg(null);
-    if (newPw !== confirm) { setErr("Les deux nouveaux mots de passe sont différents."); return; }
+    if (newPw !== confirm) { setErr(t("cadre.mdp_provisoire.erreur_differents")); return; }
     try {
       const res = await api.post("/auth/change-password", { old_password: oldPw, new_password: newPw });
       setSession(true);  // les autres sessions de ce compte sont fermees : on garde celle-ci
-      setMsg("Mot de passe modifié. Vos autres sessions ouvertes ont été fermées.");
+      setMsg(t("cadre.compte.mdp_succes"));
       setOldPw(""); setNewPw(""); setConfirm("");
       setFeuilleMdp(false);
     } catch (ex) {
@@ -70,53 +76,53 @@ export default function Compte() {
 
   return (
     <div>
-      <h1>Mon compte</h1>
+      <h1>{t("cadre.compte.titre")}</h1>
       <section className="card" aria-labelledby="titre-identite">
-        <h2 id="titre-identite">Votre compte</h2>
+        <h2 id="titre-identite">{t("cadre.compte.votre_compte")}</h2>
         <dl className="k-liste-def">
-          <dt>Identifiant</dt><dd className="k-id">{user.username}</dd>
-          <dt>Rôle</dt><dd>{LIBELLE_ROLE[user.role] || user.role}</dd>
+          <dt>{t("cadre.compte.identifiant")}</dt><dd className="k-id">{user.username}</dd>
+          <dt>{t("cadre.compte.role")}</dt><dd>{CLE_ROLE[user.role] ? t(CLE_ROLE[user.role]) : user.role}</dd>
         </dl>
       </section>
 
       <section className="card" aria-labelledby="titre-apparence">
-        <h2 id="titre-apparence">Apparence</h2>
+        <h2 id="titre-apparence">{t("cadre.compte.apparence")}</h2>
         <div className="k-champ">
-          <span className="k-libelle">Thème</span>
-          <Segmente libelle="Thème de l'interface" options={CHOIX_THEME} valeur={theme} onChange={choisirTheme} />
-          <span className="k-aide">« Système » suit le réglage clair ou sombre (« Nuit ») de votre ordinateur. Le choix vaut pour ce navigateur.</span>
+          <span className="k-libelle">{t("cadre.compte.theme")}</span>
+          <Segmente libelle={t("cadre.compte.theme_label")} options={choixTheme()} valeur={theme} onChange={choisirTheme} />
+          <span className="k-aide">{t("cadre.compte.theme_aide")}</span>
         </div>
       </section>
 
       {!demandeur && (
         <section className="card" aria-labelledby="titre-raccourcis">
-          <h2 id="titre-raccourcis">Raccourcis clavier</h2>
+          <h2 id="titre-raccourcis">{t("cadre.compte.raccourcis_titre")}</h2>
           <dl className="k-liste-def">
-            {RACCOURCIS.map(([touches, effet]) => (
-              <div key={touches}><dt><kbd>{libelleTouche(touches)}</kbd></dt><dd>{effet}</dd></div>
+            {RACCOURCIS_CLES.map(([cleTouches, cleEffet]) => (
+              <div key={cleTouches}><dt><kbd>{libelleTouche(t(cleTouches))}</kbd></dt><dd>{t(cleEffet)}</dd></div>
             ))}
           </dl>
-          <Interrupteur libelle="Raccourcis d'une seule lettre dans les listes" coche={lettres} onChange={basculerLettres}
-                        aide="J et K : ligne suivante et précédente, E : modifier, R : actualiser. Ils n'agissent que dans une liste qui a le focus, jamais pendant une saisie." />
+          <Interrupteur libelle={t("cadre.compte.lettres_libelle")} coche={lettres} onChange={basculerLettres}
+                        aide={t("cadre.compte.lettres_aide")} />
         </section>
       )}
 
       <section className="card" aria-labelledby="titre-mdp">
-        <h2 id="titre-mdp">Mot de passe</h2>
+        <h2 id="titre-mdp">{t("cadre.compte.mdp_titre")}</h2>
         {/* Zone d'annonce toujours presente : un lecteur d'ecran annonce le message de succes des qu'il s'y inscrit. */}
         <div role="status">{msg && <p className="ok-msg">{msg}</p>}</div>
-        <div className="k-rangee"><Bouton onClick={ouvrirMdp}>Changer le mot de passe…</Bouton></div>
+        <div className="k-rangee"><Bouton onClick={ouvrirMdp}>{t("cadre.compte.mdp_bouton")}</Bouton></div>
       </section>
 
-      <Feuille ouverte={feuilleMdp} titre="Changer le mot de passe" onFermer={fermerMdp}>
+      <Feuille ouverte={feuilleMdp} titre={t("cadre.compte.mdp_feuille")} onFermer={fermerMdp}>
         <form onSubmit={submit} className="k-formulaire">
           <MessageErreur>{err}</MessageErreur>
-          <Champ libelle="Mot de passe actuel" type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} required />
-          <Champ libelle="Nouveau mot de passe" aide="12 caractères minimum." type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required />
-          <Champ libelle="Confirmation" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={12} required />
+          <Champ libelle={t("cadre.compte.mdp_actuel")} type="password" autoComplete="current-password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} required />
+          <Champ libelle={t("cadre.compte.mdp_nouveau")} aide={t("cadre.compte.mdp_aide")} type="password" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} minLength={12} required />
+          <Champ libelle={t("cadre.compte.mdp_confirmation")} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={12} required />
           <div className="k-rangee fin">
-            <Bouton onClick={fermerMdp}>Annuler</Bouton>
-            <Bouton type="submit" variante="principal" raccourci="Ctrl Entrée">Enregistrer</Bouton>
+            <Bouton onClick={fermerMdp}>{t("commun.annuler")}</Bouton>
+            <Bouton type="submit" variante="principal" raccourci={t("cadre.compte.raccourci.valider_touches")}>{t("commun.enregistrer")}</Bouton>
           </div>
         </form>
       </Feuille>
