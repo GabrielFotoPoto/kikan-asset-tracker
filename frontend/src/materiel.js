@@ -17,6 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from "./i18n.js";
+
 // Minimum d'un materiel saisi a la main : meme regle que le serveur (backend/app/regles_materiel.py), qui reste seul
 // juge. Regle validee (#166) : un type, et un numero de serie ou un identifiant interne (ou un identifiant externe
 // pose par un import, pour qu'un materiel importe reste modifiable).
@@ -24,14 +26,14 @@ const rempli = (v) => typeof v === "string" && v.trim() !== "";
 
 export function manquantsMateriel(saisie) {
   const manquants = [];
-  if (!rempli(saisie.type)) manquants.push("type");
+  if (!rempli(saisie.type)) manquants.push(t("materiel.validation.type"));
   if (![saisie.numero_serie, saisie.identifiant_interne, saisie.id_externe].some(rempli)) {
-    manquants.push("numéro de série ou identifiant interne");
+    manquants.push(t("materiel.validation.identifiant"));
   }
   return manquants;
 }
 
 export function messageMateriel(saisie) {
   const manquants = manquantsMateriel(saisie);
-  return manquants.length ? `Champs obligatoires manquants : ${manquants.join(" ; ")}` : null;
+  return manquants.length ? t("materiel.validation.manquants", { champs: manquants.join(" ; ") }) : null;
 }

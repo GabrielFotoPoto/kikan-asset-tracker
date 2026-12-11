@@ -28,17 +28,22 @@ import { useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
-import { compter, formaterDate } from "../format.js";
+import { formaterDate } from "../format.js";
+import { t, tn } from "../i18n.js";
 import { identifiantMateriel } from "../parc.js";
 
-const DEVENIRS = { rendu: "Rendu (à traiter ensuite)", stock: "Retour en stock", reforme: "À réformer" };
+const DEVENIRS = [
+  ["rendu", "materiel.renouveler.devenir_rendu"],
+  ["stock", "materiel.renouveler.devenir_stock"],
+  ["reforme", "materiel.renouveler.devenir_reforme"],
+];
 
-const COLONNES_MATERIEL = [
-  { cle: "type", titre: "Type", rendu: (a) => a.type || "-" },
-  { cle: "marque", titre: "Marque", rendu: (a) => a.marque || "-" },
-  { cle: "modele", titre: "Modèle", rendu: (a) => a.modele || "-" },
-  { cle: "numero_serie", titre: "N° de série", rendu: (a) => (a.numero_serie ? <span className="k-id">{a.numero_serie}</span> : "-") },
-  { cle: "identifiant_interne", titre: "Id interne", rendu: (a) => (a.identifiant_interne ? <span className="k-id">{a.identifiant_interne}</span> : "-") },
+const colonnesMateriel = () => [
+  { cle: "type", titre: t("materiel.col.type"), rendu: (a) => a.type || "-" },
+  { cle: "marque", titre: t("materiel.col.marque"), rendu: (a) => a.marque || "-" },
+  { cle: "modele", titre: t("materiel.col.modele"), rendu: (a) => a.modele || "-" },
+  { cle: "numero_serie", titre: t("materiel.col.numero_serie"), rendu: (a) => (a.numero_serie ? <span className="k-id">{a.numero_serie}</span> : "-") },
+  { cle: "identifiant_interne", titre: t("materiel.col.id_interne"), rendu: (a) => (a.identifiant_interne ? <span className="k-id">{a.identifiant_interne}</span> : "-") },
 ];
 
 function Materiel({ a }) {
@@ -103,7 +108,7 @@ export default function Renouveler() {
     setErr(null); setErrEnvoi(null); setChampErr(null);
     setBusy(true);
     try {
-      if (recap.signature_obligatoire && vide) throw new Error("Veuillez signer dans le cadre.");
+      if (recap.signature_obligatoire && vide) throw new Error(t("materiel.renouveler.signer_cadre"));
       const res = await api.post("/assignments/echange", {
         user_id: Number(userId),
         nouveaux_ids: nouveaux,
@@ -132,16 +137,19 @@ export default function Renouveler() {
   if (done) {
     return (
       <div>
-        <h1>Renouvellement du matériel</h1>
+        <h1>{t("materiel.renouveler.titre_done")}</h1>
         <section className="card" aria-labelledby="titre-echange-signe">
-          <h2 id="titre-echange-signe">Échange signé et scellé</h2>
+          <h2 id="titre-echange-signe">{t("materiel.renouveler.echange_signe")}</h2>
           <p className="muted">
-            Signature enregistrée pour {recap.salarie.prenom} {recap.salarie.nom}
-            {done.methode === "confirmation" ? " (simple confirmation, sans signature manuscrite)." : "."} Le nouveau matériel est affecté, l'ancien est rendu comme indiqué.
+            {t("materiel.renouveler.done_texte", {
+              prenom: recap.salarie.prenom,
+              nom: recap.salarie.nom,
+              suite: done.methode === "confirmation" ? t("materiel.renouveler.done_confirmation") : ".",
+            })}
           </p>
           <div className="k-rangee">
-            <Bouton variante="principal" onClick={() => downloadFile(`/assignments/${done.assignmentId}/document?type=echange`, `echange_${done.assignmentId}.pdf`)}>Télécharger le PDF scellé</Bouton>
-            <Link to="/materiel" className="k-btn k-btn-secondaire">Retour au matériel</Link>
+            <Bouton variante="principal" onClick={() => downloadFile(`/assignments/${done.assignmentId}/document?type=echange`, `echange_${done.assignmentId}.pdf`)}>{t("materiel.renouveler.telecharger_pdf")}</Bouton>
+            <Link to="/materiel" className="k-btn k-btn-secondaire">{t("materiel.renouveler.retour_materiel")}</Link>
           </div>
         </section>
       </div>
@@ -151,18 +159,16 @@ export default function Renouveler() {
   const choisis = recap ? recap.detenus.filter((d) => d.id in anciens) : [];
   const remis = stock.filter((a) => nouveaux.includes(a.id));
   const s = recap?.salarie;
+  const colsMateriel = colonnesMateriel();
 
   return (
     <div>
-      <h1>Renouveler le matériel d'un salarié</h1>
-      <p className="k-intro">
-        Le nouveau matériel est remis et l'ancien restitué en une seule opération, avec un seul document signé. L'échéance de renouvellement n'est
-        qu'un repère : vous renouvelez quand vous le décidez, avant comme après.
-      </p>
+      <h1>{t("materiel.renouveler.titre")}</h1>
+      <p className="k-intro">{t("materiel.renouveler.intro")}</p>
       <Feedback err={err} />
 
-      <section className="card" aria-label="Salarié">
-        <Champ libelle="Salarié en poste" element="select" className="k-champ-moyen" value={userId}
+      <section className="card" aria-label={t("materiel.renouveler.salarie_aria")}>
+        <Champ libelle={t("materiel.renouveler.salarie_en_poste")} element="select" className="k-champ-moyen" value={userId}
                onChange={(e) => { setUserId(e.target.value); setAnciens({}); setNouveaux([]); }}>
           <option value="">-</option>
           {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.matricule ? ` (${u.matricule})` : ""}</option>)}
@@ -173,19 +179,19 @@ export default function Renouveler() {
         <>
           <div className="k-deux-colonnes">
             <section className="card" aria-labelledby="titre-a-recuperer">
-              <h2 id="titre-a-recuperer">Matériel à récupérer</h2>
-              {recap.detenus.length === 0 && <p className="muted">Ce salarié ne détient aucun matériel.</p>}
+              <h2 id="titre-a-recuperer">{t("materiel.renouveler.a_recuperer")}</h2>
+              {recap.detenus.length === 0 && <p className="muted">{t("materiel.renouveler.aucun_detenu")}</p>}
               <ul className="k-liste-cases">
                 {recap.detenus.map((a) => (
                   <li key={a.id}>
                     <label className="k-case">
                       <input type="checkbox" checked={a.id in anciens} onChange={() => basculerAncien(a.id)} />
-                      <span><Materiel a={a} />{a.echeance_renouvellement && <span className="muted"> - échéance le {formaterDate(a.echeance_renouvellement)}</span>}</span>
+                      <span><Materiel a={a} />{a.echeance_renouvellement && <span className="muted">{t("materiel.renouveler.echeance_le", { date: formaterDate(a.echeance_renouvellement) })}</span>}</span>
                     </label>
                     {a.id in anciens && (
-                      <select className="k-saisie k-retrait" aria-label={`Devenir : ${a.type || ""} ${identifiantMateriel(a)}`} value={anciens[a.id]}
+                      <select className="k-saisie k-retrait" aria-label={t("materiel.renouveler.devenir_aria", { type: a.type || "", identifiant: identifiantMateriel(a) })} value={anciens[a.id]}
                               onChange={(e) => setAnciens({ ...anciens, [a.id]: e.target.value })}>
-                        {Object.entries(DEVENIRS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                        {DEVENIRS.map(([k, cle]) => <option key={k} value={k}>{t(cle)}</option>)}
                       </select>
                     )}
                   </li>
@@ -194,20 +200,20 @@ export default function Renouveler() {
             </section>
 
             <section className="card" aria-labelledby="titre-a-remettre">
-              <h2 id="titre-a-remettre">Nouveau matériel à remettre</h2>
+              <h2 id="titre-a-remettre">{t("materiel.renouveler.a_remettre")}</h2>
               <SelectionMateriel items={stock} choisis={nouveaux} onBasculer={basculerNouveau} onVider={() => setNouveaux([])} />
             </section>
           </div>
 
-          <section className="card k-pile" aria-label="Besoins, charte et motif">
+          <section className="card k-pile" aria-label={t("materiel.renouveler.options_aria")}>
             {recap.besoins.length > 0 && (
               <fieldset className="k-groupe-cases">
-                <legend>Besoins ouverts de ce salarié</legend>
-                <p className="k-aide">Les cases cochées seront soldées par cet échange.</p>
+                <legend>{t("materiel.renouveler.besoins_titre")}</legend>
+                <p className="k-aide">{t("materiel.renouveler.besoins_aide")}</p>
                 {recap.besoins.map((b) => (
                   <label key={b.id} className="k-case">
                     <input type="checkbox" checked={besoinIds.includes(b.id)} onChange={() => basculerBesoin(b.id)} />
-                    {b.quantite} x {b.type}{b.gamme ? ` - gamme ${b.gamme}` : ""}{b.commentaire ? ` (${b.commentaire})` : ""}
+                    {b.quantite} x {b.type}{b.gamme ? t("materiel.cycle.besoin_gamme", { gamme: b.gamme }) : ""}{b.commentaire ? ` (${b.commentaire})` : ""}
                   </label>
                 ))}
               </fieldset>
@@ -215,14 +221,14 @@ export default function Renouveler() {
             {recap.charte ? (
               <label className="k-case">
                 <input type="checkbox" checked={charte} onChange={(e) => setCharte(e.target.checked)} />
-                Joindre la charte informatique ({recap.charte.titre}, version {recap.charte.version}) : utile si elle a changé depuis la remise précédente
+                {t("materiel.renouveler.joindre_charte", { titre: recap.charte.titre, version: recap.charte.version })}
               </label>
-            ) : <p className="muted">Aucune charte ne s'applique à ce salarié.</p>}
-            <Champ libelle="Motif du renouvellement (facultatif)" value={note} maxLength={500}
-                   placeholder="ex. fin de garantie, besoin modifié, matériel défaillant" onChange={(e) => setNote(e.target.value)} />
+            ) : <p className="muted">{t("materiel.renouveler.aucune_charte")}</p>}
+            <Champ libelle={t("materiel.renouveler.motif")} value={note} maxLength={500}
+                   placeholder={t("materiel.renouveler.motif_placeholder")} onChange={(e) => setNote(e.target.value)} />
             <div className="k-rangee">
-              <Bouton variante="principal" disabled={!prets} onClick={() => { setErr(null); setConsent(false); setEtape("signer"); }}>Continuer vers la signature</Bouton>
-              {!prets && <span className="muted">Choisissez au moins un matériel à récupérer et un matériel à remettre.</span>}
+              <Bouton variante="principal" disabled={!prets} onClick={() => { setErr(null); setConsent(false); setEtape("signer"); }}>{t("materiel.renouveler.continuer_signature")}</Bouton>
+              {!prets && <span className="muted">{t("materiel.renouveler.prets_aide")}</span>}
             </div>
           </section>
         </>
@@ -232,43 +238,49 @@ export default function Renouveler() {
         <>
           <section className="card" aria-labelledby="titre-salarie">
             <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
-            <p className="muted">{[s.matricule && `Matricule ${s.matricule}`, s.entite, s.service].filter(Boolean).join(" - ")}</p>
-            <Tableau legende="Matériel remis" colonnes={COLONNES_MATERIEL} lignes={remis} empilable />
-            <Tableau legende="Matériel restitué" colonnes={COLONNES_MATERIEL} lignes={choisis} empilable />
+            <p className="muted">{[s.matricule && t("materiel.renouveler.matricule", { matricule: s.matricule }), s.entite, s.service].filter(Boolean).join(" - ")}</p>
+            <Tableau legende={t("materiel.renouveler.materiel_remis")} colonnes={colsMateriel} lignes={remis} empilable />
+            <Tableau legende={t("materiel.renouveler.materiel_restitue")} colonnes={colsMateriel} lignes={choisis} empilable />
           </section>
           {recap.acces_remise && (
             <section className="card" aria-labelledby="titre-acces-remise">
-              <h2 id="titre-acces-remise">Accès applicatifs accordés</h2>
-              <Tableau legende="Accès applicatifs reproduits dans le document signé" lignes={recap.acces_remise.liste} cleLigne={(a) => `${a.application}-${a.niveau || ""}`}
-                       colonnes={[{ cle: "application", titre: "Application" }, { cle: "niveau", titre: "Niveau / précision", rendu: (a) => a.niveau || "-" }]}
-                       vide="Aucun accès applicatif enregistré à ce jour." empilable />
-              <p className="muted">Cette liste sera reproduite dans le document signé.</p>
+              <h2 id="titre-acces-remise">{t("materiel.renouveler.acces_titre")}</h2>
+              <Tableau legende={t("materiel.renouveler.acces_legende")} lignes={recap.acces_remise.liste} cleLigne={(a) => `${a.application}-${a.niveau || ""}`}
+                       colonnes={[{ cle: "application", titre: t("materiel.renouveler.col_application") }, { cle: "niveau", titre: t("materiel.renouveler.col_niveau"), rendu: (a) => a.niveau || "-" }]}
+                       vide={t("materiel.renouveler.acces_vide")} empilable />
+              <p className="muted">{t("materiel.renouveler.acces_aide")}</p>
             </section>
           )}
           {charte && recap.charte && (
             <section className="card" aria-labelledby="titre-charte-jointe">
-              <h2 id="titre-charte-jointe">{recap.charte.titre || "Charte informatique"} (version {recap.charte.version}{recap.charte.nb_pages ? `, ${compter(recap.charte.nb_pages, "page")}` : ""})</h2>
-              <p className="muted">Faites défiler pour lire la charte avant de signer. Elle sera jointe au document signé.</p>
+              <h2 id="titre-charte-jointe">
+                {t("materiel.renouveler.charte_titre", {
+                  titre: recap.charte.titre || t("materiel.renouveler.charte_defaut"),
+                  version: recap.charte.version,
+                  pages: recap.charte.nb_pages ? `, ${tn("materiel.nb.page", recap.charte.nb_pages)}` : "",
+                })}
+              </h2>
+              <p className="muted">{t("materiel.renouveler.charte_aide")}</p>
               {recap.charte.nb_pages && <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />}
             </section>
           )}
-          <section className="card k-pile" aria-label="Signature">
+          <section className="card k-pile" aria-label={t("materiel.renouveler.signature_aria")}>
             <label className="k-case">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>
-                Je reconnais avoir reçu le matériel remis et avoir restitué l'ancien matériel, tels qu'indiqués ci-dessus
-                {recap.acces_remise ? " et avoir pris connaissance des accès applicatifs qui m'ont été accordés" : ""}
-                {charte && recap.charte ? (recap.acces_remise ? "," : "") + " et j'accepte la charte informatique" : ""}.
+                {t("materiel.renouveler.consent_base")}
+                {recap.acces_remise ? t("materiel.renouveler.consent_acces") : ""}
+                {charte && recap.charte ? (recap.acces_remise ? "," : "") + t("materiel.renouveler.consent_charte") : ""}.
               </span>
             </label>
-            <p className="k-libelle">{recap.signature_obligatoire ? "Signature de l'employé :" : "Signature de l'employé (facultative) :"}</p>
+            <p className="k-libelle">{recap.signature_obligatoire ? t("materiel.renouveler.signature_obligatoire") : t("materiel.renouveler.signature_facultative")}</p>
             <SignaturePad ref={pad} onChange={setVide} />
             <div className="k-rangee">
-              <Bouton onClick={() => pad.current.clear()} disabled={busy || vide}>Effacer</Bouton>
-              <Bouton onClick={() => setEtape("preparer")} disabled={busy}>Retour</Bouton>
-              <Bouton variante="principal" onClick={valider} disabled={busy || !consent || (recap.signature_obligatoire && vide)}>{busy ? "Enregistrement..." : "Valider l'échange"}</Bouton>
+              <Bouton onClick={() => pad.current.clear()} disabled={busy || vide}>{t("materiel.renouveler.effacer")}</Bouton>
+              <Bouton onClick={() => setEtape("preparer")} disabled={busy}>{t("materiel.renouveler.retour")}</Bouton>
+              <Bouton variante="principal" onClick={valider} disabled={busy || !consent || (recap.signature_obligatoire && vide)}>{busy ? t("materiel.renouveler.enregistrement") : t("materiel.renouveler.valider")}</Bouton>
             </div>
-            <p className="muted">Rien ne change tant que l'échange n'est pas validé : les statuts du matériel ne sont modifiés qu'à la signature.</p>
+            <p className="muted">{t("materiel.renouveler.note_validation")}</p>
           </section>
         </>
       )}
