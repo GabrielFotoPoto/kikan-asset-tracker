@@ -5,6 +5,8 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.15.0] - 2026-12-11
+
 ### À savoir avant la mise à jour
 - **En-têtes des exports xlsx, CSV et PDF accentués** : un script, une macro Excel ou un flux n8n qui lirait une colonne d'export par son nom doit être adapté. Rapports de détentions : `Entite→Entité`, `Prenom→Prénom`, `Modele→Modèle`, `N serie→N° de série`. Revue des accès : `Salarie→Salarié`, `Entite→Entité`, `Statut du salarie→Statut du salarié`, `Acces→Accès`, `Precision→Précision`, `Attribue par→Attribué par`, `Mis a jour le→Mis à jour le`. Prévisions : `Echeance→Échéance`, `Entite→Entité`, `Modele→Modèle`, `Cout estime (EUR)→Coût estimé (EUR)`, `Source du cout→Source du coût`. Statistiques et statistiques tickets : `Libelle→Libellé` (colonnes `Entite→Entité` et `Modele→Modèle` du détail PDF). Les clés JSON de l'API et le contrat `/v1` ne changent pas.
 
