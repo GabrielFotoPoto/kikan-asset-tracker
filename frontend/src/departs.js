@@ -17,6 +17,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from "./i18n.js";
+
 export const JOURS_SORTIS_RECENTS = 90;
 export const LIMITE_DEPARTS_ACCUEIL = 50;
 
@@ -95,7 +97,8 @@ export function texteTroncatureDeparts(affiches, total, { ordre = "" } = {}) {
   const nbAffiches = entier(affiches);
   const nbTotal = entier(total);
   if (nbTotal <= nbAffiches) return null;
-  const precOrdre = ordre ? ` (${ordre})` : "";
-  return `Affichage des ${nbAffiches} premiers${precOrdre} sur ${nbTotal} - utilisez « Voir toutes les sorties » pour la liste complète.`;
+  return ordre
+    ? t("parcours.departs.troncature_ordre", { affiches: nbAffiches, ordre, total: nbTotal })
+    : t("parcours.departs.troncature", { affiches: nbAffiches, total: nbTotal });
 }
 

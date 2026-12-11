@@ -31,6 +31,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
+import { t } from "../i18n.js";
 import { codesStatut, statut as statutDe } from "../statuts.js";
 
 const VIDE = { user_id: "", type: "", gamme: "", quantite: 1, commentaire: "", date_souhaitee: "" };
@@ -75,10 +76,10 @@ export default function Besoins() {
       commentaire: form.commentaire || null, date_souhaitee: form.date_souhaitee || null,
     };
     if (editing) {
-      run(async () => { await api.put(`/besoins/${editing}`, payload); annulerSaisie(); }, "Besoin modifié.");
+      run(async () => { await api.put(`/besoins/${editing}`, payload); annulerSaisie(); }, t("parcours.besoins.msg_modifie"));
     } else {
-      if (!form.user_id || !form.type) { setErr("Choisissez un salarié et un type de matériel."); return; }
-      run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...VIDE, user_id: form.user_id }); }, "Besoin enregistré.");
+      if (!form.user_id || !form.type) { setErr(t("parcours.besoins.erreur_requis")); return; }
+      run(async () => { await api.post("/besoins", { ...payload, user_id: Number(form.user_id) }); setForm({ ...VIDE, user_id: form.user_id }); }, t("parcours.besoins.msg_enregistre"));
     }
   };
 
@@ -95,12 +96,12 @@ export default function Besoins() {
   const changerStatut = (b, s, ok) => run(() => api.post(`/besoins/${b.id}/statut`, { statut: s }), ok);
   const annulerBesoin = async (b) => {
     const valide = await confirm({
-      title: "Annuler ce besoin ?",
-      message: `${b.quantite} x ${b.type} pour ${b.salarie}. Le besoin passe au statut Annulé et sort de la liste à traiter.`,
-      confirmLabel: "Confirmer l'annulation",
+      title: t("parcours.besoins.confirm_annuler_titre"),
+      message: t("parcours.besoins.confirm_annuler_message", { quantite: b.quantite, type: b.type, salarie: b.salarie }),
+      confirmLabel: t("parcours.besoins.confirm_annuler_bouton"),
       danger: true,
     });
-    if (valide) changerStatut(b, "annule", "Besoin annulé.");
+    if (valide) changerStatut(b, "annule", t("parcours.besoins.msg_annule"));
   };
   const gammes = choix.find((c) => c.nom === form.type)?.gammes || [];
   const selectedUser = users.find((u) => String(u.id) === String(form.user_id));
@@ -110,11 +111,11 @@ export default function Besoins() {
     const ouvert = b.statut !== "satisfait" && b.statut !== "annule";
     return (
       <div className="k-rangee">
-        {peutCorriger(b, user.role) && <Bouton petit onClick={() => startEdit(b)}>Modifier</Bouton>}
-        {it && b.statut === "demande" && <Bouton petit onClick={() => changerStatut(b, "en_preparation", "Besoin mis en préparation.")}>Prendre en charge</Bouton>}
-        {it && b.statut === "en_preparation" && <Bouton petit onClick={() => changerStatut(b, "demande", "Besoin remis en demande.")}>Remettre en demande</Bouton>}
-        {it && ouvert && <Link to={`/remises?user=${b.user_id}`} className="k-btn k-btn-secondaire k-btn-petit">Remettre le matériel</Link>}
-        {peutAnnuler(b, user.role) && <Bouton petit variante="discret" onClick={() => annulerBesoin(b)}>Annuler le besoin…</Bouton>}
+        {peutCorriger(b, user.role) && <Bouton petit onClick={() => startEdit(b)}>{t("commun.modifier")}</Bouton>}
+        {it && b.statut === "demande" && <Bouton petit onClick={() => changerStatut(b, "en_preparation", t("parcours.besoins.msg_preparation"))}>{t("parcours.besoins.prendre_en_charge")}</Bouton>}
+        {it && b.statut === "en_preparation" && <Bouton petit onClick={() => changerStatut(b, "demande", t("parcours.besoins.msg_remis_demande"))}>{t("parcours.besoins.remettre_en_demande")}</Bouton>}
+        {it && ouvert && <Link to={`/remises?user=${b.user_id}`} className="k-btn k-btn-secondaire k-btn-petit">{t("parcours.besoins.remettre_materiel")}</Link>}
+        {peutAnnuler(b, user.role) && <Bouton petit variante="discret" onClick={() => annulerBesoin(b)}>{t("parcours.besoins.annuler_bouton")}</Bouton>}
       </div>
     );
   };
@@ -122,77 +123,75 @@ export default function Besoins() {
   // Role lecture : ni colonne Arrivee ni colonne Souhaite le (GET /besoins ne lui renvoie aucune des deux dates : la date
   // souhaitee vaut la date d'arrivee par defaut ; la liste lui arrive triee par nom du salarie).
   const colonnes = colonnesPourRole([
-    { cle: "salarie", titre: "Salarié", rendu: (b) => <>{b.salarie}{b.matricule && <div className="k-id muted">{b.matricule}</div>}</> },
-    { cle: "date_arrivee", titre: "Arrivée", rendu: (b) => <span className="chiffres">{formaterDate(b.date_arrivee)}</span> },
-    { cle: "materiel", titre: "Matériel", rendu: (b) => <>{b.quantite} x {b.type}{b.gamme && <div className="muted">Gamme : {b.gamme}</div>}</> },
-    { cle: "date_souhaitee", titre: "Souhaité le", rendu: (b) => <span className="chiffres">{formaterDate(b.date_souhaitee)}</span> },
-    { cle: "commentaire", titre: "Précisions", rendu: (b) => b.commentaire || "-" },
+    { cle: "salarie", titre: t("parcours.besoins.colonne.salarie"), rendu: (b) => <>{b.salarie}{b.matricule && <div className="k-id muted">{b.matricule}</div>}</> },
+    { cle: "date_arrivee", titre: t("parcours.besoins.colonne.arrivee"), rendu: (b) => <span className="chiffres">{formaterDate(b.date_arrivee)}</span> },
+    { cle: "materiel", titre: t("parcours.besoins.colonne.materiel"), rendu: (b) => <>{b.quantite} x {b.type}{b.gamme && <div className="muted">{t("parcours.besoins.gamme_detail", { gamme: b.gamme })}</div>}</> },
+    { cle: "date_souhaitee", titre: t("parcours.besoins.colonne.souhaite"), rendu: (b) => <span className="chiffres">{formaterDate(b.date_souhaitee)}</span> },
+    { cle: "commentaire", titre: t("parcours.besoins.colonne.precisions"), rendu: (b) => b.commentaire || "-" },
     {
-      cle: "statut", titre: "Statut", rendu: (b) => (
+      cle: "statut", titre: t("parcours.besoins.colonne.statut"), rendu: (b) => (
         <>
           <BadgeStatut domaine="besoin" code={b.statut} />
-          {b.statut === "satisfait" && b.assignment_id && <div className="muted">Remise <span className="k-id">n° {b.assignment_id}</span></div>}
+          {b.statut === "satisfait" && b.assignment_id && <div className="muted">{t("parcours.besoins.remise_prefixe")} <span className="k-id">{t("parcours.besoins.remise_numero", { id: b.assignment_id })}</span></div>}
         </>
       ),
     },
-    writable && { cle: "actions", titre: "Actions", classe: "k-actions", rendu: actionsDe },
+    writable && { cle: "actions", titre: t("parcours.besoins.colonne.actions"), classe: "k-actions", rendu: actionsDe },
   ].filter(Boolean), user.role, ["date_arrivee", "date_souhaitee"]);
 
   return (
     <div>
-      <h1>Besoins de matériel</h1>
+      <h1>{t("parcours.besoins.titre")}</h1>
       <p className="k-intro">
-        Les RH expriment un souhait à l'arrivée d'un salarié (catégorie de matériel et gamme) et peuvent le corriger ou l'annuler
-        tant qu'il est en demande. L'informatique choisit le matériel précis, le prépare puis le remet depuis la page Remises, ce qui
-        solde automatiquement le besoin.
+        {t("parcours.besoins.intro")}
       </p>
       <Feedback err={err} msg={msg} />
 
       {writable && (
         <section className="card" aria-labelledby="titre-besoin">
-          <h2 id="titre-besoin">{editing ? "Modifier un besoin" : "Déclarer un besoin"}</h2>
+          <h2 id="titre-besoin">{editing ? t("parcours.besoins.form_modifier") : t("parcours.besoins.form_declarer")}</h2>
           <form className="k-grille-form" onSubmit={submit}>
-            <Champ libelle="Salarié" element="select" value={form.user_id} disabled={!!editing} onChange={(e) => setForm({ ...form, user_id: e.target.value })}>
+            <Champ libelle={t("parcours.besoins.champ_salarie")} element="select" value={form.user_id} disabled={!!editing} onChange={(e) => setForm({ ...form, user_id: e.target.value })}>
               <option value="">-</option>
               {users.filter((u) => u.statut !== "sorti").map((u) => (
-                <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.statut === "prevu" ? " (arrivée prévue)" : ""}</option>
+                <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.statut === "prevu" ? t("parcours.besoins.arrivee_prevue") : ""}</option>
               ))}
             </Champ>
-            <Champ libelle="Type de matériel" id="besoin-type" element="select" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, gamme: "" })}>
+            <Champ libelle={t("parcours.besoins.champ_type")} id="besoin-type" element="select" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value, gamme: "" })}>
               <option value="">-</option>
               {choix.map((c) => <option key={c.nom} value={c.nom}>{c.nom}</option>)}
             </Champ>
             {gammes.length > 0 && (
-              <Champ libelle="Gamme" element="select" value={form.gamme} onChange={(e) => setForm({ ...form, gamme: e.target.value })}>
-                <option value="">Non précisée</option>
+              <Champ libelle={t("parcours.besoins.champ_gamme")} element="select" value={form.gamme} onChange={(e) => setForm({ ...form, gamme: e.target.value })}>
+                <option value="">{t("parcours.besoins.gamme_non_precisee")}</option>
                 {gammes.map((g) => <option key={g} value={g}>{g}</option>)}
               </Champ>
             )}
-            <Champ libelle="Quantité" type="number" min="1" max="20" value={form.quantite} onChange={(e) => setForm({ ...form, quantite: e.target.value })} />
-            <Champ libelle="Date souhaitée" type="date" value={form.date_souhaitee} onChange={(e) => setForm({ ...form, date_souhaitee: e.target.value })}
-                   aide={selectedUser?.date_arrivee && !form.date_souhaitee ? `Par défaut : arrivée le ${formaterDate(selectedUser.date_arrivee)}` : undefined} />
-            <Champ libelle="Précisions (facultatif, 200 caractères)" className="k-pleine" value={form.commentaire} maxLength={200}
-                   onChange={(e) => setForm({ ...form, commentaire: e.target.value })} placeholder="ex. avec double écran" />
+            <Champ libelle={t("parcours.besoins.champ_quantite")} type="number" min="1" max="20" value={form.quantite} onChange={(e) => setForm({ ...form, quantite: e.target.value })} />
+            <Champ libelle={t("parcours.besoins.champ_date")} type="date" value={form.date_souhaitee} onChange={(e) => setForm({ ...form, date_souhaitee: e.target.value })}
+                   aide={selectedUser?.date_arrivee && !form.date_souhaitee ? t("parcours.besoins.aide_date", { date: formaterDate(selectedUser.date_arrivee) }) : undefined} />
+            <Champ libelle={t("parcours.besoins.champ_precisions")} className="k-pleine" value={form.commentaire} maxLength={200}
+                   onChange={(e) => setForm({ ...form, commentaire: e.target.value })} placeholder={t("parcours.besoins.placeholder_precisions")} />
             <div className="k-rangee k-pleine">
-              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">{editing ? "Enregistrer" : "Ajouter le besoin"}</Bouton>
-              {editing && <Bouton onClick={annulerSaisie}>Annuler</Bouton>}
+              <Bouton variante="principal" type="submit" raccourci="Ctrl Entrée">{editing ? t("commun.enregistrer") : t("parcours.besoins.ajouter_bouton")}</Bouton>
+              {editing && <Bouton onClick={annulerSaisie}>{t("commun.annuler")}</Bouton>}
             </div>
           </form>
         </section>
       )}
 
       <section className="card" aria-labelledby="titre-liste-besoins">
-        <h2 id="titre-liste-besoins">Liste des besoins</h2>
+        <h2 id="titre-liste-besoins">{t("parcours.besoins.liste_titre")}</h2>
         <div className="k-filtres">
-          <Champ libelle="Afficher" element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
-            <option value="ouverts">À traiter</option>
-            <option value="">Tous</option>
+          <Champ libelle={t("parcours.besoins.afficher")} element="select" value={filtre} onChange={(e) => setFiltre(e.target.value)}>
+            <option value="ouverts">{t("parcours.besoins.filtre_ouverts")}</option>
+            <option value="">{t("parcours.besoins.filtre_tous")}</option>
             {codesStatut("besoin").map((k) => <option key={k} value={k}>{statutDe("besoin", k).libelle}</option>)}
           </Champ>
-          {forUser && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => setForUser("")}>Voir tous les salariés</Bouton></div>}
+          {forUser && <div className="k-filtre-case"><Bouton variante="discret" onClick={() => setForUser("")}>{t("parcours.besoins.voir_tous_salaries")}</Bouton></div>}
         </div>
-        {items.length === 0 ? <Empty title="Aucun besoin pour ce filtre" hint="Les demandes de matériel saisies par les RH apparaîtront ici." /> : (
-          <Tableau legende="Besoins de matériel" legendeMasquee colonnes={colonnes} lignes={items} empilable />
+        {items.length === 0 ? <Empty title={t("parcours.besoins.vide_titre")} hint={t("parcours.besoins.vide_aide")} /> : (
+          <Tableau legende={t("parcours.besoins.titre")} legendeMasquee colonnes={colonnes} lignes={items} empilable />
         )}
       </section>
     </div>
