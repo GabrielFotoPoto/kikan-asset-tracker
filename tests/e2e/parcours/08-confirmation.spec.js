@@ -255,7 +255,13 @@ test("Autre compte : meme page 404 que pour une demande inexistante, pas d'entre
     const vue = await contexte.newPage();
     await seConnecter(vue, autre);
     await expect(vue.getByRole("heading", { name: "Aujourd'hui" })).toBeVisible();
-    await expect(vue.getByRole("link", { name: /À valider/ })).toHaveCount(0);
+    // Depuis #486 l'entree existe pour tout compte dont un assistant est disponible (ici celui du fichier, role informatique) : on
+    // l'attend, puis on verifie qu'elle n'annonce aucune demande. Attendre l'entree evite d'asserter avant la lecture du compteur.
+    const entree = vue.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: /À valider/ });
+    await expect(entree).toBeVisible();
+    await expect(entree.locator(".k-nb-menu")).toHaveCount(0);
+    const compteur = await vue.request.get("/api/confirmations/compteur");
+    expect((await compteur.json()).en_attente, "demandes en attente d'un autre compte").toBe(0);
     await vue.goto(`/confirmations/${conf.id}`);
     await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
     const pageAutre = await vue.locator("main").innerText();
