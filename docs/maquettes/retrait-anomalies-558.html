@@ -80,7 +80,8 @@
   <nav class="notes" aria-label="Sommaire des états">
     <strong>États montrés</strong>
     <ol class="sommaire">
-      <li><a href="#etat-liste">Onglet Anomalies avec les nouvelles actions</a></li>
+      <li><a href="#etat-liste">Onglet Anomalies avec les nouvelles actions (rôle informatique)</a></li>
+      <li><a href="#etat-liste-rh">Onglet Anomalies, rôle rh (lecture seule)</a></li>
       <li><a href="#etat-confirm-unitaire">Confirmation d'un retrait unitaire</a></li>
       <li><a href="#etat-lot">Sélection en lot et confirmation</a></li>
       <li><a href="#etat-lot-mixte">Résultat d'un lot mixte (un accès déjà retiré)</a></li>
@@ -90,8 +91,8 @@
 
   <section class="etat" id="etat-liste" aria-labelledby="t-etat-liste">
     <p class="etiquette">État 1</p>
-    <h2 id="t-etat-liste">Onglet Anomalies : lien, bouton et cases ajoutés</h2>
-    <p class="muted">Chaque ligne gagne un lien vers la fiche du salarié et un bouton « Retirer l'accès… » ; une case par ligne permet un retrait en lot.</p>
+    <h2 id="t-etat-liste">Onglet Anomalies : lien, bouton et cases ajoutés (rôle informatique)</h2>
+    <p class="muted">Rôle <strong>informatique</strong>, dans son périmètre : chaque ligne gagne un lien vers la fiche du salarié et un bouton « Retirer l'accès… » ; une case par ligne permet un retrait en lot.</p>
     <table>
       <caption class="muted">Accès à vérifier (3)</caption>
       <thead>
@@ -135,8 +136,43 @@
     <p class="notes"><strong>Pas de « maintenir malgré tout »</strong><br>Aucune anomalie ne peut être acquittée sans retrait : il n'y a que le lien vers la fiche et le bouton de retrait, jamais un bouton qui laisserait l'accès actif.</p>
   </section>
 
-  <section class="etat" id="etat-confirm-unitaire" aria-labelledby="t-etat-confirm-unitaire">
+  <section class="etat" id="etat-liste-rh" aria-labelledby="t-etat-liste-rh">
     <p class="etiquette">État 2</p>
+    <h2 id="t-etat-liste-rh">Onglet Anomalies, rôle rh (lecture seule)</h2>
+    <p class="muted">Rôle <strong>rh</strong>, dans son périmètre : la même liste, avec le lien vers la fiche du salarié, mais sans case ni bouton de retrait. Seul le rôle <strong>informatique</strong> peut retirer un accès depuis cet écran, à l'écran comme par l'API.</p>
+    <table>
+      <caption class="muted">Accès à vérifier (3)</caption>
+      <thead>
+        <tr><th scope="col">Matricule</th><th scope="col">Salarié</th><th scope="col">Entité</th><th scope="col">Application</th><th scope="col">Anomalie</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-libelle="Matricule"><span class="k-id">DEMO-0231</span></td>
+          <td data-libelle="Salarié"><a href="#fiche-demo-0231">Camille Lenoir</a></td>
+          <td data-libelle="Entité">Logistique</td>
+          <td data-libelle="Application">Suite RH</td>
+          <td data-libelle="Anomalie"><span class="k-badge danger">salarié sorti</span></td>
+        </tr>
+        <tr>
+          <td data-libelle="Matricule"><span class="k-id">DEMO-0188</span></td>
+          <td data-libelle="Salarié"><a href="#fiche-demo-0188">Nadia Ferreira</a></td>
+          <td data-libelle="Entité">Atelier</td>
+          <td data-libelle="Application">ERP</td>
+          <td data-libelle="Anomalie"><span class="k-badge danger">date de sortie dépassée</span></td>
+        </tr>
+        <tr>
+          <td data-libelle="Matricule"><span class="k-id">DEMO-0097</span></td>
+          <td data-libelle="Salarié"><a href="#fiche-demo-0097">Julien Castex</a></td>
+          <td data-libelle="Entité">Siège</td>
+          <td data-libelle="Application">Messagerie archivée</td>
+          <td data-libelle="Anomalie"><span class="k-badge danger">application désactivée</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="etat" id="etat-confirm-unitaire" aria-labelledby="t-etat-confirm-unitaire">
+    <p class="etiquette">État 3</p>
     <h2 id="t-etat-confirm-unitaire">Confirmation d'un retrait unitaire</h2>
     <p class="muted">Même boîte que les autres confirmations de la charte (<code>useConfirm</code>/<code>useDialogueSuppression</code>) : focus de départ sur « Annuler », irréversible.</p>
     <dialog class="feuille" open aria-labelledby="titre-confirm-un">
@@ -150,7 +186,7 @@
   </section>
 
   <section class="etat" id="etat-lot" aria-labelledby="t-etat-lot">
-    <p class="etiquette">État 3</p>
+    <p class="etiquette">État 4</p>
     <h2 id="t-etat-lot">Sélection en lot et confirmation</h2>
     <p class="muted">Deux lignes cochées : la barre au-dessus du tableau affiche le nombre choisi et le bouton de retrait en lot devient actif.</p>
     <div class="barre-selection">
@@ -173,7 +209,7 @@
   </section>
 
   <section class="etat" id="etat-lot-mixte" aria-labelledby="t-etat-lot-mixte">
-    <p class="etiquette">État 4</p>
+    <p class="etiquette">État 5</p>
     <h2 id="t-etat-lot-mixte">Résultat d'un lot mixte (un accès déjà retiré)</h2>
     <p class="muted">Un des accès sélectionnés avait déjà été retiré entre-temps (par un autre compte, ou sur la fiche du salarié) : il est signalé, le reste du lot s'exécute (rapport par ligne, pas de tout ou rien pour ce cas).</p>
     <div class="msg attention">
@@ -184,7 +220,7 @@
   </section>
 
   <section class="etat" id="etat-apres" aria-labelledby="t-etat-apres">
-    <p class="etiquette">État 5</p>
+    <p class="etiquette">État 6</p>
     <h2 id="t-etat-apres">Après le retrait : Anomalies et Retraits mis à jour</h2>
     <div class="msg ok">
       <strong>2 accès retirés</strong>

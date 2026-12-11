@@ -11,9 +11,9 @@ Depuis l'onglet **Anomalies** de Revues (`frontend/src/pages/Revues.jsx:77-90`),
 - des **cases à cocher** pour un retrait en lot, même confirmation ;
 - la même action par l'API `/v1` (`POST /v1/revues/anomalies/retirer`, liste `acces_id`), sur le modèle des autres actions en lot « après validation » (`POST /v1/salaries/suppression-lot`).
 
-## Rôles proposés (à confirmer au cadrage)
+## Rôles (tranché par l'utilisateur)
 
-`rh` et `informatique`, dans leur périmètre - identique à ce que `POST /users/{user_id}/applications` (acces: false) permet déjà à ces deux rôles sur la fiche du salarié (`backend/app/routers/user_apps.py:34-37`). Le lancement et la clôture d'une campagne entière restent réservés à `informatique` (inchangé, `backend/app/routers/revues.py:178,184,190,260`).
+Seul le rôle **informatique** peut retirer un accès depuis Anomalies, à l'écran comme par l'API, dans son périmètre (comme le lancement et la clôture d'une campagne, inchangé, `backend/app/routers/revues.py:178,184,190,260`). Les rôles `rh` et `lecture` voient la liste et le lien vers la fiche du salarié, sans case ni bouton de retrait (état 2 de la maquette). Un appel `rh`, `lecture` ou `demandeur` à la route de retrait est refusé (`require_roles("informatique")`, pas `writer_guard`). Hors périmètre (entité non autorisée pour `informatique`) : `404` neutre, comme ailleurs dans ce module.
 
 ## Hors périmètre
 
@@ -32,5 +32,4 @@ Aucune donnée nouvelle : réutilise `RevueLigne` et `UserApplication.acces` exi
 ## Non vérifié à ce stade
 
 - Rendu contrôlé dans un navigateur sans tête (thème sombre du système) ; le thème clair, 320 px et 200 % n'ont pas été vus à l'écran, ni testés avec un lecteur d'écran réel ou axe.
-- Le choix du rôle (`rh` + `informatique` contre `informatique` seul) n'est qu'une proposition de ce cadrage : à trancher avant le lot de code.
 - La question technique « nouvelle `RevueAcces` support par retrait direct, ou réutilisation d'une revue ouverte » n'est pas tranchée (notée dans l'issue #558, hors périmètre de cette maquette).
