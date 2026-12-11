@@ -33,8 +33,14 @@ class EcheanceInterdite(ValueError):
     """Echeance d'un jeton au-dela de la duree maximale."""
 
 
+def _jour_de_creation(cree_le: datetime) -> date:
+    """Jour de l'organisation de l'instant de creation (UTC naif) : meme jour que celui de la verification (#542, #489)."""
+    from . import docname   # import tardif : docname importe models, qui importe ce module
+    return docname.jour_local(cree_le)
+
+
 def echeance_max(cree_le: datetime) -> date:
-    return cree_le.date() + timedelta(days=DUREE_MAX_JOURS)
+    return _jour_de_creation(cree_le) + timedelta(days=DUREE_MAX_JOURS)
 
 
 def duree_valide(jours: object) -> bool:
@@ -42,10 +48,10 @@ def duree_valide(jours: object) -> bool:
 
 
 def echeance(cree_le: datetime, jours: object) -> date:
-    """Echeance d'un jeton cree a cree_le pour `jours` jours, ou EcheanceInterdite hors de 1 a DUREE_MAX_JOURS."""
+    """Echeance (jour de l'organisation) d'un jeton cree a cree_le pour `jours` jours, ou EcheanceInterdite hors de 1 a DUREE_MAX_JOURS."""
     if not duree_valide(jours):
         raise EcheanceInterdite(DUREE_HORS_BORNES)
-    return cree_le.date() + timedelta(days=jours)
+    return _jour_de_creation(cree_le) + timedelta(days=jours)
 
 
 def echeance_acceptable(cree_le: datetime, nouvelle: date, ancienne: date | None = None) -> bool:
