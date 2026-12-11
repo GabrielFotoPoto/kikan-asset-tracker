@@ -50,7 +50,7 @@ ROLES_DELEGANTS = ("rh", "informatique", "lecture")
 ROLE_DROITS = {
     "informatique": frozenset({
         "assets_lecture", "assets_ecriture", "users_lecture", "users_ecriture",
-        "tickets_lecture", "tickets_ecriture", "tickets_interne", "referentiels_lecture", "postes_demande",
+        "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_interne", "referentiels_lecture", "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
         "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
@@ -404,6 +404,16 @@ DROITS_RESERVES_ASSISTANT = frozenset({
    | frozenset(revues_rgpd.DROIT_DU_GENRE.values()) \
    | frozenset(comptes_entites.DROIT_DU_GENRE.values()) \
    | frozenset(suppressions.DROIT_DU_GENRE.values())
+
+
+# Droit reserve a un jeton outil (issue #483) : refuse a la creation d'un jeton assistant (422 dans
+# routers/integrations.py), defense en profondeur en plus du refus a l'usage (403) sur PUT /v1/tickets
+# (_refuser_ecriture_directe, apitoken.py). Cree seulement un ticket, jamais le modifier (auth.need("tickets_ecriture")
+# garde la branche de mise a jour de PUT /v1/tickets/{id_externe}), jamais son statut, ses commentaires ni ses pieces
+# jointes. Nuance : sur le canal e-mail, regrouper un mail dans le ticket parent d'une campagne deja ouverte
+# (_regrouper_mail_v1, api_v1.py) reste le flux de creation (met a jour nb_mails et la criticite du parent), pas une
+# modification d'un ticket deja cree par ce jeton.
+DROITS_RESERVES_OUTIL = frozenset({"tickets_creation"})
 
 
 def droits_outil_effectifs(droits_jeton: str | set | frozenset) -> frozenset:

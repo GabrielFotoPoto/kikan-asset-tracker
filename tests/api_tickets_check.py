@@ -410,5 +410,68 @@ show("Commentaire public auteur_type=demandeur sur /v1 reprend en_attente -> en_
      and det_dem["en_attente_depuis"] is None and (det_dem["duree_attente_sec"] or 0) >= 0,
      (s_c_dem, det_dem.get("statut"), det_dem.get("en_attente_depuis"), det_dem.get("duree_attente_sec")))
 
+print("== N. Droit tickets_creation (issue #483) : creer seulement, jamais modifier ==")
+tok_creation_a = make_token("ZZ G7 CREATION A", "zz_g7", ["tickets_creation"], entites=[ent_a["id"]])
+
+s, c_new = j("PUT", "/v1/tickets/ZZ-CREATION-1", {
+    "nature_code": "panne_materiel", "titre": "ZZ Ticket cree par tickets_creation",
+    "demandeur_matricule": "ZZG7-A1",
+}, tok_creation_a)
+show("tickets_creation seul : PUT sur un id_externe inconnu -> 201/200 cree",
+     s == 200 and c_new["resultat"] == "cree", (s, c_new))
+
+s, c_replay = j("PUT", "/v1/tickets/ZZ-CREATION-1", {
+    "nature_code": "panne_materiel", "titre": "ZZ Titre different au rejeu", "criticite": "critique",
+    "demandeur_matricule": "ZZG7-A1",
+}, tok_creation_a)
+show("tickets_creation seul : rejeu du meme id_externe avec d'autres valeurs -> 403, ticket non modifie",
+     s == 403, (s, c_replay))
+s_det, det_new = j("GET", f"/tickets/{c_new['id']}", token=tok_it)
+show("ticket non modifie apres le rejeu refuse",
+     s_det == 200 and det_new["criticite"] != "critique" and det_new["titre"] == "ZZ Ticket cree par tickets_creation",
+     det_new)
+
+ref_creation = c_new["reference"]
+for libelle, chemin, corps in (
+    ("statut", f"/v1/tickets/{ref_creation}/statut", {"statut": "en_cours"}),
+    ("commentaires", f"/v1/tickets/{ref_creation}/commentaires", {"contenu": "ZZ", "interne": False}),
+):
+    s_refus, _ = j("POST", chemin, corps, tok_creation_a)
+    show(f"tickets_creation seul : POST {libelle} -> 403", s_refus == 403, (libelle, s_refus))
+
+s_refus_pj, _ = multipart_upload(
+    f"/v1/tickets/{ref_creation}/pieces-jointes", "zz.txt", b"ZZ contenu", "text/plain", tok_creation_a)
+show("tickets_creation seul : POST pieces-jointes -> 403", s_refus_pj == 403, s_refus_pj)
+
+s, _ = j("PUT", "/v1/tickets/ZZ-CREATION-HORS-PERIMETRE", {
+    "nature_code": "panne_materiel", "titre": "ZZ Hors perimetre", "demandeur_matricule": "ZZG7-B1",
+}, tok_creation_a)
+show("tickets_creation : salarie hors perimetre du jeton -> 422 neutre (meme message qu'un matricule inexistant)",
+     s == 422, s)
+
+s, dry_new = j("PUT", "/v1/tickets/ZZ-CREATION-DRY?dry_run=1", {
+    "nature_code": "panne_materiel", "titre": "ZZ Creation simulee", "demandeur_matricule": "ZZG7-A1",
+}, tok_creation_a)
+show("tickets_creation : ?dry_run=1 sur un id_externe inconnu -> simulation sans ecriture",
+     s == 200 and dry_new["simulation"] is True and dry_new["resultat"] == "cree" and dry_new["id"] is None, dry_new)
+s, dry_replay = j("PUT", "/v1/tickets/ZZ-CREATION-1?dry_run=1", {
+    "nature_code": "panne_materiel", "titre": "ZZ", "demandeur_matricule": "ZZG7-A1",
+}, tok_creation_a)
+show("tickets_creation : ?dry_run=1 sur un ticket existant -> meme refus 403 que sans dry_run",
+     s == 403, (s, dry_replay))
+
+tok_aucun_droit_ticket_a = make_token("ZZ G7 AUCUN DROIT TICKET A", "zz_g7", ["assets_lecture"], entites=[ent_a["id"]])
+s, _ = j("PUT", "/v1/tickets/ZZ-CREATION-SANS-DROIT", {
+    "nature_code": "panne_materiel", "titre": "ZZ Sans droit", "demandeur_matricule": "ZZG7-A1",
+}, tok_aucun_droit_ticket_a)
+show("ni tickets_ecriture ni tickets_creation : PUT /v1/tickets -> 403", s == 403, s)
+
+s, refus_jeton_assistant = j("POST", "/integrations/tokens", {
+    "nom": "ZZ G7 ASSISTANT CREATION", "source": "zz_g7", "droits": ["tickets_creation"],
+    "usage": "assistant", "roles_delegants": ["informatique"], "mode_strict": True,
+    "portee_globale": False, "entites": [ent_a["id"]], "jours": 30,
+}, tok_it)
+show("jeton assistant avec tickets_creation -> refuse a la creation (422)", s == 422, (s, refus_jeton_assistant))
+
 print(f"\nResultat : {ok_count} OK, {fail_count} FAIL")
 sys.exit(1 if fail_count else 0)
