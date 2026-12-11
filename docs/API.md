@@ -249,7 +249,7 @@ compte désactivé, rôle venu de Microsoft 365 ou d'Active Directory modifié),
 (`POST /delegations/{id}/terminer`, `204`) : dans tous ces cas, ses confirmations en attente sont annulées et leur contenu effacé
 **dans la même transaction**, sans attendre leur expiration. Une seule délégation par compte et par jeton est active (une nouvelle
 termine la précédente, même pour deux ouvertures simultanées). Un jeton qui n'est pas un assistant utilisable par ce rôle répond
-`404`, comme un jeton inconnu. Ce n'est pas le jeton de session de la personne (pas de « token passthrough ») et il ne sert à rien sans le jeton.
+`404`, comme un jeton inconnu ; un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue). Ce n'est pas le jeton de session de la personne (pas de « token passthrough ») et il ne sert à rien sans le jeton.
 
 **Appels `/v1` d'un jeton assistant** : chaque requête porte `Authorization: Bearer kik_...` **et** `X-Kikan-Delegation: kdg_...` ;
 sans délégation valide, de ce jeton, `401`. Les **droits effectifs** sont l'intersection des droits du jeton et de ceux du rôle de la
@@ -328,8 +328,8 @@ comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, 
 |---|---|---|
 | `GET /confirmations` | Liste « A valider » : ses propres confirmations en attente (opération, entité, assistant, heures ; **aucune donnée du salarié**) | `200` |
 | `GET /confirmations/compteur` | Badge : `{"en_attente": n, "delegations_actives": n}` | `200` |
-| `GET /delegations/assistants` | Ses assistants disponibles pour son rôle (rh, informatique, lecture) : `[{"id", "nom"}]`, **rien d'autre** (ni droits, ni entités, ni échéance) ; jetons révoqués, expirés ou désactivés absents. Un compte `demandeur` reçoit `404` | `200`, `401`, `404` |
-| `GET /delegations` | Ses délégations en cours : `[{"id", "assistant": {"id", "nom"}, "expire_le"}]`, **jamais le code** (seule l'empreinte est stockée) ; jamais celles d'un autre compte. Un compte `demandeur` reçoit `404` | `200`, `401`, `404` |
+| `GET /delegations/assistants` | Ses assistants disponibles pour son rôle (rh, informatique, lecture) : `[{"id", "nom"}]`, **rien d'autre** (ni droits, ni entités, ni échéance) ; jetons révoqués, expirés ou désactivés absents. Un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue) | `200`, `401`, `404` |
+| `GET /delegations` | Ses délégations en cours : `[{"id", "assistant": {"id", "nom"}, "expire_le"}]`, **jamais le code** (seule l'empreinte est stockée) ; jamais celles d'un autre compte. Un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue) | `200`, `401`, `404` |
 | `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification ou une liaison, `id_externe` actuel lu dans le lien réel), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |
 | `POST /confirmations/{id}/valider` | Clic, corps `{"empreinte": "<empreinte affichée>"}` ; renvoie le reçu (`reference`, `valide_par`, `valide_le`) | `200`, `401`, `403`, `404`, `409`, `410` |
 | `POST /confirmations/{id}/refuser` | Refus sans motif saisi ; `{"signaler": true}` = « Je n'ai pas demandé cette action » : alerte par e-mail à l'informatique | `200`, `403`, `404`, `409`, `410` |
