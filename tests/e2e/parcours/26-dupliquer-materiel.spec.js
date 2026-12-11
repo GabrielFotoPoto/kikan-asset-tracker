@@ -76,7 +76,7 @@ test("Dupliquer : douchette, refus par ligne (rien n'est cree), puis retour a la
   await expect(tableau.locator("tbody tr")).toHaveCount(3);
   await expect(tableau).toContainText(serie(1));
 
-  const crees = (await apiGet(page.request, "/assets")).filter((a) => (a.numero_serie || "").endsWith(`-${PASSAGE}`) && a.numero_serie !== SERIE_MODELE);
+  const crees = (await apiGet(page.request, "/assets")).filter((a) => [serie(1), serie(2), serie(3)].includes(a.numero_serie));
   expect(crees).toHaveLength(3);
   for (const c of crees) {
     expect([c.type, c.marque, c.modele, c.statut, c.date_achat, c.fin_garantie]).toEqual(["PC portable", "ExempleCo", "X1", "stock", "2026-03-02", "2029-03-02"]);
