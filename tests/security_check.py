@@ -115,7 +115,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/documents", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/lifecycle/holdings/1", "/policies/1/texte", "/webhooks/etat"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")

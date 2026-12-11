@@ -798,6 +798,14 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Refus par la personne, avec signalement facultatif « je n'ai pas demandé cette action » : décision humaine."
+  "GET /delegations/assistants":
+    exclusion:
+      categorie: acces-machine
+      motif: "Liste personnelle des assistants à qui la personne connectée peut confier sa conversation (id et nom seulement) : une machine ne se délègue rien et ne lit pas la liste des assistants d'un compte."
+  "GET /delegations":
+    exclusion:
+      categorie: acces-machine
+      motif: "Délégations en cours de la personne connectée (assistant et heure de fin, jamais le code) : lecture de l'écran « À valider », réservée à sa session."
   "POST /delegations":
     exclusion:
       categorie: acces-machine

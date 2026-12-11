@@ -312,12 +312,30 @@ def _en_cours(account: Account, maintenant: datetime) -> tuple:
             ApiToken.actif.is_(True), ApiToken.confirmation_requise.is_(True), ApiToken.expire_le >= maintenant.date())
 
 
-def delegations_actives(session: Session, account: Account) -> int:
+def delegations_en_cours(session: Session, account: Account) -> list[dict]:
+    """Delegations en cours du compte, vue reduite : identifiant, assistant (id, nom) et heure de fin. Jamais le secret,
+    dont seule l'empreinte est stockee."""
     if not account.actif:
-        return 0
-    jetons = session.exec(select(ApiToken).join(ApiDelegation, ApiDelegation.token_id == ApiToken.id)
-                          .where(*_en_cours(account, utcnow()))).all()
-    return sum(1 for token in jetons if jeton_assistant_utilisable(token, account))
+        return []
+    lignes = session.exec(select(ApiDelegation, ApiToken).join(ApiToken, ApiDelegation.token_id == ApiToken.id)
+                          .where(*_en_cours(account, utcnow())).order_by(ApiDelegation.expire_le, ApiDelegation.id)).all()
+    return [{"id": d.id, "assistant": {"id": token.id, "nom": token.nom}, "expire_le": d.expire_le}
+            for d, token in lignes if jeton_assistant_utilisable(token, account)]
+
+
+def delegations_actives(session: Session, account: Account) -> int:
+    return len(delegations_en_cours(session, account))
+
+
+def assistants_disponibles(session: Session, account: Account) -> list[dict]:
+    """Les assistants a qui ce compte peut confier sa conversation : identifiant et nom seulement (ni droits, ni entites,
+    ni echeance, ni empreinte). Meme regle que creer_delegation, via jeton_assistant_utilisable."""
+    if not account.actif:
+        return []
+    jetons = session.exec(select(ApiToken).where(ApiToken.actif.is_(True), ApiToken.confirmation_requise.is_(True),
+                                                 ApiToken.expire_le >= utcnow().date())
+                          .order_by(ApiToken.nom, ApiToken.id)).all()
+    return [{"id": token.id, "nom": token.nom} for token in jetons if jeton_assistant_utilisable(token, account)]
 
 
 # --- Creation par la simulation d'un jeton assistant ---

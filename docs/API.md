@@ -328,6 +328,8 @@ comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, 
 |---|---|---|
 | `GET /confirmations` | Liste « A valider » : ses propres confirmations en attente (opération, entité, assistant, heures ; **aucune donnée du salarié**) | `200` |
 | `GET /confirmations/compteur` | Badge : `{"en_attente": n, "delegations_actives": n}` | `200` |
+| `GET /delegations/assistants` | Ses assistants disponibles pour son rôle (rh, informatique, lecture) : `[{"id", "nom"}]`, **rien d'autre** (ni droits, ni entités, ni échéance) ; jetons révoqués, expirés ou désactivés absents. Un compte `demandeur` reçoit `404` | `200`, `401`, `404` |
+| `GET /delegations` | Ses délégations en cours : `[{"id", "assistant": {"id", "nom"}, "expire_le"}]`, **jamais le code** (seule l'empreinte est stockée) ; jamais celles d'un autre compte. Un compte `demandeur` reçoit `404` | `200`, `401`, `404` |
 | `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification ou une liaison, `id_externe` actuel lu dans le lien réel), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |
 | `POST /confirmations/{id}/valider` | Clic, corps `{"empreinte": "<empreinte affichée>"}` ; renvoie le reçu (`reference`, `valide_par`, `valide_le`) | `200`, `401`, `403`, `404`, `409`, `410` |
 | `POST /confirmations/{id}/refuser` | Refus sans motif saisi ; `{"signaler": true}` = « Je n'ai pas demandé cette action » : alerte par e-mail à l'informatique | `200`, `403`, `404`, `409`, `410` |

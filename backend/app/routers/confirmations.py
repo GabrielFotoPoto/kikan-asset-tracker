@@ -117,6 +117,18 @@ def refuser(data: RefusIn, request: Request, taches: BackgroundTasks, confirmati
     return carte
 
 
+@router.get("/delegations/assistants")
+def lister_assistants(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
+    """Ses assistants disponibles (id et nom seulement) : de quoi choisir a qui confier la conversation, sans lire la liste des jetons."""
+    return confirmations.assistants_disponibles(session, nav.account)
+
+
+@router.get("/delegations")
+def lister_delegations(nav: SessionNavigateur = Depends(session_navigateur), session: Session = Depends(get_session)):
+    """Ses delegations en cours (assistant et heure de fin) : jamais le secret, montre une seule fois a l'ouverture."""
+    return confirmations.delegations_en_cours(session, nav.account)
+
+
 @router.post("/delegations", status_code=201)
 def ouvrir_delegation(data: DelegationIn, nav: SessionNavigateur = Depends(session_navigateur),
                       session: Session = Depends(get_session)):
