@@ -33,6 +33,7 @@ from . import acces_remise, arrivees, charte, parametrage_regles as regles, pdf_
 from .audit import audit
 from .confirmation_regles import empreinte_etat
 from .filestore import StorageError, delete_document, is_pending, read_document, sha256_hex, store_document
+from .langue import CLE_LANGUE, LANGUES, langue_instance
 from .models import Account, Entite, Policy, Setting
 from .pdfgen import build_receipt
 from .resultats import CREE, INCHANGE, MODIFIE, SUPPRIME
@@ -46,6 +47,7 @@ SOURCE_CHARTE_RESERVEE = "Le fichier d'origine est réservé à un assistant inf
 CHARTE_MAX_B64 = int(charte.MAX_BYTES * 4 / 3) + 64
 _VERROU_ICONE = 4_100_002
 _VERROU_MODELE_PDF = 4_100_003
+_VERROU_LANGUE = 4_100_004
 
 
 def _verifier_admin(profil: str, scope: Scope, *, lecture: bool = False) -> None:
@@ -92,9 +94,9 @@ def _ctrl_clean(text_value: str) -> str:
 # --- Identite visuelle (branding & icone) ---
 
 def lire_branding(session: Session) -> dict:
-    """Empreinte courte de l'icone de l'application (ou null si aucune icone definie)."""
+    """Empreinte courte de l'icone de l'application (ou null si aucune icone definie) et langue de l'instance."""
     png = icon_bytes(session)
-    return {"icone": hashlib.sha256(png).hexdigest()[:16] if png else None}
+    return {"icone": hashlib.sha256(png).hexdigest()[:16] if png else None, "langue": langue_instance(session)}
 
 
 def lire_icone(session: Session) -> bytes:
@@ -141,6 +143,24 @@ def supprimer_icone(session: Session, scope: Scope, *,
         audit(acteur, "parametrage", target="parametres/icone", detail="icone supprimee")
     return {"resultat": SUPPRIME, "id": 0, "sha256_precedent": sha_avant[:16],
             "etat": empreinte_etat({"icone_sha256": sha_avant})}
+
+
+def definir_langue(session: Session, scope: Scope, langue: str, *,
+                   profil: str, acteur: str, ecrire_audit: bool = False) -> dict:
+    """Definit la langue de l'instance, fr ou en (informatique en portee globale, sous 0c). Idempotent."""
+    _verifier_admin(profil, scope)
+    if langue not in LANGUES:
+        raise arrivees.Refus(422, "Langue inconnue : fr ou en")
+    _verrouiller_reglages(session, _VERROU_LANGUE, (CLE_LANGUE,))
+    avant = langue_instance(session)
+    etat = empreinte_etat({"langue": avant})
+    if avant == langue:
+        return {"resultat": INCHANGE, "id": 0, "langue": avant, "etat": etat}
+    _set_setting(session, CLE_LANGUE, langue)
+    session.flush()
+    if ecrire_audit:
+        audit(acteur, "parametrage", target="parametres/langue", detail=f"langue de l'instance : {langue}")
+    return {"resultat": MODIFIE, "id": 0, "langue": langue, "etat": etat}
 
 
 # --- Modele PDF ---

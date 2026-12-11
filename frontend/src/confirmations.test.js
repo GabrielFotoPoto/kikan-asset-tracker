@@ -46,6 +46,7 @@ describe("libelleBouton", () => {
     assert.equal(libelleBouton("echeances.reporter"), "Valider et reporter l'échéance");
     assert.equal(libelleBouton("icone_modification.modifier"), "Valider et enregistrer l'icône");
     assert.equal(libelleBouton("icone_suppression.supprimer"), "Valider et supprimer l'icône");
+    assert.equal(libelleBouton("langue_modification.modifier"), "Valider et changer la langue");
     assert.equal(libelleBouton("pdf_modele.modifier"), "Valider et enregistrer le modèle PDF");
     assert.equal(libelleBouton("pdf_logo_modification.modifier"), "Valider et enregistrer le logo PDF");
     assert.equal(libelleBouton("pdf_logo_suppression.supprimer"), "Valider et supprimer le logo PDF");

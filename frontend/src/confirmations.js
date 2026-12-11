@@ -64,6 +64,7 @@ const BOUTONS = {
   "postes_import.importer": "Valider et importer les postes",
   "icone_modification.modifier": "Valider et enregistrer l'icône",
   "icone_suppression.supprimer": "Valider et supprimer l'icône",
+  "langue_modification.modifier": "Valider et changer la langue",
   "pdf_modele.modifier": "Valider et enregistrer le modèle PDF",
   "pdf_logo_modification.modifier": "Valider et enregistrer le logo PDF",
   "pdf_logo_suppression.supprimer": "Valider et supprimer le logo PDF",
