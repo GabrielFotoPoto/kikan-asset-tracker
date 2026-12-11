@@ -1,5 +1,7 @@
 # Audit RGAA 4.1.2 - synthèse des trois rapports et plan de correctifs P5
 
+> **Décision du 2026-12-11** : l'utilisateur garde l'acquis RGAA mais n'ira pas plus loin (pas de démarche de conformité complète). Ce document reste un constat daté ; les lots et vérifications qu'il décrit comme restant à faire ne sont plus planifiés. Le statut publié (non conforme) est inchangé.
+
 > Issue [#166](https://github.com/GabrielFotoPoto/kikan-asset-tracker/issues/166), niveau T0 (documentation seule : **aucun code applicatif modifié, aucun défaut corrigé**).
 > Sources : [rapport A](AUDIT-RGAA-RAPPORT-BOT-A.md) (thèmes 1 à 6, 37 critères), [rapport B](AUDIT-RGAA-RAPPORT-BOT-B.md) (thèmes 7 à 10, 33 critères),
 > [rapport C](AUDIT-RGAA-RAPPORT-BOT-C.md) (thèmes 11 à 13, 36 critères), [protocole](AUDIT-RGAA-PROTOCOLE.md), [ACCESSIBILITE.md](ACCESSIBILITE.md).
