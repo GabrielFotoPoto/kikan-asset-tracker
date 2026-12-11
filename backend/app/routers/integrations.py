@@ -25,7 +25,7 @@ from sqlmodel import Session, func, select
 
 from .. import jetons_duree, jetons_reseau
 from ..apitoken import DROITS, digest, new_token
-from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, ROLE_DROITS, ROLES_DELEGANTS, roles_de
+from ..confirmation_regles import DROITS_RESERVES_ASSISTANT, DROITS_RESERVES_OUTIL, ROLE_DROITS, ROLES_DELEGANTS, roles_de
 from ..audit import audit
 from ..auth import require_roles
 from ..db import get_session
@@ -86,6 +86,7 @@ def _reseaux(hebergement: str, entrees: list[str]) -> tuple[str, ...]:
 
 SOUPLE_INTERDIT = "Mode souple impossible pour un assistant : une IA ne crée jamais de valeur de liste"
 DROITS_ASSISTANT_SEULEMENT = "Ces droits exigent un jeton assistant avec validation humaine"
+DROITS_OUTIL_SEULEMENT = "Ces droits exigent un jeton outil (jamais un assistant)"
 
 
 def _verifier_usage(usage: str, roles: list[str], mode_strict: bool, droits: list[str]) -> str | None:
@@ -97,6 +98,9 @@ def _verifier_usage(usage: str, roles: list[str], mode_strict: bool, droits: lis
         if interdits:
             raise HTTPException(422, f"{DROITS_ASSISTANT_SEULEMENT} : {', '.join(interdits)}")
         return None
+    interdits_outil = sorted(DROITS_RESERVES_OUTIL.intersection(droits))
+    if interdits_outil:
+        raise HTTPException(422, f"{DROITS_OUTIL_SEULEMENT} : {', '.join(interdits_outil)}")
     if not roles:
         raise HTTPException(422, "Un assistant exige au moins un rôle autorisé à lui confier une conversation")
     if not mode_strict:

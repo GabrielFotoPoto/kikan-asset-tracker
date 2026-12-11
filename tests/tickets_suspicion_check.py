@@ -682,6 +682,53 @@ def essais(admin):
         retraces = sess.exec(select(AuditLog).where(AuditLog.action == "ticket_suspicion_effacee", AuditLog.target.in_([cas[c]["reference"] for c in "abc"]))).all()
     show("rejouer la migration ne trace rien de plus (idempotente)", len(retraces) == 3, len(retraces))
 
+    print("== C15 Suspicion annoncee a la creation d'un ticket deja qualifie : une trace dans ticket_creation ==")
+    ecriture_autre = creer_jeton(admin, "ZZSU ecriture autre entite", "zzsu_e", droits, ent2["id"])
+    with Session(engine) as sess:
+        rapport_15 = audit_chaine.verifier_chaine(sess)
+
+    def creations(reference):
+        with Session(engine) as sess:
+            return [l.detail or "" for l in sess.exec(select(AuditLog).where(AuditLog.action == "ticket_creation", AuditLog.target == reference)).all()]
+
+    def annoncees():
+        with Session(engine) as sess:
+            return sess.exec(select(AuditLog).where(AuditLog.action == "ticket_creation", AuditLog.detail.contains("suspicion_annoncee"))).all()
+
+    statut, rep = mail(outil, "zzsu-15a", "phishing")
+    show("non qualifiee : detail inchange (suspicion=phishing, pas de suspicion_annoncee)",
+         statut == 200 and creations(rep["reference"]) == ["canal=email nature=autre suspicion=phishing"], (statut, creations(rep["reference"])))
+    statut, rep = mail(outil, "zzsu-15b", "phishing", extra={"signaler_securite": True})
+    t = fiche(admin, rep["id"])
+    show("qualifiee + phishing : signale, suspicion vide en lecture", t["niveau_securite"] == "signale" and t["suspicion_securite"] == "aucune", t)
+    show("une seule entree ticket_creation, suspicion_annoncee=phishing, jamais suspicion=",
+         creations(rep["reference"]) == ["canal=email nature=autre suspicion_annoncee=phishing"], creations(rep["reference"]))
+    statut, rep = mail(outil, "zzsu-15c", "vol", extra={"signaler_securite": True})
+    show("qualifiee + vol : suspicion_annoncee=vol", creations(rep["reference"]) == ["canal=email nature=autre suspicion_annoncee=vol"], creations(rep["reference"]))
+    statut, rep = mail(outil, "zzsu-15d", "aucune", extra={"signaler_securite": True})
+    show("qualifiee + aucune : aucune mention de suspicion", creations(rep["reference"]) == ["canal=email nature=autre"], creations(rep["reference"]))
+    statut, rep = mail(outil, "zzsu-15e", None, extra={"signaler_securite": True})
+    show("qualifiee, champ absent : aucune mention de suspicion", creations(rep["reference"]) == ["canal=email nature=autre"], creations(rep["reference"]))
+
+    avant = len(annoncees())
+    corps_refuse = {"suspicion": "phishing", "extra": {"signaler_securite": True}}
+    statut, _ = mail(lecture_seule, "zzsu-15f", **corps_refuse)
+    show("jeton sans tickets_ecriture : 403, aucune trace", statut == 403 and len(annoncees()) == avant, statut)
+    statut, _ = mail(ecriture_autre, "zzsu-15g", **corps_refuse)
+    show("jeton hors perimetre : refus (403 ou 404), aucune trace", statut in (403, 404) and len(annoncees()) == avant, statut)
+    statut, _ = mail(None, "zzsu-15h", **corps_refuse)
+    show("sans jeton : 401, aucune trace", statut == 401 and len(annoncees()) == avant, statut)
+    statut, rep = mail(outil, "zzsu-15i", "phishing", dry_run=True, extra={"signaler_securite": True})
+    show("simulation : aucun ticket, aucune entree", statut == 200 and rep["simulation"] is True and len(annoncees()) == avant, (statut, rep))
+    statut, _ = mail(outil, "zzsu-15j", "phishing", canal="api", extra={"signaler_securite": True})
+    show("canal api + suspicion : 422, aucune trace", statut == 422 and len(annoncees()) == avant, statut)
+    with Session(engine) as sess:
+        rapport_fin = audit_chaine.verifier_chaine(sess)
+    show("la chaine d'audit n'a aucune rupture nouvelle",
+         rapport_fin["premiere_rupture_id"] == rapport_15["premiere_rupture_id"] and (rapport_15["statut"] != "ok" or rapport_fin["statut"] == "ok"),
+         (rapport_15["premiere_rupture_id"], rapport_fin["premiere_rupture_id"], rapport_fin["statut"]))
+    show("details exportes : codes et categorie seulement", all("exemple" not in l.detail and "@" not in l.detail for l in annoncees()), [l.detail for l in annoncees()])
+
     print("== C9 Audit sans donnee personnelle ==")
     with Session(engine) as s:
         lignes = s.exec(select(AuditLog).where(AuditLog.action == "ticket_creation", AuditLog.target == t1["reference"])).all()

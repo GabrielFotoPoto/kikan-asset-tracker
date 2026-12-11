@@ -340,7 +340,9 @@ def guide_llm_v1(doc: dict | None = None) -> str:
             entree = "multipart " + _objet(schemas, entree.split(" ", 1)[1], entree=True)
         erreurs = " ".join(c for c in sorted(op["responses"]) if not c.startswith("2"))
         role = op.get("summary", "") + (f". {op['description']}" if op.get("description") else "")
-        lignes.append(f"- {methode.upper()} {chemin} | {op.get('x-kikan-droit', 'tout jeton')} | {entree} | {_sortie(op)} | "
+        droit = op.get("x-kikan-droit", "tout jeton")
+        droit = "/".join(droit) if isinstance(droit, list) else droit  # l'un OU l'autre droit (issue #483)
+        lignes.append(f"- {methode.upper()} {chemin} | {droit} | {entree} | {_sortie(op)} | "
                       f"{erreurs} : {role}")
     valeurs = {}
     for nom in sorted(sorties):

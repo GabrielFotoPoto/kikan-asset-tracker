@@ -71,7 +71,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.40.0"
+API_V1_VERSION = "1.41.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -132,9 +132,10 @@ TICKET_SECURITE = ("Droit insuffisant pour ce jeton, ou ticket de securite (nive
                    "ecriture reservee a l'interface informatique")
 
 
-def _droit(droit: str) -> dict:
-    """Droit du jeton exige par la route, lisible par machine dans le contrat (x-kikan-droit)."""
-    return {"x-kikan-droit": droit}
+def _droit(*droits: str) -> dict:
+    """Droit(s) du jeton exige(s) par la route, lisible(s) par machine dans le contrat (x-kikan-droit). Un seul droit :
+    chaine (auth.need) ; plusieurs : liste, route ouverte par l'un OU l'autre (auth.need_un, issue #483)."""
+    return {"x-kikan-droit": droits[0] if len(droits) == 1 else list(droits)}
 
 
 class MeOut(BaseModel):
@@ -1944,7 +1945,7 @@ def _regrouper_mail_v1(session: Session, auth: ApiAuth, data: TicketPut, user: U
             responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE,
                                 409: "Materiel affecte a un autre salarie : envoyer materiel_hors_affectation pour confirmer",
                                 429: PLAFOND_CREATIONS_TICKETS}),
-            openapi_extra=_droit("tickets_ecriture"))
+            openapi_extra=_droit("tickets_ecriture", "tickets_creation"))
 def put_ticket_v1(
     id_externe: str,
     data: TicketPut,
@@ -1953,7 +1954,7 @@ def put_ticket_v1(
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
-    auth.need("tickets_ecriture")
+    auth.need_un("tickets_ecriture", "tickets_creation")
     ext_id = (id_externe or "").strip()
     if not ext_id or len(ext_id) > 100:
         raise HTTPException(422, "id_externe invalide (1 à 100 caractères)")
@@ -1967,6 +1968,9 @@ def put_ticket_v1(
         ticket = session.get(Ticket, existing_link.kikan_id)
         if not ticket or ticket.anonymise_le is not None or not auth.scope.allows(ticket.entite_id):
             raise HTTPException(404, "Ticket introuvable")
+        # tickets_creation seul : cree, jamais ne modifie un ticket deja cree (meme id_externe rejoue avec d'autres
+        # valeurs) ; refus par defaut avant toute lecture de l'etat du ticket, memes garanties que l'etat ferme ci-dessous.
+        auth.need("tickets_ecriture")
         if ticket.statut in tickets_svc.STATUTS_FINAUX or ticket.niveau_securite in ("signale", "incident"):
             return {
                 "simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
@@ -2095,7 +2099,7 @@ def put_ticket_v1(
     session.commit()
     session.refresh(ticket)
     audit(auth.actor, "ticket_creation", target=ticket.reference,
-          detail=f"canal={ticket.canal} nature={ticket.nature_code}" + (f" suspicion={ticket.suspicion_securite}" if ticket.suspicion_securite != "aucune" else ""))
+          detail=tickets_svc.detail_creation(ticket.canal, ticket.nature_code, ticket.suspicion_securite, data.suspicion_securite))
     if hors_aff_crea and asset is not None and user is not None:
         tickets_svc.auditer_materiel_hors_affectation(auth.actor, ticket.reference, asset.id, user.id)
     if user and user.email:
