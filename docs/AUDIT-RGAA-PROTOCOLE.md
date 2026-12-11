@@ -1,5 +1,7 @@
 # Protocole d'audit manuel RGAA 4.1.2 et lecteurs d'écran - Kikan
 
+> **Décision du 2026-12-11** : l'utilisateur garde l'acquis RGAA mais n'ira pas plus loin (pas de démarche de conformité complète). Ce document reste un constat daté ; les lots et vérifications qu'il décrit comme restant à faire ne sont plus planifiés. Le statut publié (non conforme) est inchangé.
+
 > **Audit non exécuté.** Ce document est un protocole prêt à l'emploi. Aucun critère n'a été testé dans le cadre de ce lot :
 > tous les statuts de la grille sont vierges (`non testé`). Aucune affirmation de conformité n'est faite ici.
 > Lot P3, niveau T0 (documentation seule, aucun code applicatif), issue [#166](https://github.com/GabrielFotoPoto/kikan-asset-tracker/issues/166).
