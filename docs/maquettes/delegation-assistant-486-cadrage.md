@@ -1,6 +1,12 @@
 # Cadrage - confier la conversation à un assistant depuis « À valider » (issue #486)
 
-Maquette à valider : [delegation-assistant-486.html](delegation-assistant-486.html) (autonome, CSS et script en ligne, données fictives). Option A choisie le 2026-12-10. Ce document et la maquette sont la seule livraison de cette PR (documentation, T0) : **rien n'est codé**. Le lot de code (T2, il touche un secret et les droits) ne démarre qu'après validation de la maquette.
+Maquette à valider : [delegation-assistant-486.html](delegation-assistant-486.html) (autonome, CSS et script en ligne, données fictives). Option A choisie le 2026-12-10. **Maquette validée le 2026-12-11** avec les trois choix recommandés (voir « Choix validés » ci-dessous). Ce document et la maquette sont la seule livraison de cette PR (documentation, T0) : **rien n'est codé**. Le lot de code (T2, il touche un secret et les droits) démarre après validation de la maquette (faite le 2026-12-11).
+
+## Choix validés le 2026-12-11
+
+1. L'entrée « À valider » est visible dès qu'un assistant est disponible pour le profil (critère 17), pas seulement quand une demande existe.
+2. Le code est affiché d'emblée, sans bouton « Afficher » (critère 6).
+3. Pas de bouton « Prolonger » : continuer = nouvelle délégation, nouveau code.
 
 ## État de l'existant (relu dans le code de `main`)
 
@@ -68,7 +74,7 @@ Chaque critère devient un test (pytest, sécurité/droits, Vitest, parcours Pla
 - **Un bouton par assistant dans une liste** : plus de clics évités, mais la liste change selon le profil et le secret apparaîtrait sous un bouton ambigu ; un seul bouton puis un choix explicite.
 - **Étendre `GET /integrations/tokens` aux profils RH et lecture** : élargirait la lecture des jetons (droits, entités, échéances) ; route personnelle réduite à `id` et `nom` à la place.
 - **Code stocké (session, `localStorage`) pour le retrouver au rechargement** : contraire à la règle « mémoire de page seulement » ; on regénère.
-- **Code masqué par défaut avec « Afficher »** : protège d'un regard mais ajoute un clic ; gardé comme variante à trancher (point 2 de la maquette).
+- **Code masqué par défaut avec « Afficher »** : protège d'un regard mais ajoute un clic ; écarté le 2026-12-11 (point 2 de la maquette) : le code est affiché d'emblée.
 - **Bouton « Prolonger »** : demande une route et un contrat de sécurité nouveaux ; nouvelle délégation à la place.
 - **Annonce vocale à chaque seconde ou minute** : harcèle le lecteur d'écran ; annonces aux seuils 10, 5, 1 minute et à la fin seulement.
 
