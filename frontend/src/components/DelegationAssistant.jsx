@@ -22,7 +22,7 @@ import { api, errorText } from "../api.js";
 import { heure, secondesRestantes } from "../confirmations.js";
 import {
   AVERTISSEMENT_ECRAN, DUREE_DELEGATION_MIN, MESSAGE_AUCUN_ASSISTANT, MESSAGE_INDISPONIBLE, PROCHE_SECONDES,
-  RELECTURE_DELEGATIONS_MS, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
+  RELECTURE_DELEGATIONS_MS, choixApresRelecture, creerGardeLectures, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
 } from "../delegation.js";
 import Bouton from "./charte/Bouton.jsx";
 
@@ -48,6 +48,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   const [assistants, setAssistants] = useState(null);
   const [delegations, setDelegations] = useState(null);
   const [erreurLecture, setErreurLecture] = useState(null);
+  const [erreurAssistants, setErreurAssistants] = useState(null);
   const [etape, setEtape] = useState("repos");       // repos | choix
   const [choix, setChoix] = useState(null);
   const [envoi, setEnvoi] = useState(false);
@@ -75,34 +76,53 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   const [cleAFocaliser, setCleAFocaliser] = useState(null);
   const [boutonFinAFocaliser, setBoutonFinAFocaliser] = useState(null);
   const vivant = useRef(true);
+  const garde = useRef(creerGardeLectures());
+  const assistantsLus = useRef(false);
 
   useEffect(() => { vivant.current = true; return () => { vivant.current = false; }; }, []);
 
   const lireAssistants = useCallback(() => api.get("/delegations/assistants")
-    .then((l) => { if (vivant.current) setAssistants(l); })
-    .catch((e) => { if (vivant.current) setErreurLecture(errorText(e)); }), []);
-
-  const lireDelegations = useCallback(() => api.get("/delegations")
-    .then((lues) => {
+    .then((l) => {
       if (!vivant.current) return;
+      assistantsLus.current = true;
+      setAssistants(l);
+      setChoix((actuel) => choixApresRelecture(actuel, l));
+      setErreurAssistants(null);
+    })
+    .catch((e) => {
+      if (!vivant.current) return;
+      assistantsLus.current = false;   // relue a la relecture suivante, jusqu'a ce qu'elle aboutisse
+      setErreurAssistants(errorText(e));
+    }), []);
+
+  const lireDelegations = useCallback(() => {
+    const numero = garde.current.debut();
+    return api.get("/delegations").then((lues) => {
+      if (!vivant.current || !garde.current.accepter(numero)) return;
       const terminees = rapprocher(vues.current, lues, finsDemandees.current, Date.now());
       vues.current = lues;
       setDelegations(lues);
       setErreurLecture(null);
       if (terminees.length) {
         terminees.forEach((f) => finsDemandees.current.delete(f.cle));
+        // Un code dont la delegation a pris fin ne sert plus a rien : il quitte l'ecran.
+        setCode((c) => (c && terminees.some((f) => f.cle === c.delegationId) ? null : c));
         setFins((anciennes) => [...terminees, ...anciennes.filter((a) => !terminees.some((t) => t.cle === a.cle))]);
         surChangement?.();
       }
-    })
-    .catch((e) => { if (vivant.current) setErreurLecture(errorText(e)); }), [surChangement]);
+    }).catch((e) => { if (vivant.current) setErreurLecture(errorText(e)); });
+  }, [surChangement]);
 
   // Lecture a l'ouverture, puis relecture reguliere et au retour sur l'onglet (une delegation coupee par Kikan se voit ainsi).
+  // La liste des assistants est relue tant qu'elle n'a pas pu etre lue une premiere fois.
   useEffect(() => {
-    lireAssistants();
-    lireDelegations();
-    const relecture = setInterval(lireDelegations, RELECTURE_DELEGATIONS_MS);
-    const auRetour = () => { if (document.visibilityState === "visible") lireDelegations(); };
+    const relire = () => {
+      lireDelegations();
+      if (!assistantsLus.current) lireAssistants();
+    };
+    relire();
+    const relecture = setInterval(relire, RELECTURE_DELEGATIONS_MS);
+    const auRetour = () => { if (document.visibilityState === "visible") relire(); };
     document.addEventListener("visibilitychange", auRetour);
     return () => { clearInterval(relecture); document.removeEventListener("visibilitychange", auRetour); };
   }, [lireAssistants, lireDelegations]);
@@ -170,10 +190,13 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     setRefus(false);
     setErreurOuverture(null);
     try {
-      const r = await api.post("/delegations", { token_id: choix });
+      const r = await garde.current.pendant(async () => {
+        const reponse = await api.post("/delegations", { token_id: choix });
+        // Une nouvelle delegation du meme assistant termine l'ancienne : ce n'est pas une coupure a signaler.
+        vues.current = vues.current.filter((d) => d.assistant.id !== choix);
+        return reponse;
+      });
       const assistant = (assistants || []).find((a) => a.id === choix);
-      // Une nouvelle delegation du meme assistant termine l'ancienne : ce n'est pas une coupure a signaler.
-      vues.current = vues.current.filter((d) => d.assistant.id !== choix);
       setFins([]);
       setCodeMasque(false);
       setStatutCopie("");
@@ -216,7 +239,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     setErreurFin(null);
     finsDemandees.current.add(d.id);
     try {
-      await api.post(`/delegations/${d.id}/terminer`);
+      await garde.current.pendant(() => api.post(`/delegations/${d.id}/terminer`));
     } catch (ex) {
       if (ex.status !== 404) {
         finsDemandees.current.delete(d.id);
@@ -242,6 +265,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     <section className="card k-deleg" aria-labelledby="deleg-titre">
       <h2 id="deleg-titre">Votre assistant</h2>
       {erreurLecture && <p className="k-encadre danger" role="alert">{erreurLecture}</p>}
+      {erreurAssistants && <p className="k-encadre danger" role="alert">{erreurAssistants}</p>}
       <p className="visually-hidden" role="status" id="deleg-annonce">{annonce}</p>
 
       {code && (
@@ -353,18 +377,21 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       {etape === "choix" && (
         <form className="k-pile" onSubmit={generer} aria-labelledby="deleg-choix-titre">
           <h3 id="deleg-choix-titre">Confier la conversation</h3>
-          <fieldset className="k-deleg-groupe">
-            <legend>Choisissez l'assistant</legend>
-            {(assistants || []).map((a, i) => (
-              <div className="k-deleg-choix" key={a.id}>
-                <input type="radio" name="assistant" id={`deleg-a${a.id}`} checked={choix === a.id}
-                  ref={i === 0 ? premierChoix : undefined} onChange={() => setChoix(a.id)} aria-describedby="deleg-droits" />
-                <label htmlFor={`deleg-a${a.id}`}>{a.nom}</label>
-              </div>
-            ))}
-            <p className="k-aide" id="deleg-droits">L'assistant agit avec vos droits, jamais plus.</p>
-          </fieldset>
-          {refus && (
+          {(assistants || []).length > 0 && (
+            <fieldset className="k-deleg-groupe">
+              <legend>Choisissez l'assistant</legend>
+              {(assistants || []).map((a, i) => (
+                <div className="k-deleg-choix" key={a.id}>
+                  <input type="radio" name="assistant" id={`deleg-a${a.id}`} checked={choix === a.id}
+                    ref={i === 0 ? premierChoix : undefined} onChange={() => setChoix(a.id)} aria-describedby="deleg-droits" />
+                  <label htmlFor={`deleg-a${a.id}`}>{a.nom}</label>
+                </div>
+              ))}
+              <p className="k-aide" id="deleg-droits">L'assistant agit avec vos droits, jamais plus.</p>
+            </fieldset>
+          )}
+          {aucunAssistant && <Message titre={MESSAGE_AUCUN_ASSISTANT.titre}>{MESSAGE_AUCUN_ASSISTANT.texte}</Message>}
+          {refus && !aucunAssistant && (
             <p className="k-encadre danger k-deleg-msg" role="alert">
               <span><strong className="k-deleg-msg-titre">{MESSAGE_INDISPONIBLE.titre}</strong>{MESSAGE_INDISPONIBLE.texte}</span>
             </p>
@@ -375,7 +402,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
             déconnexion. Si cet assistant avait déjà une délégation ouverte, elle prend fin et son ancien code ne marche plus.
           </Message>
           <div className="k-rangee">
-            <Bouton type="submit" variante="principal" disabled={envoi || choix === null}>Générer le code</Bouton>
+            {!aucunAssistant && <Bouton type="submit" variante="principal" disabled={envoi || choix === null}>Générer le code</Bouton>}
             <Bouton onClick={() => setEtape("repos")}>Annuler</Bouton>
           </div>
         </form>
@@ -384,7 +411,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       {etape === "repos" && !code && actives.length === 0 && fins.length === 0 && !codeMasque && delegations !== null && !aucunAssistant && (
         <p>Aucun assistant n'agit pour vous en ce moment.</p>
       )}
-      {aucunAssistant && actives.length === 0 && !code && (
+      {etape === "repos" && aucunAssistant && actives.length === 0 && !code && (
         <Message titre={MESSAGE_AUCUN_ASSISTANT.titre}>{MESSAGE_AUCUN_ASSISTANT.texte}</Message>
       )}
       {etape === "repos" && !code && !aucunAssistant && assistants !== null && (

@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aValiderVisible, instantUtc, secondesRestantes } from "./confirmations.js";
 import {
-  genreDeFin, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
+  choixApresRelecture, creerGardeLectures, genreDeFin, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
 } from "./delegation.js";
 
 const T0 = Date.parse("2026-12-11T10:00:00Z");
@@ -138,5 +138,58 @@ describe("fuseau de expire_le (le serveur envoie l'heure UTC sans suffixe)", () 
   it("le temps restant ne depend pas du fuseau : le delai est une difference entre deux instants", () => {
     assert.equal(secondesRestantes(apres(1450), T0), 1450);
     assert.equal(secondesRestantes(apres(-5), T0), 0);
+  });
+});
+
+describe("ecart d'horloge entre le poste et le serveur (revue de la PR 544)", () => {
+  it("horloge du poste en avance de 2 minutes : pas de fausse fin de session", () => {
+    assert.equal(limiteeParLaSession(apres(1800), T0 + 120 * 1000), false);
+  });
+  it("horloge du poste en retard de 30 s : une echeance normale reste une fin, pas une coupure", () => {
+    assert.equal(genreDeFin(delegation(1, 0), false, T0 - 30 * 1000), "expiree");
+  });
+});
+
+describe("choixApresRelecture (revue de la PR 544 : assistant revoque toujours selectionne)", () => {
+  const liste = [{ id: 1, nom: "DEMO-A" }, { id: 2, nom: "DEMO-B" }];
+  it("garde le choix s'il figure encore dans la liste", () => {
+    assert.equal(choixApresRelecture(2, liste), 2);
+  });
+  it("oublie un assistant qui n'y figure plus, sans en choisir un autre a la place", () => {
+    assert.equal(choixApresRelecture(3, liste), null);
+    assert.equal(choixApresRelecture(1, []), null);
+  });
+});
+
+describe("creerGardeLectures (revue de la PR 544 : reponse perimee prise pour une coupure)", () => {
+  it("une reponse plus ancienne que la derniere appliquee est ignoree", () => {
+    const garde = creerGardeLectures();
+    const ancienne = garde.debut();
+    const recente = garde.debut();
+    assert.equal(garde.accepter(recente), true);
+    assert.equal(garde.accepter(ancienne), false);
+  });
+  it("une lecture depassee par une autre encore en cours reste acceptee (serveur lent)", () => {
+    const garde = creerGardeLectures();
+    const premiere = garde.debut();
+    garde.debut();   // la suivante est lancee avant que la premiere reponde
+    assert.equal(garde.accepter(premiere), true);
+  });
+  it("une lecture lancee avant ou pendant une ecriture ne s'applique jamais", async () => {
+    const garde = creerGardeLectures();
+    const avant = garde.debut();
+    let pendantLecture;
+    await garde.pendant(async () => {
+      pendantLecture = garde.debut();
+      assert.equal(garde.accepter(pendantLecture), false);
+    });
+    assert.equal(garde.accepter(avant), false);
+    assert.equal(garde.accepter(pendantLecture), false);
+    assert.equal(garde.accepter(garde.debut()), true);
+  });
+  it("une ecriture en echec libere quand meme les lectures suivantes", async () => {
+    const garde = creerGardeLectures();
+    await assert.rejects(garde.pendant(async () => { throw new Error("refus"); }));
+    assert.equal(garde.accepter(garde.debut()), true);
   });
 });

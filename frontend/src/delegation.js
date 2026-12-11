@@ -27,7 +27,10 @@ export const SEUILS_ANNONCE_SECONDES = [600, 300, 60];   // 10, 5 et 1 minute : 
 export const PROCHE_SECONDES = 300;                        // sous ce seuil, "Moins de 5 minutes" s'ecrit a l'ecran
 export const RELECTURE_DELEGATIONS_MS = 15000;
 // Ecart toléré entre l'horloge du poste et celle du serveur avant de dire "coupee" au lieu de "prise fin".
-export const TOLERANCE_HORLOGE_SECONDES = 20;
+export const TOLERANCE_HORLOGE_SECONDES = 45;
+// Une delegation ne se dit "limitee par la session" que si elle finit nettement avant les 30 minutes : une horloge du poste
+// en avance de quelques minutes ne doit pas faire croire a une fin de session.
+export const MARGE_SESSION_SECONDES = 300;
 
 // Seuil franchi entre deux lectures du temps restant (le plus urgent si plusieurs), en minutes ; null si aucun.
 export function seuilFranchi(avantSecondes, apresSecondes) {
@@ -56,7 +59,40 @@ export function partRestante(secondes) {
 // A l'ouverture, une fin avant les 30 minutes pleines est celle de la session (le serveur ne raccourcit que pour cette raison).
 export function limiteeParLaSession(expireLe, maintenantMs) {
   const restant = secondesRestantes(expireLe, maintenantMs);
-  return restant < DUREE_DELEGATION_MIN * 60 - 60;
+  return restant < DUREE_DELEGATION_MIN * 60 - MARGE_SESSION_SECONDES;
+}
+
+// Choix conserve apres une relecture de la liste des assistants : seulement s'il y figure encore (jamais un assistant revoque).
+export function choixApresRelecture(choixActuel, assistants) {
+  return assistants.some((a) => a.id === choixActuel) ? choixActuel : null;
+}
+
+// Lectures de GET /delegations qui se croisent (relecture reguliere, retour sur l'onglet, apres une creation ou une fin) :
+// une reponse n'est acceptee que si elle est plus recente que la derniere appliquee et lancee apres la derniere ecriture.
+// Sinon une reponse perimee remettrait a l'ecran une delegation deja remplacee ou terminee, et la lecture suivante la dirait
+// "coupee". Une lecture depassee par une autre encore en cours reste acceptee : un serveur lent ne fige pas l'ecran.
+export function creerGardeLectures() {
+  let derniere = 0;
+  let derniereAppliquee = 0;
+  let finEcriture = 0;
+  let ecritures = 0;
+  return {
+    debut: () => ++derniere,
+    accepter(numero) {
+      if (ecritures > 0 || numero <= finEcriture || numero <= derniereAppliquee) return false;
+      derniereAppliquee = numero;
+      return true;
+    },
+    async pendant(ecriture) {
+      ecritures += 1;
+      try {
+        return await ecriture();
+      } finally {
+        ecritures -= 1;
+        finEcriture = derniere;
+      }
+    },
+  };
 }
 
 // Compare la delegation vue a l'ecran avec la derniere lecture du serveur. Une delegation absente de la lecture a pris fin :
