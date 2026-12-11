@@ -187,3 +187,14 @@ def test_le_compteur_et_la_liste_comptent_les_memes_delegations(confirmations, s
     liste = confirmations.delegations_en_cours(session, rh)
     assert [d["assistant"]["nom"] for d in liste] == ["DEMO-ASSIST-A", "DEMO-ASSIST-B"]
     assert confirmations.delegations_actives(session, rh) == len(liste) == 2
+
+
+# --- Critere 17 (cote serveur) : le compteur dit combien d'assistants sont disponibles ---
+
+def test_le_compteur_donne_le_nombre_d_assistants_disponibles_sans_les_nommer(confirmations, session, monkeypatch):
+    monkeypatch.setattr(confirmations, "a_valider", lambda *_: [])   # la liste des demandes a ses propres tests
+    rh = _compte(session, "rh")
+    assert confirmations.compteur(session, rh) == {"en_attente": 0, "delegations_actives": 0, "assistants_disponibles": 0}
+    _assistant(session, "DEMO-ASSIST-RH")
+    _assistant(session, "DEMO-ASSIST-DSI", roles="informatique")
+    assert confirmations.compteur(session, rh) == {"en_attente": 0, "delegations_actives": 0, "assistants_disponibles": 1}

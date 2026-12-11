@@ -343,9 +343,11 @@ export function texteRecu(operation, resultat, reference) {
 // Fenetre de refus : pas de motif saisi (minimisation), case facultative de signalement.
 export const AIDE_SIGNALER = "Cochez si vous n'êtes pas à l'origine de cette demande : l'informatique est alertée et le refus est tracé.";
 
-// Entree "A valider" du menu : seulement pour un compte qui a une confirmation en attente ou une delegation active.
+// Entree "A valider" du menu : pour un compte qui a une confirmation en attente, une delegation active ou au moins un
+// assistant a qui confier sa conversation (sans quoi le bouton "Confier" serait introuvable).
 export function aValiderVisible(compteur) {
-  return Boolean(compteur && ((compteur.en_attente || 0) > 0 || (compteur.delegations_actives || 0) > 0));
+  return Boolean(compteur && ((compteur.en_attente || 0) > 0 || (compteur.delegations_actives || 0) > 0
+    || (compteur.assistants_disponibles || 0) > 0));
 }
 
 // Liste "A valider" : une demande a quitte la liste (expiree a l'ecran, ou traitee ailleurs) ; le compteur du menu

@@ -1234,3 +1234,39 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 .k-session-corps p { margin: 0; }
 .k-session-restant { font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .k-session-restant strong { color: var(--ink); }
+
+/* ---- Confier la conversation a un assistant (issue #486) : bloc "Votre assistant" de la page A valider ---- */
+.k-deleg { display: flex; flex-direction: column; gap: var(--sp-4); }
+.k-deleg > h2, .k-deleg h3 { margin: 0; }
+.k-deleg h3 .k-badge { margin-left: var(--sp-2); vertical-align: middle; }
+/* Zones d'annonce : presentes en permanence (un lecteur d'ecran n'annonce que ce qui change dans une zone deja la), mais hors du flux
+   quand elles sont vides pour ne pas creer de blanc entre les blocs. */
+.k-deleg > [role="status"]:empty { position: absolute; }
+.k-deleg-msg strong.k-deleg-msg-titre { display: block; margin-bottom: var(--sp-1); }
+.k-deleg-active, .k-deleg-code { padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-2); }
+.k-deleg-active { border-color: var(--ok-line); }
+.k-deleg-code { border: 2px solid var(--brand); }
+/* Le code : chasse fixe, selectionnable d'un geste, jamais tronque. */
+.k-deleg-champ { display: block; width: 100%; padding: var(--sp-3); border: 2px solid var(--field); border-radius: var(--r-1); background: var(--input-bg);
+  color: var(--ink); font: 1rem/1.5 var(--mono); overflow-wrap: anywhere; resize: none; }
+.k-deleg-faits { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-4); margin: 0; }
+.k-deleg-faits dt { color: var(--muted); }
+.k-deleg-faits dd { margin: 0; }
+.k-deleg-reste { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.5rem; }
+.k-deleg-reste.proche { color: var(--warn); }
+.k-deleg-barre { width: 100%; height: 8px; border: 1px solid var(--line); border-radius: var(--r-pilule); background: var(--surface-2); overflow: hidden; appearance: none; }
+.k-deleg-barre::-webkit-progress-bar { background: var(--surface-2); }
+.k-deleg-barre::-webkit-progress-value { background: var(--brand); }
+.k-deleg-barre::-moz-progress-bar { background: var(--brand); }
+.k-deleg-barre.proche::-webkit-progress-value { background: var(--warn); }
+.k-deleg-barre.proche::-moz-progress-bar { background: var(--warn); }
+.k-deleg-groupe { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.k-deleg-groupe legend { font-weight: 700; padding: 0; margin-bottom: var(--sp-2); }
+.k-deleg-choix { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3); margin-bottom: var(--sp-2); border: 1px solid var(--line);
+  border-radius: var(--r-1); background: var(--input-bg); }
+.k-deleg-choix input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--brand); }
+.k-deleg-choix label { font-weight: 600; flex: 1; color: var(--ink); }
+@media (max-width: 520px) {
+  .k-deleg-faits { grid-template-columns: 1fr; }
+  .k-deleg-active, .k-deleg-code { padding: var(--sp-3); }
+}

@@ -324,13 +324,23 @@ Un **assistant** (programme d'IA relié à Kikan par un jeton « assistant », v
 exemple la création de la fiche d'un salarié qui arrive. Il **n'écrit jamais rien lui-même** : Kikan enregistre ce qu'il propose et
 attend **votre clic**, sous votre session.
 
-- **À valider** : l'entrée apparaît en haut du menu, avec un compteur, dès qu'une demande vous attend (ou qu'une conversation avec un
-  assistant est ouverte). La liste ne montre que **vos** demandes : opération, entité, assistant, heure de préparation et temps
+- **À valider** : l'entrée apparaît en haut du menu dès qu'une demande vous attend, qu'une conversation avec un assistant est ouverte
+  ou qu'un assistant vous est disponible ; le compteur rouge n'apparaît que s'il y a une demande à traiter. La liste ne montre que **vos** demandes : opération, entité, assistant, heure de préparation et temps
   restant. Aucun nom ni champ du salarié n'y figure : le détail s'affiche en ouvrant la demande.
 
 ![Menu latéral avec l'entrée À valider et son compteur rouge](captures/confirmation-menu-a-valider.png)
 
 ![Liste À valider](captures/confirmation-a-valider.png)
+
+- **Confier la conversation à un assistant** : en haut de la page, le bloc **Votre assistant** (voir [GUIDE-ASSISTANT-IA.md](GUIDE-ASSISTANT-IA.md),
+  section 4). **Confier à un assistant**, choisissez l'un de **vos** assistants, **Générer le code**, puis **Copier le code** et collez-le
+  dans l'assistant. Le code n'est affiché **qu'une fois** : ne partagez pas votre écran à ce moment. La délégation dure **30 minutes au
+  plus** (jamais au-delà de votre session) ; le temps restant s'affiche, **Mettre fin** l'arrête et annule les demandes en attente de
+  cet assistant. Pour continuer après l'échéance, confiez de nouveau la conversation (nouveau code).
+
+![Choix de l'assistant](captures/delegation-assistant-choix.png)
+
+![Délégation active et temps restant](captures/delegation-assistant-active.png)
 
 - **La carte** (bouton *Ouvrir*, page `/confirmations/...`) : cadre bleu et bandeau **« Recapitulatif Kikan »**. Son contenu vient de
   Kikan, jamais du texte de l'assistant. Tous les champs sont affichés, même ceux laissés vides (« non renseigne »). Pour une

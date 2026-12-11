@@ -327,7 +327,7 @@ comprises : cookie de session, tout en-tête `Authorization` est refusé `401`, 
 | Route | Rôle | Réponses |
 |---|---|---|
 | `GET /confirmations` | Liste « A valider » : ses propres confirmations en attente (opération, entité, assistant, heures ; **aucune donnée du salarié**) | `200` |
-| `GET /confirmations/compteur` | Badge : `{"en_attente": n, "delegations_actives": n}` | `200` |
+| `GET /confirmations/compteur` | Badge et entrée du menu : `{"en_attente": n, "delegations_actives": n, "assistants_disponibles": n}` (l'entrée « À valider » reste visible dès qu'un des trois est non nul) | `200` |
 | `GET /delegations/assistants` | Ses assistants disponibles pour son rôle (rh, informatique, lecture) : `[{"id", "nom"}]`, **rien d'autre** (ni droits, ni entités, ni échéance) ; jetons révoqués, expirés ou désactivés absents. Un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue) | `200`, `401`, `404` |
 | `GET /delegations` | Ses délégations en cours : `[{"id", "assistant": {"id", "nom"}, "expire_le"}]`, **jamais le code** (seule l'empreinte est stockée) ; jamais celles d'un autre compte. Un compte `demandeur` reçoit le `404` neutre du portail (corps `Not Found`, identique à une route inconnue) | `200`, `401`, `404` |
 | `GET /confirmations/{id}` | Carte : récapitulatif **stocké par Kikan** (tous les champs, valeurs actuelles `avant` pour une modification ou une liaison, `id_externe` actuel lu dans le lien réel), empreinte complète et courte, assistant, heures ; hors attente, sans le détail des champs | `200`, `404` |

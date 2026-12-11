@@ -23,7 +23,11 @@
 // Les deux seules captures qui restent manuelles sont produites hors de l'interface web : le rendu PNG du PDF d'echange
 // (echange-document) et l'interface Mailpit (emails-recapitulatif-recu) ; voir tests/e2e/README.md.
 import { request as requeteExterne } from "@playwright/test";
-import { simulerRevueEnCours, simulerWebhooks } from "../accessibilite/simulations.js";
+import {
+  simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerRevueEnCours,
+  simulerWebhooks,
+} from "../accessibilite/simulations.js";
+import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
 import {
   cheminEtSimulationBesoinsRh, simulerBackupAlerte, simulerEtatScellement, simulerGlpiCapture, simulerMailApercu,
@@ -531,6 +535,17 @@ export const CAPTURES = [
     },
   },
   { nom: "confirmation-a-valider", chemin: listeAValider, cadre: "contenu" },
+  // Confier la conversation a un assistant (#486) : reponses simulees, le code montre est fictif (aucun vrai code n'est genere)
+  { nom: "delegation-assistant-aucune", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationAucune },
+  { nom: "delegation-assistant-choix", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationAucune, preparer: delegationChoix },
+  { nom: "delegation-assistant-code", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationAucune, preparer: delegationCode },
+  { nom: "delegation-assistant-active", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationActive },
+  { nom: "delegation-assistant-proche", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationProche },
+  { nom: "delegation-assistant-terminee", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationActive, preparer: delegationTerminee },
+  { nom: "delegation-assistant-coupee", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationActive, preparer: delegationCoupee },
+  { nom: "delegation-assistant-aucun-assistant", chemin: "/a-valider", cadre: "contenu", simuler: simulerDelegationAucunAssistant },
+  { nom: "delegation-assistant-code-sombre", chemin: "/a-valider", cadre: "contenu", theme: "dark", simuler: simulerDelegationAucune, preparer: delegationCode },
+  { nom: "delegation-assistant-active-sombre", chemin: "/a-valider", cadre: "contenu", theme: "dark", simuler: simulerDelegationActive },
   {
     nom: "confirmation-menu-a-valider",
     chemin: async (page) => { await listeAValider(page); return "/"; },

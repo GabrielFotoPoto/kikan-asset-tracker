@@ -153,9 +153,17 @@ Un assistant ne reçoit jamais plus de droits que la personne connectée qui lui
 Chaque écriture demandée par un assistant suit un parcours strict en quatre temps :
 
 1. **Délégation de conversation (30 minutes maximum)** : la personne connectée confie sa conversation au jeton assistant. La délégation dure au plus **30 minutes** et ne dépasse jamais la durée de la session. Elle se coupe automatiquement à la déconnexion, au changement ou à la réinitialisation du mot de passe, à la désactivation du compte ou à la révocation du jeton.
-   - *À confirmer* : Kikan expose les routes serveur de délégation (ouverture, fin, liste de ses assistants et de ses délégations en cours, toutes réservées à la session navigateur). L'écran qui permet de confier la conversation, avec « Confier à un assistant », le code affiché une seule fois et « Mettre fin », entrera dans « À valider » avec la seconde partie de l'issue #486 : cette mention disparaîtra alors du guide.
+   - **Où** : page **À valider**, bloc **Votre assistant**. Le bouton **Confier à un assistant** ouvre le choix parmi **vos** assistants (ceux dont le jeton autorise votre rôle, actifs et non expirés), puis **Générer le code**. Le **code de délégation** s'affiche **d'emblée et une seule fois**, avec l'heure de fin ; copiez-le (bouton **Copier le code**) et collez-le dans votre assistant. **Masquer le code** l'efface de la page ; le recharger, changer de page ou fermer l'onglet l'efface aussi, et Kikan ne le renvoie jamais (il n'en garde que l'empreinte). Ne partagez pas votre écran pendant que le code est affiché.
+   - **Suivre et arrêter** : la délégation active montre l'assistant, l'heure de fin et le temps restant. Un lecteur d'écran est prévenu une seule fois à 10, 5 et 1 minute ; sous 5 minutes, « Moins de 5 minutes » s'écrit à l'écran. **Mettre fin** demande une confirmation, puis annule les demandes en attente de cet assistant. Une nouvelle délégation du même assistant met fin à l'ancienne et son ancien code ne marche plus. Il n'y a pas de bouton « Prolonger » : pour continuer, confiez de nouveau la conversation (nouveau code).
+   - **Si la délégation est coupée** (déconnexion, nouveau mot de passe, compte désactivé, jeton révoqué), l'écran dit « La délégation a été coupée » ; à l'échéance, « La délégation a pris fin ». Si aucun assistant n'est autorisé pour votre profil, le bloc l'indique et le bouton n'apparaît pas : demandez à l'informatique d'en autoriser un (page Intégrations).
+
+![Bloc Votre assistant : choix de l'assistant](captures/delegation-assistant-choix.png)
+
+![Code de délégation affiché une seule fois (valeur fictive)](captures/delegation-assistant-code.png)
+
+![Délégation active et temps restant](captures/delegation-assistant-active.png)
 2. **Simulation (`?dry_run=true`)** : l'assistant prépare l'action. Kikan normalise les valeurs, vérifie les droits, le périmètre et les règles métier, refuse les caractères invisibles ou de contrôle, **n'écrit rien en base**, et enregistre une **confirmation en attente** valable **5 minutes** (plafond : **20 confirmations en attente** par personne, et **3 dépôts de charte** en attente).
-3. **Ouverture depuis « À valider »** : dès qu'une carte attend ou qu'une délégation est active, l'entrée **À valider** apparaît dans le menu de gauche de la personne concernée, accompagnée d'un badge rouge indiquant le nombre de cartes en attente. La liste n'affiche aucune donnée de salarié (opération, entité, assistant, heure, compte à rebours et lien **Ouvrir**).
+3. **Ouverture depuis « À valider »** : dès qu'une carte attend, qu'une délégation est active ou qu'un assistant vous est disponible (pour pouvoir lui confier la conversation), l'entrée **À valider** apparaît dans le menu de gauche de la personne concernée, accompagnée d'un badge rouge indiquant le nombre de cartes en attente. La liste n'affiche aucune donnée de salarié (opération, entité, assistant, heure, compte à rebours et lien **Ouvrir**).
 
 ![Menu latéral avec l'entrée À valider et son compteur rouge](captures/confirmation-menu-a-valider.png)
 
@@ -219,6 +227,28 @@ Conséquences immédiates côté serveur :
 **Réflexe administrateur en cas d'alerte** : vérifiez la ligne `confirmation_signalee` dans *Administration > Journal d'audit* et, en cas de comportement anormal, **révoquez immédiatement le jeton** dans *Paramétrage > Intégrations*.
 
 ---
+
+### Cycle d'une délégation
+
+Diagramme d'états (Mermaid). Les mêmes états et le processus sont en BPMN 2.0 (draw.io) : [états](processus/delegation-assistant-02-etats.drawio) et [processus complet](processus/delegation-assistant-01-confier-la-conversation.drawio).
+
+```mermaid
+stateDiagram-v2
+    [*] --> CodeAffiche : Générer le code
+    CodeAffiche --> Active : Masquer, changer de page ou recharger
+    Active --> Terminee : Mettre fin (la personne)
+    Active --> Echue : 30 minutes ou fin de session
+    Active --> Coupee : Kikan (session, mot de passe, compte, jeton)
+    Active --> Remplacee : Nouvelle délégation du même assistant
+    CodeAffiche --> Terminee : Mettre fin
+    CodeAffiche --> Echue : 30 minutes ou fin de session
+    CodeAffiche --> Coupee : Kikan
+    CodeAffiche --> Remplacee : Nouvelle délégation du même assistant
+    Terminee --> [*]
+    Echue --> [*]
+    Coupee --> [*]
+    Remplacee --> [*]
+```
 
 ## 5. Traçabilité et alerte sur PDF scellé altéré
 

@@ -289,7 +289,9 @@ show("liste A valider : entite, assistant, heures", s == 200 and any(x["entite"]
 s, r = call("GET", "/confirmations", cookie=COOKIE["sec_cf_rh2"])
 show("liste A valider d'un autre compte : vide de cette confirmation", s == 200 and not any(x["id"] == CID for x in r), r)
 s, r = call("GET", "/confirmations/compteur", cookie=COOKIE["sec_cf_rh"])
-show("compteur : 1 en attente, 1 delegation active", s == 200 and r == {"en_attente": 1, "delegations_actives": 1}, r)
+show("compteur : 1 en attente, 1 delegation active, assistants disponibles comptes", s == 200 and r["en_attente"] == 1
+     and r["delegations_actives"] == 1 and r["assistants_disponibles"] >= 1 and set(r) == {"en_attente", "delegations_actives",
+                                                                                           "assistants_disponibles"}, r)
 s, CARTE = call("GET", f"/confirmations/{CID}", cookie=COOKIE["sec_cf_rh"])
 show("carte : recapitulatif stocke par Kikan, empreinte courte, assistant", s == 200 and CARTE["statut"] == "en_attente"
      and any(c["champ"] == "prenom" and c["valeur"] == "ZZCF Lea" for c in CARTE["recapitulatif"])
@@ -575,7 +577,8 @@ s, r = valider(c)
 show("clic depuis une nouvelle session -> 409 (session_fermee), rien ecrit", s == 409 and conf_db(c["id"]).motif == "session_fermee"
      and not salaries("zzcf-logout"), (s, r))
 s, r = call("GET", "/confirmations/compteur", cookie=COOKIE["sec_cf_rh"])
-show("compteur apres deconnexion : rien en attente, aucune delegation active", r == {"en_attente": 0, "delegations_actives": 0}, r)
+show("compteur apres deconnexion : rien en attente, aucune delegation active", r["en_attente"] == 0
+     and r["delegations_actives"] == 0, r)
 
 print("== Assistant informatique : materiel ==")
 adm("POST", "/parametres/types", {"nom": "ZZCF Ordinateur", "actif": True})   # mode strict : type du referentiel

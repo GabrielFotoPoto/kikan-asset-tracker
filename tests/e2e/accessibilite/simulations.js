@@ -291,3 +291,44 @@ export function simulerWebhooks(etat = "normal") {
   };
 }
 
+
+// ---- Confier la conversation a un assistant (issue #486) : routes de lecture et d'ouverture simulees, etat modifiable ----
+const ASSISTANTS_DEMO = [{ id: 7001, nom: "Assistant RH démo" }, { id: 7002, nom: "Assistant lecture démo" }];
+const CODE_FICTIF = "kdg_DEMO-FICTIF-0000000000000000000000000000000";
+const etatsDelegation = new WeakMap();
+
+const delegationDemo = (secondes) => ({
+  id: 7101, assistant: ASSISTANTS_DEMO[0], expire_le: new Date(Date.now() + secondes * 1000).toISOString().slice(0, 19),
+});
+
+// options : assistants (liste personnelle), secondes (delegation deja active, restant), refus (l'ouverture repond 404).
+export async function simulerDelegation(page, { assistants = ASSISTANTS_DEMO, secondes = null, refus = false } = {}) {
+  const etat = { delegations: secondes === null ? [] : [delegationDemo(secondes)] };
+  etatsDelegation.set(page, etat);
+  await page.route(/\/api\/confirmations\/compteur$/, (route) =>
+    json(route, { en_attente: 0, delegations_actives: etat.delegations.length, assistants_disponibles: assistants.length }));
+  await page.route(/\/api\/delegations\/assistants$/, (route) => json(route, assistants));
+  await page.route(/\/api\/delegations\/\d+\/terminer$/, (route) => {
+    etat.delegations = [];
+    return route.fulfill({ status: 204 });
+  });
+  await page.route(/\/api\/delegations$/, (route) => {
+    if (route.request().method() !== "POST") return json(route, etat.delegations);
+    if (refus) return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Assistant introuvable" }) });
+    etat.delegations = [delegationDemo(1800)];
+    return route.fulfill({ status: 201, contentType: "application/json",
+      body: JSON.stringify({ id: 7101, delegation: CODE_FICTIF, expire_le: etat.delegations[0].expire_le }) });
+  });
+}
+
+// Kikan coupe la delegation (deconnexion, compte desactive, jeton revoque) : la prochaine lecture ne la liste plus.
+export async function couperDelegation(page) {
+  etatsDelegation.get(page).delegations = [];
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+}
+
+export const simulerDelegationAucune = (page) => simulerDelegation(page);
+export const simulerDelegationAucunAssistant = (page) => simulerDelegation(page, { assistants: [] });
+export const simulerDelegationActive = (page) => simulerDelegation(page, { secondes: 1450 });
+export const simulerDelegationProche = (page) => simulerDelegation(page, { secondes: 270 });
+export const simulerDelegationRefus = (page) => simulerDelegation(page, { refus: true });
