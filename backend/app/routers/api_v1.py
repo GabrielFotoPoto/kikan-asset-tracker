@@ -4797,7 +4797,10 @@ def _preparer_revue_rgpd(request: Request, session: Session, auth: ApiAuth, genr
     if not auth.assistant:
         raise HTTPException(403, ECRITURE_REVUES_RGPD)
     _refuser_assistant_hors_simulation(auth, dry_run)
-    _exiger_portee_globale(auth)
+    # Le retrait direct depuis Anomalies agit dans la portee du jeton (comme l'ecran) ; les autres genres (lancer une
+    # revue, regler une periode, allonger une conservation) restent reserves a une portee globale.
+    if genre != revues_rgpd_regles.RETRAIT_ANOMALIES:
+        _exiger_portee_globale(auth)
     try:
         prep = revues_rgpd_actions.preparer(session, genre, item, auth.scope,
                                             profil=_profil(auth, parametrage_regles.PROFIL_OUTIL))
@@ -4835,8 +4838,10 @@ def lancer_revue_v1(request: Request, data: RevueCreationIn, dry_run: bool = Fal
 @router.post("/revues/anomalies/retirer", response_model=EcritureRevueRgpdOut, response_model_exclude_unset=True,
              summary="Retirer un ou plusieurs acces en anomalie, apres validation",
              description=("Jeton assistant, ?dry_run=true puis validation humaine. Reserve au role informatique (comme a "
-                          "l'ecran) : rh et lecture sont refuses. Si un seul identifiant est inexistant, tout le lot est "
-                          "refuse avec 404 ; un acces deja retire est liste dans la carte sans bloquer le reste du lot."),
+                          "l'ecran) : rh et lecture sont refuses. Agit dans la portee du jeton (seul genre de cette "
+                          "famille a ne pas exiger une portee globale) : un identifiant inexistant ou hors de la portee "
+                          "refuse tout le lot avec le meme 404 neutre ; un acces deja retire ou actif sans anomalie est "
+                          "liste dans la carte sans bloquer le reste du lot."),
              responses=_erreurs({403: ECRITURE_REVUES_RGPD, 404: "Accès introuvable", 429: TROP_EN_ATTENTE}),
              openapi_extra=_droit("revues_action"))
 def retirer_anomalies_v1(request: Request, data: RetraitAnomaliesLotIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),

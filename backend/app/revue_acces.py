@@ -50,6 +50,8 @@ from .models import (
 from .pdf_balise import DocBalise, TableBalisee, ajouter_structure
 from .pdf_template import footer_callback, header_flowables, load_template, mentions_flowables
 from .scope import GLOBAL, Scope, expand_scope
+
+ACCES_INTROUVABLE = "Accès introuvable"
 from .theme import BLEU_MARQUE
 from .signing import seal_pdf
 from .polices_pdf import feuille_de_styles, style_tableau
@@ -121,16 +123,21 @@ def anomalies(session: Session, scope: Scope, today: date | None = None) -> list
     return out
 
 
-def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int]) -> dict:
-    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses")."""
+def _retirer_dans_session(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL) -> dict:
+    """Ecrit le retrait sans valider la transaction (flush) ; rend le rapport ("retires", "refuses"). Un identifiant
+    inconnu OU hors de la portee (`scope`) refuse tout le lot avec le meme 404 uniforme, comme suppression-lot : jamais
+    de difference observable entre "n'existe pas" et "hors perimetre". Verrouille les lignes visees (SELECT FOR UPDATE)
+    pour qu'un double retrait simultane du meme acces ne cree jamais deux taches "a_faire" : le second lit l'etat ecrit
+    par le premier une fois son verrou relache."""
     wanted = list(dict.fromkeys(acces_ids))
     stmt = (select(UserApplication, User, Application)
             .join(User, User.id == UserApplication.user_id)
             .join(Application, Application.id == UserApplication.application_id)
-            .where(UserApplication.id.in_(wanted)))
+            .where(UserApplication.id.in_(wanted))
+            .with_for_update())
     rows = session.exec(stmt).all()
-    if len(rows) != len(wanted):
-        raise HTTPException(404, "Accès introuvable")
+    if len(rows) != len(wanted) or any(not scope.allows(u.entite_id) for _, u, _ in rows):
+        raise HTTPException(404, ACCES_INTROUVABLE)
     today = jour_local()
     now = datetime.utcnow()
     retires: list[int] = []
@@ -139,8 +146,10 @@ def _retirer_dans_session(session: Session, account: Account, acces_ids: list[in
     for ua, u, a in rows:
         if not ua.acces:
             refuses.append({"acces_id": ua.id, "raison": "accès déjà retiré"})
-            continue
-        a_retirer.append((ua, u, a))
+        elif not _anomalie(u, a, today):
+            refuses.append({"acces_id": ua.id, "raison": "accès actif sans anomalie"})
+        else:
+            a_retirer.append((ua, u, a))
     if a_retirer:
         revue = RevueAcces(titre=f"Retrait direct depuis Anomalies du {today:%d/%m/%Y}", statut="cloturee",
                            cree_par=account.username, cloture_par=account.username, cloture_le=now,
@@ -160,22 +169,25 @@ def _retirer_dans_session(session: Session, account: Account, acces_ids: list[in
     return {"retires": retires, "refuses": refuses}
 
 
-def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], *, commit: bool = True) -> dict:
-    """Retire directement un ou plusieurs acces en anomalie (onglet Anomalies). Un identifiant inconnu refuse tout le lot
-    (404, comme suppression-lot). Un acces deja retire entre temps est liste dans "refuses" avec sa raison, sans bloquer le
-    reste du lot (rapport par ligne). Reutilise le mecanisme de retrait existant (RevueLigne.retrait = "a_faire", lu par
-    GET /revues/retraits) via une revue "support" cloturee sans rapport PDF (ce n'est pas une campagne) : GET/POST
-    /revues/retraits* et la purge RGPD s'appliquent sans modification.
+def retirer_anomalies(session: Session, account: Account, acces_ids: list[int], scope: Scope = GLOBAL,
+                      *, commit: bool = True) -> dict:
+    """Retire directement un ou plusieurs acces en anomalie (onglet Anomalies). Un identifiant inconnu ou hors de
+    `scope` refuse tout le lot (404, comme suppression-lot). Un acces deja retire, ou actif mais sans anomalie, est
+    liste dans "refuses" avec sa raison, sans bloquer le reste du lot (rapport par ligne). Reutilise le mecanisme de
+    retrait existant (RevueLigne.retrait = "a_faire", lu par GET /revues/retraits) via une revue "support" cloturee
+    sans rapport PDF (ce n'est pas une campagne) : GET/POST /revues/retraits* et la purge RGPD s'appliquent sans
+    modification.
 
     commit=False (clic d'une confirmation /v1) : rien n'est valide ni trace ici ; revues_rgpd_actions trace dans le meme
     point de sauvegarde que l'ecran, apres avoir elle-meme compare la situation attendue."""
     if not commit:
-        return _retirer_dans_session(session, account, acces_ids)
-    rapport = _retirer_dans_session(session, account, acces_ids)
-    session.commit()
+        return _retirer_dans_session(session, account, acces_ids, scope)
+    rapport = _retirer_dans_session(session, account, acces_ids, scope)
     if rapport["retires"]:
-        audit(account.username, "revue_retrait_anomalie", target="revues/anomalies",
-             detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)")
+        # Trace dans la MEME transaction que l'ecriture (jamais de retrait sans sa trace, ni l'inverse).
+        ecrire_dans_session(session, account.username, "revue_retrait_anomalie", target="revues/anomalies",
+                            detail=f"{len(rapport['retires'])} acces retiré(s), {len(rapport['refuses'])} refusé(s)")
+    session.commit()
     return rapport
 
 
@@ -424,7 +436,11 @@ def revue_ouverte(session: Session) -> RevueAcces | None:
 
 
 def cloturees(session: Session) -> list[RevueAcces]:
-    return session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).all()
+    """Campagnes cloturees avec leur rapport scelle : exclut les revues "support" du retrait direct depuis Anomalies
+    (sans rapport_ref), qui ne sont pas des campagnes et ne doivent jamais repousser une echeance periodique, meme
+    quand leur perimetre ne nomme aucune entite (salarie sans entite)."""
+    return session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee", RevueAcces.rapport_ref.is_not(None))
+                        .order_by(RevueAcces.cloture_le.desc())).all()
 
 
 def applications_globales(session: Session) -> set[int]:

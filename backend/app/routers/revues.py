@@ -105,10 +105,12 @@ def get_anomalies(session: Session = Depends(get_session), scope: Scope = Depend
 
 
 @router.post("/anomalies/retirer", dependencies=[Depends(require_roles("informatique"))])
-def post_retirer_anomalie(data: IdsIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account)):
-    """Retire un ou plusieurs acces en anomalie, directement depuis Anomalies : reserve au role informatique. Un identifiant
-    inconnu refuse tout le lot (404) ; un acces deja retire est liste dans "refuses" sans bloquer le reste du lot."""
-    return revue_acces.retirer_anomalies(session, account, data.ids)
+def post_retirer_anomalie(data: IdsIn, session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+                          scope: Scope = Depends(scope_dep)):
+    """Retire un ou plusieurs acces en anomalie, directement depuis Anomalies : reserve au role informatique, dans son
+    perimetre. Un identifiant inconnu ou hors perimetre refuse tout le lot (404 neutre) ; un acces deja retire, ou actif
+    sans anomalie, est liste dans "refuses" sans bloquer le reste du lot."""
+    return revue_acces.retirer_anomalies(session, account, data.ids, scope)
 
 
 def lire_acces(session: Session, scope: Scope, role, entite_id: int | None, application_id: int | None,
