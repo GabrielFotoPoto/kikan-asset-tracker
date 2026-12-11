@@ -19,8 +19,8 @@
 
 Une seule reference pour le jour d'echeance : le jour de l'organisation (docname.jour_local, KIKAN_TIMEZONE, Europe/Paris par
 defaut), comme les autres echeances (#489). Entre 22h/23h et minuit UTC, le jour de l'organisation a deja change : un jeton
-dont l'echeance est « aujourd'hui » (UTC) est echu pour l'organisation, et ce partout pareil : controle d'une delegation,
-liste des assistants, delegations en cours, authentification /v1 et indicateur « expire » de l'ecran.
+dont l'echeance est "aujourd'hui" (UTC) est echu pour l'organisation, et ce partout pareil : controle d'une delegation,
+liste des assistants, delegations en cours, authentification /v1 et indicateur "expire" de l'ecran.
 Horloge figee, base SQLite en memoire, donnees fictives (comptes *.demo@exemple.test, jetons DEMO-ASSIST-*).
 """
 import datetime
