@@ -70,7 +70,7 @@ test("Dupliquer : douchette, refus par ligne (rien n'est cree), puis retour a la
   await feuille.getByRole("checkbox", { name: "Copier aussi les notes" }).check();
   await bouton.click();
   await expect(feuille).toBeHidden();
-  await expect(page).toHaveURL(/nouveaux=\d+,\d+,\d+/);
+  await expect(page).toHaveURL(/nouveaux=\d+%2C\d+%2C\d+/);
   await expect(page.getByRole("button", { name: "Retirer le filtre Nouveaux matériels (3)" })).toBeVisible();
   const tableau = page.getByRole("table", { name: /Matériel, page affichée/ });
   await expect(tableau.locator("tbody tr")).toHaveCount(3);
@@ -86,10 +86,12 @@ test("Dupliquer : douchette, refus par ligne (rien n'est cree), puis retour a la
 });
 
 test("Dupliquer : le nombre d'exemplaires reste entre 1 et 50, Annuler ferme sans rien creer", async ({ page }) => {
-  const modele = (await apiGet(page.request, "/assets")).find((a) => a.identifiant_interne === MODELE);
+  const modele = await apiPost(page.request, "/assets", {
+    type: "PC portable", marque: "ExempleCo", modele: "X1", identifiant_interne: `${MODELE}-B`, numero_serie: `${SERIE_MODELE}-B`, statut: "stock",
+  });
   await page.goto(`/materiel?asset=${modele.id}`);
   await page.getByRole("complementary").getByRole("button", { name: "Dupliquer…" }).click();
-  const feuille = page.getByRole("dialog", { name: `Dupliquer ${MODELE}` });
+  const feuille = page.getByRole("dialog", { name: `Dupliquer ${MODELE}-B` });
   await feuille.getByLabel("Nombre d'exemplaires").fill("99");
   await expect(feuille.getByRole("row")).toHaveCount(51);   // plafonne a 50 lignes
   await feuille.getByLabel("Nombre d'exemplaires").fill("0");
