@@ -26,7 +26,7 @@ from app import jetons_duree as jd
 from app.models import Account, ApiDelegation, ApiToken, Confirmation
 
 CREE = datetime(2026, 1, 10, 23, 30)
-JOUR_CREE = CREE.date()
+JOUR_CREE = date(2026, 1, 11)   # 23h30 UTC le 10 : 00h30 le 11 a Paris (jour de l'organisation, #549)
 
 
 @pytest.mark.parametrize("jours", [1, 90, 365])
