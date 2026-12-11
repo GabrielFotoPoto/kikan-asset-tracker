@@ -1310,7 +1310,8 @@ def alerter_signalement(conf_id: str, username: str, jeton: str, operation: str)
 # --- Compteur et purge ---
 
 def compteur(session: Session, account: Account) -> dict:
-    return {"en_attente": len(a_valider(session, account)), "delegations_actives": delegations_actives(session, account)}
+    return {"en_attente": len(a_valider(session, account)), "delegations_actives": delegations_actives(session, account),
+            "assistants_disponibles": len(assistants_disponibles(session, account))}
 
 
 def purger(session: Session, maintenant: datetime | None = None) -> dict:

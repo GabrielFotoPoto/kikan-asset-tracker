@@ -17,10 +17,11 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useCompteurs } from "../compteurs.jsx";
+import DelegationAssistant from "../components/DelegationAssistant.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import { Empty, Loading } from "../components/State.jsx";
 import {
@@ -37,16 +38,20 @@ export default function AValider() {
   const [maintenant, setMaintenant] = useState(Date.now());
   const [err, setErr] = useState(null);
 
+  const vivant = useRef(true);
+  const lire = useCallback(() => api.get("/confirmations")
+    .then((l) => { if (vivant.current) { setLignes(l); setErr(null); } })
+    .catch((e) => { if (vivant.current) setErr(errorText(e)); }), []);
+  // Une delegation ouverte ou terminee change la liste (demandes annulees) et le badge du menu : relecture tout de suite.
+  const surChangementDelegation = useCallback(() => { lire(); recharger(true); }, [lire, recharger]);
+
   useEffect(() => {
-    let vivant = true;
-    const lire = () => api.get("/confirmations")
-      .then((l) => { if (vivant) { setLignes(l); setErr(null); } })
-      .catch((e) => { if (vivant) setErr(errorText(e)); });
+    vivant.current = true;
     lire();
     recharger();
     const relecture = setInterval(lire, RELECTURE_MS);
     const horloge = setInterval(() => setMaintenant(Date.now()), 1000);
-    return () => { vivant = false; clearInterval(relecture); clearInterval(horloge); };
+    return () => { vivant.current = false; clearInterval(relecture); clearInterval(horloge); };
   }, []);
 
   const visibles = (lignes || []).filter((l) => secondesRestantes(l.expire_le, maintenant) > 0);
@@ -60,6 +65,8 @@ export default function AValider() {
     <div>
       <h1>À valider</h1>
       <Feedback err={err} />
+      <DelegationAssistant enAttente={visibles.length} surChangement={surChangementDelegation} />
+      <h2 id="demandes-a-valider">Demandes à valider</h2>
       <p className="muted">
         Actions proposées par un assistant qui agit pour vous et qui attendent votre décision. Seules les vôtres apparaissent ici.
         Chacune expire {DUREE_CONFIRMATION_MIN} minutes après sa préparation ; passé ce délai, demandez à l'assistant de la préparer à nouveau.
