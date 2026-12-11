@@ -74,7 +74,8 @@ Hooks Claude Code (scripts Python stdlib du depot, sans reseau, Windows et Linux
 
 ## Sobriete (code et tokens)
 - Ecrire la plus petite modification complete : reutiliser l'existant (composants charte, helpers, bibliotheque standard) avant d'ecrire du code neuf ; pas de dependance, d'abstraction ni de configuration "pour plus tard" ; pas de code mort.
-- Ne jamais economiser sur la securite, la validation aux frontieres, la gestion d'erreurs, l'accessibilite ni les tests : toute fonction nouvelle garde ses tests (les tests securite/droits restent obligatoires).
+- Ne jamais economiser sur la securite, la validation aux frontieres, la gestion d'erreurs ni les tests : toute fonction nouvelle garde ses tests (les tests securite/droits restent obligatoires).
+- Accessibilite : garder les controles automatiques existants, sans aller au-dela (pas de chantier de conformite RGAA).
 - Lire seulement les fichiers necessaires : `grep` ou lecture partielle plutot que fichier entier ; ne pas lire une maquette HTML en entier (police en base64) ni les captures ; ne pas relire un fichier que l'on vient d'editer.
 - Lancer d'abord les tests cibles, la suite complete une seule fois avant la PR ; ne pas rejouer ce que la CI rejouera de toute facon.
 - Compte rendu court : fait / non fait / reste, sans recopier le diff ni les journaux.
