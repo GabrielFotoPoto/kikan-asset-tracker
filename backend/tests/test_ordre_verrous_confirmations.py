@@ -255,7 +255,7 @@ def test_terminer_delegation_ordonne_les_confirmations_par_identifiant(modules):
             sql_vus.append(_sql_pg(stmt))
             return _ResultatListe([])
 
-    assert confirmations._terminer_delegation(_SessionDeleg(), d) == 0
+    assert confirmations._terminer_delegation(_SessionDeleg(), d, fin="terminee") == 0
     assert len(sql_vus) == 1
     assert "FROM confirmations" in sql_vus[0]
     assert "ORDER BY confirmations.id" in sql_vus[0]
