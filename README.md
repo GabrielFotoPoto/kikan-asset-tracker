@@ -741,7 +741,7 @@ PR, vérification, revues sécurité et RGPD) est dans le projet GitHub
 - **v0.3 - pilotage** : revue périodique des droits d'accès (C2, **fait**), statistiques exportables (C1, **fait**), prévision des
   renouvellements (C3, **fait**), renouvellement du matériel d'un salarié en poste par échange (C6, **fait**), étiquettes et QR codes (C4, **abandonné**), pièces jointes au matériel (C5, **abandonné**).
 - **v0.4 - montée en échelle** : personnalisation de l'apparence (D5, **fait**), listes triables et paginées (D6, **fait**), journal d'audit
-  paginé côté serveur (D7, **fait**), multi-organisations (D1), interface multilingue (D2), API publique (D3, **fait**), webhooks (D4, **socle fait** ; restent l'état à l'écran et l'envoi de test).
+  paginé côté serveur (D7, **fait**), multi-organisations (D1), interface multilingue (D2), API publique (D3, **fait**), webhooks (D4, **fait** : socle, état à l'écran, envoi de test et exemple n8n ; essai avec un destinataire HTTPS réel et d'autres versions de n8n non fait).
 - **Sécurité et exploitation, en continu** : révocation des sessions (E4, **fait**), intégration continue, Dependabot et images
   publiées (E5, **fait**), sauvegarde et restauration (E7, **fait**), intégrité des données (E9, **fait**), durcissement du journal et de la
   purge RGPD (E10, **fait**), MFA locale (E1), certificat de scellement reconnu et clé dans un coffre (E2 ; la chaîne de certification embarquée et la procédure de remplacement sont **faites**), journal d'audit chaîné (E3, **fait**),
