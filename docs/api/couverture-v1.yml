@@ -806,6 +806,10 @@ routes:
     exclusion:
       categorie: acces-machine
       motif: "Délégations en cours de la personne connectée (assistant et heure de fin, jamais le code) : lecture de l'écran « À valider », réservée à sa session."
+  "GET /delegations/terminees":
+    exclusion:
+      categorie: acces-machine
+      motif: "Délégations de la personne connectée finies depuis quelques minutes (assistant, motif de fin, heure de fin, jamais le code) : de quoi redire « la délégation a pris fin » après un rechargement de l'écran « À valider », réservé à sa session."
   "POST /delegations":
     exclusion:
       categorie: acces-machine

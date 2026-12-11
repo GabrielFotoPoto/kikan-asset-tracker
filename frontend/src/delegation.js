@@ -111,6 +111,20 @@ export function rapprocher(vues, lues, finsDemandees, maintenantMs) {
     .map((d) => ({ cle: d.id, genre: genreDeFin(d, finsDemandees.has(d.id), maintenantMs), nom: d.assistant.nom }));
 }
 
+// Au rechargement, les fins lues du serveur (GET /delegations/terminees, quelques minutes) redonnent le meme message qu'avant :
+// le motif vient du serveur, pas de l'horloge du poste. Une seule fin par assistant (la plus recente), et aucune pour un
+// assistant qui a de nouveau une delegation en cours. Un motif inconnu se lit "coupee", jamais affiche tel quel.
+export function finsAuRechargement(terminees, actives) {
+  const dejaActifs = new Set(actives.map((d) => d.assistant.id));
+  const recentes = new Map();
+  for (const t of terminees || []) {
+    const courante = recentes.get(t.assistant.id);
+    if (!courante || instantUtc(t.fin_le) > instantUtc(courante.fin_le)) recentes.set(t.assistant.id, t);
+  }
+  return [...recentes.values()].filter((t) => !dejaActifs.has(t.assistant.id))
+    .map((t) => ({ cle: t.id, genre: Object.hasOwn(MESSAGES_FIN, t.motif) ? t.motif : "coupee", nom: t.assistant.nom }));
+}
+
 const MESSAGES_FIN = {
   expiree: {
     titre: (nom) => `La délégation de « ${nom} » a pris fin.`,

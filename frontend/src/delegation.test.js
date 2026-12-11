@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aValiderVisible, instantUtc, secondesRestantes } from "./confirmations.js";
 import {
-  choixApresRelecture, creerGardeLectures, genreDeFin, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
+  choixApresRelecture, creerGardeLectures, finsAuRechargement, genreDeFin, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
 } from "./delegation.js";
 
 const T0 = Date.parse("2026-12-11T10:00:00Z");
@@ -199,5 +199,31 @@ describe("creerGardeLectures (revue de la PR 544 : reponse perimee prise pour un
     const garde = creerGardeLectures();
     await assert.rejects(garde.pendant(async () => { throw new Error("refus"); }));
     assert.equal(garde.accepter(garde.debut()), true);
+  });
+});
+
+describe("finsAuRechargement (critere 16 : un rechargement montre la meme fin que la page avant)", () => {
+  const fin = (id, motif, secondes, assistantId = 1, nom = "DEMO-ASSIST-RH") =>
+    ({ id, assistant: { id: assistantId, nom }, motif, fin_le: apres(secondes) });
+
+  it("reprend le motif donne par le serveur, sans deviner d'apres l'horloge du poste", () => {
+    assert.deepEqual(finsAuRechargement([fin(7, "expiree", -60)], []), [{ cle: 7, genre: "expiree", nom: "DEMO-ASSIST-RH" }]);
+    assert.deepEqual(finsAuRechargement([fin(8, "terminee", -60)], []), [{ cle: 8, genre: "terminee", nom: "DEMO-ASSIST-RH" }]);
+    assert.deepEqual(finsAuRechargement([fin(9, "coupee", -60)], []), [{ cle: 9, genre: "coupee", nom: "DEMO-ASSIST-RH" }]);
+  });
+  it("un motif inconnu se lit coupee (le plus prudent), jamais un texte du serveur affiche tel quel", () => {
+    assert.equal(finsAuRechargement([fin(1, "<b>x</b>", -60)], [])[0].genre, "coupee");
+  });
+  it("ne garde que la fin la plus recente de chaque assistant", () => {
+    const vues = finsAuRechargement([fin(1, "terminee", -600), fin(2, "expiree", -60), fin(3, "coupee", -300, 2, "DEMO-ASSIST-B")], []);
+    assert.deepEqual(vues.map((f) => f.cle).sort(), [2, 3]);
+  });
+  it("rien a dire d'un assistant qui a de nouveau une delegation en cours", () => {
+    const encours = { id: 9, assistant: { id: 1, nom: "DEMO-ASSIST-RH" }, expire_le: apres(900) };
+    assert.deepEqual(finsAuRechargement([fin(2, "expiree", -60)], [encours]), []);
+  });
+  it("aucune fin recente : rien", () => {
+    assert.deepEqual(finsAuRechargement([], []), []);
+    assert.deepEqual(finsAuRechargement(undefined, []), []);
   });
 });

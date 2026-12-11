@@ -40,6 +40,7 @@ from . import suppressions_regles as suppressions
 
 DUREE_CONFIRMATION = timedelta(minutes=5)
 DUREE_DELEGATION = timedelta(minutes=30)
+FENETRE_FIN_VISIBLE = timedelta(minutes=10)   # une delegation finie reste lisible (motif seulement) ce temps-la, pour un rechargement
 CONSERVATION = timedelta(hours=24)   # ligne de confirmation (sans contenu) et delegation expiree, puis purge
 MAX_EN_ATTENTE = 20   # confirmations en attente par compte delegant (donc par delegation) : au-dela, 429
 MAX_CHARTES_EN_ATTENTE = 3   # depots de charte (jusqu'a ~14 Mo chacun) en attente par compte : au-dela, 429

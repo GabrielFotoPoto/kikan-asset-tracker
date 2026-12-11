@@ -639,7 +639,7 @@ s3, r3 = call("POST", "/delegations", {"token_id": 999999999}, cookie=COOKIE["se
 show("assistant revoque ou expire entre la liste et le clic : 404 identique a un jeton inconnu, sans motif",
      s1 == s2 == s3 == 404 and r1 == r2 == r3 == {"detail": "Assistant introuvable"}, (s1, r1, s2, r2, s3, r3))
 
-for chemin in ("/delegations/assistants", "/delegations"):
+for chemin in ("/delegations/assistants", "/delegations", "/delegations/terminees"):
     s, r = call("GET", chemin)
     show(f"GET {chemin} sans session -> 401", s == 401, s)
     s, r = call("GET", chemin, bearer=JWT["sec_cf_rh"])
@@ -655,7 +655,7 @@ with Session(engine) as s_:
 JETON_DEM = create_access_token("sec_cf_dem@exemple.test", Role.demandeur.value, 0, act="dem-zz")
 s_inconnue, r_inconnue = call("GET", "/delegations/zz-inconnue", cookie=JETON_DEM)
 for methode, chemin, corps in (("GET", "/delegations/assistants", None), ("GET", "/delegations", None),
-                               ("POST", "/delegations", {"token_id": TID})):
+                               ("GET", "/delegations/terminees", None), ("POST", "/delegations", {"token_id": TID})):
     s, r = call(methode, chemin, corps, cookie=JETON_DEM)
     show(f"demandeur : {methode} {chemin} -> 404 neutre, comme une route inconnue", s == 404 and s_inconnue == 404
          and r == r_inconnue, (s, r))
@@ -696,6 +696,18 @@ ID_3 = r.get("id") if s == 201 else None
 maj(ApiDelegation, ID_3, expire_le=utcnow() - timedelta(seconds=1))
 s, r = call("GET", "/delegations", cookie=COOKIE["sec_cf_rh"])
 show("delegation echue : plus affichee (meme sans purge)", s == 200 and not any(d["id"] == ID_3 for d in r), r)
+# Fins recentes (#546) : de quoi redire apres un rechargement que la delegation a pris fin, avec le motif.
+s, r = call("GET", "/delegations/terminees", cookie=COOKIE["sec_cf_rh"])
+FINS = {f["id"]: f for f in r} if s == 200 else {}
+show("fins recentes : Mettre fin se lit terminee, l'echeance expiree", s == 200 and FINS.get(ID_2, {}).get("motif") == "terminee"
+     and FINS.get(ID_3, {}).get("motif") == "expiree", r)
+show("fins recentes : id, assistant (id, nom), motif et heure de fin, rien d'autre", s == 200 and FINS.get(ID_2) is not None
+     and set(FINS[ID_2]) == {"id", "assistant", "motif", "fin_le"} and FINS[ID_2]["assistant"] == {"id": TID, "nom": "ZZCF Assistant RH"}, r)
+show("fins recentes : la delegation remplacee par une nouvelle n'est pas une fin", ID_1 not in FINS, r)
+show("fins recentes : jamais le code ni l'empreinte", SECRET_1 not in json.dumps(r) and SECRET_2 not in json.dumps(r)
+     and "kdg_" not in json.dumps(r) and "secret" not in json.dumps(r), r)
+s, r = call("GET", "/delegations/terminees", cookie=COOKIE["sec_cf_rh2"])
+show("les fins d'un compte ne sont jamais lues par un autre", s == 200 and not any(f["id"] in (ID_2, ID_3) for f in r), r)
 s, r = call("POST", "/delegations", {"token_id": TID}, cookie=COOKIE["sec_cf_rh"])
 ID_4 = r.get("id") if s == 201 else None
 s, _ = call("POST", "/auth/logout", None, cookie=COOKIE["sec_cf_rh"])

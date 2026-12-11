@@ -123,6 +123,34 @@ test("Parcours complet : code affiché une fois, copié, masqué, temps restant,
   await expect(BLOC(page)).toContainText(`Vous avez mis fin à la délégation de « ${nom} »`);
   expect((await delegationsDe(page, nom)).length).toBe(0);
   expect(requetes.some((u) => u.includes(code))).toBe(false);
+
+  // Critère 16 (#546) : un rechargement montre la même fin, lue du serveur (motif, jamais le code).
+  await page.reload();
+  await expect(BLOC(page)).toContainText(`Vous avez mis fin à la délégation de « ${nom} »`);
+  await expect(BLOC(page).getByRole("button", { name: "Confier de nouveau" })).toBeVisible();
+  const fins = (await apiGet(page.request, "/delegations/terminees")).filter((f) => f.assistant.nom === nom);
+  expect(fins.map((f) => f.motif)).toEqual(["terminee"]);
+  expect(JSON.stringify(fins).includes(code)).toBe(false);
+});
+
+test("Délégation coupée par Kikan : un rechargement redit « a été coupée », et une nouvelle délégation efface le message", async ({ page }) => {
+  const nom = `Assistant fictif coupé ${PASSAGE}`;
+  const autre = `Assistant fictif autre ${PASSAGE}`;
+  const jeton = await creerAssistant(page, nom);
+  await creerAssistant(page, autre);
+  await page.goto("/a-valider");
+  await confier(page, nom);
+  await expect(CHAMP_CODE(page)).toBeVisible();
+  await apiPost(page.request, `/integrations/tokens/${jeton.id}/revoquer`, {});
+  expect((await apiGet(page.request, "/delegations/terminees")).map((f) => [f.assistant.nom, f.motif])).toContainEqual([nom, "coupee"]);
+
+  await page.reload();
+  await expect(BLOC(page).getByText(`La délégation de « ${nom} » a été coupée.`)).toBeVisible();
+  await expect(CHAMP_CODE(page)).toHaveCount(0);
+
+  await confier(page, autre);
+  await expect(CHAMP_CODE(page)).toBeVisible();
+  await expect(BLOC(page).getByText(`La délégation de « ${nom} » a été coupée.`)).toHaveCount(0);
 });
 
 test("Copie refusée : le code est sélectionné et un message invite à faire Ctrl+C", async ({ page }) => {

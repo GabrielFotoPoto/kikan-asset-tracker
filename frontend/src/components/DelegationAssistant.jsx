@@ -22,7 +22,7 @@ import { api, errorText } from "../api.js";
 import { heure, secondesRestantes } from "../confirmations.js";
 import {
   AVERTISSEMENT_ECRAN, DUREE_DELEGATION_MIN, MESSAGE_AUCUN_ASSISTANT, MESSAGE_INDISPONIBLE, PROCHE_SECONDES,
-  RELECTURE_DELEGATIONS_MS, choixApresRelecture, creerGardeLectures, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
+  RELECTURE_DELEGATIONS_MS, choixApresRelecture, creerGardeLectures, finsAuRechargement, limiteeParLaSession, messageFin, partRestante, phraseSeuil, rapprocher, seuilFranchi, tempsRestant,
 } from "../delegation.js";
 import Bouton from "./charte/Bouton.jsx";
 
@@ -78,6 +78,8 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   const vivant = useRef(true);
   const garde = useRef(creerGardeLectures());
   const assistantsLus = useRef(false);
+  const finsRechargeesLues = useRef(false);
+  const generations = useRef(0);                     // une nouvelle delegation efface les fins : une lecture plus ancienne ne les remet pas
 
   useEffect(() => { vivant.current = true; return () => { vivant.current = false; }; }, []);
 
@@ -103,6 +105,16 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       vues.current = lues;
       setDelegations(lues);
       setErreurLecture(null);
+      if (!finsRechargeesLues.current) {
+        // Premiere lecture de la page (ouverture ou rechargement) : les fins des dernieres minutes, avec le motif du serveur.
+        finsRechargeesLues.current = true;
+        const generation = generations.current;
+        api.get("/delegations/terminees").then((t) => {
+          if (!vivant.current || generation !== generations.current) return;
+          const apresRechargement = finsAuRechargement(t, vues.current);
+          setFins((anciennes) => (anciennes.length ? anciennes : apresRechargement));
+        }).catch(() => { finsRechargeesLues.current = false; });   // relue a la relecture suivante
+      }
       if (terminees.length) {
         terminees.forEach((f) => finsDemandees.current.delete(f.cle));
         // Un code dont la delegation a pris fin ne sert plus a rien : il quitte l'ecran.
@@ -195,6 +207,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     setEnvoi(true);
     setRefus(false);
     setErreurOuverture(null);
+    generations.current += 1;
     try {
       const assistantChoisi = (assistants || []).find((a) => a.id === choix);
       const r = await garde.current.pendant(async () => {
