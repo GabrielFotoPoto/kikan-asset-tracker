@@ -66,13 +66,16 @@ def test_retrait_unitaire_passe_acces_a_non_et_cree_une_tache_de_retrait(engine_
         assert len(retraits) == 1 and retraits[0]["matricule"] == "DEMO-0231" and retraits[0]["application"] == "ERP"
 
 
+RAISON_DEJA_RETIRE = "acc" + chr(0xe8) + "s d" + chr(0xe9) + "j" + chr(0xe0) + " retir" + chr(0xe9)
+
+
 def test_lot_mixte_rapport_par_ligne_sans_tout_ou_rien(engine_memoire):
     with Session(engine_memoire) as session:
         ids = _peupler(session)
         account = Account(username="it_test", hashed_password="x", role=Role.informatique, actif=True)
         rapport = revue_acces.retirer_anomalies(session, account, [ids["ua_anomalie"], ids["ua_deja_retire"]])
         assert rapport["retires"] == [ids["ua_anomalie"]]
-        assert rapport["refuses"] == [{"acces_id": ids["ua_deja_retire"], "raison": "accès déjà retiré"}]
+        assert rapport["refuses"] == [{"acces_id": ids["ua_deja_retire"], "raison": RAISON_DEJA_RETIRE}]
         # L'acces deja retire n'est pas touche une seconde fois (pas de nouvelle ligne de retrait pour lui).
         lignes = session.exec(select(RevueLigne).where(RevueLigne.user_application_id == ids["ua_deja_retire"])).all()
         assert lignes == []
