@@ -266,12 +266,19 @@ s, r = j("DELETE", "/user-applications/%d" % ua, token=RA)
 show("supprimer un acces dans la portee", s == 204)
 
 print("== Retrait direct depuis Anomalies (#558) : informatique seul, sans restriction de portee ==")
-s, r = j("POST", "/users/%d/applications" % users["B"]["id"], {"application_id": apps["B"]["id"], "acces": True})
+s, r = j("POST", "/users", {"matricule": "ZZSC-SORTI-B", "nom": "ZZSCSortiB", "prenom": "ZZSC", "entite_id": EB, "statut": "sorti"})
+u_sorti_b = r["id"]
+s, r = j("POST", "/users/%d/applications" % u_sorti_b, {"application_id": apps["B"]["id"], "acces": True})
 ua_b = r["id"]
 s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b]}, token=RA)
 show("retrait depuis Anomalies refuse a rh, meme dans sa propre portee", s == 403, s)
+s, r = j("POST", "/users/%d/applications" % users["B"]["id"], {"application_id": apps["B"]["id"], "acces": True})
+ua_b_sans_anomalie = r["id"]
+s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b_sans_anomalie]})
+show("informatique : acces actif sans anomalie refuse (BLOQUANT integrite)",
+     s == 200 and r["retires"] == [] and r["refuses"] and r["refuses"][0]["acces_id"] == ua_b_sans_anomalie, r)
 s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua_b]})
-show("informatique retire un acces d'une filiale hors de toute portee (toujours global)", s == 200 and r["retires"] == [ua_b], r)
+show("informatique retire un acces en anomalie d'une filiale hors de toute portee (toujours global)", s == 200 and r["retires"] == [ua_b], r)
 s, r = j("POST", "/revues/anomalies/retirer", {"ids": [ua]})
 show("identifiant deja supprime -> lot refuse en 404", s == 404, r)
 

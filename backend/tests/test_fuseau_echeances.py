@@ -456,7 +456,6 @@ def test_revue_acces_cloture_23h30_utc_meme_fuseau(engine_memoire, monkeypatch):
             titre="Revue 2025", statut="cloturee",
             perimetre={"entites": [], "applications": []},
             cloture_le=datetime(2025, 1, 15, 23, 30),
-            rapport_ref="2025/revue-2025.pdf", rapport_empreinte="x" * 64,
         ))
         session.commit()
 

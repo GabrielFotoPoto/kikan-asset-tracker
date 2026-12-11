@@ -52,6 +52,10 @@ from .pdf_template import footer_callback, header_flowables, load_template, ment
 from .scope import GLOBAL, Scope, expand_scope
 
 ACCES_INTROUVABLE = "Accès introuvable"
+# Identifiant d'entite qui n'existe jamais en base : sentinelle du perimetre d'une revue "support" (retrait direct
+# depuis Anomalies) qui ne touche que des salaries sans entite, pour qu'il ne soit jamais pris pour "toutes les
+# entites" (liste vide) par revue_periode.est_complete.
+ENTITE_HORS_PERIMETRE_SUPPORT = -1
 from .theme import BLEU_MARQUE
 from .signing import seal_pdf
 from .polices_pdf import feuille_de_styles, style_tableau
@@ -151,10 +155,14 @@ def _retirer_dans_session(session: Session, account: Account, acces_ids: list[in
         else:
             a_retirer.append((ua, u, a))
     if a_retirer:
+        entites = {u.entite_id for _, u, _ in a_retirer if u.entite_id is not None}
+        # Perimetre jamais vide : une liste vide signifierait "toutes les entites" pour revue_periode.est_complete, et
+        # cette revue "support" (pas une campagne) ne doit jamais etre comptee comme une revue complete qui repousse
+        # l'echeance periodique, meme quand le lot ne touche que des salaries sans entite.
+        entites_perimetre = sorted(entites) if entites else [ENTITE_HORS_PERIMETRE_SUPPORT]
         revue = RevueAcces(titre=f"Retrait direct depuis Anomalies du {today:%d/%m/%Y}", statut="cloturee",
                            cree_par=account.username, cloture_par=account.username, cloture_le=now,
-                           perimetre={"entites": sorted({u.entite_id for _, u, _ in a_retirer if u.entite_id is not None}),
-                                      "applications": sorted({a.id for _, _, a in a_retirer})})
+                           perimetre={"entites": entites_perimetre, "applications": sorted({a.id for _, _, a in a_retirer})})
         session.add(revue)
         session.flush()
         for ua, u, a in a_retirer:
@@ -436,11 +444,7 @@ def revue_ouverte(session: Session) -> RevueAcces | None:
 
 
 def cloturees(session: Session) -> list[RevueAcces]:
-    """Campagnes cloturees avec leur rapport scelle : exclut les revues "support" du retrait direct depuis Anomalies
-    (sans rapport_ref), qui ne sont pas des campagnes et ne doivent jamais repousser une echeance periodique, meme
-    quand leur perimetre ne nomme aucune entite (salarie sans entite)."""
-    return session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee", RevueAcces.rapport_ref.is_not(None))
-                        .order_by(RevueAcces.cloture_le.desc())).all()
+    return session.exec(select(RevueAcces).where(RevueAcces.statut == "cloturee").order_by(RevueAcces.cloture_le.desc())).all()
 
 
 def applications_globales(session: Session) -> set[int]:

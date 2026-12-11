@@ -218,9 +218,9 @@ def test_double_retrait_simultane_ne_cree_pas_deux_taches(engine_memoire):
 
 
 def test_revue_support_sans_entite_ne_repousse_pas_lecheance_periodique(engine_memoire):
-    """Pour un salarie sans entite, la revue "support" du retrait direct ne doit jamais etre comptee comme une
-    campagne complete (elle n'a pas de rapport scelle) : sans ce filtre, un perimetre vide ({"entites": []}) serait
-    pris pour "toutes les entites" et repousserait l'echeance periodique a tort."""
+    """Pour un salarie sans entite, le perimetre de la revue "support" du retrait direct n'est jamais une liste
+    d'entites vide (sinon pris pour "toutes les entites" par revue_periode.est_complete) : elle ne doit jamais etre
+    comptee comme une campagne complete qui repousserait l'echeance periodique a tort."""
     with Session(engine_memoire) as session:
         app_erp = Application(nom="ERP sans entite")
         u_sans_entite = User(matricule="DEMO-0450", nom="Sans", prenom="Entite", entite_id=None,
@@ -233,4 +233,5 @@ def test_revue_support_sans_entite_ne_repousse_pas_lecheance_periodique(engine_m
         account = Account(username="it_test", hashed_password="x", role=Role.informatique, actif=True)
         revue_acces.retirer_anomalies(session, account, [ua.id])
         assert revue_acces.derniere_complete(session) is None
-        assert revue_acces.cloturees(session) == []
+        revue = revue_acces.cloturees(session)[0]
+        assert revue.perimetre["entites"] == [revue_acces.ENTITE_HORS_PERIMETRE_SUPPORT]

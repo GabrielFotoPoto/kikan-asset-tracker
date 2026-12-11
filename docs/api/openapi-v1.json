@@ -30236,7 +30236,7 @@
     },
     "/v1/revues/anomalies/retirer": {
       "post": {
-        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Reserve au role informatique (comme a l'ecran) : rh et lecture sont refuses. Si un seul identifiant est inexistant, tout le lot est refuse avec 404 ; un acces deja retire est liste dans la carte sans bloquer le reste du lot.",
+        "description": "Jeton assistant, ?dry_run=true puis validation humaine. Reserve au role informatique (comme a l'ecran) : rh et lecture sont refuses. Agit dans la portee du jeton (seul genre de cette famille a ne pas exiger une portee globale) : un identifiant inexistant ou hors de la portee refuse tout le lot avec le meme 404 neutre ; un acces deja retire ou actif sans anomalie est liste dans la carte sans bloquer le reste du lot.",
         "operationId": "retirer_anomalies_v1_v1_revues_anomalies_retirer_post",
         "parameters": [
           {
