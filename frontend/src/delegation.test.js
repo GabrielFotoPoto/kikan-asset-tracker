@@ -187,6 +187,14 @@ describe("creerGardeLectures (revue de la PR 544 : reponse perimee prise pour un
     assert.equal(garde.accepter(pendantLecture), false);
     assert.equal(garde.accepter(garde.debut()), true);
   });
+  it("l'erreur d'une lecture perimee n'est pas a montrer, celle de la plus recente oui (avis Gemini)", () => {
+    const garde = creerGardeLectures();
+    const ancienne = garde.debut();
+    const recente = garde.debut();
+    garde.accepter(recente);
+    assert.equal(garde.perimee(ancienne), true);
+    assert.equal(garde.perimee(garde.debut()), false);
+  });
   it("une ecriture en echec libere quand meme les lectures suivantes", async () => {
     const garde = creerGardeLectures();
     await assert.rejects(garde.pendant(async () => { throw new Error("refus"); }));

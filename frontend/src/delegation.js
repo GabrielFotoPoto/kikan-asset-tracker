@@ -76,10 +76,12 @@ export function creerGardeLectures() {
   let derniereAppliquee = 0;
   let finEcriture = 0;
   let ecritures = 0;
+  const perimee = (numero) => ecritures > 0 || numero <= finEcriture || numero <= derniereAppliquee;
   return {
     debut: () => ++derniere,
+    perimee,
     accepter(numero) {
-      if (ecritures > 0 || numero <= finEcriture || numero <= derniereAppliquee) return false;
+      if (perimee(numero)) return false;
       derniereAppliquee = numero;
       return true;
     },

@@ -240,7 +240,7 @@ stateDiagram-v2
     Active --> Echue : 30 minutes ou fin de session
     Active --> Coupee : Kikan (session, mot de passe, compte, jeton)
     Active --> Remplacee : Nouvelle délégation du même assistant
-    CodeAffiche --> Terminee : Mettre fin
+    CodeAffiche --> Terminee : Mettre fin depuis un autre onglet
     CodeAffiche --> Echue : 30 minutes ou fin de session
     CodeAffiche --> Coupee : Kikan
     CodeAffiche --> Remplacee : Nouvelle délégation du même assistant

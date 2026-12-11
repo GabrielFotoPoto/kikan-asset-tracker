@@ -107,10 +107,11 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
         terminees.forEach((f) => finsDemandees.current.delete(f.cle));
         // Un code dont la delegation a pris fin ne sert plus a rien : il quitte l'ecran.
         setCode((c) => (c && terminees.some((f) => f.cle === c.delegationId) ? null : c));
+        setCodeMasque(false);
         setFins((anciennes) => [...terminees, ...anciennes.filter((a) => !terminees.some((t) => t.cle === a.cle))]);
         surChangement?.();
       }
-    }).catch((e) => { if (vivant.current) setErreurLecture(errorText(e)); });
+    }).catch((e) => { if (vivant.current && !garde.current.perimee(numero)) setErreurLecture(errorText(e)); });
   }, [surChangement]);
 
   // Lecture a l'ouverture, puis relecture reguliere et au retour sur l'onglet (une delegation coupee par Kikan se voit ainsi).
@@ -129,7 +130,10 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
 
   // Le code ne survit pas a la mise en cache de la page par le navigateur (retour arriere apres un rechargement).
   useEffect(() => {
-    const effacer = () => setCode(null);
+    const effacer = () => {
+      if (champCode.current) champCode.current.value = "";   // tout de suite : le rendu React peut arriver apres le gel de la page
+      setCode(null);
+    };
     window.addEventListener("pagehide", effacer);
     return () => window.removeEventListener("pagehide", effacer);
   }, []);
@@ -164,6 +168,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   }, [code?.delegationId]);
   useEffect(() => { if (codeMasque) titreMasque.current?.focus(); }, [codeMasque]);
   useEffect(() => { if (etape === "choix") premierChoix.current?.focus(); }, [etape]);
+  useEffect(() => { if (refus) premierChoix.current?.focus(); }, [refus, assistants]);   // apres un refus, sur la liste relue
   useEffect(() => { if (finEnAttente !== null) boutonConfirmerFin.current?.focus(); }, [finEnAttente]);
   useEffect(() => {
     if (boutonFinAFocaliser === null) return;
@@ -177,6 +182,7 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
   }, [cleAFocaliser, fins]);
 
   const ouvrirChoix = () => {
+    setCodeMasque(false);
     setRefus(false);
     setErreurOuverture(null);
     setChoix((actuel) => (assistants || []).find((a) => a.id === actuel)?.id ?? (assistants || [])[0]?.id ?? null);
@@ -190,17 +196,20 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
     setRefus(false);
     setErreurOuverture(null);
     try {
+      const assistantChoisi = (assistants || []).find((a) => a.id === choix);
       const r = await garde.current.pendant(async () => {
         const reponse = await api.post("/delegations", { token_id: choix });
         // Une nouvelle delegation du meme assistant termine l'ancienne : ce n'est pas une coupure a signaler.
-        vues.current = vues.current.filter((d) => d.assistant.id !== choix);
+        // La delegation du code est connue des sa creation : sa fin se repere meme si la lecture suivante echoue.
+        const nouvelle = { id: reponse.id, assistant: { id: choix, nom: assistantChoisi?.nom || "" }, expire_le: reponse.expire_le };
+        vues.current = [...vues.current.filter((d) => d.assistant.id !== choix), nouvelle];
         return reponse;
       });
-      const assistant = (assistants || []).find((a) => a.id === choix);
+      if (!vivant.current) return;
       setFins([]);
       setCodeMasque(false);
       setStatutCopie("");
-      setCode({ valeur: r.delegation, nom: assistant?.nom || "", expireLe: r.expire_le, delegationId: r.id,
+      setCode({ valeur: r.delegation, nom: assistantChoisi?.nom || "", expireLe: r.expire_le, delegationId: r.id,
         session: limiteeParLaSession(r.expire_le, Date.now()) });
       setEtape("repos");
       await lireDelegations();
@@ -209,7 +218,6 @@ export default function DelegationAssistant({ enAttente = 0, surChangement }) {
       if (ex.status === 404) {
         setRefus(true);
         lireAssistants();
-        premierChoix.current?.focus();
       } else {
         setErreurOuverture(errorText(ex));
       }
