@@ -17,9 +17,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import { ligneChaine, ligneHorloge, ligneHorodatage } from "./scellement.js";
+
+afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 const LIMITE_ANCRES = " - sans ancres de confiance (KIKAN_TSA_CA_BUNDLE) la chaîne n'est pas vérifiée";
 
@@ -138,5 +141,14 @@ describe("ligneHorodatage", () => {
 
   it("statut inconnu : alerte, jamais ok", () => {
     assert.equal(ligneHorodatage({ ...base, statut: "autre" }).alerte, true);
+  });
+
+  it("en anglais : chaine, horloge et horodatage traduits avec pluriel anglais (0 au pluriel)", () => {
+    definirLangue("en");
+    assert.equal(ligneChaine({ etat: "absente" }).texte, "absent");
+    assert.equal(ligneChaine({ etat: "valide", certificats: 1 }).texte, "present (1 certificate)");
+    assert.equal(ligneChaine({ etat: "valide", certificats: 2 }).texte, "present (2 certificates)");
+    assert.equal(ligneHorloge({ ...base, statut: "desactive" }).texte, "not monitored (no time server configured)");
+    assert.match(ligneHorodatage({ ...base, statut: "repli", scelles_sans_horodatage: 2 }).texte, /2 PDFs sealed without timestamp/);
   });
 });
